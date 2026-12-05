@@ -325,10 +325,12 @@ export function createLightPoolMaterial() {
         float a = (core * 0.85 + 0.15 * rim) * rim * uNight * uGain * (0.85 + 0.3 * vSeed);
         gl_FragColor = vec4(uColor * a, 1.0);
         #ifdef USE_FOG
+          // atmosphere's fog chunks (render/chunks.js) pass the camera-relative offset, not a depth
+          float fogDepthL = length(vFogOffset);
           #ifdef FOG_EXP2
-            float fogFactor = 1.0 - exp(-fogDensity * fogDensity * vFogDepth * vFogDepth);
+            float fogFactor = 1.0 - exp(-fogDensity * fogDensity * fogDepthL * fogDepthL);
           #else
-            float fogFactor = smoothstep(fogNear, fogFar, vFogDepth);
+            float fogFactor = smoothstep(fogNear, fogFar, fogDepthL);
           #endif
           gl_FragColor.rgb *= 1.0 - fogFactor;
         #endif

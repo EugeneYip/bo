@@ -65,8 +65,12 @@ export function planProps(ctx, opts = {}) {
   const knock = [];
   const isWater = (x, z) => (world.isWater ? world.isWater(x, z) : false);
   const gh = (x, z) => (world.groundHeight ? world.groundHeight(x, z) : 0) || 0;
-  // Props stand on whatever the world reports (raised sidewalks return their curb height).
-  const walkY = world.groundHeight ? gh : () => SIDEWALK_Y;
+  // Props stand on whatever groundHeight() reports once it reports raised sidewalks. A world that
+  // draws curbs but reports 0 there (the placeholder) falls back to the sidewalk's own y.
+  const swProbe = (world.sidewalks || []).filter((s) => s.pts?.length >= 2 && !(s.y > 1)).slice(0, 12);
+  const reportsCurb = swProbe.some((s) => gh((s.pts[0].x + s.pts[1].x) / 2, (s.pts[0].z + s.pts[1].z) / 2) > 0.05);
+  const swY = typeof swProbe[0]?.y === 'number' ? swProbe[0].y : SIDEWALK_Y;
+  const walkY = reportsCurb ? gh : (x, z) => Math.max(gh(x, z), swY);
   // Keep the named gameplay views clear: the player spot and the trailing third-person camera.
   const viewKeep = Object.values(VIEWS)
     .map((v) => v.player || v.vehicle)
@@ -550,6 +554,7 @@ export function planProps(ctx, opts = {}) {
         const walkable = (x, z, r = 0.4) => !onRoad(x, z, 0.55 + r) && !nearView(x, z, 3 + r);
         walkRoadSide(road, side, 11, bOff, 9 + (side > 0 ? 4 : 0), (p) => {
           if (nearIntersection(p.x, p.z, 6) || isWater(p.x, p.z) || inPark(p.x, p.z) || nearView(p.x, p.z, 3)) return;
+          if (inPark(p.x + p.nx * 4, p.z + p.nz * 4) || isWater(p.x + p.nx * 4, p.z + p.nz * 4)) return; // no shopfront here
           const h = hash2(Math.round(p.x), Math.round(p.z), 17);
           const rot = faceRot(-p.nx, -p.nz);
           const y = walkY(p.x, p.z);

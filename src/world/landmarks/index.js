@@ -1,0 +1,154 @@
+import * as THREE from 'three';
+import { LANDMARKS } from '../mapdata.js';
+import { addStaticBox } from '../../core/physics.js';
+import { LandmarkBuilder } from './kit.js';
+import { createMaterialLibrary, NIGHT, TIME } from './materials.js';
+import { loadFont } from './textures.js';
+import { assets } from '../../core/assets.js';
+
+import statehouse from './statehouse.js';
+import zakim from './zakim.js';
+import fenwaypark from './fenwaypark.js';
+import oldnorthchurch from './oldnorthchurch.js';
+import customhouse from './customhouse.js';
+import kenmoresign from './kenmoresign.js';
+import hancock from './hancock.js';
+import prudential from './prudential.js';
+import trinitychurch from './trinitychurch.js';
+import bpl from './bpl.js';
+import faneuilhall from './faneuilhall.js';
+import quincymarket from './quincymarket.js';
+import longfellow from './longfellow.js';
+import bunkerhill from './bunkerhill.js';
+import ussconstitution from './ussconstitution.js';
+import mitdome from './mitdome.js';
+import parkstreetchurch from './parkstreetchurch.js';
+import soldiersmonument from './soldiersmonument.js';
+import swanboats from './swanboats.js';
+import washingtonstatue from './washingtonstatue.js';
+import christianscience from './christianscience.js';
+import oldstatehouse from './oldstatehouse.js';
+import cityhall from './cityhall.js';
+import tdgarden from './tdgarden.js';
+import chinatowngate from './chinatowngate.js';
+import southstation from './southstation.js';
+import longwharf from './longwharf.js';
+import aquarium from './aquarium.js';
+import ica from './ica.js';
+import acornstreet from './acornstreet.js';
+
+// Builds every landmark in mapdata LANDMARKS and runs their LOD / night / animation system.
+// Contract: ctx.landmarks = Map(id -> { object, def, height, radius }).
+// Each builder module default-exports build(b, def, ctx) -> optional { lod: {near, mid, cull}, update(t, night, entry) }.
+
+const BUILDERS = {
+  statehouse, zakim, fenwaypark, oldnorthchurch, customhouse, kenmoresign, hancock, prudential, trinitychurch, bpl,
+  faneuilhall, quincymarket, longfellow, bunkerhill, ussconstitution, mitdome, parkstreetchurch, soldiersmonument,
+  swanboats, washingtonstatue, christianscience, oldstatehouse, cityhall, tdgarden, chinatowngate, southstation,
+  longwharf, aquarium, ica, acornstreet,
+};
+
+const LOD_SCALE = { low: 0.55, medium: 0.8, high: 1, ultra: 1.3 };
+
+export async function buildLandmarks(ctx, onProgress = () => {}) {
+  await loadFont();
+  const { scene, camera } = ctx.engine;
+  const lib = createMaterialLibrary(ctx);
+  const root = new THREE.Group();
+  root.name = 'landmarks';
+  const map = new Map();
+  const entries = [];
+  let totalTris = 0;
+  const box = new THREE.Box3();
+
+  for (let i = 0; i < LANDMARKS.length; i++) {
+    const def = LANDMARKS[i];
+    const fn = BUILDERS[def.id];
+    if (!fn) continue;
+    const b = new LandmarkBuilder(lib, def, ctx);
+    let info = {};
+    try {
+      info = fn(b, def, ctx) || {};
+    } catch (err) {
+      console.error(`[landmarks] ${def.id} failed`, err);
+      continue;
+    }
+    const { group, tiers, tris } = b.finish(def.id);
+    totalTris += tris;
+    group.position.set(def.pos.x, def.y ?? 0, def.pos.z);
+    group.rotation.y = def.rot || 0;
+    group.updateMatrixWorld(true);
+    root.add(group);
+
+    // static colliders (landmark-local boxes -> world)
+    const cos = Math.cos(group.rotation.y), sin = Math.sin(group.rotation.y);
+    for (const c of b.colliders) {
+      const wx = def.pos.x + c.x * cos + c.z * sin;
+      const wz = def.pos.z - c.x * sin + c.z * cos;
+      addStaticBox(ctx.physics, { x: wx, y: (def.y ?? 0) + c.y, z: wz }, { x: c.hx, y: c.hy, z: c.hz }, group.rotation.y + c.ry);
+    }
+
+    box.makeEmpty();
+    for (const m of tiers.base.children) {
+      m.geometry.computeBoundingBox();
+      box.union(m.geometry.boundingBox);
+    }
+    const size = box.isEmpty() ? new THREE.Vector3(20, 20, 20) : box.getSize(new THREE.Vector3());
+    const center = box.isEmpty() ? new THREE.Vector3() : box.getCenter(new THREE.Vector3());
+    const worldCenter = center.clone().applyMatrix4(group.matrixWorld);
+    const radius = size.length() / 2;
+    const entry = {
+      object: group,
+      def,
+      tiers,
+      height: box.isEmpty() ? 20 : box.max.y,
+      radius,
+      center: worldCenter,
+      lod: info.lod || {},
+      update: info.update || null,
+      state: { near: true, mid: true, visible: true },
+      animated: b.animated,
+    };
+    entries.push(entry);
+    map.set(def.id, { object: group, def, height: entry.height, radius });
+    onProgress((i + 1) / LANDMARKS.length);
+  }
+  scene.add(root);
+  await assets.whenIdle(); // textures decoded before the first frame (no empty-texture uploads)
+
+  const system = {
+    name: 'landmarks',
+    root,
+    stats: { landmarks: entries.length, triangles: totalTris },
+    lib,
+    update(dt) {
+      const night = ctx.sky?.nightFactor ?? 0;
+      NIGHT.value = night;
+      TIME.value = ctx.engine.time;
+      lib.update(night);
+      const q = ctx.quality.settings;
+      const k = LOD_SCALE[q.name] ?? 1;
+      const cam = camera.position;
+      for (const e of entries) {
+        const d = Math.max(0, cam.distanceTo(e.center) - e.radius * 0.5);
+        const near = (e.lod.near ?? 120) * k;
+        const mid = (e.lod.mid ?? 600) * k;
+        const cull = Math.max(e.lod.cull ?? 0, q.drawDistance * 1.3);
+        const visible = d < cull;
+        const showMid = visible && d < mid;
+        e.object.visible = visible;
+        e.tiers.mid.visible = showMid;
+        e.tiers.far.visible = visible && !showMid;
+        e.tiers.near.visible = visible && d < near;
+        if (visible && e.update) e.update(ctx.engine.time, night, e, d);
+      }
+    },
+    dispose() {
+      scene.remove(root);
+      root.traverse((o) => o.geometry?.dispose());
+      lib.dispose();
+    },
+  };
+  ctx.landmarks = map;
+  return system;
+}
