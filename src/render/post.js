@@ -114,8 +114,8 @@ class GradeEffect extends Effect {
         ['uShadowTint', new THREE.Uniform(new THREE.Vector3(0.95, 1.0, 1.06))],
         ['uHighTint', new THREE.Uniform(new THREE.Vector3(1.04, 1.0, 0.94))],
         ['uWarmth', new THREE.Uniform(0.5)],
-        ['uBlackLift', new THREE.Uniform(0.032)],
-        ['uCurve', new THREE.Uniform(0.32)],
+        ['uBlackLift', new THREE.Uniform(0.018)],
+        ['uCurve', new THREE.Uniform(0.36)],
         ['uVibrance', new THREE.Uniform(0.22)],
       ]),
     });
@@ -236,8 +236,8 @@ export function createPost(ctx) {
       api.grade.highTint.set(1.04 + golden * 0.04, 1.0, 0.94 - golden * 0.05).lerp(new THREE.Vector3(1.02, 1.0, 0.97), n);
       api.grade.shadowTint.set(1.0, 1.0, 1.0).lerp(new THREE.Vector3(0.94, 0.98, 1.07), n);
       gradeU.get('uSaturation').value = 1.04 + golden * 0.04 - n * 0.06;
-      bloom.intensity = 0.42 + n * 0.6;
-      bloom.luminanceMaterial.threshold = 1.25 - n * 0.45;
+      bloom.intensity = 0.38 + n * 0.62;
+      bloom.luminanceMaterial.threshold = 1.8 - n * 0.95;
     },
     render(dt) {
       composer.render(dt);

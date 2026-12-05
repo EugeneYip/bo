@@ -261,11 +261,13 @@ void main() {
 		vec3 rd = -V;
 		float fb = wfbFogParams.x;
 		float h0 = max(cameraPosition.y - wfbFogParams.y, -30.0);
-		float k = fb * rd.y * dist;
+		float fdist = dist * dist / (dist + 320.0);
+		float k = fb * rd.y * fdist;
 		float integ = abs(k) > 1e-3 ? (1.0 - exp(-k)) / k : 1.0 - 0.5 * k;
-		float od = fogDensity * exp(-fb * h0) * dist * integ;
+		float od = fogDensity * exp(-fb * h0) * fdist * integ;
 		float ff = (1.0 - exp(-od)) * (wfbFogParams.w > 0.0 ? wfbFogParams.w : 1.0);
-		vec3 fc = fogColor + wfbFogSunColor * pow(max(dot(rd, wfbFogSunDir), 0.0), 5.0) * wfbFogParams.z;
+		float fmu = max(dot(rd, wfbFogSunDir), 0.0);
+		vec3 fc = fogColor + wfbFogSunColor * (pow(fmu, 4.0) * 0.75 + pow(fmu, 32.0) * 1.2) * wfbFogParams.z;
 		col = mix(col, fc, ff);
 	}
 	#ifdef SSR_DEBUG
@@ -312,85 +314,159 @@ class WaterPass extends Pass {
 }
 
 // ----------------------------------------------------------------------------- boats
+// Lofted hulls (flared topsides, V bottom, sheer rising to the bow, transom stern), boot stripe
+// and antifouling by height, decks, cockpits, masts with spreaders, cambered sails with seams.
+// Waterline at y = 0, bow toward -z.
+function paint(g, fn) {
+  const p = g.attributes.position;
+  const arr = new Float32Array(p.count * 3);
+  const c = new THREE.Color();
+  for (let i = 0; i < p.count; i++) {
+    fn(c, p.getX(i), p.getY(i), p.getZ(i));
+    arr.set([c.r, c.g, c.b], i * 3);
+  }
+  g.setAttribute('color', new THREE.BufferAttribute(arr, 3));
+  if (!g.attributes.uv) g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(p.count * 2), 2));
+  return g.index ? g.toNonIndexed() : g;
+}
+const solid = (hex) => {
+  const col = new THREE.Color(hex);
+  return (c) => c.copy(col);
+};
+
+function loftHull({ L, B, D, draft, transom = 0.72, bowRise = 0.35, stations = 14, ribs = 7 }) {
+  const pos = [], idx = [];
+  const ring = [];
+  for (let i = 0; i <= stations; i++) {
+    const t = i / stations; // 0 bow .. 1 stern
+    const z = -L / 2 + t * L;
+    const half = (B / 2) * Math.min(1, Math.pow(Math.sin(Math.min(1, t * 1.7) * Math.PI * 0.5), 0.75)) * (t > 0.75 ? 1 - (1 - transom) * ((t - 0.75) / 0.25) ** 2 : 1);
+    const top = D + bowRise * (1 - t) ** 2;
+    const keel = -draft * (0.55 + 0.45 * Math.sin(Math.min(1, t * 1.15) * Math.PI)) * (t < 0.04 ? t / 0.04 : 1);
+    const pts = [];
+    for (let k = 0; k <= ribs; k++) {
+      const s = k / ribs; // 0 sheer .. 1 keel
+      const x = half * (1.04 - 0.04 * s) * (1 - Math.pow(s, 2.4));
+      const y = top + (keel - top) * (1 - Math.cos((s * Math.PI) / 2)) ** 0.85;
+      pts.push([x, y, z]);
+    }
+    ring.push(pts);
+  }
+  // both sides
+  for (const side of [1, -1]) {
+    const base = pos.length / 3;
+    for (const pts of ring) for (const [x, y, z] of pts) pos.push(x * side, y, z);
+    const W = ribs + 1;
+    for (let i = 0; i < stations; i++)
+      for (let k = 0; k < ribs; k++) {
+        const a = base + i * W + k, b = a + W;
+        if (side > 0) idx.push(a, b, a + 1, a + 1, b, b + 1);
+        else idx.push(a, a + 1, b, a + 1, b + 1, b);
+      }
+  }
+  // transom
+  {
+    const last = ring[stations];
+    const base = pos.length / 3;
+    for (const [x, y, z] of last) pos.push(x, y, z);
+    for (const [x, y, z] of last) pos.push(-x, y, z);
+    const W = ribs + 1;
+    for (let k = 0; k < ribs; k++) idx.push(base + k, base + W + k, base + k + 1, base + k + 1, base + W + k, base + W + k + 1);
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setIndex(idx);
+  g.computeVertexNormals();
+  // deck: strip between the sheer lines, slightly inset
+  const dpos = [], didx = [];
+  for (let i = 0; i <= stations; i++) {
+    const [x, y, z] = ring[i][0];
+    dpos.push(-x * 0.98, y - 0.02, z, x * 0.98, y - 0.02, z);
+    if (i < stations) {
+      const a = i * 2;
+      didx.push(a, a + 2, a + 1, a + 1, a + 2, a + 3);
+    }
+  }
+  const deck = new THREE.BufferGeometry();
+  deck.setAttribute('position', new THREE.Float32BufferAttribute(dpos, 3));
+  deck.setIndex(didx);
+  deck.computeVertexNormals();
+  return { hull: g, deck, ring };
+}
+
+function cambered(luff0, luff1, clew, rows, cols, camber) {
+  // luff from luff0 (tack) to luff1 (head); clew is the aft lower corner; camber along the chord
+  const pos = [], idx = [];
+  const side = new THREE.Vector3();
+  for (let r = 0; r <= rows; r++) {
+    const v = r / rows;
+    const a = new THREE.Vector3().lerpVectors(luff0, luff1, v);
+    const b = new THREE.Vector3().lerpVectors(clew, luff1, v);
+    const chord = a.distanceTo(b);
+    side.set(1, 0, 0);
+    for (let c = 0; c <= cols; c++) {
+      const u = c / cols;
+      const p = new THREE.Vector3().lerpVectors(a, b, u);
+      p.addScaledVector(side, camber * chord * 4 * u * (1 - u) * (0.6 + 0.4 * (1 - v)));
+      pos.push(p.x, p.y, p.z);
+    }
+  }
+  for (let r = 0; r < rows; r++)
+    for (let c = 0; c < cols; c++) {
+      const a = r * (cols + 1) + c, b = a + cols + 1;
+      idx.push(a, b, a + 1, a + 1, b, b + 1);
+    }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setIndex(idx);
+  g.computeVertexNormals();
+  return g;
+}
+
 function sailboatGeometry() {
   const parts = [];
-  const color = (g, c) => {
-    const col = new THREE.Color(c);
-    const n = g.attributes.position.count;
-    const arr = new Float32Array(n * 3);
-    for (let i = 0; i < n; i++) arr.set([col.r, col.g, col.b], i * 3);
-    g.setAttribute('color', new THREE.BufferAttribute(arr, 3));
-    return g;
-  };
-  // hull: lathe-like tapered box, pointed bow toward -z
-  const hullShape = new THREE.Shape();
-  hullShape.moveTo(0, -2.6);
-  hullShape.quadraticCurveTo(0.95, -1.2, 0.85, 1.2);
-  hullShape.lineTo(0.6, 2.2);
-  hullShape.lineTo(-0.6, 2.2);
-  hullShape.lineTo(-0.85, 1.2);
-  hullShape.quadraticCurveTo(-0.95, -1.2, 0, -2.6);
-  const hull = new THREE.ExtrudeGeometry(hullShape, { depth: 0.55, bevelEnabled: true, bevelThickness: 0.12, bevelSize: 0.08, bevelSegments: 2, curveSegments: 6 });
-  hull.rotateX(Math.PI / 2);
-  hull.translate(0, 0.45, 0);
-  parts.push(color(hull, 0xf2f0ea));
-  const stripe = new THREE.BoxGeometry(1.75, 0.08, 3.9).translate(0, 0.12, 0.2);
-  parts.push(color(stripe, 0x1d3557));
-  const mast = new THREE.CylinderGeometry(0.035, 0.05, 7.2, 6).translate(0, 4.0, -0.6);
-  parts.push(color(mast, 0xc9ccd1));
-  const boom = new THREE.CylinderGeometry(0.03, 0.03, 2.6, 5).rotateX(Math.PI / 2).translate(0, 1.4, 0.65);
-  parts.push(color(boom, 0xc9ccd1));
-  // mainsail: triangle with slight camber
-  const sail = new THREE.BufferGeometry();
-  const sv = [];
-  const rows = 6;
-  for (let r = 0; r < rows; r++) {
-    const t0 = r / rows, t1 = (r + 1) / rows;
-    const y0 = 1.45 + t0 * 6.0, y1 = 1.45 + t1 * 6.0;
-    const w0 = 2.5 * (1 - t0), w1 = 2.5 * (1 - t1);
-    const c0 = Math.sin(Math.PI * 0.5) * 0.25 * (1 - t0), c1 = 0.25 * (1 - t1);
-    sv.push(0, y0, -0.6, c0, y0, -0.6 + w0, 0, y1, -0.6);
-    sv.push(c0, y0, -0.6 + w0, c1, y1, -0.6 + w1, 0, y1, -0.6);
-  }
-  sail.setAttribute('position', new THREE.Float32BufferAttribute(sv, 3));
-  sail.computeVertexNormals();
-  sail.setAttribute('uv', new THREE.Float32BufferAttribute(new Array((sv.length / 3) * 2).fill(0), 2));
-  parts.push(color(sail, 0xf7f3e8));
-  const jib = new THREE.BufferGeometry();
-  jib.setAttribute('position', new THREE.Float32BufferAttribute([0, 1.1, -0.65, 0, 6.6, -0.65, 0.15, 1.05, -2.5], 3));
-  jib.computeVertexNormals();
-  jib.setAttribute('uv', new THREE.Float32BufferAttribute([0, 0, 0, 0, 0, 0], 2));
-  parts.push(color(jib, 0xece6d8));
-  const g = mergeGeometries(parts.map((p) => (p.index ? p.toNonIndexed() : p)));
-  return g;
+  const L = 6.6, B = 2.2;
+  const { hull, deck } = loftHull({ L, B, D: 0.62, draft: 0.38, transom: 0.7, bowRise: 0.28 });
+  const top = new THREE.Color(0xf4f2ec), boot = new THREE.Color(0x1d3557), anti = new THREE.Color(0x7a1f1f);
+  parts.push(paint(hull, (c, x, y) => c.copy(y < -0.02 ? anti : y < 0.12 ? boot : top)));
+  parts.push(paint(deck, solid(0xd9d3c4)));
+  // cockpit well and a low cabin trunk
+  parts.push(paint(new THREE.BoxGeometry(1.2, 0.08, 1.6).translate(0, 0.58, 1.6), solid(0x5a4a3a)));
+  parts.push(paint(new THREE.BoxGeometry(1.25, 0.32, 1.5).translate(0, 0.78, -0.35), solid(0xece9e1)));
+  parts.push(paint(new THREE.BoxGeometry(1.27, 0.09, 1.2).translate(0, 0.8, -0.35), solid(0x22303a))); // ports
+  // rig: mast, spreaders, boom, forestay
+  const mastZ = -0.9, mastH = 8.4;
+  parts.push(paint(new THREE.CylinderGeometry(0.045, 0.06, mastH, 6).translate(0, 0.6 + mastH / 2, mastZ), solid(0xc9ccd1)));
+  parts.push(paint(new THREE.BoxGeometry(1.4, 0.04, 0.05).translate(0, 5.4, mastZ), solid(0xc9ccd1)));
+  parts.push(paint(new THREE.CylinderGeometry(0.035, 0.035, 2.8, 5).rotateX(Math.PI / 2).translate(0, 1.55, mastZ + 1.4), solid(0xc9ccd1)));
+  const stay = new THREE.CylinderGeometry(0.01, 0.01, 1, 3);
+  const top3 = new THREE.Vector3(0, 0.6 + mastH - 0.4, mastZ), bow3 = new THREE.Vector3(0, 0.75, -L / 2 + 0.15);
+  stay.translate(0, 0.5, 0).applyMatrix4(new THREE.Matrix4().makeBasis(new THREE.Vector3(1, 0, 0), bow3.clone().sub(top3), new THREE.Vector3(0, 0, 1)).setPosition(top3));
+  parts.push(paint(stay, solid(0x9aa0a6)));
+  // mainsail and jib with camber + seam bands
+  const sailCol = new THREE.Color(0xf6f2e6), seam = new THREE.Color(0xd9d3c3);
+  const seams = (c, x, y) => c.copy(Math.abs(((y * 1.1) % 1) - 0.5) > 0.47 ? seam : sailCol);
+  parts.push(paint(cambered(new THREE.Vector3(0, 1.62, mastZ + 0.05), new THREE.Vector3(0, 0.6 + mastH - 0.2, mastZ + 0.05), new THREE.Vector3(0, 1.62, mastZ + 2.75), 7, 5, 0.08), seams));
+  parts.push(paint(cambered(new THREE.Vector3(0, 0.95, -L / 2 + 0.3), new THREE.Vector3(0, 0.6 + mastH - 1.1, mastZ - 0.1), new THREE.Vector3(0, 1.0, mastZ + 0.9), 6, 4, 0.1), seams));
+  return mergeGeometries(parts);
 }
 
 function motorboatGeometry() {
   const parts = [];
-  const color = (g, c) => {
-    const col = new THREE.Color(c);
-    const n = g.attributes.position.count;
-    const arr = new Float32Array(n * 3);
-    for (let i = 0; i < n; i++) arr.set([col.r, col.g, col.b], i * 3);
-    g.setAttribute('color', new THREE.BufferAttribute(arr, 3));
-    return g;
-  };
-  const s = new THREE.Shape();
-  s.moveTo(0, -6);
-  s.quadraticCurveTo(2.2, -3, 2.0, 3);
-  s.lineTo(1.8, 5.5);
-  s.lineTo(-1.8, 5.5);
-  s.lineTo(-2.0, 3);
-  s.quadraticCurveTo(-2.2, -3, 0, -6);
-  const hull = new THREE.ExtrudeGeometry(s, { depth: 1.4, bevelEnabled: true, bevelThickness: 0.2, bevelSize: 0.15, bevelSegments: 2, curveSegments: 6 });
-  hull.rotateX(Math.PI / 2);
-  hull.translate(0, 1.1, 0);
-  parts.push(color(hull, 0xe9e6df));
-  parts.push(color(new THREE.BoxGeometry(4.25, 0.25, 9.5).translate(0, 0.3, 0.6), 0x8a1c1c));
-  parts.push(color(new THREE.BoxGeometry(3.0, 1.8, 4.2).translate(0, 2.0, 1.2), 0xf4f2ec));
-  parts.push(color(new THREE.BoxGeometry(3.05, 0.6, 4.25).translate(0, 2.35, 1.2), 0x24343f));
-  parts.push(color(new THREE.BoxGeometry(3.3, 0.15, 4.6).translate(0, 2.95, 1.2), 0xdedad2));
-  return mergeGeometries(parts.map((p) => (p.index ? p.toNonIndexed() : p)));
+  const L = 11, B = 3.8;
+  const { hull, deck } = loftHull({ L, B, D: 1.35, draft: 0.75, transom: 0.86, bowRise: 0.55, stations: 16, ribs: 8 });
+  const top = new THREE.Color(0xf1efe9), boot = new THREE.Color(0x8a1c1c), anti = new THREE.Color(0x2a2f36);
+  parts.push(paint(hull, (c, x, y) => c.copy(y < -0.02 ? anti : y < 0.22 ? boot : top)));
+  parts.push(paint(deck, solid(0xcfc6b2)));
+  // cabin with a dark window band, flybridge and rail
+  parts.push(paint(new THREE.BoxGeometry(2.9, 1.5, 4.4).translate(0, 2.05, 0.6), solid(0xf4f2ec)));
+  parts.push(paint(new THREE.BoxGeometry(2.95, 0.55, 4.0).translate(0, 2.3, 0.5), solid(0x1f2b33)));
+  parts.push(paint(new THREE.BoxGeometry(3.1, 0.12, 4.8).translate(0, 2.86, 0.6), solid(0xdedad2)));
+  parts.push(paint(new THREE.BoxGeometry(2.4, 0.5, 0.06).translate(0, 3.15, -1.6), solid(0x1f2b33))); // windscreen
+  parts.push(paint(new THREE.BoxGeometry(0.06, 0.45, 3.6).translate(1.4, 3.1, 0.8), solid(0xc9ccd1)));
+  parts.push(paint(new THREE.BoxGeometry(0.06, 0.45, 3.6).translate(-1.4, 3.1, 0.8), solid(0xc9ccd1)));
+  parts.push(paint(new THREE.CylinderGeometry(0.05, 0.05, 1.6, 5).translate(0, 3.7, 1.6), solid(0xc9ccd1))); // radar mast
+  return mergeGeometries(parts);
 }
 
 // ----------------------------------------------------------------------------- main
@@ -516,7 +592,7 @@ export function createWater(ctx) {
         const bob = Math.sin(t * 0.9 + b.phase) * 0.06;
         _e.set(Math.sin(t * 0.7 + b.phase) * 0.03, b.heading, b.heel + Math.sin(t * 0.5 + b.phase) * 0.03, 'YXZ');
         _q.setFromEuler(_e);
-        _m.compose(_p.set(b.x, level + bob - 0.25, b.z), _q, _s);
+        _m.compose(_p.set(b.x, level + bob, b.z), _q, _s);
         im.setMatrixAt(i, _m);
       });
       im.instanceMatrix.needsUpdate = true;

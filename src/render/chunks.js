@@ -58,6 +58,8 @@ const FOG_FRAGMENT = /* glsl */ `
 		#ifdef FOG_EXP2
 			float fogB = wfbFogParams.x;
 			float fogOd;
+			// aerial perspective ramps in with distance: crisp street level, haze beyond ~400 m
+			fogDist = fogDist * fogDist / ( fogDist + 320.0 );
 			if ( fogB > 0.0 ) {
 				float fogH0 = max( cameraPosition.y - wfbFogParams.y, -30.0 );
 				float fogK = fogB * fogRd.y * fogDist;

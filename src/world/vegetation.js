@@ -376,8 +376,9 @@ function buildTrunk(sp, rng, lod) {
 function buildCrown(sp, rng, lod) {
   const pos = [], nor = [], uv = [], col = [], idx = [];
   const center = new THREE.Vector3(0, sp.cy, 0);
-  const n = Math.round(sp.clusters * (lod ? 0.55 : 1));
-  const cardScale = lod ? 1.3 : 1;
+  // near crowns: more, smaller clusters (reads as foliage, not cardboard); far: few big cards
+  const n = Math.round(sp.clusters * (lod === 2 ? 0.22 : lod ? 0.55 : 1.35));
+  const cardScale = lod === 2 ? 1.75 : lod ? 1.12 : 0.8;
   const tw = 1 / ATLAS_COLS, th = 1 / ATLAS_ROWS;
   const tu = (sp.tile % ATLAS_COLS) * tw, tv = 1 - (Math.floor(sp.tile / ATLAS_COLS) + 1) * th; // canvas y down -> uv y up
   const pushCard = (p, normal, up, w, h, shade, outward) => {
@@ -843,7 +844,7 @@ export function createVegetation(ctx) {
     lib[id] = [];
     for (let v = 0; v < VARIANTS; v++) {
       const vr = new RNG(`${id}-${v}`);
-      const entry = { trunk: [buildTrunk(SPECIES[id], vr, 0), buildTrunk(SPECIES[id], new RNG(`${id}-${v}-l`), 1)], crown: [buildCrown(SPECIES[id], vr, 0), buildCrown(SPECIES[id], new RNG(`${id}-${v}-c`), 1)] };
+      const entry = { trunk: [buildTrunk(SPECIES[id], vr, 0), buildTrunk(SPECIES[id], new RNG(`${id}-${v}-l`), 1)], crown: [buildCrown(SPECIES[id], vr, 0), buildCrown(SPECIES[id], new RNG(`${id}-${v}-c`), 1), buildCrown(SPECIES[id], new RNG(`${id}-${v}-f`), 2)] };
       for (const g of entry.trunk) {
         barkVerts += g.attributes.position.count;
         barkIdx += g.index.count;
@@ -859,7 +860,7 @@ export function createVegetation(ctx) {
   const barkMesh = new THREE.BatchedMesh(N, barkVerts, barkIdx, barkMat);
   const leafMesh = new THREE.BatchedMesh(N, leafVerts, leafIdx, leafMat);
   for (const m of [barkMesh, leafMesh]) {
-    m.castShadow = true;
+    m.castShadow = false;
     m.receiveShadow = true;
     m.sortObjects = false;
     m.perObjectFrustumCulled = true;
@@ -902,6 +903,42 @@ export function createVegetation(ctx) {
     t.crownR = Math.max(sp.rx, sp.ry * 0.6) * sc;
   }
   scene.add(barkMesh, leafMesh);
+
+  // ------------------------------------------------------------------ shadow proxies
+  // Trees cast from simplified twins (far-LOD crown + plain trunk) that only exist on the
+  // shadow layers (5 = sun cascades, 6 = far map): about a third of the shadow-pass triangles.
+  let pbV = 0, pbI = 0, plV = 0, plI = 0;
+  for (const id of SPECIES_IDS) for (const e of lib[id]) {
+    pbV += e.trunk[1].attributes.position.count; pbI += e.trunk[1].index.count;
+    plV += e.crown[2].attributes.position.count; plI += e.crown[2].index.count;
+  }
+  const barkShadow = new THREE.BatchedMesh(N, pbV, pbI, barkMat);
+  const leafShadow = new THREE.BatchedMesh(N, plV, plI, leafMat);
+  barkShadow.customDepthMaterial = barkDepth;
+  leafShadow.customDepthMaterial = leafDepth;
+  const sgid = {};
+  for (const id of SPECIES_IDS) sgid[id] = lib[id].map((e) => ({ trunk: barkShadow.addGeometry(e.trunk[1]), crown: leafShadow.addGeometry(e.crown[2]) }));
+  for (const t of trees) {
+    const ids = sgid[t.species][t.variant];
+    t.sbi = barkShadow.addInstance(ids.trunk);
+    t.sli = leafShadow.addInstance(ids.crown);
+    barkMesh.getMatrixAt(t.bi, _m);
+    barkShadow.setMatrixAt(t.sbi, _m);
+    leafShadow.setMatrixAt(t.sli, _m);
+  }
+  for (const m of [barkShadow, leafShadow]) {
+    m.castShadow = true;
+    m.receiveShadow = false;
+    m.sortObjects = false;
+    m.perObjectFrustumCulled = true;
+    m.layers.set(5);
+    m.layers.enable(6);
+    m.userData.shadowClass = 'all';
+    m.frustumCulled = false;
+  }
+  barkShadow.name = 'trees-bark-shadow';
+  leafShadow.name = 'trees-leaves-shadow';
+  scene.add(barkShadow, leafShadow);
 
   // ------------------------------------------------------------------ contact shadows
   // soft ambient occlusion on the ground: a tight dark ring at the trunk base plus a faint
@@ -1037,7 +1074,7 @@ void main() {`)
     treeGrid.get(k).push(t);
   }
   const lastCover = new THREE.Vector3(1e9, 0, 0);
-  const R_GRASS = 30, R_LEAF = 48;
+  const R_GRASS = 25, R_LEAF = 48;
   const isStreetTree = new Set(trees.filter((t) => t.street));
 
   function rebuildCover(focus) {
@@ -1143,7 +1180,7 @@ void main() {`)
 
   // ------------------------------------------------------------------ Public Garden hedges + beds
   const garden = PARKS.find((p) => p.id === 'publicgarden');
-  const extras = [baseAO, crownAO, lawnMesh];
+  const extras = [baseAO, crownAO, lawnMesh, barkShadow, leafShadow];
   if (garden) {
     // hedges tile the last quarter of the ground atlas via a dedicated cropped texture
     const hedgeMat = new THREE.MeshStandardMaterial({ map: cropTexture(groundTex.image, 384, 0, 128, 128), roughness: 0.95 });
@@ -1216,22 +1253,28 @@ void main() {`)
     const cp = camera.position;
     lastLod.copy(cp);
     const s2 = ctx.quality.settings;
-    const near = s2.name === 'low' ? 70 : s2.name === 'medium' ? 110 : 150;
+    const tier = s2.name;
+    const near = tier === 'low' ? 35 : tier === 'medium' ? 50 : tier === 'ultra' ? 95 : 70;
+    const mid = tier === 'low' ? 90 : tier === 'medium' ? 130 : tier === 'ultra' ? 240 : 170;
     const far = s2.drawDistance;
     for (const t of trees) {
       const d = Math.hypot(t.x - cp.x, t.z - cp.z);
-      const lod = d < near ? 0 : d < far ? 1 : 2;
+      const lod = d < near ? 0 : d < mid ? 1 : d < far ? 2 : 3;
       if (lod === t.lod) continue;
-      if (lod === 2) {
+      if (lod === 3) {
         barkMesh.setVisibleAt(t.bi, false);
         leafMesh.setVisibleAt(t.li, false);
+        barkShadow.setVisibleAt(t.sbi, false);
+        leafShadow.setVisibleAt(t.sli, false);
       } else {
         const ids = gid[t.species][t.variant];
-        if (t.lod === 2) {
+        if (t.lod === 3) {
           barkMesh.setVisibleAt(t.bi, true);
           leafMesh.setVisibleAt(t.li, true);
+          barkShadow.setVisibleAt(t.sbi, true);
+          leafShadow.setVisibleAt(t.sli, true);
         }
-        barkMesh.setGeometryIdAt(t.bi, ids.trunk[lod]);
+        barkMesh.setGeometryIdAt(t.bi, ids.trunk[Math.min(lod, 1)]);
         leafMesh.setGeometryIdAt(t.li, ids.crown[lod]);
       }
       t.lod = lod;

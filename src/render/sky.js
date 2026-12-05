@@ -78,6 +78,9 @@ export function createSky(ctx) {
   sun.shadow.bias = -0.00012;
   sun.shadow.normalBias = 0.07;
   sun.shadow.radius = 1.6;
+  // cascades render layer 0 (default) + layer 5 (shadow-only proxies, e.g. simplified tree crowns)
+  sun.shadow.camera.layers.set(0);
+  sun.shadow.camera.layers.enable(5);
   scene.add(sun);
 
   // coarse far-shadow carrier (zero intensity; blended in beyond the cascades by chunks.js)
@@ -216,11 +219,26 @@ export function createSky(ctx) {
     const sm = renderer.shadowMap;
     const orig = sm.render.bind(sm);
     // debug: ?shadowprofile lists the heaviest shadow casters in ctx.engine.stats.shadowProfile
+    let mainFrame = -1;
     const profile = typeof location !== 'undefined' && new URLSearchParams(location.search).has('shadowprofile') ? {} : null;
     if (profile) {
       const rbd = renderer.renderBufferDirect.bind(renderer);
+      const mainProfile = {};
       renderer.renderBufferDirect = (c, sc2, geo, mat, obj, grp) => {
-        if (!shadowStats.inPass) return rbd(c, sc2, geo, mat, obj, grp);
+        if (!shadowStats.inPass) {
+          if (mainFrame !== ctx.engine.frame) {
+            mainFrame = ctx.engine.frame;
+            for (const k in mainProfile) delete mainProfile[k];
+          }
+          const t2 = renderer.info.render.triangles;
+          rbd(c, sc2, geo, mat, obj, grp);
+          let top2 = obj;
+          while (top2.parent && top2.parent.type !== 'Scene') top2 = top2.parent;
+          const k2 = `${top2.name || top2.type}/${obj.name || obj.type}`;
+          mainProfile[k2] = (mainProfile[k2] || 0) + renderer.info.render.triangles - t2;
+          ctx.engine.stats.mainProfile = Object.entries(mainProfile).sort((x, y) => y[1] - x[1]).slice(0, 16);
+          return;
+        }
         const t1 = renderer.info.render.triangles;
         rbd(c, sc2, geo, mat, obj, grp);
         let top = obj;
