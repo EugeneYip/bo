@@ -9,7 +9,7 @@ import { createSignalController } from './signalctl.js';
 import { buildAcorn, buildGasLamp } from './models/lamps.js';
 import { buildSignalPole, buildSignalArm, buildSignalHead, buildPedHead } from './models/signals.js';
 import {
-  buildHydrant, buildMailbox, buildNewsbox, buildCompactor, buildBench, buildBollard, buildMeter, buildPayStation, buildPlanter, buildCafeTable, buildCafeChair, buildUmbrella,
+  buildHydrant, buildMailbox, buildNewsbox, buildCompactor, buildBench, buildBollard, buildMeter, buildPayStation, buildPlanter, buildCafeTable, buildCafeChair, buildUmbrella, buildBikeHoop, buildFireAlarm,
 } from './models/furniture.js';
 import { buildHeadhouse, buildPylon, buildEntrance, buildShelterFrame, buildShelterGlass } from './models/transit.js';
 import {
@@ -59,6 +59,8 @@ const SPECS = {
   umbrellaGreen: [(l) => buildUmbrella(l, [0x24452f, 0xe9e1cc]), [26, Infinity], 200],
   umbrellaRed: [(l) => buildUmbrella(l, [0x7a1d22, 0xe9e1cc]), [26, Infinity], 200],
   bike: [buildBike, [20, Infinity], 120],
+  bikeHoop: [buildBikeHoop, [16, Infinity], 100],
+  fireAlarm: [buildFireAlarm, [20, Infinity], 140],
   dockPost: [buildDockPost, [18, Infinity], 110],
   bikeKiosk: [() => buildBikeKiosk(), [Infinity], 150],
   headhouse: [buildHeadhouse, [45, 160, Infinity], 600],

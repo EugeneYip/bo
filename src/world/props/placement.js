@@ -407,8 +407,13 @@ export function planProps(ctx, opts = {}) {
     put('pylon', x, y, z, rot);
     cyl(x, y, z, 0.1, 3.8);
     occ.add(x, z, 0.4);
-    sign(panels, x, y + PYLON.roundelY, z, rot, PYLON.roundelSize, PYLON.roundelSize, 'troundel', 'troundel');
-    sign(panels, x, y + PYLON.panelY, z, rot, PYLON.panelW, PYLON.panelH, `station:${st.name}`, `station:${st.name}`);
+    // faces sit just outside the drum / lightbox on both sides
+    const fx = -Math.sin(rot), fz = -Math.cos(rot);
+    for (const sd of [1, -1]) {
+      const r2 = sd > 0 ? rot : rot + Math.PI;
+      sign(panels, x + fx * 0.056 * sd, y + PYLON.roundelY, z + fz * 0.056 * sd, r2, PYLON.roundelSize, PYLON.roundelSize, 'troundel', 'back');
+      sign(panels, x + fx * 0.056 * sd, y + PYLON.panelY, z + fz * 0.056 * sd, r2, PYLON.panelW, PYLON.panelH, `station:${st.name}`, 'back');
+    }
   }
 
   // ---------------------------------------------------------------- bike share docks near stations
@@ -536,7 +541,7 @@ export function planProps(ctx, opts = {}) {
           const h = hash2(Math.round(p.x), Math.round(p.z), 17);
           const rot = faceRot(-p.nx, -p.nz);
           const y = walkY(p.x, p.z);
-          if (/Newbury|Hanover|Charles/.test(road.name) && h < 0.42 * density) {
+          if (/Newbury|Hanover|Charles|Boylston/.test(road.name) && h < 0.42 * density) {
             // café cluster: two tables with chairs, one umbrella
             if (!occ.free(p.x, p.z, 2.0)) return;
             occ.add(p.x, p.z, 2.0);
@@ -554,6 +559,53 @@ export function planProps(ctx, opts = {}) {
             const pr = alignX(p.tx, p.tz);
             put('planter', p.x, y, p.z, pr);
             box(p.x, y + 0.3, p.z, 0.8, 0.35, 0.4, pr);
+            occ.add(p.x, p.z, 1.0);
+          }
+        });
+      }
+      // mid-block furniture on commercial streets: bike hoops, fire-alarm boxes, bins, news boxes, benches
+      if ((road.type === 'street' || road.type === 'avenue' || road.type === 'boulevard') && COMMERCIAL.has(dm)) {
+        walkRoadSide(road, side, 10.5 / density, road.w / 2 + 0.75, 6 + (side > 0 ? 5 : 0), (p) => {
+          if (nearIntersection(p.x, p.z, 8) || isWater(p.x, p.z) || inPark(p.x, p.z)) return;
+          const h = hash2(Math.round(p.x * 1.7), Math.round(p.z * 1.7), 29);
+          const y = walkY(p.x, p.z);
+          const toWalk = faceRot(p.nx, p.nz);
+          if (h < 0.14) {
+            if (!occ.free(p.x, p.z, 1.7)) return;
+            occ.add(p.x, p.z, 1.7);
+            for (const t of [-0.95, 0, 0.95]) {
+              const x = p.x + p.tx * t + p.nx * 0.35, z = p.z + p.tz * t + p.nz * 0.35;
+              put('bikeHoop', x, y, z, alignX(p.nx, p.nz));
+              cyl(x, y, z, 0.05, 0.85);
+              if (hash2(Math.round(x * 5), Math.round(z * 5), 31) < 0.45) {
+                put('bike', x + p.tx * 0.2, y, z + p.tz * 0.2, faceRot(-p.nx, -p.nz) + (t - 0.1) * 0.05, { knock: true });
+              }
+            }
+          } else if (h < 0.2) {
+            if (!occ.free(p.x, p.z, 0.5)) return;
+            put('fireAlarm', p.x, y, p.z, toWalk);
+            cyl(p.x, y, p.z, 0.08, 2.0);
+            occ.add(p.x, p.z, 0.4);
+          } else if (h < 0.3) {
+            if (!occ.free(p.x, p.z, 1.2)) return;
+            put('compactor', p.x, y, p.z, toWalk, { knock: true });
+            const ox = Math.cos(toWalk) * 0.72, oz = -Math.sin(toWalk) * 0.72;
+            if (h < 0.26) put('compactorBlue', p.x + ox, y, p.z + oz, toWalk, { knock: true });
+            occ.add(p.x, p.z, 1.1);
+          } else if (h < 0.36) {
+            if (!occ.free(p.x, p.z, 0.9)) return;
+            const v = h < 0.33 ? 'newsrowA' : 'newsrowB';
+            put(v, p.x, y, p.z, toWalk, { knock: true });
+            occ.add(p.x, p.z, 0.85);
+            const hdr = v === 'newsrowA' ? ['news0', 'news1', 'news2'] : ['news3', 'news4', 'news0'];
+            const fx = -Math.sin(toWalk), fz = -Math.cos(toWalk);
+            for (let i = 0; i < 3; i++) {
+              const lx = (i - 1) * 0.5;
+              sign(signs, p.x + Math.cos(toWalk) * lx + fx * 0.205, y + 0.83, p.z - Math.sin(toWalk) * lx + fz * 0.205, toWalk, 0.4, 0.1, hdr[i], 'back');
+            }
+          } else if (h < 0.42 && road.sw >= 4) {
+            if (!occ.free(p.x, p.z, 1.1)) return;
+            put('bench', p.x + p.nx * 0.1, y, p.z + p.nz * 0.1, toWalk, { knock: true });
             occ.add(p.x, p.z, 1.0);
           }
         });

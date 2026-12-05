@@ -47,7 +47,7 @@ export function buildMailbox(lod = 0) {
   for (const sx of [-1, 1]) for (const sz of [-1, 1]) k.boxB(0.05, y0 + 0.15, 0.05, blue, sx * (w / 2 - 0.04), -0.15, sz * (d / 2 - 0.04));
   k.boxB(w, h - w / 2, d, blue, 0, y0, 0);
   // rounded top
-  k.add(new THREE.CylinderGeometry(w / 2, w / 2, d, lod === 0 ? 20 : 8, 1, false, -Math.PI / 2, Math.PI).rotateX(Math.PI / 2).rotateY(Math.PI / 2), blue, T(0, y0 + h - w / 2, 0));
+  k.add(new THREE.CylinderGeometry(w / 2, w / 2, d, lod === 0 ? 20 : 8, 1, false, -Math.PI / 2, Math.PI).rotateX(-Math.PI / 2), blue, T(0, y0 + h - w / 2, 0));
   // pull-down chute handle
   k.box(0.36, 0.11, 0.06, blue, 0, y0 + h - 0.28, -d / 2 - 0.03, [-0.35, 0, 0]);
   if (lod === 0) {
@@ -64,14 +64,15 @@ export function buildNewsbox(lod = 0, variant = 0) {
   const k = new Kit();
   const body = surf(S.red, { color: NEWS_COLORS[variant % NEWS_COLORS.length], rough: 0.45, metal: 0.1 });
   const w = 0.44, d = 0.4;
-  k.boxB(0.36, 0.42, 0.3, S.darkSteel, 0, -0.15, 0);
+  for (const sx of [-1, 1]) for (const sz of [-1, 1]) k.boxB(0.035, 0.44, 0.035, S.darkSteel, sx * 0.17, -0.15, sz * 0.15);
+  k.boxB(0.38, 0.03, 0.34, S.darkSteel, 0, 0.06, 0);
   k.boxB(w, 0.62, d, body, 0, 0.27, 0);
   k.boxB(w + 0.02, 0.04, d + 0.02, body, 0, 0.89, 0);
   // window + coin mechanism
   k.box(w - 0.08, 0.26, 0.01, S.glassDark, 0, 0.62, -d / 2 - 0.004);
   if (lod === 0) {
     k.box(w - 0.06, 0.03, 0.03, S.darkSteel, 0, 0.47, -d / 2 - 0.012);
-    k.box(0.1, 0.12, 0.04, silver, 0.12, 0.8, -d / 2 - 0.02);
+    k.box(0.1, 0.07, 0.04, silver, 0.13, 0.42, -d / 2 - 0.02);
     // paper visible behind the glass
     k.box(w - 0.12, 0.2, 0.01, surf(S.white, { color: 0xd9d4c6 }), 0, 0.6, -d / 2 + 0.02, [0.15, 0, 0]);
   }
@@ -262,3 +263,40 @@ export function buildUmbrella(lod = 0, palette = [0x24452f, 0xe9e1cc]) {
 }
 
 export { roundRectShape };
+
+/** Inverted-U galvanized bike hoop (spans x). */
+export function buildBikeHoop(lod = 0) {
+  const k = new Kit();
+  const pts = [];
+  const n = lod === 0 ? 10 : 4;
+  pts.push(new THREE.Vector3(-0.36, -0.15, 0));
+  pts.push(new THREE.Vector3(-0.36, 0.62, 0));
+  for (let i = 1; i < n; i++) {
+    const a = Math.PI - (i / n) * Math.PI;
+    pts.push(new THREE.Vector3(Math.cos(a) * 0.36, 0.62 + Math.sin(a) * 0.24, 0));
+  }
+  pts.push(new THREE.Vector3(0.36, 0.62, 0));
+  pts.push(new THREE.Vector3(0.36, -0.15, 0));
+  k.add(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts, false, 'centripetal'), lod === 0 ? 28 : 10, 0.03, lod === 0 ? 8 : 5, false), surf(S.galv, { color: 0xb3b8ba, rough: 0.35, metal: 0.7 }));
+  return k.build();
+}
+
+/** Boston fire-alarm call box: red cast-iron box on a post with a lamp on top. Faces -z. */
+export function buildFireAlarm(lod = 0) {
+  const k = new Kit();
+  const red = surf(S.red, { color: 0xb5161b, rough: 0.35 });
+  const seg = lod === 0 ? 12 : 6;
+  k.lathe([[0, -0.15], [0.13, -0.15], [0.13, 0.05], [0.1, 0.1], [0.075, 0.2], [0.06, 0.25]], S.ironBlack, seg);
+  k.cyl(0.05, 0.06, 1.05, surf(S.ironBlack, { color: 0x2b302e }), seg, 0, 0.25);
+  k.box(0.34, 0.44, 0.22, red, 0, 1.5, 0);
+  k.add(new THREE.CylinderGeometry(0.17, 0.17, 0.22, lod === 0 ? 14 : 6, 1, false, -Math.PI / 2, Math.PI).rotateX(-Math.PI / 2), red, T(0, 1.72, 0));
+  if (lod === 0) {
+    k.box(0.22, 0.26, 0.02, surf(red, { color: 0x9c1216 }), 0, 1.48, -0.115);
+    k.box(0.1, 0.035, 0.03, S.brass, 0, 1.6, -0.125);
+    k.box(0.26, 0.04, 0.02, surf(S.brass, { color: 0xc9a24a }), 0, 1.33, -0.115);
+  }
+  k.cyl(0.04, 0.05, 0.06, S.ironBlack, 8, 0, 1.88);
+  k.sphere(0.075, { color: 0xff3a1c, rough: 0.2, ch: 9, grime: 0 }, lod === 0 ? 12 : 6, lod === 0 ? 8 : 4, 0, 2.0, 0, [1, 1.2, 1]);
+  k.cyl(0.02, 0.06, 0.06, S.ironBlack, 8, 0, 2.08);
+  return k.build();
+}

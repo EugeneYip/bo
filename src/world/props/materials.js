@@ -12,9 +12,9 @@ import * as THREE from 'three';
 export const PROP_UNIFORMS = {
   uNight: { value: 0 },
   uTime: { value: 0 },
-  uLampColor: { value: new THREE.Color(1.0, 0.62, 0.3) },
-  uLampGain: { value: 7.0 },
-  uSignalGain: { value: 5.5 },
+  uLampColor: { value: new THREE.Color(1.0, 0.5, 0.17) },
+  uLampGain: { value: 2.8 },
+  uSignalGain: { value: 3.4 },
   uSkyColor: { value: new THREE.Color(0.55, 0.68, 0.85) },
 };
 
@@ -262,7 +262,12 @@ totalEmissiveRadiance += diffuseColor.rgb * (0.18 + uNight * 1.6);`);
 /** Additive warm light pool on the ground under street lamps (night only). */
 export function createLightPoolMaterial() {
   const m = new THREE.ShaderMaterial({
-    uniforms: { uNight: PROP_UNIFORMS.uNight, uColor: { value: new THREE.Color(1.0, 0.6, 0.28) }, uGain: { value: 0.55 } },
+    uniforms: {
+      ...THREE.UniformsUtils.clone(THREE.UniformsLib.fog),
+      uNight: PROP_UNIFORMS.uNight,
+      uColor: { value: new THREE.Color(1.0, 0.6, 0.28) },
+      uGain: { value: 0.55 },
+    },
     vertexShader: /* glsl */ `
       varying vec2 vUv;
       varying float vSeed;
