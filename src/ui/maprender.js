@@ -82,7 +82,7 @@ export function buildMapData(ctx) {
   for (const w of WATER) addSmoothPoly(data.water, w.poly);
   for (const p of PARKS) {
     if (p.kind === 'plaza') addPoly(data.plazas, p.poly);
-    else addSmoothPoly(data.parks, p.poly, 0.3);
+    else addSmoothPoly(data.parks, p.poly, 0.12);
     const c = polyCentroid(p.poly);
     data.parkList.push({ id: p.id, name: p.name, kind: p.kind, poly: p.poly, x: c.x, z: c.z, path: polyPath(p.poly, true) });
   }
@@ -361,6 +361,14 @@ export function drawLabels(g, data, v, pal, opt = {}) {
     project(v, wl.x, wl.z, _p);
     if (!onScreen(_p.x, _p.y, 200)) continue;
     const fs = Math.round(Math.min(22, Math.max(10, 11 + s * 7)) * wl.size);
+    if (opt.exclude) {
+      // rough extent of the (possibly rotated) label; skip if it runs under UI chrome
+      const half = wl.name.length * fs * 0.5, ang = wl.rot + v.rot;
+      const ex = Math.abs(Math.cos(ang)) * half + fs, ey = Math.abs(Math.sin(ang)) * half + fs;
+      let hit = false;
+      for (const b of opt.exclude) if (_p.x + ex > b.x && _p.x - ex < b.x + b.w && _p.y + ey > b.y && _p.y - ey < b.y + b.h) hit = true;
+      if (hit) continue;
+    }
     g.save();
     g.translate(_p.x, _p.y);
     g.rotate(wl.rot + v.rot);
@@ -380,7 +388,7 @@ export function drawLabels(g, data, v, pal, opt = {}) {
       project(v, d.x, d.z, _p);
       if (!onScreen(_p.x, _p.y, 120)) continue;
       const name = d.name.toUpperCase();
-      const w = name.length * fs * 0.62;
+      const w = g.measureText(name).width + fs * 0.28 * (name.length - 1) + 6;
       // try the centroid, then nudge inward / around UI panels rather than dropping it
       const lo = m + w / 2, hi = v.w - m - w / 2;
       let placed = false;
