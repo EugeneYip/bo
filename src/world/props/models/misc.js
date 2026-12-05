@@ -1,0 +1,239 @@
+import * as THREE from 'three';
+import { Kit, S, CH, T, surf } from '../kit.js';
+
+// Iron park fence, construction gear, utility poles + wires, bike share, sign posts.
+
+const iron = S.ironBlack;
+
+/** Fence panel spanning x in [-1.2, 1.2] (scale x per instance), spear-top pickets on a granite curb. */
+export const FENCE_PANEL = 2.4;
+export function buildFencePanel(lod = 0) {
+  const k = new Kit();
+  const L = FENCE_PANEL;
+  k.boxB(L, 0.4, 0.34, surf(S.granite, { color: 0x8e8880 }), 0, -0.2, 0);
+  const ry = lod === 2 ? [0.32, 1.02] : [0.3, 0.98];
+  for (const y of ry) k.box(L, 0.045, 0.03, iron, 0, y, 0);
+  const n = lod === 0 ? 18 : lod === 1 ? 12 : 8;
+  for (let i = 0; i < n; i++) {
+    const x = -L / 2 + (L / n) * (i + 0.5);
+    const pw = lod === 0 ? 0.022 : 0.03;
+    k.box(pw, 0.98, pw, iron, x, 0.2 + 0.49, 0);
+    if (lod === 0) k.add(new THREE.ConeGeometry(0.03, 0.12, 4).rotateY(Math.PI / 4), iron, T(x, 1.24, 0));
+    else if (lod === 1) k.add(new THREE.ConeGeometry(0.035, 0.1, 3), iron, T(x, 1.22, 0));
+  }
+  if (lod === 0) {
+    // decorative rings between the rails
+    for (let i = 0; i < n - 1; i += 2) {
+      const x = -L / 2 + (L / n) * (i + 1);
+      k.torus(0.045, 0.008, iron, 3, 10, x, 0.38, 0, null);
+    }
+  }
+  return k.build();
+}
+
+export function buildFencePost(lod = 0) {
+  const k = new Kit();
+  k.boxB(0.09, 1.35, 0.09, iron, 0, 0, 0);
+  k.boxB(0.13, 0.05, 0.13, iron, 0, 1.3, 0);
+  if (lod === 0) {
+    k.lathe([[0, 1.35], [0.05, 1.35], [0.035, 1.38], [0.055, 1.43, 1], [0.035, 1.48], [0.0, 1.52]], iron, 10);
+  } else k.sphere(0.05, iron, 6, 4, 0, 1.42);
+  return k.build();
+}
+
+/** Granite gate pillar with a cap (park entrances). */
+export function buildGatePillar(lod = 0) {
+  const k = new Kit();
+  const g = surf(S.granite, { color: 0x9a948a });
+  k.boxB(0.75, 0.3, 0.75, g, 0, -0.15, 0);
+  k.boxB(0.62, 2.0, 0.62, g, 0, 0.15, 0);
+  k.boxB(0.78, 0.14, 0.78, surf(g, { color: 0xa59f95 }), 0, 2.15, 0);
+  k.add(new THREE.ConeGeometry(0.5, 0.28, 4).rotateY(Math.PI / 4), g, T(0, 2.43, 0));
+  if (lod === 0) for (let i = 1; i < 4; i++) k.box(0.64, 0.025, 0.64, surf(g, { color: 0x8a847a }), 0, 0.15 + i * 0.5, 0);
+  return k.build();
+}
+
+export function buildCone(lod = 0) {
+  const k = new Kit();
+  const o = surf(S.orange, { color: 0xf2581b, rough: 0.6 });
+  const w = surf(S.white, { color: 0xf1f1ee, rough: 0.3 });
+  k.boxB(0.38, 0.035, 0.38, surf(o, { color: 0x2a2a2a }), 0, 0, 0);
+  const seg = lod === 0 ? 16 : 7;
+  k.add(new THREE.CylinderGeometry(0.035, 0.15, 0.68, seg, 1, true).translate(0, 0.37, 0), o);
+  if (lod === 0) {
+    k.add(new THREE.CylinderGeometry(0.084, 0.1, 0.12, seg, 1, true).translate(0, 0.43, 0).scale(1.02, 1, 1.02), w);
+    k.add(new THREE.CylinderGeometry(0.06, 0.07, 0.07, seg, 1, true).translate(0, 0.585, 0).scale(1.03, 1, 1.03), w);
+  }
+  return k.build();
+}
+
+/** Orange-and-white channelizer drum. */
+export function buildDrum(lod = 0) {
+  const k = new Kit();
+  const seg = lod === 0 ? 18 : 8;
+  k.cyl(0.36, 0.36, 0.08, S.rubber, seg, 0, 0);
+  const bands = [0xf2581b, 0xf2f2ef, 0xf2581b, 0xf2f2ef, 0xf2581b];
+  for (let i = 0; i < 5; i++) k.add(new THREE.CylinderGeometry(0.27 - i * 0.004, 0.28 - i * 0.004, 0.17, seg, 1, i > 0).translate(0, 0.16 + i * 0.17, 0), { color: bands[i], rough: i % 2 ? 0.3 : 0.6, grime: 0.6 });
+  k.cyl(0.25, 0.26, 0.04, surf(S.orange, { color: 0xf2581b }), seg, 0, 0.92);
+  k.cyl(0.05, 0.08, 0.06, surf(S.orange, { color: 0xf2581b }), 8, 0, 0.96);
+  return k.build();
+}
+
+/** Type III barricade: two A-frame legs, three boards (striped faces via sign instances). */
+export const BARRICADE = { w: 1.9, boards: [0.45, 0.85, 1.25], boardH: 0.2 };
+export function buildBarricade() {
+  const k = new Kit();
+  const leg = surf(S.galv, { color: 0xb8bcbd });
+  for (const sx of [-1, 1]) {
+    const x = sx * (BARRICADE.w / 2 - 0.25);
+    k.bar(new THREE.Vector3(x, 0, -0.35), new THREE.Vector3(x, 1.38, 0), 0.05, 0.035, leg);
+    k.bar(new THREE.Vector3(x, 0, 0.35), new THREE.Vector3(x, 1.38, 0), 0.05, 0.035, leg);
+    k.boxB(0.12, 0.06, 0.8, S.rubber, x, 0, 0);
+  }
+  for (const y of BARRICADE.boards) k.box(BARRICADE.w, BARRICADE.boardH, 0.025, S.white, 0, y, 0);
+  return k.build();
+}
+
+/** Folding sign stand for the diamond "road work" sign (face mounted at y 1.25). */
+export function buildSignStand() {
+  const k = new Kit();
+  const m = surf(S.galv, { color: 0xb0b4b5 });
+  k.bar(new THREE.Vector3(-0.35, 0, -0.3), new THREE.Vector3(0, 0.75, 0), 0.03, 0.03, m);
+  k.bar(new THREE.Vector3(0.35, 0, -0.3), new THREE.Vector3(0, 0.75, 0), 0.03, 0.03, m);
+  k.bar(new THREE.Vector3(0, 0, 0.45), new THREE.Vector3(0, 0.75, 0), 0.03, 0.03, m);
+  k.box(0.04, 1.35, 0.03, m, 0, 0.9, 0.015);
+  for (const x of [-0.35, 0.35]) k.boxB(0.14, 0.05, 0.14, S.rubber, x, 0, -0.3);
+  return k.build();
+}
+
+/** Wooden utility pole: crossarm along x (wires run along z), cobra-head light reaching over -x.
+ *  variant 1 adds a transformer can. */
+export const UTIL = { h: 10.2, armY: 9.6, wires: [[-1.05, 9.72], [1.05, 9.72], [0, 10.32]], cable: [0, 7.2] };
+export function buildUtilityPole(lod = 0, variant = 0) {
+  const k = new Kit();
+  const seg = lod === 0 ? 10 : 6;
+  k.cyl(0.11, 0.15, UTIL.h + 0.3, S.pole, seg, 0, -0.3);
+  k.box(2.4, 0.11, 0.09, surf(S.woodRaw, { color: 0x6a5642 }), 0, UTIL.armY, 0);
+  if (lod < 2) {
+    const ins = surf(S.white, { color: 0x6f8f86, rough: 0.2 });
+    for (const [x, y] of UTIL.wires) k.cyl(0.035, 0.045, 0.12, ins, 6, x, y - 0.1);
+    k.bar(new THREE.Vector3(-0.7, UTIL.armY - 0.03, 0.06), new THREE.Vector3(0, UTIL.armY - 0.7, 0.06), 0.04, 0.02, S.galv);
+    k.bar(new THREE.Vector3(0.7, UTIL.armY - 0.03, 0.06), new THREE.Vector3(0, UTIL.armY - 0.7, 0.06), 0.04, 0.02, S.galv);
+    k.box(0.2, 0.08, 0.12, S.darkSteel, 0, UTIL.cable[1], 0);
+    // cobra-head light arm over the street (-x)
+    k.add(new THREE.CylinderGeometry(0.035, 0.04, 1.8, 6).rotateZ(Math.PI / 2 + 0.15), S.galv, T(-0.85, 7.95, 0));
+    k.add(new THREE.SphereGeometry(0.22, lod === 0 ? 12 : 6, 6).scale(1.6, 0.4, 0.85), S.galv, T(-1.95, 8.05, 0));
+    k.add(new THREE.SphereGeometry(0.18, lod === 0 ? 12 : 6, 4, 0, Math.PI * 2, Math.PI / 2, Math.PI / 2).scale(1.5, 0.35, 0.8), S.lampGlass, T(-1.95, 8.02, 0));
+    if (variant === 1) {
+      k.cyl(0.28, 0.28, 0.85, surf(S.galv, { color: 0x7d8586 }), seg, 0.36, 8.3, 0);
+      k.cyl(0.29, 0.29, 0.06, S.darkSteel, seg, 0.36, 9.15, 0);
+    }
+  }
+  return k.build();
+}
+
+/** Wire span: unit length along -z (scale z per instance), three primaries + one sagging telecom cable. */
+export function buildWireSpan() {
+  const k = new Kit();
+  const segs = 10;
+  const wire = { color: 0x1a1a1a, rough: 0.6, metal: 0.2, grime: 0 };
+  const lines = [...UTIL.wires.map(([x, y]) => [x, y, 0.45, 0.018]), [UTIL.cable[0], UTIL.cable[1], 0.7, 0.035]];
+  for (const [x, y, sag, th] of lines) {
+    for (let i = 0; i < segs; i++) {
+      const t0 = i / segs, t1 = (i + 1) / segs;
+      const y0 = y - sag * 4 * t0 * (1 - t0), y1 = y - sag * 4 * t1 * (1 - t1);
+      const g = new THREE.BoxGeometry(th, th, 1);
+      const pos = g.attributes.position;
+      for (let v = 0; v < pos.count; v++) {
+        const zz = pos.getZ(v);
+        const t = zz < 0 ? t0 : t1;
+        const yy = (zz < 0 ? y0 : y1) + pos.getY(v);
+        pos.setXYZ(v, x + pos.getX(v), yy, -t);
+      }
+      g.computeVertexNormals();
+      k.add(g, wire);
+    }
+  }
+  return k.build();
+}
+
+/** Generic share bike (step-through, fenders, front basket). Faces -z. */
+export function buildBike(lod = 0) {
+  const k = new Kit();
+  const fr = surf(S.galv, { color: 0x2f7480, rough: 0.35, metal: 0.4 });
+  const dark = S.plasticBlack;
+  const R = 0.33, wz = 0.56, hubY = R;
+  const wseg = lod === 0 ? 20 : 8;
+  for (const z of [-wz, wz]) {
+    k.torus(R - 0.02, 0.024, S.rubber, lod === 0 ? 6 : 3, wseg, 0, hubY, z, [0, Math.PI / 2, 0]);
+    k.torus(R - 0.05, 0.01, S.steel, 3, wseg, 0, hubY, z, [0, Math.PI / 2, 0]);
+    k.cyl(0.04, 0.04, 0.09, S.darkSteel, 8, -0.045, hubY, z, [0, 0, Math.PI / 2]);
+    if (lod === 0) {
+      for (let i = 0; i < 8; i++) {
+        const a = (i / 8) * Math.PI * 2;
+        k.bar(new THREE.Vector3(0, hubY, z), new THREE.Vector3(0, hubY + Math.cos(a) * (R - 0.05), z + Math.sin(a) * (R - 0.05)), 0.004, 0.004, S.steel);
+      }
+      // fender arc
+      k.torus(R + 0.03, 0.025, fr, 3, 10, 0, hubY, z, [0, Math.PI / 2, 0], Math.PI * 0.75);
+    }
+  }
+  const P = (y, z) => new THREE.Vector3(0, y, z);
+  const head = P(0.86, -0.38), bb = P(0.3, 0.02), seat = P(0.86, 0.18);
+  k.tube([head, P(0.55, -0.22), bb], 0.03, fr, 6, 4);
+  k.bar(bb, seat, 0.038, 0.038, fr);
+  k.bar(bb, P(hubY, wz), 0.025, 0.025, fr);
+  k.bar(seat.clone().add(P(-0.12, 0.03)), P(hubY, wz), 0.022, 0.022, fr);
+  k.bar(P(hubY, -wz), head, 0.03, 0.03, fr);
+  k.bar(head, P(1.06, -0.32), 0.03, 0.03, dark);
+  k.box(0.56, 0.025, 0.025, dark, 0, 1.06, -0.3);
+  k.box(0.17, 0.05, 0.27, dark, 0, 0.92, 0.2);
+  // front basket
+  k.boxB(0.36, 0.2, 0.28, surf(S.darkSteel, { color: 0x30363a }), 0, 0.82, -0.62);
+  // chain guard
+  k.box(0.04, 0.12, 0.42, fr, 0.08, 0.3, 0.24);
+  // kickstand-free: dock holds the bike; front fork lug
+  k.box(0.06, 0.12, 0.08, dark, 0, 0.55, -0.66);
+  return k.build();
+}
+
+/** One docking point: low post with lock head and LED; faces -z (bike slots in from -z). */
+export function buildDockPost(lod = 0) {
+  const k = new Kit();
+  const g = surf(S.galv, { color: 0x6b7378 });
+  k.boxB(0.6, 0.06, 0.9, surf(S.darkSteel, { color: 0x3a3f43 }), 0, -0.02, 0.15);
+  k.boxB(0.14, 0.62, 0.18, g, 0, 0, 0.2);
+  k.add(new THREE.BoxGeometry(0.16, 0.24, 0.3).rotateX(0.35), g, T(0, 0.66, 0.1));
+  if (lod === 0) k.box(0.05, 0.02, 0.02, { color: 0x34e07a, ch: CH.SCREEN, grime: 0 }, 0, 0.78, 0.0);
+  return k.build();
+}
+
+export const KIOSK = { panelY: 1.25, panelW: 0.62, panelH: 0.93 };
+export function buildBikeKiosk() {
+  const k = new Kit();
+  const g = surf(S.galv, { color: 0x2f7480, rough: 0.35, metal: 0.35 });
+  k.boxB(0.75, 0.08, 0.5, S.concrete, 0, -0.05, 0);
+  k.boxB(0.7, 2.1, 0.22, g, 0, 0, 0);
+  k.add(new THREE.BoxGeometry(0.8, 0.03, 0.5).rotateX(-0.35), surf(S.glassDark, { color: 0x1a2a44, ch: CH.GLASS }), T(0, 2.2, 0));
+  k.box(0.3, 0.18, 0.02, { color: 0x6fd0e0, ch: CH.SCREEN, rough: 0.2 }, 0, 1.85, 0.115);
+  return k.build();
+}
+
+/** Galvanized regulatory sign post. */
+export function buildSignPost() {
+  const k = new Kit();
+  k.cyl(0.03, 0.03, 3.0, surf(S.galv, { color: 0xaeb3b4 }), 8, 0, -0.15);
+  k.cyl(0.036, 0.036, 0.04, S.darkSteel, 8, 0, 2.85);
+  return k.build();
+}
+
+/** Black decorative street-name post with a finial; blades mount at y 2.75 / 2.98. */
+export const NAMEPOST = { y0: 2.78, y1: 3.02 };
+export function buildNamePost(lod = 0) {
+  const k = new Kit();
+  const seg = lod === 0 ? 12 : 6;
+  k.lathe([[0, -0.15], [0.11, -0.15], [0.11, 0.06], [0.08, 0.12], [0.065, 0.3], [0.05, 0.34]], iron, seg);
+  k.cyl(0.042, 0.05, 2.85, iron, seg, 0, 0.3);
+  k.cyl(0.05, 0.05, 0.06, iron, seg, 0, NAMEPOST.y0 - 0.15);
+  k.lathe([[0.04, 3.14], [0.06, 3.16], [0.04, 3.2], [0.035, 3.25, 1], [0.0, 3.33]], iron, seg);
+  return k.build();
+}
