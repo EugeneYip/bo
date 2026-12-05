@@ -33,7 +33,7 @@ export function buildHead(spec, lod = 0) {
   const H0 = rig.v(B.head);
   const f = spec.sex === 'f';
   const hero = lod === 'hero';
-  const h = hero ? 0.0052 : lod === 0 ? 0.0105 : 0.02;
+  const h = hero ? 0.006 : lod === 0 ? 0.0135 : 0.024;
   const S = f ? 0.95 : 1;
   // ---- skull & face (head-local, metres)
   const P = [];
@@ -201,7 +201,7 @@ export function buildHead(spec, lod = 0) {
       pairWeights([[B.neck, wN * (1 - t)], [B.chest, wN * t + (1 - wN)]], out);
     }
   };
-  const bounds = { min: [H0[0] - 0.135, H0[1] - 0.23, H0[2] - 0.21], max: [H0[0] + 0.135, H0[1] + 0.265, H0[2] + 0.2] };
+  const bounds = { min: [H0[0] - 0.135, H0[1] - 0.16, H0[2] - 0.21], max: [H0[0] + 0.135, H0[1] + 0.265, H0[2] + 0.2] };
   if (style === 'long') bounds.min[1] = H0[1] - 0.36;
   const parts = [buildPart({ layers, sources, bounds, h, falloff: 0.016, aoScale: 0.008, postWeights })];
   // optional beard (male) and glasses

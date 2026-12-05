@@ -326,7 +326,7 @@ export function buildBody(spec, lod = 0) {
   layers.push({ d: skin, region: REGION.SKIN, mat: MAT.SKIN });
 
   const hero = lod === 'hero';
-  const h = hero ? 0.0125 : lod === 0 ? 0.026 : 0.048;
+  const h = hero ? 0.0145 : lod === 0 ? 0.033 : 0.055;
   const bodySDF = (x, y, z) => {
     let m = Infinity;
     for (const L of layers) m = Math.min(m, L.d(x, y, z));
@@ -340,17 +340,17 @@ export function buildBody(spec, lod = 0) {
   const parts = [];
   parts.push(buildPart({ layers, sources, bounds: { min: [-xr, -0.005, -0.3 * A.K.x], max: [xr, topY, 0.24 * A.K.x] }, h, aoSDF, falloff: 0.02 * A.K.x }));
   // hands
-  for (const side of [-1, 1]) parts.push(buildHand(rig, side, type, hero ? 'fingers' : 'mitten', hero ? 0.0045 : lod === 0 ? 0.0085 : 0.016));
+  for (const side of [-1, 1]) parts.push(buildHand(rig, side, type, hero ? 'fingers' : 'mitten', hero ? 0.005 : lod === 0 ? 0.0125 : 0.02));
   // optional accessories
   const opts = new Set(spec.opts || []);
-  const accH = hero ? 0.008 : lod === 0 ? 0.014 : 0.03;
+  const accH = hero ? 0.009 : lod === 0 ? 0.02 : 0.04;
   if (opts.has(OPT.SCARF)) parts.push(buildScarf(A, bodySDF, accH, rig));
   if (opts.has(OPT.BACKPACK)) parts.push(buildBackpack(A, bodySDF, accH, rig));
   if (opts.has(OPT.BAG)) parts.push(buildCrossBag(A, bodySDF, accH, rig, hipY));
   if (opts.has(OPT.CAMERA)) parts.push(buildCamera(A, bodySDF, Math.min(accH, 0.012), rig));
   if (lod !== 1 || hero) {
-    if (opts.has(OPT.CUP)) parts.push(buildCup(rig, Math.min(accH, 0.008)));
-    if (opts.has(OPT.PHONE)) parts.push(buildPhone(rig, Math.min(accH, 0.006)));
+    if (opts.has(OPT.CUP)) parts.push(buildCup(rig, Math.min(accH, 0.011)));
+    if (opts.has(OPT.PHONE)) parts.push(buildPhone(rig, Math.min(accH, 0.008)));
   }
   if (opts.has(OPT.SHOPBAG)) parts.push(buildShopBag(rig, accH));
   if (opts.has(OPT.BRIEFCASE)) parts.push(buildBriefcase(rig, accH));
@@ -710,7 +710,7 @@ function buildShopBag(rig, h) {
     ],
     sources: [],
     bounds: { min: [c[0] - 0.25, c[1] - 0.3, c[2] - 0.25], max: [c[0] + 0.25, c[1] + 0.3, c[2] + 0.25] },
-    h: Math.min(h, 0.02),
+    h: Math.max(h, 0.022),
     opt: OPT.SHOPBAG,
     rigid: B.hand_L,
   });
@@ -731,7 +731,7 @@ function buildBriefcase(rig, h) {
     ],
     sources: [],
     bounds: { min: [c[0] - 0.27, c[1] - 0.27, c[2] - 0.27], max: [c[0] + 0.27, c[1] + 0.27, c[2] + 0.27] },
-    h: Math.min(h, 0.02),
+    h: Math.max(h, 0.02),
     opt: OPT.BRIEFCASE,
     rigid: B.hand_R,
   });

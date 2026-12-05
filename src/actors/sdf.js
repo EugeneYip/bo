@@ -143,19 +143,30 @@ export function torus(c, R, r, tiltX = 0, sx = 1, sz = 1) {
  */
 export function loft(rows) {
   const n = rows.length;
-  const Y = rows.map((r) => r.y);
-  const get = (i, key) => rows[Math.max(0, Math.min(n - 1, i))][key] ?? 0;
-  const cr = (p0, p1, p2, p3, t) => {
-    const t2 = t * t, t3 = t2 * t;
-    return 0.5 * (2 * p1 + (-p0 + p2) * t + (2 * p0 - 5 * p1 + 4 * p2 - p3) * t2 + (-p0 + 3 * p1 - 3 * p2 + p3) * t3);
-  };
+  const Y = new Float64Array(n), RX = new Float64Array(n), RZ = new Float64Array(n), CZ = new Float64Array(n), CX = new Float64Array(n);
+  rows.forEach((r, i) => {
+    Y[i] = r.y;
+    RX[i] = r.rx;
+    RZ[i] = r.rz;
+    CZ[i] = r.cz ?? 0;
+    CX[i] = r.cx ?? 0;
+  });
   const y0 = Y[0], y1 = Y[n - 1];
   const out = { rx: 0, rz: 0, cz: 0, cx: 0 };
+  const cr = (A, i, t, t2, t3) => {
+    const p0 = A[i > 0 ? i - 1 : 0], p1 = A[i], p2 = A[i + 1], p3 = A[i + 2 < n ? i + 2 : n - 1];
+    return 0.5 * (2 * p1 + (-p0 + p2) * t + (2 * p0 - 5 * p1 + 4 * p2 - p3) * t2 + (-p0 + 3 * p1 - 3 * p2 + p3) * t3);
+  };
   function sample(y) {
     let i = 0;
     while (i < n - 2 && y > Y[i + 1]) i++;
-    const t = clamp((y - Y[i]) / (Y[i + 1] - Y[i]), 0, 1);
-    for (const key of ['rx', 'rz', 'cz', 'cx']) out[key] = cr(get(i - 1, key), get(i, key), get(i + 1, key), get(i + 2, key), t);
+    let t = (y - Y[i]) / (Y[i + 1] - Y[i]);
+    t = t < 0 ? 0 : t > 1 ? 1 : t;
+    const t2 = t * t, t3 = t2 * t;
+    out.rx = cr(RX, i, t, t2, t3);
+    out.rz = cr(RZ, i, t, t2, t3);
+    out.cz = cr(CZ, i, t, t2, t3);
+    out.cx = cr(CX, i, t, t2, t3);
     return out;
   }
   const f = (x, y, z) => {
@@ -313,28 +324,14 @@ export function polygonize(sdf, bounds, h, opts = {}) {
     g[1] /= l;
     g[2] /= l;
   };
-  const iters = opts.project ?? 2;
   for (let v = 0; v < nv; v++) {
-    let x = positions[v * 3], y = positions[v * 3 + 1], z = positions[v * 3 + 2];
-    const x0 = x, y0 = y, z0 = z;
-    for (let it = 0; it < iters; it++) {
-      const d = sdf(x, y, z);
-      grad(x, y, z);
-      x -= g[0] * d;
-      y -= g[1] * d;
-      z -= g[2] * d;
-    }
-    const mv = Math.hypot(x - x0, y - y0, z - z0);
-    if (mv > h * 0.9) {
-      const s = (h * 0.9) / mv;
-      x = x0 + (x - x0) * s;
-      y = y0 + (y - y0) * s;
-      z = z0 + (z - z0) * s;
-    }
-    positions[v * 3] = x;
-    positions[v * 3 + 1] = y;
-    positions[v * 3 + 2] = z;
+    const x = positions[v * 3], y = positions[v * 3 + 1], z = positions[v * 3 + 2];
+    const d = sdf(x, y, z);
     grad(x, y, z);
+    const m = Math.max(-h * 0.8, Math.min(h * 0.8, d));
+    positions[v * 3] = x - g[0] * m;
+    positions[v * 3 + 1] = y - g[1] * m;
+    positions[v * 3 + 2] = z - g[2] * m;
     normals[v * 3] = g[0];
     normals[v * 3 + 1] = g[1];
     normals[v * 3 + 2] = g[2];
