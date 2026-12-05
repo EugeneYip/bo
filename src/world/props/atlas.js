@@ -41,27 +41,23 @@ export function streetKey(full) {
   return `street:${l.name} ${l.suffix}`.trim();
 }
 
-class Packer {
-  constructor(w, h) {
-    this.w = w;
-    this.h = h;
-    this.x = 0;
-    this.y = 0;
-    this.rowH = 0;
-  }
-  alloc(w, h) {
-    const W = w + PAD * 2, H = h + PAD * 2;
-    if (this.x + W > this.w) {
-      this.x = 0;
-      this.y += this.rowH;
-      this.rowH = 0;
+/** Shelf layout of all requested rects, tallest first. Returns key -> {x, y, w, h} and total height. */
+function layoutRects(reqs, W) {
+  const sorted = [...reqs].sort((a, b) => b.h - a.h || b.w - a.w);
+  const out = new Map();
+  let x = 0, y = 0, rowH = 0;
+  for (const r of sorted) {
+    const w = r.w + PAD * 2, h = r.h + PAD * 2;
+    if (x + w > W) {
+      x = 0;
+      y += rowH;
+      rowH = 0;
     }
-    if (this.y + H > this.h) throw new Error('[props] sign atlas overflow');
-    const r = { x: this.x + PAD, y: this.y + PAD, w, h };
-    this.x += W;
-    this.rowH = Math.max(this.rowH, H);
-    return r;
+    out.set(r.key, { x: x + PAD, y: y + PAD, w: r.w, h: r.h });
+    x += w;
+    rowH = Math.max(rowH, h);
   }
+  return { rects: out, height: y + rowH };
 }
 
 function fitFont(g, text, maxW, size, weight = 700) {
@@ -269,27 +265,57 @@ function drawPoster(g, r, p, seed) {
  */
 export async function createAtlas(streets, stations, anisotropy = 8) {
   await loadFonts();
+  // pass 1: measure every request; pass 2: draw into the laid-out canvas
+  const reqs = [];
+  const dummy = document.createElement('canvas').getContext('2d');
+  drawAll(dummy, (key, w, h) => {
+    reqs.push({ key, w, h });
+    return { x: 0, y: 0, w, h };
+  }, streets, stations);
+  const { rects: layout, height } = layoutRects(reqs, SIZE);
+  const H = Math.ceil(height / 256) * 256;
   const canvas = document.createElement('canvas');
-  canvas.width = canvas.height = SIZE;
+  canvas.width = SIZE;
+  canvas.height = H;
   const g = canvas.getContext('2d');
-  g.clearRect(0, 0, SIZE, SIZE);
-  const pk = new Packer(SIZE, SIZE);
+  g.clearRect(0, 0, SIZE, H);
   const rects = new Map();
-  const put = (key, r) => {
-    rects.set(key, [r.x / SIZE, 1 - (r.y + r.h) / SIZE, r.w / SIZE, r.h / SIZE]);
+  drawAll(g, (key, w, h) => {
+    const r = layout.get(key);
+    rects.set(key, [r.x / SIZE, 1 - (r.y + r.h) / H, r.w / SIZE, r.h / H]);
     return r;
-  };
+  }, streets, stations);
 
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.anisotropy = anisotropy;
+  texture.generateMipmaps = true;
+  texture.minFilter = THREE.LinearMipmapLinearFilter;
+  texture.magFilter = THREE.LinearFilter;
+  texture.needsUpdate = true;
+
+  return {
+    texture,
+    canvas,
+    has: (key) => rects.has(key),
+    rect: (key) => rects.get(key) || rects.get('back'),
+    dispose() {
+      texture.dispose();
+    },
+  };
+}
+
+function drawAll(g, put, streets, stations) {
   // --- generic plates first (small) ---
-  const back = put('back', pk.alloc(64, 64));
+  const back = put('back', 64, 64);
   noiseFill(g, back.x - 4, back.y - 4, back.w + 8, back.h + 8, '#9ea3a6', 0.12, 3);
-  const white = put('white', pk.alloc(32, 32));
+  const white = put('white', 32, 32);
   g.fillStyle = '#f2f0ea';
   g.fillRect(white.x - 4, white.y - 4, white.w + 8, white.h + 8);
 
   // --- regulatory signs ---
   {
-    const r = put('stop', pk.alloc(192, 192));
+    const r = put('stop', 192, 192);
     const cx = r.x + r.w / 2, cy = r.y + r.h / 2, R = r.w / 2 - 1;
     const oct = (rad) => {
       g.beginPath();
@@ -312,11 +338,11 @@ export async function createAtlas(streets, stations, anisotropy = 8) {
     g.fillText('STOP', cx, cy + 4);
   }
   {
-    const r = put('troundel', pk.alloc(192, 192));
+    const r = put('troundel', 192, 192);
     drawRoundel(g, r.x + r.w / 2, r.y + r.h / 2, r.w / 2 - 1);
   }
   {
-    const r = put('roadwork', pk.alloc(192, 192));
+    const r = put('roadwork', 192, 192);
     const cx = r.x + r.w / 2, cy = r.y + r.h / 2, R = r.w / 2 - 1;
     const dia = (rad) => {
       g.beginPath();
@@ -341,7 +367,7 @@ export async function createAtlas(streets, stations, anisotropy = 8) {
     g.fillText('AHEAD', cx, cy + 30);
   }
   for (const dir of [1, -1]) {
-    const r = put(dir > 0 ? 'oneway_r' : 'oneway_l', pk.alloc(384, 128));
+    const r = put(dir > 0 ? 'oneway_r' : 'oneway_l', 384, 128);
     g.fillStyle = '#0c0c0c';
     g.fillRect(r.x - 3, r.y - 3, r.w + 6, r.h + 6);
     g.strokeStyle = '#eee';
@@ -350,7 +376,7 @@ export async function createAtlas(streets, stations, anisotropy = 8) {
     drawArrow(g, r.x + 8, r.y + 8, r.w - 16, r.h - 16, dir);
   }
   const tallSign = (key, draw) => {
-    const r = put(key, pk.alloc(160, 248));
+    const r = put(key, 160, 248);
     g.fillStyle = '#f4f3ee';
     g.fillRect(r.x - 3, r.y - 3, r.w + 6, r.h + 6);
     draw(r, r.x + r.w / 2);
@@ -442,13 +468,13 @@ export async function createAtlas(streets, stations, anisotropy = 8) {
 
   // --- small labels ---
   {
-    const r = put('mail', pk.alloc(160, 56));
+    const r = put('mail', 160, 56);
     g.fillStyle = '#1d4a8f';
     g.fillRect(r.x - 3, r.y - 3, r.w + 6, r.h + 6);
     lineText('MAIL', r.x + r.w / 2, r.y + r.h / 2 + 2, 44, '#ffffff', r.w - 20);
   }
   {
-    const r = put('barricade', pk.alloc(320, 52));
+    const r = put('barricade', 320, 52);
     g.save();
     g.beginPath();
     g.rect(r.x - 3, r.y - 3, r.w + 6, r.h + 6);
@@ -468,7 +494,7 @@ export async function createAtlas(streets, stations, anisotropy = 8) {
     g.restore();
   }
   {
-    const r = put('paykiosk', pk.alloc(128, 160));
+    const r = put('paykiosk', 128, 160);
     g.fillStyle = '#20262c';
     g.fillRect(r.x - 3, r.y - 3, r.w + 6, r.h + 6);
     g.fillStyle = '#1d4a8f';
@@ -486,16 +512,16 @@ export async function createAtlas(streets, stations, anisotropy = 8) {
     ['COMMON LEDGER', '#efefef', '#1a1a1a'],
   ];
   newsNames.forEach(([name, bg, fg], i) => {
-    const r = put(`news${i}`, pk.alloc(256, 64));
+    const r = put(`news${i}`, 256, 64);
     g.fillStyle = bg;
     g.fillRect(r.x - 3, r.y - 3, r.w + 6, r.h + 6);
     lineText(name, r.x + r.w / 2, r.y + r.h / 2 + 2, 40, fg, r.w - 20);
   });
 
   // --- posters (bus shelters, kiosks) ---
-  POSTERS.forEach((p, i) => drawPoster(g, put(`ad${i}`, pk.alloc(200, 300)), p, 17 + i * 31));
+  POSTERS.forEach((p, i) => drawPoster(g, put(`ad${i}`, 200, 300), p, 17 + i * 31));
   {
-    const r = put('bikemap', pk.alloc(200, 300));
+    const r = put('bikemap', 200, 300);
     g.fillStyle = '#eef1f0';
     g.fillRect(r.x - 3, r.y - 3, r.w + 6, r.h + 6);
     g.fillStyle = '#1f6f78';
@@ -536,7 +562,7 @@ export async function createAtlas(streets, stations, anisotropy = 8) {
     if (seen.has(key)) continue;
     seen.add(key);
     const { name, suffix } = streetLabel(full);
-    const r = put(key, pk.alloc(384, 84));
+    const r = put(key, 384, 84);
     g.fillStyle = '#0d6a3c';
     g.fillRect(r.x - 4, r.y - 4, r.w + 8, r.h + 8);
     g.strokeStyle = '#f4f4f0';
@@ -563,7 +589,7 @@ export async function createAtlas(streets, stations, anisotropy = 8) {
 
   // --- station name panels (dark panel, line color stripes, roundel) ---
   for (const st of stations) {
-    const r = put(`station:${st.name}`, pk.alloc(480, 90));
+    const r = put(`station:${st.name}`, 480, 90);
     g.fillStyle = '#16191d';
     g.fillRect(r.x - 4, r.y - 4, r.w + 8, r.h + 8);
     const lines = st.line?.length ? st.line : ['green'];
@@ -580,21 +606,4 @@ export async function createAtlas(streets, stations, anisotropy = 8) {
     g.fillText(st.name.toUpperCase(), r.x + 104, r.y + r.h / 2 + 3);
   }
 
-  const texture = new THREE.CanvasTexture(canvas);
-  texture.colorSpace = THREE.SRGBColorSpace;
-  texture.anisotropy = anisotropy;
-  texture.generateMipmaps = true;
-  texture.minFilter = THREE.LinearMipmapLinearFilter;
-  texture.magFilter = THREE.LinearFilter;
-  texture.needsUpdate = true;
-
-  return {
-    texture,
-    canvas,
-    has: (key) => rects.has(key),
-    rect: (key) => rects.get(key) || rects.get('back'),
-    dispose() {
-      texture.dispose();
-    },
-  };
 }

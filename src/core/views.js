@@ -46,6 +46,10 @@ export const VIEWS = {
   // [vehicles] views
   // [/vehicles]
   // [streetprops] views
+  props_corner: { camera: { pos: [-511, 1.7, 157], target: [-497, 3.2, 137], fov: 58 }, time: 16.4 },
+  props_newbury: { camera: { pos: [-688, 1.65, 52], target: [-705, 1.6, 44], fov: 58 }, time: 16.6 },
+  props_common: { camera: { pos: [216, 1.7, -108], target: [197, 2.0, -132], fov: 58 }, time: 16.2 },
+  props_night: { camera: { pos: [-511, 1.7, 157], target: [-497, 3.2, 137], fov: 58 }, time: 21.2 },
   // [/streetprops]
   // [ui] views
   // [/ui]

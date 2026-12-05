@@ -8,7 +8,7 @@ import { Kit, S, CH, T, surf } from '../kit.js';
 export const POLE_H = 6.7;
 export const ARM_Y = 5.75;
 
-const paint = surf(S.ironBlack, { color: 0x1d2120, rough: 0.42 });
+const paint = surf(S.ironBlack, { color: 0x30363a, rough: 0.38, metal: 0.1 });
 
 export function buildSignalPole(lod = 0) {
   const k = new Kit();

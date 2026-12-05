@@ -51,12 +51,12 @@ function lin(hex) {
 
 /** Surface presets (sRGB albedo, roughness, metalness, grime). */
 export const S = {
-  iron: { color: 0x1c211e, rough: 0.48, metal: 0.25, grime: 1 }, // painted cast iron, black-green
-  ironGreen: { color: 0x1f3326, rough: 0.5, metal: 0.2, grime: 1 },
-  ironBlack: { color: 0x151617, rough: 0.45, metal: 0.25, grime: 1 },
+  iron: { color: 0x2d3430, rough: 0.42, metal: 0.05, grime: 1 }, // painted cast iron, black-green
+  ironGreen: { color: 0x24402e, rough: 0.42, metal: 0.05, grime: 1 },
+  ironBlack: { color: 0x2b302e, rough: 0.4, metal: 0.05, grime: 1 },
   steel: { color: 0x8d9296, rough: 0.38, metal: 0.75, grime: 0.7 },
   galv: { color: 0x9a9f9f, rough: 0.55, metal: 0.6, grime: 0.9 },
-  darkSteel: { color: 0x3b3f42, rough: 0.45, metal: 0.6, grime: 0.8 },
+  darkSteel: { color: 0x4a4f53, rough: 0.45, metal: 0.35, grime: 0.8 },
   chrome: { color: 0xd8dde0, rough: 0.12, metal: 1, grime: 0.2 },
   brass: { color: 0xb08a3e, rough: 0.3, metal: 0.95, grime: 0.6 },
   copper: { color: 0x5f9a85, rough: 0.7, metal: 0.1, grime: 1 }, // verdigris patina
@@ -70,13 +70,13 @@ export const S = {
   pole: { color: 0x5b4836, rough: 0.9, metal: 0, grime: 1 }, // creosoted utility pole
   glassClear: { color: 0x8fa3ad, rough: 0.05, metal: 0.1, grime: 0.15, ch: CH.GLASS },
   glassDark: { color: 0x1d262b, rough: 0.06, metal: 0.2, grime: 0.15, ch: CH.GLASS },
-  lampGlass: { color: 0xf3ead6, rough: 0.18, metal: 0, grime: 0.2, ch: CH.LAMP },
+  lampGlass: { color: 0xfaf4e6, rough: 0.22, metal: 0, grime: 0.15, ch: CH.LAMP },
   white: { color: 0xe9e7e1, rough: 0.5, metal: 0, grime: 0.6 },
   orange: { color: 0xf0561a, rough: 0.55, metal: 0, grime: 0.6 },
   red: { color: 0xa3161a, rough: 0.4, metal: 0.05, grime: 0.8 },
   blue: { color: 0x1d4a8f, rough: 0.38, metal: 0.1, grime: 0.6 },
   yellow: { color: 0xe7b21a, rough: 0.45, metal: 0, grime: 0.6 },
-  signalBody: { color: 0x161819, rough: 0.5, metal: 0.1, grime: 0.6 },
+  signalBody: { color: 0x2a2e2f, rough: 0.45, metal: 0.05, grime: 0.6 },
   soil: { color: 0x3a2a1e, rough: 1, metal: 0, grime: 0.5 },
 };
 

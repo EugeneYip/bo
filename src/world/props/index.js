@@ -1,0 +1,318 @@
+import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { PropLayer } from './layer.js';
+import { planProps } from './placement.js';
+import { createAtlas } from './atlas.js';
+import { createPropMaterial, createSignMaterial, createPanelMaterial, createLightPoolMaterial, signQuadGeometry, PROP_UNIFORMS } from './materials.js';
+import { createPropPhysics } from './physics.js';
+import { createSignalController } from './signalctl.js';
+import { buildAcorn, buildGasLamp } from './models/lamps.js';
+import { buildSignalPole, buildSignalArm, buildSignalHead, buildPedHead } from './models/signals.js';
+import {
+  buildHydrant, buildMailbox, buildNewsbox, buildCompactor, buildBench, buildBollard, buildMeter, buildPayStation, buildPlanter, buildCafeTable, buildCafeChair, buildUmbrella,
+} from './models/furniture.js';
+import { buildHeadhouse, buildPylon, buildEntrance, buildShelterFrame, buildShelterGlass } from './models/transit.js';
+import {
+  buildFencePanel, buildFencePost, buildGatePillar, buildCone, buildDrum, buildBarricade, buildSignStand, buildUtilityPole, buildWireSpan, buildBike, buildDockPost, buildBikeKiosk, buildSignPost, buildNamePost,
+} from './models/misc.js';
+
+// Street props system (owner: streetprops). Entry point: `await createProps(ctx, onProgress)`.
+//
+// ctx.props = {
+//   signals: { intersections, query(x, z, dirX, dirZ, maxDist), stateFor(id, dirX, dirZ) }   // traffic API
+//   lamps:   [{x, y, z, gas, ground}]  lamp head positions (for lighting / atmosphere systems)
+//   layers:  Map name -> PropLayer, stats(), count, dispose()
+// }
+// One draw call per visible (model, LOD); everything instanced from ctx.world.slots plus placements
+// derived from roads, intersections, POIs and parks (see placement.js).
+
+function newsrow(lod, variants) {
+  const gs = variants.map((v, i) => buildNewsbox(lod, v).translate((i - 1) * 0.5, 0, 0));
+  const g = mergeGeometries(gs, false);
+  gs.forEach((x) => x.dispose());
+  g.computeBoundingBox();
+  g.computeBoundingSphere();
+  return g;
+}
+
+// name: [builder(lod), lod switch distances (m), cull distance (m), options]
+const SPECS = {
+  acorn: [buildAcorn, [28, 110, Infinity], 480],
+  gaslamp: [buildGasLamp, [24, 90, Infinity], 320],
+  signalPole: [buildSignalPole, [35, 140, Infinity], 520],
+  signalArm: [buildSignalArm, [60, Infinity], 520],
+  signalHead: [buildSignalHead, [30, 120, Infinity], 460, { state: true }],
+  pedHead: [buildPedHead, [22, 70, Infinity], 170, { state: true }],
+  hydrant: [buildHydrant, [22, Infinity], 140],
+  mailbox: [buildMailbox, [22, Infinity], 140],
+  newsrowA: [(l) => newsrow(l, [0, 1, 2]), [20, Infinity], 120],
+  newsrowB: [(l) => newsrow(l, [3, 4, 0]), [20, Infinity], 120],
+  compactor: [(l) => buildCompactor(l, false), [22, Infinity], 160],
+  compactorBlue: [(l) => buildCompactor(l, true), [22, Infinity], 160],
+  bench: [buildBench, [22, Infinity], 150],
+  bollard: [buildBollard, [18, Infinity], 110],
+  meter: [buildMeter, [16, Infinity], 110],
+  paystation: [buildPayStation, [20, Infinity], 140],
+  planter: [buildPlanter, [22, Infinity], 160],
+  cafeTable: [buildCafeTable, [18, Infinity], 110],
+  cafeChair: [buildCafeChair, [18, Infinity], 110],
+  umbrellaGreen: [(l) => buildUmbrella(l, [0x24452f, 0xe9e1cc]), [26, Infinity], 200],
+  umbrellaRed: [(l) => buildUmbrella(l, [0x7a1d22, 0xe9e1cc]), [26, Infinity], 200],
+  bike: [buildBike, [20, Infinity], 120],
+  dockPost: [buildDockPost, [18, Infinity], 110],
+  bikeKiosk: [() => buildBikeKiosk(), [Infinity], 150],
+  headhouse: [buildHeadhouse, [45, 160, Infinity], 600],
+  pylon: [buildPylon, [40, Infinity], 300],
+  entrance: [buildEntrance, [40, Infinity], 250],
+  shelterFrame: [buildShelterFrame, [40, Infinity], 300],
+  shelterGlass: [() => buildShelterGlass(), [Infinity], 220, { glass: true, shadow: false }],
+  fencePanel: [buildFencePanel, [22, 70, Infinity], 300],
+  fencePost: [buildFencePost, [22, Infinity], 200],
+  gatePillar: [buildGatePillar, [40, Infinity], 300],
+  cone: [buildCone, [18, Infinity], 120],
+  drum: [buildDrum, [20, Infinity], 150],
+  barricade: [() => buildBarricade(), [Infinity], 150],
+  signStand: [() => buildSignStand(), [Infinity], 120],
+  utilityPole: [(l) => buildUtilityPole(l, 0), [40, 150, Infinity], 500],
+  utilityPoleT: [(l) => buildUtilityPole(l, 1), [40, 150, Infinity], 500],
+  wireSpan: [() => buildWireSpan(), [Infinity], 260, { shadow: false }],
+  signPost: [() => buildSignPost(), [Infinity], 160],
+  namePost: [buildNamePost, [25, Infinity], 220],
+};
+
+const LOD_SCALE = { low: 0.6, medium: 0.8, high: 1, ultra: 1.3 };
+const POINT_LIGHTS = { low: 0, medium: 4, high: 8, ultra: 12 };
+
+const _mat = new THREE.Matrix4();
+const _q = new THREE.Quaternion();
+const _pos = new THREE.Vector3();
+const _scl = new THREE.Vector3();
+const _yAxis = new THREE.Vector3(0, 1, 0);
+const _frustum = new THREE.Frustum();
+const _pm = new THREE.Matrix4();
+const _fwd = new THREE.Vector3();
+
+function compose(x, y, z, rot, s) {
+  _pos.set(x, y, z);
+  _q.setFromAxisAngle(_yAxis, rot || 0);
+  if (s) _scl.set(s[0], s[1], s[2]);
+  else _scl.set(1, 1, 1);
+  return _mat.compose(_pos, _q, _scl);
+}
+
+export async function createProps(ctx, onProgress = () => {}) {
+  const t0 = performance.now();
+  const { scene, camera } = ctx.engine;
+  const q = ctx.quality.settings;
+  const plan = planProps(ctx, { density: q.propDensity ?? 1 });
+  onProgress(0.3);
+
+  const streetNames = plan.roads.roads.filter((r) => !r.bridge && r.type !== 'highway').map((r) => r.name);
+  const atlas = await createAtlas(streetNames, plan.stations, q.anisotropy || 8);
+  onProgress(0.5);
+
+  const mats = {
+    base: createPropMaterial({ name: 'prop' }),
+    state: createPropMaterial({ state: true, name: 'prop-signal' }),
+    glass: createPropMaterial({ transparent: true, name: 'prop-glass' }),
+    sign: createSignMaterial(atlas.texture),
+    panel: createPanelMaterial(atlas.texture),
+    pool: createLightPoolMaterial(),
+  };
+
+  const layers = {};
+  const lodScale = LOD_SCALE[q.name] ?? 1;
+  const knockables = [];
+  for (const [key, list] of Object.entries(plan.inst)) {
+    const spec = SPECS[key];
+    if (!spec || !list.length) continue;
+    const [build, dists, far, o = {}] = spec;
+    const lods = dists.map((d, l) => ({ geometry: build(l), dist: d }));
+    const layer = new PropLayer({
+      name: key,
+      lods,
+      material: o.glass ? mats.glass : o.state ? mats.state : mats.base,
+      maxDist: far,
+      attrs: o.state ? { iState: 1 } : null,
+      castShadow: o.shadow ?? true,
+      renderOrder: o.glass ? 2 : 0,
+    });
+    layer.distScale = lodScale;
+    for (const it of list) {
+      const id = layer.add(compose(it.x, it.y, it.z, it.rot, it.s), o.state ? { iState: 0 } : null);
+      if (it.knock) knockables.push({ layer: key, id });
+    }
+    layer.build(scene);
+    layers[key] = layer;
+  }
+  onProgress(0.7);
+
+  // atlas quads: signs (retroreflective) and backlit panels
+  function quadLayer(name, list, material, far) {
+    if (!list.length) return null;
+    const layer = new PropLayer({ name, lods: [{ geometry: signQuadGeometry(), dist: Infinity }], material, maxDist: far, attrs: { iUV: 4, iUVb: 4 }, castShadow: false });
+    layer.distScale = lodScale;
+    for (const s of list) layer.add(compose(s.x, s.y, s.z, s.rot, [s.w, s.h, 1]), { iUV: atlas.rect(s.front), iUVb: atlas.rect(s.back) });
+    layer.build(scene);
+    return layer;
+  }
+  layers.signs = quadLayer('signs', plan.signs, mats.sign, 170);
+  layers.panels = quadLayer('panels', plan.panels, mats.panel, 320);
+  if (!layers.signs) delete layers.signs;
+  if (!layers.panels) delete layers.panels;
+
+  // light pools under lamps
+  if (plan.lamps.length) {
+    const g = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
+    const layer = new PropLayer({ name: 'lightpool', lods: [{ geometry: g, dist: Infinity }], material: mats.pool, maxDist: 260, castShadow: false, receiveShadow: false, renderOrder: 1 });
+    for (const l of plan.lamps) {
+      const r = l.gas ? 9 : 13;
+      layer.add(compose(l.x, l.ground + 0.012, l.z, 0, [r, 1, r]));
+    }
+    layer.build(scene);
+    layers.lightpool = layer;
+  }
+
+  // physics
+  const physics = createPropPhysics(ctx, layers, knockables, { maxActive: q.name === 'low' ? 24 : 48 });
+  physics.buildStatics(plan.colliders);
+
+  // signals
+  for (const h of plan.signalHeads) h.layerId = h.idx;
+  for (const h of plan.pedHeads) h.layerId = h.idx;
+  const signals = createSignalController(plan, layers.signalHead, layers.pedHead);
+
+  // pooled point lights for the nearest lamps at night
+  const lights = [];
+  const nLights = POINT_LIGHTS[q.name] ?? 4;
+  let lightsAdded = false;
+  for (let i = 0; i < nLights; i++) {
+    const L = new THREE.PointLight(0xffa860, 0, 20, 2);
+    L.castShadow = false;
+    L.visible = false;
+    lights.push(L);
+  }
+  const lampPos = plan.lamps;
+
+  const state = { lastCam: new THREE.Vector3(1e9, 0, 0), lastFwd: new THREE.Vector3(), lastT: -1e9, night: -1 };
+  const layerList = Object.values(layers);
+
+  function refreshAll(force) {
+    camera.updateMatrixWorld();
+    _pm.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
+    _frustum.setFromProjectionMatrix(_pm);
+    const cam = camera.position;
+    camera.getWorldDirection(_fwd);
+    const t = ctx.engine.time;
+    const moved = cam.distanceToSquared(state.lastCam) > 2.5 * 2.5;
+    const turned = _fwd.dot(state.lastFwd) < 0.996;
+    const stale = t - state.lastT > 0.35;
+    const dd = q.drawDistance || 1000;
+    for (const L of layerList) {
+      if (force || moved || turned || stale || L.needsRefresh) {
+        L.refresh(cam, _frustum, dd);
+        L.needsRefresh = false;
+      }
+    }
+    if (force || moved || turned || stale) {
+      state.lastCam.copy(cam);
+      state.lastFwd.copy(_fwd);
+      state.lastT = t;
+      assignLights(cam);
+    }
+  }
+
+  function assignLights(cam) {
+    const night = PROP_UNIFORMS.uNight.value;
+    if (!lights.length) return;
+    if (night < 0.05) {
+      for (const L of lights) L.visible = false;
+      return;
+    }
+    if (!lightsAdded) {
+      for (const L of lights) scene.add(L);
+      lightsAdded = true;
+    }
+    // nearest lamps, biased to what is in front of the camera
+    const ax = cam.x + _fwd.x * 10, az = cam.z + _fwd.z * 10;
+    const best = [];
+    for (let i = 0; i < lampPos.length; i++) {
+      const l = lampPos[i];
+      const d = (l.x - ax) ** 2 + (l.z - az) ** 2;
+      if (d > 70 * 70) continue;
+      if (best.length < lights.length) best.push([d, l]);
+      else {
+        let wi = 0;
+        for (let k = 1; k < best.length; k++) if (best[k][0] > best[wi][0]) wi = k;
+        if (d < best[wi][0]) best[wi] = [d, l];
+      }
+    }
+    lights.forEach((L, i) => {
+      const b = best[i];
+      L.visible = !!b;
+      if (b) {
+        L.position.set(b[1].x, b[1].y - 0.15, b[1].z);
+        L.intensity = (b[1].gas ? 9 : 16) * night;
+        L.distance = b[1].gas ? 14 : 20;
+      }
+    });
+  }
+
+  const api = {
+    name: 'props',
+    layers,
+    atlas,
+    signals,
+    lamps: plan.lamps,
+    physics,
+    plan: { intersections: plan.intersections.length, colliders: plan.colliders.length, knockables: knockables.length },
+    count: layerList.reduce((n, L) => n + L.count, 0),
+    buildMs: 0,
+    fixedUpdate(dt) {
+      physics.fixedUpdate(dt, ctx.engine.time, ctx.focus || camera.position, camera);
+    },
+    lateUpdate() {
+      const night = ctx.sky?.nightFactor ?? 0;
+      PROP_UNIFORMS.uNight.value = night;
+      PROP_UNIFORMS.uTime.value = ctx.engine.time;
+      if (ctx.sky?.hemi) PROP_UNIFORMS.uSkyColor.value.copy(ctx.sky.hemi.color).multiplyScalar(0.9);
+      if (layers.lightpool) layers.lightpool.material.visible = night > 0.01;
+      refreshAll(false);
+      signals.update(ctx.engine.time);
+      physics.update(ctx.engine.time, ctx.focus || camera.position, _frustum);
+      if (Math.abs(night - state.night) > 0.02) {
+        state.night = night;
+        assignLights(camera.position);
+      }
+    },
+    /** Visible prop stats at the current frame. */
+    stats() {
+      let calls = 0, tris = 0, inst = 0;
+      for (const L of layerList) {
+        for (const m of L.meshes) {
+          if (!m.count || !m.visible || !m.material.visible) continue;
+          calls += m.castShadow ? 2 : 1;
+        }
+        tris += L.trianglesVisible();
+        inst += L.visibleCounts().reduce((a, b) => a + b, 0);
+      }
+      return { calls, tris: Math.round(tris), visibleInstances: inst, total: api.count, activeBodies: physics.activeCount, staticColliders: physics.staticCount };
+    },
+    dispose() {
+      for (const L of layerList) L.dispose();
+      for (const L of lights) L.removeFromParent();
+      physics.dispose();
+      atlas.dispose();
+      for (const m of Object.values(mats)) m.dispose();
+    },
+  };
+  ctx.quality.onChange?.((s) => {
+    const sc = LOD_SCALE[s.name] ?? 1;
+    for (const L of layerList) L.distScale = sc;
+    refreshAll(true);
+  });
+  refreshAll(true);
+  api.buildMs = Math.round(performance.now() - t0);
+  onProgress(1);
+  return api;
+}

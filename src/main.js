@@ -23,6 +23,7 @@ import { createPlayer } from './actors/player.js';
 // --- [vehicles] imports ---
 // --- [/vehicles] ---
 // --- [streetprops] imports ---
+import { createProps } from './world/props/index.js';
 // --- [/streetprops] ---
 // --- [ui] imports ---
 import { createUI } from './ui/hud.js';
@@ -81,6 +82,8 @@ async function boot() {
   // --- [/landmarks] ---
 
   // --- [streetprops] lamps, signals, hydrants, benches, signage ---
+  ctx.props = await createProps(ctx, (p) => progress(0.6 + p * 0.06, 'Lighting the gas lamps'));
+  ctx.engine.add(ctx.props, 950); // lateUpdate after the camera rig (900): culls against the final camera
   // --- [/streetprops] ---
 
   // --- [characters] player + pedestrians ---
