@@ -38,6 +38,10 @@ const lum = (c) => 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
 const smooth = THREE.MathUtils.smoothstep;
 const lerp = THREE.MathUtils.lerp;
 
+const FAR_CASTER_LAYER = 6;
+// debug: ?nocasterpolicy renders every caster into every shadow pass (for before/after numbers)
+const NO_CASTER_POLICY = typeof location !== 'undefined' && new URLSearchParams(location.search).has('nocasterpolicy');
+
 export function createSky(ctx) {
   installShaderChunks();
   const { scene, renderer, camera } = ctx.engine;
@@ -89,6 +93,8 @@ export function createSky(ctx) {
       farSun.shadow.bias = -0.0012;
       farSun.shadow.normalBias = 0.95;
       farSun.shadow.radius = 1.2;
+      // the far map only draws big casters (buildings, landmarks, trees), see casterPolicy()
+      if (!NO_CASTER_POLICY) farSun.shadow.camera.layers.set(FAR_CASTER_LAYER);
       scene.add(farSun, farSun.target);
     } else if (!want && farSun) {
       scene.remove(farSun, farSun.target);
@@ -174,6 +180,17 @@ export function createSky(ctx) {
       dome.matrixWorld.copy(dome.matrix);
       updateFarShadow();
       if (envDirty) regenerateEnv();
+      // keep classifying new shadow casters
+      if (!NO_CASTER_POLICY && (ctx.engine.time - casterScanT > 1.5 || casterScanT < 0)) casterPolicy();
+    },
+    /**
+     * Shadow caster class for an object tree: 'all' (cascades + far map), 'cascades' (near
+     * cascades only), 'near' (first cascade only, for crowds / small instanced props), 'none'.
+     */
+    setShadowCasting(root, mode) {
+      root.traverse((o) => {
+        if (o.isMesh || o.isInstancedMesh || o.isBatchedMesh) applyCaster(o, mode);
+      });
     },
     dispose() {
       scene.remove(dome, sun);
@@ -188,6 +205,100 @@ export function createSky(ctx) {
       envDome.material.dispose();
     },
   };
+
+  // ------------------------------------------------------------------ shadow casters
+  // Per-pass accounting (ctx.engine.stats.shadowCalls / shadowTris) and a caster policy that
+  // keeps shadow passes cheap: buildings, landmarks and trees cast everywhere (incl. the far
+  // map); other large meshes only in the cascades; instanced crowds / small props and tiny
+  // meshes only in the first cascade. Owners can override with ctx.sky.setShadowCasting().
+  const shadowStats = { calls: 0, tris: 0, frame: -1 };
+  {
+    const sm = renderer.shadowMap;
+    const orig = sm.render.bind(sm);
+    // debug: ?shadowprofile lists the heaviest shadow casters in ctx.engine.stats.shadowProfile
+    const profile = typeof location !== 'undefined' && new URLSearchParams(location.search).has('shadowprofile') ? {} : null;
+    if (profile) {
+      const rbd = renderer.renderBufferDirect.bind(renderer);
+      renderer.renderBufferDirect = (c, sc2, geo, mat, obj, grp) => {
+        if (!shadowStats.inPass) return rbd(c, sc2, geo, mat, obj, grp);
+        const t1 = renderer.info.render.triangles;
+        rbd(c, sc2, geo, mat, obj, grp);
+        let top = obj;
+        while (top.parent && top.parent.type !== 'Scene') top = top.parent;
+        const key = `${top.name || top.type}/${obj.name || obj.type}${obj.isInstancedMesh ? `[${obj.count}]` : ''}:${obj.userData.wfbCaster || '-'}`;
+        profile[key] = (profile[key] || 0) + renderer.info.render.triangles - t1;
+      };
+    }
+    sm.render = (lights, sc, cam) => {
+      const c0 = renderer.info.render.calls, t0 = renderer.info.render.triangles;
+      shadowStats.inPass = true;
+      if (profile && shadowStats.frame !== ctx.engine.frame) for (const k in profile) delete profile[k];
+      orig(lights, sc, cam);
+      shadowStats.inPass = false;
+      if (profile) ctx.engine.stats.shadowProfile = Object.entries(profile).sort((x, y) => y[1] - x[1]).slice(0, 14);
+      if (shadowStats.frame !== ctx.engine.frame) {
+        shadowStats.frame = ctx.engine.frame;
+        shadowStats.calls = shadowStats.tris = 0;
+      }
+      shadowStats.calls += renderer.info.render.calls - c0;
+      shadowStats.tris += renderer.info.render.triangles - t0;
+      ctx.engine.stats.shadowCalls = shadowStats.calls;
+      ctx.engine.stats.shadowTris = shadowStats.tris;
+    };
+  }
+  let casterScanT = -1;
+  function nearCascadeOnly(renderer_, object, camera_, shadowCamera) {
+    if (shadowCamera !== sun.shadow.getCamera(0)) {
+      object.userData.wfbSavedCount = object.count;
+      object.count = 0;
+    }
+  }
+  function restoreCount(renderer_, object) {
+    if (object.userData.wfbSavedCount !== undefined) {
+      object.count = object.userData.wfbSavedCount;
+      object.userData.wfbSavedCount = undefined;
+    }
+  }
+  function applyCaster(o, mode) {
+    o.userData.wfbCaster = mode;
+    if (mode === 'none') {
+      o.castShadow = false;
+      return;
+    }
+    if (mode === 'all') o.layers.enable(FAR_CASTER_LAYER);
+    else o.layers.disable(FAR_CASTER_LAYER);
+    if (mode === 'near' && o.isInstancedMesh && !o.userData.wfbNearHooked) {
+      o.userData.wfbNearHooked = true;
+      const pb = o.onBeforeShadow, pa = o.onAfterShadow;
+      o.onBeforeShadow = function (...a) {
+        pb.apply(this, a);
+        nearCascadeOnly(...a);
+      };
+      o.onAfterShadow = function (...a) {
+        restoreCount(...a);
+        pa.apply(this, a);
+      };
+    }
+  }
+  const _bs = new THREE.Sphere();
+  function casterPolicy() {
+    casterScanT = ctx.engine.time;
+    for (const top of scene.children) {
+      const isBuildings = top.name === 'buildings', isLandmarks = top.name === 'landmarks';
+      top.traverse((o) => {
+        if (!(o.isMesh || o.isInstancedMesh || o.isBatchedMesh) || !o.castShadow || o.userData.wfbCaster) return;
+        if (o.userData.shadowClass) return applyCaster(o, o.userData.shadowClass);
+        // buildings: coarse LOD1 blocks feed the far map; detailed LOD0 facades only the cascades
+        if (isBuildings) return applyCaster(o, o.customDepthMaterial ? 'all' : 'cascades');
+        if (isLandmarks) return applyCaster(o, 'all');
+        if (o.isInstancedMesh) return applyCaster(o, 'near');
+        if (o.isBatchedMesh) return applyCaster(o, 'cascades');
+        if (!o.geometry.boundingSphere) o.geometry.computeBoundingSphere();
+        _bs.copy(o.geometry.boundingSphere).applyMatrix4(o.matrixWorld);
+        applyCaster(o, _bs.radius < 1.2 ? 'near' : 'cascades');
+      });
+    }
+  }
 
   // ------------------------------------------------------------------ time of day
   const _v = new THREE.Vector3();
@@ -236,7 +347,7 @@ export function createSky(ctx) {
     const horizonFade = smooth(elDeg, -1.2, 1.5);
     const sunI = SUN_E * Tl * exposure * horizonFade * Math.max(0.04, 1 - W.overcast * 1.05);
     api.sunColor.copy(sunCol).multiplyScalar(sunI);
-    uniforms.uSunDisc.value.setRGB(T[0], T[1], T[2]).multiplyScalar(SUN_E * exposure * 420 * horizonFade);
+    uniforms.uSunDisc.value.setRGB(T[0], T[1], T[2]).multiplyScalar(SUN_E * exposure * 150 * horizonFade);
 
     // moon light
     const moonUp = smooth(api.moonDir.y, -0.02, 0.15);
@@ -263,7 +374,7 @@ export function createSky(ctx) {
     const toward = scatterJS(dirAt(0, hel), sd);
     const zenith = scatterJS(_v.set(0, 1, 0), sd);
     const fogBase = new THREE.Color((away[0] + side[0]) / 2, (away[1] + side[1]) / 2, (away[2] + side[2]) / 2).multiplyScalar(skyScale);
-    const fogSun = new THREE.Color(Math.max(0, toward[0] - away[0]), Math.max(0, toward[1] - away[1]), Math.max(0, toward[2] - away[2])).multiplyScalar(skyScale * 1.5);
+    const fogSun = new THREE.Color(Math.max(0, toward[0] - away[0]), Math.max(0, toward[1] - away[1]), Math.max(0, toward[2] - away[2])).multiplyScalar(skyScale * 1.15);
     // night horizon (city glow) — never let the fog go black
     const nightHz = new THREE.Color(0.035, 0.032, 0.04).multiplyScalar(1 + W.overcast * 1.5);
     fogBase.lerp(nightHz, uniforms.uNight.value * 0.9).add(nightHz.clone().multiplyScalar(0.25 * night));
@@ -277,10 +388,10 @@ export function createSky(ctx) {
     renderer.setClearColor(fogBase);
 
     const fogScale = q().fogDensityScale;
-    scene.fog.density = 0.00075 * fogScale * W.fogDensity * (1 + night * 0.4);
+    scene.fog.density = 0.0006 * fogScale * W.fogDensity * (1 + night * 0.4);
     FOG_UNIFORMS.wfbFogParams.x = (1 / 300) * W.fogFalloff;
     // sky fill in shadows: IBL is the only ambient term, keep it generous (shadows never crush)
-    scene.environmentIntensity = 1.9 - night * 0.5;
+    scene.environmentIntensity = 2.35 - night * 0.8;
     FOG_UNIFORMS.wfbFogParams.y = 0;
     FOG_UNIFORMS.wfbFogParams.z = 1;
     FOG_UNIFORMS.wfbFogParams.w = W.fogDensity > 3 ? 1 : 0.92;
@@ -320,7 +431,7 @@ export function createSky(ctx) {
     // ground colour for IBL lower hemisphere
     const sunIrr = api.sunColor.clone().multiplyScalar(Math.max(sd.y, 0));
     if (useMoon) sunIrr.setRGB(0.62, 0.72, 1).multiplyScalar(moonI * Math.max(api.moonDir.y, 0));
-    uniforms.uGround.value.setRGB(0.3, 0.24, 0.17).multiply(sunIrr.add(amb.clone().multiplyScalar(0.9))).multiplyScalar(1 / Math.PI);
+    uniforms.uGround.value.setRGB(0.38, 0.29, 0.2).multiply(sunIrr.add(amb.clone().multiplyScalar(0.9))).multiplyScalar(1 / Math.PI);
 
     // environment regeneration thresholds
     if (force || lastEnv.dir.angleTo(sd) > 0.8 * DEG || Math.abs(lastEnv.night - night) > 0.04 || Math.abs(lastEnv.cover - W.cover) > 0.03 || Math.abs(lastEnv.overcast - W.overcast) > 0.03) {

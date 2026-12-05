@@ -12,7 +12,7 @@ export default function build(b) {
   const cf = clockFace({ face: '#1b2a4a', ink: '#f4d27a', ring: '#f4d27a' });
   L.define('os_clock', { mapTex: cf.map, emissiveMap: cf.emissiveMap, emissive: 0xffe2a0, emIntensity: 1.2, emDay: 0, rough: 0.5, uv: 'keep' });
   const W = 13.5, D = 31, H = 13;
-  b.box(W - 0.5, H, D - 0.5, brick, { y0: 0 });
+  b.box(W - 1.6, H, D - 1.6, brick, { y0: 0 });
   b.solid(W, H, D);
   // long sides
   for (const s of [-1, 1]) {

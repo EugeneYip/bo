@@ -411,3 +411,209 @@ export function louverTexture() {
     }),
   );
 }
+
+// ---------------------------------------------------------------- procedural masonry
+/** Height canvas -> tangent-space normal map (GL convention). */
+function heightToNormal(hc, strength = 2.0) {
+  const w = hc.width, h = hc.height;
+  const src = hc.getContext('2d').getImageData(0, 0, w, h).data;
+  const out = document.createElement('canvas');
+  out.width = w;
+  out.height = h;
+  const og = out.getContext('2d');
+  const img = og.createImageData(w, h);
+  const d = img.data;
+  const H = (x, y) => src[(((y + h) % h) * w + ((x + w) % w)) * 4] / 255;
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const dx = (H(x + 1, y) - H(x - 1, y)) * strength;
+      const dy = (H(x, y + 1) - H(x, y - 1)) * strength;
+      const len = Math.hypot(dx, dy, 1);
+      const i = (y * w + x) * 4;
+      d[i] = ((-dx / len) * 0.5 + 0.5) * 255;
+      d[i + 1] = ((dy / len) * 0.5 + 0.5) * 255;
+      d[i + 2] = ((1 / len) * 0.5 + 0.5) * 255;
+      d[i + 3] = 255;
+    }
+  }
+  og.putImageData(img, 0, 0);
+  const t = new THREE.CanvasTexture(out);
+  t.colorSpace = THREE.NoColorSpace;
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.anisotropy = 8;
+  return t;
+}
+
+/**
+ * Flemish-bond brick (Boston Federal style), tile = 4.2 m square: 64 courses, 14 stretcher+header
+ * pairs per course, per-brick colour variation, darker burnt headers, speckle. {map, normalMap}.
+ */
+export function brickMaps() {
+  return cached('brick', () => {
+    const S = 2048, N = 512;
+    const rnd = mulberry32(9127);
+    const courses = 64, pairs = 14;
+    const ch = S / courses, pw = S / pairs;
+    const joint = 3;
+    const bricks = [];
+    for (let r = 0; r < courses; r++) {
+      const off = r % 2 ? pw / 2 : 0;
+      for (let p = -1; p < pairs; p++) {
+        const x0 = p * pw + off;
+        bricks.push({ x: x0, w: pw * (2 / 3), r, header: false });
+        bricks.push({ x: x0 + pw * (2 / 3), w: pw / 3, r, header: true });
+      }
+    }
+    const map = canvasTex(S, S, (g) => {
+      g.fillStyle = '#b3aa9d';
+      g.fillRect(0, 0, S, S);
+      for (const b of bricks) {
+        const burnt = b.header && rnd() < 0.45;
+        const l = 30 + rnd() * 12 - (burnt ? 11 : 0);
+        const hue = 9 + rnd() * 8;
+        const sat = 45 + rnd() * 15 - (burnt ? 10 : 0);
+        const y = b.r * ch;
+        const draw = (xx) => {
+          const grd = g.createLinearGradient(0, y, 0, y + ch);
+          grd.addColorStop(0, `hsl(${hue},${sat}%,${l + 4}%)`);
+          grd.addColorStop(1, `hsl(${hue},${sat}%,${l - 3}%)`);
+          g.fillStyle = grd;
+          g.fillRect(xx + joint / 2, y + joint / 2, b.w - joint, ch - joint);
+        };
+        draw(b.x);
+        if (b.x < 0) draw(b.x + S);
+        if (b.x + b.w > S) draw(b.x - S);
+      }
+      for (let i = 0; i < 45000; i++) {
+        const v = rnd();
+        g.fillStyle = v < 0.5 ? 'rgba(20,10,8,0.18)' : 'rgba(255,225,200,0.12)';
+        g.fillRect(rnd() * S, rnd() * S, 1 + rnd() * 2, 1 + rnd() * 1.5);
+      }
+    }, { repeat: true });
+    const hc = document.createElement('canvas');
+    hc.width = hc.height = N;
+    const hg = hc.getContext('2d');
+    hg.fillStyle = '#000';
+    hg.fillRect(0, 0, N, N);
+    const k = N / S;
+    for (const b of bricks) {
+      const y = b.r * ch * k;
+      const v = 200 + rnd() * 40;
+      hg.fillStyle = `rgb(${v},${v},${v})`;
+      for (const xx of [b.x, b.x + S, b.x - S]) hg.fillRect(xx * k + 1, y + 1, b.w * k - 2, ch * k - 2);
+    }
+    return { map, normalMap: heightToNormal(hc, 2.2) };
+  });
+}
+
+/** Neutral ashlar stone (light, multiply with material colour), tile = 4 m: 8 courses. */
+export function ashlarMap() {
+  return cached('ashlar', () => {
+    const S = 1024, rnd = mulberry32(5501);
+    const courses = 8, ch = S / courses;
+    return canvasTex(S, S, (g) => {
+      g.fillStyle = '#d4d0c8';
+      g.fillRect(0, 0, S, S);
+      for (let r = 0; r < courses; r++) {
+        let x = -rnd() * 200;
+        while (x < S) {
+          const w = 250 + rnd() * 300;
+          const v = 236 + rnd() * 16;
+          g.fillStyle = `rgb(${v | 0},${(v - 1 - rnd() * 3) | 0},${(v - 3 - rnd() * 5) | 0})`;
+          const draw = (xx) => g.fillRect(xx + 1.5, r * ch + 1.5, w - 3, ch - 3);
+          draw(x);
+          if (x < 0) draw(x + S);
+          if (x + w > S) draw(x - S);
+          x += w;
+        }
+      }
+      for (let i = 0; i < 12000; i++) {
+        g.fillStyle = rnd() < 0.5 ? 'rgba(90,80,70,0.06)' : 'rgba(255,255,255,0.08)';
+        g.fillRect(rnd() * S, rnd() * S, 1 + rnd() * 3, 1 + rnd() * 2);
+      }
+    }, { repeat: true });
+  });
+}
+
+/** Gold leaf: 16 x 16 leaves per tile, colour + roughness variation. {map, roughnessMap}. */
+export function goldLeafMaps() {
+  return cached('goldleaf', () => {
+    const S = 512, n = 16, cs = S / n, rnd = mulberry32(777);
+    const cells = [];
+    for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) cells.push({ i, j, v: rnd(), w: rnd(), r: rnd() });
+    const fill = (g, c) => {
+      const x = c.i * cs + (c.j % 2) * cs * 0.5;
+      g.fillRect(x, c.j * cs, cs + 1, cs + 1);
+      g.fillRect(x - S, c.j * cs, cs + 1, cs + 1);
+    };
+    const map = canvasTex(S, S, (g) => {
+      for (const c of cells) {
+        const l = 0.88 + c.v * 0.14;
+        g.fillStyle = `rgb(${(255 * l) | 0},${((232 + c.w * 18) * l) | 0},${((196 + c.w * 34) * l) | 0})`;
+        fill(g, c);
+      }
+      g.strokeStyle = 'rgba(120,80,30,0.2)';
+      g.lineWidth = 1;
+      for (let j = 0; j <= n; j++) {
+        g.beginPath();
+        g.moveTo(0, j * cs);
+        g.lineTo(S, j * cs);
+        g.stroke();
+      }
+    }, { repeat: true });
+    const roughnessMap = canvasTex(S, S, (g) => {
+      for (const c of cells) {
+        const r = (40 + c.r * 75) | 0;
+        g.fillStyle = `rgb(${r},${r},${r})`;
+        fill(g, c);
+      }
+    }, { repeat: true, srgb: false });
+    return { map, roughnessMap };
+  });
+}
+
+/** Board-formed concrete with form-tie dots, panel joints and damp streaks; tile 6 m. {map, roughnessMap}. */
+export function formConcreteMaps() {
+  return cached('formconc', () => {
+    const S = 1024, rnd = mulberry32(4242);
+    const streaks = [];
+    for (let i = 0; i < 70; i++) streaks.push({ x: rnd() * S, w: 3 + rnd() * 14, h: 60 + rnd() * 500, y: rnd() * S, a: 0.05 + rnd() * 0.12 });
+    const streak = (g, s, col) => {
+      const grd = g.createLinearGradient(0, s.y, 0, s.y + s.h);
+      grd.addColorStop(0, col(1));
+      grd.addColorStop(1, col(0));
+      g.fillStyle = grd;
+      g.fillRect(s.x, s.y, s.w, s.h);
+      if (s.y + s.h > S) {
+        const g2 = g.createLinearGradient(0, s.y - S, 0, s.y - S + s.h);
+        g2.addColorStop(0, col(1));
+        g2.addColorStop(1, col(0));
+        g.fillStyle = g2;
+        g.fillRect(s.x, s.y - S, s.w, s.h);
+      }
+    };
+    const map = canvasTex(S, S, (g) => {
+      g.fillStyle = '#c8cacd';
+      g.fillRect(0, 0, S, S);
+      const pw = S / 5, ph = S / 2.5;
+      for (let j = 0; j < 3; j++) for (let i = 0; i < 5; i++) {
+        const v = 222 + rnd() * 18;
+        g.fillStyle = `rgb(${v | 0},${(v + 1) | 0},${(v + 3) | 0})`;
+        g.fillRect(i * pw + 1, j * ph + 1, pw - 2, ph - 2);
+        g.fillStyle = 'rgba(70,70,75,0.35)';
+        for (const fx of [0.25, 0.75]) for (const fy of [0.2, 0.5, 0.8]) g.fillRect(i * pw + fx * pw - 2, j * ph + fy * ph - 2, 4, 4);
+      }
+      for (const s of streaks) streak(g, s, (k) => `rgba(60,64,70,${s.a * k})`);
+      for (let i = 0; i < 12000; i++) {
+        g.fillStyle = rnd() < 0.5 ? 'rgba(40,40,45,0.07)' : 'rgba(255,255,255,0.08)';
+        g.fillRect(rnd() * S, rnd() * S, 1 + rnd() * 2, 1 + rnd() * 2);
+      }
+    }, { repeat: true });
+    const roughnessMap = canvasTex(S, S, (g) => {
+      g.fillStyle = 'rgb(205,205,205)';
+      g.fillRect(0, 0, S, S);
+      for (const s of streaks) streak(g, s, (k) => `rgba(70,70,70,${0.9 * k})`);
+    }, { repeat: true, srgb: false });
+    return { map, roughnessMap };
+  });
+}

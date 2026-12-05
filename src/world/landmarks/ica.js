@@ -19,6 +19,8 @@ export default function build(b) {
   b.box(60, GH, GZ1 - GZ0, 'ica_frost', { y0: GY, z: (GZ0 + GZ1) / 2 });
   b.collider(0, GY + GH / 2, (GZ0 + GZ1) / 2, 30, GH / 2, (GZ1 - GZ0) / 2);
   b.box(60.4, 0.6, GZ1 - GZ0 + 0.4, 'ica_panel', { y0: GY + GH });
+  // fully glazed harbor face of the gallery box
+  b.box(59.6, GH - 0.6, 0.2, 'glassDark', { y0: GY + 0.3, z: GZ1 + 0.02 });
   b.box(60.4, 0.8, GZ1 - GZ0 + 0.4, 'ica_panel', { y0: GY - 0.8, z: (GZ0 + GZ1) / 2 });
   b.inTier('mid', () => {
     for (let i = 0; i <= 30; i++) {

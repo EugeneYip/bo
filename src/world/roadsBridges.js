@@ -33,7 +33,26 @@ export function buildBridges(g, bat) {
     const swL = e.swL ?? 3, swR = e.swR ?? 3;
     const mid = c[Math.floor(c.length / 2)];
     const outerL = hw + swL + PARAPET_W, outerR = hw + swR + PARAPET_W;
-    decks.push({ edge: e.id, name: e.name, pts: c, s0, ys, hw, swL, swR });
+    decks.push({ edge: e.id, name: e.name, pts: c, s0, ys, hw, swL, swR, surface: 'asphalt' });
+    // expansion joints across the deck every ~45 m (steel, flush)
+    if ((e.bridge.deck || 0) > 0) {
+      const jb = bat.get('steel', mid.x, mid.z);
+      for (let sj = 20; sj < cc[cc.length - 1] - 10; sj += 45) {
+        let k = 1;
+        while (k < cc.length - 1 && cc[k] < sj) k++;
+        const t = (sj - cc[k - 1]) / (cc[k] - cc[k - 1] || 1);
+        const a = c[k - 1], b = c[k];
+        const dx = b.x - a.x, dz = b.z - a.z, l = Math.hypot(dx, dz) || 1;
+        const y = ys[k - 1] + (ys[k] - ys[k - 1]) * t + 0.006;
+        const px = a.x + dx * t, pz = a.z + dz * t, nx = -dz / l, nz = dx / l, tx = dx / l, tz = dz / l;
+        const q = (o, u) => ({ x: px + nx * o + tx * u, z: pz + nz * o + tz * u, y });
+        addRows(jb, [
+          [{ ...q(-hw, -0.07), u: 0, v: 0 }, { ...q(hw, -0.07), u: 1, v: 0 }],
+          [{ ...q(-hw, 0.07), u: 0, v: 0.1 }, { ...q(hw, 0.07), u: 1, v: 0.1 }],
+        ]);
+      }
+    }
+    const landmarkStructure = e.bridge.structure === 'landmark';
     const conc = bat.get('concrete', mid.x, mid.z);
     const curbB = bat.get('curb', mid.x, mid.z);
     const bc = bat.get('bridgeConcrete', mid.x, mid.z);
@@ -48,6 +67,14 @@ export function buildBridges(g, bat) {
       const sw = side > 0 ? swR : swL;
       const curb = off(side * hw), walkOut = off(side * (hw + sw)), parOut = off(side * (hw + sw + PARAPET_W));
       const topY = ys.map((y) => y + CURB);
+      if (landmarkStructure) {
+        // structure (barriers, fascia, girders) comes from the landmark; keep an invisible barrier collider
+        for (let i = 1; i < c.length; i++) {
+          const P = (arr, k, y) => ({ x: arr[k].x, y, z: arr[k].z });
+          quad(P(curb, i - 1, ys[i - 1]), P(curb, i, ys[i]), P(curb, i, ys[i] + 1.1), P(curb, i - 1, ys[i - 1] + 1.1));
+        }
+        continue;
+      }
       // curb face toward the road
       addWall(curbB, curb, topY, ys.map((y) => y - 0.02), -side, 1, 1);
       // walkway
@@ -95,6 +122,7 @@ export function buildBridges(g, bat) {
         lamps.push({ x, z, rot: Math.atan2(nx, nz), y: ys[k - 1] + (ys[k] - ys[k - 1]) * t + CURB, bridge: e.id });
       }
     }
+    if (landmarkStructure) continue;
     // soffit (facing down)
     const SL = off(-outerL), SR = off(outerR);
     const base = bc.pos.length / 3;

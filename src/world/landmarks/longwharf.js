@@ -14,7 +14,7 @@ export default function build(b) {
   b.solid(W, 4.2, D, { y0: DECK - 4.2 });
   // warehouse block
   const WX = -8.5, WW = 15, WL = 60, WZ = 38, H = 16;
-  b.box(WW - 0.5, H, WL - 0.5, granite, { x: WX, y0: DECK, z: WZ });
+  b.box(WW - 1.8, H, WL - 1.8, granite, { x: WX, y0: DECK, z: WZ });
   b.solid(WW, H + 5, WL, { x: WX, y0: DECK, z: WZ });
   for (const [ry, len, off] of [[Math.PI / 2, WL, WW / 2], [-Math.PI / 2, WL, WW / 2], [0, WW, WL / 2], [Math.PI, WW, WL / 2]]) {
     b.at({ x: WX, y: DECK, z: WZ, ry }, () => b.at({ z: off }, () => {

@@ -35,7 +35,7 @@ export function edgeProps(road, types) {
     surface: road.surface || t.surface || 'asphalt',
     markings: t.markings || 'street',
     oneway: !!road.oneway,
-    bridge: isBridge ? { deck: road.bridge.deck ?? 6 } : null,
+    bridge: isBridge ? { deck: road.bridge.deck ?? 6, structure: road.bridge.structure || null } : null,
   };
 }
 

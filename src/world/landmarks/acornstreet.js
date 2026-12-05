@@ -40,7 +40,7 @@ function house(b, cx, s, w, floors, doorColor, i) {
   const D = 12, fh = 3.3, h = floors * fh + 0.8;
   const tint = [0xffffff, 0xf2e2da, 0xe8d2c4, 0xfff0e6][i % 4];
   b.at({ x: cx, z: s * (LANE + D / 2), ry: s > 0 ? Math.PI : 0 }, () => {
-    b.box(w - 0.05, h, D - 0.4, 'brickOld', { y0: 0, tint });
+    b.box(w - 0.05, h, D - 1.4, 'brickOld', { y0: 0, tint });
     b.at({ z: D / 2 }, () => {
       const holes = [{ x: -w / 2 + 1.1, y: 0.9, w: 1.0, h: 2.3, door: true }];
       for (const x of [0.15, 1.55]) holes.push({ x: x - 0.4, y: 1.4, w: 0.95, h: 1.8 });
