@@ -422,7 +422,9 @@ export function locomotion(pose, ar, st) {
       pitch = lerp(-lerp(0.5, 0.9, run), lerp(0.22, 0.0, run), smooth(0.1, 0.85, s));
       toe = (1 - smooth(0, 0.35, s)) * 0.3;
     }
-    zs[i] = z * move;
+    // relaxed idle stance: one foot slightly ahead (alternates with the weight shift)
+    const stag = (1 - move) * H * (i === 0 ? 0.045 : -0.025) * (style.stagger ?? 1);
+    zs[i] = z * move - stag;
     lifts[i] = lift * move;
     pitches[i] = pitch * move;
     toes[i] = toe * move;
@@ -440,8 +442,11 @@ export function locomotion(pose, ar, st) {
   // idle weight shift
   const it = st.idleT || 0;
   const idle = 1 - move;
-  const shift = Math.sin(it * 0.55) * 0.022 * idle * H;
+  const shift = (Math.sin(it * 0.43) + 0.45 * Math.sin(it * 1.07 + 1.3)) * 0.02 * idle * H;
   const breathe = Math.sin(it * 1.6);
+  // idle glances and a small head nod per step (secondary motion)
+  const glance = (Math.sin(it * 0.23) * 0.22 + Math.sin(it * 0.67 + 2.1) * 0.08) * idle;
+  const nod = 0.025 * c * move * (1 - run * 0.5);
   pose.hip[0] = sway + shift;
   pose.hip[1] = bob - drop - Math.abs(shift) * 0.2;
   pose.hip[2] = 0;
@@ -450,22 +455,26 @@ export function locomotion(pose, ar, st) {
   const twist = -pelvisYaw * 0.85;
   pose.e(B.spine, -lean * 0.45 + breathe * 0.006 * idle, twist, -roll * 0.6 - (st.turnLean || 0) * 0.5);
   pose.e(B.chest, -lean * 0.45 - breathe * 0.012 * idle - (style.slouch || 0), twist, -roll * 0.3);
-  pose.e(B.neck, lean * 0.35 + (style.slouch || 0) * 0.6 + (style.stoop || 0) * 0.4, -twist * 0.6, roll * 0.3);
-  pose.e(B.head, lean * 0.3 + (style.slouch || 0) * 0.4 + (style.stoop || 0) * 0.5, -twist * 0.5, roll * 0.3);
+  pose.e(B.neck, lean * 0.35 + (style.slouch || 0) * 0.6 + (style.stoop || 0) * 0.4, -twist * 0.6 + glance * 0.4, roll * 0.3);
+  pose.e(B.head, lean * 0.3 + (style.slouch || 0) * 0.4 + (style.stoop || 0) * 0.5 + nod, -twist * 0.5 + glance * 0.6, roll * 0.3 - shift * 0.8);
   // ---- arms
   const amp = lerp(0.28, lerp(0.7, 1.05, sprint), run) * (style.swing || 1) * move;
   const cs = Math.cos(2 * Math.PI * phi);
   const armOut = lerp(0.12, 0.2, run) + (style.armOut || 0);
   for (const side of [-1, 1]) {
     const sw = (side > 0 ? cs : -cs) * amp + 0.04 * move;
-    const flex = lerp(0.2 + 0.18 * Math.max(0, sw), lerp(1.4, 1.55, sprint) + 0.25 * sw, run) * (style.elbow || 1) + idle * 0.12;
-    const idleSw = idle * (0.03 + Math.sin(it * 0.8 + side) * 0.015);
-    setArm(pose, side, sw + idleSw, armOut + idle * 0.0, flex, lerp(0.3, 0.6, run), -0.1 - 0.15 * run, lerp(0.35, 0.9, run), lerp(0, 0.06, run));
+    // the forearm lags the upper arm a little (follow-through) and never locks straight
+    const lag = Math.cos(2 * Math.PI * (phi - 0.07)) * (side > 0 ? 1 : -1);
+    const walkFlex = 0.34 + 0.3 * Math.max(0, lag) * Math.min(1, amp * 2.5);
+    const flex = lerp(walkFlex, lerp(1.4, 1.55, sprint) + 0.25 * sw, run) * (style.elbow || 1) + idle * (0.12 + 0.04 * Math.sin(it * 0.9 + side));
+    const idleSw = idle * (0.06 + Math.sin(it * 0.8 + side) * 0.02);
+    const shrug = lerp(0.02, 0.06, run) * move + 0.015 * c * move;
+    setArm(pose, side, sw + idleSw, armOut + idle * 0.02, flex, lerp(0.45, 0.65, run), -0.12 - 0.12 * run, lerp(0.5, 0.95, run), shrug, 0.12 * idle);
   }
   // ---- legs (IK)
   for (let i = 0; i < 2; i++) {
     const side = i === 0 ? -1 : 1;
-    const toeOut = side * -0.07 * (1 - run * 0.5);
+    const toeOut = side * -(0.07 + 0.06 * (1 - move)) * (1 - run * 0.5);
     footAnkle(ar, side * width, lifts[i], zs[i], pitches[i], _ank);
     legIK(pose, ar, side, _ank[0], _ank[1], _ank[2], pitches[i], toeOut + (i === 0 ? 1 : -1) * 0, toes[i], 0.06);
   }

@@ -33,7 +33,7 @@ export function buildHead(spec, lod = 0) {
   const H0 = rig.v(B.head);
   const f = spec.sex === 'f';
   const hero = lod === 'hero';
-  const h = hero ? 0.006 : lod === 0 ? 0.0135 : 0.024;
+  const h = hero ? 0.006 : [0.0115, 0.024, 0.04][lod];
   const S = f ? 0.95 : 1;
   // ---- skull & face (head-local, metres)
   const P = [];
@@ -205,7 +205,7 @@ export function buildHead(spec, lod = 0) {
   if (style === 'long') bounds.min[1] = H0[1] - 0.36;
   const parts = [buildPart({ layers, sources, bounds, h, falloff: 0.016, aoScale: 0.008, postWeights })];
   // optional beard (male) and glasses
-  if (!f && lod !== 1) {
+  if (!f && (hero || lod === 0)) {
     const beardD = (x, y, z) => {
       let d = smin(smin(jaw(x, y, z), chin(x, y, z), 0.02), Math.min(jawA[0](x, y, z), jawA[1](x, y, z)), 0.025);
       d = smin(d, muzzle(x, y, z), 0.02) - 0.006 + noisy(x, y, z, 0.0015, 160);
@@ -217,7 +217,7 @@ export function buildHead(spec, lod = 0) {
     };
     parts.push(buildPart({ layers: [{ d: T(beardD), region: REGION.HAIR, mat: MAT.HAIR }], sources, bounds: { min: [H0[0] - 0.09, H0[1] - 0.07, H0[2] - 0.14], max: [H0[0] + 0.09, H0[1] + 0.07, H0[2] + 0.04] }, h: Math.min(h, 0.008), opt: OPT.BEARD, rigid: B.head }));
   }
-  if (lod !== 1) {
+  if (hero || lod === 0) {
     const ez = -0.112 * S, ey = 0.078 * S;
     const rims = [torus([-0.031 * S, ey, ez], 0.0185, 0.0022, Math.PI / 2, 1.2, 1), torus([0.031 * S, ey, ez], 0.0185, 0.0022, Math.PI / 2, 1.2, 1)];
     const bridgeG = capsule([-0.011, ey + 0.004, ez], [0.011, ey + 0.004, ez], 0.0022);
@@ -225,7 +225,7 @@ export function buildHead(spec, lod = 0) {
     const gD = (x, y, z) => Math.min(rims[0](x, y, z), rims[1](x, y, z), bridgeG(x, y, z), temples[0](x, y, z), temples[1](x, y, z));
     parts.push(buildPart({ layers: [{ d: T(gD), region: REGION.BLACK, mat: MAT.PLASTIC }], sources, bounds: { min: [H0[0] - 0.09, H0[1] + 0.04, H0[2] - 0.14], max: [H0[0] + 0.09, H0[1] + 0.11, H0[2] + 0.02] }, h: Math.min(h * 0.5, 0.0028), opt: OPT.GLASSES, rigid: B.head }));
   }
-  if (style === 'beanie' && lod !== 1) {
+  if (style === 'beanie' && (hero || lod === 0)) {
     const pom = (x, y, z) => sphere(0, 0.205, 0.012, 0.03)(x, y, z) + noisy(x, y, z, 0.004, 120);
     parts.push(buildPart({ layers: [{ d: T(pom), region: REGION.ACC, mat: MAT.KNIT, shade: 0.9 }], sources, bounds: { min: [H0[0] - 0.05, H0[1] + 0.16, H0[2] - 0.04], max: [H0[0] + 0.05, H0[1] + 0.25, H0[2] + 0.06] }, h: Math.min(h, 0.008), opt: OPT.POMPOM, rigid: B.head }));
   }

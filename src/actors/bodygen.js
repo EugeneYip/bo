@@ -147,7 +147,7 @@ function anatomy(type, build, rig) {
 /**
  * Build all parts of a body archetype.
  * spec: { type:'m'|'f'|'k', build, top, bottom, shoes, coatLen?, opts:[OPT...] }
- * lod: 0 (crowd near), 1 (crowd far), 'hero' (player).
+ * lod: 0 (crowd near), 1 (crowd mid), 2 (crowd far), 'hero' (player).
  */
 export function buildBody(spec, lod = 0) {
   const type = spec.type;
@@ -328,7 +328,7 @@ export function buildBody(spec, lod = 0) {
   layers.push({ d: skin, region: REGION.SKIN, mat: MAT.SKIN });
 
   const hero = lod === 'hero';
-  const h = hero ? 0.0145 : lod === 0 ? 0.033 : 0.055;
+  const h = hero ? 0.0145 : [0.033, 0.055, 0.085][lod];
   const bodySDF = (x, y, z) => {
     let m = Infinity;
     for (const L of layers) m = Math.min(m, L.d(x, y, z));
@@ -342,15 +342,15 @@ export function buildBody(spec, lod = 0) {
   const parts = [];
   parts.push(buildPart({ layers, sources, bounds: { min: [-xr, -0.005, -0.3 * A.K.x], max: [xr, topY, 0.24 * A.K.x] }, h, aoSDF, falloff: 0.02 * A.K.x }));
   // hands
-  for (const side of [-1, 1]) parts.push(buildHand(rig, side, type, hero ? 'fingers' : 'mitten', hero ? 0.005 : lod === 0 ? 0.0125 : 0.02));
+  for (const side of [-1, 1]) parts.push(buildHand(rig, side, type, hero ? 'fingers' : 'mitten', hero ? 0.005 : [0.0125, 0.02, 0.032][lod]));
   // optional accessories
   const opts = new Set(spec.opts || []);
-  const accH = hero ? 0.009 : lod === 0 ? 0.02 : 0.04;
+  const accH = hero ? 0.009 : [0.02, 0.04, 0.06][lod];
   if (opts.has(OPT.SCARF)) parts.push(buildScarf(A, bodySDF, accH, rig));
   if (opts.has(OPT.BACKPACK)) parts.push(buildBackpack(A, bodySDF, accH, rig));
   if (opts.has(OPT.BAG)) parts.push(buildCrossBag(A, bodySDF, accH, rig, hipY));
   if (opts.has(OPT.CAMERA)) parts.push(buildCamera(A, bodySDF, Math.min(accH, 0.012), rig));
-  if (lod !== 1 || hero) {
+  if (lod === 0 || hero) {
     if (opts.has(OPT.CUP)) parts.push(buildCup(rig, Math.min(accH, 0.011)));
     if (opts.has(OPT.PHONE)) parts.push(buildPhone(rig, Math.min(accH, 0.008)));
   }

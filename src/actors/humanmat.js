@@ -147,6 +147,11 @@ vec3 humanSurface() {
     col = ft.a > 0.75 ? sclera : (ft.a > 0.3 ? iris : vec3(0.01));
     col = mix(col, sclera, smoothstep(0.62, 0.9, ft.a));
     hRough = 0.06;
+    // catchlight: a small fixed glint up and to the side of each iris keeps the eyes alive in shade
+    float eS = abs(floor(vHairC.a + 0.5) - 2.0) < 0.5 ? 0.95 : 1.0;
+    float ex = lp.x < 0.0 ? -0.031 * eS : 0.031 * eS;
+    float glint = 1.0 - smoothstep(0.0008, 0.0018, length(lp.xy - vec2(ex + 0.0034, 0.077 * eS + 0.0038)));
+    hEmissive += vec3(0.85, 0.88, 0.95) * glint * 0.9;
   } else if (mat == 2) { // hair: strands
     vec4 f = texture2D(uFab, vec2(atan(p.x - uHeadBind.x, p.z - uHeadBind.z) * 1.7, p.y * 1.2));
     vec4 g = texture2D(uFab, vec2(atan(p.x - uHeadBind.x, p.z - uHeadBind.z) * 5.3, p.y * 0.35 + 0.37));
@@ -228,7 +233,9 @@ function patchCommon(shader, mode) {
     .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n totalEmissiveRadiance += hEmissive;')
     .replace(
       '#include <aomap_fragment>',
-      '#include <aomap_fragment>\n { float hAO = mix(1.0, vInfo.z, 0.9); reflectedLight.indirectDiffuse *= hAO; reflectedLight.indirectSpecular *= hAO; reflectedLight.directDiffuse *= mix(1.0, hAO, 0.45); reflectedLight.directSpecular *= hAO; }',
+      '#include <aomap_fragment>\n { float hRim = pow(1.0 - clamp(dot(normal, normalize(vViewPosition)), 0.0, 1.0), 3.0);' +
+        ' reflectedLight.indirectDiffuse += diffuseColor.rgb * vec3(0.78, 0.84, 1.0) * (0.07 + 0.32 * hRim); }' +
+        '\n { float hAO = mix(1.0, vInfo.z, 0.9); reflectedLight.indirectDiffuse *= hAO; reflectedLight.indirectSpecular *= hAO; reflectedLight.directDiffuse *= mix(1.0, hAO, 0.45); reflectedLight.directSpecular *= hAO; }',
     );
 }
 
