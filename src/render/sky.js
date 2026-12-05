@@ -215,9 +215,27 @@ export function createSky(ctx) {
   {
     const sm = renderer.shadowMap;
     const orig = sm.render.bind(sm);
+    // debug: ?shadowprofile lists the heaviest shadow casters in ctx.engine.stats.shadowProfile
+    const profile = typeof location !== 'undefined' && new URLSearchParams(location.search).has('shadowprofile') ? {} : null;
+    if (profile) {
+      const rbd = renderer.renderBufferDirect.bind(renderer);
+      renderer.renderBufferDirect = (c, sc2, geo, mat, obj, grp) => {
+        if (!shadowStats.inPass) return rbd(c, sc2, geo, mat, obj, grp);
+        const t1 = renderer.info.render.triangles;
+        rbd(c, sc2, geo, mat, obj, grp);
+        let top = obj;
+        while (top.parent && top.parent.type !== 'Scene') top = top.parent;
+        const key = `${top.name || top.type}/${obj.name || obj.type}${obj.isInstancedMesh ? `[${obj.count}]` : ''}:${obj.userData.wfbCaster || '-'}`;
+        profile[key] = (profile[key] || 0) + renderer.info.render.triangles - t1;
+      };
+    }
     sm.render = (lights, sc, cam) => {
       const c0 = renderer.info.render.calls, t0 = renderer.info.render.triangles;
+      shadowStats.inPass = true;
+      if (profile && shadowStats.frame !== ctx.engine.frame) for (const k in profile) delete profile[k];
       orig(lights, sc, cam);
+      shadowStats.inPass = false;
+      if (profile) ctx.engine.stats.shadowProfile = Object.entries(profile).sort((x, y) => y[1] - x[1]).slice(0, 14);
       if (shadowStats.frame !== ctx.engine.frame) {
         shadowStats.frame = ctx.engine.frame;
         shadowStats.calls = shadowStats.tris = 0;
