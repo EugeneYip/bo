@@ -40,6 +40,7 @@ export const VIEWS = {
   // [landmarks] views
   // [/landmarks]
   // [atmosphere] views
+  rain_newbury: { player: { x: -560, z: 33, heading: -1.5708 }, time: 16.8, weather: 'rain' },
   // [/atmosphere]
   // [characters] views
   // [/characters]

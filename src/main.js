@@ -12,6 +12,8 @@ import { createSky } from './render/sky.js';
 import { createPost } from './render/post.js';
 import { createVegetation } from './world/vegetation.js';
 import { createWater } from './world/water.js';
+import { createLights } from './render/lights.js';
+import { createWeather } from './world/weather.js';
 // --- [/atmosphere] ---
 // --- [layout] imports ---
 import { buildWorld } from './world/world.js';
@@ -91,6 +93,10 @@ async function boot() {
   ctx.engine.add(ctx.vegetation, 25);
   ctx.water = createWater(ctx);
   ctx.engine.add(ctx.water, 26);
+  ctx.lights = createLights(ctx);
+  ctx.engine.add(ctx.lights, 27);
+  ctx.weather = createWeather(ctx);
+  ctx.engine.add(ctx.weather, 12);
   // --- [/atmosphere] ---
 
   // --- [streetprops] lamps, signals, hydrants, benches, signage ---
