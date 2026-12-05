@@ -242,14 +242,19 @@ export function setArm(pose, side, swing, out, flex, twist = 0, wrist = 0, curl 
   if (inward) qtwist(pose.q, B['upperarm' + s] * 4, side * sa, -ca, 0, -side * inward); // internal rotation
   hinge(pose.q, B['forearm' + s] * 4, hx, hy, flex);
   if (twist) qtwist(pose.q, B['forearm' + s] * 4, side * sa, -ca, 0, twist * side); // around the bind direction
-  hinge(pose.q, B['hand' + s] * 4, hx, hy, wrist);
-  hinge(pose.q, B['fingers' + s] * 4, hx, hy, curl);
+  // wrist flexion and finger curl bend toward the palm: the axis is perpendicular to the palm plane
+  // (bind palm normal (-side*ca, -sa, 0), thumb forward), i.e. (0, 0, -side)
+  hingeZ(pose.q, B['hand' + s] * 4, -side, wrist);
+  hingeZ(pose.q, B['fingers' + s] * 4, -side, curl);
   pose.e(B['clavicle' + s], 0, 0, clav * side, 'YXZ');
 }
 
 function hinge(q, o, ax, ay, ang) {
   const sn = Math.sin(ang / 2);
   qset(q, o, ax * sn, ay * sn, 0, Math.cos(ang / 2));
+}
+function hingeZ(q, o, az, ang) {
+  qset(q, o, 0, 0, az * Math.sin(ang / 2), Math.cos(ang / 2));
 }
 
 // ------------------------------------------------------------------ leg IK
@@ -442,34 +447,34 @@ export function locomotion(pose, ar, st) {
   // idle weight shift
   const it = st.idleT || 0;
   const idle = 1 - move;
-  const shift = (Math.sin(it * 0.43) + 0.45 * Math.sin(it * 1.07 + 1.3)) * 0.02 * idle * H;
+  const shift = (0.55 + Math.sin(it * 0.43) + 0.45 * Math.sin(it * 1.07 + 1.3)) * 0.019 * idle * H;
   const breathe = Math.sin(it * 1.6);
   // idle glances and a small head nod per step (secondary motion)
   const glance = (Math.sin(it * 0.23) * 0.22 + Math.sin(it * 0.67 + 2.1) * 0.08) * idle;
   const nod = 0.025 * c * move * (1 - run * 0.5);
   pose.hip[0] = sway + shift;
-  pose.hip[1] = bob - drop - Math.abs(shift) * 0.2;
+  pose.hip[1] = bob - drop - Math.abs(shift) * 0.35;
   pose.hip[2] = 0;
   pose.e(B.hips, -0.02 * run, pelvisYaw, roll + shift * 1.5);
   // spine counter-rotation, lean
   const twist = -pelvisYaw * 0.85;
-  pose.e(B.spine, -lean * 0.45 + breathe * 0.006 * idle, twist, -roll * 0.6 - (st.turnLean || 0) * 0.5);
-  pose.e(B.chest, -lean * 0.45 - breathe * 0.012 * idle - (style.slouch || 0), twist, -roll * 0.3);
+  pose.e(B.spine, -lean * 0.45 + breathe * 0.006 * idle, twist, -roll * 0.6 - (st.turnLean || 0) * 0.5 - shift * 1.3);
+  pose.e(B.chest, -lean * 0.45 - breathe * 0.012 * idle - (style.slouch || 0), twist + shift * 0.6, -roll * 0.3 - shift * 0.7);
   pose.e(B.neck, lean * 0.35 + (style.slouch || 0) * 0.6 + (style.stoop || 0) * 0.4, -twist * 0.6 + glance * 0.4, roll * 0.3);
   pose.e(B.head, lean * 0.3 + (style.slouch || 0) * 0.4 + (style.stoop || 0) * 0.5 + nod, -twist * 0.5 + glance * 0.6, roll * 0.3 - shift * 0.8);
   // ---- arms
   const amp = lerp(0.28, lerp(0.7, 1.05, sprint), run) * (style.swing || 1) * move;
   const cs = Math.cos(2 * Math.PI * phi);
-  const armOut = lerp(0.12, 0.2, run) + (style.armOut || 0);
+  const armOut = lerp(0.1, 0.2, run) + (style.armOut || 0);
   for (const side of [-1, 1]) {
     const sw = (side > 0 ? cs : -cs) * amp + 0.04 * move;
     // the forearm lags the upper arm a little (follow-through) and never locks straight
     const lag = Math.cos(2 * Math.PI * (phi - 0.07)) * (side > 0 ? 1 : -1);
     const walkFlex = 0.34 + 0.3 * Math.max(0, lag) * Math.min(1, amp * 2.5);
-    const flex = lerp(walkFlex, lerp(1.4, 1.55, sprint) + 0.25 * sw, run) * (style.elbow || 1) + idle * (0.12 + 0.04 * Math.sin(it * 0.9 + side));
-    const idleSw = idle * (0.06 + Math.sin(it * 0.8 + side) * 0.02);
+    const flex = lerp(walkFlex, lerp(1.4, 1.55, sprint) + 0.25 * sw, run) * (style.elbow || 1) + idle * (-0.03 + 0.04 * Math.sin(it * 0.9 + side));
+    const idleSw = idle * (-0.03 + Math.sin(it * 0.8 + side) * 0.02);
     const shrug = lerp(0.02, 0.06, run) * move + 0.015 * c * move;
-    setArm(pose, side, sw + idleSw, armOut + idle * 0.02, flex, lerp(0.45, 0.65, run), -0.12 - 0.12 * run, lerp(0.5, 0.95, run), shrug, 0.12 * idle);
+    setArm(pose, side, sw + idleSw, armOut - idle * 0.01, flex, lerp(-0.32, 0.05, run), 0.14 + 0.06 * run, lerp(0.62, 1.0, run), shrug, 0.12 * idle);
   }
   // ---- legs (IK)
   for (let i = 0; i < 2; i++) {
@@ -536,7 +541,7 @@ export function clipCarry(pose, side, t) {
 
 // ------------------------------------------------------------------ full-body clips
 /** Sit on a seat whose surface is `seatH` above the root, root at the seat's front edge. */
-export function clipSit(pose, ar, t, seatH = 0.45, variant = 0) {
+export function clipSit(pose, ar, t, seatH = 0.45, variant = 0, reach = 0.36) {
   const H = ar.H / 1.78;
   pose.hip[0] = 0;
   pose.hip[1] = seatH + 0.085 * H - ar.hipY;
@@ -547,7 +552,7 @@ export function clipSit(pose, ar, t, seatH = 0.45, variant = 0) {
   pose.e(B.neck, -0.06, 0, 0);
   pose.e(B.head, -0.04, Math.sin(t * 0.3 + variant) * 0.25, 0);
   for (const side of [-1, 1]) {
-    const fx = side * 0.13 * H, fz = -0.36 * H - (variant === 2 && side > 0 ? 0.12 : 0);
+    const fx = side * 0.13 * H, fz = -reach * H - (variant === 2 && side > 0 ? 0.12 : 0);
     footAnkle(ar, fx, 0, fz, 0, _ank);
     legIK(pose, ar, side, _ank[0], _ank[1], _ank[2], 0, side * -0.12, 0, 0.25);
   }

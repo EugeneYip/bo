@@ -17,7 +17,7 @@
 //       walkTo(x, z) -> Promise, lookAt(x, y, z) | lookAt(null), remove() }
 // Events emitted: 'peds:knockdown' { ped, position }
 import * as THREE from 'three';
-import { RNG, hashString } from '../core/rng.js';
+import { RNG, hashString, hash2 } from '../core/rng.js';
 import { PARKS, ROADS } from '../world/mapdata.js';
 import { pointInPoly, polyBounds } from '../world/geom.js';
 import { humanLibrary, BODY_ARCHETYPES, HEAD_ARCHETYPES } from './humans.js';
@@ -662,12 +662,12 @@ export async function createPeds(ctx) {
   function spawnSitter(slot) {
     const p = freePed();
     if (!p) return null;
-    cast(p, rng.pick(['elder', 'casual', 'student', 'tourist', 'business']));
+    cast(p, rng.pick(slot.cafe ? ['casual', 'casual', 'student', 'tourist', 'business', 'elder'] : ['elder', 'casual', 'student', 'tourist', 'business']));
     const b = slot.placed && typeof slot.placed === 'object' ? slot.placed : slot;
     const rot = b.rot ?? slot.rot ?? 0;
     const fx = Math.sin(rot), fz = Math.cos(rot); // the way the seat faces
     const depth = slot.depth ?? 0.2;
-    const along = rng.float(-0.4, 0.4);
+    const along = slot.along ?? rng.float(-0.4, 0.4);
     p.x = b.x + fx * depth + fz * along;
     p.z = b.z + fz * depth - fx * along;
     p.y = b.y ?? groundAt(b.x, b.z);
@@ -676,12 +676,26 @@ export async function createPeds(ctx) {
     activate(p);
     p.state = 'sit';
     p.seatH = slot.seatH ?? 0.47;
+    p.reach = slot.reach ?? 0.36;
     p.slot = slot;
     slot.taken = p;
-    p.act = p.actNext = rng.bool(0.45) && p.hasPhone ? 'phone' : rng.bool(0.3) && p.hasCup ? 'coffee' : 'none';
+    if (slot.cafe) {
+      // café patrons: chat with whoever sits across the table, otherwise sip a coffee or scroll
+      const mate = slot.partner && slot.partner.taken;
+      if (mate && mate.active && mate.slot === slot.partner) {
+        p.act = p.actNext = 'talk';
+        p.talkSeed = mate.talkSeed = p.id * 7 + 3;
+        if (mate.act !== 'coffee') { mate.act = mate.actNext = 'listen'; writeMask(mate); }
+      } else {
+        p.act = p.actNext = p.hasCup && rng.bool(0.6) ? 'coffee' : p.hasPhone && rng.bool(0.7) ? 'phone' : p.hasCup ? 'coffee' : 'none';
+      }
+      p.dur = rng.float(120, 400);
+    } else {
+      p.act = p.actNext = rng.bool(0.45) && p.hasPhone ? 'phone' : rng.bool(0.3) && p.hasCup ? 'coffee' : 'none';
+      p.dur = rng.float(30, 120);
+    }
     p.actW = 1;
     writeMask(p);
-    p.dur = rng.float(30, 120);
     return p;
   }
 
@@ -734,12 +748,60 @@ export async function createPeds(ctx) {
     }
     // benches (only when street furniture is actually placed in the world)
     const benches = (world.slots?.bench || []).filter((b) => (b.placed || b.seatH != null) && (b.x - fx) ** 2 + (b.z - fz) ** 2 < R * R);
-    cand = { fx, fz, R, segs, total, parkPts, parkW, benches };
+    cand = { fx, fz, R, segs, total, parkPts, parkW, benches, chairs: cafeChairsNear(fx, fz, R) };
+  }
+
+  // ---------------------------------------------------------------- café patrons
+  // Café chairs come from the street-prop layer (each placed facing its table). Every chair gets a
+  // persistent slot so occupancy survives candidate refreshes, and whether a chair is in use is a
+  // stable hash of its position, so the same tables are busy every time the player walks past.
+  const chairSlots = [];
+  function cafeChairsNear(fx, fz, R) {
+    const L = ctx.props?.layers?.cafeChair;
+    const out = [];
+    if (!L || !L.pos) return out;
+    for (let i = 0; i < L.count; i++) {
+      const x = L.pos[i * 3], z = L.pos[i * 3 + 2];
+      if ((x - fx) ** 2 + (z - fz) ** 2 > R * R) continue;
+      let s = chairSlots[i];
+      if (!s) {
+        const e = L.mats, o = i * 16;
+        // chair local -z faces its table; the sitter convention wants the facing as (sin rot, cos rot)
+        const rot = Math.atan2(e[o + 8], e[o]) + Math.PI;
+        s = chairSlots[i] = {
+          x, y: L.pos[i * 3 + 1], z, rot, seatH: 0.485, depth: 0.08, along: 0, reach: 0.27,
+          cafe: L, id: i, taken: null, partner: null, busy: hash2(Math.round(x * 4), Math.round(z * 4), 41) < 0.62,
+        };
+      }
+      out.push(s);
+    }
+    for (const s of out) {
+      if (s.partner) continue;
+      for (const q of out) if (q !== s && (q.x - s.x) ** 2 + (q.z - s.z) ** 2 < 1.6 * 1.6) { s.partner = q; q.partner = s; break; }
+    }
+    return out;
+  }
+  const seated = (s) => s.taken && s.taken.active && s.taken.slot === s;
+  /** Seat patrons on the busy chairs near the focus. viewSafe: skip chairs the camera can see up close. */
+  function fillCafes(fx, fz, viewSafe) {
+    if (!cand?.chairs) return;
+    for (const s of cand.chairs) {
+      if (!s.busy || seated(s) || s.cafe.hidden[s.id] || active.length >= POOL - 4) continue;
+      const d = Math.hypot(s.x - fx, s.z - fz);
+      if (d > 44) continue;
+      if (viewSafe && d < 32 && inView(s.x, s.z, 80)) continue;
+      spawnSitter(s);
+    }
+  }
+  function cafeCount() {
+    let n = 0;
+    for (const p of active) if (p.slot && p.slot.cafe) n++;
+    return n;
   }
   function targetCount() {
-    const n = Math.min(POOL - 20, quality().pedestrianCount ?? 60);
+    const n = Math.min(POOL - 24, Math.round((quality().pedestrianCount ?? 60) * 1.12));
     if (!cand) return n;
-    return Math.round(n * clamp((cand.total + cand.parkW) / 420, 0.25, 1));
+    return Math.round(n * clamp((cand.total + cand.parkW) / 330, 0.3, 1));
   }
   const _fr = new THREE.Frustum(), _m4 = new THREE.Matrix4(), _sph = new THREE.Sphere();
   function spawnOne(fx, fz, rMin, rMax, avoidView) {
@@ -806,14 +868,39 @@ export async function createPeds(ctx) {
     lastCand = [fx, fz];
     refreshCandidates(fx, fz, SPAWN_R);
     updateFrustum();
-    const n = targetCount();
+    fillCafes(fx, fz, false);
+    const n = targetCount() + cafeCount();
     let guard = 0;
     while (active.length < n && guard++ < n * 3) spawnOne(fx, fz, 2.5, SPAWN_R, false);
   }
 
   // ---------------------------------------------------------------- staging for character close-up views
+  // Frame the café cluster nearest the player: stand a few meters down the sidewalk, facing it.
+  function stageCafe() {
+    const pl = ctx.player;
+    const L = ctx.props?.layers?.cafeChair;
+    if (!pl || !L || !L.count) return;
+    let best = 0, bd = Infinity;
+    for (let i = 0; i < L.count; i++) {
+      const d = (L.pos[i * 3] - pl.position.x) ** 2 + (L.pos[i * 3 + 2] - pl.position.z) ** 2;
+      if (d < bd) { bd = d; best = i; }
+    }
+    const cx = L.pos[best * 3], cz = L.pos[best * 3 + 2];
+    const pr = projectToPaths(cx, cz, 8);
+    if (!pr) return;
+    for (const sg of [1, -1]) {
+      pathPoint(pr.path, pr.s + sg * 6);
+      if (!isWalkable(PP.x, PP.z)) continue;
+      const x = PP.x + (cx - PP.x) * 0.12, z = PP.z + (cz - PP.z) * 0.12;
+      pl.teleport(x, z, headingOf(cx - x, cz - z) + sg * 0.18);
+      ctx.cameraRig?.snap?.();
+      respawn(hashString(`cafe${best}`), x, z);
+      return;
+    }
+  }
   function stage(kind, v) {
     if (kind === 'lineup' && v.camera) return lineup(v);
+    if (kind === 'cafe') return stageCafe();
     const pl = ctx.player;
     if (!pl) return;
     const px = pl.position.x, pz = pl.position.z;
@@ -824,7 +911,7 @@ export async function createPeds(ctx) {
     const fwdX = -Math.sin(pl.heading), fwdZ = -Math.cos(pl.heading);
     const ahead = PP.tx * fwdX + PP.tz * fwdZ >= 0 ? 1 : -1; // path dir that points where the player looks
     // clear the area in front of the camera
-    for (const p of [...active]) if (!p.named && Math.hypot(p.x - px, p.z - pz) < 40) deactivate(p);
+    for (const p of [...active]) if (!p.named && !(p.slot && p.slot.cafe) && Math.hypot(p.x - px, p.z - pz) < 40) deactivate(p);
     const S = (a) => pr.s + ahead * a;
     const half = path.width / 2 - 0.45;
     const bld = -path.roadSide;
@@ -979,7 +1066,7 @@ export async function createPeds(ctx) {
     const half = Math.max(0.3, path.width / 2 - 0.3);
     const target = clamp(p.latT + push * p.dir, -half, half);
     const dLat = clamp(target - p.lat, -1, 1) * 1.8;
-    p.lat = clamp(p.lat + clamp(dLat, -0.9, 0.9) * dt, -half - 0.2, half + 0.2);
+    p.lat = clamp(p.lat + clamp(dLat, -0.9, 0.9) * dt, -half - 0.08, half + 0.08);
     const want = v0 * slow;
     p.speed += clamp(want - p.speed, -3.5 * dt, 1.8 * dt);
     p.s += p.dir * p.speed * dt;
@@ -1231,6 +1318,12 @@ export async function createPeds(ctx) {
       case 'sit':
         p.speed = 0;
         p.vx = p.vz = 0;
+        if (p.slot && p.slot.cafe && p.slot.cafe.hidden[p.slot.id]) {
+          // someone sent the chair flying
+          p.y = groundAt(p.x, p.z);
+          scareOne(p, p.x - Math.sin(p.heading) * 0.5, p.z - Math.cos(p.heading) * 0.5, true);
+          break;
+        }
         lookAround(p, pl);
         if (p.t > p.dur) {
           p.slot && (p.slot.taken = null);
@@ -1319,7 +1412,24 @@ export async function createPeds(ctx) {
     if (!L || !L.active) return promoteFollower(p);
     const lf = [-Math.sin(L.heading), -Math.cos(L.heading)];
     const rx = -lf[1], rz = lf[0];
-    const tx = L.x + rx * p.side * 0.62 - lf[0] * 0.12, tz = L.z + rz * p.side * 0.62 - lf[1] * 0.12;
+    let tx = L.x + rx * p.side * 0.62 - lf[0] * 0.12, tz = L.z + rz * p.side * 0.62 - lf[1] * 0.12;
+    if (L.mode === 'path' && L.path) {
+      // walk on whichever side of the leader keeps both feet on the sidewalk, never off the curb
+      pathPoint(L.path, L.s);
+      const lat = (tx - PP.x) * -PP.tz + (tz - PP.z) * PP.tx;
+      const lim = L.path.width / 2 - 0.3;
+      if (Math.abs(lat) > lim) {
+        p.side = -p.side;
+        tx = L.x + rx * p.side * 0.62 - lf[0] * 0.12;
+        tz = L.z + rz * p.side * 0.62 - lf[1] * 0.12;
+        const lat2 = (tx - PP.x) * -PP.tz + (tz - PP.z) * PP.tx;
+        if (Math.abs(lat2) > lim) {
+          // too narrow to walk abreast: fall in just behind
+          tx = L.x - lf[0] * 0.75;
+          tz = L.z - lf[1] * 0.75;
+        }
+      }
+    }
     const ex = tx - p.x, ez = tz - p.z;
     let vx = L.vx + ex * 2.2, vz = L.vz + ez * 2.2;
     const sp = Math.hypot(vx, vz), maxV = Math.max(2.2, L.speed * 1.4);
@@ -1434,7 +1544,7 @@ export async function createPeds(ctx) {
     locomotion(pose, ar, { phase: p.phase, speed: vm, idleT: p.idleT, style: p.style, turnLean: p.turnLean, lean: 0, stepping: Math.max(p.stepping, smooth(0.04, 0.5, vm)) });
     let upright = true;
     if (p.state === 'sit') {
-      clipSit(pose, ar, p.idleT, p.seatH, p.id & 1);
+      clipSit(pose, ar, p.idleT, p.seatH, p.slot && p.slot.cafe ? 0 : p.id & 1, p.reach ?? 0.36);
     } else if (p.state === 'down') {
       clipDown(pose, ar, smooth(0, 0.55, p.t), p.fallDir, p.t);
       upright = false;
@@ -1632,7 +1742,8 @@ export async function createPeds(ctx) {
           const d = Math.hypot(p.x - fx, p.z - fz);
           if (!p.named && (d > SPAWN_R + 14 || (d > SPAWN_R + 4 && !inView(p.x, p.z, 200)))) deactivate(p);
         }
-        const n = targetCount();
+        fillCafes(fx, fz, true);
+        const n = targetCount() + cafeCount();
         for (let k = 0; k < 4 && active.length < n; k++) spawnOne(fx, fz, 34, SPAWN_R, true);
       }
       buildGrid();

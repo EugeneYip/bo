@@ -33,7 +33,7 @@ export function buildHead(spec, lod = 0) {
   const H0 = rig.v(B.head);
   const f = spec.sex === 'f';
   const hero = lod === 'hero';
-  const h = hero ? 0.006 : [0.0115, 0.024, 0.04][lod];
+  const h = hero ? 0.0045 : [0.0115, 0.024, 0.04][lod];
   const S = f ? 0.95 : 1;
   // ---- skull & face (head-local, metres)
   const P = [];
@@ -52,8 +52,8 @@ export function buildHead(spec, lod = 0) {
     const ax = Math.abs(x) - 0.031 * S;
     const ey = y - 0.077 * S;
     const e = 1 - (ax / (0.0148 * S)) ** 2;
-    const upper = 0.0046 * S * e + ax * (f ? 0.05 : 0.02);
-    const lower = -0.0056 * S * e + ax * 0.03;
+    const upper = 0.0041 * S * e + ax * (f ? 0.05 : 0.02);
+    const lower = -0.0052 * S * e + ax * 0.03;
     const open = Math.min(upper - ey, ey - lower); // > 0 inside the opening
     return Math.max(Math.min(lidShell[0](x, y, z), lidShell[1](x, y, z)), open);
   };
@@ -256,23 +256,23 @@ export function faceTexture() {
         const dx = ax - 0.031, dy = y - 0.077;
         const r = Math.hypot(dx, dy);
         const ang = Math.atan2(dy, dx);
-        if (r < 0.0027) A = 0.08;
-        else if (r < 0.0068) {
+        if (r < 0.0025) A = 0.08;
+        else if (r < 0.0063) {
           A = 0.5;
-          R = 0.55 + 0.35 * Math.sin(ang * 23 + r * 900) * 0.5 + (r > 0.006 ? -0.4 : 0); // fibres + limbal ring
+          R = 0.55 + 0.35 * Math.sin(ang * 23 + r * 900) * 0.5 + (r > 0.0055 ? -0.4 : 0); // fibres + limbal ring
         }
         // lash lines
         const w = 0.0148;
         if (Math.abs(dx) < w + 0.004) {
           const e = clamp(1 - (dx / w) ** 2, 0, 1);
-          const yu = 0.077 + 0.0044 * e + (fem ? 0.0006 : 0);
-          const yl = 0.077 - 0.0058 * e;
+          const yu = 0.077 + 0.004 * e + (fem ? 0.0006 : 0);
+          const yl = 0.077 - 0.0054 * e;
           const fade = smoothstep(w + 0.004, w - 0.002, Math.abs(dx));
-          R += (fem ? 0.9 : 0.7) * g(y - yu, fem ? 0.0016 : 0.0012) * fade;
+          R += (fem ? 0.9 : 0.8) * g(y - yu, fem ? 0.0016 : 0.0014) * fade;
           if (fem) R += 0.6 * g(y - (yu - 0.0008 + (dx - w) * -0.25), 0.0012) * smoothstep(w - 0.004, w + 0.004, dx) * (dx > 0 ? 1 : 0);
           R += 0.28 * g(y - yl, 0.001) * fade;
           R += (elder ? 0.32 : 0.16) * g(y - (yu + 0.005), 0.0016) * fade;
-          R += 0.1 * g(dx, 0.012) * g(y - (0.077 - 0.011), 0.005);
+          R += 0.04 * g(dx, 0.012) * g(y - (0.077 - 0.011), 0.005);
         }
         if (elder) {
           // crow's feet + forehead lines + under-eye bags
@@ -284,7 +284,7 @@ export function faceTexture() {
         R += 0.85 * g(ax - 0.0075, 0.0034) * g(y - 0.0405, 0.0018);
         R += 0.12 * g(ax - 0.016, 0.004) * g(y - 0.06, 0.02);
         // mouth line & corners
-        if (ax < 0.026) R += 0.55 * g(y - 0.0115, 0.0011) * smoothstep(0.026, 0.017, ax);
+        if (ax < 0.027) R += 0.6 * g(y - 0.0115, 0.0012) * smoothstep(0.027, 0.017, ax);
         R += 0.25 * g(ax - 0.022, 0.0025) * g(y - 0.011, 0.003);
         // nasolabial folds
         {
@@ -298,7 +298,7 @@ export function faceTexture() {
           if (bx > -0.002 && bx < 0.043) {
             const tt = clamp(bx / 0.04, 0, 1);
             const yc = 0.0972 + (fem ? 0.009 : 0.006) * Math.sin(Math.PI * Math.min(tt * (fem ? 1.25 : 1.1), 1)) - tt * 0.002;
-            const th = (fem ? 0.0028 : 0.0043) * (1 - 0.55 * tt) + 0.0008;
+            const th = (fem ? 0.0028 : 0.005) * (1 - 0.5 * tt) + 0.0008;
             const hair = 0.75 + 0.25 * Math.sin(i * 1.7 + j * 0.9);
             G = Math.max(G, smoothstep(th, th * 0.55, Math.abs(y - yc)) * smoothstep(-0.002, 0.003, bx) * smoothstep(0.044, 0.036, bx) * hair * (elder ? 0.7 : 1));
           }

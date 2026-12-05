@@ -125,6 +125,7 @@ vec3 humanSurface() {
     hRough = 0.5 + 0.1 * f.r;
     hBump = f.r * 0.00012;
     if (mat == 1) {
+      col *= mix(1.0, 1.0 / max(vInfo.w, 0.35), 0.4);
       vec3 lp = p - uHeadBind;
       vec2 uv = vec2((lp.x + 0.075) / 0.15, (lp.y + 0.045) / 0.19);
       float front = smoothstep(-0.02, -0.065, lp.z) * step(0.0, uv.x) * step(uv.x, 1.0) * step(0.0, uv.y) * step(uv.y, 1.0);
@@ -133,8 +134,8 @@ vec3 humanSurface() {
       vec4 ft = texture2D(uFace, uva) * front;
       vec3 skin = col;
       col *= 1.0 - 0.6 * ft.r;
-      vec3 lip = skin * mix(vec3(0.86, 0.56, 0.54), vec3(0.82, 0.42, 0.45), step(1.5, v) * step(v, 2.5));
-      col = mix(col, lip, ft.b * 0.85);
+      vec3 lip = skin * mix(vec3(0.8, 0.5, 0.48), vec3(0.8, 0.4, 0.43), step(1.5, v) * step(v, 2.5));
+      col = mix(col, lip, ft.b * 0.95);
       col = mix(col, vHairC.rgb * 0.75, ft.g);
       hRough = mix(hRough, 0.35, ft.b);
     }
@@ -142,13 +143,16 @@ vec3 humanSurface() {
     vec3 lp = p - uHeadBind;
     vec2 uv = vec2((lp.x + 0.075) / 0.15, (lp.y + 0.045) / 0.19);
     vec4 ft = texture2D(uFace, clamp(uv, 0.003, 0.997) * 0.5);
-    vec3 sclera = vec3(0.86, 0.84, 0.8);
+    float eS = abs(floor(vHairC.a + 0.5) - 2.0) < 0.5 ? 0.95 : 1.0;
+    // sclera is never paper white: it dims toward the corners and under the upper lid
+    vec2 ed = vec2((abs(lp.x) - 0.031 * eS) / 0.0148, (lp.y - 0.077 * eS) / 0.0045);
+    vec3 sclera = vec3(0.8, 0.77, 0.73) * (1.0 - 0.38 * smoothstep(0.3, 1.0, abs(ed.x)) - 0.3 * smoothstep(-0.1, 1.0, ed.y));
     vec3 iris = vIrisC * (0.55 + 0.7 * ft.r);
     col = ft.a > 0.75 ? sclera : (ft.a > 0.3 ? iris : vec3(0.01));
     col = mix(col, sclera, smoothstep(0.62, 0.9, ft.a));
+    col *= mix(1.0, 1.0 / max(vInfo.w, 0.35), 0.6);
     hRough = 0.06;
     // catchlight: a small fixed glint up and to the side of each iris keeps the eyes alive in shade
-    float eS = abs(floor(vHairC.a + 0.5) - 2.0) < 0.5 ? 0.95 : 1.0;
     float ex = lp.x < 0.0 ? -0.031 * eS : 0.031 * eS;
     float glint = 1.0 - smoothstep(0.0008, 0.0018, length(lp.xy - vec2(ex + 0.0034, 0.077 * eS + 0.0038)));
     hEmissive += vec3(0.85, 0.88, 0.95) * glint * 0.9;

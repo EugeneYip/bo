@@ -83,6 +83,7 @@ export const VIEWS = {
   char_walk: { player: { x: -600, z: 33, heading: -1.5708 }, time: 15.8, characters: { stage: 'street', move: 'walk' } },
   char_sprint: { player: { x: -660, z: 33, heading: -1.5708 }, time: 15.8, characters: { stage: 'street', move: 'sprint' } },
   char_jogger: { player: { x: 244, z: -40, heading: 0.15 }, time: 16.6, characters: { stage: 'jogger' } },
+  char_cafe: { player: { x: -560, z: 33, heading: -1.5708 }, time: 16.2, characters: { stage: 'cafe' } },
   // [/characters]
   // [vehicles] views
   car_closeup: { vehicle: { x: -300, z: 145, heading: -1.5708, model: 'sedan' }, camera: { pos: [-295.2, 1.05, 148.6], target: [-300.2, 0.75, 145], fov: 45 }, time: 17.2 },
