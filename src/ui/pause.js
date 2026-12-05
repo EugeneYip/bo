@@ -64,7 +64,7 @@ export function createPause(ui, ctx) {
     const data = ui.getMapData();
     const v = { cx: pl.x, cz: pl.z, scale: Math.max(0.55, w / 900), rot: 0, w, h, dpr };
     drawBase(g, data, v, PAL_CREAM, { districtLines: true, trail: true, route: ui.route, highlight: pl.districtPath, highlightColor: 'rgba(181,56,42,0.12)', minRoadPx: 1.3 });
-    drawLabels(g, data, v, PAL_CREAM, { districtAlpha: 0.5 });
+    drawLabels(g, data, v, PAL_CREAM, { districtAlpha: 0.5, labelScale: 0.62 });
     const P = { x: 0, y: 0 };
     if (ui.objectiveTarget) {
       project(v, ui.objectiveTarget.x, ui.objectiveTarget.z, P);

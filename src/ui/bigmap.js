@@ -147,7 +147,7 @@ export function createBigMap(ui, ctx) {
     // icons
     hits = [];
     const s = view.scale;
-    const icon = Math.round(clamp(12 + s * 5, 14, 24));
+    const icon = Math.round(clamp(14 + s * 5, 17, 26));
     for (const p of data.pois) {
       const lay = p.type === 'tstation' ? 'tstation' : p.type === 'landmark' ? 'landmark' : 'services';
       if (!layers[lay]) continue;
@@ -157,7 +157,7 @@ export function createBigMap(ui, ctx) {
       const w = spr.width / view.dpr;
       g.drawImage(spr, P.x - w / 2, P.y - w / 2, w, w);
       hits.push({ x: P.x, y: P.y, r: w / 2 + 3, p });
-      if ((p.type === 'landmark' && s > 1.15) || (p.type === 'tstation' && s > 1.9)) {
+      if ((p.type === 'landmark' && s > 0.95) || (p.type === 'tstation' && s > 1.6)) {
         g.font = `700 ${Math.round(clamp(9 + s, 10, 13))}px Inter, system-ui, sans-serif`;
         g.textBaseline = 'middle';
         g.lineJoin = 'round';

@@ -10,7 +10,7 @@ import { polyCentroid } from './util.js';
 export const PAL_NAVY = {
   bg: '#142236', lot: '#1d2d44', lotEdge: null, park: '#23432f', plaza: '#24344b', water: '#0a2340', shore: '#2c557d',
   roadCase: '#0a121d', lane: '#8d8879', street: '#c9c1ad', avenue: '#e8dcbc', avenueCase: '#0a121d', boulevard: '#e8dcbc',
-  median: '#2c5638', highway: '#d9a441', highwayCase: '#4a2e10', bridge: '#d9cfb6', trail: '#d0442f', route: '#f0c766', routeCase: '#3a2a07',
+  median: '#2c5638', highway: '#d9a441', highwayCase: '#4a2e10', bridge: '#d9cfb6', trail: '#c8412f', trailMortar: 'rgba(20,34,54,0.8)', route: '#f0c766', routeCase: '#3a2a07',
   district: 'rgba(243,234,215,0.10)', label: '#f3ead7',
 };
 
@@ -246,21 +246,27 @@ export function drawBase(g, data, v, pal, opt = {}) {
 
   if (opt.transit) {
     for (const l of data.transit) {
-      g.strokeStyle = 'rgba(255,255,255,0.75)';
-      g.lineWidth = 5.5 / s;
+      g.globalAlpha = 0.8;
+      g.strokeStyle = 'rgba(255,252,243,0.85)';
+      g.lineWidth = 4 / s;
       g.setLineDash([]);
       g.stroke(l.path);
       g.strokeStyle = l.color;
-      g.lineWidth = 3 / s;
-      g.setLineDash([9 / s, 5 / s]);
+      g.lineWidth = 2 / s;
+      g.setLineDash([5 / s, 3.5 / s]);
       g.stroke(l.path);
+      g.globalAlpha = 1;
     }
     g.setLineDash([]);
   }
   if (opt.trail !== false) {
+    // Freedom Trail: solid brick band with a cream "mortar" dash down the middle
     g.strokeStyle = pal.trail;
-    g.lineWidth = Math.max(2.6 / s, 3);
-    g.setLineDash([Math.max(7 / s, 6), Math.max(4.5 / s, 4)]);
+    g.lineWidth = Math.max(4.2 / s, 3);
+    g.stroke(data.trail);
+    g.strokeStyle = pal.trailMortar || 'rgba(251,246,234,0.85)';
+    g.lineWidth = Math.max(1.1 / s, 0.8);
+    g.setLineDash([Math.max(3 / s, 2.5), Math.max(3 / s, 2.5)]);
     g.lineCap = 'butt';
     g.stroke(data.trail);
     g.setLineDash([]);
@@ -335,7 +341,7 @@ export function drawLabels(g, data, v, pal, opt = {}) {
   // districts
   if (opt.districts !== false && s < 2.2) {
     const a = s < 0.35 ? 0.9 : Math.max(0, Math.min(1, (2.2 - s) / 1.2));
-    const fs = Math.round(Math.max(12, Math.min(26, 30 - s * 9)));
+    const fs = Math.round(Math.max(12, Math.min(26, 30 - s * 9)) * (opt.labelScale || 1));
     g.font = `600 ${fs}px "Barlow Condensed", "Arial Narrow", sans-serif`;
     g.fillStyle = opt.districtColor || pal.label;
     g.globalAlpha = a * (opt.districtAlpha ?? 0.62);
@@ -352,8 +358,9 @@ export function drawLabels(g, data, v, pal, opt = {}) {
 
   // parks
   if (s > 0.55) {
-    g.font = `italic 600 ${Math.round(Math.min(13, 9 + s * 2))}px Inter, system-ui, sans-serif`;
-    g.fillStyle = opt.parkLabel || '#3f5a26';
+    g.font = `italic 600 ${Math.round(Math.min(15, 11 + s * 2) * (opt.labelScale || 1))}px Inter, system-ui, sans-serif`;
+    g.fillStyle = opt.parkLabel || '#35501f';
+    g.lineJoin = 'round';
     g.textAlign = 'center';
     for (const p of data.parkList) {
       if (p.kind === 'plaza' && s < 1.4) continue;
@@ -361,18 +368,22 @@ export function drawLabels(g, data, v, pal, opt = {}) {
       if (!onScreen(_p.x, _p.y)) continue;
       const w = g.measureText(p.name).width;
       if (!free(_p.x - w / 2, _p.y - 7, w, 14)) continue;
+      g.strokeStyle = 'rgba(214,226,180,0.85)';
+      g.lineWidth = 3;
+      g.strokeText(p.name, _p.x, _p.y);
       g.fillText(p.name, _p.x, _p.y);
     }
   }
 
   // streets along their longest visible segment
-  if (s > 0.85) {
-    const fs = Math.round(Math.min(12.5, 8.5 + s * 1.6));
+  if (s > 0.5) {
+    const fs = Math.round(Math.min(12.5, 9.5 + s * 1.4));
     g.font = `600 ${fs}px Inter, system-ui, sans-serif`;
     g.textAlign = 'center';
     g.lineJoin = 'round';
     for (const st of data.streets) {
       if (st.cls === 'lane' && s < 1.6) continue;
+      if (st.cls === 'street' && s < 0.85) continue;
       // candidate: midpoint of each segment long enough for the text
       const tw = g.measureText(st.name).width + 16;
       let placed = 0;

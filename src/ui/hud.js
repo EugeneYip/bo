@@ -57,7 +57,7 @@ function speedoSVG() {
     <path d="${arc}" class="track" pathLength="100"/>
     <path d="${arc}" class="fill" pathLength="100" stroke-dasharray="0 100"/>
     <g class="ticks">${ticks}</g><g class="nums">${labels}</g>
-    <g class="needle"><path d="M100 30 L103 100 L97 100 Z"/><circle cx="100" cy="100" r="6"/></g>
+    <g class="needle"><path d="M100 13 L104.5 37 L95.5 37 Z"/></g>
   </svg>`;
 }
 
@@ -560,7 +560,14 @@ export function createUI(ctx) {
     ui.objective('Meet Aunt Maureen outside Park Street Station', { target: { x: 196, z: -128 }, title: 'Chapter 1 · Welcome Home' });
     ui.dialogue('Aunt Maureen', 'There you are! Grab a coffee, then we’re taking the long way ’round the Common.', 30);
     if (mode !== 'drive') {
-      ui.tip('demo-move', 'Getting around', `Walk with ${key('W')}${key('A')}${key('S')}${key('D')} and steer the camera with the mouse. Hold ${key('Shift', 'wide')} to sprint, ${key('Space', 'xwide')} to jump.`, { seconds: 60, force: true });
+      ui.tip(
+        'demo-move',
+        'Getting around',
+        ui.touchMode
+          ? 'Drag the <b>left side</b> of the screen to walk and the <b>right side</b> to look around.'
+          : `Walk with ${key('W')}${key('A')}${key('S')}${key('D')} and steer the camera with the mouse. Hold ${key('Shift', 'wide')} to sprint, ${key('Space', 'xwide')} to jump.`,
+        { seconds: 60, force: true },
+      );
       ui.prompt('F', 'Talk to Aunt Maureen');
     }
     if (mode === 'drive') {
@@ -831,7 +838,7 @@ export function createUI(ctx) {
       {
         x: pose.x, z: pose.z, yaw, heading: pose.heading, dt,
         rotate: ui.settings.get('minimapRotate'),
-        range: pose.vehicle || st.demoSpeed ? clamp(130 + mph * 2.6, 130, 330) : 115,
+        range: pose.vehicle || st.demoSpeed ? clamp(160 + mph * 2.6, 160, 340) : 150,
         route: ui.route,
         waypoint: ui.waypoint,
         objective: ui.objectiveTarget,
