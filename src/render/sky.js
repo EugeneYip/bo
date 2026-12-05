@@ -181,7 +181,7 @@ export function createSky(ctx) {
       updateFarShadow();
       if (envDirty) regenerateEnv();
       // keep classifying new shadow casters
-      if (!NO_CASTER_POLICY && (ctx.engine.time - casterScanT > 4 || casterScanT < 0)) casterPolicy();
+      if (!NO_CASTER_POLICY && (ctx.engine.time - casterScanT > 1.5 || casterScanT < 0)) casterPolicy();
     },
     /**
      * Shadow caster class for an object tree: 'all' (cascades + far map), 'cascades' (near
@@ -284,11 +284,13 @@ export function createSky(ctx) {
   function casterPolicy() {
     casterScanT = ctx.engine.time;
     for (const top of scene.children) {
-      const big = top.name === 'buildings' || top.name === 'landmarks';
+      const isBuildings = top.name === 'buildings', isLandmarks = top.name === 'landmarks';
       top.traverse((o) => {
         if (!(o.isMesh || o.isInstancedMesh || o.isBatchedMesh) || !o.castShadow || o.userData.wfbCaster) return;
-        if (big || o.userData.shadowClass === 'all') return applyCaster(o, 'all');
         if (o.userData.shadowClass) return applyCaster(o, o.userData.shadowClass);
+        // buildings: coarse LOD1 blocks feed the far map; detailed LOD0 facades only the cascades
+        if (isBuildings) return applyCaster(o, o.customDepthMaterial ? 'all' : 'cascades');
+        if (isLandmarks) return applyCaster(o, 'all');
         if (o.isInstancedMesh) return applyCaster(o, 'near');
         if (o.isBatchedMesh) return applyCaster(o, 'cascades');
         if (!o.geometry.boundingSphere) o.geometry.computeBoundingSphere();
