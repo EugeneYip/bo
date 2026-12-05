@@ -70,7 +70,8 @@ const FOG_FRAGMENT = /* glsl */ `
 		#else
 			float fogFactor = smoothstep( fogNear, fogFar, fogDist );
 		#endif
-		float fogSun = pow( max( dot( fogRd, wfbFogSunDir ), 0.0 ), 5.0 ) * wfbFogParams.z;
+		float fogMu = max( dot( fogRd, wfbFogSunDir ), 0.0 );
+		float fogSun = ( pow( fogMu, 4.0 ) * 0.75 + pow( fogMu, 32.0 ) * 1.2 ) * wfbFogParams.z;
 		vec3 fogCol = fogColor + wfbFogSunColor * fogSun;
 		fogFactor *= ( wfbFogParams.w > 0.0 ? wfbFogParams.w : 1.0 );
 		gl_FragColor.rgb = mix( gl_FragColor.rgb, fogCol, fogFactor );

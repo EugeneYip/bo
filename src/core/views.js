@@ -40,6 +40,8 @@ export const VIEWS = {
   // [landmarks] views
   // [/landmarks]
   // [atmosphere] views
+  // sunset up the Charles basin, facing the sun (proposed main-menu backdrop)
+  menu_sunset: { camera: { pos: [-150, 6, -560], target: [-650, 26, -380], fov: 50 }, time: 17.7 },
   rain_newbury: { player: { x: -560, z: 33, heading: -1.5708 }, time: 16.8, weather: 'rain' },
   // [/atmosphere]
   // [characters] views

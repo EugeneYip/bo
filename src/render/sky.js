@@ -263,7 +263,7 @@ export function createSky(ctx) {
     const toward = scatterJS(dirAt(0, hel), sd);
     const zenith = scatterJS(_v.set(0, 1, 0), sd);
     const fogBase = new THREE.Color((away[0] + side[0]) / 2, (away[1] + side[1]) / 2, (away[2] + side[2]) / 2).multiplyScalar(skyScale);
-    const fogSun = new THREE.Color(Math.max(0, toward[0] - away[0]), Math.max(0, toward[1] - away[1]), Math.max(0, toward[2] - away[2])).multiplyScalar(skyScale);
+    const fogSun = new THREE.Color(Math.max(0, toward[0] - away[0]), Math.max(0, toward[1] - away[1]), Math.max(0, toward[2] - away[2])).multiplyScalar(skyScale * 1.5);
     // night horizon (city glow) — never let the fog go black
     const nightHz = new THREE.Color(0.035, 0.032, 0.04).multiplyScalar(1 + W.overcast * 1.5);
     fogBase.lerp(nightHz, uniforms.uNight.value * 0.9).add(nightHz.clone().multiplyScalar(0.25 * night));
@@ -277,8 +277,10 @@ export function createSky(ctx) {
     renderer.setClearColor(fogBase);
 
     const fogScale = q().fogDensityScale;
-    scene.fog.density = 0.00028 * fogScale * W.fogDensity * (1 + night * 0.4);
-    FOG_UNIFORMS.wfbFogParams.x = (1 / 260) * W.fogFalloff;
+    scene.fog.density = 0.00075 * fogScale * W.fogDensity * (1 + night * 0.4);
+    FOG_UNIFORMS.wfbFogParams.x = (1 / 300) * W.fogFalloff;
+    // sky fill in shadows: IBL is the only ambient term, keep it generous (shadows never crush)
+    scene.environmentIntensity = 1.9 - night * 0.5;
     FOG_UNIFORMS.wfbFogParams.y = 0;
     FOG_UNIFORMS.wfbFogParams.z = 1;
     FOG_UNIFORMS.wfbFogParams.w = W.fogDensity > 3 ? 1 : 0.92;
@@ -318,7 +320,7 @@ export function createSky(ctx) {
     // ground colour for IBL lower hemisphere
     const sunIrr = api.sunColor.clone().multiplyScalar(Math.max(sd.y, 0));
     if (useMoon) sunIrr.setRGB(0.62, 0.72, 1).multiplyScalar(moonI * Math.max(api.moonDir.y, 0));
-    uniforms.uGround.value.setRGB(0.16, 0.15, 0.13).multiply(sunIrr.add(amb.clone().multiplyScalar(0.9))).multiplyScalar(1 / Math.PI);
+    uniforms.uGround.value.setRGB(0.3, 0.24, 0.17).multiply(sunIrr.add(amb.clone().multiplyScalar(0.9))).multiplyScalar(1 / Math.PI);
 
     // environment regeneration thresholds
     if (force || lastEnv.dir.angleTo(sd) > 0.8 * DEG || Math.abs(lastEnv.night - night) > 0.04 || Math.abs(lastEnv.cover - W.cover) > 0.03 || Math.abs(lastEnv.overcast - W.overcast) > 0.03) {
@@ -338,7 +340,6 @@ export function createSky(ctx) {
     pmremRT = pmrem.fromCubemap(cubeRT.texture, pmremRT);
     renderer.shadowMap.autoUpdate = prevAuto;
     scene.environment = pmremRT.texture;
-    scene.environmentIntensity = 1.0;
   }
 
   // ------------------------------------------------------------------ far shadow follow

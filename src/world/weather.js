@@ -10,7 +10,7 @@ import { getNoiseTexture } from '../render/noise.js';
 // with material.userData.noWet = true. Views without a `weather` key reset to the default (clear).
 
 const PRESETS = {
-  clear: { cover: 0.34, cirrus: 0.4, overcast: 0, fogDensity: 1, fogFalloff: 1, rain: 0, snow: 0, wet: 0, wind: 1 },
+  clear: { cover: 0.44, cirrus: 0.22, overcast: 0, fogDensity: 1, fogFalloff: 1, rain: 0, snow: 0, wet: 0, wind: 1 },
   cloudy: { cover: 0.72, cirrus: 0.15, overcast: 0.5, fogDensity: 1.8, fogFalloff: 1, rain: 0, snow: 0, wet: 0, wind: 1.3 },
   rain: { cover: 0.92, cirrus: 0, overcast: 0.88, fogDensity: 3.2, fogFalloff: 1.2, rain: 1, snow: 0, wet: 1, wind: 1.8 },
   snow: { cover: 0.85, cirrus: 0, overcast: 0.72, fogDensity: 3.8, fogFalloff: 1.2, rain: 0, snow: 1, wet: 0.25, wind: 0.6 },
