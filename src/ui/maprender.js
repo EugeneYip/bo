@@ -79,9 +79,10 @@ export function buildMapData(ctx) {
     data.streets.push({ name: r.name.replace(/ (Cambridge|Charlestown|Seaport|South)$/, ''), pts: r.pts, cls: r.type });
   }
 
-  for (const w of WATER) addPoly(data.water, w.poly);
+  for (const w of WATER) addSmoothPoly(data.water, w.poly);
   for (const p of PARKS) {
-    addPoly(p.kind === 'plaza' ? data.plazas : data.parks, p.poly);
+    if (p.kind === 'plaza') addPoly(data.plazas, p.poly);
+    else addSmoothPoly(data.parks, p.poly, 0.3);
     const c = polyCentroid(p.poly);
     data.parkList.push({ id: p.id, name: p.name, kind: p.kind, poly: p.poly, x: c.x, z: c.z, path: polyPath(p.poly, true) });
   }
@@ -113,6 +114,32 @@ function addLine(path, pts) {
 function addPoly(path, poly) {
   path.moveTo(poly[0].x, poly[0].z);
   for (let i = 1; i < poly.length; i++) path.lineTo(poly[i].x, poly[i].z);
+  path.closePath();
+}
+/** Closed polygon with rounded corners. Small shapes (ponds) become fully curved; large
+ *  ones (coastline, piers) only get their corners eased so straight edges stay straight. */
+function addSmoothPoly(path, poly, amount) {
+  const n = poly.length;
+  if (n < 3) return;
+  let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
+  for (const p of poly) {
+    if (p.x < minX) minX = p.x;
+    if (p.x > maxX) maxX = p.x;
+    if (p.z < minZ) minZ = p.z;
+    if (p.z > maxZ) maxZ = p.z;
+  }
+  const small = Math.max(maxX - minX, maxZ - minZ) < 320;
+  const k = amount ?? (small ? 0.5 : 0.22); // fraction of each edge used by a corner
+  const cap = small ? 1e9 : 26; // meters
+  const pt = (a, b, t) => ({ x: a.x + (b.x - a.x) * t, z: a.z + (b.z - a.z) * t });
+  const cut = (a, b) => Math.min(k, cap / Math.max(1e-3, Math.hypot(b.x - a.x, b.z - a.z)));
+  for (let i = 0; i < n; i++) {
+    const prev = poly[(i - 1 + n) % n], cur = poly[i], next = poly[(i + 1) % n];
+    const a = pt(cur, prev, cut(cur, prev)), b = pt(cur, next, cut(cur, next));
+    if (i === 0) path.moveTo(a.x, a.z);
+    else path.lineTo(a.x, a.z);
+    path.quadraticCurveTo(cur.x, cur.z, b.x, b.z);
+  }
   path.closePath();
 }
 function polyPath(pts, closed = false) {
@@ -311,12 +338,16 @@ export function drawTracked(g, text, x, y, tracking, align = 'center') {
   return total;
 }
 
+const DISTRICT_NUDGE = [[0, 0], [0, -1.4], [0, 1.4], [-0.35, 0], [0.35, 0], [-0.35, -1.4], [0.35, 1.4], [0, -2.8], [0, 2.8]];
+
 export function drawLabels(g, data, v, pal, opt = {}) {
   const s = v.scale;
   g.setTransform(v.dpr, 0, 0, v.dpr, 0, 0);
   g.textBaseline = 'middle';
-  const boxes = [];
+  const boxes = opt.exclude ? opt.exclude.slice() : [];
+  const m = opt.margin ?? 0;
   const free = (x, y, w, h) => {
+    if (m && (x < m || y < m || x + w > v.w - m || y + h > v.h - m)) return false;
     for (const b of boxes) if (x < b.x + b.w && x + w > b.x && y < b.y + b.h && y + h > b.y) return false;
     boxes.push({ x, y, w, h });
     return true;
@@ -350,8 +381,18 @@ export function drawLabels(g, data, v, pal, opt = {}) {
       if (!onScreen(_p.x, _p.y, 120)) continue;
       const name = d.name.toUpperCase();
       const w = name.length * fs * 0.62;
-      if (!free(_p.x - w / 2, _p.y - fs / 2, w, fs)) continue;
-      drawTracked(g, name, _p.x, _p.y, fs * 0.28);
+      // try the centroid, then nudge inward / around UI panels rather than dropping it
+      const lo = m + w / 2, hi = v.w - m - w / 2;
+      let placed = false;
+      for (const [ox, oy] of DISTRICT_NUDGE) {
+        let x = _p.x + ox * w, y = _p.y + oy * fs;
+        if (m && lo < hi) x = Math.min(hi, Math.max(lo, x));
+        if (!free(x - w / 2, y - fs / 2, w, fs)) continue;
+        drawTracked(g, name, x, y, fs * 0.28);
+        placed = true;
+        break;
+      }
+      if (!placed) continue;
     }
     g.globalAlpha = 1;
   }
@@ -387,15 +428,16 @@ export function drawLabels(g, data, v, pal, opt = {}) {
       // candidate: midpoint of each segment long enough for the text
       const tw = g.measureText(st.name).width + 16;
       let placed = 0;
-      for (let i = 1; i < st.pts.length && placed < 2; i++) {
+      const maxPer = s > 1.6 ? 4 : 2;
+      for (let i = 1; i < st.pts.length && placed < maxPer; i++) {
         const a = st.pts[i - 1], b = st.pts[i];
         const len = Math.hypot(b.x - a.x, b.z - a.z) * s;
         if (len < tw * 1.3) continue;
         const segs = Math.max(1, Math.floor(len / Math.max(520, tw * 3)));
-        for (let k = 0; k < segs && placed < 2; k++) {
+        for (let k = 0; k < segs && placed < maxPer; k++) {
           const t = (k + 0.5) / segs;
           project(v, a.x + (b.x - a.x) * t, a.z + (b.z - a.z) * t, _p);
-          if (!onScreen(_p.x, _p.y, -10)) continue;
+          if (!onScreen(_p.x, _p.y, -Math.max(10, m))) continue;
           let ang = Math.atan2(b.z - a.z, b.x - a.x) + v.rot;
           if (ang > Math.PI / 2) ang -= Math.PI;
           if (ang < -Math.PI / 2) ang += Math.PI;
