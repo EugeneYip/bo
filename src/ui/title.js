@@ -10,7 +10,7 @@ import { GROUP, groups } from '../core/physics.js';
 
 const VIEW_RAYS = groups(GROUP.CAMERA, GROUP.STATIC);
 // [yaw offset (rad), minimum clear distance (m)]: the frame center must see far, the edges less so
-const FAN = [[0, 110], [-0.35, 48], [0.35, 48], [-0.62, 20], [0.62, 20]];
+const FAN = [[0, 110], [-0.35, 48], [0.35, 48], [-0.5, 32], [0.5, 32], [-0.62, 20], [0.62, 20]];
 
 export function createTitle(ui, ctx) {
   const hasSave = (() => {

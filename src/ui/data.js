@@ -125,8 +125,8 @@ export const TITLE_SHOTS = [
   },
   {
     id: 'zakim', landmark: 'zakim', title: 'Zakim Bridge', sub: 'North Station · golden hour', area: 'West End', areaSub: 'Golden hour · live in-engine', time: 17.75, dur: 13, fov: 48,
-    from: { pos: [-75, 7, -530], target: [190, 36, -676] },
-    to: { pos: [-10, 9.5, -566], target: [204, 42, -690] },
+    from: { pos: [-95, 10, -598], target: [190, 36, -680] },
+    to: { pos: [-40, 12, -622], target: [204, 42, -692] },
   },
   {
     id: 'backbay', title: 'Back Bay', sub: 'Brownstone Boston at golden hour', area: 'Back Bay', areaSub: 'Brownstone Boston at golden hour', time: 17.3, dur: 13, fov: 44,
