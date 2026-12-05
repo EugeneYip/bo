@@ -394,7 +394,7 @@ const WINDOW_FRAG_MAIN = /* glsl */ `
       float sh = fract(bw.y / 0.45);
       if (bw.y > 0.3 && bw.y < 2.3) {
         vec3 prod = wallPalette(wh(floor(vec2(bw.x / 0.18, bw.y / 0.45)) + sd));
-        col = sh < 0.12 ? vec3(0.25, 0.2, 0.16) : prod * (0.6 + 0.4 * sh);
+        col = sh < 0.12 ? vec3(0.22, 0.17, 0.13) : prod * (0.4 + 0.35 * sh);
       }
     } else {
       float px = RW * (0.3 + 0.4 * q2);
