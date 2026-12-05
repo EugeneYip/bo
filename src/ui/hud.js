@@ -36,6 +36,7 @@ import { createPause } from './pause.js';
 import { createTouch } from './touch.js';
 import { createRouter } from './route.js';
 import { buildMapData } from './maprender.js';
+import { createProgress } from './progress.js';
 
 const SPEEDO_MAX = 120;
 const DAYS = ['SUN', 'MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT'];
@@ -178,9 +179,10 @@ export function createUI(ctx) {
     cam.getWorldDirection(tmpV);
     return Math.atan2(-tmpV.x, -tmpV.z);
   }
+  ui.progress = createProgress(ctx);
   ui.playerState = () => {
     const p = playerPose();
-    return { ...p, area: st.area, areaId: st.areaId, street: st.street, districtPath: st.districtPath };
+    return { ...p, area: st.area, areaId: st.areaId, districtId: st.districtId, street: st.street, districtPath: st.districtPath };
   };
   ui.getMoney = () => ctx.missions?.money ?? ui.money;
   ui.weatherState = () => {
@@ -242,6 +244,7 @@ export function createUI(ctx) {
     st.street = loc.street;
     if (loc.district?.id !== st.districtId) {
       st.districtId = loc.district?.id || null;
+      ui.progress.visitDistrict(st.districtId);
       const md = ui.getMapData();
       st.districtPath = md?.districts.find((d) => d.id === st.districtId)?.path || null;
       if (loc.district && ui.state === 'play') {
@@ -631,10 +634,11 @@ export function createUI(ctx) {
     if (m?.objective) ui.objective(m.objective, { title: m.title ? `Mission · ${m.title}` : undefined, target: m.target });
   });
   ctx.events.on('mission:complete', (m) => {
+    ui.progress.missionDone(m?.id);
     ui.objective(null);
     ui.missionComplete(m?.title, m?.reward);
   });
-  ctx.events.on('collectible:found', (it) => ui.toast(`Found: ${it?.name || 'a collectible'}`, { icon: 'trophy', kind: 'gold' }));
+  ctx.events.on('collectible:found', (it) => (ui.progress.found(), ui.toast(`Found: ${it?.name || 'a collectible'}`, { icon: 'trophy', kind: 'gold' })));
   ctx.events.on('player:damage', () => {
     hud.classList.remove('hurt');
     void hud.offsetWidth;
@@ -807,6 +811,7 @@ export function createUI(ctx) {
       st.slow = 0;
       updateClock();
       updateLocation(false);
+      ui.progress.update(0.2, pose.x, pose.z);
       updateRoute(false);
       const dest = ui.objectiveTarget || ui.waypoint;
       const units = ui.settings.get('units');

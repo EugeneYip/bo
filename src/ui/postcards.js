@@ -478,3 +478,13 @@ const SCENES = {
     water(S);
   },
 };
+
+const PARK_SCENE = { common: 'beaconhill', publicgarden: 'beaconhill', frogpond: 'beaconhill', lagoon: 'beaconhill', esplanade: 'backbay', copleysq: 'copley', greenway: 'financial', cityhallplaza: 'govcenter', reveremall: 'northend', christiansci: 'backbay', bunkerhill: 'charlestown', fortpoint: 'seaport' };
+
+/** Picks the illustration key for an area (park or district id) with a district fallback. */
+export function sceneFor(areaId, districtId) {
+  if (areaId && SCENES[areaId]) return areaId;
+  if (areaId && PARK_SCENE[areaId]) return PARK_SCENE[areaId];
+  if (districtId && SCENES[districtId]) return districtId;
+  return 'default';
+}
