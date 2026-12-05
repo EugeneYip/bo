@@ -239,9 +239,9 @@ export function buildBody(spec, lod = 0) {
     }
     return d;
   };
-  const coatLower = top.hem === 'knee' ? skirtLoft(A, waistY - 0.04, hemY, tT + 0.006, 1.12) : null;
+  const coatLower = top.hem === 'knee' ? skirtLoft(A, waistY + 0.03, hemY, tT + 0.009, 1.12) : null;
   layers.push({
-    d: coatLower ? (x, y, z) => Math.min(topShell(x, y, z), Math.max(coatLower(x, y, z), y - (waistY - 0.02))) : topShell,
+    d: coatLower ? (x, y, z) => smin(topShell(x, y, z), Math.max(coatLower(x, y, z), y - (waistY + 0.02)), 0.015) : topShell,
     region: REGION.TOP,
     mat: top.mat,
     paint(x, y, z, res) {
@@ -249,7 +249,9 @@ export function buildBody(spec, lod = 0) {
       if (collar && collar(x, y, z) < 0.004 && top.collar === 'crew') res.mat = MAT.KNIT;
     },
     // coat tails follow hips + thighs like a skirt; automatic weights above the waist
-    weights: coatLower ? (x, y, z, out) => (y < waistY - 0.02 ? skirtWeights(x, y, z, hipY, hemY, out) : sourceWeights(sources, x, y, z, 0.02, out)) : undefined,
+    weights: coatLower
+      ? (x, y, z, out) => (y < waistY - 0.02 && coatLower(x, y, z) < topShell(x, y, z) + 0.01 ? skirtWeights(x, y, z, hipY, hemY, out) : sourceWeights(sources, x, y, z, 0.02, out))
+      : undefined,
   });
   if (top.vneck) {
     // shirt + tie in the V

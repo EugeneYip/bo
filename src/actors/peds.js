@@ -1,0 +1,1424 @@
+// Pedestrians: a pooled, LOD-scheduled crowd simulation on the sidewalk network, rendered by the
+// GPU-skinned instanced crowd renderer (crowd.js).
+//
+// ctx.peds contract:
+//   count                      active pedestrians
+//   list                       active pedestrian records (read-only): { id, position: Vector3, heading, speed, state }
+//   nearest(pos, r)            closest active pedestrian within r metres (or null)
+//   scare(pos, radius)         pedestrians inside radius flee (returns how many)
+//   impact(pos, radius, vel)   knock pedestrians down (vehicle hits, explosions); vel = {x, z} m/s
+//   knockdown(ped, dirX, dirZ, speed)
+//   respawn(seed?)             rebuild the population around ctx.focus
+// Events emitted: 'peds:knockdown' { ped, position }
+import * as THREE from 'three';
+import { RNG, hashString } from '../core/rng.js';
+import { PARKS, ROADS } from '../world/mapdata.js';
+import { pointInPoly, polyBounds } from '../world/geom.js';
+import { humanLibrary, BODY_ARCHETYPES, HEAD_ARCHETYPES } from './humans.js';
+import { createCrowdRenderer, writeXform } from './crowd.js';
+import { ROW, ROW_W } from './humanmat.js';
+import { OPT } from './humangeo.js';
+import { B } from './skeleton.js';
+import { canonicalRig } from './headgen.js';
+import {
+  Pose, animRig, locomotion, gaitParams, blendPose, applyLook, clamp, smooth, poseMatrices,
+  clipPhone, clipTalk, clipListen, clipWave, clipCoffee, clipPhoto, clipCarry, clipSit, clipDown, clipGetUp, clipFlinch,
+  UPPER_MASK, RIGHT_ARM_MASK, LEFT_ARM_MASK,
+} from './anim.js';
+
+const TAU = Math.PI * 2;
+const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
+const headingOf = (vx, vz) => Math.atan2(-vx, -vz);
+const bit = (o) => 1 << (o - 1);
+
+// ------------------------------------------------------------------ density
+const ROAD_DENSITY = [
+  [/^Newbury Street/, 2.4], [/^Washington Street$/, 2.3], [/^Summer Street$/, 2.0], [/^Winter Street/, 2.0],
+  [/^Tremont Street$/, 1.9], [/^Boylston Street/, 1.5], [/^Charles Street/, 1.6], [/^State Street/, 1.4],
+  [/^Hanover Street|^Salem Street/, 1.6], [/^Congress Street$/, 1.2], [/^School Street|^Court Street/, 1.4],
+  [/Bridge|Storrow|Memorial Drive|Expressway|Turnpike/, 0.25],
+];
+const DISTRICT_DENSITY = { downtown: 1.6, backbay: 1.3, northend: 1.35, chinatown: 1.3, financial: 1.15, beaconhill: 1.1, govcenter: 1.1, copley: 1.2, fenway: 1.0, kenmore: 1.0, southend: 0.85, westend: 0.8, seaport: 0.8, cambridge: 0.9, charlestown: 0.6 };
+const HOTSPOTS = [
+  { x: 610, z: -303, r: 170, w: 2.3 }, // Quincy Market / Faneuil Hall
+  { x: 330, z: 15, r: 150, w: 1.8 }, // Downtown Crossing
+  { x: 225, z: -110, r: 120, w: 1.6 }, // Park Street
+  { x: -650, z: 196, r: 120, w: 1.5 }, // Copley Square
+];
+const PARK_DENSITY = { common: 0.06, publicgarden: 0.05, greenway: 0.06, esplanade: 0.03, copleysq: 0.07, cityhallplaza: 0.04 };
+
+const SPOT_NEAR = (x, z) => {
+  let w = 1;
+  for (const h of HOTSPOTS) {
+    const d = Math.hypot(x - h.x, z - h.z);
+    if (d < h.r) w = Math.max(w, 1 + (h.w - 1) * (1 - d / h.r));
+  }
+  return w;
+};
+
+// ------------------------------------------------------------------ palettes (sRGB hex)
+const SKIN = [['#f2cdb4', 3], ['#e9b996', 4], ['#dca582', 4], ['#c98b66', 3], ['#b37556', 3], ['#94603f', 2], ['#764732', 2], ['#5c3627', 2], ['#41271b', 1]];
+const HAIR = [['#17110e', 4], ['#2b1d14', 5], ['#4a3020', 4], ['#6e4c30', 2], ['#7a3a1e', 1], ['#a8844f', 1.5], ['#86663f', 1.5]];
+const GRAY_HAIR = ['#8f8b86', '#b4b0aa', '#cfcbc4', '#6f6b67'];
+const TOP_COLORS = {
+  jacket: ['#1f2a44', '#4b5132', '#9c8462', '#1d1d1f', '#5e1f26', '#3c4f6b', '#2f4536', '#6b4a32'],
+  puffer: ['#1b1b1d', '#1f2840', '#46503a', '#6b1f2a', '#9e2a2b', '#b8892f', '#9fa3a7', '#24402f', '#d8cfbf'],
+  overcoat: ['#a07a52', '#3a3b3e', '#252d3f', '#1c1c1d', '#6b6a68', '#4f1d1f', '#8a6c4c'],
+  hoodie: ['#8a8b8e', '#1c1c1e', '#232c45', '#5a1e24', '#2c4a35', '#8e1c2a', '#cfc7b6', '#4d5a6b'],
+  sweater: ['#d9cfbd', '#9a4a2a', '#b88a30', '#2e4934', '#6a2430', '#26304a', '#bba98e', '#7d7f84'],
+  blazer: ['#1f2740', '#36373a', '#8f7350', '#1b1b1c', '#6e655a'],
+  athletic: ['#1b1b1d', '#2a6db0', '#c23b3b', '#e0e0e0', '#3a8a5f', '#e07a2f', '#6d6f73'],
+  tee: ['#e8e6e1', '#1c1c1e', '#7d7f84'],
+};
+const TOP2 = ['#e8e6e1', '#b9c9de', '#9a9a9a', '#1d1d1f', '#d9d0bd', '#c4c8cc'];
+const BOTTOM_COLORS = {
+  jeans: ['#2f3f5c', '#3d5577', '#4a6688', '#22252b', '#5b6e8a', '#33394a'],
+  chinos: ['#a8946f', '#5a5a3e', '#2b3346', '#b9ae98', '#5e4a36'],
+  slacks: ['#343538', '#262c3c', '#5d5e61', '#1c1c1e'],
+  leggings: ['#1b1b1d', '#2e2f33', '#1f2436'],
+  joggers: ['#5f6064', '#1c1c1e', '#232a3d'],
+  skirt: ['#1c1c1e', '#36373a', '#8c6a4a', '#5b2129', '#2a3242'],
+};
+const SHOE_COLORS = {
+  sneakers: ['#ecebe6', '#ecebe6', '#1c1c1e', '#8a8c90', '#26304a', '#a8322d'],
+  runners: ['#e8e8e8', '#2b6bd6', '#d23c3c', '#1c1c1e', '#3dbb85', '#f08a2a'],
+  boots: ['#5b3a22', '#9a6a3c', '#1d1d1d', '#3f2a1c'],
+  dress: ['#1a1a1a', '#4a2c1a', '#2a1d16'],
+  tallboots: ['#1b1b1b', '#4a2e1c', '#7a4524'],
+};
+const ACC = ['#8f2a2a', '#7a7a7a', '#a8875a', '#22304d', '#c09030', '#2f4a36', '#d4cbb8', '#1c1c1e', '#6b2a4a', '#4f5a3a'];
+const IRIS = [['#4b3424', 5], ['#2a1a10', 3], ['#6b5a2e', 2], ['#4f6a3a', 1], ['#4a6a8f', 2], ['#6d7780', 1]];
+const _c = new THREE.Color();
+
+// ------------------------------------------------------------------ roles
+const ROLE_WEIGHTS = [['business', 0.2], ['student', 0.22], ['casual', 0.3], ['tourist', 0.12], ['elder', 0.08], ['jogger', 0.04], ['family', 0.04]];
+const STYLE = {
+  business: { swing: 0.85, bounce: 0.8, cadence: 1.04 },
+  student: { swing: 1.1, bounce: 1.1, slouch: 0.08 },
+  casual: { swing: 1, bounce: 1 },
+  tourist: { swing: 0.9, bounce: 0.95, cadence: 0.93 },
+  elder: { swing: 0.55, bounce: 0.55, stoop: 0.2, cadence: 0.86, width: 1.2 },
+  jogger: { swing: 1, bounce: 1.1 },
+  kid: { swing: 1.2, bounce: 1.3, cadence: 1.08 },
+};
+const CRUISE = { business: [1.4, 1.7], student: [1.2, 1.55], casual: [1.1, 1.45], tourist: [0.9, 1.2], elder: [0.75, 1.0], jogger: [2.9, 3.6], kid: [1.1, 1.4] };
+
+export async function createPeds(ctx) {
+  const lib = await humanLibrary();
+  const { scene, camera } = ctx.engine;
+  const quality = () => ctx.quality?.settings || {};
+  const POOL = 190;
+  const renderer = createCrowdRenderer(scene, lib, POOL, { farShadows: (quality().pedestrianCount || 60) >= 150 });
+  const data = renderer.data;
+  const ars = lib.bodies.map((b) => animRig(b.rig));
+  const canon = canonicalRig();
+  const tmp = new Pose();
+  const world = ctx.world || {};
+  const groundHeight = world.groundHeight || (() => 0);
+  const isWalkable = world.isWalkable || (() => true);
+
+  // ---------------------------------------------------------------- sidewalk network
+  const roadByName = new Map(ROADS.map((r) => [r.name, r]));
+  const paths = [];
+  for (const sw of world.sidewalks || []) {
+    const pts = sw.pts;
+    if (!pts || pts.length < 2) continue;
+    const cum = new Float64Array(pts.length);
+    for (let i = 1; i < pts.length; i++) cum[i] = cum[i - 1] + Math.hypot(pts[i].x - pts[i - 1].x, pts[i].z - pts[i - 1].z);
+    const len = cum[pts.length - 1];
+    if (len < 4) continue;
+    const name = sw.road || '';
+    let w = 1;
+    for (const [re, k] of ROAD_DENSITY) if (re.test(name)) { w = k; break; }
+    // which side of the path is the roadway (+1 = path-right)
+    let roadSide = sw.roadSide || 0;
+    const road = roadByName.get(name);
+    if (!roadSide && road) {
+      const m = (pts.length / 2) | 0, a = pts[Math.max(0, m - 1)], b = pts[Math.min(pts.length - 1, m)];
+      const tx = b.x - a.x, tz = b.z - a.z, l = Math.hypot(tx, tz) || 1;
+      const mx = (a.x + b.x) / 2, mz = (a.z + b.z) / 2;
+      let best = Infinity, bx = mx, bz = mz;
+      for (let i = 1; i < road.pts.length; i++) {
+        const p = closestOnSeg(mx, mz, road.pts[i - 1], road.pts[i]);
+        if (p.d < best) { best = p.d; bx = p.x; bz = p.z; }
+      }
+      roadSide = ((bx - mx) * (-tz / l) + (bz - mz) * (tx / l)) >= 0 ? 1 : -1;
+    }
+    paths.push({ i: paths.length, pts, cum, len, width: sw.width || 3, y: sw.y ?? 0.15, road: name, w, roadSide: roadSide || 1, next: sw.next });
+  }
+  // segment hash
+  const CELL = 16;
+  const segHash = new Map();
+  const ckey = (ix, iz) => ix * 100003 + iz;
+  for (const p of paths) {
+    for (let i = 1; i < p.pts.length; i++) {
+      const a = p.pts[i - 1], b = p.pts[i];
+      const n = Math.max(1, Math.ceil(Math.hypot(b.x - a.x, b.z - a.z) / (CELL * 0.5)));
+      const seen = new Set();
+      for (let k = 0; k <= n; k++) {
+        const x = a.x + ((b.x - a.x) * k) / n, z = a.z + ((b.z - a.z) * k) / n;
+        const key = ckey(Math.floor(x / CELL), Math.floor(z / CELL));
+        if (seen.has(key)) continue;
+        seen.add(key);
+        let arr = segHash.get(key);
+        if (!arr) segHash.set(key, (arr = []));
+        arr.push(p.i, i);
+      }
+    }
+  }
+  function closestOnSeg(x, z, a, b) {
+    const dx = b.x - a.x, dz = b.z - a.z, l2 = dx * dx + dz * dz || 1e-9;
+    const t = clamp(((x - a.x) * dx + (z - a.z) * dz) / l2, 0, 1);
+    const px = a.x + dx * t, pz = a.z + dz * t;
+    return { x: px, z: pz, t, d: Math.hypot(x - px, z - pz) };
+  }
+  /** Nearest sidewalk point within r: { path, s, d, lat } or null. */
+  function projectToPaths(x, z, r, exclude = -1) {
+    let best = null;
+    const ix0 = Math.floor((x - r) / CELL), ix1 = Math.floor((x + r) / CELL);
+    const iz0 = Math.floor((z - r) / CELL), iz1 = Math.floor((z + r) / CELL);
+    for (let ix = ix0; ix <= ix1; ix++) {
+      for (let iz = iz0; iz <= iz1; iz++) {
+        const arr = segHash.get(ckey(ix, iz));
+        if (!arr) continue;
+        for (let k = 0; k < arr.length; k += 2) {
+          const p = paths[arr[k]];
+          if (p.i === exclude) continue;
+          const i = arr[k + 1];
+          const a = p.pts[i - 1], b = p.pts[i];
+          const c = closestOnSeg(x, z, a, b);
+          if (c.d < r && (!best || c.d < best.d)) {
+            const L = p.cum[i] - p.cum[i - 1];
+            const tx = (b.x - a.x) / (L || 1), tz = (b.z - a.z) / (L || 1);
+            best = { path: p, s: p.cum[i - 1] + c.t * L, d: c.d, lat: (x - c.x) * -tz + (z - c.z) * tx };
+          }
+        }
+      }
+    }
+    return best;
+  }
+  const PP = { x: 0, z: 0, tx: 1, tz: 0 };
+  function pathPoint(p, s, out = PP) {
+    const cum = p.cum;
+    s = clamp(s, 0, p.len);
+    let lo = 0, hi = cum.length - 1;
+    while (hi - lo > 1) {
+      const m = (lo + hi) >> 1;
+      if (cum[m] <= s) lo = m;
+      else hi = m;
+    }
+    const a = p.pts[lo], b = p.pts[hi];
+    const L = cum[hi] - cum[lo] || 1e-6;
+    const t = (s - cum[lo]) / L;
+    out.x = a.x + (b.x - a.x) * t;
+    out.z = a.z + (b.z - a.z) * t;
+    out.tx = (b.x - a.x) / L;
+    out.tz = (b.z - a.z) / L;
+    return out;
+  }
+  function groundAt(x, z) {
+    if (world.surfaceHeight) return world.surfaceHeight(x, z);
+    const pr = projectToPaths(x, z, 4);
+    if (pr && Math.abs(pr.lat) < pr.path.width / 2 + 0.05) return pr.path.y;
+    return groundHeight(x, z) || 0;
+  }
+
+  // parks for free wanderers
+  const parks = PARKS.filter((p) => PARK_DENSITY[p.id]).map((p) => ({ p, b: polyBounds(p.poly), dens: PARK_DENSITY[p.id] }));
+  const inPark = (x, z) => {
+    for (const k of parks) if (x > k.b.minX && x < k.b.maxX && z > k.b.minZ && z < k.b.maxZ && pointInPoly(x, z, k.p.poly)) return k;
+    return null;
+  };
+
+  // ---------------------------------------------------------------- pool
+  const peds = [];
+  for (let i = 0; i < POOL; i++) {
+    peds.push({
+      id: i, row: i, active: false, position: new THREE.Vector3(), pose: new Pose(),
+      x: 0, y: 0, z: 0, heading: 0, speed: 0, vx: 0, vz: 0, state: 'walk', mode: 'path',
+    });
+  }
+  const active = [];
+  let rng = new RNG(1);
+
+  function writeRowStatic(p) {
+    const o = p.row * ROW_W * 4;
+    for (let i = 0; i < 40; i++) data[o + ROW.PAL * 4 + i] = p.pal[i];
+    // head re-seat offsets (see humanmat HUMAN_HEAD)
+    const rig = lib.bodies[p.body].rig, s = p.headScale;
+    for (const [bone, tx] of [[B.neck, ROW.MISC + 1], [B.chest, ROW.MISC + 2]]) {
+      for (let c = 0; c < 3; c++) {
+        const d = rig.pos[B.head * 3 + c] - rig.pos[bone * 3 + c] - s * (canon.pos[B.head * 3 + c] - canon.pos[bone * 3 + c]);
+        data[o + tx * 4 + c] = d;
+      }
+    }
+    writeMask(p);
+  }
+  function writeMask(p) {
+    let m = p.optBase;
+    if (p.act === 'phone' || p.act === 'photo') m |= bit(OPT.PHONE);
+    if (p.act === 'coffee') m |= bit(OPT.CUP);
+    if (p.mask !== m) {
+      p.mask = m;
+      data[p.row * ROW_W * 4 + ROW.MISC * 4] = m;
+    }
+  }
+
+  function color(hex, out, o, a = 1) {
+    _c.set(hex);
+    out[o] = _c.r;
+    out[o + 1] = _c.g;
+    out[o + 2] = _c.b;
+    out[o + 3] = a;
+  }
+
+  /** Decide archetypes, palette, props and gait style for a role. */
+  function cast(p, role, opts = {}) {
+    const kid = role === 'kid';
+    let type = kid ? 'k' : opts.sex || (rng.bool(0.5) ? 'm' : 'f');
+    const tagRole = role === 'family' ? 'casual' : role;
+    let cands = BODY_ARCHETYPES.map((a, i) => [a, i]).filter(([a]) => a.type === type && a.tags.includes(tagRole));
+    if (!cands.length) cands = BODY_ARCHETYPES.map((a, i) => [a, i]).filter(([a]) => a.type === type);
+    const [arch, bi] = rng.pick(cands);
+    p.body = bi;
+    p.role = role;
+    const elder = role === 'elder';
+    const sex = type === 'k' ? (rng.bool() ? 'm' : 'f') : type;
+    let heads = HEAD_ARCHETYPES.map((h, i) => [h, i]).filter(([h]) => h.sex === sex);
+    if (elder) heads = heads.filter(([h]) => ['short', 'balding', 'bald', 'cap', 'bob', 'bun', 'beanie'].includes(h.hair));
+    else if (role === 'jogger') heads = heads.filter(([h]) => ['short', 'buzz', 'ponytail', 'cap', 'bun'].includes(h.hair));
+    else heads = heads.filter(([h]) => !['balding', 'bald'].includes(h.hair) || rng.bool(0.3));
+    const [hd, hi] = rng.pick(heads);
+    p.head = hi;
+    p.scale = type === 'k' ? rng.float(0.82, 1.08) : clamp(1 + rng.normal() * 0.03, 0.92, 1.08);
+    p.headScale = type === 'k' ? 0.88 : 1;
+    // palette
+    const pal = p.pal || (p.pal = new Float32Array(40));
+    const variant = elder ? 3 : sex === 'f' ? 2 : rng.bool(0.35) ? 1 : 0;
+    color(rng.weighted(SKIN), pal, 0);
+    color(elder ? rng.pick(GRAY_HAIR) : rng.weighted(HAIR), pal, 4, variant);
+    color(rng.pick(TOP_COLORS[arch.top] || TOP_COLORS.jacket), pal, 8);
+    color(rng.pick(TOP2), pal, 12);
+    color(rng.pick(BOTTOM_COLORS[arch.bottom] || BOTTOM_COLORS.jeans), pal, 16);
+    color(rng.pick(SHOE_COLORS[arch.shoes] || SHOE_COLORS.sneakers), pal, 20);
+    color(arch.shoes === 'sneakers' || arch.shoes === 'runners' ? rng.pick(['#e6e4de', '#e6e4de', '#cfcac0']) : rng.pick(['#2a2522', '#a0774a', '#1c1c1c']), pal, 24);
+    color(rng.pick(ACC), pal, 28);
+    color(rng.weighted(IRIS), pal, 32);
+    color(arch.bottom === 'skirt' ? rng.pick(['#1c1c1e', '#2a2a2e', '#3a2a24']) : arch.shoes === 'runners' ? '#e8e8e8' : rng.pick(['#2a2a2c', '#4a4a4e', '#e0ded8']), pal, 36);
+    // props present in this archetype
+    const has = new Set(arch.opts);
+    let m = 0;
+    const want = (o, pr) => has.has(o) && rng.bool(pr);
+    if (want(OPT.SCARF, role === 'jogger' ? 0 : 0.42)) m |= bit(OPT.SCARF);
+    if (want(OPT.BACKPACK, role === 'student' || kid ? 0.75 : 0.2)) m |= bit(OPT.BACKPACK);
+    if (!(m & bit(OPT.BACKPACK)) && want(OPT.BAG, sex === 'f' ? 0.55 : 0.25)) m |= bit(OPT.BAG);
+    if (want(OPT.CAMERA, role === 'tourist' ? 0.8 : 0.05)) m |= bit(OPT.CAMERA);
+    p.carry = 0;
+    if (want(OPT.BRIEFCASE, role === 'business' ? 0.45 : 0.05)) { m |= bit(OPT.BRIEFCASE); p.carry = 1; }
+    else if (want(OPT.SHOPBAG, opts.shopping ? 0.45 : 0.15)) { m |= bit(OPT.SHOPBAG); p.carry = -1; }
+    p.hasPhone = has.has(OPT.PHONE) && p.carry !== -1;
+    p.hasCup = has.has(OPT.CUP) && p.carry !== 1;
+    if (sex === 'm' && !kid && hd.hair !== 'beanie' && rng.bool(elder ? 0.35 : 0.28)) m |= bit(OPT.BEARD);
+    if (!kid && rng.bool(elder ? 0.6 : 0.2)) m |= bit(OPT.GLASSES);
+    if (hd.hair === 'beanie' && rng.bool(0.5)) m |= bit(OPT.POMPOM);
+    p.optBase = m;
+    p.mask = -1;
+    // gait
+    const st = STYLE[role] || STYLE.casual;
+    p.style = {
+      swing: (st.swing || 1) * rng.float(0.85, 1.15),
+      bounce: (st.bounce || 1) * rng.float(0.85, 1.15),
+      cadence: (st.cadence || 1) * rng.float(0.96, 1.04),
+      slouch: st.slouch || 0,
+      stoop: st.stoop || 0,
+      width: (st.width || 1) * rng.float(0.9, 1.1),
+      armOut: (arch.top === 'puffer' ? 0.08 : arch.top === 'overcoat' ? 0.03 : 0) + rng.float(0, 0.04),
+      elbow: rng.float(0.9, 1.1),
+    };
+    const cr = CRUISE[role] || CRUISE.casual;
+    p.cruise = rng.float(cr[0], cr[1]) * (type === 'k' ? 1 : p.scale);
+    p.ar = ars[p.body];
+  }
+
+  function activate(p) {
+    p.active = true;
+    active.push(p);
+    p.act = 'none';
+    p.actNext = 'none';
+    p.actW = 0;
+    p.actT = 0;
+    p.flinch = 0;
+    p.phase = rng.next();
+    p.idleT = rng.float(0, 20);
+    p.turnLean = 0;
+    p.stepping = 0;
+    p.turning = false;
+    p.accum = rng.float(0, 0.05);
+    p.lookW = 0;
+    p.lookYaw = 0;
+    p.lookPitch = 0;
+    p.leader = null;
+    p.group = null;
+    p.t = 0;
+    p.dur = 0;
+    p.nextEvent = rng.float(4, 14);
+    p.slideX = p.slideZ = 0;
+    p.scared = 0;
+    p.speed = 0;
+    p.vx = p.vz = 0;
+    p.animated = false;
+    p.slot = null;
+    writeRowStatic(p);
+  }
+  function deactivate(p) {
+    p.active = false;
+    const i = active.indexOf(p);
+    if (i >= 0) active.splice(i, 1);
+    for (const q of active) if (q.leader === p) promoteFollower(q);
+  }
+  function freePed() {
+    for (const p of peds) if (!p.active) return p;
+    return null;
+  }
+
+  function pickRole(x, z) {
+    const tour = SPOT_NEAR(x, z) > 1.3 ? 1.8 : 1;
+    const park = inPark(x, z) ? 2.5 : 1;
+    return rng.weighted(ROLE_WEIGHTS.map(([r, w]) => [r, r === 'tourist' ? w * tour : r === 'jogger' ? w * park : w]));
+  }
+
+  // ---------------------------------------------------------------- spawning
+  function placeOnPath(p, path, s, dir, lat) {
+    p.mode = 'path';
+    p.path = path;
+    p.s = clamp(s, 0.5, path.len - 0.5);
+    p.dir = dir;
+    p.lane = Math.abs(lat);
+    p.latT = lat;
+    p.lat = lat;
+    pathPoint(path, p.s);
+    p.x = PP.x + -PP.tz * lat;
+    p.z = PP.z + PP.tx * lat;
+    p.y = path.y;
+    p.heading = headingOf(PP.tx * dir, PP.tz * dir);
+  }
+  function laneFor(path, dir) {
+    const half = Math.max(0.5, path.width / 2 - 0.45);
+    return dir * rng.float(0.1, 1) * half; // keep right (path-right for dir +1)
+  }
+
+  function spawnWalker(path, s, dir, opts = {}) {
+    const p = freePed();
+    if (!p) return null;
+    const role = opts.role || pickRole(path.pts[0].x, path.pts[0].z);
+    cast(p, role === 'family' ? (rng.bool(0.5) ? 'casual' : 'elder') : role, { shopping: /Newbury/.test(path.road), sex: opts.sex });
+    if (p.role === 'elder' && role === 'family') p.role = 'casual';
+    placeOnPath(p, path, s, dir, opts.lat ?? laneFor(path, dir));
+    activate(p);
+    p.state = role === 'jogger' ? 'jog' : 'walk';
+    if (role !== 'jogger') {
+      const r = rng.next();
+      if (opts.act) p.act = opts.act;
+      else if (r < 0.16 && p.hasPhone) p.act = 'phone';
+      else if (r < 0.32 && p.hasCup) p.act = 'coffee';
+      p.actNext = p.act;
+      p.actW = p.act !== 'none' ? 1 : 0;
+      writeMask(p);
+    }
+    p.speed = p.cruise;
+    // companions: couples, friends, parent + kid
+    if (!opts.alone && role !== 'jogger') {
+      const g = role === 'family' ? 1 : rng.next() < 0.22 ? 1 : 0;
+      if (g) spawnFollower(p, role === 'family' ? 'kid' : rng.pick(['casual', 'student', p.role]), rng.bool() ? 1 : -1);
+    }
+    return p;
+  }
+  function spawnFollower(leader, role, side) {
+    const q = freePed();
+    if (!q) return null;
+    cast(q, role);
+    placeOnPath(q, leader.path, leader.s - leader.dir * 0.1, leader.dir, clamp(leader.lat + side * leader.dir * 0.65, -leader.path.width / 2 + 0.3, leader.path.width / 2 - 0.3));
+    activate(q);
+    q.mode = 'follow';
+    q.leader = leader;
+    q.side = side;
+    q.state = 'walk';
+    q.cruise = leader.cruise;
+    q.speed = leader.speed;
+    if (rng.bool(0.35) && q.hasCup) {
+      q.act = q.actNext = 'coffee';
+      q.actW = 1;
+      writeMask(q);
+    }
+    return q;
+  }
+  function promoteFollower(q) {
+    q.leader = null;
+    if (q.mode !== 'follow') return;
+    const pr = projectToPaths(q.x, q.z, 12);
+    if (pr) {
+      q.mode = 'path';
+      q.path = pr.path;
+      q.s = pr.s;
+      q.lat = q.latT = clamp(pr.lat, -pr.path.width / 2 + 0.3, pr.path.width / 2 - 0.3);
+      pathPoint(pr.path, pr.s);
+      q.dir = (PP.tx * -Math.sin(q.heading) + PP.tz * -Math.cos(q.heading)) >= 0 ? 1 : -1;
+      q.state = 'walk';
+    } else {
+      startWander(q);
+    }
+  }
+  function spawnStander(path, s, act, opts = {}) {
+    const p = freePed();
+    if (!p) return null;
+    cast(p, opts.role || pickRole(path.pts[0].x, path.pts[0].z));
+    const half = path.width / 2 - 0.45;
+    const side = -path.roadSide; // building side
+    placeOnPath(p, path, s, 1, side * half * rng.float(0.6, 1));
+    activate(p);
+    p.state = 'stand';
+    p.dur = opts.dur ?? rng.float(12, 40);
+    p.act = p.actNext = act === 'phone' && !p.hasPhone ? 'none' : act === 'coffee' && !p.hasCup ? 'none' : act;
+    p.actW = 1;
+    writeMask(p);
+    // face the street (people-watching) or the shop windows
+    pathPoint(path, p.s);
+    const face = opts.face ?? (rng.bool(0.5) ? 1 : -1);
+    const rx = -PP.tz * path.roadSide * face, rz = PP.tx * path.roadSide * face;
+    p.heading = p.faceH = headingOf(rx, rz) + rng.float(-0.5, 0.5);
+    p.speed = 0;
+    return p;
+  }
+  function spawnTalkGroup(path, s, n) {
+    const half = path.width / 2 - 0.5;
+    const side = -path.roadSide;
+    pathPoint(path, s);
+    const cl = side * half * 0.45;
+    const cx = PP.x + -PP.tz * cl, cz = PP.z + PP.tx * cl;
+    const members = [];
+    const a0 = rng.float(0, TAU);
+    const group = { cx, cz, speaker: 0, swap: rng.float(2, 5), members };
+    for (let k = 0; k < n; k++) {
+      const p = freePed();
+      if (!p) break;
+      cast(p, k === 0 ? pickRole(cx, cz) : rng.pick(['casual', 'student', 'business', 'tourist']));
+      const a = a0 + (k / n) * TAU + rng.float(-0.25, 0.25);
+      const r = n === 2 ? 0.48 : 0.62;
+      p.mode = 'fixed';
+      p.path = path;
+      p.s = s;
+      p.dir = 1;
+      p.x = cx + Math.sin(a) * r;
+      p.z = cz + Math.cos(a) * r;
+      p.y = path.y;
+      p.heading = p.faceH = headingOf(cx - p.x, cz - p.z);
+      activate(p);
+      p.state = 'talk';
+      p.group = group;
+      p.dur = rng.float(40, 120);
+      p.act = p.actNext = k === 0 ? 'talk' : 'listen';
+      p.actW = 1;
+      p.talkSeed = rng.float(0, 10);
+      if (p.hasCup && rng.bool(0.3)) p.cup = true;
+      members.push(p);
+    }
+    return members;
+  }
+  function startWander(p) {
+    p.mode = 'free';
+    p.state = p.role === 'jogger' ? 'jog' : 'walk';
+    pickWaypoint(p);
+  }
+  function pickWaypoint(p) {
+    const k = inPark(p.x, p.z);
+    for (let i = 0; i < 10; i++) {
+      const a = rng.float(0, TAU), r = rng.float(10, 45);
+      const x = p.x + Math.sin(a) * r, z = p.z + Math.cos(a) * r;
+      if ((k ? pointInPoly(x, z, k.p.poly) : true) && isWalkable(x, z)) {
+        p.wx = x;
+        p.wz = z;
+        return;
+      }
+    }
+    p.wx = p.x + rng.float(-5, 5);
+    p.wz = p.z + rng.float(-5, 5);
+  }
+  function spawnParkWalker(x, z) {
+    const p = freePed();
+    if (!p) return null;
+    cast(p, pickRole(x, z));
+    p.x = x;
+    p.z = z;
+    p.y = groundAt(x, z);
+    p.heading = rng.float(-Math.PI, Math.PI);
+    activate(p);
+    startWander(p);
+    if (p.role !== 'jogger') {
+      const r = rng.next();
+      p.act = p.actNext = r < 0.15 && p.hasPhone ? 'phone' : r < 0.3 && p.hasCup ? 'coffee' : 'none';
+      p.actW = p.act !== 'none' ? 1 : 0;
+      writeMask(p);
+    }
+    p.speed = p.cruise;
+    if (p.role !== 'jogger' && rng.bool(0.25)) {
+      const q = freePed();
+      if (q) {
+        cast(q, p.role === 'family' ? 'kid' : rng.pick(['casual', 'student', 'tourist']));
+        q.x = x + 0.6;
+        q.z = z;
+        q.y = p.y;
+        q.heading = p.heading;
+        activate(q);
+        q.mode = 'follow';
+        q.leader = p;
+        q.side = 1;
+        q.state = 'walk';
+        q.cruise = p.cruise;
+      }
+    }
+    return p;
+  }
+  function spawnSitter(slot) {
+    const p = freePed();
+    if (!p) return null;
+    cast(p, rng.pick(['elder', 'casual', 'student', 'tourist', 'business']));
+    // face the roadway: away from the nearest sidewalk centre line
+    const pr = projectToPaths(slot.x, slot.z, 6);
+    let fx = -Math.sin(slot.rot || 0), fz = -Math.cos(slot.rot || 0);
+    if (pr) {
+      pathPoint(pr.path, pr.s);
+      const sgn = pr.lat >= 0 ? 1 : -1;
+      fx = -PP.tz * sgn;
+      fz = PP.tx * sgn;
+    }
+    const depth = slot.depth ?? 0.22;
+    p.x = slot.x + fx * depth;
+    p.z = slot.z + fz * depth;
+    p.y = slot.y ?? groundAt(slot.x, slot.z);
+    p.heading = p.faceH = headingOf(fx, fz);
+    p.mode = 'fixed';
+    activate(p);
+    p.state = 'sit';
+    p.seatH = slot.seatH ?? 0.45;
+    p.slot = slot;
+    slot.taken = p;
+    p.act = p.actNext = rng.bool(0.45) && p.hasPhone ? 'phone' : rng.bool(0.3) && p.hasCup ? 'coffee' : 'none';
+    p.actW = 1;
+    writeMask(p);
+    p.dur = rng.float(30, 120);
+    return p;
+  }
+
+  // ---------------------------------------------------------------- population management
+  let cand = null;
+  let lastCand = [Infinity, Infinity];
+  function refreshCandidates(fx, fz, R) {
+    const segs = [];
+    let total = 0;
+    const ix0 = Math.floor((fx - R) / CELL), ix1 = Math.floor((fx + R) / CELL);
+    const iz0 = Math.floor((fz - R) / CELL), iz1 = Math.floor((fz + R) / CELL);
+    const seen = new Set();
+    for (let ix = ix0; ix <= ix1; ix++) {
+      for (let iz = iz0; iz <= iz1; iz++) {
+        const arr = segHash.get(ckey(ix, iz));
+        if (!arr) continue;
+        for (let k = 0; k < arr.length; k += 2) {
+          const key = arr[k] * 4096 + arr[k + 1];
+          if (seen.has(key)) continue;
+          seen.add(key);
+          const p = paths[arr[k]], i = arr[k + 1];
+          const a = p.pts[i - 1], b = p.pts[i];
+          const c = closestOnSeg(fx, fz, a, b);
+          if (c.d > R) continue;
+          // clip the segment to the circle approximately: weight by in-circle length
+          const L = p.cum[i] - p.cum[i - 1];
+          const inLen = Math.min(L, 2 * Math.sqrt(Math.max(0, R * R - c.d * c.d)));
+          const mx = (a.x + b.x) / 2, mz = (a.z + b.z) / 2;
+          const d = world.districtAt ? world.districtAt(mx, mz) : null;
+          const w = inLen * p.w * SPOT_NEAR(mx, mz) * (d ? DISTRICT_DENSITY[d.id] ?? 1 : 1) * (p.width / 3.5);
+          segs.push({ p, i, w });
+          total += w;
+        }
+      }
+    }
+    // parks: sample a grid inside the circle
+    const parkPts = [];
+    let parkW = 0;
+    for (let x = fx - R; x <= fx + R; x += 8) {
+      for (let z = fz - R; z <= fz + R; z += 8) {
+        if ((x - fx) ** 2 + (z - fz) ** 2 > R * R) continue;
+        const k = inPark(x, z);
+        if (!k) continue;
+        if (projectToPaths(x, z, 3)) continue;
+        parkPts.push(x, z);
+        parkW += 64 * k.dens;
+      }
+    }
+    // benches (only when street furniture is actually placed in the world)
+    const benches = ctx.streetprops ? (world.slots?.bench || []).filter((b) => (b.x - fx) ** 2 + (b.z - fz) ** 2 < R * R) : [];
+    cand = { fx, fz, R, segs, total, parkPts, parkW, benches };
+  }
+  function targetCount() {
+    const n = Math.min(POOL - 20, quality().pedestrianCount ?? 60);
+    if (!cand) return n;
+    return Math.round(n * clamp((cand.total + cand.parkW) / 650, 0.2, 1));
+  }
+  const _fr = new THREE.Frustum(), _m4 = new THREE.Matrix4(), _sph = new THREE.Sphere();
+  function spawnOne(fx, fz, rMin, rMax, avoidView) {
+    if (!cand) return false;
+    const tw = cand.total + cand.parkW;
+    if (tw <= 0) return false;
+    for (let tries = 0; tries < 10; tries++) {
+      let r = rng.next() * tw;
+      if (r >= cand.total) {
+        const n = cand.parkPts.length / 2;
+        const k = rng.int(0, n - 1);
+        const x = cand.parkPts[k * 2] + rng.float(-4, 4), z = cand.parkPts[k * 2 + 1] + rng.float(-4, 4);
+        const d = Math.hypot(x - fx, z - fz);
+        if (d < rMin || d > rMax || !isWalkable(x, z) || !inPark(x, z)) continue;
+        if (avoidView && inView(x, z, 60)) continue;
+        spawnParkWalker(x, z);
+        return true;
+      }
+      let seg = null;
+      for (const sg of cand.segs) if ((r -= sg.w) <= 0) { seg = sg; break; }
+      if (!seg) seg = cand.segs[cand.segs.length - 1];
+      const p = seg.p;
+      const s = p.cum[seg.i - 1] + rng.next() * (p.cum[seg.i] - p.cum[seg.i - 1]);
+      pathPoint(p, s);
+      const d = Math.hypot(PP.x - fx, PP.z - fz);
+      if (d < rMin || d > rMax) continue;
+      if (avoidView && inView(PP.x, PP.z, 55)) continue;
+      const u = rng.next();
+      if (u < 0.07) spawnTalkGroup(p, s, rng.int(2, 3));
+      else if (u < 0.15) spawnStander(p, s, rng.pick(['phone', 'phone', 'coffee', 'none', 'photo']));
+      else if (u < 0.2 && cand.benches.length) {
+        const b = rng.pick(cand.benches);
+        if (!b.taken || !b.taken.active) spawnSitter(b);
+        else spawnWalker(p, s, rng.bool() ? 1 : -1);
+      } else spawnWalker(p, s, rng.bool() ? 1 : -1);
+      return true;
+    }
+    return false;
+  }
+  function inView(x, z, maxD) {
+    const c = camera.position;
+    const d = Math.hypot(x - c.x, z - c.z);
+    if (d > maxD) return false;
+    _sph.center.set(x, 1, z);
+    _sph.radius = 1.5;
+    return _fr.intersectsSphere(_sph);
+  }
+  function updateFrustum() {
+    camera.updateMatrixWorld();
+    _m4.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
+    _fr.setFromProjectionMatrix(_m4);
+  }
+
+  function focusXZ() {
+    const f = ctx.focus || ctx.player?.position || camera.position;
+    return [f.x, f.z];
+  }
+
+  function respawn(seed, cx, cz) {
+    for (const p of [...active]) deactivate(p);
+    for (const b of world.slots?.bench || []) b.taken = null;
+    rng = new RNG(seed ?? 1);
+    const [fx, fz] = cx != null ? [cx, cz] : focusXZ();
+    lastCand = [fx, fz];
+    refreshCandidates(fx, fz, 75);
+    updateFrustum();
+    const n = targetCount();
+    let guard = 0;
+    while (active.length < n && guard++ < n * 3) spawnOne(fx, fz, 3, 75, false);
+  }
+
+  // ---------------------------------------------------------------- staging for character close-up views
+  function stage(kind, v) {
+    if (kind === 'lineup' && v.camera) return lineup(v);
+    const pl = ctx.player;
+    if (!pl) return;
+    const px = pl.position.x, pz = pl.position.z;
+    const pr = projectToPaths(px, pz, 10);
+    if (!pr) return;
+    const path = pr.path;
+    pathPoint(path, pr.s);
+    const fwdX = -Math.sin(pl.heading), fwdZ = -Math.cos(pl.heading);
+    const ahead = PP.tx * fwdX + PP.tz * fwdZ >= 0 ? 1 : -1; // path dir that points where the player looks
+    // clear the area in front of the camera
+    for (const p of [...active]) if (Math.hypot(p.x - px, p.z - pz) < 40) deactivate(p);
+    const S = (a) => pr.s + ahead * a;
+    const half = path.width / 2 - 0.45;
+    const bld = -path.roadSide;
+    if (kind === 'jogger') {
+      const j = spawnWalker(path, S(12.5), -ahead, { role: 'jogger', alone: true, lat: clamp(pr.lat - ahead * 1.1, -half, half), sex: 'f' });
+      if (j) j.cruise = j.speed = 3.3;
+      spawnWalker(path, S(24), -ahead, { role: 'casual', alone: true, lat: -ahead * half * 0.5 });
+      spawnWalker(path, S(30), ahead, { role: 'business', alone: true });
+      spawnStander(path, S(19), 'phone', { dur: 60 });
+      return;
+    }
+    // busy crowd
+    const toward = -ahead;
+    const c1 = spawnWalker(path, S(8.5), toward, { role: 'student', lat: -ahead * half * 0.55, alone: true, act: 'coffee' });
+    if (c1) spawnFollower(c1, 'student', 1);
+    spawnTalkGroup(path, S(13), 3);
+    spawnStander(path, S(6), 'phone', { dur: 60, face: -1 });
+    spawnWalker(path, S(16), toward, { role: 'business', alone: true, act: 'phone' });
+    spawnWalker(path, S(11), ahead, { role: 'casual', alone: true });
+    spawnWalker(path, S(19), ahead, { role: 'tourist', alone: true, lat: ahead * half * 0.3 });
+    spawnWalker(path, S(21), toward, { role: 'elder', alone: true, lat: -ahead * half * 0.2 });
+    spawnWalker(path, S(25), toward, { role: 'family' });
+    spawnStander(path, S(22), 'photo', { role: 'tourist', dur: 60, face: 1 });
+    spawnWalker(path, S(28), ahead, { role: 'student' });
+    spawnWalker(path, S(31), toward, { role: 'casual' });
+    spawnWalker(path, S(35), toward, { role: 'business' });
+    void bld;
+  }
+
+  /** A row of standing characters facing a fixed camera (character sheet for close-up review). */
+  function lineup(v) {
+    const [tx, , tz] = v.camera.target, [cx, , cz] = v.camera.pos;
+    for (const p of [...active]) if (Math.hypot(p.x - tx, p.z - tz) < 12) deactivate(p);
+    const dx = tx - cx, dz = tz - cz, d = Math.hypot(dx, dz) || 1;
+    const rx = -dz / d, rz = dx / d;
+    const cast6 = v.characters.cast || [['business', 'm', 'phone'], ['student', 'f', 'coffee'], ['tourist', 'm', 'photo'], ['elder', 'f', 'none'], ['casual', 'm', 'talk'], ['casual', 'f', 'none']];
+    cast6.forEach(([role, sex, act, mask, bodyId, headIdx], i) => {
+      const p = freePed();
+      if (!p) return;
+      cast(p, role, { sex });
+      if (bodyId) {
+        p.body = BODY_ARCHETYPES.findIndex((a) => a.id === bodyId);
+        p.ar = ars[p.body];
+      }
+      if (headIdx != null) p.head = headIdx;
+      if (mask != null) p.optBase = mask;
+      const o = (i - (cast6.length - 1) / 2) * 0.95;
+      const back = (i % 2) * 0.5;
+      p.mode = 'fixed';
+      p.x = tx + rx * o + (dx / d) * back;
+      p.z = tz + rz * o + (dz / d) * back;
+      p.y = groundAt(p.x, p.z);
+      p.heading = p.faceH = headingOf(-dx, -dz) + (i - 2.5) * 0.08;
+      activate(p);
+      p.state = 'stand';
+      p.dur = 1e9;
+      p.act = p.actNext = act;
+      p.actW = act === 'none' ? 0 : 1;
+      p.talkSeed = i;
+      writeMask(p);
+    });
+  }
+
+  ctx.events?.on?.('view:applied', (v) => {
+    const pl = v.player || (v.camera ? { x: v.camera.pos[0], z: v.camera.pos[2] } : { x: 0, z: 0 });
+    respawn(hashString(`${Math.round(pl.x)},${Math.round(pl.z)}`), pl.x, pl.z);
+    if (v.characters?.stage) stage(v.characters.stage, v);
+  });
+
+  // ---------------------------------------------------------------- per-frame simulation
+  const GRID = 2.5;
+  const grid = new Map();
+  function buildGrid() {
+    for (const arr of grid.values()) arr.length = 0;
+    for (const p of active) {
+      const key = ckey(Math.floor(p.x / GRID), Math.floor(p.z / GRID));
+      let arr = grid.get(key);
+      if (!arr) grid.set(key, (arr = []));
+      arr.push(p);
+    }
+  }
+  function neighbors(p, fn) {
+    const ix = Math.floor(p.x / GRID), iz = Math.floor(p.z / GRID);
+    for (let a = -1; a <= 1; a++) {
+      for (let b = -1; b <= 1; b++) {
+        const arr = grid.get(ckey(ix + a, iz + b));
+        if (!arr) continue;
+        for (const q of arr) if (q !== p) fn(q);
+      }
+    }
+  }
+
+  function setAct(p, act) {
+    if (act === 'phone' && !p.hasPhone) act = 'none';
+    if (act === 'coffee' && !p.hasCup) act = 'none';
+    p.actNext = act;
+  }
+  function updateAct(p, dt) {
+    if (p.actNext !== p.act) {
+      p.actW = Math.max(0, p.actW - dt * 3);
+      if (p.actW === 0) {
+        p.act = p.actNext;
+        p.actT = 0;
+        writeMask(p);
+      }
+    } else if (p.act !== 'none') p.actW = Math.min(1, p.actW + dt * 2.5);
+    p.actT += dt;
+  }
+
+  function steerPath(p, dt, pl) {
+    const path = p.path;
+    pathPoint(path, p.s);
+    const fx = PP.tx * p.dir, fz = PP.tz * p.dir;
+    const rx = -fz, rz = fx;
+    let push = 0, slow = 1;
+    const v0 = p.state === 'jog' ? p.cruise : p.state === 'stand' ? 0 : p.cruise;
+    const look = p.state === 'jog' ? 4.5 : 3;
+    const consider = (qx, qz, qvx, qvz, rad, strength) => {
+      const dx = qx - p.x, dz = qz - p.z;
+      const df = dx * fx + dz * fz, dl = dx * rx + dz * rz;
+      if (df < -0.3 || df > look || Math.abs(dl) > rad) return;
+      const k = (1 - Math.max(0, df) / look) * strength;
+      const side = dl > 0.08 ? -1 : dl < -0.08 ? 1 : 1;
+      push += side * (rad - Math.abs(dl)) * k * 2.2;
+      const qv = qvx * fx + qvz * fz;
+      if (df < 1.3 && Math.abs(dl) < rad * 0.6 && qv < v0 * 0.8) slow = Math.min(slow, clamp((df - 0.5) / 0.9, 0, 1) + Math.max(0, qv) / Math.max(0.1, v0));
+    };
+    neighbors(p, (q) => {
+      if (q === p.leader || q.leader === p || (p.leader && q.leader === p.leader)) return;
+      consider(q.x, q.z, q.vx, q.vz, 0.85, 1);
+    });
+    if (pl) consider(pl.position.x, pl.position.z, pl.velocity?.x || 0, pl.velocity?.z || 0, 1.15, 1.6);
+    const half = Math.max(0.3, path.width / 2 - 0.3);
+    const target = clamp(p.latT + push * p.dir, -half, half);
+    const dLat = clamp(target - p.lat, -1, 1) * 1.8;
+    p.lat = clamp(p.lat + clamp(dLat, -0.9, 0.9) * dt, -half - 0.2, half + 0.2);
+    const want = v0 * slow;
+    p.speed += clamp(want - p.speed, -3.5 * dt, 1.8 * dt);
+    p.s += p.dir * p.speed * dt;
+    if (p.s <= 0 || p.s >= path.len) pathEnd(p);
+    pathPoint(p.path, p.s);
+    const nx = PP.x + -PP.tz * p.lat, nz = PP.z + PP.tx * p.lat;
+    moveTo(p, nx, nz, dt);
+    p.y = p.path.y;
+  }
+  function pathEnd(p) {
+    const path = p.path;
+    const atEnd = p.s >= path.len;
+    const e = atEnd ? path.pts[path.pts.length - 1] : path.pts[0];
+    // continue on a connecting sidewalk if there is one
+    let next = null;
+    if (Array.isArray(path.next) && path.next.length) {
+      const n = paths.find((q) => q.i === rng.pick(path.next));
+      if (n) next = { path: n, s: 0.5, lat: p.lat };
+    }
+    if (!next) {
+      const pr = projectToPaths(e.x, e.z, 9, path.i);
+      if (pr && rng.bool(0.85)) next = pr;
+    }
+    if (next) {
+      const ox = PP.tx * p.dir, oz = PP.tz * p.dir;
+      p.path = next.path;
+      p.s = clamp(next.s, 0.5, next.path.len - 0.5);
+      pathPoint(p.path, p.s);
+      const straight = PP.tx * ox + PP.tz * oz;
+      p.dir = Math.abs(straight) > 0.5 ? (straight > 0 ? 1 : -1) : rng.bool() ? 1 : -1;
+      if (p.s < 1) p.dir = 1;
+      else if (p.s > p.path.len - 1) p.dir = -1;
+      p.latT = laneFor(p.path, p.dir);
+      p.lat = clamp(next.lat ?? p.lat, -p.path.width / 2, p.path.width / 2);
+    } else {
+      p.dir = -p.dir;
+      p.s = clamp(p.s, 0.5, path.len - 0.5);
+      p.latT = -p.latT;
+    }
+  }
+  function moveTo(p, nx, nz, dt) {
+    const dx = nx - p.x, dz = nz - p.z;
+    if (dt > 0) {
+      p.vx = dx / dt;
+      p.vz = dz / dt;
+    }
+    p.x = nx;
+    p.z = nz;
+    const d2 = dx * dx + dz * dz;
+    if (d2 > 1e-8) turnToward(p, headingOf(dx, dz), dt, 7);
+  }
+  function turnToward(p, h, dt, rate) {
+    const dh = wrap(h - p.heading);
+    const step = dh * Math.min(1, dt * rate);
+    p.heading = wrap(p.heading + step);
+    p.turnRate = dt > 0 ? step / dt : 0;
+    return Math.abs(dh);
+  }
+  function steerFree(p, dt, pl, tx, tz, v) {
+    let dx = tx - p.x, dz = tz - p.z;
+    const d = Math.hypot(dx, dz) || 1;
+    dx /= d;
+    dz /= d;
+    let sx = 0, sz = 0;
+    neighbors(p, (q) => {
+      if (q === p.leader || q.leader === p) return;
+      const ox = p.x - q.x, oz = p.z - q.z, dd = Math.hypot(ox, oz);
+      if (dd < 1.0 && dd > 1e-4) {
+        sx += (ox / dd) * (1.0 - dd) * 2;
+        sz += (oz / dd) * (1.0 - dd) * 2;
+      }
+    });
+    if (pl) {
+      const ox = p.x - pl.position.x, oz = p.z - pl.position.z, dd = Math.hypot(ox, oz);
+      if (dd < 1.6 && dd > 1e-4) {
+        sx += (ox / dd) * (1.6 - dd) * 2.5;
+        sz += (oz / dd) * (1.6 - dd) * 2.5;
+      }
+    }
+    let vx = dx * v + sx, vz = dz * v + sz;
+    // stay out of buildings / water
+    const ahx = p.x + vx * 0.6, ahz = p.z + vz * 0.6;
+    if (!isWalkable(ahx, ahz)) {
+      const a = (p.id & 1 ? 1 : -1) * 1.2;
+      const c = Math.cos(a), s = Math.sin(a);
+      [vx, vz] = [vx * c - vz * s, vx * s + vz * c];
+      if (!isWalkable(p.x + vx * 0.6, p.z + vz * 0.6)) {
+        vx = -vx;
+        vz = -vz;
+        if (p.state === 'flee') { p.fleeX = -p.fleeX; p.fleeZ = -p.fleeZ; }
+        else pickWaypoint(p);
+      }
+    }
+    const sp = Math.hypot(vx, vz);
+    p.speed += clamp(sp - p.speed, -4 * dt, 3 * dt);
+    const k = sp > 1e-3 ? p.speed / sp : 0;
+    moveTo(p, p.x + vx * k * dt, p.z + vz * k * dt, dt);
+    return d;
+  }
+
+  function think(p, dt, pl) {
+    p.t += dt;
+    updateAct(p, dt);
+    if (p.flinch > 0) p.flinch = Math.max(0, p.flinch - dt * 1.4);
+    p.turning = false;
+    switch (p.state) {
+      case 'walk':
+      case 'jog': {
+        if (p.mode === 'path') steerPath(p, dt, pl);
+        else if (p.mode === 'follow') followLeader(p, dt, pl);
+        else {
+          const d = steerFree(p, dt, pl, p.wx, p.wz, p.cruise);
+          if (d < 1.2) {
+            if (p.role !== 'jogger' && rng.bool(0.35)) {
+              p.state = 'stand';
+              p.dur = rng.float(3, 10);
+              p.t = 0;
+              p.faceH = p.heading + rng.float(-1.2, 1.2);
+              if (rng.bool(0.4)) setAct(p, rng.pick(['phone', 'coffee', 'photo']));
+            }
+            pickWaypoint(p);
+          }
+        }
+        // occasional events: stop to look at a window / check the phone, start or stop texting
+        if (p.mode !== 'follow' && p.role !== 'jogger' && (p.nextEvent -= dt) <= 0) {
+          p.nextEvent = rng.float(8, 22);
+          const r = rng.next();
+          if (r < 0.22 && p.mode === 'path' && !hasFollowers(p)) {
+            p.state = 'stand';
+            p.t = 0;
+            p.dur = rng.float(3, 9);
+            const side = -p.path.roadSide;
+            pathPoint(p.path, p.s);
+            p.faceH = headingOf(-PP.tz * side, PP.tx * side);
+            if (rng.bool(0.4)) setAct(p, 'phone');
+          } else if (r < 0.45) setAct(p, p.act === 'phone' ? 'none' : 'phone');
+          else if (r < 0.55) setAct(p, p.act === 'coffee' ? 'none' : 'coffee');
+        }
+        break;
+      }
+      case 'stand': {
+        p.speed = Math.max(0, p.speed - dt * 3);
+        p.vx = p.vz = 0;
+        if (p.mode === 'path' && p.speed > 0.01) {
+          p.s += p.dir * p.speed * dt;
+          p.s = clamp(p.s, 0.5, p.path.len - 0.5);
+          pathPoint(p.path, p.s);
+          p.x = PP.x + -PP.tz * p.lat;
+          p.z = PP.z + PP.tx * p.lat;
+        }
+        if (p.speed < 0.3) p.turning = turnToward(p, p.faceH, dt, 2.5) > 0.25;
+        if (p.t > p.dur && p.dur > 0) {
+          p.state = p.mode === 'free' || p.mode === 'path' ? (p.role === 'jogger' ? 'jog' : 'walk') : 'walk';
+          p.t = 0;
+          if (p.act === 'photo') setAct(p, 'none');
+          if (p.mode === 'fixed') promoteToWalker(p);
+        }
+        lookAround(p, pl);
+        break;
+      }
+      case 'talk': {
+        const g = p.group;
+        if (g && g.members[0] === p) {
+          g.swap -= dt;
+          if (g.swap <= 0) {
+            g.speaker = (g.speaker + 1 + (rng.next() < 0.3 ? 1 : 0)) % g.members.length;
+            g.swap = rng.float(2.5, 6);
+            g.members.forEach((m, i) => m.state === 'talk' && setAct(m, i === g.speaker ? 'talk' : 'listen'));
+          }
+        }
+        p.turning = turnToward(p, p.faceH, dt, 2) > 0.3;
+        p.speed = 0;
+        p.vx = p.vz = 0;
+        if (g) {
+          const sp = g.members[g.speaker];
+          if (sp && sp !== p) lookAt(p, sp.x, sp.y + 1.55 * sp.scale, sp.z, 0.9);
+          else lookAt(p, g.cx, p.y + 1.5, g.cz, 0.3);
+        }
+        if (p.t > p.dur) {
+          // the group breaks up and walks off together
+          const lead = g.members[0];
+          for (const m of g.members) {
+            if (!m.active || m.state !== 'talk') continue;
+            m.group = null;
+            setAct(m, 'none');
+            if (m === lead) promoteToWalker(m);
+            else {
+              m.mode = 'follow';
+              m.leader = lead;
+              m.side = rng.bool() ? 1 : -1;
+              m.state = 'walk';
+              m.cruise = lead.cruise;
+            }
+          }
+        }
+        break;
+      }
+      case 'sit':
+        p.speed = 0;
+        p.vx = p.vz = 0;
+        lookAround(p, pl);
+        if (p.t > p.dur) {
+          p.slot && (p.slot.taken = null);
+          p.y = groundAt(p.x, p.z);
+          promoteToWalker(p);
+          setAct(p, 'none');
+        }
+        break;
+      case 'flee': {
+        const v = p.fleeSpeed * (p.t < p.dur ? 1 : clamp(1 - (p.t - p.dur) / 1.5, 0.3, 1));
+        steerFree(p, dt, pl, p.x + p.fleeX * 10, p.z + p.fleeZ * 10, v);
+        p.y += (groundAt(p.x, p.z) - p.y) * Math.min(1, dt * 10);
+        if (p.t > p.dur + 1.5) {
+          p.state = 'walk';
+          setAct(p, 'none');
+          promoteToWalker(p);
+        }
+        break;
+      }
+      case 'down': {
+        const k = Math.exp(-dt * 3.5);
+        p.slideX *= k;
+        p.slideZ *= k;
+        p.x += p.slideX * dt;
+        p.z += p.slideZ * dt;
+        p.speed = 0;
+        p.vx = p.vz = 0;
+        if (p.t > p.dur) {
+          p.state = 'getup';
+          p.t = 0;
+        }
+        break;
+      }
+      case 'getup':
+        if (p.t > 1.25) {
+          p.t = 0;
+          if (p.scared > 0) scareOne(p, p.x - Math.sin(p.heading), p.z - Math.cos(p.heading), true);
+          else {
+            p.state = 'walk';
+            promoteToWalker(p);
+          }
+        }
+        break;
+    }
+    // bumped by the player
+    if (pl && p.state !== 'down' && p.state !== 'getup') {
+      const dx = p.x - pl.position.x, dz = p.z - pl.position.z, d = Math.hypot(dx, dz);
+      if (d < 0.62 && d > 1e-4) {
+        const ps = Math.hypot(pl.velocity?.x || 0, pl.velocity?.z || 0);
+        if (ps > 5.2) knockdown(p, dx / d, dz / d, ps * 0.6);
+        else {
+          const push = (0.62 - d) * 0.8;
+          if (p.mode === 'path') p.lat = clamp(p.lat + push * Math.sign((dx * -PP.tz + dz * PP.tx) || 1), -p.path.width / 2, p.path.width / 2);
+          else {
+            p.x += (dx / d) * push;
+            p.z += (dz / d) * push;
+          }
+          if (p.flinch < 0.3 && ps > 1) p.flinch = 1;
+          p.lookTimer = 2.5;
+        }
+      }
+    }
+    if (p.state === 'walk' || p.state === 'jog') lookAround(p, pl);
+  }
+  function hasFollowers(p) {
+    for (const q of active) if (q.leader === p) return true;
+    return false;
+  }
+  function promoteToWalker(p) {
+    const pr = projectToPaths(p.x, p.z, 14);
+    if (pr) {
+      p.mode = 'path';
+      p.path = pr.path;
+      p.s = clamp(pr.s, 0.5, pr.path.len - 0.5);
+      p.lat = clamp(pr.lat, -pr.path.width / 2 + 0.3, pr.path.width / 2 - 0.3);
+      pathPoint(pr.path, pr.s);
+      const fx = -Math.sin(p.heading), fz = -Math.cos(p.heading);
+      p.dir = PP.tx * fx + PP.tz * fz >= 0 ? 1 : -1;
+      if (Math.abs(PP.tx * fx + PP.tz * fz) < 0.3) p.dir = rng.bool() ? 1 : -1;
+      p.latT = laneFor(pr.path, p.dir);
+      p.state = p.role === 'jogger' ? 'jog' : 'walk';
+    } else startWander(p);
+  }
+  function followLeader(p, dt, pl) {
+    const L = p.leader;
+    if (!L || !L.active) return promoteFollower(p);
+    const lf = [-Math.sin(L.heading), -Math.cos(L.heading)];
+    const rx = -lf[1], rz = lf[0];
+    const tx = L.x + rx * p.side * 0.62 - lf[0] * 0.12, tz = L.z + rz * p.side * 0.62 - lf[1] * 0.12;
+    const ex = tx - p.x, ez = tz - p.z;
+    let vx = L.vx + ex * 2.2, vz = L.vz + ez * 2.2;
+    const sp = Math.hypot(vx, vz), maxV = Math.max(2.2, L.speed * 1.4);
+    if (sp > maxV) {
+      vx *= maxV / sp;
+      vz *= maxV / sp;
+    }
+    // light separation from others
+    neighbors(p, (q) => {
+      if (q === L || q.leader === L) return;
+      const ox = p.x - q.x, oz = p.z - q.z, dd = Math.hypot(ox, oz);
+      if (dd < 0.7 && dd > 1e-4) {
+        vx += (ox / dd) * (0.7 - dd) * 3;
+        vz += (oz / dd) * (0.7 - dd) * 3;
+      }
+    });
+    const nx = p.x + vx * dt, nz = p.z + vz * dt;
+    p.speed = Math.hypot(vx, vz);
+    if (p.speed > 0.25) moveTo(p, nx, nz, dt);
+    else {
+      p.x = nx;
+      p.z = nz;
+      p.vx = vx;
+      p.vz = vz;
+      p.speed = Math.hypot(vx, vz) < 0.12 ? 0 : p.speed;
+      p.turning = turnToward(p, L.state === 'stand' ? headingOf(L.x - p.x, L.z - p.z) * 0.5 + L.heading * 0.5 : L.heading, dt, 2.5) > 0.3;
+      if (L.state === 'stand' && p.act === 'none') setAct(p, 'talk');
+    }
+    if (L.state !== 'stand' && p.act === 'talk') setAct(p, 'none');
+    p.y = L.y;
+    if (L.state === 'flee' || L.state === 'down') scareOne(p, L.x + lf[0], L.z + lf[1], false);
+  }
+  function lookAt(p, x, y, z, w) {
+    const dx = x - p.x, dz = z - p.z;
+    const yaw = wrap(headingOf(dx, dz) - p.heading);
+    const eye = p.y + 1.58 * p.scale;
+    p.lookYawT = yaw;
+    p.lookPitchT = Math.atan2(eye - y, Math.hypot(dx, dz));
+    p.lookWT = Math.abs(yaw) < 1.6 ? w : 0;
+  }
+  function lookAround(p, pl) {
+    p.lookWT = 0;
+    if (pl && p.state !== 'talk') {
+      const d = Math.hypot(pl.position.x - p.x, pl.position.z - p.z);
+      if (d < 7 && ((p.id * 7) % 10 < 5 || (p.lookTimer || 0) > 0)) lookAt(p, pl.position.x, pl.position.y + 1.55, pl.position.z, smooth(7, 3, d));
+    }
+    if (p.act === 'phone' || p.act === 'photo') p.lookWT = 0;
+  }
+
+  function knockdown(p, dirX, dirZ, speed = 4) {
+    if (!p.active || p.state === 'down') return;
+    p.group = null;
+    p.leader = null;
+    p.mode = 'fixed';
+    p.state = 'down';
+    p.t = 0;
+    p.dur = rng.float(2.2, 3.6);
+    const fx = -Math.sin(p.heading), fz = -Math.cos(p.heading);
+    p.fallDir = dirX * fx + dirZ * fz > 0 ? -1 : 1; // pushed from behind -> falls forward
+    p.slideX = dirX * Math.min(speed, 6);
+    p.slideZ = dirZ * Math.min(speed, 6);
+    p.scared = 1;
+    p.act = p.actNext = 'none';
+    p.actW = 0;
+    writeMask(p);
+    ctx.events?.emit?.('peds:knockdown', { ped: p, position: p.position });
+  }
+  function scareOne(p, sx, sz, force) {
+    if (!p.active || p.state === 'down' || p.state === 'getup') return;
+    if (p.state === 'flee' && !force) return;
+    let dx = p.x - sx, dz = p.z - sz;
+    const d = Math.hypot(dx, dz) || 1;
+    dx /= d;
+    dz /= d;
+    const a = rng.float(-0.6, 0.6), c = Math.cos(a), s = Math.sin(a);
+    p.fleeX = dx * c - dz * s;
+    p.fleeZ = dx * s + dz * c;
+    p.group = null;
+    if (p.slot) p.slot.taken = null;
+    p.leader = null;
+    p.mode = 'free';
+    p.state = 'flee';
+    p.t = 0;
+    p.dur = rng.float(3.5, 7);
+    p.fleeSpeed = p.role === 'elder' ? rng.float(1.8, 2.4) : rng.float(4.2, 6.0);
+    p.scared = 1;
+    p.flinch = 1;
+    setAct(p, 'none');
+    p.act = 'none';
+    p.actW = 0;
+    writeMask(p);
+  }
+
+  // ---------------------------------------------------------------- animation
+  const over = tmp;
+  function animate(p, dt) {
+    const ar = p.ar;
+    const vm = p.speed / p.scale;
+    const { f } = gaitParams(vm, ar.legLen, p.style);
+    p.stepping += ((vm > 0.05 || p.turning ? 1 : 0) - p.stepping) * Math.min(1, dt * 6);
+    const rate = vm > 0.05 ? f : p.turning ? 1.5 : 0;
+    p.phase = (p.phase + rate * dt) % 1;
+    p.idleT += dt;
+    p.turnLean += (clamp((p.turnRate || 0) * vm * 0.012, -0.15, 0.15) - p.turnLean) * Math.min(1, dt * 5);
+    const pose = p.pose;
+    locomotion(pose, ar, { phase: p.phase, speed: vm, idleT: p.idleT, style: p.style, turnLean: p.turnLean, lean: 0, stepping: Math.max(p.stepping, smooth(0.04, 0.5, vm)) });
+    let upright = true;
+    if (p.state === 'sit') {
+      clipSit(pose, ar, p.idleT, p.seatH, p.id & 1);
+    } else if (p.state === 'down') {
+      clipDown(pose, ar, smooth(0, 0.55, p.t), p.fallDir, p.t);
+      upright = false;
+    } else if (p.state === 'getup') {
+      clipGetUp(pose, ar, clamp(p.t / 1.25, 0, 1), p.fallDir);
+      upright = false;
+    }
+    if (upright) {
+      if (p.actW > 0.01 && p.act !== 'none') {
+        over.copy(pose);
+        let mask = UPPER_MASK;
+        switch (p.act) {
+          case 'phone': clipPhone(over, p.actT); break;
+          case 'coffee': clipCoffee(over, p.actT + p.id); mask = RIGHT_ARM_MASK; break;
+          case 'talk': clipTalk(over, p.actT, p.talkSeed || p.id); break;
+          case 'listen': clipListen(over, p.actT, p.talkSeed || p.id); break;
+          case 'photo': clipPhoto(over, p.actT); break;
+          case 'wave': clipWave(over, p.actT); mask = RIGHT_ARM_MASK; break;
+        }
+        blendPose(pose, pose, over, smooth(0, 1, p.actW), mask);
+      }
+      if (p.carry && p.state !== 'sit') {
+        over.copy(pose);
+        clipCarry(over, p.carry, p.idleT);
+        blendPose(pose, pose, over, 1, p.carry > 0 ? RIGHT_ARM_MASK : LEFT_ARM_MASK);
+      }
+      if (p.flinch > 0.01) {
+        over.copy(pose);
+        clipFlinch(over, Math.sin(Math.min(1, p.flinch) * Math.PI * 0.5));
+        blendPose(pose, pose, over, Math.min(1, p.flinch * 1.5), UPPER_MASK);
+      }
+      const k = Math.min(1, dt * 4);
+      p.lookYaw += ((p.lookYawT || 0) - p.lookYaw) * k;
+      p.lookPitch += ((p.lookPitchT || 0) - p.lookPitch) * k;
+      p.lookW += ((p.lookWT || 0) - p.lookW) * k;
+      applyLook(pose, p.lookYaw, p.lookPitch, p.lookW);
+    }
+    poseMatrices(pose, ar, data, renderer.boneOffset(p.row), p.headScale);
+  }
+
+  // ---------------------------------------------------------------- system
+  let popTimer = 0;
+  const api = {
+    object: renderer.group,
+    get count() {
+      return active.length;
+    },
+    get list() {
+      return active;
+    },
+    nearest(pos, r = Infinity) {
+      let best = null, bd = r;
+      for (const p of active) {
+        const d = Math.hypot(p.x - pos.x, p.z - pos.z);
+        if (d < bd) {
+          bd = d;
+          best = p;
+        }
+      }
+      return best;
+    },
+    scare(pos, radius = 15) {
+      let n = 0;
+      for (const p of active) {
+        const d = Math.hypot(p.x - pos.x, p.z - pos.z);
+        if (d < radius) {
+          scareOne(p, pos.x, pos.z, false);
+          n++;
+        }
+      }
+      return n;
+    },
+    impact(pos, radius, vel = { x: 0, z: 0 }) {
+      let n = 0;
+      const sp = Math.hypot(vel.x || 0, vel.z || 0);
+      for (const p of active) {
+        const dx = p.x - pos.x, dz = p.z - pos.z, d = Math.hypot(dx, dz);
+        if (d >= radius) continue;
+        const ux = sp > 0.5 ? vel.x / sp : dx / (d || 1), uz = sp > 0.5 ? vel.z / sp : dz / (d || 1);
+        knockdown(p, ux, uz, Math.max(2, sp * 0.5));
+        n++;
+      }
+      if (n) api.scare(pos, radius * 4);
+      return n;
+    },
+    knockdown,
+    respawn,
+    stats: () => ({ active: active.length, ...renderer.stats }),
+    update(dt) {
+      dt = Math.min(dt, 0.1);
+      const pl = ctx.player && ctx.player.object?.visible !== false ? ctx.player : null;
+      const [fx, fz] = focusXZ();
+      const count = quality().pedestrianCount ?? 60;
+      const lod0D = 6 + count * 0.17;
+      const cullD = 72 + count * 0.25;
+      updateFrustum();
+      // population
+      popTimer -= dt;
+      if (popTimer <= 0 && dt > 0) {
+        popTimer = 0.3;
+        if (Math.hypot(fx - lastCand[0], fz - lastCand[1]) > 12) {
+          refreshCandidates(fx, fz, 75);
+          lastCand = [fx, fz];
+        }
+        for (const p of [...active]) {
+          const d = Math.hypot(p.x - fx, p.z - fz);
+          if (d > 95 || (d > 80 && !inView(p.x, p.z, 200))) deactivate(p);
+        }
+        const n = targetCount();
+        for (let k = 0; k < 3 && active.length < n; k++) spawnOne(fx, fz, 45, 75, true);
+      }
+      buildGrid();
+      if (dt > 0) for (let i = 0; i < active.length; i++) think(active[i], dt, pl);
+      // render
+      renderer.begin();
+      const c = camera.position;
+      for (const p of active) {
+        p.position.set(p.x, p.y, p.z);
+        p.lookTimer = Math.max(0, (p.lookTimer || 0) - dt);
+        const d = Math.hypot(p.x - c.x, p.z - c.z);
+        p.accum += dt;
+        if (d > cullD) continue;
+        _sph.center.set(p.x, p.y + 0.9, p.z);
+        _sph.radius = d < lod0D ? 3.5 : 1.3; // generous near the camera so off-screen shadows stay
+        if (!_fr.intersectsSphere(_sph)) continue;
+        const interval = d < 14 ? 0 : d < 28 ? 1 / 30 : d < 45 ? 1 / 20 : d < 70 ? 1 / 12 : 1 / 8;
+        if (p.accum >= interval || !p.animated) {
+          animate(p, Math.min(p.accum, 0.25));
+          p.accum = 0;
+          p.animated = true;
+        }
+        writeXform(data, p.row * ROW_W * 4, p.x, p.y, p.z, p.heading, p.scale);
+        renderer.add(p.row, p.body, p.head, d < lod0D ? 0 : 1);
+      }
+      renderer.end(active.length);
+    },
+  };
+
+  respawn(hashString('boot'));
+  return api;
+}

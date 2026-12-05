@@ -231,19 +231,25 @@ export function animRig(rig) {
 // arm helpers ---------------------------------------------------------------
 /** Set an arm with relaxed-frame angles: swing (+ forward), out (abduction from vertical, rad),
  * elbow flex (+ forward), twist of the forearm (supination +), wrist pitch. */
-export function setArm(pose, side, swing, out, flex, twist = 0, wrist = 0, curl = 0.25, clav = 0) {
+export function setArm(pose, side, swing, out, flex, twist = 0, wrist = 0, curl = 0.25, clav = 0, inward = 0) {
   const s = side < 0 ? '_L' : '_R';
   const adduct = side > 0 ? out - ARM_ANGLE : ARM_ANGLE - out;
   pose.e(B['upperarm' + s], swing, 0, adduct, 'XZY');
-  pose.e(B['forearm' + s], flex, 0, 0, 'YXZ');
-  if (twist) {
-    // twist around the forearm's bind direction
-    const sa = Math.sin(ARM_ANGLE), ca = Math.cos(ARM_ANGLE);
-    qtwist(pose.q, B['forearm' + s] * 4, side * sa, -ca, 0, twist * side);
-  }
-  pose.e(B['hand' + s], wrist, 0, 0, 'YXZ');
-  pose.e(B['fingers' + s], curl, 0, 0, 'YXZ');
+  // elbow / wrist / finger hinges are perpendicular to the A-pose arm (not world X), so flexing
+  // brings the forearm forward in the arm's own plane instead of drifting outward
+  const sa = Math.sin(ARM_ANGLE), ca = Math.cos(ARM_ANGLE);
+  const hx = ca, hy = side * sa;
+  if (inward) qtwist(pose.q, B['upperarm' + s] * 4, side * sa, -ca, 0, -side * inward); // internal rotation
+  hinge(pose.q, B['forearm' + s] * 4, hx, hy, flex);
+  if (twist) qtwist(pose.q, B['forearm' + s] * 4, side * sa, -ca, 0, twist * side); // around the bind direction
+  hinge(pose.q, B['hand' + s] * 4, hx, hy, wrist);
+  hinge(pose.q, B['fingers' + s] * 4, hx, hy, curl);
   pose.e(B['clavicle' + s], 0, 0, clav * side, 'YXZ');
+}
+
+function hinge(q, o, ax, ay, ang) {
+  const sn = Math.sin(ang / 2);
+  qset(q, o, ax * sn, ay * sn, 0, Math.cos(ang / 2));
 }
 
 // ------------------------------------------------------------------ leg IK
@@ -474,19 +480,19 @@ export function standPose(pose, ar, t) {
 // ------------------------------------------------------------------ clips (upper body)
 export function clipPhone(pose, t) {
   // left hand holds a phone in front of the chest; right hand taps; head looks down
-  setArm(pose, -1, 0.42, 0.06, 1.95, 1.35, 0.15, 0.4);
-  setArm(pose, 1, 0.28 + Math.sin(t * 7) * 0.02, 0.1, 1.75 + Math.sin(t * 9) * 0.04, 1.1, 0.1, 0.5);
+  setArm(pose, -1, 0.42, 0.06, 1.72, 1.35, 0.15, 0.4, 0, 0.6);
+  setArm(pose, 1, 0.3 + Math.sin(t * 7) * 0.02, 0.1, 1.62 + Math.sin(t * 9) * 0.04, 1.1, 0.1, 0.5, 0, 0.62);
   pose.e(B.neck, -0.28, 0.05, 0);
   pose.e(B.head, -0.32, 0.08, 0.04);
 }
 export function clipCall(pose, t) {
-  setArm(pose, 1, 0.3, 0.32, 2.45, 1.0, 0.25, 0.6);
+  setArm(pose, 1, 0.3, 0.32, 2.45, 1.0, 0.25, 0.6, 0, 0.35);
   setArm(pose, -1, 0.05 + Math.sin(t * 0.7) * 0.05, 0.14, 0.35 + Math.max(0, Math.sin(t * 1.3)) * 0.4, 0.4, 0, 0.3);
   pose.e(B.head, -0.05 + Math.sin(t * 1.1) * 0.05, Math.sin(t * 0.5) * 0.2, 0.12);
 }
 export function clipTalk(pose, t, seed = 0) {
   const a = Math.sin(t * 2.1 + seed), b = Math.sin(t * 1.3 + seed * 2), c = Math.sin(t * 3.7 + seed);
-  setArm(pose, 1, 0.25 + 0.15 * a, 0.18 + 0.05 * b, 1.2 + 0.35 * c, 0.9 + 0.3 * b, 0.1, 0.3);
+  setArm(pose, 1, 0.25 + 0.15 * a, 0.18 + 0.05 * b, 1.2 + 0.35 * c, 0.9 + 0.3 * b, 0.1, 0.3, 0, 0.25);
   setArm(pose, -1, 0.12 + 0.12 * b, 0.16, 0.6 + 0.4 * Math.max(0, a), 0.6, 0, 0.3);
   pose.e(B.head, -0.04 + 0.05 * Math.sin(t * 2.6 + seed), 0.1 * Math.sin(t * 0.6 + seed), 0.04 * b);
   pose.e(B.chest, -0.02, 0.05 * a, 0);
@@ -505,12 +511,12 @@ export function clipWave(pose, t) {
 export function clipCoffee(pose, t) {
   // hold a cup at chest height, sip every few seconds
   const sip = smooth(0, 0.35, (t % 6) - 4.6) * (1 - smooth(1.0, 1.4, (t % 6) - 4.6));
-  setArm(pose, 1, lerp(0.15, 0.55, sip), lerp(0.1, 0.05, sip), lerp(1.45, 2.35, sip), 1.45, lerp(0.2, 0.4, sip), 0.9);
+  setArm(pose, 1, lerp(0.15, 0.55, sip), lerp(0.1, 0.05, sip), lerp(1.45, 2.3, sip), 1.45, lerp(0.2, 0.4, sip), 0.9, 0, lerp(0.3, 0.55, sip));
   pose.e(B.head, lerp(0, 0.12, sip), 0, 0);
 }
 export function clipPhoto(pose, t) {
-  setArm(pose, 1, 0.75, 0.42, 2.0, 1.2, 0.2, 0.6);
-  setArm(pose, -1, 0.75, 0.42, 2.0, 1.2, 0.2, 0.6);
+  setArm(pose, 1, 0.75, 0.42, 2.0, 1.2, 0.2, 0.6, 0, 0.55);
+  setArm(pose, -1, 0.75, 0.42, 2.0, 1.2, 0.2, 0.6, 0, 0.55);
   pose.e(B.head, -0.08, 0, 0);
   pose.e(B.chest, 0.04, 0, 0);
 }
@@ -563,8 +569,8 @@ export function clipDrive(pose, ar, steer = 0, t = 0) {
     footAnkle(ar, side * 0.14 * H, 0.05, -0.62 * H, 0.35, _ank);
     legIK(pose, ar, side, _ank[0], _ank[1], _ank[2], 0.35, side * -0.05, 0, 0.12);
   }
-  setArm(pose, -1, 0.95 + steer * 0.2, 0.3, 0.75 - steer * 0.2, 1.1, 0.15, 1.1);
-  setArm(pose, 1, 0.95 - steer * 0.2, 0.3, 0.75 + steer * 0.2, 1.1, 0.15, 1.1);
+  setArm(pose, -1, 0.95 + steer * 0.2, 0.3, 0.75 - steer * 0.2, 1.1, 0.15, 1.1, 0, 0.35);
+  setArm(pose, 1, 0.95 - steer * 0.2, 0.3, 0.75 + steer * 0.2, 1.1, 0.15, 1.1, 0, 0.35);
 }
 
 /** Airborne: vy > 0 rising. */
@@ -644,8 +650,8 @@ export function clipGetUp(pose, ar, k, dir) {
 
 /** Flinch / stumble away from a threat (k 0..1). */
 export function clipFlinch(pose, k) {
-  setArm(pose, 1, lerp(0, 1.1, k), lerp(0.15, 0.5, k), lerp(0.2, 2.0, k), 1.2, 0.3, 0.6);
-  setArm(pose, -1, lerp(0, 1.0, k), lerp(0.15, 0.5, k), lerp(0.2, 2.1, k), 1.2, 0.3, 0.6);
+  setArm(pose, 1, lerp(0, 1.1, k), lerp(0.15, 0.5, k), lerp(0.2, 2.0, k), 1.2, 0.3, 0.6, 0, 0.5 * k);
+  setArm(pose, -1, lerp(0, 1.0, k), lerp(0.15, 0.5, k), lerp(0.2, 2.1, k), 1.2, 0.3, 0.6, 0, 0.5 * k);
   pose.e(B.chest, 0.12 * k, 0, 0);
   pose.e(B.neck, -0.15 * k, 0, 0);
   pose.e(B.head, -0.1 * k, 0, 0);

@@ -44,8 +44,10 @@ export const VIEWS = {
   // [characters] views
   char_closeup: { player: { x: 222, z: -118, heading: 1.13 }, camera: { pos: [219.86, 1.62, -117.62], target: [222, 1.3, -118], fov: 40 }, time: 16.4 },
   char_full: { player: { x: 222, z: -118, heading: 1.13 }, camera: { pos: [218.6, 1.3, -117.3], target: [222, 0.92, -118], fov: 45 }, time: 16.4 },
-  char_crowd: { player: { x: 238, z: -40, heading: 0.0 }, time: 16.3, characters: { stage: 'crowd' } },
-  char_jogger: { player: { x: 238, z: -60, heading: 0.0 }, time: 16.6, characters: { stage: 'jogger' } },
+  char_crowd: { player: { x: 245.3, z: 52, heading: 0.0 }, time: 16.3, characters: { stage: 'crowd' } },
+  char_lineup: { player: { x: 222, z: -118, heading: 1.13 }, camera: { pos: [245.3, 1.45, 60.2], target: [245.3, 1.05, 54], fov: 42 }, time: 16.4, characters: { stage: 'lineup' } },
+  char_debug: { player: { x: 222, z: -118, heading: 1.13 }, camera: { pos: [245.3, 1.3, 57.6], target: [245.3, 1.05, 54], fov: 42 }, time: 16.4, characters: { stage: 'lineup', cast: [['business', 'm', 'none', 0, 'm_overcoat', 0], ['business', 'm', 'phone', 0, 'm_overcoat', 0], ['business', 'm', 'none', 512, 'm_overcoat', 0], ['business', 'm', 'phone', 0, 'm_jacket', 0]] } },
+  char_jogger: { player: { x: 245.3, z: 90, heading: 0.0 }, time: 16.6, characters: { stage: 'jogger' } },
   // [/characters]
   // [vehicles] views
   // [/vehicles]
