@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { GROUP, groups } from './physics.js';
 
 // Third-person camera rig shared by on-foot and vehicle play.
 // Contract:
@@ -8,6 +9,7 @@ import * as THREE from 'three';
 //   ctx.cameraOverride            { pos:[x,y,z], target:[x,y,z], fov? } -> free camera (views, cutscenes, menu)
 // Collision: the boom is shortened by a physics ray cast so walls never block the view.
 
+const CAMERA_RAY_GROUPS = groups(GROUP.CAMERA, GROUP.STATIC);
 const _t = new THREE.Vector3();
 const _desired = new THREE.Vector3();
 const _dir = new THREE.Vector3();
@@ -82,7 +84,8 @@ export function createCameraRig(ctx) {
       if (phys) {
         const { RAPIER, world } = phys;
         const ray = new RAPIER.Ray({ x: rig.focus.x, y: rig.focus.y, z: rig.focus.z }, { x: _dir.x, y: _dir.y, z: _dir.z });
-        const hit = world.castRay(ray, dist + 0.3, true, undefined, undefined, undefined, t.rigidBody || undefined);
+        // Only solid architecture (GROUP.STATIC) blocks the camera; thin props, peds and cars do not.
+        const hit = world.castRay(ray, dist + 0.3, true, undefined, CAMERA_RAY_GROUPS, undefined, t.rigidBody || undefined);
         if (hit) allowed = Math.max(0.6, hit.timeOfImpact - 0.3);
       }
       rig.currentDistance = allowed < rig.currentDistance || rig._snap ? allowed : THREE.MathUtils.lerp(rig.currentDistance, allowed, 1 - Math.exp(-dt * 4));

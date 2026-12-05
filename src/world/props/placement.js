@@ -1,0 +1,809 @@
+import { POIS, PARKS } from '../mapdata.js';
+import { pointInPoly } from '../geom.js';
+import { RNG, hash2 } from '../../core/rng.js';
+import { RoadIndex, intersectionCorners, walkRoadSide } from './roadindex.js';
+import { streetKey } from './atlas.js';
+import { ARM_Y } from './models/signals.js';
+import { HEADHOUSE, HEADHOUSE_SIGNS, PYLON, ENTRANCE, SHELTER, SHELTER_AD } from './models/transit.js';
+import { FENCE_PANEL, BARRICADE, KIOSK, NAMEPOST } from './models/misc.js';
+import { ACORN_HEAD_Y, GAS_HEAD_Y } from './models/lamps.js';
+import { AFRAME } from './models/furniture.js';
+import { VIEWS } from '../../core/views.js';
+
+// Placement planner. Turns world data (slots, roads, intersections, POIs, parks) into a plan:
+//   inst[layer]  -> [{x, y, z, rot, s?:[sx,sy,sz], knock?}]
+//   signs/panels -> atlas quads {x, y, z, rot, w, h, front, back}
+//   colliders    -> static colliders {kind:'cyl'|'box', ...}
+//   lamps        -> lamp head positions (night lights)
+//   signals      -> intersections + head bindings for the signal controller
+// Everything deterministic (core/rng.js).
+
+const SIDEWALK_Y = 0.15; // fallback walking height when the world has no groundHeight()
+const faceRot = (dx, dz) => Math.atan2(-dx, -dz); // rotation.y so local -z faces (dx, dz)
+const alignX = (dx, dz) => Math.atan2(-dz, dx); // rotation.y so local +x points along (dx, dz)
+
+const COMMERCIAL = new Set(['downtown', 'financial', 'govcenter', 'chinatown', 'northend', 'copley', 'kenmore', 'backbay', 'seaport']);
+const WIRED = new Set(['charlestown', 'cambridge', 'southend', 'fenway']);
+const PERMIT = { backbay: 'BACK BAY', beaconhill: 'BEACON HILL', southend: 'SOUTH END', northend: 'NORTH END' };
+
+class Occupancy {
+  constructor() {
+    this.cells = new Map();
+  }
+  _k(x, z) {
+    return Math.floor(x / 4) * 73856093 ^ Math.floor(z / 4) * 19349663;
+  }
+  free(x, z, r) {
+    for (let i = -1; i <= 1; i++) {
+      for (let j = -1; j <= 1; j++) {
+        const c = this.cells.get(this._k(x + i * 4, z + j * 4));
+        if (!c) continue;
+        for (const o of c) if (Math.hypot(o.x - x, o.z - z) < o.r + r) return false;
+      }
+    }
+    return true;
+  }
+  add(x, z, r) {
+    const k = this._k(x, z);
+    let c = this.cells.get(k);
+    if (!c) this.cells.set(k, (c = []));
+    c.push({ x, z, r });
+  }
+}
+
+export function planProps(ctx, opts = {}) {
+  const world = ctx.world;
+  const density = opts.density ?? 1;
+  const rng = new RNG('streetprops-v1');
+  const roads = new RoadIndex(world);
+  const occ = new Occupancy();
+  const inst = {};
+  const signs = [];
+  const panels = [];
+  const colliders = [];
+  const lamps = [];
+  const knock = [];
+  const isWater = (x, z) => (world.isWater ? world.isWater(x, z) : false);
+  const gh = (x, z) => (world.groundHeight ? world.groundHeight(x, z) : 0) || 0;
+  // Props stand on whatever groundHeight() reports once it reports raised sidewalks. A world that
+  // draws curbs but reports 0 there (the placeholder) falls back to the sidewalk's own y.
+  const swProbe = (world.sidewalks || []).filter((s) => s.pts?.length >= 2 && !(s.y > 1)).slice(0, 12);
+  const reportsCurb = swProbe.some((s) => gh((s.pts[0].x + s.pts[1].x) / 2, (s.pts[0].z + s.pts[1].z) / 2) > 0.05);
+  const swY = typeof swProbe[0]?.y === 'number' ? swProbe[0].y : SIDEWALK_Y;
+  const walkY = reportsCurb ? gh : (x, z) => Math.max(gh(x, z), swY);
+  // Keep the named gameplay views clear: the player spot and the trailing third-person camera.
+  const viewKeep = Object.values(VIEWS)
+    .map((v) => v.player || v.vehicle)
+    .filter(Boolean)
+    .map((p) => ({ x: p.x, z: p.z, bx: Math.sin(p.heading || 0) * 6, bz: Math.cos(p.heading || 0) * 6 }));
+  const nearView = (x, z, r = 3) =>
+    viewKeep.some((v) => {
+      const t = Math.max(0, Math.min(1, ((x - v.x) * v.bx + (z - v.z) * v.bz) / 36));
+      return Math.hypot(x - v.x - v.bx * t, z - v.z - v.bz * t) < r;
+    });
+  const district = (x, z) => world.districtAt?.(x, z)?.id || null;
+  const inPark = (x, z, ids = null) => PARKS.some((p) => (!ids || ids.includes(p.id)) && pointInPoly(x, z, p.poly));
+  const put = (layer, x, y, z, rot, extra = {}) => {
+    (inst[layer] ||= []).push({ x, y, z, rot, ...extra });
+    return inst[layer].length - 1;
+  };
+  const sign = (list, x, y, z, rot, w, h, front, back = front, pitch = 0) => list.push({ x, y, z, rot, w, h, front, back, pitch });
+  const cyl = (x, y, z, r, h) => colliders.push({ kind: 'cyl', x, y, z, r, h });
+  const box = (x, y, z, hx, hy, hz, rot = 0) => colliders.push({ kind: 'box', x, y, z, hx, hy, hz, rot });
+  const onRoad = (x, z, margin = 0.3) => {
+    const n = roads.nearest(x, z, (r) => !r.bridge, 30);
+    return n && n.d < n.road.w / 2 + margin;
+  };
+  const nearIntersection = (x, z, extra = 6) => {
+    const n = roads.nearestIntersection(x, z, 60);
+    if (!n) return false;
+    const w = Math.max(...n.it.arms.map((a) => a.road.w));
+    return n.d < w / 2 + extra;
+  };
+
+  // ---------------------------------------------------------------- signals
+  const intersections = [];
+  const signalHeads = []; // { idx, inter, axis }
+  const pedHeads = [];
+  const slotSignals = world.slots?.signal || [];
+  const interOf = new Map();
+  for (const s of slotSignals) {
+    const n = roads.nearestIntersection(s.x, s.z, 40);
+    if (!n) continue;
+    let rec = interOf.get(n.it);
+    if (!rec) {
+      const roadsHere = [...new Set(n.it.arms.map((a) => a.road))];
+      const node = world.roadGraph?.nodes?.find((nd) => nd.signal && Math.hypot(nd.x - n.it.x, nd.z - n.it.z) < 15);
+      const phase = typeof node?.signal?.phase === 'number' ? node.signal.phase : hash2(Math.round(n.it.x), Math.round(n.it.z), 7) * 34;
+      rec = { id: intersections.length, x: n.it.x, z: n.it.z, it: n.it, roads: roadsHere, phase, node: node || null, poles: [] };
+      rec.axisOf = (road) => Math.max(0, roadsHere.indexOf(road)) % 2;
+      intersections.push(rec);
+      interOf.set(n.it, rec);
+    }
+    if (rec.poles.some((p) => Math.hypot(p.x - s.x, p.z - s.z) < 4)) continue;
+    rec.poles.push({ x: s.x, z: s.z });
+  }
+  for (const rec of intersections) {
+    const C = rec;
+    for (const P of rec.poles) {
+      const rx = P.x - C.x, rz = P.z - C.z;
+      // pick the approach arm whose traffic sees this pole on its far-right
+      let best = null, bestScore = -Infinity;
+      for (const arm of rec.it.arms) {
+        const mx = -arm.dx, mz = -arm.dz; // traffic heading into the intersection from this arm
+        const rgx = -mz, rgz = mx; // right of travel
+        const along = rx * mx + rz * mz; // >0: beyond the centre (far side)
+        const perp = rx * rgx + rz * rgz; // >0: right side
+        const score = (along > 0 ? 2 : 0) + (perp > 0 ? 1 : 0) + Math.min(perp, 6) * 0.01;
+        if (score > bestScore) {
+          bestScore = score;
+          best = { arm, mx, mz, rgx, rgz, perp };
+        }
+      }
+      if (!best) continue;
+      const road = best.arm.road;
+      const y = walkY(P.x, P.z);
+      const armDx = -best.rgx * Math.sign(best.perp || 1), armDz = -best.rgz * Math.sign(best.perp || 1);
+      const dPerp = Math.abs(best.perp);
+      const armLen = Math.max(2.5, Math.min(12, dPerp - 0.4));
+      const poleRot = faceRot(armDx, armDz);
+      put('signalPole', P.x, y, P.z, poleRot);
+      put('signalArm', P.x, y + ARM_Y, P.z, poleRot, { s: [1, 1, armLen] });
+      occ.add(P.x, P.z, 0.6);
+      cyl(P.x, y, P.z, 0.2, 6.8);
+      const axis = rec.axisOf(road);
+      const headRot = faceRot(-best.mx, -best.mz);
+      const perDir = Math.max(1, Math.floor(road.lanes / 2));
+      const laneW = (road.w - road.median) / Math.max(2, road.lanes);
+      let minD = armLen;
+      for (let i = 0; i < perDir; i++) {
+        const off = road.median / 2 + laneW * (i + 0.5);
+        const d = Math.max(1.4, Math.min(armLen - 0.15, dPerp - off));
+        minD = Math.min(minD, d);
+        const idx = put('signalHead', P.x + armDx * d, y + ARM_Y - 0.03, P.z + armDz * d, headRot);
+        signalHeads.push({ idx, inter: rec.id, axis });
+      }
+      // near-side pole-mounted head
+      {
+        const idx = put('signalHead', P.x - best.mx * 0.25, y + 3.95, P.z - best.mz * 0.25, headRot);
+        signalHeads.push({ idx, inter: rec.id, axis });
+      }
+      // overhead street-name sign for the cross street
+      const cross = rec.roads.find((r) => r !== road);
+      if (cross && minD > 2.6) {
+        const d = Math.max(1.3, minD - 1.35);
+        sign(signs, P.x + armDx * d, y + ARM_Y - 0.36, P.z + armDz * d, alignX(armDx, armDz) + 0, 1.9, 0.42, streetKey(cross.name));
+      }
+      // pedestrian heads: across the approach road (walk with the cross axis) and across the cross road
+      const pa = [
+        [armDx, armDz, 1 - axis],
+        [-best.mx, -best.mz, axis],
+      ];
+      for (const [fx, fz, ax] of pa) {
+        const idx = put('pedHead', P.x + fx * 0.2, y + 2.65, P.z + fz * 0.2, faceRot(fx, fz));
+        pedHeads.push({ idx, inter: rec.id, axis: ax });
+      }
+    }
+  }
+
+  // ---------------------------------------------------------------- street lamps
+  for (const s of world.slots?.lamp || []) {
+    if (isWater(s.x, s.z) || !occ.free(s.x, s.z, 0.9)) continue;
+    const n = roads.nearest(s.x, s.z, null, 40);
+    const d = district(s.x, s.z);
+    const gas = (n && n.road.type === 'lane') || d === 'beaconhill';
+    const y = walkY(s.x, s.z);
+    const rot = s.rot ?? 0;
+    put(gas ? 'gaslamp' : 'acorn', s.x, y, s.z, rot);
+    occ.add(s.x, s.z, 0.5);
+    cyl(s.x, y, s.z, gas ? 0.12 : 0.16, gas ? 2.9 : 4.4);
+    lamps.push({ x: s.x, y: y + (gas ? GAS_HEAD_Y : ACORN_HEAD_Y), z: s.z, gas, ground: y });
+  }
+
+  // ---------------------------------------------------------------- slot furniture
+  for (const s of world.slots?.hydrant || []) {
+    if (!occ.free(s.x, s.z, 0.5)) continue;
+    put('hydrant', s.x, walkY(s.x, s.z), s.z, (s.rot ?? 0), { knock: true });
+    occ.add(s.x, s.z, 0.4);
+  }
+  for (const s of world.slots?.bin || []) {
+    if (!occ.free(s.x, s.z, 0.6)) continue;
+    const y = walkY(s.x, s.z);
+    const rot = (s.rot ?? 0) + Math.PI;
+    put('compactor', s.x, y, s.z, rot, { knock: true });
+    occ.add(s.x, s.z, 0.5);
+    if (hash2(Math.round(s.x * 3), Math.round(s.z * 3), 11) < 0.55) {
+      // recycling partner unit alongside
+      const ox = Math.cos(rot) * 0.72, oz = -Math.sin(rot) * 0.72;
+      if (occ.free(s.x + ox, s.z + oz, 0.4)) {
+        put('compactorBlue', s.x + ox, y, s.z + oz, rot, { knock: true });
+        occ.add(s.x + ox, s.z + oz, 0.45);
+      }
+    }
+  }
+  for (const s of world.slots?.bench || []) {
+    if (!occ.free(s.x, s.z, 1.0)) continue;
+    put('bench', s.x, walkY(s.x, s.z), s.z, (s.rot ?? 0) + Math.PI, { knock: true });
+    occ.add(s.x, s.z, 1.0);
+  }
+  let meterI = 0;
+  for (const s of world.slots?.meter || []) {
+    if (!occ.free(s.x, s.z, 0.4)) continue;
+    const n = roads.nearest(s.x, s.z, null, 30);
+    const kiosk = n && n.road.type === 'avenue' ? meterI % 2 === 0 : meterI % 4 === 0;
+    meterI++;
+    put(kiosk ? 'paystation' : 'meter', s.x, walkY(s.x, s.z), s.z, (s.rot ?? 0) + Math.PI, { knock: true });
+    occ.add(s.x, s.z, 0.35);
+  }
+  for (const s of world.slots?.sign || []) {
+    const y = walkY(s.x, s.z);
+    if (s.street || s.name) {
+      putNamePost(s.x, s.z, s.street || s.name, s.cross || null, s.rot ?? 0);
+      continue;
+    }
+    put('signPost', s.x, y, s.z, s.rot ?? 0);
+    const key = { stop: 'stop', oneway: 'oneway_r', noparking: 'towzone', speed: 'speed25', busstop: 'busstop' }[s.kind] || 'towzone';
+    const [w, h] = key === 'stop' ? [0.76, 0.76] : key.startsWith('oneway') ? [0.9, 0.3] : [0.45, 0.7];
+    sign(signs, s.x, y + 2.25, s.z, s.rot ?? 0, w, h, key, 'back');
+    occ.add(s.x, s.z, 0.3);
+  }
+
+  // ---------------------------------------------------------------- intersections: names, stops, corner furniture
+  const RANK = { lane: 0, street: 1, avenue: 2, boulevard: 3 };
+  function putNamePost(x, z, roadA, roadB, rot) {
+    const y = walkY(x, z);
+    put('namePost', x, y, z, 0);
+    cyl(x, y, z, 0.07, 3.3);
+    occ.add(x, z, 0.4);
+    const blade = (r, yy) => {
+      const dir = r.pts ? dirAt(r, x, z) : { x: Math.cos(rot), z: -Math.sin(rot) };
+      const key = streetKey(r.name || r);
+      sign(signs, x + dir.x * 0.42, yy, z + dir.z * 0.42, alignX(dir.x, dir.z), 0.9, 0.2, key);
+    };
+    if (roadA) blade(roadA, y + NAMEPOST.y1);
+    if (roadB) blade(roadB, y + NAMEPOST.y0);
+  }
+  function dirAt(r, x, z) {
+    const n = roads.nearest(x, z, (q) => q === r, 80);
+    return n ? { x: n.tx, z: n.tz } : { x: 1, z: 0 };
+  }
+
+  for (const it of roads.intersections) {
+    if (isWater(it.x, it.z)) continue;
+    const signal = intersections.find((r) => r.it === it);
+    const corners = intersectionCorners(it, 0.9);
+    const roadsHere = it.roads;
+    // street-name post at the corner farthest from signal poles
+    if (corners.length && roadsHere.length >= 2) {
+      let best = null, bd = -1;
+      for (const c of corners) {
+        const d = signal ? Math.min(...signal.poles.map((p) => Math.hypot(p.x - c.x, p.z - c.z))) : 10 + hash2(Math.round(c.x), Math.round(c.z), 5);
+        if (d > bd && !isWater(c.x, c.z) && !onRoad(c.x, c.z, 0.4)) {
+          bd = d;
+          best = c;
+        }
+      }
+      if (best && occ.free(best.x, best.z, 0.6)) putNamePost(best.x, best.z, best.a.road, best.b.road !== best.a.road ? best.b.road : roadsHere.find((r) => r !== best.a.road), 0);
+    }
+    // stop signs on the minor approaches of unsignalised junctions
+    if (!signal) {
+      const ranks = it.arms.map((a) => RANK[a.road.type] ?? 1);
+      const maxR = Math.max(...ranks);
+      const allSame = ranks.every((r) => r === maxR);
+      for (const arm of it.arms) {
+        const r = RANK[arm.road.type] ?? 1;
+        let minor = r < maxR;
+        if (allSame) minor = arm.road === [...roadsHere].sort((a, b) => (a.name < b.name ? 1 : -1))[0];
+        if (!minor) continue;
+        const major = it.arms.filter((a) => a.road !== arm.road).reduce((m, a) => Math.max(m, a.road.w), 0);
+        const mx = -arm.dx, mz = -arm.dz;
+        const back = major / 2 + 2.2;
+        const side = arm.road.w / 2 + 0.6;
+        const x = it.x - mx * back + -mz * side, z = it.z - mz * back + mx * side;
+        if (isWater(x, z) || !occ.free(x, z, 0.5) || onRoad(x, z, 0.2)) continue;
+        const y = walkY(x, z);
+        put('signPost', x, y, z, 0);
+        cyl(x, y, z, 0.05, 2.9);
+        occ.add(x, z, 0.35);
+        sign(signs, x, y + 2.3, z, faceRot(-mx, -mz), 0.75, 0.75, 'stop', 'back');
+        if (arm.road.type === 'lane' || arm.road.oneway) {
+          const t = dirAt(arm.road, x, z); // one-way along the lane's authored direction
+          sign(signs, x, y + 1.75, z, alignX(t.x, t.z), 0.9, 0.3, 'oneway_l', 'oneway_r');
+        }
+      }
+    }
+    // mailbox + newspaper boxes on commercial corners
+    const d = district(it.x, it.z);
+    if (COMMERCIAL.has(d)) {
+      for (const c of corners) {
+        const h = hash2(Math.round(c.x * 2), Math.round(c.z * 2), 3);
+        if (h > 0.42 * density) continue;
+        const arm = h < 0.21 ? c.a : c.b;
+        const curb = arm.road.w / 2 + 0.75;
+        // walk along the arm from the corner, staying at the curb
+        const nx = -arm.dz, nz = arm.dx;
+        const sgn = Math.sign((c.x - it.x) * nx + (c.z - it.z) * nz) || 1;
+        const base = (dist) => ({ x: it.x + arm.dx * dist + nx * sgn * curb, z: it.z + arm.dz * dist + nz * sgn * curb });
+        const far = Math.max(...it.arms.filter((a) => a !== arm).map((a) => a.road.w)) / 2 + 4.5;
+        const awayRot = faceRot(nx * sgn, nz * sgn);
+        const m1 = base(far), m2 = base(far + 1.6);
+        if (occ.free(m1.x, m1.z, 0.6) && !isWater(m1.x, m1.z)) {
+          put('mailbox', m1.x, walkY(m1.x, m1.z), m1.z, awayRot, { knock: true });
+          occ.add(m1.x, m1.z, 0.5);
+        }
+        if (occ.free(m2.x, m2.z, 0.9) && !isWater(m2.x, m2.z)) {
+          const v = h < 0.14 ? 'newsrowB' : 'newsrowA';
+          const rr = awayRot;
+          put(v, m2.x, walkY(m2.x, m2.z), m2.z, rr, { knock: true });
+          occ.add(m2.x, m2.z, 0.85);
+          const hdr = v === 'newsrowA' ? ['news0', 'news1', 'news2'] : ['news3', 'news4', 'news0'];
+          for (let i = 0; i < 3; i++) {
+            const lx = (i - 1) * 0.5;
+            const fx = -Math.sin(rr), fz = -Math.cos(rr);
+            const xx = m2.x + Math.cos(rr) * lx + fx * 0.205, zz = m2.z - Math.sin(rr) * lx + fz * 0.205;
+            sign(signs, xx, walkY(m2.x, m2.z) + 0.83, zz, rr, 0.4, 0.1, hdr[i], 'back');
+          }
+        }
+      }
+      // bollards at busy downtown corners
+      if (d === 'downtown' || d === 'financial' || d === 'govcenter' || d === 'chinatown') {
+        for (const c of corners) {
+          if (hash2(Math.round(c.x), Math.round(c.z), 9) > 0.5) continue;
+          const px = -c.bz, pz = c.bx;
+          for (let i = -2; i <= 2; i++) {
+            const x = c.x - c.bx * 0.3 + px * i * 1.4, z = c.z - c.bz * 0.3 + pz * i * 1.4;
+            if (!occ.free(x, z, 0.25) || onRoad(x, z, 0.2)) continue;
+            const y = walkY(x, z);
+            put('bollard', x, y, z, 0);
+            cyl(x, y, z, 0.1, 0.95);
+            occ.add(x, z, 0.2);
+          }
+        }
+      }
+    }
+  }
+
+  // ---------------------------------------------------------------- T stations
+  const stations = POIS.filter((p) => p.kind === 'tstation');
+  const headhouseIds = new Set(['Park Street', 'Boylston']);
+  for (const st of stations) {
+    const n = roads.nearest(st.pos.x, st.pos.z, (r) => !r.bridge && r.type !== 'highway' && r.sw > 0, 120);
+    if (!n) continue;
+    const r = n.road;
+    const tx = n.tx, tz = n.tz;
+    const side = n.side;
+    const nx = -tz * side, nz = tx * side; // away from road towards the POI side
+    if (headhouseIds.has(st.name)) {
+      // granite headhouse just inside the Common, entrance facing the street
+      const off = r.w / 2 + r.sw + HEADHOUSE.d / 2 + 2.5;
+      const x = n.px + nx * off, z = n.pz + nz * off;
+      const rot = faceRot(-nx, -nz);
+      const y = Math.max(gh(x, z), 0);
+      put('headhouse', x, y, z, rot);
+      box(x, y + HEADHOUSE.h / 2, z, HEADHOUSE.w / 2, HEADHOUSE.h / 2 + 0.5, HEADHOUSE.d / 2, rot);
+      occ.add(x, z, Math.hypot(HEADHOUSE.w, HEADHOUSE.d) / 2 + 0.5);
+      const fx = -Math.sin(rot), fz = -Math.cos(rot);
+      const S = HEADHOUSE_SIGNS;
+      sign(panels, x + fx * (HEADHOUSE.d / 2 + 0.03), y + S.panel.y, z + fz * (HEADHOUSE.d / 2 + 0.03), rot, S.panel.w, S.panel.h, `station:${st.name}`, 'back');
+      for (const sx of [-1, 1]) {
+        const rx = Math.cos(rot) * sx, rz = -Math.sin(rot) * sx;
+        const xx = x + rx * (HEADHOUSE.w / 2 + 0.03), zz = z + rz * (HEADHOUSE.w / 2 + 0.03);
+        sign(panels, xx, y + S.roundel.y, zz, faceRot(rx, rz), S.roundel.size, S.roundel.size, 'troundel', 'troundel');
+      }
+      // pylon at the curb
+      const px = n.px + nx * (r.w / 2 + 0.8) + tx * 4, pz = n.pz + nz * (r.w / 2 + 0.8) + tz * 4;
+      putPylon(px, pz, st, faceRot(tx, tz));
+      continue;
+    }
+    // sidewalk stair entrance on the building side of the sidewalk, long axis along the road
+    let placed = false;
+    for (const shift of [0, 8, -8, 16, -16, 24, -24]) {
+      const offW = r.w / 2 + Math.max(ENTRANCE.w / 2 + 0.6, r.sw - ENTRANCE.w / 2 - 0.15);
+      const x = n.px + tx * shift + nx * offW, z = n.pz + tz * shift + nz * offW;
+      if (nearIntersection(x, z, 4) || !occ.free(x, z, 2.2) || isWater(x, z)) continue;
+      const rot = faceRot(tx, tz);
+      const y = walkY(x, z);
+      put('entrance', x, y, z, rot);
+      box(x, y + 0.6, z, ENTRANCE.w / 2, 0.6, ENTRANCE.d / 2, rot);
+      occ.add(x, z, 2.5);
+      const fx = -Math.sin(rot), fz = -Math.cos(rot);
+      sign(panels, x + fx * (ENTRANCE.d / 2 + 0.16), y + ENTRANCE.h - 0.05, z + fz * (ENTRANCE.d / 2 + 0.16), rot, ENTRANCE.w + 0.1, 0.28, `station:${st.name}`, 'back');
+      const px = x + tx * (ENTRANCE.d / 2 + 1.4) - nx * (offW - r.w / 2 - 0.8), pz = z + tz * (ENTRANCE.d / 2 + 1.4) - nz * (offW - r.w / 2 - 0.8);
+      putPylon(px, pz, st, faceRot(tx, tz));
+      placed = true;
+      break;
+    }
+    if (!placed) putPylon(n.px + nx * (r.w / 2 + 0.8), n.pz + nz * (r.w / 2 + 0.8), st, faceRot(tx, tz));
+  }
+  function putPylon(x, z, st, rot) {
+    if (!occ.free(x, z, 0.4)) return;
+    const y = walkY(x, z);
+    put('pylon', x, y, z, rot);
+    cyl(x, y, z, 0.1, 3.8);
+    occ.add(x, z, 0.4);
+    // faces sit just outside the drum / lightbox on both sides
+    const fx = -Math.sin(rot), fz = -Math.cos(rot);
+    for (const sd of [1, -1]) {
+      const r2 = sd > 0 ? rot : rot + Math.PI;
+      sign(panels, x + fx * 0.056 * sd, y + PYLON.roundelY, z + fz * 0.056 * sd, r2, PYLON.roundelSize, PYLON.roundelSize, 'troundel', 'back');
+      sign(panels, x + fx * 0.056 * sd, y + PYLON.panelY, z + fz * 0.056 * sd, r2, PYLON.panelW, PYLON.panelH, `station:${st.name}`, 'back');
+    }
+  }
+
+  // ---------------------------------------------------------------- bike share docks near stations
+  const dockSlots = world.slots?.bikeDock || [];
+  const docks = dockSlots.length
+    ? dockSlots.map((s) => ({ x: s.x, z: s.z, rot: s.rot ?? 0, n: s.n || 8, given: true }))
+    : stations.map((st, i) => ({ st, i }));
+  for (const dk of docks) {
+    let x, z, along, away, n = 8;
+    if (dk.given) {
+      x = dk.x;
+      z = dk.z;
+      along = { x: Math.cos(dk.rot), z: -Math.sin(dk.rot) };
+      away = { x: Math.sin(dk.rot), z: Math.cos(dk.rot) };
+      n = dk.n;
+    } else {
+      const near = roads.nearest(dk.st.pos.x, dk.st.pos.z, (r) => !r.bridge && r.sw >= 4.4, 160);
+      if (!near) continue;
+      const shift = (dk.i % 2 ? -1 : 1) * 30;
+      const sd = -near.side;
+      const nx = -near.tz * sd, nz = near.tx * sd;
+      const off = near.road.w / 2 + 0.55;
+      x = near.px + near.tx * shift + nx * off;
+      z = near.pz + near.tz * shift + nz * off;
+      along = { x: near.tx, z: near.tz };
+      away = { x: nx, z: nz };
+      n = 6 + (dk.i % 4);
+    }
+    const L = n * 0.85 + 1.2;
+    const cx = x + away.x * 1.05, cz = z + away.z * 1.05;
+    if (nearIntersection(cx, cz, 3) || !occ.free(cx, cz, L / 2) || isWater(cx, cz)) continue;
+    occ.add(cx, cz, L / 2 + 0.3);
+    const y = walkY(x, z);
+    // posts face the curb; bikes point from the sidewalk into the posts
+    const postRot = faceRot(away.x, away.z);
+    const bikeRot = faceRot(-away.x, -away.z);
+    for (let i = 0; i < n; i++) {
+      const t = (i - (n - 1) / 2) * 0.85;
+      const px = x + along.x * t + away.x * 0.35, pz = z + along.z * t + away.z * 0.35;
+      put('dockPost', px, y, pz, postRot);
+      if (hash2(Math.round(px * 7), Math.round(pz * 7), 21) < 0.72) {
+        const bx = px + away.x * 0.95, bz = pz + away.z * 0.95;
+        put('bike', bx, y, bz, bikeRot, { knock: true });
+      }
+    }
+    const kx = x + along.x * (((n - 1) / 2) * 0.85 + 0.9) + away.x * 0.6, kz = z + along.z * (((n - 1) / 2) * 0.85 + 0.9) + away.z * 0.6;
+    const kRot = faceRot(away.x, away.z);
+    put('bikeKiosk', kx, y, kz, kRot);
+    box(kx, y + 1.05, kz, 0.35, 1.05, 0.11, kRot);
+    const fx = -Math.sin(kRot), fz = -Math.cos(kRot);
+    sign(panels, kx - fx * 0.0 + fx * 0.115, y + KIOSK.panelY, kz + fz * 0.115, kRot, KIOSK.panelW, KIOSK.panelH, 'bikemap', 'back');
+  }
+
+  // ---------------------------------------------------------------- walk all road sides once for derived furniture
+  let shelterCount = 0;
+  for (const road of roads.roads) {
+    if (road.bridge || road.type === 'highway' || !road.sw) continue;
+    for (const side of [-1, 1]) {
+      const mid = road.pts[Math.floor(road.pts.length / 2)];
+      // bus shelters along avenues
+      if (road.type === 'avenue') {
+        walkRoadSide(road, side, 290, road.w / 2 + 0.55 + SHELTER.d / 2, side > 0 ? 70 : 215, (p) => {
+          if (nearIntersection(p.x, p.z, 14) || isWater(p.x, p.z) || inPark(p.x, p.z)) return;
+          for (const sh of [0, 6, -6, 12, -12]) {
+            const x = p.x + p.tx * sh, z = p.z + p.tz * sh;
+            if (!occ.free(x, z, SHELTER.w / 2 + 0.2)) continue;
+            const rot = faceRot(-p.nx, -p.nz);
+            const y = walkY(x, z);
+            put('shelterFrame', x, y, z, rot);
+            put('shelterGlass', x, y, z, rot);
+            box(x + p.nx * (SHELTER.d / 2 - 0.05), y + 1.2, z + p.nz * (SHELTER.d / 2 - 0.05), SHELTER.w / 2, 1.2, 0.05, rot);
+            occ.add(x, z, SHELTER.w / 2 + 0.3);
+            const rx = Math.cos(rot), rz = -Math.sin(rot);
+            const ax = x + rx * SHELTER_AD.x, az = z + rz * SHELTER_AD.x;
+            const ad = `ad${shelterCount % 6}`;
+            const ad2 = `ad${(shelterCount + 3) % 6}`;
+            sign(panels, ax + rx * 0.066, y + SHELTER_AD.y, az + rz * 0.066, faceRot(rx, rz), SHELTER_AD.w, SHELTER_AD.h, ad2, 'back');
+            sign(panels, ax - rx * 0.066, y + SHELTER_AD.y, az - rz * 0.066, faceRot(-rx, -rz), SHELTER_AD.w, SHELTER_AD.h, ad, 'back');
+            shelterCount++;
+            // bus stop sign at the curb ahead of the shelter
+            const bx = x + rx * (SHELTER.w / 2 + 1.2) - p.nx * (SHELTER.d / 2 - 0.05), bz = z + rz * (SHELTER.w / 2 + 1.2) - p.nz * (SHELTER.d / 2 - 0.05);
+            if (occ.free(bx, bz, 0.3)) {
+              put('signPost', bx, y, bz, 0);
+              sign(signs, bx, y + 2.2, bz, faceRot(p.tx * -side, p.tz * -side), 0.42, 0.66, 'busstop', 'busstop');
+              occ.add(bx, bz, 0.3);
+            }
+            break;
+          }
+        });
+      }
+      // regulatory parking signs on residential streets
+      const dm = district(mid.x, mid.z);
+      if ((road.type === 'street' || road.type === 'lane') && (PERMIT[dm] || dm === 'downtown' || dm === 'kenmore')) {
+        walkRoadSide(road, side, 46 / density, road.w / 2 + 0.4, 18 + (side > 0 ? 9 : 31), (p) => {
+          if (nearIntersection(p.x, p.z, 7) || isWater(p.x, p.z) || !occ.free(p.x, p.z, 0.6)) return;
+          const d = district(p.x, p.z);
+          const key = PERMIT[d] && hash2(Math.round(p.x), Math.round(p.z), 13) < 0.7 ? `permit:${PERMIT[d]}` : 'towzone';
+          const y = walkY(p.x, p.z);
+          put('signPost', p.x, y, p.z, 0);
+          cyl(p.x, y, p.z, 0.05, 2.9);
+          occ.add(p.x, p.z, 0.35);
+          // face oncoming traffic in the curb lane
+          const mx = p.tx * side, mz = p.tz * side;
+          sign(signs, p.x, y + 2.15, p.z, faceRot(-mx, -mz) + 0.25 * side, 0.4, 0.62, key, 'back');
+        });
+      }
+      // speed limit reminders on avenues
+      if (road.type === 'avenue' || road.type === 'boulevard') {
+        walkRoadSide(road, side, 380, road.w / 2 + 0.4, side > 0 ? 120 : 260, (p) => {
+          if (nearIntersection(p.x, p.z, 8) || isWater(p.x, p.z) || !occ.free(p.x, p.z, 0.6)) return;
+          const y = walkY(p.x, p.z);
+          put('signPost', p.x, y, p.z, 0);
+          cyl(p.x, y, p.z, 0.05, 2.9);
+          occ.add(p.x, p.z, 0.35);
+          const mx = p.tx * side, mz = p.tz * side;
+          sign(signs, p.x, y + 2.1, p.z, faceRot(-mx, -mz), 0.5, 0.62, 'speed25', 'back');
+        });
+      }
+      // planters + café seating on shopping streets
+      const shop = /Newbury|Charles Street$|Hanover|Boylston/.test(road.name);
+      if (shop) {
+        // p runs 0.75 m off the building line; n points away from the carriageway
+        const bOff = road.w / 2 + road.sw - 0.75;
+        const walkable = (x, z, r = 0.4) => !onRoad(x, z, 0.55 + r) && !nearView(x, z, 3 + r);
+        walkRoadSide(road, side, 11, bOff, 9 + (side > 0 ? 4 : 0), (p) => {
+          if (nearIntersection(p.x, p.z, 6) || isWater(p.x, p.z) || inPark(p.x, p.z) || nearView(p.x, p.z, 3)) return;
+          if (inPark(p.x + p.nx * 4, p.z + p.nz * 4) || isWater(p.x + p.nx * 4, p.z + p.nz * 4)) return; // no shopfront here
+          const h = hash2(Math.round(p.x), Math.round(p.z), 17);
+          const rot = faceRot(-p.nx, -p.nz);
+          const y = walkY(p.x, p.z);
+          const h2 = hash2(Math.round(p.x * 3), Math.round(p.z * 3), 37);
+          if (h2 < 0.3 * density) {
+            // sandwich board out front, angled to catch walkers
+            const bx = p.x + p.tx * 2.4 - p.nx * 0.45, bz = p.z + p.tz * 2.4 - p.nz * 0.45;
+            if (occ.free(bx, bz, 0.5) && walkable(bx, bz, 0.4)) {
+              const br = alignX(p.nx, p.nz) + (h2 - 0.15) * 1.2;
+              put('aframe', bx, y, bz, br, { knock: true });
+              occ.add(bx, bz, 0.45);
+              const fx = -Math.sin(br), fz = -Math.cos(br);
+              const key = `chalk${Math.floor(h2 * 13) % 4}`;
+              for (const sd of [1, -1]) {
+                sign(signs, bx + fx * AFRAME.faceZ * sd * 0.95, y + AFRAME.faceY, bz + fz * AFRAME.faceZ * sd * 0.95, sd > 0 ? br : br + Math.PI, AFRAME.w, AFRAME.h, key, 'back', AFRAME.tilt);
+              }
+            }
+          }
+          if (/Newbury|Hanover|Charles|Boylston/.test(road.name) && road.sw >= 3.2 && h < 0.5 * density) {
+            // café cluster hugging the building line: two tables with chairs, one umbrella.
+            // Table row sits 1.3 m off the facade so the 1.25 m canopy clears the wall and the
+            // curb side of the sidewalk stays free for walkers.
+            const cx0 = p.x - p.nx * 0.55, cz0 = p.z - p.nz * 0.55;
+            const foot = [-1.85, 0, 1.85].map((t) => [cx0 + p.tx * t, cz0 + p.tz * t]);
+            if (!occ.free(cx0, cz0, 2.0) || !foot.every(([x, z]) => walkable(x, z, 0.7))) return;
+            occ.add(cx0, cz0, 2.0);
+            for (const t of [-0.95, 0.95]) {
+              const x = cx0 + p.tx * t, z = cz0 + p.tz * t;
+              put('cafeTable', x, y, z, rot, { knock: true });
+              for (const cs of [-1, 1]) {
+                const cx = x + p.tx * cs * 0.55 + p.nx * 0.05, cz = z + p.tz * cs * 0.55 + p.nz * 0.05;
+                put('cafeChair', cx, y, cz, faceRot(-p.tx * cs, -p.tz * cs) + (h - 0.2) * 0.6 * cs, { knock: true });
+              }
+            }
+            const pal = hash2(Math.round(p.x), Math.round(p.z), 19) < 0.5 ? 'umbrellaGreen' : 'umbrellaRed';
+            put(pal, cx0 + p.tx * 0.95, y + 0.06, cz0 + p.tz * 0.95, rot);
+          } else if (h > 0.7 && occ.free(p.x, p.z, 1.0) && walkable(p.x, p.z, 0.8)) {
+            const pr = alignX(p.tx, p.tz);
+            put('planter', p.x, y, p.z, pr);
+            box(p.x, y + 0.3, p.z, 0.8, 0.35, 0.4, pr);
+            occ.add(p.x, p.z, 1.0);
+          }
+        });
+      }
+      // mid-block furniture on commercial streets: bike hoops, fire-alarm boxes, bins, news boxes, benches
+      if ((road.type === 'street' || road.type === 'avenue' || road.type === 'boulevard') && COMMERCIAL.has(dm)) {
+        walkRoadSide(road, side, 10.5 / density, road.w / 2 + 0.75, 6 + (side > 0 ? 5 : 0), (p) => {
+          if (nearIntersection(p.x, p.z, 8) || isWater(p.x, p.z) || inPark(p.x, p.z) || nearView(p.x, p.z, 3)) return;
+          const h = hash2(Math.round(p.x * 1.7), Math.round(p.z * 1.7), 29);
+          const y = walkY(p.x, p.z);
+          const toWalk = faceRot(p.nx, p.nz);
+          if (h < 0.14) {
+            if (!occ.free(p.x, p.z, 1.7)) return;
+            occ.add(p.x, p.z, 1.7);
+            for (const t of [-0.95, 0, 0.95]) {
+              const x = p.x + p.tx * t + p.nx * 0.35, z = p.z + p.tz * t + p.nz * 0.35;
+              put('bikeHoop', x, y, z, alignX(p.nx, p.nz));
+              cyl(x, y, z, 0.05, 0.85);
+              if (hash2(Math.round(x * 5), Math.round(z * 5), 31) < 0.45) {
+                put('bike', x + p.tx * 0.2, y, z + p.tz * 0.2, faceRot(-p.nx, -p.nz) + (t - 0.1) * 0.05, { knock: true });
+              }
+            }
+          } else if (h < 0.2) {
+            if (!occ.free(p.x, p.z, 0.5)) return;
+            put('fireAlarm', p.x, y, p.z, toWalk);
+            cyl(p.x, y, p.z, 0.08, 2.0);
+            occ.add(p.x, p.z, 0.4);
+          } else if (h < 0.3) {
+            if (!occ.free(p.x, p.z, 1.2)) return;
+            put('compactor', p.x, y, p.z, toWalk, { knock: true });
+            const ox = Math.cos(toWalk) * 0.72, oz = -Math.sin(toWalk) * 0.72;
+            if (h < 0.26) put('compactorBlue', p.x + ox, y, p.z + oz, toWalk, { knock: true });
+            occ.add(p.x, p.z, 1.1);
+          } else if (h < 0.36) {
+            if (!occ.free(p.x, p.z, 0.9)) return;
+            const v = h < 0.33 ? 'newsrowA' : 'newsrowB';
+            put(v, p.x, y, p.z, toWalk, { knock: true });
+            occ.add(p.x, p.z, 0.85);
+            const hdr = v === 'newsrowA' ? ['news0', 'news1', 'news2'] : ['news3', 'news4', 'news0'];
+            const fx = -Math.sin(toWalk), fz = -Math.cos(toWalk);
+            for (let i = 0; i < 3; i++) {
+              const lx = (i - 1) * 0.5;
+              sign(signs, p.x + Math.cos(toWalk) * lx + fx * 0.205, y + 0.83, p.z - Math.sin(toWalk) * lx + fz * 0.205, toWalk, 0.4, 0.1, hdr[i], 'back');
+            }
+          } else if (h < 0.42 && road.sw >= 4) {
+            if (!occ.free(p.x, p.z, 1.1)) return;
+            put('bench', p.x + p.nx * 0.1, y, p.z + p.nz * 0.1, toWalk, { knock: true });
+            occ.add(p.x, p.z, 1.0);
+          }
+        });
+      }
+      // utility poles + wires in outer neighborhoods
+      if ((road.type === 'street' || road.type === 'lane') && WIRED.has(dm) && side > 0) {
+        let prev = null;
+        walkRoadSide(road, side, 34, road.w / 2 + 0.45, 10, (p) => {
+          if (isWater(p.x, p.z) || nearIntersection(p.x, p.z, 2)) {
+            prev = null;
+            return;
+          }
+          const ok = occ.free(p.x, p.z, 0.6);
+          const x = ok ? p.x : p.x + p.tx * 1.5, z = ok ? p.z : p.z + p.tz * 1.5;
+          const y = walkY(x, z);
+          const rot = faceRot(p.tx, p.tz); // local -x reaches over the road (right side)
+          const v = hash2(Math.round(x), Math.round(z), 23) < 0.25 ? 'utilityPoleT' : 'utilityPole';
+          put(v, x, y, z, rot);
+          cyl(x, y, z, 0.16, 10);
+          occ.add(x, z, 0.5);
+          if (prev) {
+            const dx = x - prev.x, dz = z - prev.z, L = Math.hypot(dx, dz);
+            if (L > 5 && L < 60) put('wireSpan', prev.x, prev.y, prev.z, faceRot(dx / L, dz / L), { s: [1, 1, L] });
+          }
+          prev = { x, y, z };
+        });
+      }
+    }
+  }
+
+  // ---------------------------------------------------------------- iron fences around the Common + Public Garden
+  for (const park of PARKS.filter((p) => p.id === 'common' || p.id === 'publicgarden')) {
+    const poly = park.poly;
+    // signed area -> inward normal direction
+    let area = 0;
+    for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) area += (poly[j].x - poly[i].x) * (poly[j].z + poly[i].z);
+    const inwardSign = area > 0 ? 1 : -1;
+    for (let i = 0; i < poly.length; i++) {
+      const a = poly[i], b = poly[(i + 1) % poly.length];
+      const L = Math.hypot(b.x - a.x, b.z - a.z);
+      const tx = (b.x - a.x) / L, tz = (b.z - a.z) / L;
+      let nx = -tz * inwardSign, nz = tx * inwardSign;
+      // make sure n points into the park
+      const mx = (a.x + b.x) / 2 + nx * 2, mz = (a.z + b.z) / 2 + nz * 2;
+      if (!pointInPoly(mx, mz, poly)) {
+        nx = -nx;
+        nz = -nz;
+      }
+      // inset so the fence clears the street's sidewalk (keep each edge straight)
+      let inset = 0.7;
+      for (let q = 0.1; q <= 0.9; q += 0.2) {
+        const sx = a.x + (b.x - a.x) * q, sz = a.z + (b.z - a.z) * q;
+        const nr = roads.nearest(sx + nx * inset, sz + nz * inset, (r) => !r.bridge && r.type !== 'highway', 30);
+        if (!nr) continue;
+        const need = nr.road.w / 2 + nr.road.sw + 0.45;
+        const along = Math.abs(nx * -nr.tz + nz * nr.tx); // how perpendicular the edge normal is to the road
+        if (nr.d < need && along > 0.5) inset = Math.max(inset, inset + (need - nr.d) / along);
+      }
+      inset = Math.min(inset, 14);
+      const gates = [];
+      if (L > 40) for (let g = 1; g < Math.floor(L / 95) + 1; g++) gates.push((g * L) / (Math.floor(L / 95) + 1));
+      if (L > 40 && !gates.length) gates.push(L / 2);
+      const runs = [];
+      let s0 = 4;
+      for (const g of gates) {
+        runs.push([s0, g - 3.2]);
+        s0 = g + 3.2;
+      }
+      runs.push([s0, L - 4]);
+      for (const g of gates) {
+        for (const sg of [-3.6, 3.6]) {
+          const x = a.x + tx * (g + sg) + nx * inset, z = a.z + tz * (g + sg) + nz * inset;
+          if (onRoad(x, z, 0.4)) continue;
+          const y = walkY(x, z);
+          put('gatePillar', x, y, z, alignX(tx, tz));
+          box(x, y + 1.1, z, 0.33, 1.1, 0.33, alignX(tx, tz));
+          occ.add(x, z, 0.5);
+        }
+      }
+      for (const [r0, r1] of runs) {
+        const len = r1 - r0;
+        if (len < 2) continue;
+        const n = Math.max(1, Math.round(len / FENCE_PANEL));
+        const pl = len / n;
+        const rot = alignX(tx, tz);
+        let runStart = null;
+        for (let k = 0; k <= n; k++) {
+          const s = r0 + k * pl;
+          const x = a.x + tx * s + nx * inset, z = a.z + tz * s + nz * inset;
+          const blocked = onRoad(x, z, 0.6) || isWater(x, z) || !occ.free(x, z, 0.15);
+          if (!blocked) put('fencePost', x, walkY(x, z), z, rot);
+          if (k < n) {
+            const cx = a.x + tx * (s + pl / 2) + nx * inset, cz = a.z + tz * (s + pl / 2) + nz * inset;
+            const cBlocked = onRoad(cx, cz, 0.6) || isWater(cx, cz) || !occ.free(cx, cz, 0.3);
+            if (!cBlocked) {
+              put('fencePanel', cx, walkY(cx, cz), cz, rot, { s: [pl / FENCE_PANEL, 1, 1] });
+              if (runStart == null) runStart = s;
+            } else if (runStart != null) {
+              addFenceCollider(a, tx, tz, nx, nz, inset, runStart, s);
+              runStart = null;
+            }
+          }
+        }
+        if (runStart != null) addFenceCollider(a, tx, tz, nx, nz, inset, runStart, r1);
+      }
+    }
+  }
+  function addFenceCollider(a, tx, tz, nx, nz, inset, s0, s1) {
+    const sm = (s0 + s1) / 2;
+    const x = a.x + tx * sm + nx * inset, z = a.z + tz * sm + nz * inset;
+    box(x, walkY(x, z) + 0.6, z, (s1 - s0) / 2, 0.75, 0.12, alignX(tx, tz));
+  }
+
+  // ---------------------------------------------------------------- construction zones
+  const zoneRng = new RNG('streetprops-construction');
+  const zoneRoads = roads.roads.filter((r) => (r.type === 'street' || r.type === 'avenue') && !r.bridge && r.length > 160);
+  const nZones = Math.round(12 * density);
+  for (let zi = 0, tries = 0; zi < nZones && tries < 80; tries++) {
+    const r = zoneRng.pick(zoneRoads);
+    const side = zoneRng.bool() ? 1 : -1;
+    const s = zoneRng.float(40, r.length - 60);
+    let ok = true;
+    const cones = [];
+    const laneOff = r.w / 2 - 1.4;
+    walkRoadSide(r, side, 1000, laneOff, s, (p) => {
+      if (nearIntersection(p.x, p.z, 12) || isWater(p.x, p.z) || !occ.free(p.x, p.z, 2.5)) {
+        ok = false;
+        return false;
+      }
+      cones.push(p);
+      return false;
+    });
+    if (!ok || !cones.length) continue;
+    zi++;
+    const p0 = cones[0];
+    const m = { x: p0.tx * side, z: p0.tz * side }; // traffic direction in this lane
+    const n = { x: p0.nx, z: p0.nz };
+    const at = (along, out) => ({ x: p0.x + m.x * along + n.x * out, z: p0.z + m.z * along + n.z * out });
+    occ.add(p0.x + m.x * 6, p0.z + m.z * 6, 9);
+    // taper of cones then a line of drums along the work area, barricades at the far end
+    for (let i = 0; i < 6; i++) {
+      const q = at(-12 + i * 2.4, 1.2 - i * 0.5);
+      put('cone', q.x, gh(q.x, q.z), q.z, zoneRng.float(0, 6.28), { knock: true });
+    }
+    for (let i = 0; i < 4; i++) {
+      const q = at(3 + i * 4, -1.25);
+      put('drum', q.x, gh(q.x, q.z), q.z, zoneRng.float(0, 6.28), { knock: true });
+    }
+    for (const o of [-0.7, 1.3]) {
+      const q = at(19, o);
+      const rot = faceRot(-m.x, -m.z);
+      put('barricade', q.x, gh(q.x, q.z), q.z, rot, { knock: true });
+      for (const by of BARRICADE.boards) {
+        const fx = -Math.sin(rot), fz = -Math.cos(rot);
+        sign(signs, q.x + fx * 0.016, gh(q.x, q.z) + by, q.z + fz * 0.016, rot, BARRICADE.w, BARRICADE.boardH, 'barricade', 'barricade');
+      }
+    }
+    const ws = at(-20, 1.3);
+    const wsRot = faceRot(-m.x, -m.z);
+    put('signStand', ws.x, gh(ws.x, ws.z), ws.z, wsRot, { knock: true });
+    sign(signs, ws.x, gh(ws.x, ws.z) + 1.25, ws.z, wsRot, 0.9, 0.9, 'roadwork', 'back');
+  }
+
+  return { inst, signs, panels, colliders, lamps, intersections, signalHeads, pedHeads, roads, stations };
+}

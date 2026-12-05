@@ -11,6 +11,7 @@ const BASE = `${import.meta.env.BASE_URL}assets/`;
 const manager = new THREE.LoadingManager();
 const loader = new THREE.TextureLoader(manager);
 const images = new Map(); // path -> Texture (base, owns the image)
+const waitingClones = new WeakMap(); // base Texture -> clones awaiting the image (kept out of userData, which clone() deep-copies)
 let pending = 0;
 let idleResolvers = [];
 let anisotropy = 8;
@@ -42,9 +43,16 @@ export function loadTexture(path, { srgb = false, repeat = null, wrap = THREE.Re
   let base = images.get(path);
   if (!base) {
     pending++;
+    const waiting = [];
     base = loader.load(
       BASE + path,
-      () => done(),
+      () => {
+        // Clones made before the image arrived are flagged for upload only now, so the renderer
+        // never sees a texture marked for update without image data.
+        for (const t of waiting) t.needsUpdate = true;
+        waiting.length = 0;
+        done();
+      },
       undefined,
       (err) => {
         console.warn('[assets] failed', path, err);
@@ -52,6 +60,7 @@ export function loadTexture(path, { srgb = false, repeat = null, wrap = THREE.Re
       },
     );
     base.flipY = flipY;
+    waitingClones.set(base, waiting);
     images.set(path, base);
   }
   const tex = base.clone();
@@ -60,7 +69,8 @@ export function loadTexture(path, { srgb = false, repeat = null, wrap = THREE.Re
   tex.wrapS = tex.wrapT = wrap;
   tex.anisotropy = anisotropy;
   if (repeat) tex.repeat.set(repeat[0], repeat[1]);
-  tex.needsUpdate = true;
+  if (base.image && (base.image.complete ?? true) && (base.image.width ?? 1) > 0) tex.needsUpdate = true;
+  else waitingClones.get(base)?.push(tex);
   return tex;
 }
 

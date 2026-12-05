@@ -1,0 +1,795 @@
+// Shared vector cartography for the minimap, the full-screen map and the pause card.
+// City geometry is turned into Path2D objects once (world coordinates); every draw is then a
+// handful of fill/stroke calls under a canvas transform, so redraws cost well under a millisecond.
+
+import { ROADS, ROAD_TYPES, DISTRICTS, PARKS, WATER, LANDMARKS, POIS } from '../world/mapdata.js';
+import { FREEDOM_TRAIL, TRANSIT_LINES, LANDMARK_GLYPH, LANDMARK_SHORT } from './data.js';
+import { polyCentroid } from './util.js';
+
+// --- palettes --------------------------------------------------------------------
+export const PAL_NAVY = {
+  bg: '#142236', lot: '#1d2d44', lotEdge: null, park: '#23432f', plaza: '#24344b', water: '#0a2340', shore: '#2c557d',
+  roadCase: '#0a121d', lane: '#8d8879', street: '#c9c1ad', avenue: '#e8dcbc', avenueCase: '#0a121d', boulevard: '#e8dcbc',
+  median: '#2c5638', highway: '#d9a441', highwayCase: '#4a2e10', bridge: '#d9cfb6', trail: '#c8412f', trailMortar: 'rgba(20,34,54,0.8)', route: '#f0c766', routeCase: '#3a2a07',
+  district: 'rgba(243,234,215,0.10)', label: '#f3ead7',
+};
+
+export const PAL_CREAM = {
+  bg: '#ece2cb', lot: '#ded0b0', lotEdge: '#cfbe99', park: '#b2c38c', parkEdge: '#93a86c', plaza: '#dccdaf', water: '#1c3858', shore: '#3a6189',
+  roadCase: '#b3a07c', lane: '#f6efe0', street: '#fffcf3', avenue: '#fbe6ae', avenueCase: '#c09a5a', boulevard: '#fbe6ae',
+  median: '#9fb57a', highway: '#e7b24a', highwayCase: '#8e3526', bridge: '#fff3d6', trail: '#b5382a', route: '#c8412f', routeCase: '#fffaf0',
+  district: 'rgba(15,29,51,0.18)', label: '#14233a',
+};
+
+const CLASS_ORDER = ['lane', 'street', 'avenue', 'boulevard', 'highway', 'bridge'];
+
+const WATER_LABELS = [
+  { name: 'CHARLES RIVER', x: -980, z: -415, rot: -0.02, min: 0, size: 1 },
+  { name: 'CHARLES RIVER', x: 200, z: -700, rot: 0.03, min: 0.7, size: 0.85 },
+  { name: 'BOSTON HARBOR', x: 1240, z: -150, rot: -Math.PI / 2, min: 0, size: 1.1 },
+  { name: 'FORT POINT CHANNEL', x: 913, z: 330, rot: -Math.PI / 2, min: 1.1, size: 0.62 },
+];
+
+// --- data -------------------------------------------------------------------------
+
+export function buildMapData(ctx) {
+  const world = ctx.world || {};
+  const data = {
+    roads: [], // {cls, width, median, path}
+    water: new Path2D(),
+    parks: new Path2D(),
+    plazas: new Path2D(),
+    lots: null,
+    districts: [],
+    parkList: [],
+    trail: polyPath(FREEDOM_TRAIL),
+    transit: TRANSIT_LINES.map((l) => ({ ...l, path: polyPath(l.pts) })),
+    pois: [],
+    streets: [],
+    waterLabels: WATER_LABELS,
+  };
+
+  // Roads: prefer the layout agent's graph edges, fall back to mapdata polylines.
+  const edges = world.roadGraph?.edges?.length ? world.roadGraph.edges : null;
+  const groups = new Map();
+  const add = (cls, width, median, pts) => {
+    const key = `${cls}|${width}|${median || 0}`;
+    let gr = groups.get(key);
+    if (!gr) groups.set(key, (gr = { cls, width, median: median || 0, path: new Path2D() }));
+    addLine(gr.path, pts);
+  };
+  if (edges) {
+    for (const e of edges) {
+      if (!e.pts || e.pts.length < 2) continue;
+      const t = ROAD_TYPES[e.type] || ROAD_TYPES.street;
+      const cls = e.bridge ? 'bridge' : ROAD_TYPES[e.type] ? e.type : 'street';
+      add(cls, e.width || t.width, t.median, e.pts);
+    }
+  } else {
+    for (const r of ROADS) {
+      const t = ROAD_TYPES[r.type];
+      add(r.bridge ? 'bridge' : r.type, t.width, t.median, r.pts);
+    }
+  }
+  data.roads = [...groups.values()].sort((a, b) => CLASS_ORDER.indexOf(a.cls) - CLASS_ORDER.indexOf(b.cls));
+
+  // Street labels always come from the named polylines.
+  for (const r of ROADS) {
+    if (r.name.length > 26) continue;
+    data.streets.push({ name: r.name.replace(/ (Cambridge|Charlestown|Seaport|South)$/, ''), pts: r.pts, cls: r.type });
+  }
+
+  for (const w of WATER) addPoly(data.water, w.poly);
+  for (const p of PARKS) {
+    addPoly(p.kind === 'plaza' ? data.plazas : data.parks, p.poly);
+    const c = polyCentroid(p.poly);
+    data.parkList.push({ id: p.id, name: p.name, kind: p.kind, poly: p.poly, x: c.x, z: c.z, path: polyPath(p.poly, true) });
+  }
+  for (const d of DISTRICTS) {
+    const c = polyCentroid(d.poly);
+    data.districts.push({ id: d.id, name: d.name, poly: d.poly, x: c.x, z: c.z, path: polyPath(d.poly, true) });
+  }
+
+  if (world.lots?.length) {
+    data.lots = new Path2D();
+    for (const l of world.lots) if (l.poly?.length > 2) addPoly(data.lots, l.poly);
+  }
+
+  // Points of interest
+  for (const p of POIS) {
+    if (p.kind === 'tstation') data.pois.push({ type: 'tstation', name: `${p.name} Station`, x: p.pos.x, z: p.pos.z, lines: p.line || [], pri: 2 });
+    else data.pois.push({ type: p.kind, name: p.name, x: p.pos.x, z: p.pos.z, pri: 1 });
+  }
+  for (const l of LANDMARKS) {
+    data.pois.push({ type: 'landmark', id: l.id, glyph: LANDMARK_GLYPH[l.id] || 'star', name: LANDMARK_SHORT[l.id] || l.name, full: l.name, x: l.pos.x, z: l.pos.z, pri: 3 });
+  }
+  return data;
+}
+
+function addLine(path, pts) {
+  path.moveTo(pts[0].x, pts[0].z);
+  for (let i = 1; i < pts.length; i++) path.lineTo(pts[i].x, pts[i].z);
+}
+function addPoly(path, poly) {
+  path.moveTo(poly[0].x, poly[0].z);
+  for (let i = 1; i < poly.length; i++) path.lineTo(poly[i].x, poly[i].z);
+  path.closePath();
+}
+function polyPath(pts, closed = false) {
+  const p = new Path2D();
+  if (closed) addPoly(p, pts);
+  else addLine(p, pts);
+  return p;
+}
+
+// --- projection ------------------------------------------------------------------
+// view: { cx, cz, scale (px/m), rot (rad), w, h (CSS px), dpr }
+export function project(v, x, z, out) {
+  const dx = (x - v.cx) * v.scale, dz = (z - v.cz) * v.scale;
+  const c = Math.cos(v.rot), s = Math.sin(v.rot);
+  out.x = v.w / 2 + dx * c - dz * s;
+  out.y = v.h / 2 + dx * s + dz * c;
+  return out;
+}
+export function unproject(v, sx, sy, out) {
+  const dx = sx - v.w / 2, dy = sy - v.h / 2;
+  const c = Math.cos(-v.rot), s = Math.sin(-v.rot);
+  out.x = v.cx + (dx * c - dy * s) / v.scale;
+  out.z = v.cz + (dx * s + dy * c) / v.scale;
+  return out;
+}
+
+function worldTransform(g, v) {
+  g.setTransform(v.dpr, 0, 0, v.dpr, 0, 0);
+  g.translate(v.w / 2, v.h / 2);
+  if (v.rot) g.rotate(v.rot);
+  g.scale(v.scale, v.scale);
+  g.translate(-v.cx, -v.cz);
+}
+
+// --- base layers -------------------------------------------------------------------
+export function drawBase(g, data, v, pal, opt = {}) {
+  const s = v.scale;
+  g.setTransform(v.dpr, 0, 0, v.dpr, 0, 0);
+  g.fillStyle = pal.bg;
+  g.fillRect(0, 0, v.w, v.h);
+  worldTransform(g, v);
+  g.lineJoin = 'round';
+  g.lineCap = 'round';
+
+  // land detail
+  if (opt.highlight) {
+    g.fillStyle = opt.highlightColor || 'rgba(217,168,69,0.16)';
+    g.fill(opt.highlight);
+  }
+  g.fillStyle = pal.plaza;
+  g.fill(data.plazas);
+  g.fillStyle = pal.park;
+  g.fill(data.parks);
+  if (pal.parkEdge && s > 0.5) {
+    g.strokeStyle = pal.parkEdge;
+    g.lineWidth = 1.2 / s;
+    g.stroke(data.parks);
+  }
+  if (data.lots && opt.lots !== false) {
+    g.fillStyle = pal.lot;
+    g.fill(data.lots);
+    if (pal.lotEdge && s > 1.1) {
+      g.strokeStyle = pal.lotEdge;
+      g.lineWidth = 0.8 / s;
+      g.stroke(data.lots);
+    }
+  }
+  if (opt.districtLines) {
+    g.strokeStyle = pal.district;
+    g.lineWidth = 1.4 / s;
+    g.setLineDash([6 / s, 5 / s]);
+    for (const d of data.districts) g.stroke(d.path);
+    g.setLineDash([]);
+  }
+
+  // water with a soft shoreline
+  g.strokeStyle = pal.shore;
+  g.lineWidth = Math.max(3 / s, 6);
+  g.stroke(data.water);
+  g.fillStyle = pal.water;
+  g.fill(data.water);
+  if (opt.waterHatch && s > 0.25) {
+    g.save();
+    g.clip(data.water);
+    g.strokeStyle = 'rgba(243,234,215,0.06)';
+    g.lineWidth = 1 / s;
+    g.setLineDash([22 / s, 14 / s]);
+    const step = 14 / s;
+    const r = Math.hypot(v.w, v.h) / s;
+    g.beginPath();
+    for (let z = v.cz - r; z < v.cz + r; z += step) {
+      g.moveTo(v.cx - r, z);
+      g.lineTo(v.cx + r, z);
+    }
+    g.stroke();
+    g.setLineDash([]);
+    g.restore();
+  }
+
+  // roads: casings first, then fills, so junctions merge cleanly
+  const minPx = opt.minRoadPx ?? 1.6;
+  for (const r of data.roads) {
+    const w = Math.max(r.width, (minPx * (r.cls === 'lane' ? 0.8 : r.cls === 'highway' || r.cls === 'bridge' ? 1.6 : r.cls === 'street' ? 1 : 1.3)) / s);
+    r._w = w;
+    const caseW = w + Math.max(2.2, 1.6 / s) * (r.cls === 'highway' || r.cls === 'bridge' ? 1.4 : 1);
+    g.strokeStyle = r.cls === 'highway' ? pal.highwayCase : r.cls === 'avenue' || r.cls === 'boulevard' ? pal.avenueCase : pal.roadCase;
+    g.lineWidth = caseW;
+    if (r.cls !== 'bridge') g.stroke(r.path);
+  }
+  for (const r of data.roads) {
+    if (r.cls === 'bridge') continue;
+    g.strokeStyle = pal[r.cls] || pal.street;
+    g.lineWidth = r._w;
+    g.stroke(r.path);
+    if (r.median && r._w > r.median * 1.2 && s > 0.6) {
+      g.strokeStyle = pal.median;
+      g.lineWidth = r.median * 0.8;
+      g.stroke(r.path);
+    }
+  }
+  // bridges over water get their own casing
+  for (const r of data.roads) {
+    if (r.cls !== 'bridge') continue;
+    g.strokeStyle = pal.highwayCase;
+    g.lineWidth = r._w + Math.max(3, 2.4 / s);
+    g.stroke(r.path);
+    g.strokeStyle = pal.bridge;
+    g.lineWidth = r._w;
+    g.stroke(r.path);
+  }
+
+  if (opt.transit) {
+    for (const l of data.transit) {
+      g.globalAlpha = 0.8;
+      g.strokeStyle = 'rgba(255,252,243,0.85)';
+      g.lineWidth = 4 / s;
+      g.setLineDash([]);
+      g.stroke(l.path);
+      g.strokeStyle = l.color;
+      g.lineWidth = 2 / s;
+      g.setLineDash([5 / s, 3.5 / s]);
+      g.stroke(l.path);
+      g.globalAlpha = 1;
+    }
+    g.setLineDash([]);
+  }
+  if (opt.trail !== false) {
+    // Freedom Trail: solid brick band with a cream "mortar" dash down the middle
+    g.strokeStyle = pal.trail;
+    g.lineWidth = Math.max(4.2 / s, 3);
+    g.stroke(data.trail);
+    g.strokeStyle = pal.trailMortar || 'rgba(251,246,234,0.85)';
+    g.lineWidth = Math.max(1.1 / s, 0.8);
+    g.setLineDash([Math.max(3 / s, 2.5), Math.max(3 / s, 2.5)]);
+    g.lineCap = 'butt';
+    g.stroke(data.trail);
+    g.setLineDash([]);
+    g.lineCap = 'round';
+  }
+  if (opt.route && opt.route.length > 1) {
+    const p = new Path2D();
+    addLine(p, opt.route);
+    g.strokeStyle = pal.routeCase;
+    g.lineWidth = Math.max(9 / s, 7);
+    g.stroke(p);
+    g.strokeStyle = pal.route;
+    g.lineWidth = Math.max(5 / s, 4);
+    g.stroke(p);
+  }
+  g.setTransform(v.dpr, 0, 0, v.dpr, 0, 0);
+}
+
+// --- labels ------------------------------------------------------------------------
+const _p = { x: 0, y: 0 };
+
+export function drawTracked(g, text, x, y, tracking, align = 'center') {
+  // manual letter-spacing (canvas letterSpacing is not universally supported)
+  let total = 0;
+  const widths = [];
+  for (const ch of text) {
+    const w = g.measureText(ch).width;
+    widths.push(w);
+    total += w + tracking;
+  }
+  total -= tracking;
+  let cx = align === 'center' ? x - total / 2 : align === 'right' ? x - total : x;
+  const prevAlign = g.textAlign;
+  g.textAlign = 'left';
+  let i = 0;
+  for (const ch of text) {
+    if (g._wfStroke) g.strokeText(ch, cx, y);
+    g.fillText(ch, cx, y);
+    cx += widths[i++] + tracking;
+  }
+  g.textAlign = prevAlign;
+  return total;
+}
+
+export function drawLabels(g, data, v, pal, opt = {}) {
+  const s = v.scale;
+  g.setTransform(v.dpr, 0, 0, v.dpr, 0, 0);
+  g.textBaseline = 'middle';
+  const boxes = [];
+  const free = (x, y, w, h) => {
+    for (const b of boxes) if (x < b.x + b.w && x + w > b.x && y < b.y + b.h && y + h > b.y) return false;
+    boxes.push({ x, y, w, h });
+    return true;
+  };
+  const onScreen = (x, y, m = 40) => x > -m && y > -m && x < v.w + m && y < v.h + m;
+
+  // water
+  g.fillStyle = opt.waterLabel || 'rgba(243,234,215,0.62)';
+  for (const wl of data.waterLabels) {
+    if (s < wl.min) continue;
+    project(v, wl.x, wl.z, _p);
+    if (!onScreen(_p.x, _p.y, 200)) continue;
+    const fs = Math.round(Math.min(22, Math.max(10, 11 + s * 7)) * wl.size);
+    g.save();
+    g.translate(_p.x, _p.y);
+    g.rotate(wl.rot + v.rot);
+    g.font = `italic 500 ${fs}px Inter, system-ui, sans-serif`;
+    drawTracked(g, wl.name, 0, 0, fs * 0.35);
+    g.restore();
+  }
+
+  // districts
+  if (opt.districts !== false && s < 2.2) {
+    const a = s < 0.35 ? 0.9 : Math.max(0, Math.min(1, (2.2 - s) / 1.2));
+    const fs = Math.round(Math.max(12, Math.min(26, 30 - s * 9)) * (opt.labelScale || 1));
+    g.font = `600 ${fs}px "Barlow Condensed", "Arial Narrow", sans-serif`;
+    g.fillStyle = opt.districtColor || pal.label;
+    g.globalAlpha = a * (opt.districtAlpha ?? 0.62);
+    for (const d of data.districts) {
+      project(v, d.x, d.z, _p);
+      if (!onScreen(_p.x, _p.y, 120)) continue;
+      const name = d.name.toUpperCase();
+      const w = name.length * fs * 0.62;
+      if (!free(_p.x - w / 2, _p.y - fs / 2, w, fs)) continue;
+      drawTracked(g, name, _p.x, _p.y, fs * 0.28);
+    }
+    g.globalAlpha = 1;
+  }
+
+  // parks
+  if (s > 0.55) {
+    g.font = `italic 600 ${Math.round(Math.min(15, 11 + s * 2) * (opt.labelScale || 1))}px Inter, system-ui, sans-serif`;
+    g.fillStyle = opt.parkLabel || '#35501f';
+    g.lineJoin = 'round';
+    g.textAlign = 'center';
+    for (const p of data.parkList) {
+      if (p.kind === 'plaza' && s < 1.4) continue;
+      project(v, p.x, p.z, _p);
+      if (!onScreen(_p.x, _p.y)) continue;
+      const w = g.measureText(p.name).width;
+      if (!free(_p.x - w / 2, _p.y - 7, w, 14)) continue;
+      g.strokeStyle = 'rgba(214,226,180,0.85)';
+      g.lineWidth = 3;
+      g.strokeText(p.name, _p.x, _p.y);
+      g.fillText(p.name, _p.x, _p.y);
+    }
+  }
+
+  // streets along their longest visible segment
+  if (s > 0.5) {
+    const fs = Math.round(Math.min(12.5, 9.5 + s * 1.4));
+    g.font = `600 ${fs}px Inter, system-ui, sans-serif`;
+    g.textAlign = 'center';
+    g.lineJoin = 'round';
+    for (const st of data.streets) {
+      if (st.cls === 'lane' && s < 1.6) continue;
+      if (st.cls === 'street' && s < 0.85) continue;
+      // candidate: midpoint of each segment long enough for the text
+      const tw = g.measureText(st.name).width + 16;
+      let placed = 0;
+      for (let i = 1; i < st.pts.length && placed < 2; i++) {
+        const a = st.pts[i - 1], b = st.pts[i];
+        const len = Math.hypot(b.x - a.x, b.z - a.z) * s;
+        if (len < tw * 1.3) continue;
+        const segs = Math.max(1, Math.floor(len / Math.max(520, tw * 3)));
+        for (let k = 0; k < segs && placed < 2; k++) {
+          const t = (k + 0.5) / segs;
+          project(v, a.x + (b.x - a.x) * t, a.z + (b.z - a.z) * t, _p);
+          if (!onScreen(_p.x, _p.y, -10)) continue;
+          let ang = Math.atan2(b.z - a.z, b.x - a.x) + v.rot;
+          if (ang > Math.PI / 2) ang -= Math.PI;
+          if (ang < -Math.PI / 2) ang += Math.PI;
+          const bw = Math.abs(Math.cos(ang)) * tw + Math.abs(Math.sin(ang)) * fs;
+          const bh = Math.abs(Math.sin(ang)) * tw + Math.abs(Math.cos(ang)) * fs;
+          if (!free(_p.x - bw / 2, _p.y - bh / 2, bw, bh)) continue;
+          g.save();
+          g.translate(_p.x, _p.y);
+          g.rotate(ang);
+          g.strokeStyle = opt.streetHalo || 'rgba(255,252,243,0.9)';
+          g.lineWidth = 3;
+          g.strokeText(st.name, 0, 0.5);
+          g.fillStyle = opt.streetColor || '#4a4232';
+          g.fillText(st.name, 0, 0.5);
+          g.restore();
+          placed++;
+        }
+      }
+    }
+  }
+  g.textAlign = 'left';
+  return boxes;
+}
+
+// --- icons ---------------------------------------------------------------------------
+const spriteCache = new Map();
+
+/** Returns a canvas with a POI badge, cached per glyph/variant/size/dpr. */
+export function poiSprite(poi, size, dpr) {
+  const variant = poi.type === 'tstation' ? (poi.lines || []).join('-') : poi.type === 'landmark' ? poi.glyph : poi.type;
+  const key = `${poi.type}|${variant}|${size}|${dpr}`;
+  let c = spriteCache.get(key);
+  if (c) return c;
+  c = document.createElement('canvas');
+  const px = Math.ceil((size + 6) * dpr);
+  c.width = c.height = px;
+  const g = c.getContext('2d');
+  g.scale(dpr, dpr);
+  g.translate((size + 6) / 2, (size + 6) / 2);
+  drawBadge(g, poi, size);
+  spriteCache.set(key, c);
+  return c;
+}
+
+const LINE_COLORS = { red: '#d0402f', green: '#2f8f5b', orange: '#e58a2b', blue: '#2f6db5', silver: '#9aa3ad' };
+
+function drawBadge(g, poi, size) {
+  const r = size / 2;
+  g.save();
+  g.shadowColor = 'rgba(0,0,0,0.35)';
+  g.shadowBlur = 2.5;
+  g.shadowOffsetY = 0.8;
+  if (poi.type === 'tstation') {
+    const cols = (poi.lines || ['green']).map((l) => LINE_COLORS[l] || '#555');
+    roundRect(g, -r, -r, size, size, r * 0.38);
+    g.fillStyle = '#fbf6ea';
+    g.fill();
+    g.shadowColor = 'transparent';
+    const inner = r - Math.max(1.4, size * 0.09);
+    g.save();
+    roundRect(g, -inner, -inner, inner * 2, inner * 2, inner * 0.34);
+    g.clip();
+    cols.forEach((col, i) => {
+      g.fillStyle = col;
+      const w = (inner * 2) / cols.length;
+      g.fillRect(-inner + i * w, -inner, w + 0.5, inner * 2);
+    });
+    g.restore();
+    trainGlyph(g, inner * 0.78);
+  } else if (poi.type === 'hospital') {
+    roundRect(g, -r, -r, size, size, r * 0.32);
+    g.fillStyle = '#fbf6ea';
+    g.fill();
+    g.shadowColor = 'transparent';
+    const i = r - Math.max(1.4, size * 0.09);
+    roundRect(g, -i, -i, i * 2, i * 2, i * 0.3);
+    g.fillStyle = '#2f6db5';
+    g.fill();
+    g.fillStyle = '#fff';
+    const t = i * 0.3;
+    g.fillRect(-i * 0.55, -i * 0.6, t, i * 1.2);
+    g.fillRect(i * 0.55 - t, -i * 0.6, t, i * 1.2);
+    g.fillRect(-i * 0.55, -t / 2, i * 1.1, t);
+  } else if (poi.type === 'police') {
+    roundRect(g, -r, -r, size, size, r * 0.32);
+    g.fillStyle = '#fbf6ea';
+    g.fill();
+    g.shadowColor = 'transparent';
+    const i = r - Math.max(1.4, size * 0.09);
+    roundRect(g, -i, -i, i * 2, i * 2, i * 0.3);
+    g.fillStyle = '#16294a';
+    g.fill();
+    star(g, 0, i * 0.05, i * 0.72, i * 0.3, '#d9a845');
+  } else if (poi.type === 'landmark') {
+    g.beginPath();
+    g.arc(0, 0, r, 0, Math.PI * 2);
+    g.fillStyle = '#16294a';
+    g.fill();
+    g.shadowColor = 'transparent';
+    g.beginPath();
+    g.arc(0, 0, r - Math.max(1.3, size * 0.08), 0, Math.PI * 2);
+    g.fillStyle = '#d9a845';
+    g.fill();
+    g.fillStyle = '#16294a';
+    g.strokeStyle = '#16294a';
+    glyph(g, poi.glyph, r * 0.62);
+  } else {
+    g.beginPath();
+    g.arc(0, 0, r, 0, Math.PI * 2);
+    g.fillStyle = '#fbf6ea';
+    g.fill();
+    g.shadowColor = 'transparent';
+    g.beginPath();
+    g.arc(0, 0, r - 1.5, 0, Math.PI * 2);
+    g.fillStyle = poi.color || '#b5382a';
+    g.fill();
+    star(g, 0, 0, r * 0.5, r * 0.22, '#fff');
+  }
+  g.restore();
+}
+
+function roundRect(g, x, y, w, h, r) {
+  g.beginPath();
+  g.moveTo(x + r, y);
+  g.arcTo(x + w, y, x + w, y + h, r);
+  g.arcTo(x + w, y + h, x, y + h, r);
+  g.arcTo(x, y + h, x, y, r);
+  g.arcTo(x, y, x + w, y, r);
+  g.closePath();
+}
+
+function star(g, cx, cy, ro, ri, color) {
+  g.beginPath();
+  for (let i = 0; i < 10; i++) {
+    const a = -Math.PI / 2 + (i * Math.PI) / 5;
+    const rr = i % 2 ? ri : ro;
+    g.lineTo(cx + Math.cos(a) * rr, cy + Math.sin(a) * rr);
+  }
+  g.closePath();
+  g.fillStyle = color;
+  g.fill();
+}
+
+function trainGlyph(g, u) {
+  // simplified train front: body, windshield, headlights
+  g.fillStyle = '#fff';
+  roundRect(g, -u * 0.62, -u * 0.8, u * 1.24, u * 1.32, u * 0.3);
+  g.fill();
+  g.fillStyle = 'rgba(10,20,36,0.85)';
+  roundRect(g, -u * 0.44, -u * 0.6, u * 0.88, u * 0.5, u * 0.12);
+  g.fill();
+  g.beginPath();
+  g.arc(-u * 0.3, u * 0.22, u * 0.11, 0, Math.PI * 2);
+  g.arc(u * 0.3, u * 0.22, u * 0.11, 0, Math.PI * 2);
+  g.fill();
+  g.fillStyle = '#fff';
+  g.beginPath();
+  g.moveTo(-u * 0.5, u * 0.55);
+  g.lineTo(-u * 0.72, u * 0.95);
+  g.lineTo(-u * 0.5, u * 0.95);
+  g.lineTo(-u * 0.32, u * 0.55);
+  g.moveTo(u * 0.5, u * 0.55);
+  g.lineTo(u * 0.72, u * 0.95);
+  g.lineTo(u * 0.5, u * 0.95);
+  g.lineTo(u * 0.32, u * 0.55);
+  g.fill();
+}
+
+/** Landmark pictograms in a unit box of half-size u. */
+function glyph(g, type, u) {
+  g.lineWidth = Math.max(1, u * 0.18);
+  g.lineJoin = 'round';
+  g.lineCap = 'round';
+  const R = (x, y, w, h) => g.fillRect(x * u, y * u, w * u, h * u);
+  g.beginPath();
+  switch (type) {
+    case 'dome':
+      g.arc(0, 0.25 * u, 0.62 * u, Math.PI, 0);
+      g.fill();
+      R(-0.85, 0.3, 1.7, 0.28);
+      R(-0.08, -0.75, 0.16, 0.45);
+      R(-0.75, 0.62, 1.5, 0.22);
+      break;
+    case 'steeple':
+      g.moveTo(0, -1);
+      g.lineTo(0.3, -0.15);
+      g.lineTo(-0.3, -0.15);
+      g.fill();
+      R(-0.3, -0.18, 0.6, 1.08);
+      R(-0.7, 0.35, 1.4, 0.55);
+      break;
+    case 'monument':
+      g.moveTo(0, -1);
+      g.lineTo(0.22, -0.72);
+      g.lineTo(0.3, 0.6);
+      g.lineTo(-0.3, 0.6);
+      g.lineTo(-0.22, -0.72);
+      g.fill();
+      R(-0.6, 0.6, 1.2, 0.32);
+      break;
+    case 'bridge':
+      g.moveTo(-0.55, 0.8);
+      g.lineTo(-0.3, -0.95);
+      g.lineTo(-0.05, 0.8);
+      g.moveTo(0.05, 0.8);
+      g.lineTo(0.3, -0.95);
+      g.lineTo(0.55, 0.8);
+      g.stroke();
+      R(-1, 0.25, 2, 0.24);
+      break;
+    case 'ballpark':
+      g.moveTo(0, -0.85);
+      g.lineTo(0.85, 0);
+      g.lineTo(0, 0.85);
+      g.lineTo(-0.85, 0);
+      g.closePath();
+      g.stroke();
+      g.beginPath();
+      g.arc(0, 0, 0.22 * u, 0, Math.PI * 2);
+      g.fill();
+      break;
+    case 'arena':
+      g.ellipse(0, 0, 0.85 * u, 0.6 * u, 0, 0, Math.PI * 2);
+      g.stroke();
+      g.beginPath();
+      g.ellipse(0, 0, 0.35 * u, 0.22 * u, 0, 0, Math.PI * 2);
+      g.fill();
+      break;
+    case 'tower':
+      R(-0.32, -0.95, 0.64, 1.85);
+      R(-0.7, 0.35, 0.3, 0.55);
+      R(0.42, 0.05, 0.3, 0.85);
+      break;
+    case 'book':
+      g.moveTo(0, -0.45);
+      g.quadraticCurveTo(-0.5 * u, -0.75 * u, -0.95 * u, -0.5 * u);
+      g.lineTo(-0.95 * u, 0.6 * u);
+      g.quadraticCurveTo(-0.5 * u, 0.4 * u, 0, 0.7 * u);
+      g.quadraticCurveTo(0.5 * u, 0.4 * u, 0.95 * u, 0.6 * u);
+      g.lineTo(0.95 * u, -0.5 * u);
+      g.quadraticCurveTo(0.5 * u, -0.75 * u, 0, -0.45 * u);
+      g.fill();
+      break;
+    case 'fish':
+      g.ellipse(-0.12 * u, 0, 0.62 * u, 0.4 * u, 0, 0, Math.PI * 2);
+      g.fill();
+      g.beginPath();
+      g.moveTo(0.4 * u, 0);
+      g.lineTo(0.95 * u, -0.45 * u);
+      g.lineTo(0.95 * u, 0.45 * u);
+      g.fill();
+      break;
+    case 'ship':
+      g.moveTo(-0.95 * u, 0.3 * u);
+      g.lineTo(0.95 * u, 0.3 * u);
+      g.lineTo(0.6 * u, 0.85 * u);
+      g.lineTo(-0.6 * u, 0.85 * u);
+      g.fill();
+      R(-0.06, -0.95, 0.12, 1.25);
+      g.beginPath();
+      g.moveTo(0.12 * u, -0.8 * u);
+      g.lineTo(0.75 * u, 0.15 * u);
+      g.lineTo(0.12 * u, 0.15 * u);
+      g.moveTo(-0.12 * u, -0.6 * u);
+      g.lineTo(-0.6 * u, 0.15 * u);
+      g.lineTo(-0.12 * u, 0.15 * u);
+      g.fill();
+      break;
+    case 'anchor':
+      g.arc(0, -0.65 * u, 0.2 * u, 0, Math.PI * 2);
+      g.moveTo(0, -0.45 * u);
+      g.lineTo(0, 0.85 * u);
+      g.moveTo(-0.45 * u, -0.2 * u);
+      g.lineTo(0.45 * u, -0.2 * u);
+      g.moveTo(-0.75 * u, 0.25 * u);
+      g.quadraticCurveTo(-0.6 * u, 0.85 * u, 0, 0.85 * u);
+      g.quadraticCurveTo(0.6 * u, 0.85 * u, 0.75 * u, 0.25 * u);
+      g.stroke();
+      break;
+    case 'museum':
+    case 'civic':
+      g.moveTo(-0.95 * u, -0.35 * u);
+      g.lineTo(0, -0.95 * u);
+      g.lineTo(0.95 * u, -0.35 * u);
+      g.fill();
+      for (const x of [-0.7, -0.25, 0.2, 0.62]) R(x, -0.25, 0.16, 0.8);
+      R(-0.95, 0.6, 1.9, 0.3);
+      break;
+    case 'gate':
+      R(-0.65, -0.4, 0.2, 1.3);
+      R(0.45, -0.4, 0.2, 1.3);
+      g.moveTo(-1 * u, -0.5 * u);
+      g.quadraticCurveTo(0, -0.75 * u, 1 * u, -0.5 * u);
+      g.lineTo(0.85 * u, -0.85 * u);
+      g.quadraticCurveTo(0, -1.05 * u, -0.85 * u, -0.85 * u);
+      g.fill();
+      R(-0.65, -0.15, 1.3, 0.16);
+      break;
+    case 'rail':
+      trainGlyph(g, u);
+      break;
+    case 'swan':
+      g.moveTo(-0.9 * u, 0.2 * u);
+      g.quadraticCurveTo(0, 0.95 * u, 0.85 * u, 0.2 * u);
+      g.lineTo(0.35 * u, 0.2 * u);
+      g.quadraticCurveTo(0.15 * u, -0.2 * u, 0.4 * u, -0.6 * u);
+      g.quadraticCurveTo(0.6 * u, -0.95 * u, 0.25 * u, -0.95 * u);
+      g.quadraticCurveTo(-0.05 * u, -0.8 * u, 0.15 * u, -0.5 * u);
+      g.quadraticCurveTo(-0.15 * u, -0.1 * u, 0.05 * u, 0.2 * u);
+      g.closePath();
+      g.fill();
+      break;
+    case 'sign':
+      R(-0.85, -0.85, 1.7, 0.95);
+      R(-0.1, 0.1, 0.2, 0.8);
+      break;
+    default:
+      star(g, 0, 0.05 * u, 0.95 * u, 0.42 * u, g.fillStyle);
+  }
+}
+
+/** Objective diamond / waypoint pin / player arrow painters (screen space). */
+export function drawObjective(g, x, y, size, color = '#b5382a') {
+  g.save();
+  g.translate(x, y);
+  g.shadowColor = 'rgba(0,0,0,0.4)';
+  g.shadowBlur = 3;
+  g.beginPath();
+  g.moveTo(0, -size);
+  g.lineTo(size * 0.8, 0);
+  g.lineTo(0, size);
+  g.lineTo(-size * 0.8, 0);
+  g.closePath();
+  g.fillStyle = '#fbf6ea';
+  g.fill();
+  g.shadowColor = 'transparent';
+  const k = 0.68;
+  g.beginPath();
+  g.moveTo(0, -size * k);
+  g.lineTo(size * 0.8 * k, 0);
+  g.lineTo(0, size * k);
+  g.lineTo(-size * 0.8 * k, 0);
+  g.closePath();
+  g.fillStyle = color;
+  g.fill();
+  g.restore();
+}
+
+export function drawWaypoint(g, x, y, size) {
+  g.save();
+  g.translate(x, y);
+  g.shadowColor = 'rgba(0,0,0,0.45)';
+  g.shadowBlur = 3;
+  g.beginPath();
+  g.moveTo(0, 0);
+  g.bezierCurveTo(-size * 0.2, -size * 0.55, -size * 0.75, -size * 0.85, -size * 0.75, -size * 1.45);
+  g.arc(0, -size * 1.45, size * 0.75, Math.PI, 0);
+  g.bezierCurveTo(size * 0.75, -size * 0.85, size * 0.2, -size * 0.55, 0, 0);
+  g.fillStyle = '#d9a845';
+  g.fill();
+  g.shadowColor = 'transparent';
+  g.lineWidth = 1.4;
+  g.strokeStyle = '#fbf6ea';
+  g.stroke();
+  g.beginPath();
+  g.arc(0, -size * 1.45, size * 0.3, 0, Math.PI * 2);
+  g.fillStyle = '#16294a';
+  g.fill();
+  g.restore();
+}
+
+export function drawPlayerArrow(g, x, y, size, angle, fill = '#f3ead7', edge = '#0a1424') {
+  g.save();
+  g.translate(x, y);
+  g.rotate(angle);
+  g.shadowColor = 'rgba(0,0,0,0.5)';
+  g.shadowBlur = 4;
+  g.beginPath();
+  g.moveTo(0, -size);
+  g.lineTo(size * 0.72, size * 0.78);
+  g.lineTo(0, size * 0.38);
+  g.lineTo(-size * 0.72, size * 0.78);
+  g.closePath();
+  g.fillStyle = edge;
+  g.fill();
+  g.shadowColor = 'transparent';
+  const k = 0.7;
+  g.beginPath();
+  g.moveTo(0, -size * k);
+  g.lineTo(size * 0.72 * k, size * 0.78 * k);
+  g.lineTo(0, size * 0.38 * k);
+  g.lineTo(-size * 0.72 * k, size * 0.78 * k);
+  g.closePath();
+  g.fillStyle = fill;
+  g.fill();
+  g.restore();
+}
