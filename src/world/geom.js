@@ -1,4 +1,5 @@
-// Shared 2D geometry helpers on {x, z} points. Pure functions, no three.js dependency.
+// Shared 2D geometry helpers on {x, z} points. Pure functions, no three.js dependency
+// (importable from node tools as well as the game).
 
 export function pointInPoly(x, z, poly) {
   let inside = false;
@@ -9,6 +10,7 @@ export function pointInPoly(x, z, poly) {
   return inside;
 }
 
+/** Signed area (shoelace) in x/z. Negative = clockwise when viewed from above with north up (face-right traversal of roads.js). */
 export function polyArea(poly) {
   let a = 0;
   for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) a += (poly[j].x + poly[i].x) * (poly[j].z - poly[i].z);
@@ -22,6 +24,19 @@ export function polyCentroid(poly) {
     z += p.z;
   }
   return { x: x / poly.length, z: z / poly.length };
+}
+
+/** Area-weighted centroid (falls back to vertex average for degenerate polygons). */
+export function polyAreaCentroid(poly) {
+  let a = 0, cx = 0, cz = 0;
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+    const f = poly[j].x * poly[i].z - poly[i].x * poly[j].z;
+    a += f;
+    cx += (poly[j].x + poly[i].x) * f;
+    cz += (poly[j].z + poly[i].z) * f;
+  }
+  if (Math.abs(a) < 1e-6) return polyCentroid(poly);
+  return { x: cx / (3 * a), z: cz / (3 * a) };
 }
 
 export function polyBounds(poly) {
@@ -57,11 +72,26 @@ export function segIntersect(a, b, c, d) {
   return { x: a.x + t * r.x, z: a.z + t * r.z, t, u };
 }
 
+/** Infinite line intersection p + t*d = q + s*e. Returns {t, s} or null if parallel. */
+export function lineIntersect(p, d, q, e) {
+  const den = d.x * e.z - d.z * e.x;
+  if (Math.abs(den) < 1e-6) return null;
+  const wx = q.x - p.x, wz = q.z - p.z;
+  return { t: (wx * e.z - wz * e.x) / den, s: (wx * d.z - wz * d.x) / den };
+}
+
 /** Total length of a polyline. */
 export function polylineLength(pts) {
   let L = 0;
   for (let i = 1; i < pts.length; i++) L += Math.hypot(pts[i].x - pts[i - 1].x, pts[i].z - pts[i - 1].z);
   return L;
+}
+
+/** Cumulative arc lengths of a polyline. */
+export function cumLengths(pts) {
+  const out = [0];
+  for (let i = 1; i < pts.length; i++) out.push(out[i - 1] + Math.hypot(pts[i].x - pts[i - 1].x, pts[i].z - pts[i - 1].z));
+  return out;
 }
 
 /** Sample a point + tangent at distance s along a polyline. */
@@ -70,13 +100,52 @@ export function samplePolyline(pts, s) {
     const a = pts[i - 1], b = pts[i];
     const L = Math.hypot(b.x - a.x, b.z - a.z);
     if (s <= L || i === pts.length - 1) {
-      const t = L > 0 ? Math.min(1, s / L) : 0;
-      return { x: a.x + (b.x - a.x) * t, z: a.z + (b.z - a.z) * t, tx: (b.x - a.x) / (L || 1), tz: (b.z - a.z) / (L || 1) };
+      const t = L > 0 ? Math.max(0, Math.min(1, s / L)) : 0;
+      return { x: a.x + (b.x - a.x) * t, z: a.z + (b.z - a.z) * t, tx: (b.x - a.x) / (L || 1), tz: (b.z - a.z) / (L || 1), i: i - 1, t };
     }
     s -= L;
   }
   const p = pts[pts.length - 1];
-  return { x: p.x, z: p.z, tx: 1, tz: 0 };
+  return { x: p.x, z: p.z, tx: 1, tz: 0, i: 0, t: 0 };
+}
+
+/** Locate parameter s on a polyline as {i, t} (segment index + fraction) using cumulative lengths. */
+export function locate(cum, s) {
+  const n = cum.length;
+  if (s <= 0) return { i: 0, t: 0 };
+  if (s >= cum[n - 1]) return { i: n - 2, t: 1 };
+  let lo = 0, hi = n - 1;
+  while (hi - lo > 1) {
+    const m = (lo + hi) >> 1;
+    if (cum[m] <= s) lo = m;
+    else hi = m;
+  }
+  const L = cum[lo + 1] - cum[lo];
+  return { i: lo, t: L > 0 ? (s - cum[lo]) / L : 0 };
+}
+
+export function lerpAt(pts, loc) {
+  const a = pts[loc.i], b = pts[Math.min(pts.length - 1, loc.i + 1)];
+  return { x: a.x + (b.x - a.x) * loc.t, z: a.z + (b.z - a.z) * loc.t };
+}
+
+/**
+ * Sub-polyline between s0 and s1 of `ref` (the centreline whose cumulative lengths are `cum`),
+ * evaluated on `pts` which must have the same vertex count (e.g. an offset of ref). Keeps
+ * vertex correspondence so curb/property lines sliced with the same parameters stay aligned.
+ */
+export function slicePolyline(pts, cum, s0, s1) {
+  const a = locate(cum, s0), b = locate(cum, s1);
+  const out = [lerpAt(pts, a)];
+  for (let i = a.i + 1; i <= b.i; i++) {
+    const p = pts[i];
+    const last = out[out.length - 1];
+    if (Math.hypot(p.x - last.x, p.z - last.z) > 0.05) out.push({ x: p.x, z: p.z });
+  }
+  const e = lerpAt(pts, b);
+  const last = out[out.length - 1];
+  if (Math.hypot(e.x - last.x, e.z - last.z) > 0.05 || out.length === 1) out.push(e);
+  return out;
 }
 
 /** Offset a polyline sideways by d (positive = to the right when walking along it, i.e. +x for a north-going line). */
@@ -93,4 +162,107 @@ export function offsetPolyline(pts, d) {
     out.push({ x: p.x - tz * d, z: p.z + tx * d });
   }
   return out;
+}
+
+/** True mitred offset (constant distance from every segment), miter length limited to `limit` x d. */
+export function offsetPolylineMiter(pts, d, limit = 3) {
+  const n = pts.length;
+  const out = new Array(n);
+  const segN = [];
+  for (let i = 0; i < n - 1; i++) {
+    const dx = pts[i + 1].x - pts[i].x, dz = pts[i + 1].z - pts[i].z;
+    const L = Math.hypot(dx, dz) || 1;
+    segN.push({ x: -dz / L, z: dx / L });
+  }
+  for (let i = 0; i < n; i++) {
+    const n0 = segN[Math.max(0, i - 1)], n1 = segN[Math.min(n - 2, i)];
+    let mx = n0.x + n1.x, mz = n0.z + n1.z;
+    const ml = Math.hypot(mx, mz);
+    if (ml < 1e-6) {
+      mx = n1.x;
+      mz = n1.z;
+    } else {
+      mx /= ml;
+      mz /= ml;
+    }
+    const cos = mx * n1.x + mz * n1.z;
+    const k = Math.min(limit, 1 / Math.max(1e-3, cos));
+    out[i] = { x: pts[i].x + mx * d * k, z: pts[i].z + mz * d * k };
+  }
+  return out;
+}
+
+/** Closest point on a polyline: {d, s, x, z, i, t, tx, tz}. */
+export function closestOnPolyline(pts, x, z) {
+  let best = { d: Infinity, s: 0, x: 0, z: 0, i: 0, t: 0, tx: 1, tz: 0 };
+  let acc = 0;
+  for (let i = 1; i < pts.length; i++) {
+    const a = pts[i - 1], b = pts[i];
+    const L = Math.hypot(b.x - a.x, b.z - a.z);
+    const r = distToSegment(x, z, a.x, a.z, b.x, b.z);
+    if (r.d < best.d) best = { d: r.d, s: acc + r.t * L, x: r.x, z: r.z, i: i - 1, t: r.t, tx: (b.x - a.x) / (L || 1), tz: (b.z - a.z) / (L || 1) };
+    acc += L;
+  }
+  return best;
+}
+
+/** Signed side of point relative to polyline at closest point: + = right of direction. */
+export function sideOfPolyline(pts, x, z) {
+  const c = closestOnPolyline(pts, x, z);
+  const rx = -c.tz, rz = c.tx;
+  return { ...c, side: (x - c.x) * rx + (z - c.z) * rz };
+}
+
+/** Remove consecutive near-duplicate points. */
+export function dedupe(pts, eps = 0.05) {
+  const out = [];
+  for (const p of pts) {
+    const l = out[out.length - 1];
+    if (!l || Math.hypot(p.x - l.x, p.z - l.z) > eps) out.push({ x: p.x, z: p.z });
+  }
+  return out;
+}
+
+/** Polygon-polygon overlap test for convex quads / small polys (SAT on edge normals). */
+export function convexOverlap(a, b, margin = 0) {
+  for (const poly of [a, b]) {
+    for (let i = 0; i < poly.length; i++) {
+      const p = poly[i], q = poly[(i + 1) % poly.length];
+      const nx = -(q.z - p.z), nz = q.x - p.x;
+      let minA = Infinity, maxA = -Infinity, minB = Infinity, maxB = -Infinity;
+      for (const v of a) {
+        const d = v.x * nx + v.z * nz;
+        if (d < minA) minA = d;
+        if (d > maxA) maxA = d;
+      }
+      for (const v of b) {
+        const d = v.x * nx + v.z * nz;
+        if (d < minB) minB = d;
+        if (d > maxB) maxB = d;
+      }
+      const L = Math.hypot(nx, nz) || 1;
+      if (maxA < minB - margin * L || maxB < minA - margin * L) return false;
+    }
+  }
+  return true;
+}
+
+/** Distance from a point to a polygon boundary (unsigned). */
+export function distToPolyEdge(x, z, poly) {
+  let d = Infinity;
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+    const r = distToSegment(x, z, poly[j].x, poly[j].z, poly[i].x, poly[i].z);
+    if (r.d < d) d = r.d;
+  }
+  return d;
+}
+
+export function angleOf(dx, dz) {
+  return Math.atan2(dz, dx);
+}
+
+export function normAngle(a) {
+  while (a < 0) a += Math.PI * 2;
+  while (a >= Math.PI * 2) a -= Math.PI * 2;
+  return a;
 }
