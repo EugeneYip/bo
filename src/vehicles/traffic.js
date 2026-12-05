@@ -459,7 +459,7 @@ export function createTraffic(ctx, vs) {
         const pv = vs.current || ctx.player?.position;
         const dp = pv ? Math.hypot(car.x - pv.x, car.z - pv.z) : 1e9;
         if (dp < R_PHYS && !car.body) {
-          car.body = new VehicleBody(ctx, car.model, { x: car.x, y: car.y, z: car.z, heading: car.yaw }, 'kinematic');
+          car.body = new VehicleBody(ctx, car.def, { x: car.x, y: car.y, z: car.z, heading: car.yaw }, 'kinematic');
           car.body.teleport(car.x, car.y, car.z, car.yaw);
           car.body.body.setRotation(car.quat, true);
           vs.registerBody(car);

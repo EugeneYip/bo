@@ -179,7 +179,7 @@ export function createParked(ctx, vs) {
       for (const car of live) {
         const d = Math.hypot(car.x - pp.x, car.z - pp.z);
         if (d < R_PHYS && !car.body) {
-          car.body = new VehicleBody(ctx, car.model, { x: car.x, y: car.y, z: car.z, heading: car.yaw }, 'parked');
+          car.body = new VehicleBody(ctx, car.def, { x: car.x, y: car.y, z: car.z, heading: car.yaw }, 'parked');
           car.body.body.sleep();
           vs.registerBody(car);
         } else if (d > R_PHYS + 20 && car.body) {
