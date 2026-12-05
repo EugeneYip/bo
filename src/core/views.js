@@ -44,6 +44,9 @@ export const VIEWS = {
   // [characters] views
   // [/characters]
   // [vehicles] views
+  car_closeup: { vehicle: { x: -300, z: 145, heading: -1.5708, model: 'sedan' }, camera: { pos: [-295.2, 1.05, 148.6], target: [-300.2, 0.75, 145], fov: 45 }, time: 17.2 },
+  traffic_boylston: { camera: { pos: [-250, 1.7, 149.5], target: [-340, 1.2, 140], fov: 55 }, time: 16.4 },
+  duck_boat: { vehicle: { x: -820, z: -300, heading: 1.2, model: 'duck' }, camera: { pos: [-806, 2.6, -288], target: [-822, 1.0, -301], fov: 50 }, time: 16.8 },
   // [/vehicles]
   // [streetprops] views
   // [/streetprops]

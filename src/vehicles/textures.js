@@ -1,0 +1,740 @@
+import * as THREE from 'three';
+import { RNG } from '../core/rng.js';
+import { T, LIVERY_BODY_V } from './loft.js';
+import { monotone } from './curves.js';
+
+// Procedural canvas textures for vehicles:
+//   livery(type)  body paint map in (d, t) space; alpha = "takes the instance paint colour" mask
+//   detail atlas  plates, grilles, tyres, rims, interior, flat material swatches (+ ORM companion)
+//   lights atlas  lamp internals (base colour) + emissive pattern, one horizontal band per lamp type
+//   blob / smoke  soft sprites
+
+function canvas(w, h) {
+  const c = document.createElement('canvas');
+  c.width = w;
+  c.height = h;
+  return c;
+}
+
+const css = (rgb, a = 1) => `rgba(${Math.round(rgb[0] * 255)},${Math.round(rgb[1] * 255)},${Math.round(rgb[2] * 255)},${a})`;
+
+// ---------------------------------------------------------------------------------------------
+// Detail atlas layout (uv space, v up). Regions are [u0, v0, u1, v1].
+export const DETAIL = {
+  plate: [0, 0.75, 0.25, 0.875], // cell 0; 4 x 2 cells of 0.25 x 0.125
+  plateCell: [0.25, 0.125],
+  grille: { honey: [0, 0.5, 0.25, 0.75], slats: [0.25, 0.5, 0.5, 0.75], bars: [0.5, 0.5, 0.75, 0.75], mesh: [0.75, 0.5, 1, 0.75] },
+  sidewall: [0, 0.25, 0.25, 0.5],
+  tread: [0.25, 0.25, 0.5, 0.5],
+  rim: [0.5, 0.25, 0.75, 0.5],
+  disc: [0.75, 0.25, 1, 0.5],
+  seat: [0, 0, 0.125, 0.25],
+  dash: [0.125, 0, 0.25, 0.25],
+  text: [0.25, 0, 0.5, 0.25], // misc decals (POLICE push bar etc.)
+};
+// flat swatches: 8 x 4 grid in u [0.5,1], v [0, 0.25]
+const SW = ['chrome', 'blackMatte', 'blackGloss', 'rubber', 'alu', 'caliper', 'tan', 'fabric', 'white', 'amber', 'darkChrome', 'carpet', 'redPlastic', 'mirror', 'steel', 'yellow', 'interiorGray', 'gauge', 'woodDark', 'bedliner', 'orange', 'blue', 'green', 'red'];
+export const DSW = {};
+SW.forEach((n, i) => {
+  const cx = i % 8, cy = Math.floor(i / 8);
+  DSW[n] = [0.5 + (cx + 0.5) * 0.0625, (cy + 0.5) * 0.0625];
+});
+const SW_DEF = {
+  chrome: [[0.92, 0.93, 0.95], 0.08, 1],
+  blackMatte: [[0.035, 0.037, 0.04], 0.7, 0],
+  blackGloss: [[0.02, 0.02, 0.025], 0.18, 0],
+  rubber: [[0.03, 0.03, 0.032], 0.88, 0],
+  alu: [[0.72, 0.74, 0.77], 0.3, 1],
+  caliper: [[0.6, 0.06, 0.05], 0.4, 0],
+  tan: [[0.45, 0.32, 0.2], 0.6, 0],
+  fabric: [[0.09, 0.09, 0.1], 0.95, 0],
+  white: [[0.9, 0.9, 0.88], 0.5, 0],
+  amber: [[0.9, 0.5, 0.05], 0.3, 0],
+  darkChrome: [[0.25, 0.26, 0.28], 0.25, 1],
+  carpet: [[0.05, 0.05, 0.055], 1, 0],
+  redPlastic: [[0.5, 0.03, 0.03], 0.3, 0],
+  mirror: [[0.85, 0.88, 0.92], 0.02, 1],
+  steel: [[0.42, 0.43, 0.45], 0.45, 1],
+  yellow: [[0.95, 0.75, 0.05], 0.5, 0],
+  interiorGray: [[0.16, 0.16, 0.17], 0.8, 0],
+  gauge: [[0.02, 0.03, 0.04], 0.2, 0],
+  woodDark: [[0.2, 0.11, 0.06], 0.4, 0],
+  bedliner: [[0.045, 0.045, 0.05], 0.95, 0],
+  orange: [[0.95, 0.4, 0.05], 0.5, 0],
+  blue: [[0.06, 0.18, 0.5], 0.4, 0],
+  green: [[0.05, 0.35, 0.18], 0.4, 0],
+  red: [[0.65, 0.04, 0.05], 0.4, 0],
+};
+
+export function plateText(i) {
+  const r = new RNG(`plate-${i}`);
+  const L = 'ABCDEFGHJKLMNPRSTVWXY';
+  const n = () => String(r.int(0, 9));
+  const l = () => L[r.int(0, L.length - 1)];
+  const forms = [() => `${n()}${l()}${l()} ${n()}${n()}${n()}`, () => `${n()}${n()}${l()} ${l()}${n()}${n()}`, () => `${l()}${l()}${n()} ${n()}${n()}${l()}`, () => `${n()}${n()}${n()} ${l()}${l()}${n()}`];
+  return forms[r.int(0, forms.length - 1)]();
+}
+
+let _detail = null;
+export function detailAtlas() {
+  if (_detail) return _detail;
+  const S = 1024;
+  const c = canvas(S, S), o = canvas(S, S);
+  const g = c.getContext('2d'), q = o.getContext('2d');
+  const rect = (r) => [r[0] * S, (1 - r[3]) * S, (r[2] - r[0]) * S, (r[3] - r[1]) * S];
+  const orm = (r, rough, metal) => {
+    q.fillStyle = `rgb(255,${Math.round(rough * 255)},${Math.round(metal * 255)})`;
+    q.fillRect(...rect(r));
+  };
+  g.fillStyle = '#222';
+  g.fillRect(0, 0, S, S);
+  q.fillStyle = 'rgb(255,200,0)';
+  q.fillRect(0, 0, S, S);
+
+  // --- plates (Massachusetts-style: white, red characters; invented numbers) ---
+  for (let i = 0; i < 8; i++) {
+    const cx = i % 4, cy = Math.floor(i / 4);
+    const r = [cx * 0.25, 0.75 + cy * 0.125, cx * 0.25 + 0.25, 0.875 + cy * 0.125];
+    const [x, y, w, h] = rect(r);
+    g.save();
+    g.fillStyle = '#f4f4ef';
+    g.fillRect(x, y, w, h);
+    const grad = g.createLinearGradient(0, y, 0, y + h);
+    grad.addColorStop(0, 'rgba(0,0,0,0.0)');
+    grad.addColorStop(1, 'rgba(0,0,0,0.12)');
+    g.fillStyle = grad;
+    g.fillRect(x, y, w, h);
+    g.strokeStyle = '#9a9a96';
+    g.lineWidth = 3;
+    g.strokeRect(x + 3, y + 3, w - 6, h - 6);
+    g.fillStyle = '#b3121c';
+    g.font = `italic 600 ${Math.round(h * 0.19)}px Georgia, serif`;
+    g.textAlign = 'center';
+    g.textBaseline = 'middle';
+    g.fillText('Massachusetts', x + w / 2, y + h * 0.2);
+    g.font = `700 ${Math.round(h * 0.52)}px "Barlow Condensed", "Arial Narrow", Arial, sans-serif`;
+    g.fillText(plateText(i), x + w / 2, y + h * 0.62, w * 0.9);
+    g.fillStyle = '#4a4a4a';
+    for (const bx of [0.2, 0.8]) {
+      g.beginPath();
+      g.arc(x + w * bx, y + h * 0.12, 3, 0, Math.PI * 2);
+      g.fill();
+    }
+    g.restore();
+    orm(r, 0.45, 0.15);
+  }
+
+  // --- grilles ---
+  {
+    const [x, y, w, h] = rect(DETAIL.grille.honey);
+    g.fillStyle = '#060606';
+    g.fillRect(x, y, w, h);
+    g.strokeStyle = '#2a2b2e';
+    g.lineWidth = 3;
+    const R = 9;
+    for (let row = 0; row * R * 1.5 < h + R; row++) {
+      for (let col = 0; col * R * 1.732 < w + R; col++) {
+        const px = x + col * R * 1.732 + (row % 2) * R * 0.866, py = y + row * R * 1.5;
+        g.beginPath();
+        for (let k = 0; k < 6; k++) {
+          const a = Math.PI / 6 + (k * Math.PI) / 3;
+          g.lineTo(px + Math.cos(a) * R * 0.92, py + Math.sin(a) * R * 0.92);
+        }
+        g.closePath();
+        g.stroke();
+      }
+    }
+    orm(DETAIL.grille.honey, 0.5, 0.2);
+  }
+  {
+    const [x, y, w, h] = rect(DETAIL.grille.slats);
+    g.fillStyle = '#040404';
+    g.fillRect(x, y, w, h);
+    for (let k = 0; k < 9; k++) {
+      const yy = y + 8 + k * (h - 16) / 9;
+      const gr = g.createLinearGradient(0, yy, 0, yy + 14);
+      gr.addColorStop(0, '#5d6066');
+      gr.addColorStop(0.5, '#1b1c1f');
+      gr.addColorStop(1, '#0a0a0b');
+      g.fillStyle = gr;
+      g.fillRect(x, yy, w, 14);
+    }
+    orm(DETAIL.grille.slats, 0.3, 0.6);
+  }
+  {
+    const [x, y, w, h] = rect(DETAIL.grille.bars);
+    g.fillStyle = '#050505';
+    g.fillRect(x, y, w, h);
+    for (let k = 0; k < 5; k++) {
+      const yy = y + 14 + k * (h - 28) / 5;
+      const gr = g.createLinearGradient(0, yy, 0, yy + 22);
+      gr.addColorStop(0, '#d8dade');
+      gr.addColorStop(0.45, '#7d8086');
+      gr.addColorStop(1, '#2a2b2e');
+      g.fillStyle = gr;
+      g.fillRect(x, yy, w, 22);
+    }
+    g.fillStyle = '#9a9ca0';
+    g.fillRect(x + w / 2 - 10, y, 20, h);
+    orm(DETAIL.grille.bars, 0.2, 0.9);
+  }
+  {
+    const [x, y, w, h] = rect(DETAIL.grille.mesh);
+    g.fillStyle = '#0a0a0b';
+    g.fillRect(x, y, w, h);
+    g.strokeStyle = '#3b3d42';
+    g.lineWidth = 4;
+    for (let k = -h; k < w + h; k += 16) {
+      g.beginPath();
+      g.moveTo(x + k, y);
+      g.lineTo(x + k + h, y + h);
+      g.moveTo(x + k + h, y);
+      g.lineTo(x + k, y + h);
+      g.stroke();
+    }
+    orm(DETAIL.grille.mesh, 0.5, 0.5);
+  }
+
+  // --- tyre sidewall: radial gradient ring with subtle moulded blocks (u = angle, v = radius) ---
+  {
+    const [x, y, w, h] = rect(DETAIL.sidewall);
+    const gr = g.createLinearGradient(0, y + h, 0, y);
+    gr.addColorStop(0, '#0d0d0e');
+    gr.addColorStop(0.25, '#1b1b1d');
+    gr.addColorStop(0.5, '#151516');
+    gr.addColorStop(0.8, '#202022');
+    gr.addColorStop(1, '#0b0b0c');
+    g.fillStyle = gr;
+    g.fillRect(x, y, w, h);
+    g.fillStyle = 'rgba(70,70,74,0.35)';
+    for (let k = 0; k < 24; k++) g.fillRect(x + (k * w) / 24 + 2, y + h * 0.42, w / 48, h * 0.12);
+    orm(DETAIL.sidewall, 0.85, 0);
+  }
+  {
+    const [x, y, w, h] = rect(DETAIL.tread);
+    g.fillStyle = '#121213';
+    g.fillRect(x, y, w, h);
+    g.fillStyle = '#050505';
+    for (let k = 0; k < 32; k++) {
+      const yy = y + (k * h) / 32;
+      g.fillRect(x + w * 0.08, yy, w * 0.06, h / 64);
+      g.fillRect(x + w * 0.86, yy + h / 64, w * 0.06, h / 64);
+      g.save();
+      g.translate(x + w * 0.5, yy);
+      g.rotate(0.5);
+      g.fillRect(-w * 0.3, 0, w * 0.6, h / 96);
+      g.restore();
+    }
+    g.fillRect(x + w * 0.3, y, w * 0.03, h);
+    g.fillRect(x + w * 0.67, y, w * 0.03, h);
+    orm(DETAIL.tread, 0.92, 0);
+  }
+  // rim face: u = angle, v = radius (0 centre .. 1 rim lip). Machined alloy with darker pockets.
+  {
+    const [x, y, w, h] = rect(DETAIL.rim);
+    const gr = g.createLinearGradient(0, y + h, 0, y);
+    gr.addColorStop(0, '#6d7076');
+    gr.addColorStop(0.3, '#c9ccd2');
+    gr.addColorStop(0.6, '#e6e8ec');
+    gr.addColorStop(0.85, '#a7aab0');
+    gr.addColorStop(1, '#d9dbe0');
+    g.fillStyle = gr;
+    g.fillRect(x, y, w, h);
+    g.globalAlpha = 0.25;
+    for (let k = 0; k < h; k += 3) {
+      g.fillStyle = k % 6 ? '#ffffff' : '#7a7d84';
+      g.fillRect(x, y + k, w, 1);
+    }
+    g.globalAlpha = 1;
+    orm(DETAIL.rim, 0.22, 1);
+  }
+  {
+    const [x, y, w, h] = rect(DETAIL.disc);
+    const gr = g.createLinearGradient(0, y + h, 0, y);
+    gr.addColorStop(0, '#3a3b3e');
+    gr.addColorStop(0.5, '#77797e');
+    gr.addColorStop(1, '#4b4c50');
+    g.fillStyle = gr;
+    g.fillRect(x, y, w, h);
+    orm(DETAIL.disc, 0.45, 1);
+  }
+  // seat fabric + dashboard
+  {
+    const [x, y, w, h] = rect(DETAIL.seat);
+    g.fillStyle = '#17171a';
+    g.fillRect(x, y, w, h);
+    g.fillStyle = '#222227';
+    for (let k = 0; k < 8; k++) g.fillRect(x, y + (k * h) / 8, w, h / 20);
+    orm(DETAIL.seat, 0.95, 0);
+    const [dx, dy, dw, dh] = rect(DETAIL.dash);
+    g.fillStyle = '#121214';
+    g.fillRect(dx, dy, dw, dh);
+    g.fillStyle = '#1d1e22';
+    g.fillRect(dx, dy + dh * 0.6, dw, dh * 0.4);
+    orm(DETAIL.dash, 0.75, 0);
+  }
+  // text decals strip (push bar / misc)
+  {
+    const [x, y, w, h] = rect(DETAIL.text);
+    g.fillStyle = '#0b0b0c';
+    g.fillRect(x, y, w, h);
+    orm(DETAIL.text, 0.6, 0);
+  }
+  // swatches
+  for (const n of SW) {
+    const [u, v] = DSW[n];
+    const r = [u - 0.03125, v - 0.03125, u + 0.03125, v + 0.03125];
+    const [col, rough, metal] = SW_DEF[n];
+    g.fillStyle = css(col);
+    g.fillRect(...rect(r));
+    if (n === 'chrome' || n === 'mirror') {
+      const [x, y, w, h] = rect(r);
+      const gr = g.createLinearGradient(0, y, 0, y + h);
+      gr.addColorStop(0, '#ffffff');
+      gr.addColorStop(1, '#b8bcc4');
+      g.fillStyle = gr;
+      g.fillRect(x, y, w, h);
+    }
+    orm(r, rough, metal);
+  }
+  const map = new THREE.CanvasTexture(c);
+  map.colorSpace = THREE.SRGBColorSpace;
+  map.anisotropy = 8;
+  const ormT = new THREE.CanvasTexture(o);
+  ormT.anisotropy = 8;
+  _detail = { map, orm: ormT };
+  return _detail;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Lights atlas: 8 bands (band k covers v in [1-(k+1)/8, 1-k/8]).
+export const LBAND = { head: 0, drl: 1, indF: 2, tail: 3, brake: 4, reverse: 5, indR: 6, special: 7 };
+export function lightRect(band, u0 = 0, u1 = 1) {
+  return [u0, 1 - (band + 1) / 8 + 0.004, u1, 1 - band / 8 - 0.004];
+}
+let _lights = null;
+export function lightsAtlas() {
+  if (_lights) return _lights;
+  const W = 1024, H = 512, B = H / 8;
+  const c = canvas(W, H), e = canvas(W, H);
+  const g = c.getContext('2d'), q = e.getContext('2d');
+  g.fillStyle = '#111';
+  g.fillRect(0, 0, W, H);
+  q.fillStyle = '#000';
+  q.fillRect(0, 0, W, H);
+  const band = (k) => [0, k * B, W, B];
+  // head: chrome reflector bowls with projector lenses and an LED eyebrow
+  {
+    const [x, y, w, h] = band(0);
+    const gr = g.createLinearGradient(0, y, 0, y + h);
+    gr.addColorStop(0, '#d4d8de');
+    gr.addColorStop(0.5, '#7d838c');
+    gr.addColorStop(1, '#c4c8ce');
+    g.fillStyle = gr;
+    g.fillRect(x, y, w, h);
+    for (let k = 0; k < 3; k++) {
+      const cx = x + w * (0.22 + k * 0.28), cy = y + h * 0.55;
+      const rg = g.createRadialGradient(cx, cy, 2, cx, cy, h * 0.42);
+      rg.addColorStop(0, '#ffffff');
+      rg.addColorStop(0.35, '#8b939e');
+      rg.addColorStop(0.7, '#e9ecef');
+      rg.addColorStop(1, '#5b616a');
+      g.fillStyle = rg;
+      g.beginPath();
+      g.arc(cx, cy, h * 0.4, 0, Math.PI * 2);
+      g.fill();
+      const re = q.createRadialGradient(cx, cy, 1, cx, cy, h * 0.42);
+      re.addColorStop(0, '#ffffff');
+      re.addColorStop(0.5, '#cfe0ff');
+      re.addColorStop(1, 'rgba(120,140,170,0.3)');
+      q.fillStyle = re;
+      q.beginPath();
+      q.arc(cx, cy, h * 0.4, 0, Math.PI * 2);
+      q.fill();
+    }
+    q.fillStyle = '#9fb0c8';
+    q.fillRect(x, y + h * 0.06, w, h * 0.1);
+    g.fillStyle = '#f2f4f7';
+    g.fillRect(x, y + h * 0.06, w, h * 0.1);
+  }
+  // DRL strip
+  {
+    const [x, y, w, h] = band(1);
+    g.fillStyle = '#e8ecf2';
+    g.fillRect(x, y, w, h);
+    q.fillStyle = '#ffffff';
+    q.fillRect(x, y, w, h);
+  }
+  // front indicator: amber lens
+  {
+    const [x, y, w, h] = band(2);
+    g.fillStyle = '#d98a1c';
+    g.fillRect(x, y, w, h);
+    q.fillStyle = '#ff9a1a';
+    q.fillRect(x, y, w, h);
+  }
+  // tail: deep red lens with LED light-guide pattern
+  {
+    const [x, y, w, h] = band(3);
+    const gr = g.createLinearGradient(0, y, 0, y + h);
+    gr.addColorStop(0, '#5a0608');
+    gr.addColorStop(0.5, '#9a0d10');
+    gr.addColorStop(1, '#4a0507');
+    g.fillStyle = gr;
+    g.fillRect(x, y, w, h);
+    q.fillStyle = '#7a0a08';
+    q.fillRect(x, y, w, h);
+    q.fillStyle = '#ff2a1c';
+    q.fillRect(x, y + h * 0.18, w, h * 0.16);
+    q.fillRect(x, y + h * 0.66, w, h * 0.16);
+    for (let k = 0; k < 24; k++) {
+      q.fillStyle = '#ff4030';
+      q.fillRect(x + (k * w) / 24 + 6, y + h * 0.36, w / 48, h * 0.28);
+    }
+    g.fillStyle = 'rgba(255,120,110,0.35)';
+    g.fillRect(x, y + h * 0.18, w, h * 0.16);
+    g.fillRect(x, y + h * 0.66, w, h * 0.16);
+  }
+  // brake (centre high-mount)
+  {
+    const [x, y, w, h] = band(4);
+    g.fillStyle = '#6a0709';
+    g.fillRect(x, y, w, h);
+    q.fillStyle = '#ff2216';
+    q.fillRect(x, y, w, h);
+  }
+  // reverse: clear lens
+  {
+    const [x, y, w, h] = band(5);
+    g.fillStyle = '#d7dbe0';
+    g.fillRect(x, y, w, h);
+    q.fillStyle = '#f4f6ff';
+    q.fillRect(x, y, w, h);
+  }
+  // rear indicator
+  {
+    const [x, y, w, h] = band(6);
+    g.fillStyle = '#c4761a';
+    g.fillRect(x, y, w, h);
+    q.fillStyle = '#ff9010';
+    q.fillRect(x, y, w, h);
+  }
+  // special: police red | police blue | taxi roof sign | bus destination sign
+  {
+    const [x, y, w, h] = band(7);
+    g.fillStyle = '#7a0b0b';
+    g.fillRect(x, y, w * 0.25, h);
+    q.fillStyle = '#ff1a10';
+    q.fillRect(x, y, w * 0.25, h);
+    g.fillStyle = '#0b1f7a';
+    g.fillRect(x + w * 0.25, y, w * 0.25, h);
+    q.fillStyle = '#1a4dff';
+    q.fillRect(x + w * 0.25, y, w * 0.25, h);
+    // taxi sign
+    g.fillStyle = '#f7f2d8';
+    g.fillRect(x + w * 0.5, y, w * 0.25, h);
+    g.fillStyle = '#111';
+    g.font = `900 ${Math.round(h * 0.7)}px "Barlow Condensed", Arial, sans-serif`;
+    g.textAlign = 'center';
+    g.textBaseline = 'middle';
+    g.fillText('TAXI', x + w * 0.625, y + h * 0.54);
+    q.fillStyle = '#fff3c0';
+    q.fillRect(x + w * 0.5, y, w * 0.25, h);
+    q.fillStyle = '#201a00';
+    q.font = g.font;
+    q.textAlign = 'center';
+    q.textBaseline = 'middle';
+    q.fillText('TAXI', x + w * 0.625, y + h * 0.54);
+    // bus destination sign (amber LED)
+    g.fillStyle = '#0a0a0a';
+    g.fillRect(x + w * 0.75, y, w * 0.25, h);
+    q.fillStyle = '#000';
+    q.fillRect(x + w * 0.75, y, w * 0.25, h);
+    q.fillStyle = '#ffb020';
+    q.font = `700 ${Math.round(h * 0.5)}px "Barlow Condensed", Arial, sans-serif`;
+    q.fillText('39  COPLEY SQ', x + w * 0.875, y + h * 0.52, w * 0.23);
+    g.fillStyle = '#3a2a08';
+    g.font = q.font;
+    g.fillText('39  COPLEY SQ', x + w * 0.875, y + h * 0.52, w * 0.23);
+  }
+  const map = new THREE.CanvasTexture(c);
+  map.colorSpace = THREE.SRGBColorSpace;
+  const emissive = new THREE.CanvasTexture(e);
+  emissive.colorSpace = THREE.SRGBColorSpace;
+  _lights = { map, emissive };
+  return _lights;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Livery: body paint in (u = d/L, v = wrapped t) space. RGB = colour, A = paint mask (1 = takes the
+// instance colour and metal flake, 0 = fixed trim/decal colour).
+export function liveryTexture(spec, id) {
+  const W = 1024, H = 512;
+  const col = canvas(W, H), msk = canvas(W, H);
+  const g = col.getContext('2d'), m = msk.getContext('2d');
+  const L = spec.L;
+  const X = (d) => (d / L) * W;
+  // canvas y for (t, side): texture v = 0 at canvas bottom
+  const Y = (t, side) => {
+    const v = (side < 0 ? t * 0.5 : 1 - t * 0.5) * LIVERY_BODY_V;
+    return (1 - v) * H;
+  };
+  const paint = (fill, mask) => {
+    g.fillStyle = fill;
+    m.fillStyle = mask ? '#fff' : '#000';
+  };
+  const band = (d0, d1, t0, t1, fill, mask, sides = [-1, 1]) => {
+    paint(fill, mask);
+    for (const s of sides) {
+      const ya = Y(t0, s), yb = Y(t1, s);
+      const y = Math.min(ya, yb), h = Math.abs(yb - ya);
+      g.fillRect(X(d0), y, X(d1) - X(d0), h);
+      m.fillRect(X(d0), y, X(d1) - X(d0), h);
+    }
+  };
+  // polygon in (d, t) for both sides
+  const poly = (pts, fill, mask, sides = [-1, 1]) => {
+    paint(fill, mask);
+    for (const s of sides) {
+      for (const ctx of [g, m]) {
+        ctx.beginPath();
+        pts.forEach(([d, t], i) => (i ? ctx.lineTo(X(d), Y(t, s)) : ctx.moveTo(X(d), Y(t, s))));
+        ctx.closePath();
+        ctx.fill();
+      }
+    }
+  };
+  const line = (d0, t0, d1, t1, color = 'rgba(8,8,10,0.9)', width = 2.2, sides = [-1, 1]) => {
+    for (const s of sides) {
+      g.strokeStyle = color;
+      g.lineWidth = width;
+      g.beginPath();
+      g.moveTo(X(d0), Y(t0, s));
+      g.lineTo(X(d1), Y(t1, s));
+      g.stroke();
+      m.strokeStyle = '#000';
+      m.lineWidth = width;
+      m.beginPath();
+      m.moveTo(X(d0), Y(t0, s));
+      m.lineTo(X(d1), Y(t1, s));
+      m.stroke();
+    }
+  };
+  const bm = monotone(spec.body.belt), bo = monotone(spec.body.bottom);
+  const sideH = Math.max(0.3, bm(L / 2) - bo(L / 2));
+  const sxText = (W / L) / (((T.belt - T.side) * H * LIVERY_BODY_V * 0.5) / sideH);
+  const text = (str, d, t, size, fill, opts = {}) => {
+    for (const s of opts.sides || [-1, 1]) {
+      for (const [ctx, f] of [[g, fill], [m, '#000']]) {
+        ctx.save();
+        ctx.translate(X(d), Y(t, s));
+        if (s > 0) ctx.rotate(Math.PI);
+        // the canvas maps d and t with different pixel densities: squash horizontally to keep letters square
+        ctx.scale(sxText, 1);
+        ctx.font = `${opts.weight || 900} ${size}px ${opts.font || '"Barlow Condensed", "Arial Narrow", Arial, sans-serif'}`;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillStyle = f;
+        ctx.fillText(str, 0, 0, opts.maxW ? opts.maxW / sxText : undefined);
+        ctx.restore();
+      }
+    }
+  };
+
+  // base: everything is paint
+  paint('#ffffff', true);
+  g.fillRect(0, 0, W, H);
+  m.fillRect(0, 0, W, H);
+  // swatch strip (top 12.5%): primary | black gloss | secondary | dark
+  const swY = 0, swH = H * (1 - LIVERY_BODY_V);
+  paint('#ffffff', true);
+  g.fillRect(0, swY, W * 0.25, swH);
+  m.fillRect(0, swY, W * 0.25, swH);
+  paint('#060607', false);
+  g.fillRect(W * 0.25, swY, W * 0.25, swH);
+  m.fillRect(W * 0.25, swY, W * 0.25, swH);
+  const secondary = spec.livery === 'police' ? '#13203d' : spec.livery === 'bus' ? '#f2b705' : spec.livery === 'parcel' ? '#1d4f9c' : spec.livery === 'duck' ? '#e6a400' : '#18191b';
+  paint(secondary, false);
+  g.fillRect(W * 0.5, swY, W * 0.25, swH);
+  m.fillRect(W * 0.5, swY, W * 0.25, swH);
+  paint('#0c0c0d', false);
+  g.fillRect(W * 0.75, swY, W * 0.25, swH);
+  m.fillRect(W * 0.75, swY, W * 0.25, swH);
+
+  // underbody + wheel-well liners
+  band(0, L, 0, T.rockerIn + 0.012, '#0e0e10', false);
+  const cab = spec.cabin;
+  // greenhouse (pillars/frames) black by default
+  if (cab) {
+    band(cab.cowl, cab.deck, T.gh0, T.gh1, '#050506', false);
+    // C pillar / D pillar in body colour (follows the slanted rear edge of the last window)
+    const last = spec.windows[spec.windows.length - 1];
+    if (last && spec.kind !== 'truck') {
+      const gt = (g01) => T.gh0 + (T.gh1 - T.gh0) * g01;
+      poly([[last.d1[0] + 0.035, gt(0)], [cab.deck + 0.5, gt(0)], [cab.deck + 0.5, gt(1)], [last.d1[1] + 0.035, gt(1)]], '#ffffff', true);
+    }
+    // chrome window sill trim + roof drip
+    for (const w of spec.windows) {
+      band(Math.min(w.d0[0], w.d0[1]) - 0.02, Math.max(w.d1[0], w.d1[1]) + 0.02, T.gh0 - 0.012, T.gh0 + 0.004, 'rgb(205,208,214)', false);
+    }
+    // windscreen/backlight black frit frames on the top face
+    band(cab.cowl - 0.02, cab.wsTop + 0.02, T.roof - 0.002, 1, '#050506', false);
+    if (cab.deck > cab.roofEnd + 0.05) band(cab.roofEnd - 0.02, cab.deck + 0.02, T.roof - 0.002, 1, '#050506', false);
+  }
+  // panel seams
+  const seam = 'rgba(10,10,12,0.85)';
+  if (spec.doors) {
+    for (const d of spec.doors) line(d, T.side + 0.01, d, T.gh0 - 0.01, seam, 2.4);
+    if (spec.doors.length >= 2) line(spec.doors[0], T.side + 0.03, spec.doors[spec.doors.length - 1], T.side + 0.03, 'rgba(10,10,12,0.5)', 1.6);
+  }
+  if (spec.hood) {
+    const [h0, h1] = spec.hood;
+    line(h0, T.belt - 0.005, h0, 1, seam, 2.2);
+    line(h0, T.belt - 0.005, h1, T.belt - 0.005, seam, 2.2);
+    line(h1, T.belt - 0.005, h1, 1, seam, 2.2);
+  }
+  if (spec.trunk && spec.trunk[1] > spec.trunk[0] + 0.05) {
+    const [k0, k1] = spec.trunk;
+    line(k0, T.belt, k0, 1, seam, 2.2);
+    line(k0, T.belt, k1, T.belt, seam, 2);
+  }
+  // fuel door (right rear quarter)
+  if (spec.axles && spec.kind === 'car') {
+    const fd = spec.axles[1] - spec.wheelR - 0.28;
+    poly([[fd - 0.09, 0.36], [fd + 0.09, 0.36], [fd + 0.09, 0.42], [fd - 0.09, 0.42]], 'rgba(0,0,0,0)', true, [1]);
+    for (const [a, b, c, d] of [[fd - 0.09, 0.36, fd + 0.09, 0.36], [fd + 0.09, 0.36, fd + 0.09, 0.42], [fd + 0.09, 0.42, fd - 0.09, 0.42], [fd - 0.09, 0.42, fd - 0.09, 0.36]]) line(a, b, c, d, 'rgba(10,10,12,0.7)', 1.6, [1]);
+  }
+  // black lower cladding (SUV / pickup)
+  if (spec.cladding) {
+    band(0, L, 0, T.side + 0.045, '#141416', false);
+    for (const a of spec.axles) band(a - spec.wheelR - 0.12, a + spec.wheelR + 0.12, 0, T.side + 0.06, '#141416', false);
+  }
+
+  // --- named liveries ---
+  if (spec.livery === 'taxi') {
+    // checker band along the doors
+    const t0 = 0.3, t1 = 0.345, n = 52;
+    for (let i = 0; i < n; i++) {
+      const d0 = 0.5 + (i * (L - 1.0)) / n, d1 = 0.5 + ((i + 1) * (L - 1.0)) / n;
+      band(d0, d1, t0, (t0 + t1) / 2, i % 2 ? '#111' : '#f4f4f0', false);
+      band(d0, d1, (t0 + t1) / 2, t1, i % 2 ? '#f4f4f0' : '#111', false);
+    }
+    text('TAXI', (spec.doors[0] + spec.doors[1]) / 2, 0.23, 46, '#111');
+    text('617-555-0142', (spec.doors[1] + spec.doors[2]) / 2, 0.22, 24, '#111', { weight: 700 });
+    text('HUB CAB CO.', (spec.doors[1] + spec.doors[2]) / 2, 0.4, 20, '#111', { weight: 700 });
+    band(0, 0.35, T.side, T.belt, '#ffffff', true);
+  } else if (spec.livery === 'police') {
+    band(0, L, T.side - 0.02, 0.27, '#13203d', false);
+    band(0.4, L - 0.3, 0.272, 0.286, '#c9a227', false);
+    band(0.4, L - 0.3, 0.29, 0.298, '#b3121c', false);
+    text('POLICE', (spec.doors[0] + spec.doors[2]) / 2, 0.37, 46, '#13203d', { maxW: 300 });
+    text('CITY OF BOSTON', (spec.doors[0] + spec.doors[2]) / 2, 0.205, 17, '#ffffff', { weight: 700 });
+    text('911', spec.axles[1] + 0.02, 0.39, 26, '#13203d');
+    // black hood/roof accent not used: keep a white roof for the light bar
+  } else if (spec.livery === 'bus') {
+    band(0, L, T.side - 0.02, 0.2, '#2b2d31', false);
+    band(0, L, 0.36, T.belt, '#f2b705', false);
+    band(0, L, T.belt, T.gh0 + (T.gh1 - T.gh0) * 0.66, '#060607', false);
+    text('BOSTON TRANSIT', L * 0.5, 0.28, 34, '#1d1f22', { weight: 800 });
+    text('1742', 1.0, 0.28, 26, '#1d1f22', { weight: 700 });
+    text('1742', L - 0.7, 0.86, 22, '#1d1f22', { weight: 700 });
+  } else if (spec.livery === 'parcel') {
+    band(spec.box.d0, L, 0.14, 0.2, '#1d4f9c', false);
+    band(spec.box.d0, L, 0.2, 0.225, '#f08a12', false);
+    text('SWIFT PARCEL', (spec.box.d0 + L) / 2, 0.5, 80, '#1d4f9c', { maxW: 640 });
+    text('NEXT-DAY ACROSS NEW ENGLAND', (spec.box.d0 + L) / 2, 0.33, 26, '#2a2c30', { weight: 700, maxW: 520 });
+    band(0, spec.box.d0 - 0.05, T.side - 0.02, 0.2, '#1d4f9c', false);
+  } else if (spec.livery === 'duck') {
+    band(0, L, T.rockerIn, 0.2, '#1b5fa8', false);
+    band(0, L, 0.2, 0.235, '#ffffff', true);
+    band(0, L, 0.36, T.belt + 0.01, '#e6a400', false);
+    text('WICKED DUCK TOURS', L * 0.55, 0.29, 44, '#1b5fa8', { maxW: 560 });
+    // cartoon duck badge near the bow
+    for (const s of [-1, 1]) {
+      const cx = X(1.25), cy = Y(0.3, s);
+      for (const [ctx, isMask] of [[g, false], [m, true]]) {
+        ctx.save();
+        ctx.translate(cx, cy);
+        if (s > 0) ctx.rotate(Math.PI);
+        ctx.fillStyle = isMask ? '#000' : '#ffcc1a';
+        ctx.beginPath();
+        ctx.ellipse(0, 6, 26, 15, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.beginPath();
+        ctx.arc(-18, -10, 11, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = isMask ? '#000' : '#f07a10';
+        ctx.beginPath();
+        ctx.moveTo(-28, -10);
+        ctx.lineTo(-40, -6);
+        ctx.lineTo(-28, -4);
+        ctx.fill();
+        ctx.restore();
+      }
+    }
+  }
+
+  // assemble RGBA DataTexture (row-flipped so v=0 is the canvas bottom)
+  const a = g.getImageData(0, 0, W, H).data, b = m.getImageData(0, 0, W, H).data;
+  const data = new Uint8Array(W * H * 4);
+  for (let y = 0; y < H; y++) {
+    const src = y * W * 4, dst = (H - 1 - y) * W * 4;
+    for (let x = 0; x < W * 4; x += 4) {
+      data[dst + x] = a[src + x];
+      data[dst + x + 1] = a[src + x + 1];
+      data[dst + x + 2] = a[src + x + 2];
+      data[dst + x + 3] = b[src + x];
+    }
+  }
+  const tex = new THREE.DataTexture(data, W, H, THREE.RGBAFormat);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.generateMipmaps = true;
+  tex.minFilter = THREE.LinearMipmapLinearFilter;
+  tex.magFilter = THREE.LinearFilter;
+  tex.anisotropy = 8;
+  tex.needsUpdate = true;
+  tex.name = `livery-${id}`;
+  return tex;
+}
+
+let _blob = null;
+export function blobTexture() {
+  if (_blob) return _blob;
+  const S = 128;
+  const c = canvas(S, S), g = c.getContext('2d');
+  const img = g.createImageData(S, S);
+  for (let y = 0; y < S; y++) {
+    for (let x = 0; x < S; x++) {
+      // rounded-rectangle falloff (car footprint)
+      const u = Math.abs((x + 0.5) / S - 0.5) * 2, v = Math.abs((y + 0.5) / S - 0.5) * 2;
+      const dx = Math.max(0, u - 0.55) / 0.45, dy = Math.max(0, v - 0.7) / 0.3;
+      const r = Math.min(1, Math.sqrt(dx * dx + dy * dy));
+      const a = Math.pow(1 - r, 1.6);
+      const i = (y * S + x) * 4;
+      img.data[i] = img.data[i + 1] = img.data[i + 2] = 0;
+      img.data[i + 3] = Math.round(a * 255);
+    }
+  }
+  g.putImageData(img, 0, 0);
+  _blob = new THREE.CanvasTexture(c);
+  return _blob;
+}
+
+let _smoke = null;
+export function smokeTexture() {
+  if (_smoke) return _smoke;
+  const S = 128;
+  const c = canvas(S, S), g = c.getContext('2d');
+  const r = new RNG('smoke');
+  for (let i = 0; i < 18; i++) {
+    const x = S / 2 + r.normal() * 14, y = S / 2 + r.normal() * 14, rad = r.float(18, 40);
+    const gr = g.createRadialGradient(x, y, 0, x, y, rad);
+    gr.addColorStop(0, 'rgba(255,255,255,0.22)');
+    gr.addColorStop(1, 'rgba(255,255,255,0)');
+    g.fillStyle = gr;
+    g.fillRect(0, 0, S, S);
+  }
+  _smoke = new THREE.CanvasTexture(c);
+  _smoke.colorSpace = THREE.SRGBColorSpace;
+  return _smoke;
+}
