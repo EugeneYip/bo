@@ -26,7 +26,7 @@ export default function build(b, def) {
     const dx = p.x - def.pos.x, dz = p.z - def.pos.z;
     return { x: dx * cos - dz * sin, z: dx * sin + dz * cos };
   };
-  const concrete = b.lib.variant('concrete', 'zk_concrete', { flood: { color: 0x5d9bff, intensity: 1.5, y0: -2, y1: 86, top: 0.55 } });
+  const concrete = b.lib.variant('concrete', 'zk_concrete', { rgb: [1.55, 1.7, 2.2], flood: { color: 0x5d9bff, intensity: 1.5, y0: -2, y1: 86, top: 0.55 } });
   const cable = 'cable';
 
   // towers at northing 625 (south, Boston side) and 775 (north, Charlestown side)

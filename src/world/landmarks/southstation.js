@@ -21,7 +21,7 @@ export default function build(b) {
     const am = (a0 + a1) / 2;
     const seg = 2 * R * Math.sin((a1 - a0) / 2);
     b.at({ x: CX + Math.sin(am) * (R - DW / 2), z: CZ + Math.cos(am) * (R - DW / 2), ry: am }, () => {
-      b.box(seg * ((R - DW / 2) / R) + 0.6, H, DW, granite, { y0: 0 });
+      b.box(seg + 0.5, H, DW, granite, { y0: 0 });
     });
     b.at({ x: CX + Math.sin(am) * R, z: CZ + Math.cos(am) * R, ry: am }, () => {
       b.quad(seg * 0.42, 2.8, 'winSashDark', { y: 7.8, z: 0.02, uvRect: [0, 0, 0.5, 1] });
@@ -31,6 +31,10 @@ export default function build(b) {
     });
   }
   b.collider(CX + 6, H / 2, CZ + 6, 9, H / 2, 9, Math.PI / 4);
+  // cornice, string course and attic band following the curve
+  b.lathe([[R - DW, 0], [R + 0.05, 0], [R + 0.45, 0.4], [R + 0.85, 0.9], [R + 0.25, 1.1], [R - DW, 1.1]], granite, { x: CX, y: H - 1.4, z: CZ, seg: 24, phiStart: 0, phiLength: Math.PI / 2 });
+  b.lathe([[R - DW, 0], [R - 0.45, 0], [R - 0.45, 1.6], [R - DW, 1.6]], granite, { x: CX, y: H - 0.3, z: CZ, seg: 24, phiStart: 0, phiLength: Math.PI / 2 });
+
   // colonnade on the curve (second to fourth floor), entablature, attic
   for (let i = 0; i <= 6; i++) {
     const a = (i / 6) * (Math.PI / 2) * 0.8 + 0.1 * (Math.PI / 2);
