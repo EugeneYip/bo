@@ -106,7 +106,7 @@ gl_FragColor = vec4(outgoingLight, mix(diffuseColor.a, 1.0, vfres * 0.85));`]],
   mats.wheel = new THREE.MeshStandardMaterial({ map: detail.map, roughnessMap: detail.orm, metalnessMap: detail.orm, roughness: 1, metalness: 1, vertexColors: true });
 
   // ---- lamps: lens base colour + emissive pattern scaled per lamp type and instance state
-  mats.lights = new THREE.MeshStandardMaterial({ map: la.map, emissiveMap: la.emissive, emissive: 0xffffff, roughness: 0.12, metalness: 0.15, envMapIntensity: 1.2 });
+  mats.lights = new THREE.MeshStandardMaterial({ map: la.map, emissiveMap: la.emissive, emissive: 0xffffff, roughness: 0.16, metalness: 0.0, envMapIntensity: 0.55 });
   mats.lights.onBeforeCompile = (sh) => {
     inject(sh, {
       vsHead: 'attribute vec4 aLight;\nvarying vec4 vLight;\nvarying float vSideX;\n',
@@ -125,8 +125,8 @@ gl_FragColor = vec4(outgoingLight, mix(diffuseColor.a, 1.0, vfres * 0.85));`]],
   if (band < 0.5) k = mix(0.18, 5.0, head);
   else if (band < 1.5) k = 2.6;
   else if (band < 2.5) k = myInd * 6.0;
-  else if (band < 3.5) k = 0.25 + head * 1.1 + brake * 4.5;
-  else if (band < 4.5) k = brake * 6.0;
+  else if (band < 3.5) k = 0.3 + head * 0.9 + brake * 2.4;
+  else if (band < 4.5) k = brake * 3.2;
   else if (band < 5.5) k = rev * 3.5;
   else if (band < 6.5) k = myInd * 6.0;
   else {

@@ -575,6 +575,7 @@ export function createVehicles(ctx) {
     fx,
     env,
     fleet,
+    parked,
   };
   ctx.vehicles = api;
   ctx.traffic = traffic;

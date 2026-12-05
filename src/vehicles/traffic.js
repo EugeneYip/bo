@@ -19,7 +19,7 @@ export function createTraffic(ctx, vs) {
   const cars = [];
   const S = ctx.quality.settings;
   let target = S.trafficCount ?? 30;
-  const R_SPAWN = Math.min(260, (S.drawDistance ?? 750) * 0.3 + 40);
+  const R_SPAWN = Math.min(210, (S.drawDistance ?? 750) * 0.2 + 40);
   const R_DESPAWN = R_SPAWN * 1.3;
   const R_PHYS = 70;
   let lastFocus = null;
@@ -183,7 +183,8 @@ export function createTraffic(ctx, vs) {
     const rMin = near ? 8 : R_SPAWN * 0.55, rMax = near ? R_SPAWN * 0.9 : R_SPAWN;
     for (let attempt = 0; attempt < 12; attempt++) {
       const ang = rng.float(0, Math.PI * 2);
-      const rad = rng.float(rMin, rMax);
+      const u = rng.next();
+      const rad = rMin + (rMax - rMin) * (near ? u * u : u);
       const px = f.x + Math.cos(ang) * rad, pz = f.z + Math.sin(ang) * rad;
       const cands = net.near(px, pz, 30).filter(([l]) => usable.has(l));
       if (!cands.length) continue;
@@ -255,9 +256,21 @@ export function createTraffic(ctx, vs) {
         }
       }
     }
-    // signal at the end of the current lane
+    // signals: the street-props controller (keeps us in sync with the drawn signal heads) when
+    // present, else the road graph node at the end of the current lane
+    const sigs = ctx.props?.signals;
     const node = seg.lane?.endNode;
-    if (node && node.signal) {
+    if (sigs && typeof sigs.query === 'function') {
+      const sq = sigs.query(car.x, car.z, -Math.sin(car.yaw), -Math.cos(car.yaw), 60);
+      if (sq && sq.state !== 'green') {
+        const toLine = sq.distance - half;
+        const canStop = toLine > (car.v * car.v) / (2 * 4.5);
+        if ((sq.state === 'red' || canStop) && toLine > -1 && toLine < gap) {
+          gap = Math.max(0.01, toLine);
+          vLead = 0;
+        }
+      }
+    } else if (node && node.signal) {
       samplePath(car, seg.len - car.s, _p);
       const st = signalState(node, Math.atan2(-_p.tx, -_p.tz), time, seg.lane.edge);
       const toLine = seg.len - car.s - half - 1.5;

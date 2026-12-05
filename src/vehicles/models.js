@@ -293,8 +293,15 @@ export function buildModel(id, spec, detail = 1) {
 
   if (!isBus && !isBoat) {
     // main grille + lower intake
-    const gH = (fTop - fBot) * (isTruck || spec.grille === 'bars' ? 0.36 : 0.26);
-    const gY = fTop - gH / 2 - (fTop - fBot) * 0.12;
+    // align the grille with the headlight band (same heights as the lamp patches below)
+    const fb0 = surf.params(0.12);
+    const hy1 = fb0.yBelt - (isTruck ? 0.06 : 0.035), hy0 = hy1 - (style === 'square' ? 0.2 : 0.13);
+    surf.point(0, tAtHeight(surf, 0.12, hy0), 1, _p);
+    const gy0 = _p.y;
+    surf.point(0, tAtHeight(surf, 0.12, hy1), 1, _p);
+    const gy1 = _p.y;
+    const gH = Math.max(0.08, (gy1 - gy0) * (isTruck || spec.grille === 'bars' ? 1.6 : 0.9));
+    const gY = gy1 - gH / 2 - 0.012;
     const gW = fcapW * (spec.grille === 'bars' ? 1.15 : 1.0);
     capRect(det, 0, gY, gW, gH, fz - 0.002, -1, grilleR);
     // grille surround
