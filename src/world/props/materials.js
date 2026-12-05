@@ -104,7 +104,8 @@ ${NOISE_GLSL}`,
       .replace(
         '#include <color_fragment>',
         /* glsl */ `#include <color_fragment>
-float grime = vSurf.w;
+float pStone = step(1.5, vSurf.w);
+float grime = vSurf.w - 2.0 * pStone;
 float pn1 = pNoise3(vObj * 7.0 + vSeed * 37.0);
 float pn2 = pNoise3(vObj * 31.0 + 3.7);
 float pLow = 1.0 - smoothstep(0.0, 0.55, vObj.y);
@@ -112,20 +113,47 @@ float pStreak = pNoise3(vec3(vObj.x * 22.0, vObj.y * 2.5, vObj.z * 22.0) + vSeed
 float pDirt = clamp((pn1 - 0.35) * 0.6 + pLow * 0.45 + (pStreak - 0.5) * 0.25, 0.0, 1.0);
 diffuseColor.rgb *= mix(vec3(1.0), mix(vec3(1.03, 1.02, 1.0), vec3(0.62, 0.56, 0.48), pDirt), grime * 0.85);
 diffuseColor.rgb *= 1.0 + (vSeed - 0.5) * 0.1 * grime;
+// granite grain: dense black mica flecks, milky feldspar, faint warm grains, cloudy mottling.
+// Grain contrast fades out once it would alias (the average tone is kept).
+float pGrain = 0.0;
+float pMica = 0.0;
+if (pStone > 0.5) {
+  vec3 gp = vObj * 150.0;
+  float gA = clamp(1.6 - length(fwidth(gp)) * 0.9, 0.0, 1.0);
+  float g1 = pNoise3(gp);
+  float g2 = pNoise3(gp * 0.83 + 17.3);
+  float g3 = pNoise3(gp * 0.6 + 41.9);
+  float cloud = pNoise3(vObj * 2.3 + 5.0) * 0.6 + pNoise3(vObj * 9.0) * 0.4;
+  pMica = smoothstep(0.6, 0.68, g1) * gA;
+  float spar = smoothstep(0.62, 0.7, g2) * gA;
+  float warm = smoothstep(0.66, 0.72, g3) * gA;
+  vec3 c = diffuseColor.rgb * (0.95 + cloud * 0.1);
+  c *= mix(1.0, 0.96, 1.0 - gA); // keep the mean tone when grain fades
+  c = mix(c, c * vec3(0.3, 0.3, 0.32), pMica * 0.75);
+  c = mix(c, min(c * 1.3 + vec3(0.06), vec3(1.0)), spar * 0.8);
+  c = mix(c, c * vec3(1.12, 0.98, 0.9), warm * 0.6);
+  // coarser fleck band so the stone still reads speckled at mid range
+  vec3 gq = vObj * 46.0;
+  float gB = clamp(1.6 - length(fwidth(gq)) * 0.9, 0.0, 1.0);
+  float m2 = smoothstep(0.64, 0.7, pNoise3(gq + 3.1)) * gB * (1.0 - gA * 0.6);
+  c = mix(c, c * 0.55, m2 * 0.3);
+  diffuseColor.rgb = c;
+  pGrain = (pMica - spar * 0.5) * 0.5 + g2 * 0.25 + cloud * 0.25;
+}
 float pCh = vSurf.z;`,
       )
       .replace(
         '#include <roughnessmap_fragment>',
-        /* glsl */ `float roughnessFactor = clamp(vSurf.x + ((pn2 - 0.5) * 0.22 + pDirt * 0.25) * grime, 0.03, 1.0);`,
+        /* glsl */ `float roughnessFactor = clamp(vSurf.x + ((pn2 - 0.5) * 0.22 + pDirt * 0.25) * grime - pMica * 0.35, 0.03, 1.0);`,
       )
       .replace('#include <metalnessmap_fragment>', /* glsl */ `float metalnessFactor = vSurf.y * (1.0 - pDirt * 0.5 * grime);`)
       .replace(
         '#include <normal_fragment_maps>',
         /* glsl */ `#include <normal_fragment_maps>
 {
-  float bumpFade = (1.0 - smoothstep(4.0, 22.0, length(vViewPosition))) * grime;
+  float bumpFade = (1.0 - smoothstep(4.0, 22.0, length(vViewPosition))) * max(grime, pStone * 0.8);
   if (bumpFade > 0.01) {
-    float h = pNoise3(vObj * 85.0) * 0.6 + pn2 * 0.4;
+    float h = mix(pNoise3(vObj * 85.0) * 0.6 + pn2 * 0.4, pGrain * 0.55, pStone);
     vec3 vSigmaX = normalize(dFdx(-vViewPosition));
     vec3 vSigmaY = normalize(dFdy(-vViewPosition));
     vec3 R1 = cross(vSigmaY, normal);

@@ -60,8 +60,9 @@ export const S = {
   chrome: { color: 0xd8dde0, rough: 0.12, metal: 1, grime: 0.2 },
   brass: { color: 0xb08a3e, rough: 0.3, metal: 0.95, grime: 0.6 },
   copper: { color: 0x5f9a85, rough: 0.7, metal: 0.1, grime: 1 }, // verdigris patina
-  granite: { color: 0x8f8a84, rough: 0.82, metal: 0, grime: 1 },
-  graniteDark: { color: 0x6b6762, rough: 0.85, metal: 0, grime: 1 },
+  // stone presets store grime + 2: the shader adds granite grain (mica, feldspar, quartz) + relief
+  granite: { color: 0xa3a19d, rough: 0.72, metal: 0, grime: 2.4 },
+  graniteDark: { color: 0x7a7976, rough: 0.76, metal: 0, grime: 2.45 },
   concrete: { color: 0xa39e95, rough: 0.92, metal: 0, grime: 1 },
   rubber: { color: 0x1a1a1a, rough: 0.85, metal: 0, grime: 0.3 },
   plasticBlack: { color: 0x202224, rough: 0.55, metal: 0, grime: 0.5 },
