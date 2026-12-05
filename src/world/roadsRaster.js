@@ -98,7 +98,7 @@ export function buildRaster(g, bat, lots) {
     }
   }
   // bridge decks (anything raised well above the street on deck materials)
-  pass((mk) => mk === 'asphalt' || mk === 'concrete', (mk, y) => (y > 0.45 ? { v: F_BRIDGE, or: true } : null));
+  pass((mk) => mk === 'asphalt' || mk === 'concrete' || mk === 'wood', (mk, y) => (y > 0.45 ? { v: F_BRIDGE, or: true } : null));
   // building lots
   for (const lot of lots) {
     const p = lot.poly;
@@ -112,5 +112,8 @@ export function buildRaster(g, bat, lots) {
     }
     return data[j * W + i];
   };
-  return { at, W, H, minX, minZ, RES, data };
+  const orPoly = (pts, flag) => {
+    for (let k = 1; k + 1 < pts.length; k++) fillTri(pts[0].x, pts[0].z, pts[k].x, pts[k].z, pts[k + 1].x, pts[k + 1].z, flag, true);
+  };
+  return { at, orPoly, W, H, minX, minZ, RES, data };
 }

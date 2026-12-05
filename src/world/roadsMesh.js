@@ -437,7 +437,9 @@ export function buildStreets(g, blocksData, bat, { districtAt, mats, quality }) 
     const pw = 2.2;
     const pl = offsetPolylineMiter(c, -pw, 2), pr = offsetPolylineMiter(c, pw, 2);
     const pb = bat.get('path', mid.x, mid.z);
-    addRows(pb, [pl.map((p, i) => ({ x: p.x, y: CURB, z: p.z, u: cc[i] / TILE.path, v: 0 })), pr.map((p, i) => ({ x: p.x, y: CURB, z: p.z, u: cc[i] / TILE.path, v: (2 * pw) / TILE.path }))]);
+    addRows(pb, [pl.map((p, i) => ({ x: p.x, y: CURB + 0.004, z: p.z, u: cc[i] / TILE.path, v: 0 })), pr.map((p, i) => ({ x: p.x, y: CURB + 0.004, z: p.z, u: cc[i] / TILE.path, v: (2 * pw) / TILE.path }))]);
+    edging(bat.get('curb', mid.x, mid.z), pl, pl.map(() => CURB), -1);
+    edging(bat.get('curb', mid.x, mid.z), pr, pr.map(() => CURB), 1);
     e.mall = { a0, a1, half, path: pw };
   }
 
@@ -446,7 +448,7 @@ export function buildStreets(g, blocksData, bat, { districtAt, mats, quality }) 
     if (e.markings === 'none' && !e.cwA && !e.cwB) continue;
     const lay = e.layout || laneLayout(e);
     const hw = e.width / 2;
-    const age = 0.55 + hash2(e.id, 3, 99) * 0.45;
+    const age = 0.72 + hash2(e.id, 3, 99) * 0.28;
     const W = [...white.slice(0, 3), age], Y = [...yellow.slice(0, 3), age];
     const s0 = e.setA, s1 = e.length - e.setB;
     const l0 = s0 + (e.cwA ? e.cwA + 1.9 : 0.6), l1 = s1 - (e.cwB ? e.cwB + 1.9 : 0.6);
@@ -527,8 +529,10 @@ export function buildStreets(g, blocksData, bat, { districtAt, mats, quality }) 
           if (a !== null && a !== undefined) markRect(mb, f, (a + c) / 2, 0, c - a, 0.45, W);
           // turn arrows for multi-lane approaches at signals
           const nIn = e.oneway ? (end === 'B' ? per : 0) : per;
-          if (node.signal && nIn >= 2) {
-            const za = zs + dirIn * 7;
+          const major = e.type === 'avenue' || e.type === 'boulevard' || e.type === 'bridge';
+          if (node.signal && (nIn >= 2 || (nIn === 1 && major))) for (const back of [7, 31]) {
+            const za = zs + dirIn * back;
+            if (back > 7 && Math.abs(s1 - s0) < 70) continue;
             if (za > s0 && za < s1) {
               const fa = edgeFrame(e, za);
               for (let k = 0; k < nIn; k++) {
@@ -537,7 +541,7 @@ export function buildStreets(g, blocksData, bat, { districtAt, mats, quality }) 
                 else off = end === 'B' ? M / 2 + lay.laneW * (k + 0.5) : -(M / 2 + lay.laneW * (k + 0.5));
                 const inner = e.oneway ? k === 0 : k === 0;
                 const outer = k === nIn - 1;
-                const kind = inner ? DECAL.arrowSL : outer ? DECAL.arrowSR : DECAL.arrowS;
+                const kind = nIn === 1 ? DECAL.arrowS : inner ? DECAL.arrowSL : outer ? DECAL.arrowSR : DECAL.arrowS;
                 // arrow points toward the node: travel direction = -dirIn along the edge param
                 decalRect(bat.get('decal:over', fa.x, fa.z, 'decal'), fa, off, 0, 1.15, 3.2, kind, [...white.slice(0, 3), age], -dirIn);
               }
@@ -545,6 +549,28 @@ export function buildStreets(g, blocksData, bat, { districtAt, mats, quality }) 
           }
         }
       }
+    }
+  }
+
+  // ---------------- mall-to-mall crosswalks across the junction box (Comm Ave) ----------------
+  for (const e of g.edges) {
+    if (!e.mall) continue;
+    const age = 0.75 + hash2(e.id, 7, 98) * 0.25;
+    const W2 = [...white.slice(0, 3), age];
+    for (const end of ['A', 'B']) {
+      const nid = end === 'A' ? e.a : e.b;
+      const n = g.nodes[nid];
+      if (n.inc.length < 3 || !n.inc.some((it) => it.edge !== e.id && g.edges[it.edge].mall)) continue;
+      const S = end === 'A' ? e.setA : e.setB;
+      if (S < 2) continue;
+      const dir = end === 'A' ? 1 : -1;
+      const sAt = (d) => (end === 'A' ? d : e.length - d);
+      const half = e.mall.path + 0.2;
+      const fm = edgeFrame(e, sAt(S / 2));
+      const mb = (x, z) => bat.get('marks', x, z, 'mark');
+      for (const lat of [-half, half]) markRect(mb, fm, lat, 0, 0.3, S - 0.4, W2);
+      for (let d = 0.6; d < S - 0.4; d += 1.2) markRect(mb, edgeFrame(e, sAt(d)), 0, 0, 2 * half - 0.6, 0.6, W2);
+      void dir;
     }
   }
 
@@ -562,7 +588,7 @@ export function buildStreets(g, blocksData, bat, { districtAt, mats, quality }) 
         decalRect(bat.get('decal:over', f.x, f.z, 'decal'), { ...f, y: f.y }, off, 0, 0.78, 0.78, DECAL.manhole, [1, 1, 1, 1], 1, rng.float(0, 6.28));
       }
       // utility patches (under the paint)
-      for (let s = s0 + rng.float(0, 30); s < s1; s += rng.float(35, 90) / dens) {
+      for (let s = s0 + rng.float(0, 20); s < s1; s += rng.float(18, 48) / dens) {
         const f = edgeFrame(e, s);
         const w = rng.float(1.2, Math.min(4, e.width * 0.4)), l = rng.float(1.5, 6);
         const off = rng.float(-e.width / 2 + w / 2, e.width / 2 - w / 2);
@@ -697,6 +723,19 @@ function markLine(mb, e, off, w, s0, s1, col, dash) {
       triUp(bk, i0, i3, i2);
     }
   }
+}
+
+/** Granite path edging: a 10 cm strip standing 3 cm proud along `pts`, on the outward side. */
+export function edging(b, pts, ys, outward, w = 0.1, h = 0.03) {
+  if (pts.length < 2) return;
+  const out = offsetPolylineMiter(pts, outward * w, 2);
+  const cum = cumLengths(pts);
+  addRows(b, [
+    pts.map((p, i) => ({ x: p.x, y: ys[i] + h, z: p.z, u: cum[i] / TILE.granite, v: 0 })),
+    out.map((p, i) => ({ x: p.x, y: ys[i] + h, z: p.z, u: cum[i] / TILE.granite, v: w / TILE.granite })),
+  ]);
+  addWall(b, pts, ys.map((y) => y + h), ys.map((y) => y - 0.02), -outward, 1, 1);
+  addWall(b, out, ys.map((y) => y + h), ys.map((y) => y - 0.02), outward, 1, 1);
 }
 
 /** Painted line along an arbitrary polyline of {x, y, z} (e.g. the Freedom Trail across asphalt). */

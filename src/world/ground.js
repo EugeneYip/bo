@@ -1,5 +1,5 @@
 import { offsetPolylineMiter, cumLengths, pointInPoly, polyArea, polyBounds } from './geom.js';
-import { addPoly, addWall, addRows, CURB } from './roadsMesh.js';
+import { addPoly, addWall, addRows, edging, CURB } from './roadsMesh.js';
 import { TILE } from './roadsConst.js';
 import { fbm2 } from '../core/rng.js';
 
@@ -51,7 +51,7 @@ export function waterLoops(water) {
  * Build all ground geometry into the batcher.
  * raisedAt(x, z) -> true when the point lies inside a raised (curb height) block fill.
  */
-export function buildGround({ bat, blocks, parks, water, raisedAt, quality }) {
+export function buildGround({ bat, blocks, parks, water, raisedAt, quality, ramps = [] }) {
   const loops = waterLoops(water);
   const info = { loops, colliders: { base: null }, walls: [] };
 
@@ -133,6 +133,46 @@ export function buildGround({ bat, blocks, parks, water, raisedAt, quality }) {
     addPoly(rb, q, null, deep ? BED_Y : -2.2, (x, z) => [x / 8, z / 8]);
   }
 
+  // --- boat ramps (duck tours): resolve the bank crossing of each ramp axis ---
+  info.ramps = [];
+  for (const r of ramps) {
+    const dl = Math.hypot(r.dir.x, r.dir.z) || 1;
+    const d = { x: r.dir.x / dl, z: r.dir.z / dl }, nrm = { x: -d.z, z: d.x };
+    let t = 0;
+    while (t < 80 && !water.some((w) => pointInPoly(r.start.x + d.x * t, r.start.z + d.z * t, w.poly))) t += 0.25;
+    const bank = { x: r.start.x + d.x * t, z: r.start.z + d.z * t };
+    const end = { x: bank.x + d.x * r.len, z: bank.z + d.z * r.len };
+    info.ramps.push({ id: r.id, start: r.start, bank, end, d, nrm, w: r.w, len: r.len, drop: r.drop, apron: t });
+  }
+  // wall pieces of segment a-c outside every ramp corridor (parameter intervals in 0..1)
+  const outsideRamps = (a, c) => {
+    let pieces = [[0, 1]];
+    for (const R of info.ramps) {
+      const q = (p) => (p.x - R.bank.x) * R.nrm.x + (p.z - R.bank.z) * R.nrm.z;
+      const u = (p) => (p.x - R.bank.x) * R.d.x + (p.z - R.bank.z) * R.d.z;
+      const qa = q(a), qc = q(c), hw = R.w / 2 + 0.3;
+      if (Math.abs(qc - qa) < 1e-6) continue;
+      let t0 = (-hw - qa) / (qc - qa), t1 = (hw - qa) / (qc - qa);
+      if (t0 > t1) [t0, t1] = [t1, t0];
+      t0 = Math.max(0, t0);
+      t1 = Math.min(1, t1);
+      if (t1 <= t0) continue;
+      const tm = (t0 + t1) / 2;
+      const um = u({ x: a.x + (c.x - a.x) * tm, z: a.z + (c.z - a.z) * tm });
+      if (um < -4 || um > R.len) continue;
+      const next = [];
+      for (const [p0, p1] of pieces) {
+        if (t1 <= p0 || t0 >= p1) next.push([p0, p1]);
+        else {
+          if (t0 > p0) next.push([p0, t0]);
+          if (t1 < p1) next.push([t1, p1]);
+        }
+      }
+      pieces = next;
+    }
+    return pieces;
+  };
+
   // --- embankments: granite wall facing the water + coping on the land side ---
   for (const loop of loops) {
     const small = Math.abs(polyArea(loop)) < 20000;
@@ -150,6 +190,17 @@ export function buildGround({ bat, blocks, parks, water, raisedAt, quality }) {
       const landX = mx - rx * f * 1.2, landZ = mz - rz * f * 1.2;
       if (landX < INNER.minX + 5 || landX > INNER.maxX - 5 || landZ < INNER.minZ + 5 || landZ > INNER.maxZ - 5) continue;
       const top = (raisedAt(landX, landZ) ? CURB : 0) + 0.12;
+      for (const [t0, t1] of outsideRamps(a, c)) {
+        if (t1 - t0 < 1e-3) continue;
+        const A = { x: a.x + dx * t0, z: a.z + dz * t0 }, C = { x: a.x + dx * t1, z: a.z + dz * t1 };
+        embank(A, C, rx, rz, f, top, bed, mx, mz);
+      }
+      info.walls.push({ a, c, top, bed, f });
+    }
+  }
+  function embank(a, c, rx, rz, f, top, bed, mx, mz) {
+    const L = Math.hypot(c.x - a.x, c.z - a.z);
+    {
       const wb = bat.get('wall', mx, mz);
       addWall(wb, [a, c], top, bed, f, 1 / 2.4, 1 / 2.4);
       // coping: top strip 0.55 m onto the land side + small inner face
@@ -161,7 +212,36 @@ export function buildGround({ bat, blocks, parks, water, raisedAt, quality }) {
         [{ x: a2.x, y: top, z: a2.z, u: 0, v: ins / TILE.granite }, { x: c2.x, y: top, z: c2.z, u: L / TILE.granite, v: ins / TILE.granite }],
       ]);
       addWall(cb, [a2, c2], top, top - 0.14, -f, 1 / TILE.granite, 1 / TILE.granite);
-      info.walls.push({ a, c, top, bed, f });
+    }
+  }
+
+  // ramp slabs: concrete apron across the verge, sloped slab into the water, side walls
+  for (const R of info.ramps) {
+    const hw = R.w / 2;
+    const P = (o, u) => ({ x: R.bank.x + R.d.x * u + R.nrm.x * o, z: R.bank.z + R.d.z * u + R.nrm.z * o });
+    const n = 8;
+    const rows = [-hw, hw].map((o) => Array.from({ length: n + 1 }, (_, k) => {
+      const u = (R.len * k) / n;
+      const q = P(o, u);
+      return { x: q.x, y: -(R.drop * k) / n, z: q.z, u: u / 3, v: (o + hw) / 3 };
+    }));
+    addRows(bat.get('concrete:ramp', R.bank.x, R.bank.z), rows);
+    const wb = bat.get('wall', R.bank.x, R.bank.z);
+    for (const [o, f] of [[-hw, -1], [hw, 1]]) {
+      const pts = Array.from({ length: n + 1 }, (_, k) => P(o, (R.len * k) / n));
+      const ys = pts.map((_, k) => -(R.drop * k) / n);
+      // outward-facing side wall: right of travel is +nrm
+      addWall(wb, pts, ys.map((y) => y + 0.25), BED_Y, f, 0.4, 0.4);
+      addWall(wb, pts, ys.map((y) => y + 0.25), ys, -f, 0.4, 0.4);
+      addRows(bat.get('curb', R.bank.x, R.bank.z), [
+        pts.map((q, k) => ({ x: q.x, y: ys[k] + 0.25, z: q.z, u: k, v: 0 })),
+        pts.map((q, k) => ({ x: q.x + R.nrm.x * f * 0.3, y: ys[k] + 0.25, z: q.z + R.nrm.z * f * 0.3, u: k, v: 0.3 })),
+      ]);
+    }
+    if (R.apron > 0.5) {
+      const A0 = (o) => ({ x: R.start.x + R.nrm.x * o, z: R.start.z + R.nrm.z * o });
+      const quad = [A0(-hw - 1.5), A0(hw + 1.5), P(hw, 0), P(-hw, 0)];
+      addPoly(bat.get('parkingLow', R.start.x, R.start.z), quad, null, 0.003, (x, z) => [x / 5, z / 5]);
     }
   }
 
@@ -191,6 +271,7 @@ export function buildGround({ bat, blocks, parks, water, raisedAt, quality }) {
   // --- park footpaths (footbridges where they cross a pond) ---
   const ponds = water.filter((w) => Math.abs(polyArea(w.poly)) < 40000).map((w) => w.poly);
   info.paths = [];
+  info.footbridges = [];
   for (const p of parks) {
     if (!p.paths) continue;
     for (const path of p.paths) {
@@ -205,12 +286,36 @@ export function buildGround({ bat, blocks, parks, water, raisedAt, quality }) {
       const hw = path.w / 2;
       const L = offsetPolylineMiter(pts, -hw, 2), R = offsetPolylineMiter(pts, hw, 2);
       const cum = cumLengths(pts);
-      const mid = pts[Math.floor(pts.length / 2)];
       const lift = 0.006;
-      addRows(bat.get('path', mid.x, mid.z), [
-        L.map((q, i) => ({ x: q.x, y: ys[i] + lift, z: q.z, u: cum[i] / TILE.path, v: 0 })),
-        R.map((q, i) => ({ x: q.x, y: ys[i] + lift, z: q.z, u: cum[i] / TILE.path, v: path.w / TILE.path })),
-      ]);
+      // split into ground runs (stone dust + granite edging) and footbridge runs (timber deck)
+      const raised = ys.map((y) => y > CURB + 0.05);
+      let i0 = 0;
+      for (let i = 1; i <= pts.length; i++) {
+        if (i < pts.length && raised[i] === raised[i0]) continue;
+        const j0 = Math.max(0, i0 - (raised[i0] ? 1 : 0)), j1 = Math.min(pts.length, i + (raised[i0] ? 1 : 0));
+        const idx = [];
+        for (let k = j0; k < j1; k++) idx.push(k);
+        if (idx.length >= 2) {
+          const mid = pts[idx[Math.floor(idx.length / 2)]];
+          const run = (arr) => idx.map((k) => arr[k]);
+          if (raised[i0]) {
+            addRows(bat.get('wood', mid.x, mid.z), [
+              run(L).map((q, n) => ({ x: q.x, y: ys[idx[n]] + lift, z: q.z, u: cum[idx[n]] / 0.6, v: 0 })),
+              run(R).map((q, n) => ({ x: q.x, y: ys[idx[n]] + lift, z: q.z, u: cum[idx[n]] / 0.6, v: path.w / 2.4 })),
+            ]);
+            info.footbridges.push({ pts: run(pts), ys: idx.map((k) => ys[k] + lift), hw, surface: 'wood' });
+          } else {
+            addRows(bat.get('path', mid.x, mid.z), [
+              run(L).map((q, n) => ({ x: q.x, y: ys[idx[n]] + lift, z: q.z, u: cum[idx[n]] / TILE.path, v: 0 })),
+              run(R).map((q, n) => ({ x: q.x, y: ys[idx[n]] + lift, z: q.z, u: cum[idx[n]] / TILE.path, v: path.w / TILE.path })),
+            ]);
+            const eb = bat.get('curb', mid.x, mid.z);
+            edging(eb, run(L), idx.map((k) => ys[k]), -1);
+            edging(eb, run(R), idx.map((k) => ys[k]), 1);
+          }
+        }
+        i0 = i;
+      }
       // footbridge parapets + fascia where raised over water
       for (let i = 1; i < pts.length; i++) {
         if (ys[i] <= CURB + 0.05 && ys[i - 1] <= CURB + 0.05) continue;
