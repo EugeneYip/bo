@@ -14,6 +14,10 @@ const LAYERS = [
   ['tstation', 'Subway stations', 'tstation'],
   ['landmark', 'Landmarks', 'landmark'],
   ['services', 'Hospital · Police', 'hospital'],
+  ['shops', 'Coffee · Food · Shops', 'coffee'],
+  ['rides', 'Taxi · Duck boats', 'taxi'],
+  ['missions', 'Mission starts', 'mission'],
+  ['medallions', 'Medallions', 'collectible'],
   ['trail', 'Freedom Trail', 'trail'],
   ['transit', 'Subway lines', 'transit'],
   ['districts', 'Neighborhoods', 'districts'],
@@ -55,7 +59,9 @@ export function createBigMap(ui, ctx) {
   const legend = el.querySelector('.wf-map-legend ul');
   const scaleBar = el.querySelector('.wf-map-scale');
 
-  const layers = { you: true, waypoint: true, objective: true, tstation: true, landmark: true, services: true, trail: true, transit: false, districts: true };
+  const layers = { you: true, waypoint: true, objective: true, tstation: true, landmark: true, services: true, shops: true, rides: true, missions: true, medallions: true, trail: true, transit: false, districts: true };
+  const LAYER_OF = { tstation: 'tstation', landmark: 'landmark', coffee: 'shops', food: 'shops', shop: 'shops', taxi: 'rides', duck: 'rides', collectible: 'medallions', mission: 'missions' };
+  const layerOf = (p) => LAYER_OF[p.type] || (p.type === 'hospital' || p.type === 'police' ? 'services' : 'missions');
   const view = { cx: 0, cz: 0, scale: 0.8, rot: 0, w: 1, h: 1, dpr: 1 };
   let data = null, dirty = true, raf = 0, open = false, hits = [];
   const keys = new Set();
@@ -82,19 +88,15 @@ export function createBigMap(ui, ctx) {
   }
 
   function renderLegend() {
-    const counts = { tstation: 0, landmark: 0, services: 0 };
-    for (const p of data?.pois || []) {
-      if (p.type === 'tstation') counts.tstation++;
-      else if (p.type === 'landmark') counts.landmark++;
-      else counts.services++;
-    }
+    const counts = { tstation: 0, landmark: 0, services: 0, shops: 0, rides: 0 };
+    for (const p of data?.pois || []) counts[layerOf(p)] = (counts[layerOf(p)] || 0) + 1;
     legend.innerHTML = LAYERS.map(
       ([id, label, sw]) => `<li><button type="button" data-layer="${id}" class="${layers[id] ? 'on' : ''}"><span class="sw sw-${sw}"></span><span class="l">${label}</span>${counts[id] != null ? `<span class="c">${counts[id]}</span>` : ''}</button></li>`,
     ).join('');
     // swatches for icon layers use the real sprites
     for (const [id, , sw] of LAYERS) {
       const span = legend.querySelector(`.sw-${sw}`);
-      const sample = { tstation: { type: 'tstation', lines: ['red', 'green'] }, landmark: { type: 'landmark', glyph: 'dome' }, hospital: { type: 'hospital' } }[sw];
+      const sample = { tstation: { type: 'tstation', lines: ['red', 'green'] }, landmark: { type: 'landmark', glyph: 'dome' }, hospital: { type: 'hospital' }, coffee: { type: 'coffee' }, taxi: { type: 'taxi' }, mission: { type: 'mission' }, collectible: { type: 'collectible' } }[sw];
       if (sample && span) {
         const spr = poiSprite(sample, 16, 2);
         const img = new Image();
@@ -177,8 +179,7 @@ export function createBigMap(ui, ctx) {
     const icon = Math.round(clamp(14 + s * 5, 17, 26));
     const placed = [];
     for (const p of data.pois) {
-      const lay = p.type === 'tstation' ? 'tstation' : p.type === 'landmark' ? 'landmark' : 'services';
-      if (!layers[lay]) continue;
+      if (!layers[layerOf(p)]) continue;
       project(view, p.x, p.z, P);
       if (P.x < -20 || P.y < -20 || P.x > view.w + 20 || P.y > view.h + 20) continue;
       const size = p.type === 'landmark' ? Math.round(Math.max(24, icon * 1.3)) : icon;
@@ -218,8 +219,9 @@ export function createBigMap(ui, ctx) {
       }
     }
     for (const m of ui.markers.values()) {
+      if (!layers[layerOf(m)]) continue;
       project(view, m.x, m.z, P);
-      const spr = poiSprite(m, icon, view.dpr);
+      const spr = poiSprite(m, m.type === 'collectible' ? Math.round(icon * 0.85) : icon, view.dpr);
       const w = spr.width / view.dpr;
       g.drawImage(spr, P.x - w / 2, P.y - w / 2, w, w);
       hits.push({ x: P.x, y: P.y, r: w / 2 + 3, p: m });

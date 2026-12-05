@@ -491,6 +491,17 @@ export function poiSprite(poi, size, dpr) {
   return c;
 }
 
+// Amenity and gameplay badges: square tiles for places, round medallions for game markers.
+const TILE = {
+  coffee: { fill: '#6b4226', glyph: 'cup' },
+  food: { fill: '#c9632a', glyph: 'fork' },
+  shop: { fill: '#2f7a72', glyph: 'bag' },
+  taxi: { fill: '#e2b23a', glyph: 'car', ink: '#16294a' },
+  duck: { fill: '#2f6db5', glyph: 'duck' },
+  mission: { fill: '#b5382a', glyph: 'flag', round: true, rim: '#f0c766' },
+  collectible: { fill: '#9c6b2f', glyph: 'medal', round: true, rim: '#f3d9a4' },
+};
+
 const LINE_COLORS = { red: '#d0402f', green: '#2f8f5b', orange: '#e58a2b', blue: '#2f6db5', silver: '#9aa3ad' };
 
 function drawBadge(g, poi, size) {
@@ -554,6 +565,25 @@ function drawBadge(g, poi, size) {
     g.fillStyle = '#f6eedb';
     g.strokeStyle = '#f6eedb';
     glyph(g, poi.glyph, r * 0.66);
+  } else if (TILE[poi.type]) {
+    const t = TILE[poi.type];
+    if (t.round) {
+      g.beginPath();
+      g.arc(0, 0, r, 0, Math.PI * 2);
+    } else roundRect(g, -r, -r, size, size, r * 0.32);
+    g.fillStyle = t.rim || '#fbf6ea';
+    g.fill();
+    g.shadowColor = 'transparent';
+    const i = r - Math.max(1.4, size * 0.09);
+    if (t.round) {
+      g.beginPath();
+      g.arc(0, 0, i, 0, Math.PI * 2);
+    } else roundRect(g, -i, -i, i * 2, i * 2, i * 0.3);
+    g.fillStyle = t.fill;
+    g.fill();
+    g.fillStyle = t.ink || '#fbf6ea';
+    g.strokeStyle = t.ink || '#fbf6ea';
+    glyph(g, t.glyph, i * 0.72);
   } else {
     g.beginPath();
     g.arc(0, 0, r, 0, Math.PI * 2);
@@ -787,6 +817,91 @@ function glyph(g, type, u) {
       g.closePath();
       g.fill();
       break;
+    case 'cup': // coffee cup with steam
+      g.moveTo(-0.62, -0.2);
+      g.lineTo(0.42, -0.2);
+      g.lineTo(0.32, 0.72);
+      g.lineTo(-0.52, 0.72);
+      g.closePath();
+      g.fill();
+      g.beginPath();
+      g.arc(0.5, 0.15, 0.22, -Math.PI / 2, Math.PI / 2);
+      g.stroke();
+      g.lineWidth = 0.13;
+      g.beginPath();
+      g.moveTo(-0.3, -0.45);
+      g.quadraticCurveTo(-0.45, -0.7, -0.25, -0.95);
+      g.moveTo(0.05, -0.45);
+      g.quadraticCurveTo(-0.1, -0.7, 0.1, -0.95);
+      g.stroke();
+      break;
+    case 'fork': // fork and knife
+      R(-0.5, -0.95, 0.12, 0.62);
+      R(-0.27, -0.95, 0.12, 0.62);
+      R(-0.04, -0.95, 0.12, 0.62);
+      R(-0.5, -0.4, 0.62, 0.18);
+      R(-0.28, -0.3, 0.18, 1.25);
+      g.moveTo(0.35, 0.95);
+      g.lineTo(0.35, -0.95);
+      g.quadraticCurveTo(0.75, -0.6, 0.62, 0.1);
+      g.lineTo(0.52, 0.1);
+      g.lineTo(0.52, 0.95);
+      g.closePath();
+      g.fill();
+      break;
+    case 'bag': // shopping bag
+      R(-0.68, -0.3, 1.36, 1.22);
+      g.lineWidth = 0.16;
+      g.beginPath();
+      g.arc(0, -0.3, 0.36, Math.PI, 0);
+      g.stroke();
+      break;
+    case 'car': // side view
+      g.moveTo(-0.95, 0.35);
+      g.lineTo(-0.95, -0.02);
+      g.lineTo(-0.5, -0.12);
+      g.lineTo(-0.28, -0.55);
+      g.lineTo(0.38, -0.55);
+      g.lineTo(0.62, -0.12);
+      g.lineTo(0.95, -0.02);
+      g.lineTo(0.95, 0.35);
+      g.closePath();
+      g.fill();
+      g.beginPath();
+      g.arc(-0.5, 0.42, 0.22, 0, Math.PI * 2);
+      g.arc(0.5, 0.42, 0.22, 0, Math.PI * 2);
+      g.fill();
+      break;
+    case 'duck': // amphibious tour boat
+      g.moveTo(-0.95, 0.05);
+      g.lineTo(0.95, 0.05);
+      g.lineTo(0.7, 0.55);
+      g.lineTo(-0.8, 0.55);
+      g.closePath();
+      g.fill();
+      R(-0.7, -0.55, 1.2, 0.12);
+      R(-0.65, -0.45, 0.1, 0.5);
+      R(0.35, -0.45, 0.1, 0.5);
+      g.beginPath();
+      g.arc(-0.45, 0.62, 0.2, 0, Math.PI * 2);
+      g.arc(0.45, 0.62, 0.2, 0, Math.PI * 2);
+      g.fill();
+      break;
+    case 'flag': // mission start pennant
+      R(-0.55, -0.95, 0.16, 1.9);
+      g.moveTo(-0.39, -0.95);
+      g.lineTo(0.8, -0.6);
+      g.lineTo(-0.39, -0.22);
+      g.closePath();
+      g.fill();
+      break;
+    case 'medal': // medallion with star
+      g.lineWidth = 0.14;
+      g.arc(0, 0, 0.82, 0, Math.PI * 2);
+      g.stroke();
+      g.restore();
+      star(g, 0, 0.03 * u, 0.6 * u, 0.26 * u, g.fillStyle);
+      return;
     case 'sign': // rooftop sign on a frame
       R(-0.9, -0.85, 1.8, 0.95);
       R(-0.55, 0.1, 0.14, 0.82);

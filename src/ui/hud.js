@@ -580,7 +580,9 @@ export function createUI(ctx) {
 
   function runDemo(mode) {
     ui.objective('Meet Aunt Maureen outside Park Street Station', { target: { x: 196, z: -128 }, title: 'Chapter 1 · Welcome Home' });
-    ui.dialogue('Aunt Maureen', 'There you are! Grab a coffee, then we’re taking the long way ’round the Common.', 30);
+    const say = () => ui.dialogue('Aunt Maureen', 'There you are! Grab a coffee, then we’re taking the long way ’round the Common.', 30);
+    say();
+    ctx.events.on('view:applied', () => !st.dlgCur && say()); // views clear dialogue; keep the demo line
     if (mode !== 'drive') {
       if (mode.includes('tips')) ui.tip(
         'demo-move',
