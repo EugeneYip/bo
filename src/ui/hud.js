@@ -115,7 +115,7 @@ export function createUI(ctx) {
     <div class="wf-bl"></div>
     <div class="wf-prompt"><span class="k"></span><span class="t"></span></div>
     <div class="wf-sub"><b class="who"></b><span class="line"></span></div>
-    <div class="wf-speedo"><div class="dial">${speedoSVG()}</div><div class="read"><b class="v">0</b><small class="u">MPH</small><span class="gear">D</span></div></div>
+    <div class="wf-speedo"><div class="dial">${speedoSVG()}</div><div class="read"><b class="v">0</b><small class="u">MPH</small><span class="gear">D</span></div><div class="wf-limit"><small>Speed<br>limit</small><b>25</b></div><div class="wf-carname"></div></div>
     <div class="wf-wmark"><span class="dia"></span><span class="d"></span><span class="arrow"></span></div>
     <div class="wf-lockhint">${ICONS.target}<span>Click to steer the camera</span></div>
   </div>`);
@@ -129,7 +129,7 @@ export function createUI(ctx) {
     banner: $('.wf-banner'), bannerPre: $('.wf-banner .pt'), bannerH: $('.wf-banner h2'), bannerP: $('.wf-banner p'),
     prompt: $('.wf-prompt'), promptK: $('.wf-prompt .k'), promptT: $('.wf-prompt .t'),
     sub: $('.wf-sub'), subWho: $('.wf-sub .who'), subLine: $('.wf-sub .line'),
-    speedo: $('.wf-speedo'), speedFill: $('.wf-speedo .fill'), needle: $('.wf-speedo .needle'), speedV: $('.wf-speedo .v'), speedU: $('.wf-speedo .u'), gear: $('.wf-speedo .gear'),
+    speedo: $('.wf-speedo'), speedFill: $('.wf-speedo .fill'), needle: $('.wf-speedo .needle'), speedV: $('.wf-speedo .v'), speedU: $('.wf-speedo .u'), gear: $('.wf-speedo .gear'), limit: $('.wf-limit'), limitV: $('.wf-limit b'), carName: $('.wf-carname'),
     wmark: $('.wf-wmark'), wmarkD: $('.wf-wmark .d'), wmarkArrow: $('.wf-wmark .arrow'),
     lockhint: $('.wf-lockhint'),
   };
@@ -170,8 +170,9 @@ export function createUI(ctx) {
   function playerPose() {
     const v = ctx.vehicles?.current;
     const obj = v?.object || v?.mesh || v?.group;
-    const pos = v?.position || obj?.position || ctx.player?.position;
-    const heading = v ? v.heading ?? obj?.rotation?.y ?? 0 : ctx.player?.heading ?? 0;
+    const pos = v ? (typeof v.x === 'number' ? v : v.position || obj?.position) : ctx.player?.position;
+    // car.yaw shares the player's convention (0 = facing north / -z)
+    const heading = v ? v.heading ?? v.yaw ?? obj?.rotation?.y ?? 0 : ctx.player?.heading ?? 0;
     return { x: pos?.x ?? 0, z: pos?.z ?? 0, heading, vehicle: v || null };
   }
   function cameraYaw() {
@@ -197,6 +198,7 @@ export function createUI(ctx) {
     return { kind, night, label, temp, f };
   };
 
+  const LIMITS = { lane: 20, street: 25, avenue: 30, boulevard: 35, highway: 45, bridge: 35 };
   function locate(x, z) {
     let area = null, areaId = null, district = null;
     for (const p of PARKS) {
@@ -226,22 +228,24 @@ export function createUI(ctx) {
       area = district.name;
       areaId = district.id;
     }
-    let street = '', sd = 45;
+    let street = '', sd = 45, type = '';
     for (const r of ROADS) {
       const d = distToPolyline(x, z, r.pts);
       if (d < sd) {
         sd = d;
         street = r.name;
+        type = r.type;
       }
     }
     street = street.replace(/ (Cambridge|Charlestown|Seaport|South)$/, '');
-    return { area: area || 'Boston', areaId, district, street };
+    return { area: area || 'Boston', areaId, district, street, type };
   }
 
   function updateLocation(force) {
     const p = playerPose();
     const loc = locate(p.x, p.z);
     st.street = loc.street;
+    st.limitMph = LIMITS[loc.type] || 25;
     if (loc.district?.id !== st.districtId) {
       st.districtId = loc.district?.id || null;
       ui.progress.visitDistrict(st.districtId);
@@ -742,6 +746,11 @@ export function createUI(ctx) {
     setText(el.speedU, metric ? 'KM/H' : 'MPH');
     const gear = data.gear === -1 || data.reverse ? 'R' : data.gear === 0 ? 'N' : data.gear != null ? String(data.gear) : 'D';
     setText(el.gear, gear);
+    setText(el.carName, data.spec?.label || data.label || '');
+    // posted limit from the street class under the car (Boston: 25 unless signed otherwise)
+    const lim = metric ? Math.round((st.limitMph || 25) * 1.609 / 5) * 5 : st.limitMph || 25;
+    setText(el.limitV, String(lim));
+    toggleClass(el.limit, 'over', st.speedShown > (st.limitMph || 25) + 7);
   }
 
   function updateWorldMarker(pose) {

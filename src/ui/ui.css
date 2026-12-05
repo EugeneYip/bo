@@ -207,6 +207,11 @@
 /* speedometer */
 .wf-speedo { position: absolute; right: var(--padR); bottom: var(--padB); width: 12.5em; height: 12.5em; opacity: 0; transform: translateY(1em) scale(0.96); transition: opacity 0.3s, transform 0.35s; }
 .wf-speedo.on { opacity: 1; transform: none; }
+.wf-limit { position: absolute; right: calc(100% + 0.7em); bottom: 1.4em; width: 3.3em; padding: 0.35em 0 0.3em; text-align: center; color: #111; background: #f7f5ef; border-radius: 0.3em; box-shadow: inset 0 0 0 0.14em #f7f5ef, inset 0 0 0 0.24em #111, 0 0.3em 0.9em rgba(0, 0, 0, 0.45); transition: transform 0.2s; }
+.wf-limit small { display: block; font: 700 0.56em/1.05 var(--disp); letter-spacing: 0.06em; text-transform: uppercase; }
+.wf-limit b { display: block; margin-top: 0.05em; font: 800 1.75em/1 var(--disp); font-variant-numeric: tabular-nums; }
+.wf-limit.over { transform: scale(1.06); box-shadow: inset 0 0 0 0.14em #f7f5ef, inset 0 0 0 0.24em #111, 0 0 0 0.18em var(--brick-hi), 0 0.3em 0.9em rgba(0, 0, 0, 0.45); }
+.wf-carname { position: absolute; left: 0; right: 0; bottom: 0.55em; text-align: center; font: 600 0.72em/1 var(--disp); letter-spacing: 0.2em; text-transform: uppercase; color: rgba(243, 234, 215, 0.8); text-shadow: 0 1px 2px rgba(0, 0, 0, 0.8); }
 .wf-speedo .dial, .wf-speedo svg { width: 100%; height: 100%; display: block; }
 .wf-speedo .bg { fill: rgba(10, 20, 36, 0.78); stroke: rgba(243, 234, 215, 0.14); stroke-width: 1; }
 .wf-speedo .track { fill: none; stroke: rgba(243, 234, 215, 0.1); stroke-width: 7; }
