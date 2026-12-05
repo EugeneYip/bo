@@ -18,8 +18,10 @@ export function createTraffic(ctx, vs) {
   const rng = new RNG('traffic-v1');
   const cars = [];
   const S = ctx.quality.settings;
-  let target = S.trafficCount ?? 30;
-  const R_SPAWN = Math.min(210, (S.drawDistance ?? 750) * 0.2 + 40);
+  // instanced LOD1 cars are cheap: run denser than the tier's nominal count, concentrated near the focus
+  const DENSITY = 1.35;
+  let target = Math.round((S.trafficCount ?? 30) * DENSITY);
+  const R_SPAWN = Math.min(180, (S.drawDistance ?? 750) * 0.15 + 40);
   const R_DESPAWN = R_SPAWN * 1.3;
   const R_PHYS = 70;
   const sigTime = () => ctx.engine.time ?? time; // same clock as the street-props signal heads
@@ -73,6 +75,10 @@ export function createTraffic(ctx, vs) {
     car.s = s;
     car.v = lane.speed * r.float(0.55, 0.9);
     car.vMul = r.float(0.82, 1.06) * (type === 'bus' || type === 'van' ? 0.85 : 1);
+    // per-driver temperament: following distance, headway and launch vary so queues never look cloned
+    car.idmA = car.spec.kind === 'car' ? r.float(1.6, 2.7) : r.float(1.0, 1.5);
+    car.idmS0 = r.float(1.5, 3.6);
+    car.idmT = r.float(0.85, 1.9);
     car.acc = 0;
     car.wait = 0;
     car.honk = 0;
@@ -181,12 +187,12 @@ export function createTraffic(ctx, vs) {
   function trySpawn(near) {
     const f = ctx.focus || ctx.engine.camera.position;
     // pick a random lane segment from the grid around the focus
-    const rMin = near ? 8 : R_SPAWN * 0.55, rMax = near ? R_SPAWN * 0.9 : R_SPAWN;
+    const rMin = near ? 8 : R_SPAWN * 0.55, rMax = near ? Math.min(R_SPAWN * 0.9, 140) : R_SPAWN;
     // favour the camera's view direction so the street ahead of the player looks busy
     const me = ctx.engine.camera.matrixWorld.elements;
     const camAng = Math.atan2(-me[10], -me[8]);
     for (let attempt = 0; attempt < 12; attempt++) {
-      const ang = rng.bool(0.6) ? camAng + rng.float(-0.65, 0.65) : rng.float(0, Math.PI * 2);
+      const ang = rng.bool(0.7) ? camAng + rng.float(-0.6, 0.6) : rng.float(0, Math.PI * 2);
       const u = rng.next();
       const rad = rMin + (rMax - rMin) * (near ? u * u : u);
       const px = f.x + Math.cos(ang) * rad, pz = f.z + Math.sin(ang) * rad;
@@ -333,7 +339,7 @@ export function createTraffic(ctx, vs) {
       }
     }
     // IDM
-    const a = car.spec.kind === 'car' ? 2.2 : 1.3, b = 3.2, s0 = 2.2, Th = 1.25;
+    const a = car.idmA ?? 2.2, b = 3.2, s0 = car.idmS0 ?? 2.2, Th = car.idmT ?? 1.25;
     const v = car.v;
     const sStar = s0 + Math.max(0, v * Th + (v * (v - vLead)) / (2 * Math.sqrt(a * b)));
     let acc = a * (1 - Math.pow(v / Math.max(0.5, vMax), 4) - (gap < 1e8 ? Math.pow(sStar / Math.max(0.1, gap), 2) : 0));
@@ -430,6 +436,11 @@ export function createTraffic(ctx, vs) {
       for (const car of [...cars]) {
         const d = Math.hypot(car.x - f.x, car.z - f.z);
         if (d > R_DESPAWN || (!car.nextSeg && car.s >= car.seg.len - 0.5 && d > 40) || (car.wait > 40 && d > 50)) despawn(car);
+        // recycle cars well behind the camera so the budget stays in front of the player
+        else if (d > R_SPAWN * 0.6 && cars.length >= target) {
+          const me = ctx.engine.camera.matrixWorld.elements;
+          if ((car.x - f.x) * -me[8] + (car.z - f.z) * -me[10] < -0.5 * d) despawn(car);
+        }
       }
       let budget = 3;
       while (cars.length < target && budget-- > 0) trySpawn(false);

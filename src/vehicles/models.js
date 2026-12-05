@@ -424,12 +424,17 @@ export function buildModel(id, spec, detail = 1) {
       });
     }
     // centre high-mount stop light
-    if (cab && cab.deck > cab.roofEnd + 0.05) {
+    if (cab && cab.deck > cab.roofEnd + 0.6) {
+      // sedan: on the parcel-shelf end of the trunk lid
       const d = cab.deck - 0.05;
       emitPatch(lights, surf, { d0: d - 0.025, d1: d, t0: 0.9, t1: 1, nd: 1, nt: 2, offset: -0.002, uv: lightRect(LBAND.brake) });
     } else if (spec.bed || isTruck) {
       surf.point(cab ? cab.roofEnd : L, 0.98, 1, _p);
       capRect(lights, 0, _p.y - 0.03, 0.3, 0.03, (cab ? cab.roofEnd : L) - hz + 0.06, 1, lightRect(LBAND.brake));
+    } else if (cab) {
+      // hatch / SUV / van: small lamp under the roof's trailing edge, above the glass
+      surf.point(cab.roofEnd, 0.99, 1, _p);
+      capRect(lights, 0, _p.y - 0.022, 0.26, 0.022, cab.roofEnd - hz + 0.012, 1, lightRect(LBAND.brake));
     }
   } else {
     // bus: rectangular lamp clusters on the caps + destination sign
