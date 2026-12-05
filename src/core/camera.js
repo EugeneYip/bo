@@ -13,6 +13,8 @@ const CAMERA_RAY_GROUPS = groups(GROUP.CAMERA, GROUP.STATIC);
 const _t = new THREE.Vector3();
 const _desired = new THREE.Vector3();
 const _dir = new THREE.Vector3();
+const _right = new THREE.Vector3();
+const _look = new THREE.Vector3();
 
 export function createCameraRig(ctx) {
   const cam = ctx.engine.camera;
@@ -92,13 +94,20 @@ export function createCameraRig(ctx) {
       _desired.copy(rig.focus).addScaledVector(_dir, rig.currentDistance);
       _desired.y += height - lookHeight;
       if (_desired.y < 0.3) _desired.y = 0.3;
+      // Over-the-shoulder framing on foot (profile.shoulder, metres to the camera's right) keeps the
+      // character off the vanishing point; vehicles (autoAlign) stay centred. Scaled down when the
+      // boom is shortened by a wall so the offset never pushes the camera into geometry.
+      const shoulder = (p.shoulder ?? (p.autoAlign ? 0 : 0.42)) * Math.min(1, rig.currentDistance / Math.max(0.01, dist));
+      _right.set(Math.cos(rig.yaw), 0, -Math.sin(rig.yaw));
+      _desired.addScaledVector(_right, shoulder);
+      _look.copy(rig.focus).addScaledVector(_right, shoulder);
       cam.position.copy(_desired);
       if (rig.shake > 0) {
         cam.position.x += (Math.random() - 0.5) * rig.shake;
         cam.position.y += (Math.random() - 0.5) * rig.shake;
         rig.shake = Math.max(0, rig.shake - dt * 2);
       }
-      cam.lookAt(rig.focus);
+      cam.lookAt(_look);
       const fov = baseFov + rig.fovKick;
       if (Math.abs(cam.fov - fov) > 0.01) {
         cam.fov = THREE.MathUtils.lerp(cam.fov, fov, dt === 0 ? 1 : 1 - Math.exp(-dt * 5));
