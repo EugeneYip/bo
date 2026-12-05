@@ -8,6 +8,7 @@ import { HEADHOUSE, HEADHOUSE_SIGNS, PYLON, ENTRANCE, SHELTER, SHELTER_AD } from
 import { FENCE_PANEL, BARRICADE, KIOSK, NAMEPOST } from './models/misc.js';
 import { ACORN_HEAD_Y, GAS_HEAD_Y } from './models/lamps.js';
 import { AFRAME } from './models/furniture.js';
+import { VIEWS } from '../../core/views.js';
 
 // Placement planner. Turns world data (slots, roads, intersections, POIs, parks) into a plan:
 //   inst[layer]  -> [{x, y, z, rot, s?:[sx,sy,sz], knock?}]
@@ -17,7 +18,7 @@ import { AFRAME } from './models/furniture.js';
 //   signals      -> intersections + head bindings for the signal controller
 // Everything deterministic (core/rng.js).
 
-const SIDEWALK_Y = 0.15;
+const SIDEWALK_Y = 0.15; // fallback walking height when the world has no groundHeight()
 const faceRot = (dx, dz) => Math.atan2(-dx, -dz); // rotation.y so local -z faces (dx, dz)
 const alignX = (dx, dz) => Math.atan2(-dz, dx); // rotation.y so local +x points along (dx, dz)
 
@@ -64,10 +65,18 @@ export function planProps(ctx, opts = {}) {
   const knock = [];
   const isWater = (x, z) => (world.isWater ? world.isWater(x, z) : false);
   const gh = (x, z) => (world.groundHeight ? world.groundHeight(x, z) : 0) || 0;
-  const walkY = (x, z) => {
-    const h = gh(x, z);
-    return h > 0.05 ? h : SIDEWALK_Y;
-  };
+  // Props stand on whatever the world reports (raised sidewalks return their curb height).
+  const walkY = world.groundHeight ? gh : () => SIDEWALK_Y;
+  // Keep the named gameplay views clear: the player spot and the trailing third-person camera.
+  const viewKeep = Object.values(VIEWS)
+    .map((v) => v.player || v.vehicle)
+    .filter(Boolean)
+    .map((p) => ({ x: p.x, z: p.z, bx: Math.sin(p.heading || 0) * 6, bz: Math.cos(p.heading || 0) * 6 }));
+  const nearView = (x, z, r = 3) =>
+    viewKeep.some((v) => {
+      const t = Math.max(0, Math.min(1, ((x - v.x) * v.bx + (z - v.z) * v.bz) / 36));
+      return Math.hypot(x - v.x - v.bx * t, z - v.z - v.bz * t) < r;
+    });
   const district = (x, z) => world.districtAt?.(x, z)?.id || null;
   const inPark = (x, z, ids = null) => PARKS.some((p) => (!ids || ids.includes(p.id)) && pointInPoly(x, z, p.poly));
   const put = (layer, x, y, z, rot, extra = {}) => {
@@ -536,17 +545,19 @@ export function planProps(ctx, opts = {}) {
       // planters + café seating on shopping streets
       const shop = /Newbury|Charles Street$|Hanover|Boylston/.test(road.name);
       if (shop) {
+        // p runs 0.75 m off the building line; n points away from the carriageway
         const bOff = road.w / 2 + road.sw - 0.75;
+        const walkable = (x, z, r = 0.4) => !onRoad(x, z, 0.55 + r) && !nearView(x, z, 3 + r);
         walkRoadSide(road, side, 11, bOff, 9 + (side > 0 ? 4 : 0), (p) => {
-          if (nearIntersection(p.x, p.z, 5) || isWater(p.x, p.z) || inPark(p.x, p.z)) return;
+          if (nearIntersection(p.x, p.z, 6) || isWater(p.x, p.z) || inPark(p.x, p.z) || nearView(p.x, p.z, 3)) return;
           const h = hash2(Math.round(p.x), Math.round(p.z), 17);
           const rot = faceRot(-p.nx, -p.nz);
           const y = walkY(p.x, p.z);
           const h2 = hash2(Math.round(p.x * 3), Math.round(p.z * 3), 37);
           if (h2 < 0.3 * density) {
             // sandwich board out front, angled to catch walkers
-            const bx = p.x + p.tx * 2.4 - p.nx * 0.6, bz = p.z + p.tz * 2.4 - p.nz * 0.6;
-            if (occ.free(bx, bz, 0.5)) {
+            const bx = p.x + p.tx * 2.4 - p.nx * 0.45, bz = p.z + p.tz * 2.4 - p.nz * 0.45;
+            if (occ.free(bx, bz, 0.5) && walkable(bx, bz, 0.4)) {
               const br = alignX(p.nx, p.nz) + (h2 - 0.15) * 1.2;
               put('aframe', bx, y, bz, br, { knock: true });
               occ.add(bx, bz, 0.45);
@@ -557,12 +568,16 @@ export function planProps(ctx, opts = {}) {
               }
             }
           }
-          if (/Newbury|Hanover|Charles|Boylston/.test(road.name) && h < 0.5 * density) {
-            // café cluster: two tables with chairs, one umbrella
-            if (!occ.free(p.x, p.z, 2.0)) return;
-            occ.add(p.x, p.z, 2.0);
+          if (/Newbury|Hanover|Charles|Boylston/.test(road.name) && road.sw >= 3.2 && h < 0.5 * density) {
+            // café cluster hugging the building line: two tables with chairs, one umbrella.
+            // Table row sits 1.3 m off the facade so the 1.25 m canopy clears the wall and the
+            // curb side of the sidewalk stays free for walkers.
+            const cx0 = p.x - p.nx * 0.55, cz0 = p.z - p.nz * 0.55;
+            const foot = [-1.85, 0, 1.85].map((t) => [cx0 + p.tx * t, cz0 + p.tz * t]);
+            if (!occ.free(cx0, cz0, 2.0) || !foot.every(([x, z]) => walkable(x, z, 0.7))) return;
+            occ.add(cx0, cz0, 2.0);
             for (const t of [-0.95, 0.95]) {
-              const x = p.x + p.tx * t, z = p.z + p.tz * t;
+              const x = cx0 + p.tx * t, z = cz0 + p.tz * t;
               put('cafeTable', x, y, z, rot, { knock: true });
               for (const cs of [-1, 1]) {
                 const cx = x + p.tx * cs * 0.55 + p.nx * 0.05, cz = z + p.tz * cs * 0.55 + p.nz * 0.05;
@@ -570,8 +585,8 @@ export function planProps(ctx, opts = {}) {
               }
             }
             const pal = hash2(Math.round(p.x), Math.round(p.z), 19) < 0.5 ? 'umbrellaGreen' : 'umbrellaRed';
-            put(pal, p.x + p.tx * 0.95, y + 0.06, p.z + p.tz * 0.95, rot);
-          } else if (h > 0.7 && occ.free(p.x, p.z, 1.0)) {
+            put(pal, cx0 + p.tx * 0.95, y + 0.06, cz0 + p.tz * 0.95, rot);
+          } else if (h > 0.7 && occ.free(p.x, p.z, 1.0) && walkable(p.x, p.z, 0.8)) {
             const pr = alignX(p.tx, p.tz);
             put('planter', p.x, y, p.z, pr);
             box(p.x, y + 0.3, p.z, 0.8, 0.35, 0.4, pr);
@@ -582,7 +597,7 @@ export function planProps(ctx, opts = {}) {
       // mid-block furniture on commercial streets: bike hoops, fire-alarm boxes, bins, news boxes, benches
       if ((road.type === 'street' || road.type === 'avenue' || road.type === 'boulevard') && COMMERCIAL.has(dm)) {
         walkRoadSide(road, side, 10.5 / density, road.w / 2 + 0.75, 6 + (side > 0 ? 5 : 0), (p) => {
-          if (nearIntersection(p.x, p.z, 8) || isWater(p.x, p.z) || inPark(p.x, p.z)) return;
+          if (nearIntersection(p.x, p.z, 8) || isWater(p.x, p.z) || inPark(p.x, p.z) || nearView(p.x, p.z, 3)) return;
           const h = hash2(Math.round(p.x * 1.7), Math.round(p.z * 1.7), 29);
           const y = walkY(p.x, p.z);
           const toWalk = faceRot(p.nx, p.nz);
@@ -732,7 +747,7 @@ export function planProps(ctx, opts = {}) {
   function addFenceCollider(a, tx, tz, nx, nz, inset, s0, s1) {
     const sm = (s0 + s1) / 2;
     const x = a.x + tx * sm + nx * inset, z = a.z + tz * sm + nz * inset;
-    box(x, SIDEWALK_Y + 0.6, z, (s1 - s0) / 2, 0.75, 0.12, alignX(tx, tz));
+    box(x, walkY(x, z) + 0.6, z, (s1 - s0) / 2, 0.75, 0.12, alignX(tx, tz));
   }
 
   // ---------------------------------------------------------------- construction zones

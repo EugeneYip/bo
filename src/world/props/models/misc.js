@@ -10,7 +10,7 @@ export const FENCE_PANEL = 2.4;
 export function buildFencePanel(lod = 0) {
   const k = new Kit();
   const L = FENCE_PANEL;
-  k.boxB(L, 0.4, 0.34, surf(S.granite, { color: 0x8e8880 }), 0, -0.2, 0);
+  k.boxB(L, 0.4, 0.34, surf(S.granite, { color: 0x9c9a95 }), 0, -0.2, 0);
   const ry = lod === 2 ? [0.32, 1.02] : [0.3, 0.98];
   for (const y of ry) k.box(L, 0.045, 0.03, iron, 0, y, 0);
   const n = lod === 0 ? 18 : lod === 1 ? 12 : 8;
@@ -44,7 +44,7 @@ export function buildFencePost(lod = 0) {
 /** Granite gate pillar with a cap (park entrances). */
 export function buildGatePillar(lod = 0) {
   const k = new Kit();
-  const g = surf(S.granite, { color: 0x9a948a });
+  const g = surf(S.granite, { color: 0xa5a39e });
   k.boxB(0.75, 0.3, 0.75, g, 0, -0.15, 0);
   k.boxB(0.62, 2.0, 0.62, g, 0, 0.15, 0);
   k.boxB(0.78, 0.14, 0.78, surf(g, { color: 0xa59f95 }), 0, 2.15, 0);

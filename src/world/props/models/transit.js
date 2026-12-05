@@ -5,7 +5,7 @@ import { Kit, S, CH, T, surf } from '../kit.js';
 // T pylon (roundel + station panel mounts), glass canopy stair entrance, bus shelter.
 // Sign/panel faces are separate atlas instances; their mount points are exported here.
 
-const granite = surf(S.granite, { color: 0x9a948b });
+const granite = surf(S.granite, { color: 0xa9a7a2 });
 const copper = surf(S.copper, { color: 0x5e9c86, rough: 0.65 });
 const frame = surf(S.darkSteel, { color: 0x2c3236, rough: 0.4, metal: 0.55 });
 
@@ -22,7 +22,7 @@ export function buildHeadhouse(lod = 0) {
     return k.build();
   }
   // plinth
-  k.boxB(w + 0.2, 0.35, d + 0.2, surf(granite, { color: 0x857f77 }), 0, -0.2, 0);
+  k.boxB(w + 0.2, 0.35, d + 0.2, surf(granite, { color: 0x8f8d89 }), 0, -0.2, 0);
   // side + back walls
   k.boxB(t, h - 0.15, d, granite, -w / 2 + t / 2, 0.15, 0);
   k.boxB(t, h - 0.15, d, granite, w / 2 - t / 2, 0.15, 0);
@@ -47,11 +47,11 @@ export function buildHeadhouse(lod = 0) {
   const nC = lod === 0 ? 6 : 2;
   for (let i = 1; i <= nC; i++) {
     const y = 0.15 + (i * (h - 0.5)) / (nC + 1);
-    k.box(w + 0.04, 0.035, d + 0.04, surf(granite, { color: 0x8a847c }), 0, y, 0);
+    k.box(w + 0.04, 0.035, d + 0.04, surf(granite, { color: 0x959390 }), 0, y, 0);
   }
-  k.add(new THREE.TorusGeometry(ow / 2 + 0.12, 0.12, 4, lod === 0 ? 16 : 8, Math.PI), surf(granite, { color: 0xa8a297 }), T(0, 0.15 + oh, -d / 2 - 0.02));
+  k.add(new THREE.TorusGeometry(ow / 2 + 0.12, 0.12, 4, lod === 0 ? 16 : 8, Math.PI), surf(granite, { color: 0xb2b0ab }), T(0, 0.15 + oh, -d / 2 - 0.02));
   // cornice
-  k.boxB(w + 0.5, 0.22, d + 0.5, surf(granite, { color: 0xa39d93 }), 0, h, 0);
+  k.boxB(w + 0.5, 0.22, d + 0.5, surf(granite, { color: 0xadaba6 }), 0, h, 0);
   k.boxB(w + 0.36, 0.12, d + 0.36, granite, 0, h - 0.1, 0);
   // copper hip roof + cupola + finial
   k.add(new THREE.CylinderGeometry(0.35, w * 0.72, 1.7, 4, 1).rotateY(Math.PI / 4).scale(1, 1, d / w).translate(0, h + 0.22 + 0.85, 0), copper);
