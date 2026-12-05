@@ -72,7 +72,7 @@ export function createSky(ctx) {
   sun.name = 'sun';
   sun.castShadow = true;
   sun.shadow.bias = -0.00012;
-  sun.shadow.normalBias = 0.05;
+  sun.shadow.normalBias = 0.07;
   sun.shadow.radius = 1.6;
   scene.add(sun);
 
@@ -86,8 +86,8 @@ export function createSky(ctx) {
       farSun.name = 'sun-far-shadow';
       farSun.castShadow = true;
       farSun.shadow.autoUpdate = false;
-      farSun.shadow.bias = -0.0006;
-      farSun.shadow.normalBias = 0.5;
+      farSun.shadow.bias = -0.0012;
+      farSun.shadow.normalBias = 0.95;
       farSun.shadow.radius = 1.2;
       scene.add(farSun, farSun.target);
     } else if (!want && farSun) {

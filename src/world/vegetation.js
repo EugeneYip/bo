@@ -3,7 +3,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { RNG, hash2 } from '../core/rng.js';
 import { PARKS, ROADS, ROAD_TYPES, WATER, LANDMARKS } from './mapdata.js';
 import { pointInPoly } from './geom.js';
-import { tileFbm } from '../render/noise.js';
+import { tileFbm, getNoiseTexture } from '../render/noise.js';
 
 // Fall-foliage vegetation: instanced 3D trees (several species, leaf-card crowns with procedural
 // alpha-tested leaf atlas, bark-textured trunks/branches, wind sway, back-lit translucency, LOD),
@@ -915,6 +915,66 @@ export function createVegetation(ctx) {
     scene.add(im);
   }
 
+  // ------------------------------------------------------------------ park lawns
+  // lush, slightly autumn-tinged turf over the park polygons: patchy colour, mowing stripes,
+  // scattered fallen leaves and gravel paths (procedural, one draw call)
+  const lawnShapes = [];
+  for (const park of PARKS) {
+    if (park.kind === 'plaza') continue;
+    const shape = new THREE.Shape(park.poly.map((p) => new THREE.Vector2(p.x, -p.z)));
+    for (const w of WATER) if (w.poly.every((p) => pointInPoly(p.x, p.z, park.poly))) shape.holes.push(new THREE.Path(w.poly.map((p) => new THREE.Vector2(p.x, -p.z))));
+    lawnShapes.push(shape);
+  }
+  const lawnGeo = new THREE.ShapeGeometry(lawnShapes, 1).rotateX(-Math.PI / 2);
+  lawnGeo.translate(0, 0.03, 0);
+  const lawnMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.95, metalness: 0, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2 });
+  const pathU = PATHS.slice(0, 8).map((p) => new THREE.Vector4(p[0].x, p[0].z, p[1].x, p[1].z));
+  while (pathU.length < 8) pathU.push(new THREE.Vector4(1e5, 1e5, 1e5, 1e5));
+  lawnMat.onBeforeCompile = (shader) => {
+    shader.uniforms.tLawnNoise = { value: getNoiseTexture() };
+    shader.uniforms.uPaths = { value: pathU };
+    shader.vertexShader = shader.vertexShader
+      .replace('void main() {', 'varying vec3 vLawnW;\nvoid main() {')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\n\tvLawnW = (modelMatrix * vec4(transformed, 1.0)).xyz;');
+    shader.fragmentShader = shader.fragmentShader
+      .replace('void main() {', `uniform sampler2D tLawnNoise;
+uniform vec4 uPaths[8];
+varying vec3 vLawnW;
+float lawnSeg(vec2 p, vec2 a, vec2 b) {
+	vec2 pa = p - a, ba = b - a;
+	float h = clamp(dot(pa, ba) / max(dot(ba, ba), 1e-3), 0.0, 1.0);
+	return length(pa - ba * h);
+}
+void main() {`)
+      .replace('#include <color_fragment>', `#include <color_fragment>
+	vec2 lw = vLawnW.xz;
+	float ln1 = texture2D(tLawnNoise, lw * 0.006).g;
+	float ln2 = texture2D(tLawnNoise, lw * 0.031 + 0.4).r;
+	float ln3 = texture2D(tLawnNoise, lw * 0.23).a;
+	vec3 lawn = mix(vec3(0.075, 0.17, 0.035), vec3(0.15, 0.18, 0.055), smoothstep(0.45, 0.72, ln1) * 0.75);
+	lawn = mix(lawn, vec3(0.045, 0.115, 0.03), smoothstep(0.55, 0.8, ln2) * 0.5);
+	lawn *= 0.86 + 0.28 * ln3;
+	// mowing stripes
+	float stripe = smoothstep(0.42, 0.58, abs(fract(dot(lw, vec2(0.83, 0.56)) / 10.0) * 2.0 - 1.0));
+	lawn *= mix(0.92, 1.08, stripe);
+	// fallen leaves scattered on the turf
+	float lleaf = smoothstep(0.62, 0.74, texture2D(tLawnNoise, lw * 0.85 + 0.13).b * (0.6 + ln1 * 0.8));
+	lawn = mix(lawn, mix(vec3(0.36, 0.1, 0.025), vec3(0.42, 0.24, 0.04), ln3), lleaf * 0.55);
+	// gravel paths
+	float pd = 1e5;
+	for (int i = 0; i < 8; i++) pd = min(pd, lawnSeg(lw, uPaths[i].xy, uPaths[i].zw));
+	float lpath = 1.0 - smoothstep(1.15, 1.7, pd + (ln3 - 0.5) * 0.5);
+	lawn = mix(lawn, vec3(0.3, 0.26, 0.2) * (0.85 + 0.3 * ln3), lpath);
+	diffuseColor.rgb *= lawn;`)
+      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n\troughnessFactor = mix(0.97, 0.85, lpath) - stripe * 0.04;');
+  };
+  lawnMat.customProgramCacheKey = () => 'wfb-lawn';
+  const lawnMesh = new THREE.Mesh(lawnGeo, lawnMat);
+  lawnMesh.receiveShadow = true;
+  lawnMesh.name = 'park-lawns';
+  lawnMesh.renderOrder = 1;
+  scene.add(lawnMesh);
+
   // ------------------------------------------------------------------ ground cover (near camera)
   const groundTex = makeGroundAtlas();
   const coverMat = new THREE.MeshStandardMaterial({ map: groundTex, alphaTest: 0.5, side: THREE.DoubleSide, vertexColors: false, roughness: 0.9 });
@@ -971,12 +1031,12 @@ export function createVegetation(ctx) {
           const x = (cx + hash2(cx * 31 + i, cz, 11)) * CELL, z = (cz + hash2(cx, cz * 31 + i, 12)) * CELL;
           if (inWater(x, z) || roads.clearance(x, z) < 0.3) continue;
           if (PATHS.some((p) => distToSegment(x, z, p[0], p[1]) < 1.6)) continue;
-          const sc = 0.55 + hash2(cx + i, cz - i, 13) * 0.7;
+          const sc = 0.4 + hash2(cx + i, cz - i, 13) * 0.55;
           _q.setFromAxisAngle(UP, hash2(cx - i, cz + i, 14) * TAU);
           _m.compose(_v1.set(x, 0.02, z), _q, _v2.set(sc, sc * (0.8 + hash2(i, cx, 15) * 0.5), sc));
           grassIM.setMatrixAt(gi, _m);
           const dry = hash2(cx * 7 + i, cz * 3, 16);
-          grassIM.setColorAt(gi, col.setRGB(0.36 + dry * 0.22, 0.47 + dry * 0.1, 0.2 + dry * 0.04));
+          grassIM.setColorAt(gi, col.setRGB(0.22 + dry * 0.2, 0.36 + dry * 0.08, 0.12 + dry * 0.03));
           gi++;
         }
       }
@@ -1057,7 +1117,7 @@ export function createVegetation(ctx) {
 
   // ------------------------------------------------------------------ Public Garden hedges + beds
   const garden = PARKS.find((p) => p.id === 'publicgarden');
-  const extras = [baseAO, crownAO];
+  const extras = [baseAO, crownAO, lawnMesh];
   if (garden) {
     // hedges tile the last quarter of the ground atlas via a dedicated cropped texture
     const hedgeMat = new THREE.MeshStandardMaterial({ map: cropTexture(groundTex.image, 384, 0, 128, 128), roughness: 0.95 });
