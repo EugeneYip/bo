@@ -140,13 +140,21 @@ float linZ(float d) {
 }
 
 vec3 waveN(vec2 p, float dist) {
-	vec2 w1 = texture2D(tWaves, p * 0.031 + uTime * vec2(0.010, 0.006)).xy * 2.0 - 1.0;
-	vec2 w2 = texture2D(tWaves, p * 0.083 + uTime * vec2(-0.017, 0.012)).xy * 2.0 - 1.0;
-	vec2 w3 = texture2D(tWaves, p * 0.21 + uTime * vec2(0.024, -0.031)).xy * 2.0 - 1.0;
-	vec2 w4 = texture2D(tWaves, p * 0.6 + uTime * vec2(-0.05, -0.04)).xy * 2.0 - 1.0;
+	// slow large-scale flow warps the coordinates; octaves are rotated against each other and
+	// modulated by a low-frequency "wind patch" mask so the normal map never visibly tiles
+	vec2 flow = (texture2D(tNoise, p * 0.0021 + uTime * 0.0015).gb - 0.5) * 26.0;
+	vec2 q = p + flow;
+	vec2 q2 = mat2(0.82, -0.57, 0.57, 0.82) * q;
+	vec2 q3 = mat2(0.34, 0.94, -0.94, 0.34) * q;
+	vec2 w1 = texture2D(tWaves, q * 0.027 + uTime * vec2(0.010, 0.006)).xy * 2.0 - 1.0;
+	vec2 w2 = texture2D(tWaves, q2 * 0.071 + uTime * vec2(-0.017, 0.012)).xy * 2.0 - 1.0;
+	vec2 w3 = texture2D(tWaves, q3 * 0.19 + uTime * vec2(0.024, -0.031)).xy * 2.0 - 1.0;
+	vec2 w4 = texture2D(tWaves, q2 * 0.53 + uTime * vec2(-0.05, -0.04)).xy * 2.0 - 1.0;
+	float patchy = texture2D(tNoise, p * 0.0047 - uTime * 0.002).r;
+	float gust = 0.55 + 0.9 * smoothstep(0.3, 0.75, patchy);
 	float fade = 1.0 / (1.0 + dist * 0.012);
-	vec2 n = (w1 * 0.5 + w2 * 0.4) * (0.4 + 0.6 * fade) + w3 * 0.35 * fade + w4 * 0.22 * fade * fade;
-	n *= uChop * mix(1.0, 0.45, vPond);
+	vec2 n = (w1 * 0.5 + w2 * 0.4) * (0.4 + 0.6 * fade) + (w3 * 0.35 * fade + w4 * 0.22 * fade * fade) * gust;
+	n *= uChop * mix(1.0, 0.45, vPond) * mix(0.85, 1.1, patchy);
 	// rain rings: high-frequency jitter
 	n += (texture2D(tNoise, p * 1.7 + uTime * 0.7).ga - 0.5) * uRain * 0.6 * fade;
 	return normalize(vec3(n.x, 1.0, n.y));
@@ -200,7 +208,8 @@ void main() {
 	vec3 N = waveN(vWorld.xz, dist);
 	float NdV = max(dot(N, V), 0.0);
 	float F = 0.02 + 0.98 * pow(1.0 - NdV, 5.0);
-	F = mix(F, 1.0, 0.0);
+	// distant water reads as a glossy mirror (sub-pixel waves average out toward grazing reflection)
+	F = mix(F, max(F, 0.55), smoothstep(60.0, 400.0, dist));
 
 	vec3 R = reflect(-V, N);
 	R.y = abs(R.y) + 0.002;
@@ -208,7 +217,7 @@ void main() {
 	float ssrA = 0.0;
 	#ifdef SSR_STEPS
 	// calmer normal for the trace keeps reflections coherent (stretched, gently broken)
-	vec3 Ns = normalize(mix(vec3(0.0, 1.0, 0.0), N, 0.4));
+	vec3 Ns = normalize(mix(vec3(0.0, 1.0, 0.0), N, 0.22));
 	vec3 Rs = reflect(-V, Ns);
 	Rs.y = abs(Rs.y) + 0.002;
 	vec4 ssr = traceSSR(vWorld, normalize(Rs));
@@ -241,11 +250,11 @@ void main() {
 
 	// shoreline foam lapping against the embankments
 	float fn = texture2D(tNoise, vWorld.xz * 0.06 + uTime * 0.01).r;
-	float band = smoothstep(3.2, 0.0, shore + (fn - 0.5) * 2.0);
+	float band = smoothstep(3.2, 0.0, shore + (fn - 0.5) * 2.0) * 0.6 + smoothstep(1.1, 0.15, shore + (fn - 0.5) * 0.5) * 0.7;
 	float lap = 0.5 + 0.5 * sin(shore * 2.6 - uTime * 1.3 + fn * 6.0);
 	float foam = band * mix(0.35, 1.0, lap) * smoothstep(0.35, 0.75, texture2D(tNoise, vWorld.xz * 0.35 + uTime * 0.03).a + band * 0.3);
 	foam *= 1.0 - vPond * 0.6;
-	col = mix(col, (uAmbient * 1.4 + uSunColor * sunUp * 0.6) * 0.85, foam * 0.75);
+	col = mix(col, (uAmbient * 1.5 + uSunColor * sunUp * 0.7) * 0.9, clamp(foam, 0.0, 1.0) * 0.85);
 
 	// height fog (same model as the scene)
 	{

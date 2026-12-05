@@ -376,8 +376,8 @@ function buildTrunk(sp, rng, lod) {
 function buildCrown(sp, rng, lod) {
   const pos = [], nor = [], uv = [], col = [], idx = [];
   const center = new THREE.Vector3(0, sp.cy, 0);
-  const n = Math.round(sp.clusters * (lod ? 0.3 : 1));
-  const cardScale = lod ? 1.65 : 1;
+  const n = Math.round(sp.clusters * (lod ? 0.55 : 1));
+  const cardScale = lod ? 1.3 : 1;
   const tw = 1 / ATLAS_COLS, th = 1 / ATLAS_ROWS;
   const tu = (sp.tile % ATLAS_COLS) * tw, tv = 1 - (Math.floor(sp.tile / ATLAS_COLS) + 1) * th; // canvas y down -> uv y up
   const pushCard = (p, normal, up, w, h, shade, outward) => {
@@ -396,6 +396,15 @@ function buildCrown(sp, rng, lod) {
     }
     idx.push(b, b + 1, b + 2, b, b + 2, b + 3);
   };
+  const lobes = [];
+  const nl = 3 + Math.floor(rng.next() * 3);
+  for (let k = 0; k < nl; k++) {
+    const a = rng.float(0, TAU), e = rng.float(-0.2, 0.9);
+    lobes.push({ dir: new THREE.Vector3(Math.cos(a) * Math.cos(e), Math.sin(e), Math.sin(a) * Math.cos(e)), pull: rng.float(0.5, 1.2) });
+  }
+  const ga = rng.float(0, TAU), ge = rng.float(-0.3, 0.5);
+  const gap = new THREE.Vector3(Math.cos(ga) * Math.cos(ge), Math.sin(ge), Math.sin(ga) * Math.cos(ge));
+  let guard = 0;
   for (let i = 0; i < n; i++) {
     let p, outward;
     if (sp.shape === 'cone') {
@@ -412,6 +421,16 @@ function buildCrown(sp, rng, lod) {
         d = new THREE.Vector3(rng.float(-1, 1), rng.float(-1, 1), rng.float(-1, 1));
       } while (d.lengthSq() > 1 || d.lengthSq() < 0.01);
       d.normalize();
+      // pull clusters toward a few random lobes and leave gaps: irregular, individual silhouettes
+      if (lobes.length && sp.shape !== 'willow') {
+        let best = lobes[0], bd = -2;
+        for (const L of lobes) {
+          const dd = d.dot(L.dir);
+          if (dd > bd) { bd = dd; best = L; }
+        }
+        d.lerp(best.dir, 0.35 * best.pull).normalize();
+        if (d.dot(gap) > 0.82 && rng.next() < 0.85) { i--; guard++; if (guard < n * 3) continue; }
+      }
       if (sp.shape === 'vase' && d.y < -0.2) d.y *= 0.5;
       const shell = 0.62 + 0.38 * Math.sqrt(rng.next());
       let rx = sp.rx, ry = sp.ry;
@@ -426,7 +445,7 @@ function buildCrown(sp, rng, lod) {
       }
     }
     const inner = sp.shape === 'cone' ? 1 : p.distanceTo(center) / Math.max(sp.rx, sp.ry);
-    const ao = THREE.MathUtils.clamp(0.55 + 0.45 * (outward.y * 0.5 + 0.5), 0.45, 1) * THREE.MathUtils.clamp(0.6 + inner * 0.45, 0.6, 1.05);
+    const ao = THREE.MathUtils.clamp(0.66 + 0.4 * (outward.y * 0.5 + 0.5), 0.6, 1.04) * THREE.MathUtils.clamp(0.72 + inner * 0.36, 0.72, 1.06);
     const v = rng.float(0.82, 1.1) * ao;
     // hue variation: lower / inner cards lag behind (less turned), a few run ahead
     const turn = THREE.MathUtils.clamp((1 - inner) * 0.9 + (outward.y < -0.2 ? 0.25 : 0) + (rng.next() < 0.2 ? rng.float(0.4, 0.9) : rng.float(0, 0.25)), 0, 1);
@@ -520,7 +539,7 @@ const LEAF_FRAGMENT = (shader) => {
 	float leafMip = max(0.0, 0.5 * log2(max(dot(ldx, ldx), dot(ldy, ldy))));
 	diffuseColor.a *= 1.0 + leafMip * 0.22;
 	#endif
-	diffuseColor.a = clamp((diffuseColor.a - 0.5) / max(fwidth(diffuseColor.a), 1e-4) + 0.5, 0.0, 1.0);
+	diffuseColor.a = clamp((diffuseColor.a - 0.5) / max(fwidth(diffuseColor.a) * 1.6, 1e-4) + 0.5, 0.0, 1.0);
 	#ifdef ALPHA_TO_COVERAGE
 	if (diffuseColor.a <= 0.01) discard;
 	#else
@@ -534,8 +553,11 @@ const LEAF_FRAGMENT = (shader) => {
 void RE_Direct_Leaf( const in IncidentLight directLight, const in vec3 geometryPosition, const in vec3 geometryNormal, const in vec3 geometryViewDir, const in vec3 geometryClearcoatNormal, const in PhysicalMaterial material, inout ReflectedLight reflectedLight ) {
 	float wrapNL = saturate( ( dot( geometryNormal, directLight.direction ) + 0.35 ) / 1.35 );
 	reflectedLight.directDiffuse += wrapNL * directLight.color * BRDF_Lambert( material.diffuseColor );
-	float back = pow( saturate( dot( geometryViewDir, - directLight.direction ) ), 4.0 );
-	reflectedLight.directDiffuse += directLight.color * material.diffuseColor * ( back * 0.45 + 0.04 );
+	// thin-leaf transmission: light through the canopy glows in a deeper, more saturated tint
+	float back = pow( saturate( dot( geometryViewDir, - directLight.direction ) ), 3.0 );
+	float thru = saturate( dot( geometryNormal, - directLight.direction ) * 0.5 + 0.5 );
+	vec3 transTint = material.diffuseColor * ( material.diffuseColor * 2.2 + 0.25 );
+	reflectedLight.directDiffuse += directLight.color * transTint * ( back * 1.6 + 0.12 ) * ( 0.35 + 0.65 * thru );
 	float dotNL = saturate( dot( geometryNormal, directLight.direction ) );
 	reflectedLight.directSpecular += dotNL * directLight.color * BRDF_GGX( directLight.direction, geometryViewDir, geometryNormal, material ) * 0.25;
 }
@@ -667,6 +689,7 @@ export function createVegetation(ctx) {
   const s = ctx.quality.settings;
   const density = s.treeDensity ?? 1;
   const roads = buildRoadIndex();
+  const groundY = (x, z) => (ctx.world?.groundHeight ? ctx.world.groundHeight(x, z) : 0);
   const uniforms = { time: { value: 0 }, wind: { value: 1 } };
   const landmarkClear = LANDMARKS.filter((l) => l.id !== 'swanboats' && l.id !== 'acornstreet').map((l) => ({ x: l.pos.x, z: l.pos.z, r: (l.footprint ? Math.max(l.footprint.w, l.footprint.d) / 2 : 22) + 4 }));
 
@@ -779,7 +802,7 @@ export function createVegetation(ctx) {
   }
 
   // ------------------------------------------------------------------ geometry library
-  const VARIANTS = 3;
+  const VARIANTS = 4;
   const barkMat = new THREE.MeshStandardMaterial({ color: 0xb8aaa0, roughness: 0.95, metalness: 0 });
   {
     // CC0 Poly Haven bark (loaded directly so nothing uploads before the image exists)
@@ -843,6 +866,7 @@ export function createVegetation(ctx) {
   }
   barkMesh.customDepthMaterial = barkDepth;
   leafMesh.customDepthMaterial = leafDepth;
+  barkMesh.userData.shadowClass = leafMesh.userData.shadowClass = 'all';
   barkMesh.name = 'trees-bark';
   leafMesh.name = 'trees-leaves';
   const gid = {};
@@ -900,7 +924,7 @@ export function createVegetation(ctx) {
   const baseAO = new THREE.InstancedMesh(aoGeo, mkAO(0.55), N);
   const crownAO = new THREE.InstancedMesh(aoGeo, mkAO(0.24), N);
   trees.forEach((t, i) => {
-    const y = t.street ? 0.185 : 0.04;
+    const y = groundY(t.x, t.z) + 0.03;
     const rb = SPECIES[t.species].trunkR * t.scale * 8;
     _m.compose(_v1.set(t.x, y, t.z), _q.identity(), _v2.set(rb, 1, rb));
     baseAO.setMatrixAt(i, _m);
@@ -919,7 +943,8 @@ export function createVegetation(ctx) {
   // lush, slightly autumn-tinged turf over the park polygons: patchy colour, mowing stripes,
   // scattered fallen leaves and gravel paths (procedural, one draw call)
   const lawnShapes = [];
-  for (const park of PARKS) {
+  // layout now draws park ground (PBR grass); only draw our lawn as a fallback
+  if (!ctx.world?.surfaceAt) for (const park of PARKS) {
     if (park.kind === 'plaza') continue;
     const shape = new THREE.Shape(park.poly.map((p) => new THREE.Vector2(p.x, -p.z)));
     for (const w of WATER) if (w.poly.every((p) => pointInPoly(p.x, p.z, park.poly))) shape.holes.push(new THREE.Path(w.poly.map((p) => new THREE.Vector2(p.x, -p.z))));
@@ -987,11 +1012,11 @@ void main() {`)
   // fallen leaf quad (flat), grass tuft (3 crossed quads), mum clump (dome of cards)
   const leafQuad = new THREE.PlaneGeometry(0.2, 0.2).rotateX(-Math.PI / 2);
   setUvRect(leafQuad, 0, 0, 0.25, 1);
-  const tuft = makeTuft();
+  const tuft = makeBladeClump(new RNG('grass-blades'));
   const mum = makeMum();
-  const coverCap = Math.round(9000 * (s.propDensity ?? 1));
+  const coverCap = Math.round(11000 * (s.propDensity ?? 1));
   const leafCap = Math.round(24000 * (s.propDensity ?? 1));
-  const grassIM = new THREE.InstancedMesh(tuft, coverMat, coverCap);
+  const grassIM = new THREE.InstancedMesh(tuft, makeGrassMaterial(uniforms), coverCap);
   const litterIM = new THREE.InstancedMesh(leafQuad, coverMat.clone(), leafCap);
   for (const im of [grassIM, litterIM]) {
     im.count = 0;
@@ -1000,9 +1025,10 @@ void main() {`)
     im.castShadow = false;
     scene.add(im);
   }
-  grassIM.name = 'grass-tufts';
+  grassIM.name = 'grass-blades';
   litterIM.name = 'leaf-litter';
   const coverParks = PARKS.filter((p) => p.kind !== 'plaza');
+  const surfaceAt = ctx.world?.surfaceAt;
   const treeGrid = new Map();
   const TG = 24;
   for (const t of trees) {
@@ -1011,32 +1037,33 @@ void main() {`)
     treeGrid.get(k).push(t);
   }
   const lastCover = new THREE.Vector3(1e9, 0, 0);
-  const R_GRASS = 42, R_LEAF = 48;
+  const R_GRASS = 30, R_LEAF = 48;
   const isStreetTree = new Set(trees.filter((t) => t.street));
 
   function rebuildCover(focus) {
     lastCover.copy(focus);
     let gi = 0, li = 0;
-    const CELL = 6;
+    const CELL = 3;
     const cx0 = Math.floor((focus.x - R_GRASS) / CELL), cx1 = Math.floor((focus.x + R_GRASS) / CELL);
     const cz0 = Math.floor((focus.z - R_GRASS) / CELL), cz1 = Math.floor((focus.z + R_GRASS) / CELL);
     for (let cx = cx0; cx <= cx1; cx++) {
       for (let cz = cz0; cz <= cz1; cz++) {
         const mx = (cx + 0.5) * CELL, mz = (cz + 0.5) * CELL;
-        if (Math.hypot(mx - focus.x, mz - focus.z) > R_GRASS) continue;
-        const park = coverParks.find((p) => pointInPoly(mx, mz, p.poly));
-        if (!park) continue;
-        const n = 14;
+        const dc = Math.hypot(mx - focus.x, mz - focus.z);
+        if (dc > R_GRASS) continue;
+        if (surfaceAt) {
+          if (surfaceAt(mx, mz) !== 'grass' && surfaceAt(mx + 1.2, mz + 1.2) !== 'grass') continue;
+        } else if (!coverParks.some((p) => pointInPoly(mx, mz, p.poly))) continue;
+        const n = dc < 12 ? 9 : dc < 20 ? 5 : 3;
         for (let i = 0; i < n && gi < coverCap; i++) {
           const x = (cx + hash2(cx * 31 + i, cz, 11)) * CELL, z = (cz + hash2(cx, cz * 31 + i, 12)) * CELL;
-          if (inWater(x, z) || roads.clearance(x, z) < 0.3) continue;
-          if (PATHS.some((p) => distToSegment(x, z, p[0], p[1]) < 1.6)) continue;
-          const sc = 0.4 + hash2(cx + i, cz - i, 13) * 0.55;
+          if (surfaceAt ? surfaceAt(x, z) !== 'grass' : inWater(x, z) || roads.clearance(x, z) < 0.3 || PATHS.some((p) => distToSegment(x, z, p[0], p[1]) < 1.6)) continue;
+          const sc = (0.75 + hash2(cx + i, cz - i, 13) * 0.6) * (dc < 12 ? 1 : 1.25);
           _q.setFromAxisAngle(UP, hash2(cx - i, cz + i, 14) * TAU);
-          _m.compose(_v1.set(x, 0.02, z), _q, _v2.set(sc, sc * (0.8 + hash2(i, cx, 15) * 0.5), sc));
+          _m.compose(_v1.set(x, groundY(x, z) + 0.01, z), _q, _v2.set(sc, sc * (0.7 + hash2(i, cx, 15) * 0.6), sc));
           grassIM.setMatrixAt(gi, _m);
           const dry = hash2(cx * 7 + i, cz * 3, 16);
-          grassIM.setColorAt(gi, col.setRGB(0.22 + dry * 0.2, 0.36 + dry * 0.08, 0.12 + dry * 0.03));
+          grassIM.setColorAt(gi, col.setRGB(0.55 + dry * 0.35, 0.62 + dry * 0.12, 0.45 + dry * 0.05));
           gi++;
         }
       }
@@ -1063,7 +1090,7 @@ void main() {`)
         for (const [, t] of near) {
           const street = isStreetTree.has(t);
           const radius = street ? 2.6 : t.crownR * 1.2;
-          const y = street ? 0.172 : 0.03;
+          const y = groundY(t.x, t.z) + 0.02;
           // leaves gather in drifts: a few cluster centres per tree, most leaves near them
           const nClusters = street ? 4 : 7;
           const perCluster = street ? 22 : 26;
@@ -1082,7 +1109,7 @@ void main() {`)
                 const cd = roads.curb(gx, gz);
                 if (cd < -0.05 && cd > -0.7) { best = [gx, gz]; break; }
               }
-              if (best) { ccx = best[0]; ccz = best[1]; cy = 0.075; spread = 0.45; }
+              if (best) { ccx = best[0]; ccz = best[1]; cy = groundY(best[0], best[1]) + 0.02; spread = 0.45; }
             }
             for (let i = 0; i < perCluster && li < leafCap; i++) {
               const k = c * 64 + i;
@@ -1090,8 +1117,7 @@ void main() {`)
               const rr = spread * Math.sqrt(-2 * Math.log(Math.max(h1, 1e-3))) * 0.6;
               const x = ccx + Math.cos(h2 * TAU) * rr, z = ccz + Math.sin(h2 * TAU) * rr;
               if (!street && (inWater(x, z) || roads.clearance(x, z) < 0.2)) continue;
-              if (street && cy > 0.1 && roads.curb(x, z) < 0.05) continue;
-              if (street && cy < 0.1 && roads.curb(x, z) > -0.03) continue;
+              if (street && Math.abs(groundY(x, z) + 0.02 - cy) > 0.05) continue; // stay on the same surface
               const sc = 0.7 + hash2(t.seed, k, 23) * 0.7;
               _q.setFromEuler(_e.set(hash2(t.seed, k, 24) * 0.35, hash2(t.seed, k, 25) * TAU, hash2(t.seed, k, 26) * 0.35));
               _m.compose(_v1.set(x, cy + hash2(t.seed, k, 27) * 0.012, z), _q, _v2.set(sc, sc, sc));
@@ -1250,6 +1276,69 @@ void main() {`)
 function setUvRect(geo, u0, v0, u1, v1) {
   const uv = geo.attributes.uv;
   for (let i = 0; i < uv.count; i++) uv.setXY(i, u0 + uv.getX(i) * (u1 - u0), v0 + uv.getY(i) * (v1 - v0));
+}
+
+/** A clump of curved, tapered grass blades (real geometry: no alpha cards, no shimmer). */
+function makeBladeClump(rng) {
+  const pos = [], nor = [], shade = [], idx = [];
+  const blades = 9;
+  for (let b = 0; b < blades; b++) {
+    const a = rng.float(0, TAU), r = Math.sqrt(rng.next()) * 0.14;
+    const bx = Math.cos(a) * r, bz = Math.sin(a) * r;
+    const h = rng.float(0.16, 0.36), w = rng.float(0.018, 0.03);
+    const face = rng.float(0, TAU);
+    const fx = Math.cos(face), fz = Math.sin(face);
+    const lean = rng.float(0.05, 0.4), la = a + rng.float(-0.6, 0.6);
+    const lx = Math.cos(la) * lean * h, lz = Math.sin(la) * lean * h;
+    const base = pos.length / 3;
+    const rows = [[0, 1], [0.55, 0.7], [1, 0]];
+    for (const [t, wk] of rows) {
+      const cx = bx + lx * t * t, cz = bz + lz * t * t, cy = h * t;
+      const ww = w * wk;
+      if (wk > 0) {
+        pos.push(cx - fx * ww, cy, cz - fz * ww, cx + fx * ww, cy, cz + fz * ww);
+        nor.push(0, 1, 0, 0, 1, 0);
+        shade.push(0.45 + t * 0.55, 0.45 + t * 0.55);
+      } else {
+        pos.push(cx, cy, cz);
+        nor.push(0, 1, 0);
+        shade.push(1.05);
+      }
+    }
+    idx.push(base, base + 1, base + 2, base + 1, base + 3, base + 2, base + 2, base + 3, base + 4);
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
+  g.setAttribute('bladeT', new THREE.Float32BufferAttribute(shade, 1));
+  g.setIndex(idx);
+  return g;
+}
+
+/** Grass blades: green/dry tint from instance colour, darker roots, rolling wind gusts. */
+function makeGrassMaterial(uniforms) {
+  const m = new THREE.MeshStandardMaterial({ color: 0x7fa04a, roughness: 0.85, metalness: 0, side: THREE.DoubleSide });
+  m.onBeforeCompile = (shader) => {
+    shader.uniforms.uWfbTime = uniforms.time;
+    shader.uniforms.uWfbWind = uniforms.wind;
+    shader.vertexShader = shader.vertexShader
+      .replace('void main() {', 'uniform float uWfbTime;\nuniform float uWfbWind;\nattribute float bladeT;\nvarying float vBladeT;\nvoid main() {\n\tvBladeT = bladeT;')
+      .replace('#include <begin_vertex>', `#include <begin_vertex>
+	{
+		vec3 gp = instanceMatrix[3].xyz;
+		float gust = sin(dot(gp.xz, vec2(0.13, 0.07)) - uWfbTime * 1.9) * 0.5 + 0.5;
+		float sway = (sin(uWfbTime * 2.6 + dot(gp.xz, vec2(1.7, 2.3))) * 0.35 + gust * 0.9) * uWfbWind;
+		float k = transformed.y * transformed.y * 1.6;
+		transformed.x += sway * k * 0.9;
+		transformed.z += sway * k * 0.45;
+	}`);
+    shader.fragmentShader = shader.fragmentShader
+      .replace('void main() {', 'varying float vBladeT;\nvoid main() {')
+      .replace('#include <color_fragment>', '#include <color_fragment>\n\tdiffuseColor.rgb *= vBladeT;')
+      .replace('#include <normal_fragment_begin>', THREE.ShaderChunk.normal_fragment_begin.replace('normal *= faceDirection;', ''));
+  };
+  m.customProgramCacheKey = () => 'wfb-grass';
+  return m;
 }
 
 function makeTuft() {
