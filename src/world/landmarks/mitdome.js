@@ -19,45 +19,58 @@ export default function build(b) {
   // north range (behind the dome), east and west wings along the court
   block(b, stone, 0, -48, 196, 28, H, [0, 1, 2, 3]);
   for (const s of [-1, 1]) block(b, stone, s * 58, 12, 28, 92, H, [0, 1, 2, 3], s);
-  // frieze names on the court-facing wing facades
-  for (const s of [-1, 1]) {
-    b.at({ x: s * 44.2, z: 12, ry: (-s * Math.PI) / 2 }, () => b.quad(84, 1.2, 'mit_frieze', { y: H - 2.35 }));
-  }
 
   // ---------------------------------------------------------------- dome building + portico
   const DZ = -44;
-  b.box(62, 27, 36, stone, { y0: 0, z: DZ + 2 });
-  b.solid(62, 27, 36, { z: DZ + 2 });
-  b.ring(62, 36, [[0, 0], [0.4, 0.4], [0.8, 0.9], [0.2, 1.1]], stone, { y: 27, z: DZ + 2 });
+  const FZ = -24; // front face of the dome building
+  block(b, stone, 0, DZ + 2, 62, 36, 27, [0, 1, 3]);
   // stepped drum + Pantheon-like dome with stepped rings, lantern
-  const y0 = 28.1;
-  b.cyl(18.2, 6.0, dome, { y0, z: DZ, seg: 48 });
-  b.cyl(18.6, 0.7, dome, { y0: y0 + 5.3, z: DZ, seg: 48 });
+  const y0 = 28.0;
+  b.cyl(18.2, 5.9, dome, { y0, z: DZ, seg: 56 });
+  b.lathe([[18.2, 0], [18.75, 0.25], [18.75, 0.65], [18.3, 0.85]], dome, { y: y0 + 4.85, z: DZ, seg: 56 });
   const prof = [[17.4, 0], [17.4, 1.2], [17.0, 1.2], [17.0, 2.4], [16.5, 2.4], [16.5, 3.6], [15.95, 3.6]];
-  for (let i = 1; i <= 12; i++) {
-    const y = 3.6 + (i / 12) * (12.8 - 3.6);
-    prof.push([Math.max(2.8, 16.6 * Math.sqrt(Math.max(0, 1 - (y / 13) ** 2))), y]);
+  for (let i = 1; i <= 14; i++) {
+    const y = 3.6 + (i / 14) * (12.7 - 3.6);
+    prof.push([Math.max(3.1, 16.6 * Math.sqrt(Math.max(0, 1 - (y / 13) ** 2))), y]);
   }
-  b.lathe(prof, dome, { y: y0 + 6.0, z: DZ, seg: 56 });
-  const ly = y0 + 6.0 + 12.8;
-  b.cyl(2.9, 1.8, dome, { y0: ly, z: DZ, seg: 24 });
-  b.cyl(3.2, 0.4, dome, { y0: ly + 1.8, z: DZ, seg: 24 });
-  b.lathe([[3.0, 0], [2.4, 0.5], [1.0, 0.8], [0.1, 0.9]], 'glassDark', { y: ly + 2.2, z: DZ, seg: 24 });
-
-  // portico: broad steps, stylobate, ten Ionic columns, entablature with inscription, attic
-  const PZ = -26; // face of the dome building
-  for (let i = 0; i < 6; i++) b.box(50 - i * 0.6, 0.4, 9 - i * 0.6, stone, { y0: i * 0.4, z: PZ + 4.5 - i * 0.3 });
-  b.collider(0, 1.2, PZ + 4.5, 25, 1.2, 4.5);
-  b.colonnade(10, -20.25, 20.25, PZ + 6.6 - 0.5 - 1.6, 2.4, 15.4, 0.8, stone, { order: 'ionic' });
-  b.colonnade(4, -20.25, 20.25, PZ + 1.6, 2.4, 15.4, 0.8, stone, { order: 'ionic', tier: 'mid' });
-  b.box(46, 2.8, 9.4, stone, { y0: 17.8, z: PZ + 3.6 });
-  b.ring(46, 9.4, [[0, 0], [0.35, 0.35], [0.6, 0.7]], stone, { y: 20.6, z: PZ + 3.6 });
-  b.box(44, 5.6, 8, stone, { y0: 21.3, z: PZ + 3.0 });
-  b.quad(40, 1.4, 'mit_frieze', { y: 19.2, z: PZ + 8.32, uvRect: [0, 0, 1, 1] });
+  const dy = y0 + 5.9;
+  b.lathe(prof, dome, { y: dy, z: DZ, seg: 64 });
+  // lantern: drum with a ring of windows, cornice, low cap, finial
+  const ly = dy + 12.7;
+  b.cyl(3.1, 0.5, dome, { y0: ly - 0.1, z: DZ, seg: 32 });
+  b.cyl(2.7, 3.6, dome, { y0: ly + 0.4, z: DZ, seg: 24 });
   b.inTier('mid', () => {
-    for (const x of [-6.5, 0, 6.5]) b.quad(3.4, 7, 'door', { x, y: 6.0, z: PZ + 0.03, uvRect: [0, 0, 0.5, 1] });
-    for (const x of [-15, -10.5, 10.5, 15]) b.quad(2.6, 5.5, 'winOffice', { x, y: 12.5, z: PZ + 0.03, uvRect: [0, 0, 0.5, 1] });
+    for (let i = 0; i < 12; i++) {
+      const a = (i / 12) * Math.PI * 2;
+      b.at({ x: Math.sin(a) * 2.72, z: DZ + Math.cos(a) * 2.72, ry: a }, () => b.quad(0.8, 2.0, 'winSashDark', { y: ly + 2.3, uvRect: [0, 0, 0.5, 1] }));
+      b.box(0.3, 3.4, 0.3, dome, { x: Math.sin(a + Math.PI / 12) * 2.75, y0: ly + 0.5, z: DZ + Math.cos(a + Math.PI / 12) * 2.75, ry: a });
+    }
   });
+  b.lathe([[2.7, 0], [3.05, 0.25], [3.15, 0.55], [2.8, 0.7]], dome, { y: ly + 4.0, z: DZ, seg: 32 });
+  b.lathe([[2.8, 0], [2.5, 0.5], [1.4, 1.0], [0.4, 1.25], [0.05, 1.3]], dome, { y: ly + 4.7, z: DZ, seg: 32 });
+  b.cyl(0.08, 1.8, 'iron', { y0: ly + 5.9, z: DZ, seg: 6 });
+
+  // portico: steps, stylobate, ten Ionic columns (two rows), full entablature, inscribed frieze, attic
+  for (let i = 0; i < 6; i++) b.box(46, 0.4, 10 - i * 0.4, stone, { y0: i * 0.4, z: FZ + (10 - i * 0.4) / 2 });
+  b.collider(0, 1.2, FZ + 5, 23, 1.2, 5);
+  const CZ = FZ + 6.6, cy = 2.4, ch = 15.2;
+  b.colonnade(10, -20.25, 20.25, CZ, cy, ch, 0.8, stone, { order: 'ionic' });
+  b.colonnade(10, -20.25, 20.25, FZ + 2.4, cy, ch, 0.8, stone, { order: 'ionic', tier: 'mid', proxy: false });
+  for (let i = 0; i < 10; i++) b.collider(-20.25 + i * 4.5, cy + ch / 2, CZ, 0.8, ch / 2, 0.8);
+  const ey = cy + ch;
+  const ED = 8.4, EZ = FZ + ED / 2 - 0.2;
+  b.box(45.2, 0.55, ED, stone, { y0: ey, z: EZ });
+  b.box(45.6, 0.6, ED + 0.2, stone, { y0: ey + 0.55, z: EZ + 0.1 });
+  b.box(45.2, 1.4, ED, stone, { y0: ey + 1.15, z: EZ });
+  b.quad(40, 1.15, 'mit_frieze', { y: ey + 1.85, z: EZ + ED / 2 + 0.02 });
+  b.inTier('mid', () => {
+    for (let x = -22.4; x <= 22.4; x += 0.55) b.box(0.28, 0.32, 0.3, stone, { x, y0: ey + 2.55, z: EZ + ED / 2 + 0.12 });
+  });
+  b.ring(45.2, ED, [[0, 0], [0.25, 0.1], [0.35, 0.4], [0.9, 0.55], [1.0, 0.85], [0.9, 0.95], [0, 1.0]], stone, { y: ey + 2.55, z: EZ });
+  b.box(43.4, 5.2, ED - 1.2, stone, { y0: ey + 3.55, z: EZ - 0.4 });
+  b.ring(43.4, ED - 1.2, [[0, 0], [0.3, 0.3], [0.45, 0.6], [0.1, 0.75]], stone, { y: ey + 8.0, z: EZ - 0.4 });
+  // soffit shade under the portico ceiling
+  b.box(44.6, 0.1, ED - 0.4, stone, { y0: ey - 0.08, z: EZ, tint: 0x8a8a8a });
 
   // ---------------------------------------------------------------- the lawn court
   b.box(86, 0.08, 78, 'mit_lawn', { y0: 0.02, z: 14 });

@@ -43,7 +43,8 @@ export const VIEWS = {
   // [landmarks] views
   lm_statehouse_close: { camera: { pos: [52, 3, -146], target: [75, 21, -196], fov: 58 }, time: 16.6 },
   lm_statehouse_night: { camera: { pos: [40, 6, -120], target: [75, 24, -200], fov: 55 }, time: 21.2 },
-  lm_zakim_close: { camera: { pos: [140, 4, -585], target: [200, 46, -690], fov: 60 }, time: 17.4 },
+  lm_zakim_close: { camera: { pos: [118, 6, -556], target: [200, 40, -690], fov: 60 }, time: 16.8 },
+  lm_zakim_dusk: { camera: { pos: [96, 9, -548], target: [200, 44, -700], fov: 58 }, time: 18.75 },
   lm_zakim_night: { camera: { pos: [-60, 8, -520], target: [200, 50, -700] }, time: 21.0 },
   lm_fenway_inside: { camera: { pos: [-1550, 14, 262], target: [-1481, 8, 165], fov: 62 }, time: 19.1 },
   lm_fenway_aerial: { camera: { pos: [-1360, 95, 360], target: [-1495, 0, 228], fov: 55 }, time: 17.0 },

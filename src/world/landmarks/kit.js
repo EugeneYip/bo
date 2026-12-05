@@ -634,7 +634,7 @@ function acanthus(w, h, r0, lean, curl) {
   const p = g.attributes.position;
   for (let i = 0; i < p.count; i++) {
     const x = p.getX(i), y = p.getY(i);
-    const t = y / h, u = x / (w / 2);
+    const t = Math.min(1, Math.max(0, y / h)), u = x / (w / 2);
     // taper the leaf to a point, cup across the width, lean out, curl the tip forward and down
     const taper = 1 - 0.75 * Math.pow(t, 1.6);
     let z = r0 + lean * t * t - 0.22 * w * u * u;
