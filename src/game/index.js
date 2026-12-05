@@ -201,6 +201,7 @@ export function createGameplay(ctx) {
   game.director = createMissionDirector(game, MISSIONS);
   game.shops.init();
   game.transit.unlock('park_street');
+  if (ctx.ui && 'money' in ctx.ui) ctx.ui.money = Math.floor(store.data.money);
 
   // ---- public API --------------------------------------------------------------------------------
   const api = {

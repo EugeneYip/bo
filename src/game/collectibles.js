@@ -122,7 +122,7 @@ export function createCollectibles(game) {
   const items = placeMedallions();
   const found = new Set(game.store.data.collectibles);
   const scene = ctx.engine.scene;
-  const geo = new THREE.CylinderGeometry(0.3, 0.3, 0.055, 32, 1).rotateX(Math.PI / 2);
+  const geo = new THREE.CylinderGeometry(0.36, 0.36, 0.06, 32, 1).rotateX(Math.PI / 2);
   const face = faceTexture();
   const side = new THREE.MeshStandardMaterial({ color: 0xa8692f, metalness: 0.95, roughness: 0.3, emissive: 0x2a1204 });
   const cap = new THREE.MeshStandardMaterial({ map: face, metalness: 0.9, roughness: 0.34, emissive: 0x2a1204, emissiveMap: face, emissiveIntensity: 0.35 });
@@ -156,10 +156,10 @@ export function createCollectibles(game) {
     } else {
       const bob = Math.sin(time * 2 + i) * 0.08;
       q.setFromAxisAngle(up, time * 1.6 + i);
-      v.set(it.x, it.y + 0.85 + bob, it.z);
+      v.set(it.x, it.y + 1.0 + bob, it.z);
       m4.compose(v, q, s.set(1, 1, 1));
       glowPos[i * 3] = it.x;
-      glowPos[i * 3 + 1] = it.y + 0.85 + bob;
+      glowPos[i * 3 + 1] = it.y + 1.0 + bob;
       glowPos[i * 3 + 2] = it.z;
     }
     mesh.setMatrixAt(i, m4);

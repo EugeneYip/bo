@@ -38,10 +38,12 @@ uniform vec3 uColor; uniform float uTime; uniform float uAlpha;
 varying vec2 vUv;
 void main() {
   float h = vUv.y;
-  float edge = 1.0 - abs(vUv.x * 2.0 - 1.0);
-  float a = smoothstep(0.0, 0.02, h) * pow(1.0 - h, 1.6) * 0.38;
-  a *= 0.8 + 0.2 * sin(h * 40.0 - uTime * 3.0);
-  gl_FragColor = vec4(uColor * 1.6, a * uAlpha);
+  float x = abs(vUv.x * 2.0 - 1.0);
+  float core = pow(1.0 - x, 6.0);
+  float halo = pow(1.0 - x, 2.0) * 0.35;
+  float a = smoothstep(0.0, 0.015, h) * pow(1.0 - h, 1.8) * (core * 0.55 + halo);
+  a *= 0.85 + 0.15 * sin(h * 50.0 - uTime * 3.0);
+  gl_FragColor = vec4(mix(uColor, vec3(1.0), core * 0.35) * 1.5, a * uAlpha);
 }`;
 
 function makeMat(fs, color) {
@@ -65,7 +67,7 @@ export function createMarkers(ctx, hud) {
   const camera = ctx.engine.camera;
   const ringGeo = new THREE.PlaneGeometry(2, 2).rotateX(-Math.PI / 2);
   const wallGeo = new THREE.CylinderGeometry(1, 1, 1, 48, 1, true).translate(0, 0.5, 0);
-  const beamGeo = new THREE.CylinderGeometry(0.5, 0.5, 1, 16, 1, true).translate(0, 0.5, 0);
+  const beamGeo = new THREE.PlaneGeometry(1, 1).translate(0, 0.5, 0);
   const list = new Set();
   let time = 0;
 
@@ -104,10 +106,11 @@ export function createMarkers(ctx, hud) {
       if (opts.beam) {
         const bm = makeMat(BEAM_FS, m.color);
         const beam = new THREE.Mesh(beamGeo, bm);
-        beam.scale.set(Math.max(1, m.radius * 0.35), opts.beamHeight ?? 90, Math.max(1, m.radius * 0.35));
+        beam.scale.set(2, opts.beamHeight ?? 90, 1);
         beam.renderOrder = 7;
         beam.frustumCulled = false;
         g.add(beam);
+        m.beam = beam;
         m.mats.push(bm);
       }
       g.traverse((o) => {
@@ -169,6 +172,12 @@ export function createMarkers(ctx, hud) {
         const y = m.y ?? groundY(m.x, m.z);
         m.group.position.set(m.x, y, m.z);
         m.group.visible = m.visible;
+        if (m.beam) {
+          // camera-facing light column that widens with distance so it reads from across town
+          const cx = camera.position.x - m.x, cz = camera.position.z - m.z;
+          m.beam.rotation.y = Math.atan2(cx, cz);
+          m.beam.scale.x = Math.min(9, Math.max(1.6, Math.hypot(cx, cz) * 0.014));
+        }
         for (const mt of m.mats) mt.uniforms.uTime.value = time;
       }
     },

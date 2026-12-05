@@ -15,7 +15,7 @@ const CSS = `
 #wfg * { box-sizing: border-box; }
 #wfg .cond { font-family: 'Barlow Condensed', Inter, system-ui, sans-serif; }
 #wfg .mission { position: absolute; top: 22px; left: 22px; width: min(400px, 46vw); padding: 13px 16px 13px 18px; border-radius: 12px;
-  background: linear-gradient(100deg, rgba(14,16,24,.78), rgba(14,16,24,.5)); backdrop-filter: blur(12px) saturate(1.2); -webkit-backdrop-filter: blur(12px);
+  background: linear-gradient(100deg, rgba(12,14,22,.86), rgba(12,14,22,.68)); backdrop-filter: blur(12px) saturate(1.2); -webkit-backdrop-filter: blur(12px);
   border: 1px solid var(--line); box-shadow: 0 10px 30px rgba(0,0,0,.28); opacity: 0; transform: translateX(-14px); transition: opacity .45s, transform .45s; }
 #wfg .mission.on { opacity: 1; transform: none; }
 #wfg .mission::before { content: ''; position: absolute; left: 0; top: 12px; bottom: 12px; width: 3px; border-radius: 3px; background: var(--accent, var(--amber)); box-shadow: 0 0 12px var(--accent, var(--amber)); }
@@ -50,7 +50,8 @@ const CSS = `
 
 #wfg .timer { position: absolute; top: 20px; left: 50%; transform: translateX(-50%); text-align: center; opacity: 0; transition: opacity .3s; }
 #wfg .timer.on { opacity: 1; }
-#wfg .timer .lbl { font: 700 12px/1 'Barlow Condensed', sans-serif; letter-spacing: .24em; color: rgba(255,255,255,.7); }
+#wfg .timer .lbl { font: 700 13px/1 'Barlow Condensed', sans-serif; letter-spacing: .28em; color: #fff; text-shadow: 0 1px 6px rgba(0,0,0,.6); }
+#wfg .timer .goal { text-shadow: 0 1px 6px rgba(0,0,0,.7); }
 #wfg .timer .val { font: 700 48px/1 'Barlow Condensed', sans-serif; letter-spacing: .02em; text-shadow: 0 2px 12px rgba(0,0,0,.45); font-variant-numeric: tabular-nums; }
 #wfg .timer.warn .val { color: var(--red); animation: wfgPulse 1s infinite; }
 #wfg .timer .goal { margin-top: 2px; font: 600 13px/1 'Barlow Condensed', sans-serif; letter-spacing: .1em; color: var(--gold); }
@@ -120,12 +121,13 @@ const CSS = `
 #wfg .modal li .nm { flex: 1; font: 600 16px/1.2 Inter, sans-serif; }
 #wfg .modal li .nm small { display: block; margin-top: 3px; font: 500 12.5px/1.3 Inter, sans-serif; color: rgba(255,255,255,.58); }
 #wfg .modal li .pr { font: 700 20px/1 'Barlow Condensed', sans-serif; color: var(--gold); }
-#wfg .modal li .dots { display: flex; gap: 3px; }
+#wfg .modal li .dots { display: flex; gap: 3px; width: 26px; flex: none; }
 #wfg .modal li .dots i { width: 10px; height: 10px; border-radius: 50%; }
 #wfg .modal .foot { padding: 12px 22px 16px; border-top: 1px solid var(--line); display: flex; gap: 18px; font: 500 12.5px/1 Inter, sans-serif; color: rgba(255,255,255,.65); align-items: center; }
 #wfg .modal .foot kbd { min-width: 22px; height: 22px; font-size: 11px; margin-right: 5px; }
 #wfg .modal .foot .wallet { margin-left: auto; font: 700 18px/1 'Barlow Condensed', sans-serif; color: #8ef0a0; }
 
+#wfg.capture *, #wfg.capture { transition: none !important; animation: none !important; }
 @media (max-width: 720px) {
   #wfg .mission { top: 10px; left: 10px; padding: 10px 12px 10px 14px; width: min(320px, 62vw); }
   #wfg .mission .obj { font-size: 14px; }
@@ -143,6 +145,7 @@ export function createHud(ctx) {
   const host = document.getElementById('ui-root') || document.body;
   const root = document.createElement('div');
   root.id = 'wfg';
+  if (ctx.params?.has?.('capture')) root.classList.add('capture');
   root.innerHTML = `<style>${CSS}</style>
     <div class="markers"></div>
     <div class="mission"><div class="head"><span class="tag"></span><span class="sep"></span><span class="title"></span></div>

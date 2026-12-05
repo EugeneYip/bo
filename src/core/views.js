@@ -66,7 +66,7 @@ export const VIEWS = {
     gameplay: { mission: 'duck_tour', step: 1, rideAt: 0.36, clearDialogue: true, say: [['Dot', 'Coming up on the Longfellow Bridge. See the towers? Everybody calls them the salt and pepper shakers.']] },
   },
   gp_medallion: {
-    player: { x: 66.5, z: -171.5, heading: 0.1 }, time: 16.3,
+    player: { x: 71.8, z: -172.6, heading: -0.12 }, time: 16.3,
     gameplay: { feed: [{ text: 'Bronze medallion 2/50', sub: 'Near Park Street Church', amount: 25, icon: 'medallion', color: '#c98a4b' }, { text: 'Landmark discovered', sub: 'Massachusetts State House', amount: 50, icon: 'landmark', color: '#ffd27a' }] },
   },
   // [/gameplay]

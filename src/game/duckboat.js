@@ -2,6 +2,7 @@
 // dock, splashes into the Charles and cruises upriver while Dot narrates. The player rides along
 // with a free-look follow camera; [H] quacks.
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { inWater } from './geo.js';
 
 function nameTexture() {
@@ -138,6 +139,23 @@ export function buildDuckBoat() {
   ring.position.set(1.36, 2.35, 3.6);
   ring.rotation.y = Math.PI / 2;
   g.add(ring);
+  // merge static parts per material (one draw call per material)
+  g.updateMatrixWorld(true);
+  const byMat = new Map();
+  for (const o of [...g.children]) {
+    if (!o.isMesh) continue;
+    if (!byMat.has(o.material)) byMat.set(o.material, []);
+    byMat.get(o.material).push(o);
+  }
+  for (const [mat, meshes] of byMat) {
+    if (meshes.length < 2) continue;
+    const geos = meshes.map((m) => m.geometry.clone().applyMatrix4(m.matrix));
+    const indexed = geos.every((q) => q.index);
+    const merged = mergeGeometries(indexed ? geos : geos.map((q) => (q.index ? q.toNonIndexed() : q)));
+    if (!merged) continue;
+    for (const m of meshes) g.remove(m);
+    g.add(new THREE.Mesh(merged, mat));
+  }
   g.traverse((o) => {
     if (o.isMesh) {
       o.castShadow = true;
@@ -163,7 +181,18 @@ export function createRide(game) {
   const tmp = new THREE.Object3D();
   const col = new THREE.Color();
 
-  const waterY = () => ctx.world?.waterLevel ?? ctx.water?.level ?? -1.2;
+  let probedWater = null;
+  const waterY = () => ctx.world?.waterLevel ?? ctx.water?.level ?? probedWater ?? -1.2;
+  /** Find the rendered river surface once (falls back to the documented -1.2 m). */
+  function probeWater(path) {
+    if (probedWater != null || ctx.world?.waterLevel != null || ctx.water?.level != null) return;
+    const p = path.find((q) => inWater(q.x, q.z));
+    if (!p) return;
+    const rc = new THREE.Raycaster(new THREE.Vector3(p.x, 60, p.z), new THREE.Vector3(0, -1, 0), 0, 70);
+    const hits = rc.intersectObjects(ctx.engine.scene.children.filter((o) => o !== boat && o !== wake && o !== spray && o.visible), true);
+    const h = hits.find((x) => x.point.y > -3 && x.point.y < 1.5);
+    probedWater = h ? h.point.y : -1.2;
+  }
   const groundY = (x, z) => {
     const y = ctx.world?.groundHeight?.(x, z);
     return Number.isFinite(y) ? y : 0;
@@ -173,8 +202,19 @@ export function createRide(game) {
     if (boat) return;
     boat = buildDuckBoat();
     ctx.engine.scene.add(boat);
-    const wg = new THREE.CircleGeometry(1, 20).rotateX(-Math.PI / 2);
-    wake = new THREE.InstancedMesh(wg, new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.55, depthWrite: false, blending: THREE.AdditiveBlending }), wakeN);
+    const wg = new THREE.PlaneGeometry(2, 2).rotateX(-Math.PI / 2);
+    const fc = document.createElement('canvas');
+    fc.width = fc.height = 64;
+    const fg = fc.getContext('2d');
+    const grd = fg.createRadialGradient(32, 32, 4, 32, 32, 32);
+    grd.addColorStop(0, 'rgba(255,255,255,0)');
+    grd.addColorStop(0.55, 'rgba(255,255,255,0.55)');
+    grd.addColorStop(0.75, 'rgba(255,255,255,0.25)');
+    grd.addColorStop(1, 'rgba(255,255,255,0)');
+    fg.fillStyle = grd;
+    fg.fillRect(0, 0, 64, 64);
+    const foam = new THREE.CanvasTexture(fc);
+    wake = new THREE.InstancedMesh(wg, new THREE.MeshBasicMaterial({ map: foam, color: 0xffffff, transparent: true, opacity: 0.4, depthWrite: false, blending: THREE.AdditiveBlending }), wakeN);
     wake.frustumCulled = false;
     wake.userData.items = Array.from({ length: wakeN }, () => ({ x: 0, z: 0, y: -100, age: 99, s: 1 }));
     wake.userData.next = 0;
@@ -234,6 +274,7 @@ export function createRide(game) {
       ensure();
       const cum = [0];
       for (let i = 1; i < path.length; i++) cum.push(cum[i - 1] + Math.hypot(path[i].x - path[i - 1].x, path[i].z - path[i - 1].z));
+      probeWater(path);
       st = { path, cum, total: cum[cum.length - 1], s: 0, v: 0, speed: opts.speed || 9, onDone: opts.onDone, wet: false, y: 0, heading: 0, wakeT: 0, quacks: 0 };
       if (game.inVehicle()) ctx.vehicles?.exitPlayerVehicle?.(true);
       ctx.player?.setActive?.(false);
