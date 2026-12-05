@@ -84,7 +84,7 @@ export function buildBridges(g, bat) {
         quad(P(curb, i - 1, ys[i - 1]), P(curb, i, ys[i]), P(curb, i, topY[i]), P(curb, i - 1, topY[i - 1]));
       }
       // lamps on the walkway (curb side), every ~32 m
-      for (let s = 12 + (side > 0 ? 16 : 0); s < s1 - s0 - 8; s += 32) {
+      for (let s = 12 + (side > 0 ? 16 : 0); sw >= 1 && s < s1 - s0 - 8; s += 32) {
         let k = 1;
         while (k < cc.length - 1 && cc[k] < s) k++;
         const t = (s - cc[k - 1]) / (cc[k] - cc[k - 1] || 1);

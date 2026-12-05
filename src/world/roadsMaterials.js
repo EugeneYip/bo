@@ -605,7 +605,7 @@ export function createMaterials(ctx) {
   injectGround(path, { wear, crack, wetUniform, macroTint: [0.82, 1.1], crackAmt: 0.5, patchAmt: 0 });
   const parking = std(asphaltSet, { color: new THREE.Color(0.7, 0.7, 0.72) });
   injectGround(parking, { wear, crack, wetUniform, macroTint: [0.75, 1.12], patchAmt: 1.4 });
-  const brick = std(brickSet, { color: new THREE.Color(0.95, 0.88, 0.85), normalScale: new THREE.Vector2(1.1, 1.1) });
+  const brick = std(brickSet, { color: new THREE.Color(1.3, 1.16, 1.08), normalScale: new THREE.Vector2(1.1, 1.1) });
   injectGround(brick, { wear, crack, wetUniform, macroTint: [0.8, 1.1], crackAmt: 0, patchAmt: 0, puddles: 0.6 });
   const plaza = std(brickSet, { color: new THREE.Color(0.82, 0.62, 0.56), normalScale: new THREE.Vector2(1.0, 1.0) });
   injectGround(plaza, { wear, crack, wetUniform, macroTint: [0.85, 1.08], crackAmt: 0, patchAmt: 0, puddles: 0.6 });

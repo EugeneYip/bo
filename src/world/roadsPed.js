@@ -100,6 +100,7 @@ export function buildPedGraph(g, streetInfo, bridgeInfo, groundInfo) {
   for (const d of bridgeInfo.decks) {
     for (const side of [-1, 1]) {
       const sw = side > 0 ? d.swR : d.swL;
+      if (sw < 1) continue;
       const off = offsetPolylineMiter(d.pts, side * (d.hw + sw / 2), 2);
       const pts = off.map((p, i) => ({ x: p.x, y: d.ys[i] + CURB, z: p.z }));
       const a = near(pts[0].x, pts[0].z, 30) || addNode(pts[0].x, pts[0].z, pts[0].y);

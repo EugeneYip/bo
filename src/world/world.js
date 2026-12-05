@@ -10,7 +10,7 @@ import { Batcher, buildStreets, planCrosswalks, CURB } from './roadsMesh.js';
 import { buildGround, WATER_Y, BED_Y, INNER } from './ground.js';
 import { buildBridges } from './roadsBridges.js';
 import { buildPedGraph, buildSlots, buildFreedomTrail } from './roadsPed.js';
-import { buildRaster, C_RAISED, C_WATER, C_POND, F_BRIDGE, F_LOT, PONDS } from './roadsRaster.js';
+import { buildRaster, C_RAISED, C_WATER, C_POND, F_BRIDGE, F_LOT, SURFACES } from './roadsRaster.js';
 
 // City layout: road graph -> junction geometry -> blocks & lots -> street surfaces, sidewalks,
 // curbs, markings, bridges, ground and water cut, pedestrian network, furniture slots.
@@ -162,7 +162,7 @@ export async function buildWorld(ctx, onProgress = () => {}) {
       const lim = d.hw + Math.max(d.swL, d.swR) + 0.6;
       if (c.d > lim || (best && c.d > best.dist)) continue;
       const y = d.ys[c.i] + (d.ys[Math.min(d.ys.length - 1, c.i + 1)] - d.ys[c.i]) * c.t;
-      best = { y: c.d > d.hw ? y + CURB : y, dist: c.d, edge: d.edge };
+      best = { y: c.d > d.hw ? y + CURB : y, walk: c.d > d.hw, dist: c.d, edge: d.edge };
     }
     return best;
   };
@@ -183,7 +183,19 @@ export async function buildWorld(ctx, onProgress = () => {}) {
         return 0;
     }
   };
-  const surfaceAt = (x, z) => {
+  /** Surface material for audio: 'asphalt'|'brick'|'cobble'|'granite'|'grass'|'water'|'wood'. */
+  const surfaceAt = (x, z, yHint) => {
+    const c = raster.at(x, z);
+    if (c & F_BRIDGE) {
+      const d = deckAt(x, z);
+      if (d && (yHint === undefined || yHint > d.y - 2.5)) return d.walk ? 'granite' : 'asphalt';
+    }
+    const k = c & 7;
+    if (k === C_WATER || k === C_POND) return 'water';
+    return SURFACES[c >> 5];
+  };
+  /** Coarse class: 'road'|'sidewalk'|'water'|'pond'|'bridge'|'ground'|'lot'. */
+  const groundClassAt = (x, z) => {
     const c = raster.at(x, z);
     if (c & F_BRIDGE) return 'bridge';
     if (c & F_LOT) return 'lot';
@@ -233,7 +245,7 @@ export async function buildWorld(ctx, onProgress = () => {}) {
     pedGraph: ped,
     slots,
     parks: PARKS,
-    water: { polys: WATER, loops: groundInfo.loops, level: WATER_Y, pondLevel: POND_Y },
+    water: { polys: WATER, loops: groundInfo.loops, level: WATER_Y, pondLevel: POND_Y, bedLevel: BED_Y, pondBedLevel: -2.2 },
     waterLevel: WATER_Y,
     pondLevel: POND_Y,
     freedomTrail: trail,
@@ -244,6 +256,8 @@ export async function buildWorld(ctx, onProgress = () => {}) {
     isWalkable,
     groundHeight,
     surfaceAt,
+    groundClassAt,
+    riverbedLevel: BED_Y,
     placeholderBuildings: placeholderGroup,
     removePlaceholderBuildings() {
       scene.remove(placeholderGroup);

@@ -8,6 +8,10 @@ export const PONDS = new Set(['lagoon', 'frogpond']);
 export const C_BASE = 0, C_ROAD = 1, C_RAISED = 2, C_WATER = 3, C_POND = 4;
 export const F_BRIDGE = 8, F_LOT = 16;
 export const ROAD_MATS = new Set(['asphalt', 'cobble']);
+/** Surface material codes (bits 5-7) for footstep / tire audio. */
+export const SURFACES = ['grass', 'asphalt', 'brick', 'cobble', 'granite', 'grass', 'wood', 'water'];
+export const MAT_OF = { asphalt: 1, cobble: 3, brick: 2, plaza: 2, concrete: 4, yard: 4, curb: 4, path: 1, grass: 5, parking: 1, grassLow: 5, plazaLow: 2, parkingLow: 1 };
+const LOW_MATS = new Set(['grassLow', 'plazaLow', 'parkingLow']);
 export const RAISED_MATS = new Set(['brick', 'concrete', 'grass', 'yard', 'plaza', 'parking', 'path', 'curb']);
 
 /** 0.5 m classification raster over the street network (water tested analytically outside). */
@@ -44,7 +48,9 @@ export function buildRaster(g, bat, lots) {
       const i0 = Math.max(0, Math.ceil(lo - 0.5)), i1 = Math.min(W - 1, Math.floor(hi - 0.5));
       if (i1 < i0) continue;
       const row = j * W;
-      if (or) for (let i = i0; i <= i1; i++) data[row + i] |= val;
+      if (or === 2) {
+        for (let i = i0; i <= i1; i++) if (data[row + i] === 0) data[row + i] = val;
+      } else if (or) for (let i = i0; i <= i1; i++) data[row + i] |= val;
       else data.fill(val, row + i0, row + i1 + 1);
     }
   };
@@ -66,8 +72,10 @@ export function buildRaster(g, bat, lots) {
     }
   };
   // roads first; raised surfaces (medians, islands) drawn over the carriageway win
-  pass((mk) => ROAD_MATS.has(mk), (mk, y) => (y < 0.08 ? { v: C_ROAD, or: false } : null));
-  pass((mk) => RAISED_MATS.has(mk), (mk, y) => (y > 0.08 && y < 0.4 ? { v: C_RAISED, or: false } : null));
+  pass((mk) => ROAD_MATS.has(mk), (mk, y) => (y < 0.08 ? { v: C_ROAD | (MAT_OF[mk] << 5), or: false } : null));
+  pass((mk) => RAISED_MATS.has(mk), (mk, y) => (y > 0.08 && y < 0.4 ? { v: C_RAISED | (MAT_OF[mk] << 5), or: false } : null));
+  // ground-level parks / plazas outside blocks: material only, never over streets
+  pass((mk) => LOW_MATS.has(mk), (mk, y) => (y < 0.08 ? { v: MAT_OF[mk] << 5, or: 2 } : null));
   // water polygons (scanline, even-odd); do not cover road cells (flat bridges over channels)
   for (const w of WATER) {
     const code = PONDS.has(w.id) ? C_POND : C_WATER;
