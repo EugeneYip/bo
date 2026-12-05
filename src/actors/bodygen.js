@@ -204,6 +204,10 @@ export function buildBody(spec, lod = 0) {
 
   // ---- top
   const collar = makeCollar(top, A, sc);
+  // fill the nape under stand-up collars and lapels so no skin notch shows at the back of the neck
+  const nape = ['stand', 'standBig', 'lapel'].includes(top.collar)
+    ? ellipsoid(A.N[0], A.N[1] - 0.012, A.N[2] + 0.048 * A.K.x, 0.05 * A.K.x, 0.04, 0.024 * sc + 0.008)
+    : null;
   const quilt = top.quilt ? (x, y, z) => {
     // horizontal baffles on the torso, ring baffles on the sleeves
     const onArm = Math.abs(x) > 0.2 * A.K.x;
@@ -224,7 +228,8 @@ export function buildBody(spec, lod = 0) {
     if (top.band && y - hemY < 0.045) t += 0.003;
     let d = upperBody(x, y, z) - t;
     d = smax(smax(smax(d, hemY - y, 0.012), cuffs[0](x, y, z), 0.01), cuffs[1](x, y, z), 0.01);
-    if (collar) d = smin(d, collar(x, y, z), 0.012);
+    if (collar) d = smin(d, collar(x, y, z), top.collar === 'lapel' ? 0.035 : 0.012);
+    if (nape) d = smin(d, nape(x, y, z), 0.02);
     if (top.pocket) {
       // kangaroo pocket: a slightly proud panel on the belly
       const px = Math.abs(x) - 0.11 * A.K.x, py = Math.abs(y - (hemY + 0.11)) - 0.07;
@@ -239,7 +244,7 @@ export function buildBody(spec, lod = 0) {
     }
     return d;
   };
-  const coatLower = top.hem === 'knee' ? skirtLoft(A, waistY + 0.03, hemY, tT + 0.009, 1.12) : null;
+  const coatLower = top.hem === 'knee' ? skirtLoft(A, waistY + 0.03, hemY, tT + 0.02, 1.14) : null;
   layers.push({
     d: coatLower ? (x, y, z) => smin(topShell(x, y, z), Math.max(coatLower(x, y, z), y - (waistY + 0.02)), 0.015) : topShell,
     region: REGION.TOP,

@@ -688,7 +688,7 @@ export async function createPeds(ctx) {
   // ---------------------------------------------------------------- population management
   let cand = null;
   let lastCand = [Infinity, Infinity];
-  const SPAWN_R = 58;
+  const SPAWN_R = 50;
   function refreshCandidates(fx, fz, R) {
     const segs = [];
     let total = 0;
@@ -712,7 +712,8 @@ export async function createPeds(ctx) {
           const inLen = Math.min(L, 2 * Math.sqrt(Math.max(0, R * R - c.d * c.d)));
           const mx = (a.x + b.x) / 2, mz = (a.z + b.z) / 2;
           const d = world.districtAt ? world.districtAt(mx, mz) : null;
-          const w = inLen * p.w * SPOT_NEAR(mx, mz) * (d ? DISTRICT_DENSITY[d.id] ?? 1 : 1) * (p.width / 3.5);
+          // favor the blocks right around the player so the street reads busy where it is seen
+          const w = inLen * p.w * SPOT_NEAR(mx, mz) * (d ? DISTRICT_DENSITY[d.id] ?? 1 : 1) * (p.width / 3.5) * (1.7 - c.d / R);
           segs.push({ p, i, w });
           total += w;
         }
