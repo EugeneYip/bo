@@ -118,7 +118,13 @@ function facade(b, stone, len, h) {
   b.glaze(holes.filter((o) => o.g === 2), 'winSashDark', { recess: 0.35, litRatio: 0.5 });
   b.glaze(holes.filter((o) => o.g === 3), 'winSashDark', { litRatio: 0.4 });
   // rusticated base course, string course and pilasters
-  b.box(len + 0.1, 5.2, 0.16, stone, { y0: 0, z: 0.08, tier: 'mid' });
+  b.inTier('mid', () => {
+    for (let i = 0; i <= nb; i++) {
+      const x = -len / 2 + step * i;
+      const pw = Math.min(step - 2.9, step) * (i === 0 || i === nb ? 0.5 : 1);
+      for (let k = 0; k < 5; k++) b.box(pw, 0.92, 0.18, stone, { x: x + (i === 0 ? pw / 2 : i === nb ? -pw / 2 : 0), y0: k * 1.04, z: 0.09 });
+    }
+  });
   b.box(len + 0.3, 0.5, 0.4, stone, { y0: 5.2, z: 0.15 });
   b.box(len + 0.3, 0.4, 0.3, stone, { y0: 18.0, z: 0.12, tier: 'mid' });
   b.inTier('mid', () => {

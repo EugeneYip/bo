@@ -64,6 +64,9 @@ export const VIEWS = {
   lm_southstation: { camera: { pos: [768, 3, 212], target: [810, 17, 258], fov: 62 }, time: 16.2 },
   lm_acorn: { camera: { pos: [-142, 1.7, -199], target: [-100, 5, -199], fov: 62 }, time: 15.5 },
   lm_chinatown: { camera: { pos: [702, 2, 350], target: [670, 7.5, 346.7], fov: 60 }, time: 20.8 },
+  lm_swanboats: { camera: { pos: [-248, 3, 72], target: [-263, 0, 38], fov: 60 }, time: 15.8 },
+  lm_ica: { camera: { pos: [1112, 4, -2], target: [1080, 13, 58], fov: 62 }, time: 16.6 },
+  lm_csplaza: { camera: { pos: [-952, 26, 352], target: [-985, 24, 284], fov: 62 }, time: 16.2 },
   lm_cityhall: { camera: { pos: [378, 3, -345], target: [390, 20, -418], fov: 62 }, time: 16.4 },
   // [/landmarks]
   // [atmosphere] views
