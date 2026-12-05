@@ -112,6 +112,19 @@ export function sidewalkPoint(roadName, f, side = 1, extra = 0) {
   return alongPolyline(r.pts, f, off);
 }
 
+/** Centre of the outer driving lane of a named road at fraction f (side +1 = right-hand traffic). */
+export function lanePoint(roadName, f, side = 1) {
+  const r = ROADS.find((q) => q.name === roadName);
+  if (!r) return null;
+  const t = ROAD_TYPES[r.type];
+  const perDir = Math.max(1, Math.floor(t.lanes / 2));
+  const laneW = (t.width - (t.median || 0)) / Math.max(2, t.lanes);
+  const off = (t.median || 0) / 2 + laneW * (perDir - 0.5);
+  const p = alongPolyline(r.pts, f, side * off);
+  if (side < 0) p.heading += Math.PI;
+  return p;
+}
+
 /** Point at fraction f along a polyline with lateral offset (positive = right of travel). */
 export function alongPolyline(pts, f, off = 0) {
   let L = 0;
