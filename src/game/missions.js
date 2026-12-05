@@ -204,7 +204,7 @@ export function createMissionDirector(game, defs) {
     step.onEnter?.(game, run);
     HANDLERS[step.type]?.enter?.(run, step, opts);
     if (step.say) for (const l of resolve(step.say, game, run)) game.say(l[0], l[1], l[2]);
-    if (step.hint) game.hud.hint(step.hint[0], step.hint[1], step.hint[2] || 10);
+    if (step.hint && !game.capture) game.hud.hint(step.hint[0], step.hint[1], step.hint[2] || 10);
     present(step);
     ctx.events.emit('mission:update', run);
   }

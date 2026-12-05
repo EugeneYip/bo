@@ -36,7 +36,7 @@ const CSS = `
 #wfg .mission .meter i { display: block; height: 100%; width: 0; background: linear-gradient(90deg, #7be08a, #f2c14e 60%, #e8473f); transition: width .25s; }
 #wfg .mission .meterlbl { margin: 5px 0 0 20px; font: 600 11px/1 'Barlow Condensed', sans-serif; letter-spacing: .14em; color: rgba(255,255,255,.6); display: none; }
 
-#wfg .subs { position: absolute; left: 50%; bottom: clamp(26px, 6vh, 56px); transform: translateX(-50%); width: min(820px, 88vw); text-align: center; opacity: 0; transition: opacity .3s; }
+#wfg .subs { position: absolute; left: 50%; bottom: clamp(64px, 10vh, 96px); transform: translateX(-50%); width: min(640px, 50vw); text-align: center; opacity: 0; transition: opacity .3s; }
 #wfg .subs.on { opacity: 1; }
 #wfg .subs .box { display: inline-block; padding: 10px 18px 11px; border-radius: 12px; background: rgba(8,10,16,.5); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); }
 #wfg .subs .who { display: inline-flex; align-items: center; gap: 7px; margin-right: 8px; font: 700 15px/1 'Barlow Condensed', sans-serif; letter-spacing: .12em; text-transform: uppercase; color: var(--spk, var(--amber)); vertical-align: 1px; }
@@ -48,17 +48,17 @@ const CSS = `
 #wfg .prompt.on { opacity: 1; transform: translate(-50%, 0); }
 #wfg kbd { display: inline-grid; place-items: center; min-width: 28px; height: 28px; padding: 0 7px; border-radius: 7px; background: linear-gradient(#fdfdfd, #d9dce3); color: #15171d; font: 700 14px/1 Inter, sans-serif; box-shadow: 0 2px 0 #8b8f99, 0 3px 8px rgba(0,0,0,.35); }
 
-#wfg .timer { position: absolute; top: 20px; left: 50%; transform: translateX(-50%); text-align: center; opacity: 0; transition: opacity .3s; }
+#wfg .timer { position: absolute; top: 12px; left: 50%; transform: translateX(-50%); text-align: center; opacity: 0; transition: opacity .3s; }
 #wfg .timer.on { opacity: 1; }
 #wfg .cond { position: absolute; top: 24px; left: 50%; transform: translateX(-50%); width: 240px; text-align: center; display: none; }
 #wfg .cond.on { display: block; }
-#wfg .timer.on ~ .cond { top: 104px; }
+#wfg .timer.on ~ .cond { top: 96px; }
 #wfg .cond .lbl { font: 700 12px/1 'Barlow Condensed', sans-serif; letter-spacing: .26em; color: #fff; text-shadow: 0 1px 6px rgba(0,0,0,.7); margin-bottom: 6px; }
 #wfg .cond .bar { height: 7px; border-radius: 4px; background: rgba(10,14,24,.6); box-shadow: 0 0 0 1px rgba(255,255,255,.18); overflow: hidden; }
 #wfg .cond .bar i { display: block; height: 100%; width: 100%; background: linear-gradient(90deg, #ff6b5b, #ffd27a 45%, #8ee07a); background-size: 240px 100%; transition: width .3s; }
 #wfg .timer .lbl { font: 700 13px/1 'Barlow Condensed', sans-serif; letter-spacing: .28em; color: #fff; text-shadow: 0 1px 6px rgba(0,0,0,.6); }
-#wfg .timer .goal { text-shadow: 0 1px 6px rgba(0,0,0,.7); }
-#wfg .timer .val { font: 700 48px/1 'Barlow Condensed', sans-serif; letter-spacing: .02em; text-shadow: 0 2px 12px rgba(0,0,0,.45); font-variant-numeric: tabular-nums; }
+#wfg .timer .goal { text-shadow: 0 1px 2px rgba(0,0,0,.95), 0 0 10px rgba(0,0,0,.7); }
+#wfg .timer .val { font: 700 42px/1 'Barlow Condensed', sans-serif; letter-spacing: .02em; text-shadow: 0 2px 12px rgba(0,0,0,.45); font-variant-numeric: tabular-nums; }
 #wfg .timer.warn .val { color: var(--red); animation: wfgPulse 1s infinite; }
 #wfg .timer .goal { margin-top: 2px; font: 600 13px/1 'Barlow Condensed', sans-serif; letter-spacing: .1em; color: var(--gold); }
 @keyframes wfgPulse { 50% { opacity: .55; } }
@@ -135,6 +135,8 @@ const CSS = `
 
 #wfg.capture *, #wfg.capture { transition: none !important; animation: none !important; }
 @media (max-width: 720px) {
+  #wfg .subs { width: 72vw; bottom: 24vh; }
+  #wfg .subs .line { font-size: 14px; }
   #wfg .mission { top: 10px; left: 10px; padding: 10px 12px 10px 14px; width: min(320px, 62vw); }
   #wfg .mission .obj { font-size: 14px; }
   #wfg .feed { top: 84px; right: 10px; }
@@ -188,6 +190,7 @@ export function createHud(ctx) {
   const plain = (s) => String(s || '').replace(/\[([^\]]{1,10})\]/g, '$1');
   const TOAST_ICON = { money: 'cash', medallion: 'trophy', trophy: 'trophy', coffee: 'coffee', food: 'coffee', pin: 'pin', flag: 'flag', landmark: 'flag', car: 'car', taxi: 'car', star: 'target', tstation: 'map', duck: 'horn', bell: 'info', info: 'info' };
   const uiKeys = (s) => esc(s).replace(/\[([^\]]{1,10})\]/g, '<kbd class="wf-key">$1</kbd>');
+  const TIP_IDS = { 'Getting around': 'move', Driving: 'car' };
   let uiObjKey = '', uiPrompt = '';
 
   let subT = 0, promptOn = false, bannerT = 0, hintT = 0;
@@ -250,7 +253,8 @@ export function createHud(ctx) {
     },
     // ---- subtitles -----------------------------------------------------------
     subtitle(speaker, text, seconds = 4, color = '#ffb547') {
-      if (U('dialogue')) return ctx.ui.dialogue(speaker, text, seconds);
+      // hand lines to the UI only if it can also clear them (fail/retry, skips, views)
+      if (U('dialogue') && U('clearDialogue')) return ctx.ui.dialogue(speaker, text, seconds);
       el.subs.style.setProperty('--spk', color);
       el.who.style.display = speaker ? '' : 'none';
       el.av.textContent = (speaker || '?').trim()[0].toUpperCase();
@@ -260,6 +264,7 @@ export function createHud(ctx) {
       subT = seconds;
     },
     clearSubtitle() {
+      ctx.ui?.clearDialogue?.();
       subT = 0;
       el.subs.classList.remove('on');
     },
@@ -328,9 +333,11 @@ export function createHud(ctx) {
       while (el.feed.childElementCount > 4) el.feed.firstElementChild.remove();
     },
     // ---- tutorial hint -------------------------------------------------------
-    hint(title, body, seconds = 9) {
+    hint(title, body, seconds = 9, force = false) {
       if (U('tip')) {
-        if (title) ctx.ui.tip(null, title, uiKeys(body), { seconds, force: true });
+        // share ids with the UI's own tutorial so each tip shows once per player
+        const id = TIP_IDS[title] || `gp-${String(title).toLowerCase().replace(/[^a-z0-9]+/g, '-')}`;
+        if (title) ctx.ui.tip(id, title, uiKeys(body), { seconds, force });
         return;
       }
       if (!title) {

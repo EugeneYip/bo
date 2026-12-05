@@ -331,7 +331,7 @@ export function createGameplay(ctx) {
     }
     if (g.clearDialogue) game.clearDialogue();
     if (g.say) for (const l of g.say) game.say(l[0], l[1], l[2] || 8);
-    if (g.hint) hud.hint(g.hint[0], g.hint[1], 30);
+    if (g.hint) hud.hint(g.hint[0], g.hint[1], 30, true);
     if (g.rideAt != null) game.ride.seek(g.rideAt);
     if (g.shopMenu) game.shops.open(g.shopMenu);
     if (g.transitMenu) {
