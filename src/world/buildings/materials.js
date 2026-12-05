@@ -571,6 +571,13 @@ const WINDOW_FRAG_MAIN = /* glsl */ `
   // grime on lower panes
   float grime = smoothstep(0.25, 0.0, wuv.y) * 0.25 * (1.0 - float(office));
   glass *= 1.0 - grime;
+#ifdef BLD_LOD1
+  // far LOD windows sit flush with the wall: fake the reveal shadow (head + jambs) and a sill line
+  if (inWin && !office) {
+    float rev = mix(0.4, 1.0, smoothstep(0.0, 0.2, winH - wp.y)) * mix(0.6, 1.0, smoothstep(0.0, 0.12, min(wp.x, winW - wp.x)));
+    glass *= rev;
+  }
+#endif
   if (bar > 0.5) {
     diffuseColor.rgb = framePalette(frameIdx);
     roughnessFactor = 0.55;

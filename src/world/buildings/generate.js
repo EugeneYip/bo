@@ -1337,12 +1337,25 @@ function emitStoop(E, p, F, doorCx, doorW) {
     const bedA = p.doorBay === 0 ? sx1 + 0.3 : 0.2, bedB = p.doorBay === 0 ? p.W - 0.2 : sx0 - 0.3;
     if (bedB - bedA > 0.8 && !p.shop) {
       f.box(F, bedA, bedB, 0.03, 0.28, 0.6, yard - 0.4, mat(L.GRANITE, GRANITE[0], { grime: 0.5 }), 1 | 2 | 4 | 16 | 32);
-      f.box(F, bedA + 0.08, bedB - 0.08, 0.28, 0.42, 0.68, yard - 0.48, E.foliage, 1 | 2 | 4 | 16 | 32);
-      // a couple of shrubs
+      // mulch bed with low ground cover
+      f.box(F, bedA + 0.08, bedB - 0.08, 0.28, 0.31, 0.68, yard - 0.48, mat(L.TAR, T(0.55, 0.4, 0.3), { grime: 0.3 }), 4);
+      // lumpy shrubs: clusters of offset blocks in two greens, plus a flowering perennial clump
       const r = new RNG(p.seed * 77);
-      for (let k = 0; k < 2; k++) {
-        const cx = r.float(bedA + 0.4, bedB - 0.4), cz = r.float(1.0, yard - 0.8), s = r.float(0.3, 0.5);
-        f.box(F, cx - s, cx + s, 0.4, 0.4 + s * 1.6, cz - s, cz + s, E.foliage, 1 | 2 | 4 | 16 | 32);
+      const leafA = mat(L.FOLIAGE, T(0.55, 0.66, 0.5), { grime: 0 }), leafB = mat(L.FOLIAGE, T(0.75, 0.82, 0.6), { grime: 0 });
+      const nS = Math.max(1, Math.round((bedB - bedA) / 1.1));
+      for (let k = 0; k < nS; k++) {
+        const cx = bedA + 0.45 + ((k + 0.5) / nS) * (bedB - bedA - 0.9) + r.float(-0.15, 0.15), cz = r.float(1.0, Math.max(1.05, yard - 0.9)), s = r.float(0.28, 0.45);
+        for (let j = 0; j < 4; j++) {
+          const ox = r.float(-0.5, 0.5) * s, oz = r.float(-0.5, 0.5) * s, ss = s * r.float(0.5, 0.8), hh = s * r.float(1.0, 1.9);
+          f.box(F, cx + ox - ss, cx + ox + ss, 0.3, 0.3 + hh, cz + oz - ss, cz + oz + ss, j % 2 ? leafB : leafA, 1 | 2 | 4 | 16 | 32);
+        }
+      }
+      if (r.bool(0.6)) {
+        const fx = r.float(bedA + 0.3, bedB - 0.3), fm = mat(L.PAINT, r.pick(FLOWERS), { grime: 0 });
+        for (let j = 0; j < 5; j++) {
+          const ox = fx + r.float(-0.3, 0.3), oz = r.float(0.9, Math.max(0.95, yard - 0.7));
+          f.box(F, ox - 0.07, ox + 0.07, 0.3, 0.45 + r.float(0, 0.15), oz - 0.07, oz + 0.07, j % 2 ? fm : leafA, 1 | 2 | 4 | 16 | 32);
+        }
       }
     }
     // fence along the lot front (gap at the stoop)
