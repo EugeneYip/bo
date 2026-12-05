@@ -57,6 +57,31 @@ export function planProps(ctx, opts = {}) {
   const rng = new RNG('streetprops-v1');
   const roads = new RoadIndex(world);
   const occ = new Occupancy();
+  // tree trunks (vegetation system, else the layout's tree slots) are kept clear of furniture
+  const treeOcc = new Occupancy();
+  for (const t of ctx.vegetation?.trees || world.slots?.tree || []) treeOcc.add(t.x, t.z, 0.45 * Math.min(1.5, t.scale || 1));
+  const free = (x, z, r) => occ.free(x, z, r) && treeOcc.free(x, z, r);
+  // building frontage: a lot polygon just behind the sidewalk (falls back to "not park / water")
+  const lotGrid = new Map();
+  const LOT_CELL = 32;
+  for (const lot of world.lots || []) {
+    if (!lot.poly?.length) continue;
+    let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
+    for (const q of lot.poly) {
+      x0 = Math.min(x0, q.x); x1 = Math.max(x1, q.x); z0 = Math.min(z0, q.z); z1 = Math.max(z1, q.z);
+    }
+    for (let i = Math.floor(x0 / LOT_CELL); i <= Math.floor(x1 / LOT_CELL); i++) {
+      for (let j = Math.floor(z0 / LOT_CELL); j <= Math.floor(z1 / LOT_CELL); j++) {
+        const k = i * 100003 + j;
+        let c = lotGrid.get(k);
+        if (!c) lotGrid.set(k, (c = []));
+        c.push(lot.poly);
+      }
+    }
+  }
+  const inLot = (x, z) => (lotGrid.get(Math.floor(x / LOT_CELL) * 100003 + Math.floor(z / LOT_CELL)) || []).some((poly) => pointInPoly(x, z, poly));
+  const hasFrontage = (x, z, nx, nz) =>
+    lotGrid.size ? inLot(x + nx * 2.5, z + nz * 2.5) || inLot(x + nx * 5, z + nz * 5) : !inPark(x + nx * 4, z + nz * 4) && !isWater(x + nx * 4, z + nz * 4);
   const inst = {};
   const signs = [];
   const panels = [];
@@ -200,54 +225,6 @@ export function planProps(ctx, opts = {}) {
     lamps.push({ x: s.x, y: y + (gas ? GAS_HEAD_Y : ACORN_HEAD_Y), z: s.z, gas, ground: y });
   }
 
-  // ---------------------------------------------------------------- slot furniture
-  for (const s of world.slots?.hydrant || []) {
-    if (!occ.free(s.x, s.z, 0.5)) continue;
-    put('hydrant', s.x, walkY(s.x, s.z), s.z, (s.rot ?? 0), { knock: true });
-    occ.add(s.x, s.z, 0.4);
-  }
-  for (const s of world.slots?.bin || []) {
-    if (!occ.free(s.x, s.z, 0.6)) continue;
-    const y = walkY(s.x, s.z);
-    const rot = (s.rot ?? 0) + Math.PI;
-    put('compactor', s.x, y, s.z, rot, { knock: true });
-    occ.add(s.x, s.z, 0.5);
-    if (hash2(Math.round(s.x * 3), Math.round(s.z * 3), 11) < 0.55) {
-      // recycling partner unit alongside
-      const ox = Math.cos(rot) * 0.72, oz = -Math.sin(rot) * 0.72;
-      if (occ.free(s.x + ox, s.z + oz, 0.4)) {
-        put('compactorBlue', s.x + ox, y, s.z + oz, rot, { knock: true });
-        occ.add(s.x + ox, s.z + oz, 0.45);
-      }
-    }
-  }
-  for (const s of world.slots?.bench || []) {
-    if (!occ.free(s.x, s.z, 1.0)) continue;
-    put('bench', s.x, walkY(s.x, s.z), s.z, (s.rot ?? 0) + Math.PI, { knock: true });
-    occ.add(s.x, s.z, 1.0);
-  }
-  let meterI = 0;
-  for (const s of world.slots?.meter || []) {
-    if (!occ.free(s.x, s.z, 0.4)) continue;
-    const n = roads.nearest(s.x, s.z, null, 30);
-    const kiosk = n && n.road.type === 'avenue' ? meterI % 2 === 0 : meterI % 4 === 0;
-    meterI++;
-    put(kiosk ? 'paystation' : 'meter', s.x, walkY(s.x, s.z), s.z, (s.rot ?? 0) + Math.PI, { knock: true });
-    occ.add(s.x, s.z, 0.35);
-  }
-  for (const s of world.slots?.sign || []) {
-    const y = walkY(s.x, s.z);
-    if (s.street || s.name) {
-      putNamePost(s.x, s.z, s.street || s.name, s.cross || null, s.rot ?? 0);
-      continue;
-    }
-    put('signPost', s.x, y, s.z, s.rot ?? 0);
-    const key = { stop: 'stop', oneway: 'oneway_r', noparking: 'towzone', speed: 'speed25', busstop: 'busstop' }[s.kind] || 'towzone';
-    const [w, h] = key === 'stop' ? [0.76, 0.76] : key.startsWith('oneway') ? [0.9, 0.3] : [0.45, 0.7];
-    sign(signs, s.x, y + 2.25, s.z, s.rot ?? 0, w, h, key, 'back');
-    occ.add(s.x, s.z, 0.3);
-  }
-
   // ---------------------------------------------------------------- intersections: names, stops, corner furniture
   const RANK = { lane: 0, street: 1, avenue: 2, boulevard: 3 };
   function putNamePost(x, z, roadA, roadB, rot) {
@@ -283,7 +260,7 @@ export function planProps(ctx, opts = {}) {
           best = c;
         }
       }
-      if (best && occ.free(best.x, best.z, 0.6)) putNamePost(best.x, best.z, best.a.road, best.b.road !== best.a.road ? best.b.road : roadsHere.find((r) => r !== best.a.road), 0);
+      if (best && free(best.x, best.z, 0.6)) putNamePost(best.x, best.z, best.a.road, best.b.road !== best.a.road ? best.b.road : roadsHere.find((r) => r !== best.a.road), 0);
     }
     // stop signs on the minor approaches of unsignalised junctions
     if (!signal) {
@@ -300,7 +277,7 @@ export function planProps(ctx, opts = {}) {
         const back = major / 2 + 2.2;
         const side = arm.road.w / 2 + 0.6;
         const x = it.x - mx * back + -mz * side, z = it.z - mz * back + mx * side;
-        if (isWater(x, z) || !occ.free(x, z, 0.5) || onRoad(x, z, 0.2)) continue;
+        if (isWater(x, z) || !free(x, z, 0.5) || onRoad(x, z, 0.2)) continue;
         const y = walkY(x, z);
         put('signPost', x, y, z, 0);
         cyl(x, y, z, 0.05, 2.9);
@@ -327,11 +304,13 @@ export function planProps(ctx, opts = {}) {
         const far = Math.max(...it.arms.filter((a) => a !== arm).map((a) => a.road.w)) / 2 + 4.5;
         const awayRot = faceRot(nx * sgn, nz * sgn);
         const m1 = base(far), m2 = base(far + 1.6);
-        if (occ.free(m1.x, m1.z, 0.6) && !isWater(m1.x, m1.z)) {
-          put('mailbox', m1.x, walkY(m1.x, m1.z), m1.z, awayRot, { knock: true });
+        if (free(m1.x, m1.z, 0.6) && !isWater(m1.x, m1.z)) {
+          const my = walkY(m1.x, m1.z);
+          put('mailbox', m1.x, my, m1.z, awayRot, { knock: true });
           occ.add(m1.x, m1.z, 0.5);
+          sign(signs, m1.x - Math.sin(awayRot) * 0.257, my + 0.76, m1.z - Math.cos(awayRot) * 0.257, awayRot, 0.3, 0.105, 'mail', 'back');
         }
-        if (occ.free(m2.x, m2.z, 0.9) && !isWater(m2.x, m2.z)) {
+        if (free(m2.x, m2.z, 0.9) && !isWater(m2.x, m2.z)) {
           const v = h < 0.14 ? 'newsrowB' : 'newsrowA';
           const rr = awayRot;
           put(v, m2.x, walkY(m2.x, m2.z), m2.z, rr, { knock: true });
@@ -352,7 +331,7 @@ export function planProps(ctx, opts = {}) {
           const px = -c.bz, pz = c.bx;
           for (let i = -2; i <= 2; i++) {
             const x = c.x - c.bx * 0.3 + px * i * 1.4, z = c.z - c.bz * 0.3 + pz * i * 1.4;
-            if (!occ.free(x, z, 0.25) || onRoad(x, z, 0.2)) continue;
+            if (!free(x, z, 0.25) || onRoad(x, z, 0.2)) continue;
             const y = walkY(x, z);
             put('bollard', x, y, z, 0);
             cyl(x, y, z, 0.1, 0.95);
@@ -400,7 +379,7 @@ export function planProps(ctx, opts = {}) {
     for (const shift of [0, 8, -8, 16, -16, 24, -24]) {
       const offW = r.w / 2 + Math.max(ENTRANCE.w / 2 + 0.6, r.sw - ENTRANCE.w / 2 - 0.15);
       const x = n.px + tx * shift + nx * offW, z = n.pz + tz * shift + nz * offW;
-      if (nearIntersection(x, z, 4) || !occ.free(x, z, 2.2) || isWater(x, z)) continue;
+      if (nearIntersection(x, z, 4) || !free(x, z, 2.2) || isWater(x, z)) continue;
       const rot = faceRot(tx, tz);
       const y = walkY(x, z);
       put('entrance', x, y, z, rot);
@@ -415,8 +394,12 @@ export function planProps(ctx, opts = {}) {
     }
     if (!placed) putPylon(n.px + nx * (r.w / 2 + 0.8), n.pz + nz * (r.w / 2 + 0.8), st, faceRot(tx, tz));
   }
-  function putPylon(x, z, st, rot) {
-    if (!occ.free(x, z, 0.4)) return;
+  function putPylon(x0, z0, st, rot) {
+    // slide along the curb past trees / furniture
+    const tx = -Math.sin(rot), tz = -Math.cos(rot);
+    const o = [0, 1.2, -1.2, 2.4, -2.4, 3.6, -3.6].find((d) => free(x0 + tx * d, z0 + tz * d, 0.4));
+    if (o === undefined) return;
+    const x = x0 + tx * o, z = z0 + tz * o;
     const y = walkY(x, z);
     put('pylon', x, y, z, rot);
     cyl(x, y, z, 0.1, 3.8);
@@ -457,8 +440,15 @@ export function planProps(ctx, opts = {}) {
       n = 6 + (dk.i % 4);
     }
     const L = n * 0.85 + 1.2;
+    const okAt = (d) => {
+      const qx = x + along.x * d + away.x * 1.05, qz = z + along.z * d + away.z * 1.05;
+      return !nearIntersection(qx, qz, 3) && free(qx, qz, L / 2) && !isWater(qx, qz);
+    };
+    const shiftD = (dk.given ? [0] : [0, 7, -7, 14, -14]).find(okAt);
+    if (shiftD === undefined) continue;
+    x += along.x * shiftD;
+    z += along.z * shiftD;
     const cx = x + away.x * 1.05, cz = z + away.z * 1.05;
-    if (nearIntersection(cx, cz, 3) || !occ.free(cx, cz, L / 2) || isWater(cx, cz)) continue;
     occ.add(cx, cz, L / 2 + 0.3);
     const y = walkY(x, z);
     // posts face the curb; bikes point from the sidewalk into the posts
@@ -481,6 +471,70 @@ export function planProps(ctx, opts = {}) {
     sign(panels, kx - fx * 0.0 + fx * 0.115, y + KIOSK.panelY, kz + fz * 0.115, kRot, KIOSK.panelW, KIOSK.panelH, 'bikemap', 'back');
   }
 
+  // Slot furniture goes after stations and docks so it slides out of their way.
+  // ---------------------------------------------------------------- slot furniture
+  // A slot that collides with a lamp, a tree or other furniture slides along the curb.
+  const SLIDE = [0, 1.3, -1.3, 2.4, -2.4, 3.4, -3.4];
+  const slide = (s0, r) => {
+    const n = roads.nearest(s0.x, s0.z, (rd) => !rd.bridge, 30);
+    const tx = n ? n.tx : 1, tz = n ? n.tz : 0;
+    for (const o of SLIDE) {
+      const x = s0.x + tx * o, z = s0.z + tz * o;
+      if (free(x, z, r) && !isWater(x, z) && !(n && onRoad(x, z, 0.25))) return { ...s0, x, z };
+    }
+    return null;
+  };
+  for (const s0 of world.slots?.hydrant || []) {
+    const s = slide(s0, 0.5);
+    if (!s) continue;
+    put('hydrant', s.x, walkY(s.x, s.z), s.z, (s.rot ?? 0), { knock: true });
+    occ.add(s.x, s.z, 0.4);
+  }
+  for (const s0 of world.slots?.bin || []) {
+    const s = slide(s0, 0.6);
+    if (!s) continue;
+    const y = walkY(s.x, s.z);
+    const rot = (s.rot ?? 0) + Math.PI;
+    put('compactor', s.x, y, s.z, rot, { knock: true });
+    occ.add(s.x, s.z, 0.5);
+    if (hash2(Math.round(s.x * 3), Math.round(s.z * 3), 11) < 0.55) {
+      // recycling partner unit alongside
+      const ox = Math.cos(rot) * 0.72, oz = -Math.sin(rot) * 0.72;
+      if (free(s.x + ox, s.z + oz, 0.4)) {
+        put('compactorBlue', s.x + ox, y, s.z + oz, rot, { knock: true });
+        occ.add(s.x + ox, s.z + oz, 0.45);
+      }
+    }
+  }
+  for (const s0 of world.slots?.bench || []) {
+    const s = slide(s0, 1.0);
+    if (!s) continue;
+    put('bench', s.x, walkY(s.x, s.z), s.z, (s.rot ?? 0) + Math.PI, { knock: true });
+    occ.add(s.x, s.z, 1.0);
+  }
+  let meterI = 0;
+  for (const s0 of world.slots?.meter || []) {
+    const s = slide(s0, 0.45);
+    if (!s) continue;
+    const n = roads.nearest(s.x, s.z, null, 30);
+    const kiosk = n && n.road.type === 'avenue' ? meterI % 2 === 0 : meterI % 4 === 0;
+    meterI++;
+    put(kiosk ? 'paystation' : 'meter', s.x, walkY(s.x, s.z), s.z, (s.rot ?? 0) + Math.PI, { knock: true });
+    occ.add(s.x, s.z, 0.35);
+  }
+  for (const s of world.slots?.sign || []) {
+    const y = walkY(s.x, s.z);
+    if (s.street || s.name) {
+      putNamePost(s.x, s.z, s.street || s.name, s.cross || null, s.rot ?? 0);
+      continue;
+    }
+    put('signPost', s.x, y, s.z, s.rot ?? 0);
+    const key = { stop: 'stop', oneway: 'oneway_r', noparking: 'towzone', speed: 'speed25', busstop: 'busstop' }[s.kind] || 'towzone';
+    const [w, h] = key === 'stop' ? [0.76, 0.76] : key.startsWith('oneway') ? [0.9, 0.3] : [0.45, 0.7];
+    sign(signs, s.x, y + 2.25, s.z, s.rot ?? 0, w, h, key, 'back');
+    occ.add(s.x, s.z, 0.3);
+  }
+
   // ---------------------------------------------------------------- walk all road sides once for derived furniture
   let shelterCount = 0;
   for (const road of roads.roads) {
@@ -493,7 +547,7 @@ export function planProps(ctx, opts = {}) {
           if (nearIntersection(p.x, p.z, 14) || isWater(p.x, p.z) || inPark(p.x, p.z)) return;
           for (const sh of [0, 6, -6, 12, -12]) {
             const x = p.x + p.tx * sh, z = p.z + p.tz * sh;
-            if (!occ.free(x, z, SHELTER.w / 2 + 0.2)) continue;
+            if (!free(x, z, SHELTER.w / 2 + 0.2)) continue;
             const rot = faceRot(-p.nx, -p.nz);
             const y = walkY(x, z);
             put('shelterFrame', x, y, z, rot);
@@ -509,7 +563,7 @@ export function planProps(ctx, opts = {}) {
             shelterCount++;
             // bus stop sign at the curb ahead of the shelter
             const bx = x + rx * (SHELTER.w / 2 + 1.2) - p.nx * (SHELTER.d / 2 - 0.05), bz = z + rz * (SHELTER.w / 2 + 1.2) - p.nz * (SHELTER.d / 2 - 0.05);
-            if (occ.free(bx, bz, 0.3)) {
+            if (free(bx, bz, 0.3)) {
               put('signPost', bx, y, bz, 0);
               sign(signs, bx, y + 2.2, bz, faceRot(p.tx * -side, p.tz * -side), 0.42, 0.66, 'busstop', 'busstop');
               occ.add(bx, bz, 0.3);
@@ -522,7 +576,7 @@ export function planProps(ctx, opts = {}) {
       const dm = district(mid.x, mid.z);
       if ((road.type === 'street' || road.type === 'lane') && (PERMIT[dm] || dm === 'downtown' || dm === 'kenmore')) {
         walkRoadSide(road, side, 46 / density, road.w / 2 + 0.4, 18 + (side > 0 ? 9 : 31), (p) => {
-          if (nearIntersection(p.x, p.z, 7) || isWater(p.x, p.z) || !occ.free(p.x, p.z, 0.6)) return;
+          if (nearIntersection(p.x, p.z, 7) || isWater(p.x, p.z) || !free(p.x, p.z, 0.6)) return;
           const d = district(p.x, p.z);
           const key = PERMIT[d] && hash2(Math.round(p.x), Math.round(p.z), 13) < 0.7 ? `permit:${PERMIT[d]}` : 'towzone';
           const y = walkY(p.x, p.z);
@@ -537,7 +591,7 @@ export function planProps(ctx, opts = {}) {
       // speed limit reminders on avenues
       if (road.type === 'avenue' || road.type === 'boulevard') {
         walkRoadSide(road, side, 380, road.w / 2 + 0.4, side > 0 ? 120 : 260, (p) => {
-          if (nearIntersection(p.x, p.z, 8) || isWater(p.x, p.z) || !occ.free(p.x, p.z, 0.6)) return;
+          if (nearIntersection(p.x, p.z, 8) || isWater(p.x, p.z) || !free(p.x, p.z, 0.6)) return;
           const y = walkY(p.x, p.z);
           put('signPost', p.x, y, p.z, 0);
           cyl(p.x, y, p.z, 0.05, 2.9);
@@ -554,7 +608,7 @@ export function planProps(ctx, opts = {}) {
         const walkable = (x, z, r = 0.4) => !onRoad(x, z, 0.55 + r) && !nearView(x, z, 3 + r);
         walkRoadSide(road, side, 11, bOff, 9 + (side > 0 ? 4 : 0), (p) => {
           if (nearIntersection(p.x, p.z, 6) || isWater(p.x, p.z) || inPark(p.x, p.z) || nearView(p.x, p.z, 3)) return;
-          if (inPark(p.x + p.nx * 4, p.z + p.nz * 4) || isWater(p.x + p.nx * 4, p.z + p.nz * 4)) return; // no shopfront here
+          if (!hasFrontage(p.x, p.z, p.nx, p.nz)) return; // no shopfront here
           const h = hash2(Math.round(p.x), Math.round(p.z), 17);
           const rot = faceRot(-p.nx, -p.nz);
           const y = walkY(p.x, p.z);
@@ -562,7 +616,7 @@ export function planProps(ctx, opts = {}) {
           if (h2 < 0.3 * density) {
             // sandwich board out front, angled to catch walkers
             const bx = p.x + p.tx * 2.4 - p.nx * 0.45, bz = p.z + p.tz * 2.4 - p.nz * 0.45;
-            if (occ.free(bx, bz, 0.5) && walkable(bx, bz, 0.4)) {
+            if (free(bx, bz, 0.5) && walkable(bx, bz, 0.4)) {
               const br = alignX(p.nx, p.nz) + (h2 - 0.15) * 1.2;
               put('aframe', bx, y, bz, br, { knock: true });
               occ.add(bx, bz, 0.45);
@@ -579,7 +633,7 @@ export function planProps(ctx, opts = {}) {
             // curb side of the sidewalk stays free for walkers.
             const cx0 = p.x - p.nx * 0.55, cz0 = p.z - p.nz * 0.55;
             const foot = [-1.85, 0, 1.85].map((t) => [cx0 + p.tx * t, cz0 + p.tz * t]);
-            if (!occ.free(cx0, cz0, 2.0) || !foot.every(([x, z]) => walkable(x, z, 0.7))) return;
+            if (!free(cx0, cz0, 2.0) || !foot.every(([x, z]) => walkable(x, z, 0.7))) return;
             occ.add(cx0, cz0, 2.0);
             for (const t of [-0.95, 0.95]) {
               const x = cx0 + p.tx * t, z = cz0 + p.tz * t;
@@ -591,7 +645,7 @@ export function planProps(ctx, opts = {}) {
             }
             const pal = hash2(Math.round(p.x), Math.round(p.z), 19) < 0.5 ? 'umbrellaGreen' : 'umbrellaRed';
             put(pal, cx0 + p.tx * 0.95, y + 0.06, cz0 + p.tz * 0.95, rot);
-          } else if (h > 0.7 && occ.free(p.x, p.z, 1.0) && walkable(p.x, p.z, 0.8)) {
+          } else if (h > 0.7 && free(p.x, p.z, 1.0) && walkable(p.x, p.z, 0.8)) {
             const pr = alignX(p.tx, p.tz);
             put('planter', p.x, y, p.z, pr);
             box(p.x, y + 0.3, p.z, 0.8, 0.35, 0.4, pr);
@@ -607,7 +661,7 @@ export function planProps(ctx, opts = {}) {
           const y = walkY(p.x, p.z);
           const toWalk = faceRot(p.nx, p.nz);
           if (h < 0.14) {
-            if (!occ.free(p.x, p.z, 1.7)) return;
+            if (!free(p.x, p.z, 1.7)) return;
             occ.add(p.x, p.z, 1.7);
             for (const t of [-0.95, 0, 0.95]) {
               const x = p.x + p.tx * t + p.nx * 0.35, z = p.z + p.tz * t + p.nz * 0.35;
@@ -618,18 +672,18 @@ export function planProps(ctx, opts = {}) {
               }
             }
           } else if (h < 0.2) {
-            if (!occ.free(p.x, p.z, 0.5)) return;
+            if (!free(p.x, p.z, 0.5)) return;
             put('fireAlarm', p.x, y, p.z, toWalk);
             cyl(p.x, y, p.z, 0.08, 2.0);
             occ.add(p.x, p.z, 0.4);
           } else if (h < 0.3) {
-            if (!occ.free(p.x, p.z, 1.2)) return;
+            if (!free(p.x, p.z, 1.2)) return;
             put('compactor', p.x, y, p.z, toWalk, { knock: true });
             const ox = Math.cos(toWalk) * 0.72, oz = -Math.sin(toWalk) * 0.72;
             if (h < 0.26) put('compactorBlue', p.x + ox, y, p.z + oz, toWalk, { knock: true });
             occ.add(p.x, p.z, 1.1);
           } else if (h < 0.36) {
-            if (!occ.free(p.x, p.z, 0.9)) return;
+            if (!free(p.x, p.z, 0.9)) return;
             const v = h < 0.33 ? 'newsrowA' : 'newsrowB';
             put(v, p.x, y, p.z, toWalk, { knock: true });
             occ.add(p.x, p.z, 0.85);
@@ -640,7 +694,7 @@ export function planProps(ctx, opts = {}) {
               sign(signs, p.x + Math.cos(toWalk) * lx + fx * 0.205, y + 0.83, p.z - Math.sin(toWalk) * lx + fz * 0.205, toWalk, 0.4, 0.1, hdr[i], 'back');
             }
           } else if (h < 0.42 && road.sw >= 4) {
-            if (!occ.free(p.x, p.z, 1.1)) return;
+            if (!free(p.x, p.z, 1.1)) return;
             put('bench', p.x + p.nx * 0.1, y, p.z + p.nz * 0.1, toWalk, { knock: true });
             occ.add(p.x, p.z, 1.0);
           }
@@ -654,7 +708,7 @@ export function planProps(ctx, opts = {}) {
             prev = null;
             return;
           }
-          const ok = occ.free(p.x, p.z, 0.6);
+          const ok = free(p.x, p.z, 0.6);
           const x = ok ? p.x : p.x + p.tx * 1.5, z = ok ? p.z : p.z + p.tz * 1.5;
           const y = walkY(x, z);
           const rot = faceRot(p.tx, p.tz); // local -x reaches over the road (right side)
@@ -735,7 +789,7 @@ export function planProps(ctx, opts = {}) {
           if (!blocked) put('fencePost', x, walkY(x, z), z, rot);
           if (k < n) {
             const cx = a.x + tx * (s + pl / 2) + nx * inset, cz = a.z + tz * (s + pl / 2) + nz * inset;
-            const cBlocked = onRoad(cx, cz, 0.6) || isWater(cx, cz) || !occ.free(cx, cz, 0.3);
+            const cBlocked = onRoad(cx, cz, 0.6) || isWater(cx, cz) || !free(cx, cz, 0.3);
             if (!cBlocked) {
               put('fencePanel', cx, walkY(cx, cz), cz, rot, { s: [pl / FENCE_PANEL, 1, 1] });
               if (runStart == null) runStart = s;
@@ -767,7 +821,7 @@ export function planProps(ctx, opts = {}) {
     const cones = [];
     const laneOff = r.w / 2 - 1.4;
     walkRoadSide(r, side, 1000, laneOff, s, (p) => {
-      if (nearIntersection(p.x, p.z, 12) || isWater(p.x, p.z) || !occ.free(p.x, p.z, 2.5)) {
+      if (nearIntersection(p.x, p.z, 12) || isWater(p.x, p.z) || !free(p.x, p.z, 2.5)) {
         ok = false;
         return false;
       }
@@ -803,6 +857,34 @@ export function planProps(ctx, opts = {}) {
     const wsRot = faceRot(-m.x, -m.z);
     put('signStand', ws.x, gh(ws.x, ws.z), ws.z, wsRot, { knock: true });
     sign(signs, ws.x, gh(ws.x, ws.z) + 1.25, ws.z, wsRot, 0.9, 0.9, 'roadwork', 'back');
+  }
+
+  // ---------------------------------------------------------------- light pools follow the ground
+  // Each pool is split at up to two curb lines: the sidewalk part sits on the lamp's ground, the
+  // carriageway part on the road surface, so no disc floats over the road below a raised curb.
+  for (const l of lamps) {
+    const R = (l.gas ? 9 : 13) / 2;
+    const pool = { R, a: null, b: null, roadY: l.ground };
+    const curb = (exclude) => {
+      const n = roads.nearest(l.x, l.z, (r) => !r.bridge && r !== exclude, R + 30);
+      if (!n || n.d < n.road.w / 2 + 0.2) return null; // lamp on the carriageway / median: no split
+      const dc = n.d - n.road.w / 2;
+      if (dc > R) return null;
+      const nx = (n.px - l.x) / n.d, nz = (n.pz - l.z) / n.d;
+      return { n, nx, nz, dc, v: [nx, nz, dc / R] };
+    };
+    const A = curb(null);
+    if (A) {
+      const rx = l.x + A.nx * (A.dc + 1.2), rz = l.z + A.nz * (A.dc + 1.2);
+      const roadY = reportsCurb ? gh(rx, rz) : Math.max(gh(rx, rz), swY - 0.04);
+      if (roadY < l.ground - 0.02) {
+        pool.a = A.v;
+        pool.roadY = roadY;
+        const B = curb(A.n.road);
+        if (B && B.nx * A.nx + B.nz * A.nz < 0.9) pool.b = B.v;
+      }
+    }
+    l.pool = pool;
   }
 
   return { inst, signs, panels, colliders, lamps, intersections, signalHeads, pedHeads, roads, stations };

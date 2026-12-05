@@ -85,6 +85,7 @@ const SPECS = {
 
 const LOD_SCALE = { low: 0.6, medium: 0.8, high: 1, ultra: 1.3 };
 const POINT_LIGHTS = { low: 0, medium: 4, high: 8, ultra: 12 };
+const LAMP_2700K = 0xffa957; // incandescent / 2700K LED street lighting
 
 const _mat = new THREE.Matrix4();
 const _q = new THREE.Quaternion();
@@ -170,10 +171,22 @@ export async function createProps(ctx, onProgress = () => {}) {
   // light pools under lamps
   if (plan.lamps.length) {
     const g = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
-    const layer = new PropLayer({ name: 'lightpool', lods: [{ geometry: g, dist: Infinity }], material: mats.pool, maxDist: 260, castShadow: false, receiveShadow: false, renderOrder: 1 });
+    const layer = new PropLayer({
+      name: 'lightpool', lods: [{ geometry: g, dist: Infinity }], material: mats.pool, maxDist: 260,
+      castShadow: false, receiveShadow: false, renderOrder: 1, attrs: { iCurbA: 4, iCurbB: 4 },
+    });
+    const noB = [0, 0, 0, 0];
     for (const l of plan.lamps) {
-      const r = l.gas ? 9 : 13;
-      layer.add(compose(l.x, l.ground + 0.012, l.z, 0, [r, 1, r]));
+      const p = l.pool || { R: l.gas ? 4.5 : 6.5, a: null, b: null, roadY: l.ground };
+      const d = p.R * 2;
+      const B = p.b ? [...p.b, 1] : noB;
+      if (!p.a) {
+        layer.add(compose(l.x, l.ground + 0.012, l.z, 0, [d, 1, d]), { iCurbA: [0, 0, 0, 0], iCurbB: noB });
+        continue;
+      }
+      // sidewalk half on the lamp's ground, carriageway half on the road surface
+      layer.add(compose(l.x, l.ground + 0.012, l.z, 0, [d, 1, d]), { iCurbA: [...p.a, -1], iCurbB: B });
+      layer.add(compose(l.x, p.roadY + 0.012, l.z, 0, [d, 1, d]), { iCurbA: [...p.a, 1], iCurbB: B });
     }
     layer.build(scene);
     layers.lightpool = layer;
@@ -189,13 +202,16 @@ export async function createProps(ctx, onProgress = () => {}) {
   const signals = createSignalController(plan, layers.signalHead, layers.pedHead);
 
   // pooled point lights for the nearest lamps at night
+  // A fixed set added once and never toggled (.visible changes would recompile every lit shader);
+  // unused lights just sit at intensity 0.
   const lights = [];
-  const nLights = POINT_LIGHTS[q.name] ?? 4;
-  let lightsAdded = false;
+  const nLights = plan.lamps.length ? POINT_LIGHTS[q.name] ?? 4 : 0;
   for (let i = 0; i < nLights; i++) {
-    const L = new THREE.PointLight(0xffa860, 0, 20, 2);
+    const L = new THREE.PointLight(LAMP_2700K, 0, 20, 2);
+    L.name = `props:lamp-light:${i}`;
     L.castShadow = false;
-    L.visible = false;
+    L.position.set(0, -50, 0);
+    scene.add(L);
     lights.push(L);
   }
   const lampPos = plan.lamps;
@@ -232,12 +248,8 @@ export async function createProps(ctx, onProgress = () => {}) {
     const night = PROP_UNIFORMS.uNight.value;
     if (!lights.length) return;
     if (night < 0.05) {
-      for (const L of lights) L.visible = false;
+      for (const L of lights) L.intensity = 0;
       return;
-    }
-    if (!lightsAdded) {
-      for (const L of lights) scene.add(L);
-      lightsAdded = true;
     }
     // nearest lamps, biased to what is in front of the camera
     const ax = cam.x + _fwd.x * 10, az = cam.z + _fwd.z * 10;
@@ -255,7 +267,7 @@ export async function createProps(ctx, onProgress = () => {}) {
     }
     lights.forEach((L, i) => {
       const b = best[i];
-      L.visible = !!b;
+      L.intensity = 0;
       if (b) {
         L.position.set(b[1].x, b[1].y - 0.15, b[1].z);
         L.intensity = (b[1].gas ? 9 : 16) * night;

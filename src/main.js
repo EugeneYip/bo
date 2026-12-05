@@ -26,6 +26,7 @@ import { buildLandmarks } from './world/landmarks/index.js';
 // --- [/landmarks] ---
 // --- [characters] imports ---
 import { createPlayer } from './actors/player.js';
+import { createPeds } from './actors/peds.js';
 // --- [/characters] ---
 // --- [vehicles] imports ---
 import { createVehicles } from './vehicles/index.js';
@@ -115,10 +116,12 @@ async function boot() {
 
   // --- [characters] player + pedestrians ---
   ctx.cameraRig = createCameraRig(ctx);
-  ctx.player = createPlayer(ctx);
+  ctx.player = await createPlayer(ctx);
   ctx.engine.add(ctx.player, 30);
   ctx.cameraRig.follow(ctx.player);
   ctx.player.teleport(SPAWN.pos.x, SPAWN.pos.z, SPAWN.heading);
+  ctx.peds = await createPeds(ctx);
+  ctx.engine.add(ctx.peds, 35);
   // --- [/characters] ---
 
   // --- [vehicles] player vehicles + traffic ---

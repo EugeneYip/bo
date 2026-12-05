@@ -34,6 +34,10 @@ export const VIEWS = {
 
   // Specialist-owned extra views: add yours ONLY inside your own section (keeps merges clean).
   // [layout] views
+  layout_crosswalk: { camera: { pos: [-414, 2.2, 124], target: [-399, 0, 141], fov: 60 }, time: 15.8 },
+  layout_esplanade: { camera: { pos: [-620, 1.8, -233], target: [-760, 0.4, -246], fov: 62 }, time: 17.2 },
+  layout_bridge: { camera: { pos: [-1182, 5.5, -238], target: [-1200, 6, -430], fov: 60 }, time: 17.0 },
+  layout_aerial_backbay: { camera: { pos: [-520, 140, 300], target: [-420, 0, 40] }, time: 15.0 },
   // [/layout]
   // [buildings] views
   bld_beaconhill_facade: { camera: { pos: [130, 1.8, -279], target: [150, 6.5, -268] }, time: 15.5 },
@@ -66,9 +70,17 @@ export const VIEWS = {
   lm_cityhall: { camera: { pos: [378, 3, -345], target: [390, 20, -418], fov: 62 }, time: 16.4 },
   // [/landmarks]
   // [atmosphere] views
+  // sunset up the Charles basin, facing the sun (proposed main-menu backdrop)
+  menu_sunset: { camera: { pos: [-420, 6, -430], target: [-890, 26, -262], fov: 50 }, time: 17.7 },
   rain_newbury: { player: { x: -560, z: 33, heading: -1.5708 }, time: 16.8, weather: 'rain' },
   // [/atmosphere]
   // [characters] views
+  char_closeup: { player: { x: 222, z: -118, heading: 1.13 }, camera: { pos: [219.86, 1.62, -117.62], target: [222, 1.3, -118], fov: 40 }, time: 16.4 },
+  char_full: { player: { x: 222, z: -118, heading: 1.13 }, camera: { pos: [218.6, 1.3, -117.3], target: [222, 0.92, -118], fov: 45 }, time: 16.4 },
+  char_crowd: { player: { x: 245.3, z: 52, heading: 0.0 }, time: 16.3, characters: { stage: 'crowd' } },
+  char_lineup: { player: { x: 222, z: -118, heading: 1.13 }, camera: { pos: [245.3, 1.45, 60.2], target: [245.3, 1.05, 54], fov: 42 }, time: 16.4, characters: { stage: 'lineup' } },
+  char_debug: { player: { x: 222, z: -118, heading: 1.13 }, camera: { pos: [245.3, 1.3, 57.6], target: [245.3, 1.05, 54], fov: 42 }, time: 16.4, characters: { stage: 'lineup', cast: [['business', 'm', 'none', 0, 'm_overcoat', 0], ['business', 'm', 'phone', 0, 'm_overcoat', 0], ['business', 'm', 'none', 512, 'm_overcoat', 0], ['business', 'm', 'phone', 0, 'm_jacket', 0]] } },
+  char_jogger: { player: { x: 245.3, z: 90, heading: 0.0 }, time: 16.6, characters: { stage: 'jogger' } },
   // [/characters]
   // [vehicles] views
   car_closeup: { vehicle: { x: -300, z: 145, heading: -1.5708, model: 'sedan' }, camera: { pos: [-295.2, 1.05, 148.6], target: [-300.2, 0.75, 145], fov: 45 }, time: 17.2 },
