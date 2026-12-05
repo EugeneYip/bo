@@ -76,7 +76,7 @@ export default function build(b) {
 
 /** Limestone range: core box, gridded facades (pilasters + three-storey windows), cornice, attic. */
 function block(b, stone, cx, cz, w, d, h, sides) {
-  b.box(w - 0.8, h, d - 0.8, stone, { x: cx, y0: 0, z: cz });
+  b.box(w - 2.6, h, d - 2.6, stone, { x: cx, y0: 0, z: cz });
   b.solid(w, h + 2, d, { x: cx, z: cz });
   b.at({ x: cx, z: cz }, () => {
     for (const k of sides) {

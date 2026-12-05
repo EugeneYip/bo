@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { loadPBR } from '../../core/assets.js';
-import { windowAtlas, noiseNormal, patinaMap, fallbackSkyEquirect, louverTexture } from './textures.js';
+import { windowAtlas, noiseNormal, patinaMap, fallbackSkyEquirect, louverTexture, brickMaps, ashlarMap, goldLeafMaps, formConcreteMaps } from './textures.js';
 
 // Landmark material library. One shared instance per material name; builders refer to materials by
 // name and may register landmark-specific variants with lib.define(name, def).
@@ -19,14 +19,15 @@ export const TIME = { value: 0 };
 // rough, metal, macro (albedo variation), flood {color, intensity, y0, y1, top}, emissive, emDay,
 // win (window atlas style), uv ('box'|'keep'), ao (vertex AO), envBoost, side, transparent...
 const DEFS = {
-  brick: { pbr: 'red_brick_03', arm: true, scale: 1.15, rgb: [1.42, 1.06, 0.95], macro: 0.16, normalScale: 1.2 },
-  brickOld: { pbr: 'red_brick_03', arm: true, scale: 1.15, rgb: [1.15, 0.9, 0.82], macro: 0.2, normalScale: 1.2 },
-  brickPale: { pbr: 'red_brick_03', arm: true, scale: 1.15, rgb: [1.55, 1.25, 1.1], macro: 0.14 },
+  brick: { proc: 'brick', scale: 4.2, rgb: [1.3, 1.12, 1.06], rough: 0.88, macro: 0.14, normalScale: 0.9 },
+  brickOld: { proc: 'brick', scale: 4.2, rgb: [1.02, 0.9, 0.86], rough: 0.9, macro: 0.18, normalScale: 0.9 },
+  brickPale: { proc: 'brick', scale: 4.2, rgb: [1.55, 1.38, 1.26], rough: 0.88, macro: 0.12, normalScale: 0.8 },
   granite: { pbr: 'medieval_blocks_03', arm: true, scale: 3.4, rgb: [2.4, 2.35, 2.25], macro: 0.1 },
   graniteDark: { pbr: 'medieval_blocks_03', arm: true, scale: 3.4, rgb: [1.6, 1.58, 1.55], macro: 0.12 },
   graniteWarm: { pbr: 'medieval_blocks_03', arm: true, scale: 3.4, rgb: [2.6, 2.2, 1.95], macro: 0.1 },
-  limestone: { pbr: 'beige_wall_001', noDiff: true, scale: 4, color: 0xf1ebdf, rough: 0.82, macro: 0.07 },
-  marble: { pbr: 'beige_wall_001', noDiff: true, scale: 4, color: 0xf8f6f1, rough: 0.55, macro: 0.05 },
+  limestone: { pbr: 'beige_wall_001', noDiff: true, proc: 'ashlar', scale: 4, color: 0xf1ebdf, rough: 0.82, macro: 0.08 },
+  marble: { pbr: 'beige_wall_001', noDiff: true, proc: 'ashlar', scale: 4, color: 0xfaf8f4, rough: 0.5, macro: 0.05 },
+  formConcrete: { proc: 'formconc', scale: 6, color: 0xd9dde2, rough: 1, macro: 0.08, normalTexNoise: 0.6 },
   whitePaint: { pbr: 'beige_wall_001', noDiff: true, scale: 3, color: 0xfdfcf8, rough: 0.5, macro: 0.03 },
   creamPaint: { pbr: 'beige_wall_001', noDiff: true, scale: 3, color: 0xf2e6cf, rough: 0.55, macro: 0.04 },
   concrete: { pbr: 'concrete_wall_008', arm: true, scale: 5, rgb: [1.32, 1.4, 1.72], macro: 0.1 },
@@ -39,7 +40,7 @@ const DEFS = {
   sandstone: { pbr: 'red_sandstone_wall', scale: 3.2, rgb: [1.5, 1.22, 1.02], rough: 0.92, macro: 0.12 },
   brownstone: { pbr: 'red_sandstone_wall', scale: 2.4, color: 0xa86650, rough: 0.9, macro: 0.12 },
   gold: { color: 0xf2ad3e, metal: 1, rough: 0.22, noise: 0.9, envBoost: 1.4, macro: 0.05 },
-  goldLeaf: { color: 0xf6b440, metal: 1, rough: 0.26, noise: 1.6, envBoost: 1.5, macro: 0.06 },
+  goldLeaf: { proc: 'gold', scale: 1.6, color: 0xf7b84a, metal: 1, rough: 1, noise: 1.2, envBoost: 1.6, macro: 0.04, physical: { clearcoat: 0.55, clearcoatRoughness: 0.12 } },
   copper: { color: 0xffffff, map: 'patina', rough: 0.62, metal: 0.15, scale: 3, macro: 0.08 },
   bronze: { color: 0x6a6448, metal: 0.85, rough: 0.42, noise: 1.2, macro: 0.1 },
   iron: { color: 0x1d1e20, metal: 0.65, rough: 0.48 },
@@ -47,7 +48,7 @@ const DEFS = {
   steelDark: { color: 0x3c4146, metal: 0.8, rough: 0.4 },
   greenSteel: { color: 0x1f4a35, metal: 0.35, rough: 0.5 },
   monsterGreen: { color: 0x2a5e3c, rough: 0.72, macro: 0.05 },
-  cable: { color: 0xf7f7f4, metal: 0.3, rough: 0.28, emissive: 0xcfe2ff, emDay: 0, emIntensity: 1.6 },
+  cable: { color: 0xf7f7f4, metal: 0.3, rough: 0.28, emissive: 0xcfe2ff, emDay: 0, emIntensity: 1.6, minPx: 0.0007, baseR: 0.16 },
   glassBlue: { color: 0x6f8aa3, metal: 0.9, rough: 0.08, envBoost: 1.2 },
   glassDark: { color: 0x2a3540, metal: 0.6, rough: 0.12 },
   black: { color: 0x141414, rough: 0.6 },
@@ -116,10 +117,27 @@ export function createMaterialLibrary(ctx) {
         }
         p.normalScale = new THREE.Vector2(d.normalScale ?? 1, d.normalScale ?? 1);
       }
+      for (const k of ['map', 'normalMap', 'aoMap', 'roughnessMap']) if (p[k]) p[k].anisotropy = 8;
+      if (d.proc === 'brick') {
+        const bm = brickMaps();
+        p.map = bm.map;
+        p.normalMap = bm.normalMap;
+        p.normalScale = new THREE.Vector2(d.normalScale ?? 1, d.normalScale ?? 1);
+      } else if (d.proc === 'ashlar') {
+        p.map = ashlarMap();
+      } else if (d.proc === 'gold') {
+        const gm = goldLeafMaps();
+        p.map = gm.map;
+        p.roughnessMap = gm.roughnessMap;
+      } else if (d.proc === 'formconc') {
+        const cm = formConcreteMaps();
+        p.map = cm.map;
+        p.roughnessMap = cm.roughnessMap;
+      }
       if (d.map === 'patina') p.map = patinaMap();
       if (d.tex === 'louver') p.map = louverTexture();
-      if (d.noise) {
-        p.normalMap = noiseNormal(d.noise);
+      if (d.noise || d.normalTexNoise) {
+        p.normalMap = noiseNormal(d.noise || d.normalTexNoise);
         p.normalScale = new THREE.Vector2(0.35, 0.35);
       }
       if (d.win) {
@@ -151,7 +169,7 @@ export function createMaterialLibrary(ctx) {
         p.opacity = d.opacity ?? 1;
         p.depthWrite = false;
       }
-      m = new THREE.MeshStandardMaterial(p);
+      m = d.physical ? new THREE.MeshPhysicalMaterial({ ...p, ...d.physical }) : new THREE.MeshStandardMaterial(p);
       if (d.rgb) m.color.setRGB(d.rgb[0], d.rgb[1], d.rgb[2]);
     }
     m.name = `lm:${name}`;
@@ -231,12 +249,26 @@ function patch(m, d) {
     uLmFlood: { value: floodColor },
     uLmFloodY: { value: new THREE.Vector3(fl?.y0 ?? 0, fl?.y1 ?? 30, fl?.top ?? 0.25) },
     uLmEmDay: { value: d.emDay ?? (d.win ? 0 : 1) },
+    uLmMinW: { value: new THREE.Vector2(d.minPx ?? 0, d.baseR ?? 0) },
   };
   m.userData.lmUniforms = uniforms;
   m.userData.envBase = d.envBoost ?? 1;
   m.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, uniforms);
-    shader.vertexShader = VERT_HEAD + shader.vertexShader.replace(
+    let vs = shader.vertexShader;
+    if (d.minPx) {
+      // thin cables: grow the tube radius with distance so it never drops below ~1 px (no moire)
+      vs = vs.replace(
+        '#include <begin_vertex>',
+        `#include <begin_vertex>
+        {
+          vec3 wpC = (modelMatrix * vec4(transformed, 1.0)).xyz;
+          float need = length(wpC - cameraPosition) * uLmMinW.x;
+          transformed += objectNormal * max(0.0, need - uLmMinW.y);
+        }`,
+      );
+    }
+    shader.vertexShader = 'uniform vec2 uLmMinW;\n' + VERT_HEAD + vs.replace(
       '#include <project_vertex>',
       '#include <project_vertex>\n vLmW = (modelMatrix * vec4(transformed, 1.0)).xyz;',
     );
@@ -263,5 +295,5 @@ function patch(m, d) {
         }`,
       );
   };
-  m.customProgramCacheKey = () => 'lm-v1';
+  m.customProgramCacheKey = () => (d.minPx ? 'lm-v2-cable' : 'lm-v2');
 }

@@ -278,8 +278,13 @@ export class LandmarkBuilder {
             this.extrude(ring, 0.1, tr, { x: hl.x, y: top - r, z: 0.08, tier: o.tier || 'mid' });
             this.box(0.32, 0.5, 0.16, tr, { x: hl.x, y: top + 0.05, z: 0.06, tier: o.tier || 'mid' });
           } else {
-            this.box(hl.w + 0.36, 0.3, 0.14, tr, { x: hl.x, y: top + 0.15, z: 0.05, tier: o.tier || 'mid' });
-            if (o.keystone) this.box(0.28, 0.42, 0.18, tr, { x: hl.x, y: top + 0.18, z: 0.08, tier: o.tier || 'mid' });
+            const tt = o.tier || 'mid';
+            if (o.surround !== false && !hl.open) {
+              for (const sd of [-1, 1]) this.box(0.16, hl.h + 0.08, 0.1, tr, { x: hl.x + sd * (hl.w / 2 + 0.08), y0: hl.y - 0.04, z: 0.05, tier: tt });
+            }
+            this.box(hl.w + 0.36, 0.26, 0.12, tr, { x: hl.x, y0: top, z: 0.06, tier: tt });
+            this.box(hl.w + 0.56, 0.1, 0.26, tr, { x: hl.x, y0: top + 0.26, z: 0.13, tier: tt });
+            if (o.keystone) this.box(0.28, 0.4, 0.2, tr, { x: hl.x, y0: top - 0.08, z: 0.1, tier: tt });
           }
         }
       }
@@ -322,9 +327,16 @@ export class LandmarkBuilder {
       const x = -len / 2 + (len * (i + 0.5)) / n;
       this.add(bal, mat, { x: (o.x || 0) + (o.ry ? 0 : x), z: (o.z || 0) + (o.ry ? x : 0), y: (o.y0 || 0) + 0.1, tier, uv: 'keep', ry: o.ry || 0 });
     }
-    const along = o.ry ? { w: 0.28, d: len } : { w: len, d: 0.28 };
-    this.box(along.w, 0.14, along.d, mat, { x: o.x || 0, z: o.z || 0, y0: (o.y0 || 0) + h - 0.14, tier: o.railTier || 'mid' });
-    this.box(along.w * (o.ry ? 1.1 : 1), 0.1, along.d * (o.ry ? 1 : 1.1), mat, { x: o.x || 0, z: o.z || 0, y0: o.y0 || 0, tier: o.railTier || 'mid' });
+    const along = o.ry ? { w: 0.3, d: len } : { w: len, d: 0.3 };
+    const rt = o.railTier || 'mid';
+    this.box(along.w, 0.12, along.d, mat, { x: o.x || 0, z: o.z || 0, y0: (o.y0 || 0) + h - 0.12, tier: rt });
+    this.box(o.ry ? 0.24 : len, 0.06, o.ry ? len : 0.24, mat, { x: o.x || 0, z: o.z || 0, y0: (o.y0 || 0) + h - 0.18, tier: rt });
+    this.box(o.ry ? 0.34 : len, 0.12, o.ry ? len : 0.34, mat, { x: o.x || 0, z: o.z || 0, y0: o.y0 || 0, tier: rt });
+    const np = Math.max(1, Math.round(len / 3.2));
+    for (let i = 0; i <= np; i++) {
+      const t = -len / 2 + (len * i) / np;
+      this.box(0.36, h, 0.36, mat, { x: (o.x || 0) + (o.ry ? 0 : t), z: (o.z || 0) + (o.ry ? t : 0), y0: o.y0 || 0, tier: rt });
+    }
   }
 
   collider(x, y, z, hx, hy, hz, ry = 0) {
@@ -612,47 +624,129 @@ export function flatGeo(verts) {
 }
 
 const columnCache = new Map();
-/** Classical column (base, optionally fluted shaft with entasis, capital) of height h, radius r. */
+/** Shaft radius at height fraction t: entasis (slight swell low, taper to 0.84 r at the neck). */
+function entasis(r, t) {
+  return r * (1 - 0.16 * Math.pow(t, 1.5) + 0.012 * Math.sin(Math.PI * Math.min(1, t * 1.6)));
+}
+/** One acanthus leaf: a cupped, bent strip rising from radius r0, tip curling outward. */
+function acanthus(w, h, r0, lean, curl) {
+  const g = new THREE.PlaneGeometry(w, h, 4, 6).translate(0, h / 2, 0);
+  const p = g.attributes.position;
+  for (let i = 0; i < p.count; i++) {
+    const x = p.getX(i), y = p.getY(i);
+    const t = y / h, u = x / (w / 2);
+    // taper the leaf to a point, cup across the width, lean out, curl the tip forward and down
+    const taper = 1 - 0.75 * Math.pow(t, 1.6);
+    let z = r0 + lean * t * t - 0.22 * w * u * u;
+    let yy = y;
+    if (t > 0.72) {
+      const k = (t - 0.72) / 0.28;
+      z += curl * k * k;
+      yy -= curl * 0.6 * k * k;
+    }
+    p.setXYZ(i, x * taper, yy, z);
+  }
+  g.computeVertexNormals();
+  return g;
+}
+/** Volute: a short scroll cylinder with a spiral bead on its face. */
+function volute(r, len) {
+  const parts = [new THREE.CylinderGeometry(r, r, len, 14).rotateX(Math.PI / 2)];
+  for (const s of [-1, 1]) {
+    const pts = [];
+    for (let i = 0; i <= 24; i++) {
+      const a = (i / 24) * Math.PI * 3.2;
+      const rr = r * (0.95 - (i / 24) * 0.7);
+      pts.push(new THREE.Vector3(Math.cos(a) * rr, Math.sin(a) * rr, (s * len) / 2));
+    }
+    parts.push(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 24, r * 0.09, 4, false));
+    parts.push(new THREE.SphereGeometry(r * 0.22, 8, 6).translate(0, 0, (s * len) / 2));
+  }
+  return mergeAll(parts);
+}
+/** Classical column (moulded base, fluted shaft with entasis, carved capital) of height h, radius r. */
 export function column(h, r, order = 'doric', fluted = true) {
   const key = `${h.toFixed(2)}|${r.toFixed(3)}|${order}|${fluted}`;
   if (columnCache.has(key)) return columnCache.get(key);
   const parts = [];
-  const capH = order === 'corinthian' ? r * 2.4 : order === 'ionic' ? r * 1.1 : r * 0.9;
+  const capH = order === 'corinthian' ? r * 2.5 : order === 'ionic' ? r * 1.15 : r * 0.9;
   const baseH = order === 'doric' ? 0 : r * 0.9;
   const shaftH = h - capH - baseH;
   if (baseH > 0) {
-    parts.push(new THREE.BoxGeometry(r * 2.7, baseH * 0.35, r * 2.7).translate(0, baseH * 0.175, 0));
-    parts.push(lathe([[r * 1.3, baseH * 0.35], [r * 1.32, baseH * 0.55], [r * 1.18, baseH * 0.7], [r * 1.12, baseH * 0.82], [r * 1.05, baseH]], 20, 1));
+    // square plinth + attic base (torus, scotia, torus)
+    parts.push(new THREE.BoxGeometry(r * 2.7, baseH * 0.32, r * 2.7).translate(0, baseH * 0.16, 0));
+    const tor = [];
+    for (let i = 0; i <= 6; i++) {
+      const a = -Math.PI / 2 + (i / 6) * Math.PI;
+      tor.push([r * 1.18 + Math.cos(a) * baseH * 0.13, baseH * 0.45 + Math.sin(a) * baseH * 0.13]);
+    }
+    const prof = [[r * 1.3, baseH * 0.32], ...tor, [r * 1.08, baseH * 0.62], [r * 1.03, baseH * 0.7]];
+    for (let i = 0; i <= 5; i++) {
+      const a = -Math.PI / 2 + (i / 5) * Math.PI;
+      prof.push([r * 1.07 + Math.cos(a) * baseH * 0.1, baseH * 0.82 + Math.sin(a) * baseH * 0.1]);
+    }
+    prof.push([r * 1.0, baseH]);
+    parts.push(lathe(prof, 24, 1));
   }
-  parts.push(fluted ? flutedShaft(r, r * 0.84, shaftH, 16).translate(0, baseH, 0) : lathe([[r, 0], [r * 0.97, shaftH * 0.4], [r * 0.84, shaftH]], 16, 1).translate(0, baseH, 0));
-  const y = baseH + shaftH;
-  if (order === 'doric') {
-    parts.push(lathe([[r * 0.86, 0], [r * 0.92, capH * 0.15], [r * 1.25, capH * 0.6], [r * 1.25, capH * 0.62]], 20, 1).translate(0, y, 0));
-    parts.push(new THREE.BoxGeometry(r * 2.6, capH * 0.38, r * 2.6).translate(0, y + capH * 0.81, 0));
-  } else if (order === 'ionic') {
-    parts.push(lathe([[r * 0.86, 0], [r * 1.0, capH * 0.3], [r * 1.0, capH * 0.5]], 16, 1).translate(0, y, 0));
-    // volutes: two scroll cylinders
-    const vol = new THREE.CylinderGeometry(r * 0.36, r * 0.36, r * 2.0, 12).rotateX(Math.PI / 2);
-    parts.push(vol.clone().translate(-r * 1.05, y + capH * 0.45, 0), vol.clone().translate(r * 1.05, y + capH * 0.45, 0));
-    parts.push(new THREE.BoxGeometry(r * 2.3, capH * 0.35, r * 2.0).translate(0, y + capH * 0.6, 0));
-    parts.push(new THREE.BoxGeometry(r * 2.5, capH * 0.22, r * 2.5).translate(0, y + capH * 0.89, 0));
+  const rows = 9;
+  if (fluted) {
+    parts.push(flutedShaft(r, r * 0.84, shaftH, order === 'doric' ? 16 : 20, rows).translate(0, baseH, 0));
   } else {
-    // corinthian: flared bell with two leaf rows + volutes + concave abacus
-    parts.push(lathe([[r * 0.86, 0], [r * 0.92, capH * 0.08], [r * 1.0, capH * 0.45], [r * 1.22, capH * 0.82], [r * 1.3, capH * 0.86]], 16, 1).translate(0, y, 0));
+    const prof = [];
+    for (let j = 0; j <= rows; j++) prof.push([entasis(r, j / rows), (shaftH * j) / rows]);
+    parts.push(lathe(prof, 20, 1).translate(0, baseH, 0));
+  }
+  const y = baseH + shaftH;
+  const rn = r * 0.84; // neck radius
+  // astragal ring at the neck
+  parts.push(lathe([[rn, 0], [rn * 1.08, r * 0.04], [rn * 1.08, r * 0.1], [rn, r * 0.14]], 20, 1).translate(0, y - r * 0.14, 0));
+  if (order === 'doric') {
+    parts.push(lathe([[rn, 0], [rn * 1.06, capH * 0.12], [r * 1.0, capH * 0.2], [r * 1.22, capH * 0.5], [r * 1.26, capH * 0.6]], 24, 1).translate(0, y, 0));
+    parts.push(new THREE.BoxGeometry(r * 2.6, capH * 0.4, r * 2.6).translate(0, y + capH * 0.8, 0));
+  } else if (order === 'ionic') {
+    // echinus with egg-and-dart beads, scroll volutes, thin moulded abacus
+    parts.push(lathe([[rn, 0], [r * 1.0, capH * 0.18], [r * 1.12, capH * 0.38], [r * 1.05, capH * 0.5]], 24, 1).translate(0, y, 0));
+    for (let i = 0; i < 12; i++) {
+      const a = (i / 12) * Math.PI * 2;
+      parts.push(new THREE.SphereGeometry(r * 0.1, 6, 4).scale(1, 1.4, 0.7).translate(Math.sin(a) * r * 1.06, y + capH * 0.3, Math.cos(a) * r * 1.06));
+    }
+    const vol = volute(r * 0.38, r * 2.1);
+    parts.push(vol.clone().translate(-r * 1.08, y + capH * 0.42, 0), vol.clone().translate(r * 1.08, y + capH * 0.42, 0));
+    parts.push(new THREE.BoxGeometry(r * 2.16, capH * 0.26, r * 2.0).translate(0, y + capH * 0.66, 0));
+    parts.push(new THREE.BoxGeometry(r * 2.5, capH * 0.12, r * 2.3).translate(0, y + capH * 0.85, 0));
+    parts.push(new THREE.BoxGeometry(r * 2.4, capH * 0.1, r * 2.2).translate(0, y + capH * 0.95, 0));
+  } else {
+    // corinthian: bell, two rows of curled acanthus leaves, caulicoli, corner volutes, concave abacus, rosette
+    parts.push(lathe([[rn, 0], [rn * 1.02, capH * 0.1], [r * 0.98, capH * 0.5], [r * 1.12, capH * 0.78], [r * 1.22, capH * 0.84]], 20, 1).translate(0, y, 0));
     for (let i = 0; i < 8; i++) {
       const a = (i / 8) * Math.PI * 2;
-      const leaf = new THREE.BoxGeometry(r * 0.5, capH * 0.42, r * 0.18).translate(0, capH * 0.21, 0).rotateX(-0.25);
-      leaf.translate(0, 0, r * 0.98).rotateY(a);
-      parts.push(leaf.translate(0, y + capH * 0.04, 0));
-      const leaf2 = new THREE.BoxGeometry(r * 0.46, capH * 0.4, r * 0.18).translate(0, capH * 0.2, 0).rotateX(-0.35);
-      leaf2.translate(0, 0, r * 1.06).rotateY(a + Math.PI / 8);
-      parts.push(leaf2.translate(0, y + capH * 0.36, 0));
+      parts.push(acanthus(r * 0.62, capH * 0.42, rn * 0.98, r * 0.16, r * 0.14).rotateY(a).translate(0, y + capH * 0.02, 0));
+      parts.push(acanthus(r * 0.58, capH * 0.44, rn * 1.02, r * 0.22, r * 0.16).rotateY(a + Math.PI / 8).translate(0, y + capH * 0.3, 0));
     }
     for (let i = 0; i < 4; i++) {
-      const vol = new THREE.SphereGeometry(r * 0.26, 8, 6).translate(r * 1.12, y + capH * 0.8, r * 1.12).rotateY((i * Math.PI) / 2);
-      parts.push(vol);
+      const a = (i / 4) * Math.PI * 2 + Math.PI / 4;
+      const v = volute(r * 0.17, r * 0.22);
+      v.rotateY(a + Math.PI / 2).translate(Math.sin(a) * r * 1.42, y + capH * 0.78, Math.cos(a) * r * 1.42);
+      parts.push(v);
+      parts.push(acanthus(r * 0.34, capH * 0.3, r * 1.0, r * 0.32, r * 0.1).rotateY(a).translate(0, y + capH * 0.52, 0));
     }
-    parts.push(new THREE.BoxGeometry(r * 2.7, capH * 0.14, r * 2.7).translate(0, y + capH * 0.93, 0));
+    // concave-sided abacus
+    const A = r * 1.5, sag = r * 0.28;
+    const sh = new THREE.Shape();
+    const c = [[-A, -A], [A, -A], [A, A], [-A, A]];
+    sh.moveTo(c[0][0] + 0.12 * r, c[0][1]);
+    for (let k = 0; k < 4; k++) {
+      const p0 = c[k], p1 = c[(k + 1) % 4];
+      const mx = (p0[0] + p1[0]) / 2, my = (p0[1] + p1[1]) / 2;
+      const nx = -Math.sign(mx) * (Math.abs(mx) > 1e-6 ? 1 : 0), ny = -Math.sign(my) * (Math.abs(my) > 1e-6 ? 1 : 0);
+      sh.quadraticCurveTo(mx + nx * sag * 2, my + ny * sag * 2, p1[0], p1[1]);
+    }
+    const ab = new THREE.ExtrudeGeometry(sh, { depth: capH * 0.14, bevelEnabled: false, curveSegments: 6 }).rotateX(-Math.PI / 2);
+    parts.push(ab.translate(0, y + capH * 0.86, 0));
+    for (let i = 0; i < 4; i++) {
+      const a = (i / 4) * Math.PI * 2;
+      parts.push(new THREE.SphereGeometry(r * 0.12, 8, 6).scale(1, 1, 0.5).translate(Math.sin(a) * r * 1.26, y + capH * 0.93, Math.cos(a) * r * 1.26));
+    }
   }
   const g = mergeAll(parts);
   columnCache.set(key, g);
@@ -677,7 +771,7 @@ export function flutedShaft(r0, r1, h, flutes = 16, rows = 3) {
     const t = j / rows;
     const y = h * t;
     // entasis: slight swell in the lower third
-    const r = THREE.MathUtils.lerp(r0, r1, Math.max(0, (t - 0.33) / 0.67)) * (1 + 0.012 * Math.sin(Math.PI * Math.min(1, t * 1.5)));
+    const r = entasis(r0, t) * (r1 / (r0 * 0.84));
     for (let i = 0; i <= seg; i++) {
       const a = (i / seg) * Math.PI * 2;
       const f = Math.abs(Math.sin((a * flutes) / 2));
@@ -707,7 +801,11 @@ export function baluster(h) {
   if (!balusterCache.has(key)) {
     balusterCache.set(
       key,
-      lathe([[0.07, 0], [0.07, h * 0.08], [0.05, h * 0.14], [0.09, h * 0.35], [0.1, h * 0.45], [0.045, h * 0.7], [0.05, h * 0.82], [0.07, h * 0.88], [0.07, h]], 8, 0.5),
+      mergeAll([
+        new THREE.BoxGeometry(0.17, h * 0.1, 0.17).translate(0, h * 0.05, 0),
+        lathe([[0.075, h * 0.1], [0.06, h * 0.15], [0.07, h * 0.2], [0.1, h * 0.34], [0.108, h * 0.42], [0.09, h * 0.52], [0.05, h * 0.68], [0.042, h * 0.74], [0.06, h * 0.8], [0.065, h * 0.86], [0.05, h * 0.9]], 12, 0.5),
+        new THREE.BoxGeometry(0.16, h * 0.1, 0.16).translate(0, h * 0.95, 0),
+      ]),
     );
   }
   return balusterCache.get(key);

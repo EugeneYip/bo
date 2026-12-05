@@ -13,7 +13,7 @@ export default function build(b) {
 
   // ---------------------------------------------------------------- domed extension
   const EX = -14, EZ = -12, EW = 44;
-  b.box(EW, 26, EW, lime, { x: EX, y0: 0, z: EZ });
+  b.box(EW - 2, 26, EW - 2, lime, { x: EX, y0: 0, z: EZ });
   b.solid(EW, 26, EW, { x: EX, z: EZ });
   for (let k = 0; k < 4; k++) {
     b.at({ x: EX, z: EZ, ry: (k * Math.PI) / 2 }, () => {
@@ -64,7 +64,7 @@ export default function build(b) {
 
   // ---------------------------------------------------------------- original church (Romanesque)
   const OX = 28, OZ = -16;
-  b.box(22, 14, 30, granite, { x: OX, y0: 0, z: OZ });
+  b.box(20.4, 14, 30, granite, { x: OX, y0: 0, z: OZ });
   b.solid(22, 22, 30, { x: OX, z: OZ });
   b.gable(30.6, 22.8, 8, 'slate', { x: OX, y0: 14, z: OZ, ry: Math.PI / 2 });
   for (const s of [-1, 1]) {
