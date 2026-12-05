@@ -1,0 +1,26 @@
+{
+  "name": "wicked-fast-boston",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "Wicked Fast: Boston — an open-world browser game set in Boston, built with Three.js.",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
+    "shot": "node tools/shot.mjs",
+    "compare": "node tools/compare.mjs",
+    "fetch-texture": "node tools/fetch-texture.mjs"
+  },
+  "dependencies": {
+    "@dimforge/rapier3d-compat": "^0.21.0",
+    "@fontsource/barlow-condensed": "^5.3.0",
+    "@fontsource/inter": "^5.3.0",
+    "n8ao": "^2.1.0",
+    "postprocessing": "^6.39.6",
+    "three": "^0.187.0"
+  },
+  "devDependencies": {
+    "vite": "^8.4.1"
+  }
+}

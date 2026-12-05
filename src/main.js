@@ -1,0 +1,124 @@
+import { Engine } from './core/engine.js';
+import { Events } from './core/events.js';
+import { Input } from './core/input.js';
+import { Quality } from './core/quality.js';
+import { initPhysics } from './core/physics.js';
+import { installDebug, applyView } from './core/debug.js';
+import { VIEWS } from './core/views.js';
+import { createCameraRig } from './core/camera.js';
+import { SPAWN } from './world/mapdata.js';
+// --- [atmosphere] imports ---
+import { createSky } from './render/sky.js';
+// --- [/atmosphere] ---
+// --- [layout] imports ---
+import { buildWorld } from './world/world.js';
+// --- [/layout] ---
+// --- [buildings] imports ---
+// --- [/buildings] ---
+// --- [landmarks] imports ---
+// --- [/landmarks] ---
+// --- [characters] imports ---
+import { createPlayer } from './actors/player.js';
+// --- [/characters] ---
+// --- [vehicles] imports ---
+// --- [/vehicles] ---
+// --- [ui] imports ---
+import { createUI } from './ui/hud.js';
+// --- [/ui] ---
+// --- [gameplay] imports ---
+// --- [/gameplay] ---
+
+// Boot sequence. `ctx` is the shared game context passed to every system — see ARCHITECTURE.md.
+// Each specialist owns ONE bracketed section below ([atmosphere], [layout], ...). Edit only your
+// own sections so parallel branches merge cleanly.
+//
+// URL parameters (all optional):
+//   ?view=<name>     start at a named view (core/views.js)
+//   ?autostart=1     skip the title menu
+//   ?paused=1        deterministic capture mode (no real-time simulation; use __game.advance)
+//   ?capture=1       screenshot mode (no fades, preserveDrawingBuffer)
+//   ?time=<hour>     time of day
+//   ?hud=0           hide HUD
+//   ?quality=<tier>  low | medium | high | ultra
+
+const params = new URLSearchParams(location.search);
+
+async function boot() {
+  const ctx = { events: new Events(), params };
+  const canvas = document.getElementById('game-canvas');
+  ctx.engine = new Engine(canvas, ctx);
+  ctx.quality = new Quality(ctx.engine.renderer);
+  ctx.engine.setPixelRatio(Math.min(devicePixelRatio * ctx.quality.settings.pixelRatio, ctx.quality.settings.maxPixelRatio));
+  ctx.input = new Input(canvas);
+  const debug = installDebug(ctx);
+  const progress = (p, label) => ctx.ui?.setLoading?.(p, label);
+
+  // --- [ui] early (loading screen) ---
+  ctx.ui = createUI(ctx);
+  // --- [/ui] ---
+  progress(0.02, 'Starting physics');
+
+  ctx.physics = await initPhysics();
+  ctx.engine.physicsStep = () => ctx.physics.world.step();
+
+  // --- [atmosphere] sky, lighting, post-processing, weather, water, vegetation ---
+  progress(0.06, 'Raising the sun over the Harbor');
+  ctx.sky = createSky(ctx);
+  ctx.engine.add(ctx.sky, 10);
+  // --- [/atmosphere] ---
+
+  // --- [layout] roads, sidewalks, blocks, lots, ground, bridges ---
+  ctx.world = await buildWorld(ctx, (p) => progress(0.08 + p * 0.5, 'Paving the cow paths'));
+  if (ctx.world.update) ctx.engine.add(ctx.world, 20);
+  // --- [/layout] ---
+
+  // --- [buildings] ---
+  // --- [/buildings] ---
+
+  // --- [landmarks] ---
+  // --- [/landmarks] ---
+
+  // --- [characters] player + pedestrians ---
+  ctx.cameraRig = createCameraRig(ctx);
+  ctx.player = createPlayer(ctx);
+  ctx.engine.add(ctx.player, 30);
+  ctx.cameraRig.follow(ctx.player);
+  ctx.player.teleport(SPAWN.pos.x, SPAWN.pos.z, SPAWN.heading);
+  // --- [/characters] ---
+
+  // --- [vehicles] player vehicles + traffic ---
+  // --- [/vehicles] ---
+
+  // --- [gameplay] missions, economy, collectibles, save, audio ---
+  // --- [/gameplay] ---
+
+  // --- [ui] late (HUD, menus, minimap) ---
+  ctx.engine.add(ctx.cameraRig, 900);
+  ctx.engine.add(ctx.ui, 1000);
+  // --- [/ui] ---
+
+  progress(0.97, 'Brewing coffee');
+  const viewName = params.get('view');
+  if (viewName && VIEWS[viewName]) applyView(ctx, VIEWS[viewName]);
+  if (params.has('time')) ctx.sky.setTime(parseFloat(params.get('time')));
+  if (params.get('hud') === '0') debug.hud(false);
+
+  if (params.has('paused')) {
+    ctx.engine.paused = true;
+    ctx.engine.advance(0.5);
+  }
+  ctx.engine.start();
+  // let a couple of frames render (shader compilation) before reporting ready
+  await new Promise((r) => setTimeout(r, 50));
+  ctx.engine.advance(0);
+  ctx.ui.hideLoading();
+  debug.ready = true;
+  ctx.events.emit('game:ready');
+}
+
+boot().catch((err) => {
+  console.error(err);
+  window.__game && window.__game.errors.push(String(err.stack || err));
+  const root = document.getElementById('ui-root');
+  if (root) root.insertAdjacentHTML('beforeend', `<pre style="position:fixed;inset:20px;color:#f66;background:#000c;padding:20px;white-space:pre-wrap;pointer-events:auto">${String(err.stack || err)}</pre>`);
+});

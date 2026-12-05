@@ -1,0 +1,82 @@
+import { VIEWS } from './views.js';
+
+// window.__game — automation & debugging API (used by tools/shot.mjs and critics).
+//   __game.ready            true once the world is built and the first frames rendered
+//   __game.pause()/resume() stop/start real-time simulation
+//   __game.advance(sec)     simulate sec seconds in fixed steps, render one frame
+//   __game.view(name)       apply a named view from core/views.js
+//   __game.setTime(hour)    set time of day
+//   __game.teleport(x,z,h)  move the player
+//   __game.stats()          fps, draw calls, triangles, memory
+//   __game.ctx              everything (for console debugging)
+
+export function installDebug(ctx) {
+  const api = {
+    ready: false,
+    errors: [],
+    ctx,
+    pause() {
+      ctx.engine.paused = true;
+    },
+    resume() {
+      ctx.engine.paused = false;
+    },
+    advance(sec = 0) {
+      ctx.engine.advance(sec);
+    },
+    setTime(hour) {
+      ctx.sky?.setTime?.(hour);
+    },
+    setWeather(w) {
+      ctx.weather?.set?.(w);
+    },
+    teleport(x, z, heading = 0) {
+      ctx.player?.teleport?.(x, z, heading);
+    },
+    view(name) {
+      const v = VIEWS[name];
+      if (!v) throw new Error(`Unknown view "${name}". Known: ${Object.keys(VIEWS).join(', ')}`);
+      return applyView(ctx, v);
+    },
+    applyView(v) {
+      return applyView(ctx, v);
+    },
+    hud(visible) {
+      ctx.ui?.setHudVisible?.(visible);
+      const root = document.getElementById('ui-root');
+      if (root) root.style.display = visible ? '' : 'none';
+    },
+    stats() {
+      const r = ctx.engine.renderer;
+      return {
+        ...ctx.engine.stats,
+        geometries: r.info.memory.geometries,
+        textures: r.info.memory.textures,
+        programs: r.info.programs?.length,
+        quality: ctx.quality.tier,
+        heapMB: performance.memory ? Math.round(performance.memory.usedJSHeapSize / 1048576) : null,
+      };
+    },
+    views: Object.keys(VIEWS),
+  };
+  addEventListener('error', (e) => api.errors.push(String(e.message || e)));
+  addEventListener('unhandledrejection', (e) => api.errors.push(String(e.reason?.stack || e.reason)));
+  window.__game = api;
+  return api;
+}
+
+export function applyView(ctx, v) {
+  if (v.time != null) ctx.sky?.setTime?.(v.time);
+  if (v.weather) ctx.weather?.set?.(v.weather);
+  ctx.cameraOverride = null;
+  if (v.vehicle && ctx.vehicles?.spawnPlayerVehicle) {
+    ctx.vehicles.spawnPlayerVehicle(v.vehicle);
+  } else if (v.player) {
+    if (ctx.vehicles?.exitPlayerVehicle) ctx.vehicles.exitPlayerVehicle(true);
+    ctx.player?.teleport?.(v.player.x, v.player.z, v.player.heading ?? 0);
+  }
+  if (v.camera) {
+    ctx.cameraOverride = { pos: v.camera.pos, target: v.camera.target, fov: v.camera.fov };
+  }
+  ctx.events.emit('view:applied', v);
+}
