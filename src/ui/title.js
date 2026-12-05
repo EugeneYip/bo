@@ -61,14 +61,27 @@ export function createTitle(ui, ctx) {
   const menuScope = { root: el.querySelector('.wf-title-menu'), onBack: null };
   let sheetScope = null;
 
+  // Does the world contain this landmark? Accepts ctx.world.landmarks as a Map, array or
+  // object keyed by id, or a scene object named "landmark:<id>".
+  function landmarkPresent(id) {
+    const L = ctx.world?.landmarks;
+    if (L) {
+      if (L instanceof Map || L instanceof Set) return L.has(id);
+      if (Array.isArray(L)) return L.some((l) => l === id || l?.id === id);
+      if (typeof L === 'object') return !!L[id];
+    }
+    return !!ctx.scene?.getObjectByName?.(`landmark:${id}`);
+  }
+
   function setShot(i) {
     state.shot = i % TITLE_SHOTS.length;
     state.t = 0;
     const s = TITLE_SHOTS[state.shot];
     ctx.sky?.setTime?.(s.time);
     setText(shotEl.querySelector('.idx'), `${String(state.shot + 1).padStart(2, '0')} / ${String(TITLE_SHOTS.length).padStart(2, '0')}`);
-    setText(shotEl.querySelector('b'), s.title);
-    setText(shotEl.querySelector('small'), s.sub);
+    const named = !s.landmark || landmarkPresent(s.landmark);
+    setText(shotEl.querySelector('b'), named ? s.title : s.area || s.title);
+    setText(shotEl.querySelector('small'), named ? s.sub : s.areaSub || s.sub);
     shotEl.querySelectorAll('.pips i').forEach((p, k) => p.classList.toggle('on', k === state.shot));
     shotEl.classList.remove('in');
     void shotEl.offsetWidth; // restart caption animation (once per shot, not per frame)
@@ -105,7 +118,7 @@ export function createTitle(ui, ctx) {
     el.classList.add('sheet-open');
     if (sheetScope) ui.nav.pop(sheetScope);
     ui.nav.remember(menuScope);
-    sheetScope = { root: sheet, onBack: closeSheet, onTab: panel.cycleTab };
+    sheetScope = { root: sheet, onBack: closeSheet, onTab: panel.cycleTab, initial: sheetBody.querySelector('[data-nav]') || undefined };
     ui.nav.push(sheetScope);
   }
   function closeSheet() {

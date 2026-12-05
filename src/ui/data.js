@@ -115,24 +115,26 @@ export const LANDMARK_SHORT = {
 };
 
 // Title-screen cinematic: slow camera moves across postcard views (world coords, z = -north).
+// Captions name a landmark only when the world actually built it (see landmarkPresent in
+// title.js); otherwise they fall back to the neighborhood the camera is in.
 export const TITLE_SHOTS = [
   {
-    id: 'zakim', title: 'Zakim Bridge', sub: 'North Station · golden hour', time: 17.75, dur: 13, fov: 48,
+    id: 'zakim', landmark: 'zakim', title: 'Zakim Bridge', sub: 'North Station · golden hour', area: 'West End', areaSub: 'Golden hour · live in-engine', time: 17.75, dur: 13, fov: 48,
     from: { pos: [-75, 7, -530], target: [190, 36, -676] },
     to: { pos: [-10, 9.5, -566], target: [204, 42, -690] },
   },
   {
-    id: 'backbay', title: 'Back Bay', sub: 'Across the Charles', time: 17.3, dur: 13, fov: 44,
+    id: 'backbay', title: 'Back Bay', sub: 'Brownstone Boston at golden hour', area: 'Back Bay', areaSub: 'Brownstone Boston at golden hour', time: 17.3, dur: 13, fov: 44,
     from: { pos: [-1180, 14, -440], target: [-780, 52, 110] },
     to: { pos: [-960, 17, -470], target: [-640, 58, 140] },
   },
   {
-    id: 'statehouse', title: 'The State House', sub: 'Beacon Hill from the Common', time: 16.6, dur: 12, fov: 50,
+    id: 'statehouse', landmark: 'statehouse', title: 'The State House', sub: 'Beacon Hill from the Common', area: 'Beacon Hill', areaSub: 'Late afternoon from the Common', time: 16.6, dur: 12, fov: 50,
     from: { pos: [48, 3.2, 10], target: [60, 20, -195] },
     to: { pos: [57, 5.5, -64], target: [60, 24, -195] },
   },
   {
-    id: 'harbor', title: 'The Harbor', sub: 'Downtown from Fan Pier', time: 17.1, dur: 13, fov: 46,
+    id: 'harbor', title: 'Financial District', sub: 'Looking west from Fan Pier', area: 'Financial District', areaSub: 'Looking west from Fan Pier', time: 17.1, dur: 13, fov: 46,
     from: { pos: [1080, 7, -90], target: [830, 50, -275] },
     to: { pos: [1035, 8.5, -185], target: [790, 62, -300] },
   },
@@ -140,9 +142,9 @@ export const TITLE_SHOTS = [
 
 // Story chapters shown in the Missions menu when the gameplay system has not published a catalog.
 export const FALLBACK_CHAPTERS = [
-  { id: 'ch1', title: 'Welcome Home', district: 'Downtown Crossing', desc: 'Back in Boston after ten years. Aunt Maureen has a car, a couch and a favor to ask.' },
-  { id: 'ch2', title: 'The Long Way ’Round', district: 'Back Bay', desc: 'A rush delivery from Newbury Street to the Seaport — before the Pike backs up.' },
-  { id: 'ch3', title: 'One If By Land', district: 'North End', desc: 'Someone is leaving lanterns in the Old North Church. Again.' },
-  { id: 'ch4', title: 'Bottom of the Ninth', district: 'Fenway', desc: 'Game day. Thirty-seven thousand fans, one parking space, zero patience.' },
-  { id: 'ch5', title: 'Pahk It', district: 'Beacon Hill', desc: 'A lawn chair, a shoveled space and a neighborhood feud that goes back decades.' },
+  { id: 'ch1', title: 'Welcome Home', district: 'Downtown Crossing', scene: 'downtown', reward: 250, difficulty: 1, minutes: 6, desc: 'Back in Boston after ten years. Aunt Maureen has a car, a couch and a favor to ask.' },
+  { id: 'ch2', title: 'The Long Way ’Round', district: 'Back Bay', scene: 'backbay', reward: 600, difficulty: 2, minutes: 9, desc: 'A rush delivery from Newbury Street to the Seaport — before the Pike backs up.' },
+  { id: 'ch3', title: 'One If By Land', district: 'North End', scene: 'northend', reward: 900, difficulty: 2, minutes: 12, desc: 'Someone is leaving lanterns in the Old North Church. Again.' },
+  { id: 'ch4', title: 'Bottom of the Ninth', district: 'Fenway', scene: 'fenway', reward: 1200, difficulty: 3, minutes: 14, desc: 'Game day. Thirty-seven thousand fans, one parking space, zero patience.' },
+  { id: 'ch5', title: 'Pahk It', district: 'Beacon Hill', scene: 'beaconhill', reward: 1500, difficulty: 3, minutes: 12, desc: 'A lawn chair, a shoveled space and a neighborhood feud that goes back decades.' },
 ];

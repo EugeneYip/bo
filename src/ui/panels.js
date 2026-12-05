@@ -3,6 +3,7 @@
 import { frag, esc } from './util.js';
 import { key, ICONS, logoHTML } from './brand.js';
 import { FALLBACK_CHAPTERS } from './data.js';
+import { postcard } from './postcards.js';
 import { QUALITY_PRESETS } from '../core/quality.js';
 
 function seg(id, options, value) {
@@ -136,23 +137,43 @@ export function controlsPanel(ui, ctx) {
   return el;
 }
 
+const DISTRICT_SCENE = { 'downtown crossing': 'downtown', 'back bay': 'backbay', 'north end': 'northend', fenway: 'fenway', 'beacon hill': 'beaconhill', seaport: 'seaport', chinatown: 'chinatown', charlestown: 'charlestown', cambridge: 'cambridge', 'financial district': 'financial', 'government center': 'govcenter', 'south end': 'southend', kenmore: 'kenmore', 'west end': 'westend', 'copley square': 'copley' };
+const LOCK_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M7 10V7.5a5 5 0 0 1 10 0V10h1.5v11h-13V10zm2.2 0h5.6V7.5a2.8 2.8 0 0 0-5.6 0z"/></svg>';
+
 export function missionsPanel(ui, ctx, onStart) {
   const catalog = ctx.missions?.catalog || ctx.missions?.list?.() || null;
   const items = catalog?.length
-    ? catalog.map((m) => ({ id: m.id, title: m.title || m.name, district: m.district || '', desc: m.desc || m.description || '', reward: m.reward, status: m.status || 'available' }))
+    ? catalog.map((m) => ({ id: m.id, title: m.title || m.name, district: m.district || '', scene: m.scene, desc: m.desc || m.description || '', reward: m.reward, difficulty: m.difficulty, minutes: m.minutes, progress: m.progress, status: m.status || 'available' }))
     : FALLBACK_CHAPTERS.map((c, i) => ({ ...c, status: i === 0 ? 'available' : 'locked' }));
+  const done = items.filter((m) => m.status === 'complete').length;
+  const pct = items.length ? Math.round((done / items.length) * 100) : 0;
+  const diffLabel = ['', 'Easy', 'Medium', 'Hard'];
   const el = frag(`<section class="wf-panel wf-missions">
-    <header class="wf-panel-h"><span class="wf-eyebrow">Story</span><h2>Missions</h2></header>
+    <header class="wf-panel-h"><span class="wf-eyebrow">Story</span><h2>Missions</h2>
+      <div class="wf-mprog"><span><b>${pct}%</b> complete · ${done} of ${items.length} chapters</span><i class="bar"><i style="width:${pct}%"></i></i></div>
+    </header>
     <div class="wf-panel-body"><ol class="wf-mlist">${items
-      .map(
-        (m, i) => `<li><button type="button" data-nav data-mission="${esc(m.id)}" class="wf-mission ${m.status}" ${m.status === 'locked' ? 'aria-disabled="true"' : ''}>
-          <span class="num">${String(i + 1).padStart(2, '0')}</span>
-          <span class="txt"><b>${esc(m.title)}</b><small>${esc(m.district)}${m.reward ? ` · $${esc(m.reward)}` : ''}</small><em>${esc(m.desc)}</em></span>
-          <span class="state">${m.status === 'locked' ? 'Locked' : m.status === 'complete' ? 'Complete' : 'Play'}</span>
-        </button></li>`,
-      )
-      .join('')}</ol></div>
+      .map((m, i) => {
+        const locked = m.status === 'locked';
+        const diff = Math.max(0, Math.min(3, m.difficulty || 0));
+        const meta = [
+          m.reward ? `<span class="rw">${ICONS.cash}$${esc(Number(m.reward).toLocaleString('en-US'))}</span>` : '',
+          diff ? `<span class="df" title="${diffLabel[diff]}">${[1, 2, 3].map((k) => `<i class="${k <= diff ? 'on' : ''}"></i>`).join('')}<em>${diffLabel[diff]}</em></span>` : '',
+          m.minutes ? `<span class="du">~${esc(m.minutes)} min</span>` : '',
+        ].join('');
+        const state = locked ? `${LOCK_SVG}Locked` : m.status === 'complete' ? 'Replay' : m.progress ? `${Math.round(m.progress * 100)}%` : 'Play';
+        return `<li><button type="button" data-nav data-mission="${esc(m.id)}" class="wf-mission ${m.status}" ${locked ? 'aria-disabled="true"' : ''}>
+          <span class="thumb" data-scene="${esc(m.scene || DISTRICT_SCENE[(m.district || '').toLowerCase()] || 'default')}"><span class="num">${String(i + 1).padStart(2, '0')}</span></span>
+          <span class="txt"><small>${esc(m.district)}</small><b>${esc(m.title)}</b><em>${esc(m.desc)}</em><span class="meta">${meta}</span></span>
+          <span class="state">${state}</span>
+        </button></li>`;
+      })
+      .join('')}</ol>
+      <p class="wf-mfoot">New chapters unlock as the story moves across the city.</p>
+    </div>
   </section>`);
+  const dpr = Math.min(2, devicePixelRatio || 1);
+  for (const t of el.querySelectorAll('.thumb')) t.prepend(postcard(t.dataset.scene, 176, 120, dpr));
   el.addEventListener('click', (e) => {
     const b = e.target.closest('[data-mission]');
     if (!b) return;
