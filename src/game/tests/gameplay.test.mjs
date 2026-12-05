@@ -5,7 +5,7 @@
 import { withGame, check, failed } from './harness.mjs';
 
 const t0 = Date.now();
-await withGame('paused=1&save=1&newgame=1&quality=low', async ({ page, eval: ev, errors }) => {
+await withGame('paused=1&save=1&newgame=1&quality=low&autostart=1', async ({ page, eval: ev, errors }) => {
   // helpers installed in the page
   await ev(() => {
     const g = window.__game;
@@ -79,8 +79,12 @@ await withGame('paused=1&save=1&newgame=1&quality=low', async ({ page, eval: ev,
   check(s && s.id === 'welcome_home' && s.type === 'goto', 'welcome_home auto-starts at the meeting-point step', JSON.stringify(s));
   const hasMarker = await ev(() => __game.ctx.missions.markers.some((m) => m.kind === 'objective'));
   check(hasMarker, 'objective marker is placed in the world');
-  const dom = await ev(() => ({ card: document.querySelector('#wfg .mission').classList.contains('on'), sub: document.querySelector('#wfg .subs').classList.contains('on'), badge: document.querySelectorAll('#wfg .mk').length }));
-  check(dom.card && dom.sub && dom.badge > 0, 'objective card, subtitles and marker badge are on screen', JSON.stringify(dom));
+  // with the UI layer merged, objective/subtitles/badge are drawn by ctx.ui (ours is the fallback)
+  const dom = await ev(() => {
+    const on = (a, b) => !!(document.querySelector(a)?.classList.contains('on') || document.querySelector(b)?.classList.contains('on'));
+    return { card: on('.wf-obj', '#wfg .mission'), sub: on('.wf-sub', '#wfg .subs'), badge: on('.wf-wmark', '#wfg .mk'), dup: !!document.querySelector('#wfg .mission.on') && !!document.querySelector('.wf-obj.on') };
+  });
+  check(dom.card && dom.sub && dom.badge && !dom.dup, 'objective card, subtitles and marker badge are on screen', JSON.stringify(dom));
 
   console.log('Story chain');
   const seen = [];
@@ -120,8 +124,8 @@ await withGame('paused=1&save=1&newgame=1&quality=low', async ({ page, eval: ev,
   let f = await ev(() => __t.info());
   check(f && f.id === 'job_sals' && f.type === 'goto' && f.timeLeft > 0, 'side job starts with a timed delivery step', JSON.stringify(f));
   await ev((secs) => __game.advance(secs), f.timeLeft + 1.5);
-  f = await ev(() => ({ active: __t.info(), failed: !!__game.ctx.missions.game.director.failed, banner: document.querySelector('#wfg .banner').className }));
-  check(!f.active && f.failed && f.banner.includes('fail'), 'mission fails when the timer runs out', JSON.stringify(f));
+  f = await ev(() => ({ active: __t.info(), failed: !!__game.ctx.missions.game.director.failed, banner: (document.querySelector('.wf-banner.on') || document.querySelector('#wfg .banner.fail'))?.textContent || '' }));
+  check(!f.active && f.failed && /fail/i.test(f.banner), 'mission fails when the timer runs out', JSON.stringify(f));
   await ev(() => __t.press('KeyR'));
   await ev(() => __game.advance(0.3));
   f = await ev(() => __t.info());
@@ -141,7 +145,7 @@ await withGame('paused=1&save=1&newgame=1&quality=low', async ({ page, eval: ev,
     const it = M.collectibles.items.find((x) => !M.collectibles.isFound(x.id));
     __game.teleport(it.x, it.z, 0);
     __game.advance(0.6);
-    return { before, after: { n: M.collectibles.found, money: M.money }, total: M.collectibles.total, id: it.id, saved: JSON.parse(localStorage.getItem('wfb-save')).collectibles.includes(it.id) };
+    return { before, after: { n: M.collectibles.found, money: M.money }, total: M.collectibles.total, id: it.id, saved: JSON.parse(localStorage.getItem('wfb-save-v2')).collectibles.includes(it.id) };
   });
   check(c.total === 50, '50 medallions placed');
   check(c.after.n === c.before.n + 1 && c.after.money === c.before.money + 25, 'walking onto a medallion collects it (+$25)', JSON.stringify(c));
@@ -202,7 +206,7 @@ await withGame('paused=1&save=1&newgame=1&quality=low', async ({ page, eval: ev,
   console.log('Save system');
   const saved = await ev(() => {
     __game.ctx.missions.save();
-    return JSON.parse(localStorage.getItem('wfb-save'));
+    return JSON.parse(localStorage.getItem('wfb-save-v2'));
   });
   check(saved.version === 2 && saved.story.completed.length >= 8 && saved.money > 0, 'versioned save written', `v${saved.version}`);
   await page.goto(page.url().replace('&newgame=1', ''), { waitUntil: 'domcontentloaded' });
@@ -211,12 +215,12 @@ await withGame('paused=1&save=1&newgame=1&quality=low', async ({ page, eval: ev,
   check(reloaded.fromDisk && Math.abs(reloaded.money - saved.money) < 0.01 && reloaded.done === saved.story.completed.length && reloaded.medals >= 1, 'progress restored after reload', JSON.stringify(reloaded));
   const corrupt = await ev(() => {
     const st = __game.ctx.missions.store;
-    localStorage.setItem('wfb-save', '{"version":2,"money":12');
+    localStorage.setItem('wfb-save-v2', '{"version":2,"money":12');
     const d = st.load();
-    const backup = !!localStorage.getItem('wfb-save-corrupt');
-    localStorage.setItem('wfb-save', JSON.stringify({ version: 2, money: 'lots', collectibles: [1, 'medal_01', null], story: { completed: 'x' }, settings: { volume: { master: 7 } } }));
+    const backup = !!localStorage.getItem('wfb-save-v2-corrupt');
+    localStorage.setItem('wfb-save-v2', JSON.stringify({ version: 2, money: 'lots', collectibles: [1, 'medal_01', null], story: { completed: 'x' }, settings: { volume: { master: 7 } } }));
     const d2 = st.load();
-    localStorage.setItem('wfb-save', JSON.stringify({ version: 1, money: 99, landmarks: ['statehouse'], volume: { music: 50 } }));
+    localStorage.setItem('wfb-save-v2', JSON.stringify({ version: 1, money: 99, landmarks: ['statehouse'], volume: { music: 50 } }));
     const d3 = st.load();
     return { money: d.money, backup, err: !!st.lastError, d2: { money: d2.money, col: d2.collectibles, done: d2.story.completed, vol: d2.settings.volume.master }, d3: { money: d3.money, lm: d3.discoveries.landmarks, music: d3.settings.volume.music, v: d3.version } };
   });

@@ -43,7 +43,8 @@ export function createDiscovery(game) {
       const dist = districtAt(p.x, p.z);
       if (dist && dist !== district) {
         district = dist;
-        ctx.events.emit('district:enter', dist);
+        // the UI layer announces districts itself (and emits district:enter); avoid a second banner
+        if (typeof ctx.ui?.banner !== 'function') ctx.events.emit('district:enter', dist);
         if (!d.districts.includes(dist.id)) {
           d.districts.push(dist.id);
           if (d.districts.length > 1) {

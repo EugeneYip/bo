@@ -80,6 +80,7 @@ export function createMarkers(ctx, hud) {
     }
   }
 
+  let mapSeq = 0;
   function add(opts) {
     const m = {
       x: opts.x, z: opts.z, y: opts.y, kind: opts.kind || 'objective', icon: opts.icon || 'star', color: opts.color || '#ffb547',
@@ -120,7 +121,12 @@ export function createMarkers(ctx, hud) {
       scene.add(g);
       m.group = g;
     }
-    if (opts.icon !== null) {
+    // optional entry on the UI layer's minimap / city map
+    if (opts.mapMarker && typeof ctx.ui?.addMapMarker === 'function') {
+      m.mapId = `gp-${++mapSeq}`;
+      ctx.ui.addMapMarker(m.mapId, { x: m.x, z: m.z, type: opts.mapMarker, name: m.label, color: m.color });
+    }
+    if (opts.icon !== null && opts.badge !== false) {
       const el = document.createElement('div');
       el.className = `mk${m.small ? ' small' : ''}`;
       el.style.setProperty('--c', m.color);
@@ -152,6 +158,7 @@ export function createMarkers(ctx, hud) {
       for (const mt of m.mats) mt.dispose();
     }
     m.el?.remove();
+    if (m.mapId) ctx.ui?.removeMapMarker?.(m.mapId);
   }
 
   function clear(kind) {

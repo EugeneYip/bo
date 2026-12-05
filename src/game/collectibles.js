@@ -186,13 +186,15 @@ export function createCollectibles(game) {
       for (const r of reveal) if (r.id === id) r.m.remove();
       game.audio?.play?.('medallion', { position: { x: it.x, y: it.y + 1, z: it.z } });
       game.addMoney(25, null);
-      hud.feed({ text: `Bronze medallion ${found.size}/${items.length}`, sub: it.hint, amount: 25, icon: 'medallion', color: '#c98a4b' });
+      const name = `Bronze medallion ${found.size}/${items.length}`;
+      // the UI layer toasts collectible:found itself; only draw our own feed without it
+      if (typeof ctx.ui?.toast !== 'function') hud.feed({ text: name, sub: it.hint, amount: 25, icon: 'medallion', color: '#c98a4b' });
       const n = found.size;
       if (n >= 1) game.achievements.unlock('bronze_age');
       if (n >= 10) game.achievements.unlock('trail_blazer');
       if (n >= 25) game.achievements.unlock('hidden_history');
       if (n >= items.length) game.achievements.unlock('medallion_master');
-      ctx.events.emit('collectible:found', { ...it, count: n, total: items.length });
+      ctx.events.emit('collectible:found', { ...it, name, kind: 'medallion', count: n, total: items.length });
       game.autosave('collectible');
       return true;
     },
@@ -200,7 +202,7 @@ export function createCollectibles(game) {
       const p = game.pos();
       const list = items.filter((it) => !found.has(it.id)).sort((a, b) => Math.hypot(a.x - p.x, a.z - p.z) - Math.hypot(b.x - p.x, b.z - p.z)).slice(0, n);
       for (const it of list) {
-        const m = markers.add({ x: it.x, z: it.z, radius: 1.2, icon: 'medallion', color: '#c98a4b', small: true, beam: true, beamHeight: 30, kind: 'hint', label: '' });
+        const m = markers.add({ x: it.x, z: it.z, radius: 1.2, icon: 'medallion', color: '#c98a4b', small: true, beam: true, beamHeight: 30, kind: 'hint', label: 'Medallion', mapMarker: 'collectible' });
         reveal.push({ id: it.id, m, t: seconds });
       }
       return list;

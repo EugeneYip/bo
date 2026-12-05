@@ -156,25 +156,18 @@ export function createGameplay(ctx) {
     },
     // ---- presenters (use the UI agent's HUD when available) ----
     presentObjective(info) {
-      if (typeof ctx.ui?.objective === 'function') {
-        try {
-          ctx.ui.objective(info ? info.objective : null, info);
-          return;
-        } catch { /* fall back */ }
-      }
-      hud.mission(info);
+      hud.mission(info); // hands off to ctx.ui.objective when the UI layer exists
     },
     requestPrompt(p, owner) {
       if (p) prompts.set(owner, p);
       else prompts.delete(owner);
     },
     setWaypoint(p) {
+      const prev = api.waypoint;
       api.waypoint = p;
-      const w = ctx.ui?.waypoint;
-      try {
-        if (typeof w === 'function') w.call(ctx.ui, p);
-        else if (w && typeof w.set === 'function') p ? w.set(p) : w.clear?.();
-      } catch { /* ignore */ }
+      if (prev === p || (prev && p && prev.x === p.x && prev.z === p.z)) return;
+      // objective target (not the player's own map waypoint): drives the UI's GPS route + badge
+      if (typeof ctx.ui?.setObjectiveTarget === 'function') ctx.ui.setObjectiveTarget(p ? { x: p.x, z: p.z } : null);
       ctx.events.emit('waypoint:changed', p);
     },
     countdown(run) {
@@ -225,6 +218,18 @@ export function createGameplay(ctx) {
       return r && { id: r.def.id, title: r.def.title, step: r.stepIndex, type: r.step?.type, objective: r.lastObj, timeLeft: r.timer?.left ?? null };
     },
     list: MISSIONS,
+    /** Mission list for the UI layer's Missions panel. */
+    get catalog() {
+      return MISSIONS.map((m) => {
+        const st = game.director.state(m.id);
+        return {
+          id: m.id, title: m.title, district: m.tag || 'Story', desc: m.summary || '',
+          reward: typeof m.reward === 'number' ? m.reward : undefined,
+          status: st === 'complete' ? 'complete' : st === 'locked' ? 'locked' : 'available',
+        };
+      });
+    },
+    hasSave: () => store.loadedFromDisk && (store.data.story.completed.length > 0 || !!store.data.story.active || store.data.collectibles.length > 0),
     waypoint: null,
     get markers() {
       return markers.list.filter((m) => m.minimap).map((m) => ({ x: m.x, z: m.z, kind: m.kind, icon: m.icon, color: m.color, label: m.label }));
@@ -252,7 +257,7 @@ export function createGameplay(ctx) {
   ctx.missions = api;
 
   // ---- flow -------------------------------------------------------------------------------------
-  function beginPlay() {
+  function beginPlay(mode = 'story') {
     if (game.started) return;
     game.started = true;
     audio.music.stop(2.5);
@@ -261,16 +266,17 @@ export function createGameplay(ctx) {
     if (store.loadedFromDisk) hud.feed({ text: 'Welcome back', sub: `${fmtMoney(d.money)} · ${d.story.completed.length} missions done`, icon: 'star', color: '#ffb547' });
     if (ctx.ui && 'money' in ctx.ui) ctx.ui.money = Math.floor(d.money);
     ctx.events.emit('money:changed', d.money, 0, 'load');
-    if (d.story.active && game.director.state(d.story.active) !== 'complete') {
+    if (mode === 'mission' || mode === 'free') game.director.refresh(); // the UI starts the chosen mission
+    else if (d.story.active && game.director.state(d.story.active) !== 'complete') {
       const id = d.story.active, cp = d.story.checkpoint;
       setTimeout(() => game.director.start(id, { step: cp, retry: true }), 900);
     } else if (!d.story.completed.length) game.director.queueStart('welcome_home', 1.2);
     else game.director.refresh();
   }
 
-  const hasTitle = () => !!ctx.ui && ('titleOpen' in ctx.ui || typeof ctx.ui.showTitle === 'function' || typeof ctx.ui.showMenu === 'function' || ctx.ui.hasTitleMenu);
-  ctx.events.on('game:start', () => {
-    if (!capture) beginPlay();
+  const hasTitle = () => !!ctx.ui && (ctx.ui.state === 'title' || typeof ctx.ui.returnToTitle === 'function' || 'titleOpen' in ctx.ui || typeof ctx.ui.showTitle === 'function');
+  ctx.events.on('game:start', (e) => {
+    if (!capture) beginPlay(e?.mode);
   });
   ctx.events.on('game:ready', () => {
     if (capture) return;
@@ -357,13 +363,7 @@ export function createGameplay(ctx) {
         dlg.t = l.secs;
         dlg.shown = 0;
         const color = SPEAKERS[l.speaker] || '#9fe0ff';
-        if (typeof ctx.ui?.dialogue === 'function') {
-          try {
-            ctx.ui.dialogue(l.speaker, l.text, l.secs);
-          } catch {
-            hud.subtitle(l.speaker, l.text, l.secs + 0.2, color);
-          }
-        } else hud.subtitle(l.speaker, l.text, l.secs + 0.2, color);
+        hud.subtitle(l.speaker, l.text, l.secs + 0.2, color); // ctx.ui.dialogue when present
         const h = ctx.sky?.hours ?? 12;
         log.push({ time: `${String(Math.floor(h)).padStart(2, '0')}:${String(Math.floor((h % 1) * 60)).padStart(2, '0')}`, speaker: l.speaker, text: l.text, color });
         if (log.length > 40) log.shift();
@@ -377,10 +377,10 @@ export function createGameplay(ctx) {
         if (n !== countdown.last && n >= 0) {
           countdown.last = n;
           if (n > 0) {
-            hud.banner({ kind: 'info', kicker: 'GET READY', title: String(n), seconds: 0.9 });
+            hud.banner({ kind: 'count', kicker: 'GET READY', title: String(n), seconds: 0.9 });
             audio.play('beep');
           } else {
-            hud.banner({ kind: 'info', kicker: '', title: 'GO!', seconds: 1 });
+            hud.banner({ kind: 'count', kicker: '', title: 'GO!', seconds: 1 });
             audio.play('go');
             countdown.run.data.goTime = true;
             countdown = null;
@@ -409,13 +409,7 @@ export function createGameplay(ctx) {
       }
       game.promptOwner = top;
       const pr = top && !hud.menuOpen ? prompts.get(top) : null;
-      if (typeof ctx.ui?.prompt === 'function') {
-        try {
-          ctx.ui.prompt(pr ? pr[0] : null, pr ? pr[1] : null);
-        } catch {
-          hud.prompt(pr?.[0], pr?.[1]);
-        }
-      } else hud.prompt(pr?.[0], pr?.[1]);
+      hud.prompt(pr?.[0], pr?.[1]); // ctx.ui.prompt when present
       if (hud.menuOpen) audio.duck(0.6);
       // distance stats
       const p = game.pos();

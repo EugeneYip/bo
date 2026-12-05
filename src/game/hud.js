@@ -50,6 +50,12 @@ const CSS = `
 
 #wfg .timer { position: absolute; top: 20px; left: 50%; transform: translateX(-50%); text-align: center; opacity: 0; transition: opacity .3s; }
 #wfg .timer.on { opacity: 1; }
+#wfg .cond { position: absolute; top: 24px; left: 50%; transform: translateX(-50%); width: 240px; text-align: center; display: none; }
+#wfg .cond.on { display: block; }
+#wfg .timer.on ~ .cond { top: 104px; }
+#wfg .cond .lbl { font: 700 12px/1 'Barlow Condensed', sans-serif; letter-spacing: .26em; color: #fff; text-shadow: 0 1px 6px rgba(0,0,0,.7); margin-bottom: 6px; }
+#wfg .cond .bar { height: 7px; border-radius: 4px; background: rgba(10,14,24,.6); box-shadow: 0 0 0 1px rgba(255,255,255,.18); overflow: hidden; }
+#wfg .cond .bar i { display: block; height: 100%; width: 100%; background: linear-gradient(90deg, #ff6b5b, #ffd27a 45%, #8ee07a); background-size: 240px 100%; transition: width .3s; }
 #wfg .timer .lbl { font: 700 13px/1 'Barlow Condensed', sans-serif; letter-spacing: .28em; color: #fff; text-shadow: 0 1px 6px rgba(0,0,0,.6); }
 #wfg .timer .goal { text-shadow: 0 1px 6px rgba(0,0,0,.7); }
 #wfg .timer .val { font: 700 48px/1 'Barlow Condensed', sans-serif; letter-spacing: .02em; text-shadow: 0 2px 12px rgba(0,0,0,.45); font-variant-numeric: tabular-nums; }
@@ -153,6 +159,7 @@ export function createHud(ctx) {
       <div class="meter"><i></i></div><div class="meterlbl"></div><div class="pips"></div></div>
     <div class="hint"><div class="h"></div><div class="b"></div></div>
     <div class="timer"><div class="lbl cond">TIME</div><div class="val">0:00.0</div><div class="goal"></div></div>
+    <div class="cond"><div class="lbl"></div><div class="bar"><i></i></div></div>
     <div class="feed"></div>
     <div class="prompt"><kbd>F</kbd><span></span></div>
     <div class="subs"><div class="box"><span class="who"><i class="av"></i><span class="nm"></span></span><span class="line"></span></div></div>
@@ -172,7 +179,16 @@ export function createHud(ctx) {
     banner: $('.banner'), kicker: $('.banner .kicker'), big: $('.banner .big'), small: $('.banner .small'), reward: $('.banner .reward'),
     modal: $('.modal'), mIc: $('.modal .ic'), mTitle: $('.modal h2'), mSub: $('.modal p'), mList: $('.modal ul'), mWallet: $('.modal .wallet'),
     fade: $('.fade'), fadeCap: $('.fade .cap'), markers: $('.markers'),
+    cond: $('.cond'), condLbl: $('.cond .lbl'), condBar: $('.cond .bar i'),
   };
+  // When the UI layer (ctx.ui) provides a presenter we hand content to it instead of drawing a
+  // second overlay: objective card, subtitles, prompt, toasts, tips and banners. This module keeps
+  // what the UI does not have: race timer, cargo meter, countdown, menus, fades and world markers.
+  const U = (fn) => (typeof ctx.ui?.[fn] === 'function' ? ctx.ui : null);
+  const plain = (s) => String(s || '').replace(/\[([^\]]{1,10})\]/g, '$1');
+  const TOAST_ICON = { money: 'cash', medallion: 'trophy', trophy: 'trophy', coffee: 'coffee', food: 'coffee', pin: 'pin', flag: 'flag', landmark: 'flag', car: 'car', taxi: 'car', star: 'target', tstation: 'map', duck: 'horn', bell: 'info', info: 'info' };
+  const uiKeys = (s) => esc(s).replace(/\[([^\]]{1,10})\]/g, '<kbd class="wf-key">$1</kbd>');
+  let uiObjKey = '', uiPrompt = '';
 
   let subT = 0, promptOn = false, bannerT = 0, hintT = 0;
   let fade = { v: 0, to: 0, speed: 0, done: null };
@@ -184,6 +200,18 @@ export function createHud(ctx) {
     markerLayer: el.markers,
     // ---- mission card --------------------------------------------------------
     mission(info) {
+      const ui = U('objective');
+      if (ui) {
+        el.mission.classList.remove('on');
+        hud.condition(info?.meter, info?.meterLabel);
+        const text = info ? plain(info.objective) + (info.sub ? ` — ${plain(info.sub)}` : '') : '';
+        const title = info ? `${info.tag || 'Story'} · ${info.title || ''}` : '';
+        const key = `${title}|${text}`;
+        if (key === uiObjKey) return;
+        uiObjKey = key;
+        ui.objective(text || null, text ? { title } : {});
+        return;
+      }
       if (!info) {
         el.mission.classList.remove('on');
         lastObjKey = '';
@@ -210,11 +238,19 @@ export function createHud(ctx) {
       }
       el.mission.classList.add('on');
     },
+    /** Cargo / passenger condition bar (0..1) shown under the timer; null hides it. */
+    condition(v, label = '') {
+      if (v == null) return el.cond.classList.remove('on');
+      el.cond.classList.add('on');
+      el.condLbl.textContent = label || 'CONDITION';
+      el.condBar.style.width = `${Math.round(Math.max(0, Math.min(1, v)) * 100)}%`;
+    },
     distance(text) {
       if (el.dist.textContent !== text) el.dist.textContent = text;
     },
     // ---- subtitles -----------------------------------------------------------
     subtitle(speaker, text, seconds = 4, color = '#ffb547') {
+      if (U('dialogue')) return ctx.ui.dialogue(speaker, text, seconds);
       el.subs.style.setProperty('--spk', color);
       el.who.style.display = speaker ? '' : 'none';
       el.av.textContent = (speaker || '?').trim()[0].toUpperCase();
@@ -229,6 +265,14 @@ export function createHud(ctx) {
     },
     // ---- prompt --------------------------------------------------------------
     prompt(key, text) {
+      if (U('prompt')) {
+        const sig = key || text ? `${key}|${text}` : '';
+        if (sig !== uiPrompt) {
+          uiPrompt = sig;
+          ctx.ui.prompt(key || null, text || null);
+        }
+        return;
+      }
       if (!key && !text) {
         if (promptOn) el.prompt.classList.remove('on');
         promptOn = false;
@@ -250,6 +294,12 @@ export function createHud(ctx) {
     },
     // ---- banner --------------------------------------------------------------
     banner({ kind = 'complete', kicker = '', title = '', small = '', reward = '', seconds = 4.5 }) {
+      if (kind !== 'count' && U('banner')) {
+        if (kind === 'complete' && U('missionComplete')) ctx.ui.missionComplete(title, Number(String(reward).replace(/[^0-9.]/g, '')) || 0);
+        else ctx.ui.banner(title, plain(small), kind === 'fail' ? 'Mission failed' : kicker.charAt(0) + kicker.slice(1).toLowerCase());
+        if (kind === 'complete' && small) hud.feed({ text: plain(small), icon: 'trophy', color: '#ffd27a' });
+        return;
+      }
       el.banner.className = `banner ${kind}`;
       el.kicker.textContent = kicker;
       el.big.textContent = title;
@@ -266,6 +316,7 @@ export function createHud(ctx) {
     },
     // ---- reward feed ---------------------------------------------------------
     feed({ text, sub = '', amount = 0, icon = 'star', color = '#ffb547', seconds = 4.5 }) {
+      if (U('toast')) return ctx.ui.toast(sub ? `${text} · ${sub}` : text, { icon: TOAST_ICON[icon] || 'info', kind: /trophy|medallion|landmark/.test(icon) ? 'gold' : '', seconds: Math.min(seconds, 6) });
       const it = document.createElement('div');
       it.className = 'it';
       it.style.setProperty('--c', color);
@@ -278,6 +329,10 @@ export function createHud(ctx) {
     },
     // ---- tutorial hint -------------------------------------------------------
     hint(title, body, seconds = 9) {
+      if (U('tip')) {
+        if (title) ctx.ui.tip(null, title, uiKeys(body), { seconds, force: true });
+        return;
+      }
       if (!title) {
         hintT = 0;
         el.hint.classList.remove('on');

@@ -243,6 +243,8 @@ export function createMissionDirector(game, defs) {
     hud.banner({ kind: 'complete', kicker: def.tag === 'Side job' ? 'JOB DONE' : 'MISSION COMPLETE', title: def.title, small: extra, reward: reward ? `+$${reward.toLocaleString('en-US')}` : '', seconds: 5 });
     game.audio?.music?.stinger?.('complete');
     if (def.achievement) game.achievements.unlock(def.achievement);
+    r.title = def.title;
+    r.reward = reward;
     ctx.events.emit('mission:complete', r);
     end(true);
     game.autosave?.('mission-complete');
@@ -288,7 +290,9 @@ export function createMissionDirector(game, defs) {
   function addTargetMarker(run, step, at, extra = {}) {
     const m = markers.add({
       x: at.x, z: at.z, radius: resolve(step.radius, game, run) || 4, icon: step.icon || 'star', color: step.color || run.def.color || '#ffb547',
-      label: resolve(step.label, game, run) || '', beam: step.beam !== false, kind: 'objective', ...extra,
+      label: resolve(step.label, game, run) || '', beam: step.beam !== false, kind: 'objective',
+      // the UI layer draws its own badge + route for the objective target
+      badge: typeof ctx.ui?.setObjectiveTarget !== 'function', ...extra,
     });
     run.marks.push(m);
     game.setWaypoint({ x: at.x, z: at.z, label: m.label, color: m.color });
@@ -496,7 +500,7 @@ export function createMissionDirector(game, defs) {
       if (!d.start || director.state(d.id) !== 'available') continue;
       if (d.autoStart && !d.repeatable) continue;
       const s = resolve(d.start, game);
-      const m = markers.add({ x: s.x, z: s.z, radius: 2.4, icon: s.icon || 'person', color: d.color || '#ffb547', label: s.label || d.title, beam: !d.repeatable, kind: 'start', small: !!d.repeatable, maxDistance: d.repeatable ? 260 : Infinity });
+      const m = markers.add({ x: s.x, z: s.z, radius: 2.4, icon: s.icon || 'person', color: d.color || '#ffb547', label: s.label || d.title, beam: !d.repeatable, kind: 'start', small: !!d.repeatable, maxDistance: d.repeatable ? 260 : Infinity, mapMarker: 'mission' });
       m.def = d;
       startMarkers.set(d.id, m);
     }

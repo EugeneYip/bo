@@ -12,8 +12,10 @@
 // Loading never throws: unparsable JSON is moved aside to `<key>-corrupt` and a fresh save starts;
 // every field is type-checked and clamped, unknown fields are dropped, older versions are migrated.
 
-export const SAVE_KEY = 'wfb-save';
 export const SAVE_VERSION = 2;
+/** Versioned localStorage key; older keys are read once and migrated forward on the next save. */
+export const SAVE_KEY = `wfb-save-v${SAVE_VERSION}`;
+export const LEGACY_SAVE_KEYS = ['wfb-save-v1', 'wfb-save'];
 
 export function defaultSave() {
   return {
@@ -123,6 +125,7 @@ export function createSaveStore({ enabled = true, key = SAVE_KEY, storage = null
       let text = null;
       try {
         text = ls.getItem(key);
+        if (!text && key === SAVE_KEY) for (const k of LEGACY_SAVE_KEYS) if ((text = ls.getItem(k))) break;
       } catch (e) {
         store.lastError = String(e);
       }
