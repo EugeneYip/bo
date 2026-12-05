@@ -82,9 +82,19 @@ export function buildNewsbox(lod = 0, variant = 0) {
 /** Solar-powered compacting trash bin. recycle = blue body. */
 export function buildCompactor(lod = 0, recycle = false) {
   const k = new Kit();
-  const body = surf(S.galv, recycle ? { color: 0x2a5c9a, rough: 0.45, metal: 0.25 } : { color: 0x3d4a42, rough: 0.5, metal: 0.25 });
+  const body = surf(S.galv, recycle ? { color: 0x2f66a8, rough: 0.42, metal: 0.3 } : { color: 0x3f5f49, rough: 0.45, metal: 0.3 });
+  const dark = surf(S.galv, recycle ? { color: 0x1e4271, rough: 0.5, metal: 0.3 } : { color: 0x25392d, rough: 0.5, metal: 0.3 });
   const w = 0.64, d = 0.66, h = 1.22;
-  k.boxB(w, h + 0.15, d, body, 0, -0.15, 0);
+  // rounded-corner body on a dark plinth
+  k.extrude(roundRectShape(w, d, 0.075), h + 0.1, body, T(0, (h + 0.1) / 2 - 0.1, 0, [-Math.PI / 2, 0, 0]));
+  k.boxB(w + 0.02, 0.1, d + 0.02, S.darkSteel, 0, -0.06, 0);
+  // side wrap panels + vertical seams break up the flat sides
+  for (const sx of [-1, 1]) {
+    k.box(0.012, 0.56, d - 0.2, recycle ? surf(S.white, { color: 0xd9e3ee }) : surf(S.white, { color: 0xa9c7a4 }), sx * (w / 2 + 0.004), 0.55, 0);
+    if (lod === 0) for (const z of [-0.25, 0.25]) k.box(0.014, h - 0.2, 0.025, dark, sx * (w / 2 + 0.005), 0.6, z);
+  }
+  // back access door outline
+  if (lod === 0) k.box(w - 0.16, h - 0.35, 0.012, dark, 0, 0.62, d / 2 + 0.004);
   // slanted solar lid
   const lid = new THREE.BoxGeometry(w + 0.04, 0.06, d + 0.08).rotateX(-0.22);
   k.add(lid, body, T(0, h + 0.04, 0));

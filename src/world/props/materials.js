@@ -105,7 +105,8 @@ ${NOISE_GLSL}`,
         '#include <color_fragment>',
         /* glsl */ `#include <color_fragment>
 float pStone = step(1.5, vSurf.w);
-float grime = vSurf.w - 2.0 * pStone;
+float pMason = step(3.5, vSurf.w);
+float grime = vSurf.w - 2.0 * pStone - 2.0 * pMason;
 float pn1 = pNoise3(vObj * 7.0 + vSeed * 37.0);
 float pn2 = pNoise3(vObj * 31.0 + 3.7);
 float pLow = 1.0 - smoothstep(0.0, 0.55, vObj.y);
@@ -137,8 +138,27 @@ if (pStone > 0.5) {
   float gB = clamp(1.6 - length(fwidth(gq)) * 0.9, 0.0, 1.0);
   float m2 = smoothstep(0.64, 0.7, pNoise3(gq + 3.1)) * gB * (1.0 - gA * 0.6);
   c = mix(c, c * 0.55, m2 * 0.3);
-  diffuseColor.rgb = c;
   pGrain = (pMica - spar * 0.5) * 0.5 + g2 * 0.25 + cloud * 0.25;
+  if (pMason > 0.5) {
+    // ashlar courses on vertical faces: staggered blocks, tinted per block, recessed joints
+    vec3 on = cross(dFdx(vObj), dFdy(vObj));
+    on /= max(length(on), 1e-6);
+    if (abs(on.y) < 0.7) {
+      float u = abs(on.x) > abs(on.z) ? vObj.z : vObj.x;
+      float row = floor(vObj.y / 0.38);
+      float uu = u / 0.76 + row * 0.5;
+      float col = floor(uu);
+      vec2 f = vec2(fract(uu) * 0.76, fract(vObj.y / 0.38) * 0.38);
+      float jd = min(min(f.x, 0.76 - f.x), min(f.y, 0.38 - f.y));
+      float jw = 0.011 + length(fwidth(vObj)) * 0.6;
+      float joint = (1.0 - smoothstep(jw * 0.5, jw, jd)) * clamp(1.4 - length(fwidth(vObj)) * 14.0, 0.0, 1.0);
+      float tint = fract(sin(dot(vec2(row, col), vec2(12.9898, 78.233))) * 43758.5453);
+      c *= 0.9 + tint * 0.17;
+      c = mix(c, c * 0.5, joint * 0.8);
+      pGrain = pGrain * 0.6 - joint * 0.8 + smoothstep(0.0, 0.06, jd) * 0.15;
+    }
+  }
+  diffuseColor.rgb = c;
 }
 float pCh = vSurf.z;`,
       )

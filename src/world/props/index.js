@@ -14,7 +14,7 @@ import {
 } from './models/furniture.js';
 import { buildHeadhouse, buildPylon, buildEntrance, buildShelterFrame, buildShelterGlass } from './models/transit.js';
 import {
-  buildFencePanel, buildFencePost, buildGatePillar, buildCone, buildDrum, buildBarricade, buildSignStand, buildUtilityPole, buildWireSpan, buildBike, buildDockPost, buildBikeKiosk, buildSignPost, buildNamePost,
+  buildFencePanel, buildFencePost, buildGatePillar, buildGateLeaf, buildCone, buildDrum, buildBarricade, buildSignStand, buildUtilityPole, buildWireSpan, buildBike, buildDockPost, buildBikeKiosk, buildSignPost, buildNamePost,
 } from './models/misc.js';
 
 // Street props system (owner: streetprops). Entry point: `await createProps(ctx, onProgress)`.
@@ -74,6 +74,8 @@ const SPECS = {
   shelterFrame: [buildShelterFrame, [40, Infinity], 300],
   shelterGlass: [() => buildShelterGlass(), [Infinity], 220, { glass: true, shadow: false }],
   fencePanel: [buildFencePanel, [22, 70, Infinity], 300],
+  fencePanelB: [(l) => buildFencePanel(l, 1), [22, 70, Infinity], 300],
+  gateLeaf: [buildGateLeaf, [30, Infinity], 200],
   fencePost: [buildFencePost, [22, Infinity], 200],
   gatePillar: [buildGatePillar, [40, Infinity], 300],
   cone: [buildCone, [18, Infinity], 120],
@@ -150,7 +152,7 @@ export async function createProps(ctx, onProgress = () => {}) {
     });
     layer.distScale = lodScale;
     for (const it of list) {
-      const id = layer.add(compose(it.x, it.y, it.z, it.rot, it.s), o.state ? { iState: 0 } : null);
+      const id = layer.add(compose(it.x, it.y, it.z, it.rot, it.s, it.pitch), o.state ? { iState: 0 } : null);
       if (it.knock) knockables.push({ layer: key, id });
     }
     layer.build(scene);

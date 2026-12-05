@@ -526,7 +526,7 @@ export function planProps(ctx, opts = {}) {
       occ.add(x, z, Math.hypot(HEADHOUSE.w, HEADHOUSE.d) / 2 + 0.5);
       const fx = -Math.sin(rot), fz = -Math.cos(rot);
       const S = HEADHOUSE_SIGNS;
-      sign(panels, x + fx * (HEADHOUSE.d / 2 + 0.03), y + S.panel.y, z + fz * (HEADHOUSE.d / 2 + 0.03), rot, S.panel.w, S.panel.h, `station:${st.name}`, 'back');
+      sign(panels, x + fx * -S.panel.z, y + S.panel.y, z + fz * -S.panel.z, rot, S.panel.w, S.panel.h, `station:${st.name}`, 'back');
       for (const sx of [-1, 1]) {
         const rx = Math.cos(rot) * sx, rz = -Math.sin(rot) * sx;
         const xx = x + rx * (HEADHOUSE.w / 2 + 0.03), zz = z + rz * (HEADHOUSE.w / 2 + 0.03);
@@ -969,17 +969,28 @@ export function planProps(ctx, opts = {}) {
           put('gatePillar', x, y, z, alignX(tx, tz));
           box(x, y + 1.1, z, 0.33, 1.1, 0.33, alignX(tx, tz));
           occ.add(x, z, 0.5);
+          // gate leaf hinged on the pillar, swung open into the park
+          const sgn = -Math.sign(sg); // leaf extends toward the gate centre
+          const hx = x + tx * sgn * 0.34, hz = z + tz * sgn * 0.34;
+          const open = 1.15 + hash2(Math.round(hx * 3), Math.round(hz * 3), 41) * 0.35;
+          const ca = Math.cos(open), sa = Math.sin(open);
+          const lx = tx * sgn * ca + nx * sa, lz = tz * sgn * ca + nz * sa; // leaf direction
+          put('gateLeaf', hx, y, hz, alignX(lx, lz));
         }
       }
       for (const [r0, r1] of runs) {
         const len = r1 - r0;
         if (len < 2) continue;
         const n = Math.max(1, Math.round(len / FENCE_PANEL));
-        const pl = len / n;
+        const pl0 = len / n;
         const rot = alignX(tx, tz);
+        // hand-set posts: interior spacing wanders by up to +-12 cm
+        const posts = [];
+        for (let k = 0; k <= n; k++) posts.push(r0 + k * pl0 + (k > 0 && k < n ? (hash2(i * 131 + k, Math.round(r0), 43) - 0.5) * 0.24 : 0));
         let runStart = null;
         for (let k = 0; k <= n; k++) {
-          const s = r0 + k * pl;
+          const s = posts[k];
+          const pl = k < n ? posts[k + 1] - s : pl0;
           const x = a.x + tx * s + nx * inset, z = a.z + tz * s + nz * inset;
           const blocked = onRoad(x, z, 0.6) || isWater(x, z) || !occ.free(x, z, 0.15);
           if (!blocked) put('fencePost', x, walkY(x, z), z, rot);
@@ -987,7 +998,9 @@ export function planProps(ctx, opts = {}) {
             const cx = a.x + tx * (s + pl / 2) + nx * inset, cz = a.z + tz * (s + pl / 2) + nz * inset;
             const cBlocked = onRoad(cx, cz, 0.6) || isWater(cx, cz) || !free(cx, cz, 0.3);
             if (!cBlocked) {
-              put('fencePanel', cx, walkY(cx, cz), cz, rot, { s: [pl / FENCE_PANEL, 1, 1] });
+              const hv = hash2(Math.round(cx * 2), Math.round(cz * 2), 47);
+              // ~1 in 5 panels is an old repaired one; half are turned around so patterns never line up
+              put(hv < 0.2 ? 'fencePanelB' : 'fencePanel', cx, walkY(cx, cz), cz, rot + (hv > 0.6 ? Math.PI : 0), { s: [pl / FENCE_PANEL, 1, 1], pitch: (hash2(Math.round(cx * 2), Math.round(cz * 2), 53) - 0.5) * 0.05 });
               if (runStart == null) runStart = s;
             } else if (runStart != null) {
               addFenceCollider(a, tx, tz, nx, nz, inset, runStart, s);
