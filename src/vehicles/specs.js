@@ -8,7 +8,7 @@ const sedanBody = {
   bottom: [[0, 0.33], [0.22, 0.25], [0.55, 0.2], [4.3, 0.21], [4.62, 0.3], [4.82, 0.37]],
   halfW: [[0, 0.8], [0.22, 0.875], [0.6, 0.905], [1.0, 0.915], [2.6, 0.925], [3.8, 0.92], [4.5, 0.9], [4.82, 0.84]],
   roofHalfW: 0.665, ghFull: 0.44, shoulder: 0.06, bulge: 0.022, roll: 0.035, rocker: 0.07, roofR: 0.085,
-  crownRoof: 0.04, crownHood: 0.04, endF: 0.24, endR: 0.2, kmin: 0.82, endFy: 0.07, endRy: 0.07, kminY: 0.9,
+  crownRoof: 0.04, crownHood: 0.04, endF: 0.2, endR: 0.15, kmin: 0.86, endFy: 0.07, endRy: 0.07, kminY: 0.9,
   archGap: 0.06, flare: 0.016,
 };
 

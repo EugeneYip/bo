@@ -313,8 +313,9 @@ export function buildModel(id, spec, detail = 1) {
     capRect(det, 0, fBot + iH * 0.8, fcapW * 1.05, iH, fz - 0.001, -1, DETAIL.grille.honey);
     addBox(det, fcapW * 2.0, 0.045, 0.08, 0.02, [0, fBot + 0.03, fz + 0.03], DSW.blackMatte);
     // front plate
-    capRect(det, 0, fBot + iH * 0.8 + iH * 0.5 + 0.1, 0.305, 0.152, fz - 0.012, -1, DETAIL.plate, true);
-    addBox(det, 0.325, 0.172, 0.012, 0.004, [0, fBot + iH * 1.3 + 0.1, fz - 0.004], DSW.blackMatte);
+    const fPlateY = Math.max(fBot + 0.17, Math.min(gY - gH / 2 - 0.1, (gY - gH / 2 + fBot) / 2 + 0.03));
+    capRect(det, 0, fPlateY, 0.305, 0.152, fz - 0.012, -1, DETAIL.plate, true);
+    addBox(det, 0.325, 0.172, 0.012, 0.004, [0, fPlateY, fz - 0.004], DSW.blackMatte);
     // rear: plate recess, diffuser, exhaust
     const plateY = spec.bed ? rBot + (rTop - rBot) * 0.3 : rBot + (rTop - rBot) * 0.42;
     capRect(det, 0, plateY, 0.305, 0.152, rz + 0.012, 1, DETAIL.plate, true);

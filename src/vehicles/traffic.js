@@ -181,8 +181,11 @@ export function createTraffic(ctx, vs) {
     const f = ctx.focus || ctx.engine.camera.position;
     // pick a random lane segment from the grid around the focus
     const rMin = near ? 8 : R_SPAWN * 0.55, rMax = near ? R_SPAWN * 0.9 : R_SPAWN;
+    // favour the camera's view direction so the street ahead of the player looks busy
+    const me = ctx.engine.camera.matrixWorld.elements;
+    const camAng = Math.atan2(-me[10], -me[8]);
     for (let attempt = 0; attempt < 12; attempt++) {
-      const ang = rng.float(0, Math.PI * 2);
+      const ang = rng.bool(0.6) ? camAng + rng.float(-0.65, 0.65) : rng.float(0, Math.PI * 2);
       const u = rng.next();
       const rad = rMin + (rMax - rMin) * (near ? u * u : u);
       const px = f.x + Math.cos(ang) * rad, pz = f.z + Math.sin(ang) * rad;

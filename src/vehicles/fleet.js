@@ -47,7 +47,7 @@ export class Fleet {
           mesh.instanceMatrix = attrs.matrix;
           mesh.count = 0;
           mesh.frustumCulled = false;
-          mesh.castShadow = shadows && part !== 'glass' && part !== 'lights';
+          mesh.castShadow = shadows && part === 'paint';
           mesh.receiveShadow = part !== 'lights';
           mesh.name = `veh-${id}-${part}`;
           if (part === 'glass') mesh.renderOrder = 2;
@@ -87,7 +87,7 @@ export class Fleet {
       mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
       mesh.count = 0;
       mesh.frustumCulled = false;
-      mesh.castShadow = shadows;
+      mesh.castShadow = false; // the body shadow + contact blob cover the wheels
       mesh.receiveShadow = true;
       mesh.name = `veh-wheels-${st}`;
       this.group.add(mesh);

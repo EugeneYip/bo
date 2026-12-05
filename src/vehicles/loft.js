@@ -35,7 +35,7 @@ export class BodySurface {
     this.detail = detail;
     this.arches = (spec.axles || []).map((d) => ({ d, y: spec.wheelR, r: spec.wheelR + (b.archGap ?? 0.06), flare: b.flare ?? 0.01 }));
     // t samples for meshing
-    const per = detail >= 1 ? [4, 4, 9, 3, 7, 4, 7] : [1, 2, 4, 1, 2, 2, 3];
+    const per = detail >= 1 ? [3, 3, 7, 2, 5, 3, 5] : [1, 2, 4, 1, 2, 2, 3];
     const ts = [];
     for (let s = 0; s < SEG_T.length - 1; s++) for (let k = 0; k < per[s]; k++) ts.push(lerp(SEG_T[s], SEG_T[s + 1], k / per[s]));
     ts.push(1);
@@ -195,7 +195,7 @@ export class BodySurface {
   /** Station list with extra required stations merged in (window/door boundaries etc). */
   stations(extra = [], spacing) {
     const L = this.L;
-    const sp = spacing ?? (this.detail >= 1 ? 0.075 : 0.22);
+    const sp = spacing ?? (this.detail >= 1 ? 0.105 : 0.22);
     const set = new Set();
     const add = (d) => set.add(Math.round(clamp(d, 0, L) * 10000) / 10000);
     for (let d = 0; d <= L; d += sp) add(d);
@@ -208,7 +208,7 @@ export class BodySurface {
       add(L - (b.endR ?? 0.18) * (1 - Math.cos(th)));
     }
     for (const a of this.arches) {
-      const n = this.detail >= 1 ? 16 : 6;
+      const n = this.detail >= 1 ? 12 : 6;
       for (let i = 0; i <= n; i++) add(a.d - a.r + (2 * a.r * i) / n);
       add(a.d - a.r - 0.002);
       add(a.d + a.r + 0.002);

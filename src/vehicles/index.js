@@ -142,9 +142,9 @@ export function createVehicles(ctx) {
     const L = car.spec.L, H = car.model.dims.H;
     const big = car.spec.kind !== 'car';
     camTarget.cameraProfile = {
-      distance: big ? L * 0.95 + 2.5 : 4.0 + L * 0.48,
-      height: big ? H * 0.95 + 0.9 : 1.75,
-      lookHeight: big ? H * 0.62 : 1.05,
+      distance: big ? L * 0.95 + 2.5 : 3.9 + L * 0.46,
+      height: big ? H * 0.95 + 0.7 : 1.62,
+      lookHeight: big ? H * 0.7 : 1.22,
       fov: 60,
       lag: 14,
       autoAlign: true,
@@ -203,7 +203,7 @@ export function createVehicles(ctx) {
     }
     if (ctx.cameraRig) {
       ctx.cameraRig.yaw = heading;
-      ctx.cameraRig.pitch = 0.07;
+      ctx.cameraRig.pitch = 0.04;
       ctx.cameraRig.snap();
     }
     return car;
@@ -483,7 +483,7 @@ export function createVehicles(ctx) {
       cam.updateMatrixWorld();
       _pm.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse);
       _frustum.setFromProjectionMatrix(_pm);
-      const lod0D = q.name === 'low' ? 28 : q.name === 'medium' ? 42 : 60;
+      const lod0D = q.name === 'low' ? 18 : q.name === 'medium' ? 28 : 40;
       const maxD = Math.min(q.drawDistance ?? 800, 420);
       fleet.begin();
       const cx = cam.position.x, cz = cam.position.z;

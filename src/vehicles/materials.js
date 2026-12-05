@@ -58,6 +58,16 @@ diffuseColor.a = 1.0;`],
 metalnessFactor = vPaint.a * pMask;`],
           ['fs', '#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
 roughnessFactor = mix(0.55, roughnessFactor, pMask) + vPaint.a * 0.08;`],
+          // ground occlusion: reflections that point below the horizon see dark asphalt, not sky
+          ['fs', '#include <lights_fragment_maps>', `#include <lights_fragment_maps>
+{
+  vec3 gRw = inverseTransformDirection(reflect(-geometryViewDir, geometryNormal), viewMatrix);
+  float gOcc = clamp(1.0 + gRw.y * 2.2, 0.1, 1.0);
+  radiance *= gOcc;
+  #ifdef USE_CLEARCOAT
+  clearcoatRadiance *= gOcc;
+  #endif
+}`],
         ],
       });
     };
@@ -125,8 +135,8 @@ gl_FragColor = vec4(outgoingLight, mix(diffuseColor.a, 1.0, vfres * 0.85));`]],
   if (band < 0.5) k = mix(0.18, 5.0, head);
   else if (band < 1.5) k = 2.6;
   else if (band < 2.5) k = myInd * 6.0;
-  else if (band < 3.5) k = 0.3 + head * 0.9 + brake * 2.4;
-  else if (band < 4.5) k = brake * 3.2;
+  else if (band < 3.5) k = 0.25 + head * 0.7 + brake * 1.5;
+  else if (band < 4.5) k = brake * 2.2;
   else if (band < 5.5) k = rev * 3.5;
   else if (band < 6.5) k = myInd * 6.0;
   else {
