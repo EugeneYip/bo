@@ -99,8 +99,11 @@ export function createMissionDirector(game, defs) {
     signal(name, data) {
       if (!run || !run.step) return;
       if (name === 'vehicle:collision' && run.step.damage) {
-        const imp = Math.max(0, Number(data?.impulse ?? data?.strength ?? data?.speed ?? 4) || 0);
-        const add = Math.min(0.45, imp > 30 ? imp / 900 : imp / 40);
+        // prefer relative impact speed (m/s); otherwise derive it from the impulse (N*s for a
+        // ~1.2 t car when large, a normalized 0..~40 strength when small)
+        const imp = Number(data?.impulse ?? data?.strength);
+        const dv = Number(data?.speed ?? data?.relativeSpeed) || (Number.isFinite(imp) ? (imp > 100 ? imp / (data?.mass || 1200) : imp / 4) : 4);
+        const add = Math.min(0.45, Math.max(0, (dv - 1) / 12));
         if (add > 0.01) {
           run.damage = Math.min(1, run.damage + add);
           run.meter = 1 - run.damage;
