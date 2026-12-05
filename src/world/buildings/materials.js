@@ -41,6 +41,7 @@ export function createShared(cellMask, cellsX, cellsZ) {
     uGroundRefl: { value: new THREE.Color(0.08, 0.08, 0.08) },
     uOppColor: { value: new THREE.Color(0.32, 0.2, 0.15) },
     uSignGlow: { value: 0.2 },
+    uBounce: { value: new THREE.Color(0.3, 0.28, 0.25) },
   };
 }
 
@@ -59,6 +60,7 @@ export function createFacadeMaterial(arrays, shared, { lod1 = false } = {}) {
     s.uniforms.uCellMask = shared.uCellMask;
     s.uniforms.uCellGrid = shared.uCellGrid;
     s.uniforms.uWet = shared.uWet;
+    s.uniforms.uBounce = shared.uBounce;
     s.vertexShader = s.vertexShader
       .replace(
         '#include <common>',
@@ -95,6 +97,7 @@ uniform highp sampler2DArray uPhotoB;
 uniform highp sampler2DArray uProcA;
 uniform highp sampler2DArray uProcB;
 uniform float uWet;
+uniform vec3 uBounce;
 varying vec2 vTexUv;
 varying vec2 vUvM;
 flat varying float vLayer;
@@ -161,6 +164,8 @@ roughnessFactor = mix(roughnessFactor, 0.14, uWet * 0.85);`,
         '#include <aomap_fragment>',
         `{
   float bAO = texA.a * vMatP.z;
+  // street-canyon bounce light (facades in shade are lit by the sunlit street and opposite walls)
+  reflectedLight.indirectDiffuse += diffuseColor.rgb * uBounce;
   reflectedLight.indirectDiffuse *= bAO;
   reflectedLight.indirectSpecular *= bAO;
   reflectedLight.directDiffuse *= mix(1.0, vMatP.z, 0.4);
@@ -189,9 +194,9 @@ export function createLod1DepthMaterial(shared) {
 // ------------------------------------------------------------------------------------------------
 const WINDOW_FRAG_PARS = /* glsl */ `
 varying vec2 vGUv;
-varying vec4 vGrid;
-varying vec4 vWin;
-varying vec4 vWin2;
+flat varying vec4 vGrid;
+flat varying vec4 vWin;
+flat varying vec4 vWin2;
 varying vec3 vWPos;
 varying vec3 vWNrm;
 uniform float uNight;
@@ -244,7 +249,7 @@ const WINDOW_FRAG_MAIN = /* glsl */ `
   float winW = vGrid.z, winH = vGrid.w;
   float x0 = (cs.x - winW) * 0.5;
   vec2 wp = lp - vec2(x0, vWin.x);
-  float seed = vWin.y;
+  float seed = mod(floor(vWin.y + 0.5), 997.0);
   float kind = vWin.z;
   float flags = vWin.w;
   float pattern = mod(flags, 16.0);
@@ -410,7 +415,7 @@ const WINDOW_FRAG_MAIN = /* glsl */ `
 
   // light: daylight falling off with depth + lamps
   float depthF = clamp(H.z / D, 0.0, 1.0);
-  vec3 dayL = vec3(1.0, 0.97, 0.93) * uDayLight * (shop ? 0.55 : 0.32) * (1.0 - 0.6 * depthF);
+  vec3 dayL = vec3(1.0, 0.97, 0.93) * uDayLight * (shop ? 0.4 : (office ? 0.2 : 0.14)) * (1.0 - 0.7 * depthF);
   vec3 dl = lampP - H;
   float dist2 = dot(dl, dl);
   vec3 lampL = lampC * lampI * (0.25 + 1.6 / (1.0 + 0.45 * dist2));
@@ -436,17 +441,21 @@ const WINDOW_FRAG_MAIN = /* glsl */ `
   if (ctype > 0.5 && ctype < 1.5) {
     float cw = 0.1 + 0.22 * r0;
     float dx = min(wuv.x, 1.0 - wuv.x);
-    if (dx < cw) cover = 0.92 - 0.25 * (0.5 + 0.5 * sin(wuv.x * 70.0 + r0 * 6.0));
+    float fold = sin(wuv.x * 70.0 + r0 * 6.0);
+    float fa = clamp(fwidth(wuv.x * 70.0) * 0.6, 0.0, 1.0);
+    if (dx < cw) cover = 0.92 - 0.25 * (0.5 + 0.5 * mix(fold, 0.0, fa));
   } else if (ctype > 1.5 && ctype < 2.5) {
     if (wuv.y > 1.0 - (0.15 + 0.6 * r0)) cover = 0.96;
   } else if (ctype > 2.5 && ctype < 3.5) {
-    if (wuv.y > 1.0 - (0.3 + 0.7 * r0)) cover = fract(wp.y / 0.03) < 0.75 ? 0.9 : 0.25;
+    float sy = wp.y / 0.03;
+    float sa = clamp(fwidth(sy) * 1.5, 0.0, 1.0);
+    if (wuv.y > 1.0 - (0.3 + 0.7 * r0)) cover = mix(fract(sy) < 0.75 ? 0.9 : 0.25, 0.74, sa);
     curC = office ? vec3(0.75, 0.75, 0.73) : vec3(0.88, 0.86, 0.8);
   } else if (ctype > 3.5) {
     cover = 0.55;
     curC = vec3(0.93, 0.92, 0.88);
   }
-  vec3 curL = curC * (vec3(1.0, 0.97, 0.92) * uDayLight * 0.55 + lampC * lampI * 0.55 + 0.006);
+  vec3 curL = curC * (vec3(1.0, 0.97, 0.92) * uDayLight * 0.3 + lampC * lampI * 0.55 + 0.006);
   vec3 interior = mix(room, curL, cover);
 
   // ---- glass reflection ----
@@ -516,9 +525,9 @@ attribute vec4 aGrid;
 attribute vec4 aWin;
 attribute vec4 aWin2;
 varying vec2 vGUv;
-varying vec4 vGrid;
-varying vec4 vWin;
-varying vec4 vWin2;
+flat varying vec4 vGrid;
+flat varying vec4 vWin;
+flat varying vec4 vWin2;
 varying vec3 vWPos;
 varying vec3 vWNrm;
 ${CELL_HIDE_PARS}`,

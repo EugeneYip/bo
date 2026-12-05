@@ -56,6 +56,7 @@ export async function createBuildings(ctx, onProgress = () => {}) {
   const maskTex = new THREE.DataTexture(maskData, cellsX, cellsZ, THREE.RedFormat, THREE.UnsignedByteType);
   maskTex.minFilter = maskTex.magFilter = THREE.NearestFilter;
   maskTex.generateMipmaps = false;
+  maskTex.unpackAlignment = 1;
   maskTex.needsUpdate = true;
 
   const cells = new Map();
@@ -218,6 +219,7 @@ export async function createBuildings(ctx, onProgress = () => {}) {
   const lastCam = new THREE.Vector3(1e9, 0, 0);
   let maskDirty = false;
   let nightOverride = null;
+  const dbg = ctx.params?.get('bld') || ''; // debug: 'lod0' hides far LOD, 'lod1' disables near LOD
 
   function buildCell(c) {
     const E = emitList(c.plans, true);
@@ -253,7 +255,7 @@ export async function createBuildings(ctx, onProgress = () => {}) {
     for (const c of cells.values()) {
       const d = cellDist(c, cam);
       c.dist = d;
-      const want = d < lod0Dist + (c.shown ? 25 : 0);
+      const want = dbg !== 'lod1' && d < lod0Dist + (c.shown ? 25 : 0);
       c.want = want;
       if (want && !c.lod0) need.push(c);
     }
@@ -270,7 +272,7 @@ export async function createBuildings(ctx, onProgress = () => {}) {
       if (c.lod0) c.lod0.visible = show;
       if (show !== c.shown) {
         c.shown = show;
-        maskData[c.id] = show ? 1 : 0;
+        maskData[c.id] = show ? 255 : 0;
         maskDirty = true;
       }
     }
@@ -283,7 +285,7 @@ export async function createBuildings(ctx, onProgress = () => {}) {
     for (const r of regions.values()) {
       const dx = Math.max(r.minX - cam.x, 0, cam.x - r.maxX);
       const dz = Math.max(r.minZ - cam.z, 0, cam.z - r.maxZ);
-      r.group.visible = Math.hypot(dx, dz) < drawDist;
+      r.group.visible = dbg !== 'lod0' && Math.hypot(dx, dz) < drawDist;
     }
     if (maskDirty) {
       maskTex.needsUpdate = true;
@@ -307,13 +309,15 @@ export async function createBuildings(ctx, onProgress = () => {}) {
     shared.uSkyZenith.value.setRGB(0.004 + 0.15 * day, 0.006 + 0.3 * day, 0.016 + 0.62 * day);
     if (fog) shared.uSkyZenith.value.lerp(tmpC.copy(fog).multiplyScalar(day), 0.2);
     shared.uGroundRefl.value.setRGB(0.05, 0.05, 0.052).multiplyScalar(0.15 + day);
+    if (fog) shared.uBounce.value.copy(fog).lerp(tmpC.setRGB(0.95, 0.82, 0.68), 0.5).multiplyScalar(0.02 + 0.3 * day * day);
+    else shared.uBounce.value.setRGB(0.3, 0.27, 0.23).multiplyScalar(0.02 + 0.3 * day * day);
     shared.uOppColor.value.setRGB(0.3, 0.19, 0.14).multiplyScalar(0.2 + day * 0.8);
   }
 
   // initial LOD0 around spawn (camera may not be placed yet)
   {
     const cam = { x: SPAWN.pos.x, y: 2, z: SPAWN.pos.z };
-    for (const c of cells.values()) if (cellDist(c, cam) < Math.min(lod0Dist, 160)) buildCell(c);
+    if (dbg !== 'lod1') for (const c of cells.values()) if (cellDist(c, cam) < Math.min(lod0Dist, 160)) buildCell(c);
   }
   onProgress(1);
 
