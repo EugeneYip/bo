@@ -97,7 +97,7 @@ const mat2 CR1 = mat2(0.8, 0.6, -0.6, 0.8);
 float cloudField(vec2 p) {
 	// low-frequency domain warp breaks up the texture tiling
 	vec2 w = vec2(texture2D(tNoise, p * 0.071 + 0.37).g, texture2D(tNoise, p * 0.063 - 0.21).a) - 0.5;
-	p += w * 1.1;
+	p += w * 0.75;
 	float mask = texture2D(tNoise, CR1 * p * 0.19 + 0.13).r;
 	float cell = texture2D(tNoise, p * 0.83).b;
 	float det = texture2D(tNoise, CR1 * p * 2.1 + 0.31).g;
