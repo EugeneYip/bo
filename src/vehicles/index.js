@@ -1,0 +1,590 @@
+import * as THREE from 'three';
+import { TYPES, TYPE_IDS } from './specs.js';
+import { buildModel } from './models.js';
+import { createVehicleMaterials, createVehicleEnv } from './materials.js';
+import { Fleet } from './fleet.js';
+import { LaneNet } from './lanes.js';
+import { VehicleBody } from './dynamics.js';
+import { createParked } from './parked.js';
+import { createTraffic } from './traffic.js';
+import { createEffects } from './effects.js';
+import { clamp, lerp, wrapAngle } from './curves.js';
+
+// Vehicles: procedural models + instanced fleet renderer, player driving (enter/exit, chase camera,
+// effects, audio events), parked cars and AI traffic.
+//
+// Public contract:
+//   ctx.vehicles.spawnPlayerVehicle({ x, z, heading, model })  -> car
+//   ctx.vehicles.exitPlayerVehicle(instant)
+//   ctx.vehicles.current          player's car or null; .speedMph, .speed (m/s), .type, .gear, .rpm
+//   ctx.vehicles.models           type id -> { spec, dims, ... }
+//   ctx.vehicles.enterNearest()   enter the closest car (same as pressing F/Enter on foot)
+//   ctx.traffic                   { count, cars, signalState(node, heading, edgeId), setDensity(n) }
+// Events: vehicle:enter(car), vehicle:exit(car), vehicle:engine({rpm, throttle, speed, speedMph, model, gear, load}),
+//         vehicle:collision({vehicle, intensity, speed, point, other}), vehicle:horn({vehicle, position, source}),
+//         vehicle:skid({vehicle, intensity})
+
+const _v = new THREE.Vector3(), _v2 = new THREE.Vector3(), _q = new THREE.Quaternion(), _s1 = new THREE.Vector3(1, 1, 1);
+const _frustum = new THREE.Frustum(), _pm = new THREE.Matrix4(), _sphere = new THREE.Sphere();
+const HERO_PAINT = [0.5, 0.025, 0.035, 0.75];
+
+export function createVehicles(ctx) {
+  const t0 = performance.now();
+  const q = ctx.quality.settings;
+  const models = {};
+  for (const id of TYPE_IDS) models[id] = buildModel(id, TYPES[id], 1);
+  const buildMs = performance.now() - t0;
+
+  const mats = createVehicleMaterials(ctx);
+  const capScale = clamp((q.trafficCount ?? 30) / 50, 0.4, 1.5);
+  const fleet = new Fleet(ctx, mats, models, { capLod0: Math.round(40 * capScale) + 6, capLod1: Math.round(110 * capScale) + 10 });
+  const env = createVehicleEnv(ctx, mats);
+  for (const m of mats.paintMaterials) mats.envTargets.push(m);
+  env.update(true);
+  const fx = createEffects(ctx);
+  const net = new LaneNet(ctx.world);
+
+  const cars = new Set();
+  const colliderMap = new Map();
+  let seed = 1;
+
+  const vs = {
+    models,
+    net,
+    current: null,
+    cars,
+    makeCar(type, opts = {}) {
+      const model = models[type];
+      const car = {
+        type,
+        spec: model.spec,
+        model,
+        paint: opts.paint ? [...opts.paint] : [0.7, 0.7, 0.72, 0.4],
+        misc: [opts.plate ?? 0, opts.dirt ?? 0, 0, seed++ % 1000],
+        light: [0, 0, 0, 0],
+        matrix: new THREE.Matrix4(),
+        quat: new THREE.Quaternion(),
+        x: 0, y: 0, z: 0, yaw: 0, groundY: 0,
+        wheelState: model.wheels.map((w) => ({ y: w.y, steer: 0, spin: 0 })),
+        body: null,
+        role: 'loose',
+        speed: 0,
+        speedMph: 0,
+        gear: 1,
+        rpm: 0,
+        setWheels(spin, steer) {
+          for (let i = 0; i < model.wheels.length; i++) {
+            const ws = car.wheelState[i];
+            ws.spin = spin;
+            ws.steer = model.wheels[i].steer ? steer : 0;
+            ws.y = model.wheels[i].y;
+          }
+        },
+        updateMatrixFromPose() {
+          car.quat.setFromAxisAngle(_v.set(0, 1, 0), car.yaw);
+          car.matrix.compose(_v.set(car.x, car.y, car.z), car.quat, _s1);
+        },
+      };
+      Object.defineProperty(car, 'model_id', { get: () => type });
+      cars.add(car);
+      return car;
+    },
+    releaseCar(car) {
+      cars.delete(car);
+      if (car.body) {
+        vs.unregisterBody(car);
+        car.body.dispose();
+        car.body = null;
+      }
+    },
+    registerBody(car) {
+      if (!car.body) return;
+      for (const c of [...car.body.colliders, ...car.body.wheelColliders]) colliderMap.set(c.handle, car);
+    },
+    unregisterBody(car) {
+      if (!car.body) return;
+      for (const c of [...car.body.colliders, ...car.body.wheelColliders]) colliderMap.delete(c.handle);
+    },
+    parkedNear: (x, z, r) => parked.near(x, z, r),
+    /** Obstacles for traffic: player (on foot or driving), loose/wrecked cars, pedestrians near traffic. */
+    obstacles() {
+      const out = [];
+      const pv = vs.current;
+      if (pv) out.push({ x: pv.x, z: pv.z, r: pv.spec.L * 0.45, v: Math.max(0, pv.speed), car: pv, player: true });
+      else if (ctx.player?.active) out.push({ x: ctx.player.position.x, z: ctx.player.position.z, r: 0.5, v: 0, player: true });
+      for (const c of cars) if (c.role === 'loose' || c.role === 'wreck') out.push({ x: c.x, z: c.z, r: c.spec.L * 0.45, v: 0, car: c });
+      const peds = ctx.peds;
+      if (peds && typeof peds.nearby === 'function') {
+        for (const p of peds.nearby(ctx.focus || ctx.engine.camera.position, 120) || []) {
+          const pp = p.position || p;
+          out.push({ x: pp.x, z: pp.z, r: 0.45, v: 0 });
+        }
+      }
+      return out;
+    },
+  };
+
+  /** Switch a car's body mode keeping the collider -> car map in sync (wheel colliders come and go). */
+  function setMode(car, mode) {
+    vs.unregisterBody(car);
+    car.body.setMode(mode);
+    vs.registerBody(car);
+  }
+
+  const parked = createParked(ctx, vs);
+  const traffic = createTraffic(ctx, vs);
+
+  // ----------------------------------------------------------------------------------------
+  // player driving
+  const camTarget = {
+    heading: 0,
+    rigidBody: null,
+    cameraProfile: { distance: 6.2, height: 2.0, lookHeight: 1.15, fov: 60, lag: 14, autoAlign: true, alignRate: 3.0 },
+    getCameraTarget(out) {
+      const c = vs.current;
+      return c ? out.set(c.x, c.y, c.z) : out.set(0, 0, 0);
+    },
+  };
+  function profileFor(car) {
+    const L = car.spec.L, H = car.model.dims.H;
+    const big = car.spec.kind !== 'car';
+    camTarget.cameraProfile = {
+      distance: big ? L * 0.95 + 2.5 : 3.9 + L * 0.46,
+      height: big ? H * 0.95 + 0.7 : 1.62,
+      lookHeight: big ? H * 0.7 : 1.22,
+      fov: 60,
+      lag: 14,
+      autoAlign: true,
+      alignRate: 3.2,
+    };
+  }
+
+  let headSpot = null;
+  function ensureHeadSpot() {
+    if (headSpot) return headSpot;
+    headSpot = new THREE.SpotLight(0xfff0dd, 0, 70, 0.55, 0.55, 1.4);
+    headSpot.castShadow = false;
+    ctx.engine.scene.add(headSpot, headSpot.target);
+    return headSpot;
+  }
+  ensureHeadSpot();
+
+  function becomePlayer(car) {
+    if (!car.body) {
+      car.body = new VehicleBody(ctx, car.model, { x: car.x, y: car.y, z: car.z, heading: car.yaw }, 'drive');
+      vs.registerBody(car);
+    } else setMode(car, 'drive');
+    car.body.body.wakeUp();
+    car.role = 'player';
+    car.light[3] = 0;
+    vs.current = car;
+    camTarget.rigidBody = car.body.body;
+    camTarget.heading = car.yaw;
+    profileFor(car);
+    ctx.player?.setActive?.(false);
+    if (ctx.cameraRig) ctx.cameraRig.follow(camTarget);
+    ctx.events.emit('vehicle:enter', car);
+  }
+
+  function spawnPlayerVehicle({ x, z, heading = 0, model = 'sedan', paint } = {}) {
+    if (vs.current) exitPlayerVehicle(true);
+    const type = TYPES[model] ? model : 'sedan';
+    const spec = TYPES[type];
+    const car = vs.makeCar(type, { paint: paint || (type === 'sedan' ? HERO_PAINT : [...spec.colors[0], spec.metallic]), plate: 3, dirt: 0.02 });
+    car.spawned = true;
+    car.x = x;
+    car.z = z;
+    car.y = ctx.world?.groundHeight ? ctx.world.groundHeight(x, z) : 0;
+    car.yaw = heading;
+    car.updateMatrixFromPose();
+    car.body = new VehicleBody(ctx, car.model, { x, y: car.y, z, heading }, 'drive');
+    vs.registerBody(car);
+    // clear anything parked on top of the spawn
+    for (const c of [...parked.live]) if (Math.hypot(c.x - x, c.z - z) < car.spec.L + 2) {
+      parked.release(c);
+      vs.releaseCar(c);
+    }
+    becomePlayer(car);
+    if (ctx.player) {
+      ctx.player.position?.set(x, car.y, z);
+    }
+    if (ctx.cameraRig) {
+      ctx.cameraRig.yaw = heading;
+      ctx.cameraRig.pitch = 0.04;
+      ctx.cameraRig.snap();
+    }
+    return car;
+  }
+
+  function exitPlayerVehicle(instant = false) {
+    const car = vs.current;
+    if (!car) return;
+    vs.current = null;
+    camTarget.rigidBody = null;
+    // find a free spot by the driver's door
+    const right = _v.set(1, 0, 0).applyAxisAngle(_v2.set(0, 1, 0), car.yaw);
+    const fwd = new THREE.Vector3(0, 0, -1).applyAxisAngle(_v2, car.yaw);
+    const W = car.model.dims.W, L = car.spec.L;
+    const cands = [[-1, 0.25], [1, 0.25], [-1, -0.8], [1, -0.8], [0, -1]];
+    let px = car.x - right.x * (W / 2 + 0.7), pz = car.z - right.z * (W / 2 + 0.7);
+    const { RAPIER, world } = ctx.physics;
+    const ball = new RAPIER.Ball(0.35);
+    for (const [sx, fz] of cands) {
+      const ox = sx ? sx * (W / 2 + 0.7) : 0, oz = sx ? fz : -(L / 2 + 0.8);
+      const x = car.x + right.x * ox + fwd.x * oz, z = car.z + right.z * ox + fwd.z * oz;
+      const hit = world.intersectionWithShape({ x, y: 1.0, z }, { x: 0, y: 0, z: 0, w: 1 }, ball, undefined, undefined, undefined, car.body?.body);
+      if (!hit && (!ctx.world?.isWater || !ctx.world.isWater(x, z))) {
+        px = x;
+        pz = z;
+        break;
+      }
+    }
+    if (car.spawned && instant) {
+      vs.releaseCar(car);
+    } else {
+      car.role = 'loose';
+      if (car.body) setMode(car, 'parked');
+      car.light[0] = car.light[1] = car.light[2] = 0;
+      car.light[3] = 16;
+    }
+    if (headSpot) headSpot.intensity = 0;
+    if (ctx.cameraRig) ctx.cameraRig.fovKick = 0;
+    if (ctx.player) {
+      ctx.player.setActive?.(true);
+      if (!instant) ctx.player.teleport?.(px, pz, car.yaw);
+      if (ctx.cameraRig) ctx.cameraRig.follow(ctx.player);
+    }
+    ctx.events.emit('vehicle:exit', car);
+  }
+
+  function nearestEnterable(pos, maxD = 2.2) {
+    let best = null, bd = maxD;
+    for (const c of cars) {
+      if (c === vs.current || c.role === 'wreck' && c.body?.isFlipped()) continue;
+      const dx = pos.x - c.x, dz = pos.z - c.z;
+      if (dx * dx + dz * dz > 100) continue;
+      const cs = Math.cos(-c.yaw), sn = Math.sin(-c.yaw);
+      const lx = dx * cs + dz * sn, lz = -dx * sn + dz * cs;
+      const ex = Math.max(0, Math.abs(lx) - c.model.dims.W / 2), ez = Math.max(0, Math.abs(lz) - c.spec.L / 2);
+      const d = Math.hypot(ex, ez);
+      if (d < bd && (c.role !== 'traffic' || c.v < 6)) {
+        bd = d;
+        best = c;
+      }
+    }
+    return best;
+  }
+
+  let entering = null;
+  async function enterVehicle(car) {
+    if (entering || !car) return;
+    entering = car;
+    if (car.role === 'traffic') {
+      traffic.release(car);
+      if (car.body) setMode(car, 'drive');
+    } else if (car.role === 'parked') parked.release(car);
+    car.role = 'entering';
+    try {
+      const pa = ctx.player?.playAction;
+      if (typeof pa === 'function') {
+        const r = pa.call(ctx.player, 'enterVehicle', { vehicle: car, door: { x: car.x, z: car.z } });
+        if (r && typeof r.then === 'function') await Promise.race([r, new Promise((res) => setTimeout(res, 2500))]);
+      }
+    } catch (e) {
+      console.warn('[vehicles] enterVehicle action failed', e);
+    }
+    becomePlayer(car);
+    entering = null;
+  }
+
+  // ----------------------------------------------------------------------------------------
+  let flipTimer = 0;
+  let hornDown = false;
+  let lastImpactT = 0;
+  let simTime = 0;
+
+  function controls() {
+    const inp = ctx.input;
+    if (ctx.ui?.modalOpen || !inp) return { throttle: 0, brake: 0, steer: 0, handbrake: false };
+    return { throttle: inp.throttle(), brake: inp.brake(), steer: inp.axis('moveX'), handbrake: inp.down('handbrake') };
+  }
+
+  function syncFromBody(car) {
+    const b = car.body;
+    car.yaw = b.pose(car.matrix);
+    const t = b.body.translation();
+    car.x = t.x;
+    car.y = t.y;
+    car.z = t.z;
+    const r = b.body.rotation();
+    car.quat.set(r.x, r.y, r.z, r.w);
+    if (b.mode === 'drive') {
+      let gy = 0, n = 0;
+      for (const w of b.wheels) if (w.contact) {
+        gy += w.point.y;
+        n++;
+      }
+      car.groundY = n ? gy / n : car.groundY;
+      for (let i = 0; i < b.wheelState.length; i++) {
+        const s = b.wheelState[i], d = car.wheelState[i];
+        d.y = s.y;
+        d.steer = s.steer;
+        d.spin = s.spin;
+      }
+    } else car.groundY = ctx.world?.groundHeight ? ctx.world.groundHeight(t.x, t.z) : 0;
+  }
+
+  const system = {
+    name: 'vehicles',
+    fixedUpdate(dt) {
+      simTime += dt;
+      const car = vs.current;
+      if (car && car.body && car.body.mode === 'drive') {
+        car.body.stepDrive(dt, controls());
+        const b = car.body;
+        car.speed = b.speed;
+        car.gear = b.gear;
+        car.rpm = b.rpm;
+        if (b.impact > 0) lastImpactT = Math.max(lastImpactT, b.impact);
+      }
+      traffic.fixedUpdate(dt);
+    },
+    update(dt) {
+      const inp = ctx.input;
+      const car = vs.current;
+      parked.update(dt);
+      traffic.update(dt);
+      // passive bodies (parked/loose/wreck) report their pose
+      for (const c of cars) if (c.body && c.body.mode === 'parked' && !c.body.body.isSleeping()) syncFromBody(c);
+      if (car) {
+        syncFromBody(car);
+        const b = car.body;
+        car.speedMph = Math.abs(car.speed) * 2.23694;
+        // camera heading: blend toward the travel direction when sliding forward
+        const lv = b.body.linvel();
+        const sp = Math.hypot(lv.x, lv.z);
+        let h = car.yaw;
+        if (sp > 4 && car.speed > 2) {
+          const vh = Math.atan2(-lv.x, -lv.z);
+          h = car.yaw + wrapAngle(vh - car.yaw) * 0.45;
+        }
+        camTarget.heading = h;
+        if (ctx.cameraRig) {
+          ctx.cameraRig.fovKick = clamp((Math.abs(car.speed) - 8) / 34, 0, 1) * 13 + clamp(b.burnout, 0, 1) * 2;
+          if (lastImpactT > 0) {
+            ctx.cameraRig.shake = Math.min(0.55, (ctx.cameraRig.shake || 0) + lastImpactT * 0.035);
+          }
+        }
+        if (ctx.player?.position) ctx.player.position.set(car.x, car.y, car.z);
+        // collisions -> events, sparks, ram traffic
+        if (lastImpactT > 0) {
+          let other = 'static';
+          let point = null;
+          const { world } = ctx.physics;
+          for (const col of b.colliders) {
+            world.contactPairsWith(col, (o) => {
+              const oc = colliderMap.get(o.handle);
+              if (oc && oc !== car) {
+                other = 'vehicle';
+                if (oc.role === 'traffic') wreck(oc, car);
+              } else if (!oc && other === 'static') other = (o.collisionGroups() >>> 16) & 2 ? 'prop' : 'static';
+              world.contactPair(col, o, (m) => {
+                if (!point && m.numSolverContacts() > 0) point = m.solverContactPoint(0);
+              });
+            });
+          }
+          const pt = point ? new THREE.Vector3(point.x, point.y, point.z) : new THREE.Vector3(car.x, car.y + 0.5, car.z);
+          ctx.events.emit('vehicle:collision', { vehicle: car, intensity: lastImpactT, speed: Math.abs(car.speed), point: pt, other });
+          if (lastImpactT > 3 && (other === 'static' || other === 'vehicle')) {
+            const nx = pt.x - car.x, nz = pt.z - car.z;
+            const l = Math.hypot(nx, nz) || 1;
+            fx.sparks(pt.x, Math.max(0.3, pt.y), pt.z, nx / l, nz / l, Math.abs(car.speed), Math.min(24, 6 + lastImpactT * 2));
+          }
+          ctx.peds?.scare?.(pt, 8);
+          lastImpactT = 0;
+        }
+        // continuous scrape sparks: sliding along a wall
+        if (Math.abs(car.speed) > 6 && simTime % 0.1 < dt) {
+          const { world } = ctx.physics;
+          for (const col of b.colliders) {
+            world.contactPairsWith(col, (o) => {
+              if (colliderMap.get(o.handle)) return;
+              world.contactPair(col, o, (m) => {
+                if (m.numSolverContacts() > 0) {
+                  const p = m.solverContactPoint(0);
+                  if (p.y > 0.15) fx.sparks(p.x, p.y, p.z, -Math.sin(car.yaw) * 0.3, -Math.cos(car.yaw) * 0.3, Math.abs(car.speed), 4);
+                }
+              });
+            });
+          }
+        }
+        // tyre smoke + skid marks
+        const W = car.model.wheels;
+        let skidI = 0;
+        for (let i = 0; i < W.length; i++) {
+          const wh = b.wheels[i];
+          const slip = wh.contact ? Math.max(wh.slipLat - 2.2, wh.slipLong - 1.5, 0) : 0;
+          const key = `p${i}`;
+          if (slip > 0.3 && wh.contact) {
+            const cx = wh.point.x, cz = wh.point.z;
+            const side = _v.set(1, 0, 0).applyAxisAngle(_v2.set(0, 1, 0), car.yaw + (wh.steer || 0));
+            fx.skid(key, cx, wh.point.y, cz, side.x, side.z, W[i].w * 0.85, clamp(0.25 + slip * 0.08, 0.25, 0.75));
+            const n = clamp(slip / 6, 0, 1);
+            if (Math.random() < n * dt * 60 * 0.5) fx.smoke(cx, wh.point.y, cz, lv.x, lv.z, n);
+            skidI = Math.max(skidI, slip);
+          } else fx.endSkid(key);
+        }
+        if (skidI > 0.3) ctx.events.emit('vehicle:skid', { vehicle: car, intensity: clamp(skidI / 8, 0, 1) });
+        // input actions
+        if (inp && !ctx.ui?.modalOpen) {
+          if (inp.pressed('interact') && Math.abs(car.speed) < 7) exitPlayerVehicle(false);
+          if (inp.pressed('reset')) b.upright();
+          const hd = inp.down('horn');
+          if (hd && !hornDown) {
+            ctx.events.emit('vehicle:horn', { vehicle: car, position: new THREE.Vector3(car.x, car.y + 1, car.z), source: 'player' });
+            ctx.peds?.scare?.(new THREE.Vector3(car.x, 0, car.z), 14);
+            ctx.audio?.play?.('horn', { position: new THREE.Vector3(car.x, car.y + 1, car.z) });
+          }
+          hornDown = hd;
+        }
+        if (vs.current && b.isFlipped() && Math.abs(car.speed) < 2) {
+          flipTimer += dt;
+          if (flipTimer > 2.5) {
+            b.upright();
+            flipTimer = 0;
+          }
+        } else flipTimer = 0;
+        // lamps
+        if (vs.current) {
+          const night = ctx.sky ? ctx.sky.nightFactor : 0;
+          const head = night > 0.3 || (ctx.weather?.wetness || 0) > 0.5 ? 1 : 0;
+          const brakeLit = b.braking > 0.05 || (Math.abs(car.speed) < 0.3 && (b.throttleApplied < 0.05)) ? 1 : 0;
+          car.light[0] = head;
+          car.light[1] = brakeLit;
+          car.light[2] = 0;
+          car.light[3] = (b.reversing && car.speed < 0.5 ? 1 : 0) | (car.type === 'taxi' ? 8 : 0);
+          if (car.type === 'police' && inp?.down('horn')) car.light[3] |= (simTime * 3) % 1 < 0.5 ? 2 : 4;
+          const hs = headSpot;
+          hs.intensity = head ? 2600 * night : 0;
+          const fwd = _v.set(0, 0, -1).applyQuaternion(car.quat);
+          hs.position.set(car.x + fwd.x * (car.spec.L / 2 - 0.2), car.y + 0.75, car.z + fwd.z * (car.spec.L / 2 - 0.2));
+          hs.target.position.set(car.x + fwd.x * 22, car.y - 0.5, car.z + fwd.z * 22);
+          hs.target.updateMatrixWorld();
+          ctx.events.emit('vehicle:engine', { rpm: car.rpm, throttle: b.throttleApplied, speed: Math.abs(car.speed), speedMph: car.speedMph, model: car.type, gear: car.gear, load: b.throttleApplied, inWater: b.inWater, burnout: b.burnout });
+        }
+      } else if (inp && !ctx.ui?.modalOpen && ctx.player?.active && inp.pressed('interact')) {
+        const c = nearestEnterable(ctx.player.position);
+        if (c) enterVehicle(c);
+      }
+      // loose cars far away are cleaned up
+      const f = ctx.focus || ctx.engine.camera.position;
+      for (const c of [...cars]) {
+        if ((c.role === 'loose' || c.role === 'wreck') && Math.hypot(c.x - f.x, c.z - f.z) > 320) vs.releaseCar(c);
+      }
+      fx.update(dt);
+      env.update(false);
+    },
+    lateUpdate() {
+      // pack all visible cars into the instanced fleet (after the camera has moved)
+      const cam = ctx.engine.camera;
+      cam.updateMatrixWorld();
+      _pm.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse);
+      _frustum.setFromProjectionMatrix(_pm);
+      const lod0D = q.name === 'low' ? 18 : q.name === 'medium' ? 28 : 40;
+      const maxD = Math.min(q.drawDistance ?? 800, 420);
+      fleet.begin();
+      const cx = cam.position.x, cz = cam.position.z;
+      for (const c of cars) {
+        if (c.body && c.body.mode === 'kinematic') {
+          // pose already set by traffic
+        } else if (c.body && (c.body.mode === 'drive')) {
+          // synced in update
+        } else if (!c.body) c.updateMatrixFromPose && c.role !== 'traffic' && c.updateMatrixFromPose();
+        const d = Math.hypot(c.x - cx, c.z - cz);
+        if (d > maxD) continue;
+        _sphere.center.set(c.x, c.y + 1, c.z);
+        _sphere.radius = c.spec.L * 0.55 + 6;
+        if (!_frustum.intersectsSphere(_sphere)) continue;
+        c.lod = c === vs.current || d < lod0D ? 0 : 1;
+        fleet.draw(c);
+      }
+      fleet.end();
+    },
+    dispose() {
+      traffic.dispose();
+      parked.clear();
+      fleet.dispose();
+      fx.dispose();
+      env.dispose();
+    },
+  };
+
+  function wreck(oc, by) {
+    traffic.release(oc);
+    oc.role = 'wreck';
+    oc.light[2] = 3; // hazards
+    oc.light[1] = 0;
+    oc.hazard = true;
+    if (oc.body) {
+      const vx = -Math.sin(oc.yaw) * oc.v, vz = -Math.cos(oc.yaw) * oc.v;
+      setMode(oc, 'parked');
+      oc.body.body.setLinvel({ x: vx, y: 0, z: vz }, true);
+      vs.registerBody(oc);
+    }
+    ctx.events.emit('vehicle:horn', { vehicle: oc, position: new THREE.Vector3(oc.x, 1, oc.z), source: 'traffic' });
+    void by;
+  }
+
+  const render = { name: 'vehicleRender', lateUpdate: system.lateUpdate };
+  delete system.lateUpdate;
+
+  // hazard blinkers for wrecks
+  const hazardSys = {
+    name: 'vehicleHazards',
+    update() {
+      const on = (simTime * 1.5) % 1 < 0.5;
+      for (const c of cars) if (c.hazard) c.light[2] = on ? 3 : 0;
+    },
+  };
+
+  const api = {
+    get current() {
+      return vs.current;
+    },
+    models,
+    types: TYPE_IDS,
+    cars,
+    spawnPlayerVehicle,
+    exitPlayerVehicle,
+    enterNearest() {
+      if (vs.current || !ctx.player) return null;
+      const c = nearestEnterable(ctx.player.position, 3);
+      if (c) enterVehicle(c);
+      return c;
+    },
+    nearestEnterable: (pos, r) => nearestEnterable(pos, r),
+    /** Spawn a stationary display car (used by views / missions). */
+    spawnParked({ x, z, heading = 0, model = 'sedan', paint }) {
+      const type = TYPES[model] ? model : 'sedan';
+      const c = vs.makeCar(type, { paint: paint || [...TYPES[type].colors[0], TYPES[type].metallic], plate: 5 });
+      c.x = x;
+      c.z = z;
+      c.y = ctx.world?.groundHeight ? ctx.world.groundHeight(x, z) : 0;
+      c.yaw = heading;
+      c.role = 'loose';
+      c.light[3] = 16;
+      c.updateMatrixFromPose();
+      return c;
+    },
+    stats() {
+      return { cars: cars.size, traffic: traffic.count, parked: parked.live.size, slots: parked.slots.length, lanes: net.lanes.length, buildMs: Math.round(buildMs), drawn: fleet.drawn };
+    },
+    fx,
+    env,
+    fleet,
+    parked,
+  };
+  ctx.vehicles = api;
+  ctx.traffic = traffic;
+  return { system, render, hazardSys, traffic };
+}

@@ -28,6 +28,7 @@ import { buildLandmarks } from './world/landmarks/index.js';
 import { createPlayer } from './actors/player.js';
 // --- [/characters] ---
 // --- [vehicles] imports ---
+import { createVehicles } from './vehicles/index.js';
 // --- [/vehicles] ---
 // --- [streetprops] imports ---
 import { createProps } from './world/props/index.js';
@@ -120,6 +121,12 @@ async function boot() {
   // --- [/characters] ---
 
   // --- [vehicles] player vehicles + traffic ---
+  {
+    const veh = createVehicles(ctx);
+    ctx.engine.add(veh.system, 40);
+    ctx.engine.add(veh.hazardSys, 41);
+    ctx.engine.add(veh.render, 950);
+  }
   // --- [/vehicles] ---
 
   // --- [gameplay] missions, economy, collectibles, save, audio ---
