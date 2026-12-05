@@ -271,6 +271,7 @@ export function createUI(ctx) {
 
   function showAreaBanner(forceShow) {
     if (!st.areaId || ui.state !== 'play') return;
+    if (ctx.missions?.activeInfo?.timeLeft != null) return; // don't cover a running mission timer
     const last = st.bannerSeen.get(st.areaId) || -1e9;
     if (!forceShow && st.t - last < 25) return;
     st.bannerSeen.set(st.areaId, st.t);
@@ -299,11 +300,23 @@ export function createUI(ctx) {
     }, (opts.seconds || 3.2) * 1000);
   };
 
+  // In capture mode (screenshots for critics) transient help/story text is suppressed unless a
+  // UI demo explicitly asks for it: ?uidemo=… shows dialogue, ?uidemo=tips also shows tips.
+  const demoParam = params.get('uidemo') || '';
+  const allowDialogue = !capture || !!demoParam;
+  const allowTips = !capture || demoParam.includes('tips');
+  const allowBanner = !capture || params.has('banner');
   ui.dialogue = (speaker, text, seconds) => {
-    if (!text) return;
+    if (!text || !allowDialogue) return;
     const dur = seconds || clamp(1.8 + text.length * 0.055, 2.8, 9);
     st.dlg.push({ speaker: speaker || '', text, dur });
     if (!st.dlgCur) nextLine();
+  };
+  ui.clearDialogue = () => {
+    st.dlg.length = 0;
+    st.dlgCur = null;
+    st.dlgT = 0;
+    toggleClass(el.sub, 'on', false);
   };
   function nextLine() {
     const l = st.dlg.shift();
@@ -373,6 +386,7 @@ export function createUI(ctx) {
   }
 
   ui.tip = (id, titleText, html, opts = {}) => {
+    if (!allowTips) return;
     if (id && seenTips.has(id) && !opts.force) return;
     st.tipQ.push({ id, title: titleText, html, dur: opts.seconds || 9 });
     if (!st.tipCur) nextTip();
@@ -402,6 +416,7 @@ export function createUI(ctx) {
   $('.wf-tipcard .x').addEventListener('click', () => nextTip());
 
   ui.banner = (h, p, pre = 'Now entering', est) => {
+    if (!allowBanner) return;
     setText(el.bannerPre, pre);
     setText(el.bannerH, h);
     setText(el.bannerP, est ? `${p}${p ? '  ·  ' : ''}${est}` : p);
@@ -563,7 +578,7 @@ export function createUI(ctx) {
     ui.objective('Meet Aunt Maureen outside Park Street Station', { target: { x: 196, z: -128 }, title: 'Chapter 1 · Welcome Home' });
     ui.dialogue('Aunt Maureen', 'There you are! Grab a coffee, then we’re taking the long way ’round the Common.', 30);
     if (mode !== 'drive') {
-      ui.tip(
+      if (mode.includes('tips')) ui.tip(
         'demo-move',
         'Getting around',
         ui.touchMode
@@ -791,6 +806,11 @@ export function createUI(ctx) {
       if (bigmap.open) bigmap.tick();
       return;
     }
+    const free = !!(ctx.cameraOverride && !ctx.cameraOverride._title);
+    if (free !== !!st.free) {
+      st.free = free;
+      hud.classList.toggle('freecam', free);
+    }
     st.t += dt;
     st.slow += dt;
     st.pendingT += dt;
@@ -819,7 +839,10 @@ export function createUI(ctx) {
         const d = fmtDistance(Math.hypot(dest.x - pose.x, dest.z - pose.z), units);
         minimap.setDistance(d, ui.objectiveTarget ? 'objective' : 'waypoint');
         setText(el.objDist, ui.objectiveTarget ? d : '');
-      } else minimap.setDistance(null);
+      } else {
+        minimap.setDistance(null);
+        setText(el.objDist, '');
+      }
       const pl = ctx.player;
       let hp = 1, sta = 1;
       if (pl) {

@@ -52,10 +52,12 @@ export function createProgress(ctx) {
     hasLandmark: (id) => sets.landmarks.has(id),
     snapshot() {
       const ext = ctx.missions?.progress?.();
-      const catalog = ctx.missions?.catalog || ctx.missions?.list?.() || FALLBACK_CHAPTERS;
-      const mTotal = ext?.total ?? (Array.isArray(catalog) ? catalog.length : FALLBACK_CHAPTERS.length);
-      const mDone = Math.min(mTotal, ext?.done ?? sets.missions.size);
-      const col = ctx.collectibles;
+      const cat = ctx.missions?.catalog;
+      const catalog = Array.isArray(cat) && cat.length ? cat : FALLBACK_CHAPTERS;
+      const mTotal = ext?.total ?? catalog.length;
+      const fromCat = catalog === cat ? cat.filter((m) => m.status === 'complete').length : 0;
+      const mDone = Math.min(mTotal, ext?.done ?? Math.max(fromCat, sets.missions.size));
+      const col = ctx.missions?.collectibles || ctx.collectibles;
       return {
         missions: { done: mDone, total: mTotal, pct: mTotal ? Math.round((mDone / mTotal) * 100) : 0 },
         landmarks: { done: sets.landmarks.size, total: LANDMARKS.length },

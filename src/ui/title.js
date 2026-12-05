@@ -105,7 +105,7 @@ export function createTitle(ui, ctx) {
   }
 
   function landmarkPresent(id) {
-    const L = ctx.world?.landmarks;
+    const L = ctx.landmarks || ctx.world?.landmarks;
     if (L) {
       if (L instanceof Map || L instanceof Set) return L.has(id);
       if (Array.isArray(L)) return L.some((l) => l === id || l?.id === id);

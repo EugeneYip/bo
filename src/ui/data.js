@@ -148,3 +148,19 @@ export const FALLBACK_CHAPTERS = [
   { id: 'ch4', title: 'Bottom of the Ninth', district: 'Fenway', scene: 'fenway', reward: 1200, difficulty: 3, minutes: 14, desc: 'Game day. Thirty-seven thousand fans, one parking space, zero patience.' },
   { id: 'ch5', title: 'Pahk It', district: 'Beacon Hill', scene: 'beaconhill', reward: 1500, difficulty: 3, minutes: 12, desc: 'A lawn chair, a shoveled space and a neighborhood feud that goes back decades.' },
 ];
+
+// Card art and pacing hints for gameplay missions (ids from src/game/story.js). The gameplay
+// catalog supplies title/summary/reward/status; the UI adds where it happens and how long.
+export const MISSION_ART = {
+  welcome_home: { scene: 'beaconhill', where: 'Boston Common', difficulty: 1, minutes: 4 },
+  coffee_run: { scene: 'downtown', where: 'Downtown Crossing', difficulty: 1, minutes: 5 },
+  back_bay: { scene: 'backbay', where: 'Back Bay', difficulty: 2, minutes: 7 },
+  freedom_trail: { scene: 'northend', where: 'The Freedom Trail', difficulty: 2, minutes: 12 },
+  cannoli_run: { scene: 'northend', where: 'North End to Beacon Hill', difficulty: 2, minutes: 8 },
+  storrow_sprint: { scene: 'cambridge', where: 'Storrow Drive', difficulty: 3, minutes: 5 },
+  taxi_fare: { scene: 'fenway', where: 'Fenway', difficulty: 2, minutes: 8 },
+  duck_tour: { scene: 'charlestown', where: 'The Charles River', difficulty: 1, minutes: 10 },
+  job_sals: { scene: 'northend', where: 'North End', difficulty: 2, minutes: 6 },
+  job_storrow: { scene: 'cambridge', where: 'Storrow Drive', difficulty: 3, minutes: 4 },
+  job: { scene: 'downtown', where: 'Around town', difficulty: 2, minutes: 5 },
+};

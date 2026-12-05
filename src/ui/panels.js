@@ -2,7 +2,7 @@
 
 import { frag, esc } from './util.js';
 import { key, ICONS, logoHTML } from './brand.js';
-import { FALLBACK_CHAPTERS } from './data.js';
+import { FALLBACK_CHAPTERS, MISSION_ART } from './data.js';
 import { postcard } from './postcards.js';
 import { QUALITY_PRESETS } from '../core/quality.js';
 
@@ -141,10 +141,20 @@ const DISTRICT_SCENE = { 'downtown crossing': 'downtown', 'back bay': 'backbay',
 const LOCK_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M7 10V7.5a5 5 0 0 1 10 0V10h1.5v11h-13V10zm2.2 0h5.6V7.5a2.8 2.8 0 0 0-5.6 0z"/></svg>';
 
 export function missionsPanel(ui, ctx, onStart) {
-  const catalog = ctx.missions?.catalog || ctx.missions?.list?.() || null;
-  const items = catalog?.length
-    ? catalog.map((m) => ({ id: m.id, title: m.title || m.name, district: m.district || '', scene: m.scene, desc: m.desc || m.description || '', reward: m.reward, difficulty: m.difficulty, minutes: m.minutes, progress: m.progress, status: m.status || 'available' }))
-    : FALLBACK_CHAPTERS.map((c, i) => ({ ...c, status: i === 0 ? 'available' : 'locked' }));
+  const cat = ctx.missions?.catalog;
+  const live = Array.isArray(cat) && cat.length > 0;
+  const items = live
+    ? cat.map((m) => {
+        const art = MISSION_ART[m.id] || (String(m.id).startsWith('job_') ? MISSION_ART.job : {});
+        const tag = m.district && m.district !== 'Story' && m.district !== 'Side job' ? m.district : '';
+        return {
+          id: m.id, title: m.title || m.name, group: m.district === 'Side job' ? 'Side jobs' : 'Story',
+          district: m.where || art.where || tag, scene: m.scene || art.scene, desc: m.desc || m.description || '',
+          reward: m.reward, payVaries: m.reward == null, difficulty: m.difficulty ?? art.difficulty, minutes: m.minutes ?? art.minutes,
+          progress: m.progress, status: m.status || 'available',
+        };
+      })
+    : FALLBACK_CHAPTERS.map((c, i) => ({ ...c, group: 'Story', status: i === 0 ? 'available' : 'locked' }));
   const done = items.filter((m) => m.status === 'complete').length;
   const pct = items.length ? Math.round((done / items.length) * 100) : 0;
   const diffLabel = ['', 'Easy', 'Medium', 'Hard'];
@@ -154,15 +164,16 @@ export function missionsPanel(ui, ctx, onStart) {
     </header>
     <div class="wf-panel-body"><ol class="wf-mlist">${items
       .map((m, i) => {
+        const head = i === 0 || items[i - 1].group !== m.group ? (items.some((x) => x.group !== items[0].group) ? `<li class="wf-mgroup">${esc(m.group)}</li>` : '') : '';
         const locked = m.status === 'locked';
         const diff = Math.max(0, Math.min(3, m.difficulty || 0));
         const meta = [
-          m.reward ? `<span class="rw">${ICONS.cash}$${esc(Number(m.reward).toLocaleString('en-US'))}</span>` : '',
+          m.reward ? `<span class="rw">${ICONS.cash}$${esc(Number(m.reward).toLocaleString('en-US'))}</span>` : m.payVaries ? `<span class="rw">${ICONS.cash}Pay varies</span>` : '',
           diff ? `<span class="df" title="${diffLabel[diff]}">${[1, 2, 3].map((k) => `<i class="${k <= diff ? 'on' : ''}"></i>`).join('')}<em>${diffLabel[diff]}</em></span>` : '',
           m.minutes ? `<span class="du">~${esc(m.minutes)} min</span>` : '',
         ].join('');
         const state = locked ? `${LOCK_SVG}Locked` : m.status === 'complete' ? 'Replay' : m.progress ? `${Math.round(m.progress * 100)}%` : 'Play';
-        return `<li><button type="button" data-nav data-mission="${esc(m.id)}" class="wf-mission ${m.status}" ${locked ? 'aria-disabled="true"' : ''}>
+        return `${head}<li><button type="button" data-nav data-mission="${esc(m.id)}" class="wf-mission ${m.status}" ${locked ? 'aria-disabled="true"' : ''}>
           <span class="thumb" data-scene="${esc(m.scene || DISTRICT_SCENE[(m.district || '').toLowerCase()] || 'default')}"><span class="num">${String(i + 1).padStart(2, '0')}</span></span>
           <span class="txt"><small>${esc(m.district)}</small><b>${esc(m.title)}</b><em>${esc(m.desc)}</em><span class="meta">${meta}</span></span>
           <span class="state">${state}</span>

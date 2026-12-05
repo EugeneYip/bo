@@ -93,6 +93,7 @@
 .wf-hud.hurt::after { content: ''; position: absolute; inset: 0; pointer-events: none; background: radial-gradient(ellipse at center, transparent 55%, rgba(181, 56, 42, 0.5) 100%); animation: wfHurt 0.7s ease-out forwards; }
 
 /* top-left: objective + tip cards */
+.wf-hud.freecam { visibility: hidden; }
 .wf-tl { position: absolute; top: var(--padT); left: var(--padL); width: min(20.5em, calc(100vw - 16em)); display: flex; flex-direction: column; gap: 0.45em; }
 .wf-obj {
   position: relative; display: none; padding: 0.55em 0.9em 0.6em 0.95em;
@@ -375,6 +376,8 @@
 .wf-mission.locked .thumb canvas { filter: grayscale(0.75) brightness(0.8); }
 .wf-mission.locked b { color: rgba(243, 234, 215, 0.9); }
 .wf-mission.locked .state { color: rgba(243, 234, 215, 0.85); background: rgba(243, 234, 215, 0.1); box-shadow: inset 0 0 0 1px rgba(243, 234, 215, 0.18); }
+.wf-mgroup { margin: 0.7em 0 0.1em; font: 700 0.8em/1 var(--disp); letter-spacing: 0.28em; text-transform: uppercase; color: var(--gold); }
+.wf-mgroup:first-child { margin-top: 0; }
 .wf-mfoot { margin: 1em 0 0; font: 500 0.82em/1.4 var(--text); color: var(--cream-dim); text-align: center; }
 .wf-credits .wf-logo { margin: 0.4em 0 1.2em; }
 .wf-credits .lead { font: 500 1em/1.5 var(--text); color: rgba(243, 234, 215, 0.9); margin: 0 0 1.2em; }
