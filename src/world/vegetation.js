@@ -925,7 +925,7 @@ export function createVegetation(ctx) {
     );
   });
   // fallen leaf quad (flat), grass tuft (3 crossed quads), mum clump (dome of cards)
-  const leafQuad = new THREE.PlaneGeometry(0.16, 0.16).rotateX(-Math.PI / 2);
+  const leafQuad = new THREE.PlaneGeometry(0.2, 0.2).rotateX(-Math.PI / 2);
   setUvRect(leafQuad, 0, 0, 0.25, 1);
   const tuft = makeTuft();
   const mum = makeMum();
@@ -984,6 +984,8 @@ export function createVegetation(ctx) {
     // leaf litter around nearby trees
     const tx0 = Math.floor((focus.x - R_LEAF) / TG), tx1 = Math.floor((focus.x + R_LEAF) / TG);
     const tz0 = Math.floor((focus.z - R_LEAF) / TG), tz1 = Math.floor((focus.z + R_LEAF) / TG);
+    // nearest trees first so the instance budget is spent where the camera is
+    const near = [];
     for (let a = tx0; a <= tx1; a++) {
       for (let b = tz0; b <= tz1; b++) {
         const list = treeGrid.get(a * 100003 + b);
@@ -991,7 +993,14 @@ export function createVegetation(ctx) {
         for (const t of list) {
           if (t.species === 'pine') continue;
           const d = Math.hypot(t.x - focus.x, t.z - focus.z);
-          if (d > R_LEAF) continue;
+          if (d <= R_LEAF) near.push([d, t]);
+        }
+      }
+    }
+    near.sort((p, q) => p[0] - q[0]);
+    {
+      {
+        for (const [, t] of near) {
           const street = isStreetTree.has(t);
           const radius = street ? 2.6 : t.crownR * 1.2;
           const y = street ? 0.172 : 0.03;
@@ -1027,9 +1036,10 @@ export function createVegetation(ctx) {
               _q.setFromEuler(_e.set(hash2(t.seed, k, 24) * 0.35, hash2(t.seed, k, 25) * TAU, hash2(t.seed, k, 26) * 0.35));
               _m.compose(_v1.set(x, cy + hash2(t.seed, k, 27) * 0.012, z), _q, _v2.set(sc, sc, sc));
               litterIM.setMatrixAt(li, _m);
-              const v = 0.75 + hash2(t.seed, k, 28) * 0.4;
+              const v = 0.6 + hash2(t.seed, k, 28) * 0.35;
               col.copy(t.color).multiplyScalar(v);
-              if (hash2(t.seed, k, 29) < 0.35) col.lerp(C('#6b4a2a'), 0.55); // older, browned leaves
+              const age = hash2(t.seed, k, 29);
+              col.lerp(C('#5e4128'), age < 0.45 ? 0.6 : age * 0.25); // older, browned leaves
               litterIM.setColorAt(li, col);
               li++;
             }
