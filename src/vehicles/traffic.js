@@ -19,9 +19,9 @@ export function createTraffic(ctx, vs) {
   const cars = [];
   const S = ctx.quality.settings;
   // instanced LOD1 cars are cheap: run denser than the tier's nominal count, concentrated near the focus
-  const DENSITY = 1.35;
+  const DENSITY = 1.6;
   let target = Math.round((S.trafficCount ?? 30) * DENSITY);
-  const R_SPAWN = Math.min(180, (S.drawDistance ?? 750) * 0.15 + 40);
+  const R_SPAWN = Math.min(160, (S.drawDistance ?? 750) * 0.13 + 40);
   const R_DESPAWN = R_SPAWN * 1.3;
   const R_PHYS = 70;
   const sigTime = () => ctx.engine.time ?? time; // same clock as the street-props signal heads
