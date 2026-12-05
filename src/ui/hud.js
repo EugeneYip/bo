@@ -1,83 +1,856 @@
-// PLACEHOLDER HUD + loading screen. Owned by the UI agent, who replaces it with the full
-// menu / HUD / minimap / map / pause / dialogue system. Contract (keep stable):
-//   ctx.ui.setLoading(progress 0..1, label)
-//   ctx.ui.hideLoading()
-//   ctx.ui.setHudVisible(bool)
-//   ctx.ui.modalOpen           true while a menu/map/pause overlay captures input
-//   ctx.ui.toast(text)         short notification
-//   ctx.ui.lateUpdate(dt)
+// Wicked Fast: Boston — user interface root. Loading screen, title menu, HUD, minimap,
+// full-screen map, pause menu, dialogue, toasts, tips and touch controls.
+//
+// Public contract (ctx.ui) — stable, other systems may call these:
+//   setLoading(p 0..1, label)        hideLoading()            setHudVisible(bool)
+//   modalOpen                        true while a menu / map / pause overlay captures input
+//   toast(text, {icon, kind, seconds})
+//   dialogue(speaker, text, seconds?)                         queue a subtitle line
+//   objective(text, {target:{x,z}, title}?)  objective(null) clears
+//   setObjectiveTarget({x,z} | null)
+//   prompt(key, text) / prompt(null)  interaction prompt (key shown as keyboard/pad/touch glyph)
+//   tip(id, title, html, {seconds, force})                    tutorial card (shown once per id)
+//   waypoint {x,z}|null  + setWaypoint(p)                     player-placed map waypoint
+//   addMapMarker(id, {x,z,type,name,color}) / removeMapMarker(id)
+//   banner(title, subtitle, eyebrow)                          big center-top banner
+//   missionComplete(title, reward)
+//   openMap() closeMap() openPause() closePause() returnToTitle()
+//   update(dt) / lateUpdate(dt)       engine system hooks (order 1000)
+// URL flags: ?menu=1 force title · ?autostart=1 skip title · ?ui=map|pause|settings|controls|
+//   missions|credits open an overlay · ?uidemo=1|drive populate HUD sample content · ?touch=1
 
-import { districtAt } from '../world/world.js';
+import { Vector3 } from 'three';
+import './ui.css';
+import { preloadFonts } from './fonts.js';
+import { ROADS, PARKS, DISTRICTS } from '../world/mapdata.js';
+import { ICONS, weatherIcon, key } from './brand.js';
+import { AREA_INFO } from './data.js';
+import { frag, setText, setStyle, toggleClass, fmtDistance, fmtClock, fmtMoney, clamp, esc, pointInPoly, distToPolyline, distToPolyEdge, isTouchDevice } from './util.js';
+import { createSettings } from './settings.js';
+import { createNav } from './nav.js';
+import { createLoading } from './loading.js';
+import { createMinimap } from './minimap.js';
+import { createBigMap } from './bigmap.js';
+import { createTitle } from './title.js';
+import { createPause } from './pause.js';
+import { createTouch } from './touch.js';
+import { createRouter } from './route.js';
+import { buildMapData } from './maprender.js';
+
+const SPEEDO_MAX = 120;
+const DAYS = ['SUN', 'MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT'];
+const PAD_GLYPH = { F: 'Y', E: 'Y', Enter: 'Y', Space: 'A', Shift: 'B', H: 'R3', M: 'View', Esc: 'Menu', R: 'X', C: 'View', Q: 'LB' };
+
+function speedoSVG() {
+  const cx = 100, cy = 100;
+  let ticks = '', labels = '';
+  for (let v = 0; v <= SPEEDO_MAX; v += 5) {
+    const a = ((135 + (270 * v) / SPEEDO_MAX) * Math.PI) / 180;
+    const major = v % 20 === 0, mid = v % 10 === 0;
+    const r0 = major ? 64 : mid ? 68 : 71, r1 = 75;
+    ticks += `<line x1="${(cx + Math.cos(a) * r0).toFixed(1)}" y1="${(cy + Math.sin(a) * r0).toFixed(1)}" x2="${(cx + Math.cos(a) * r1).toFixed(1)}" y2="${(cy + Math.sin(a) * r1).toFixed(1)}" class="${major ? 'mj' : mid ? 'md' : ''} ${v >= 100 ? 'red' : ''}"/>`;
+    if (major) labels += `<text x="${(cx + Math.cos(a) * 52).toFixed(1)}" y="${(cy + Math.sin(a) * 52).toFixed(1)}">${v}</text>`;
+  }
+  const arc = 'M40.6 159.4 A84 84 0 1 1 159.4 159.4';
+  return `<svg viewBox="0 0 200 200" aria-hidden="true">
+    <circle cx="100" cy="100" r="96" class="bg"/>
+    <path d="${arc}" class="track" pathLength="100"/>
+    <path d="${arc}" class="fill" pathLength="100" stroke-dasharray="0 100"/>
+    <g class="ticks">${ticks}</g><g class="nums">${labels}</g>
+    <g class="needle"><path d="M100 13 L104.5 37 L95.5 37 Z"/></g>
+  </svg>`;
+}
 
 export function createUI(ctx) {
   const root = document.getElementById('ui-root');
-  root.innerHTML = `
-    <style>
-      #ui-root { position: fixed; inset: 0; pointer-events: none; font-family: system-ui, sans-serif; color: #fff; }
-      .wf-loading { position: fixed; inset: 0; background: #0b0d12; display: grid; place-items: center; pointer-events: auto; z-index: 10; transition: opacity .6s; }
-      .wf-loading .box { width: min(420px, 80vw); }
-      .wf-loading h1 { font: 900 44px/1 system-ui; letter-spacing: -1px; margin: 0 0 18px; }
-      .wf-loading h1 span { color: #c8102e; }
-      .wf-bar { height: 4px; background: #222; border-radius: 2px; overflow: hidden; }
-      .wf-bar i { display: block; height: 100%; width: 0; background: #c8102e; transition: width .2s; }
-      .wf-label { margin-top: 10px; font-size: 12px; opacity: .6; letter-spacing: .08em; text-transform: uppercase; }
-      .wf-hud { position: fixed; inset: 0; }
-      .wf-clock { position: absolute; top: 18px; right: 22px; text-align: right; text-shadow: 0 1px 3px #0008; }
-      .wf-clock b { font: 700 20px system-ui; }
-      .wf-money { font: 800 26px system-ui; color: #fff; } .wf-money small { color: #f2b632; font-size: 15px; margin-right: 4px; }
-      .wf-loc { position: absolute; bottom: 24px; right: 24px; font: 700 15px system-ui; text-shadow: 0 1px 3px #000a; opacity: .9; }
-      .wf-toast { position: absolute; top: 80px; left: 50%; transform: translateX(-50%); background: #000a; padding: 8px 16px; border-radius: 6px; font-size: 14px; opacity: 0; transition: opacity .3s; }
-      .wf-hint { position: absolute; bottom: 24px; left: 50%; transform: translateX(-50%); font-size: 13px; background: #0008; padding: 6px 12px; border-radius: 6px; }
-    </style>
-    <div class="wf-loading"><div class="box"><h1>WICKED <span>FAST</span></h1><div class="wf-bar"><i></i></div><div class="wf-label">Loading</div></div></div>
-    <div class="wf-hud" style="display:none">
-      <div class="wf-clock"><b class="t">16:00</b><div class="wf-money"><small>$</small><span class="m">250</span></div></div>
-      <div class="wf-loc"></div>
-      <div class="wf-toast"></div>
-      <div class="wf-hint">Click to look around · WASD to move · Shift to sprint · Space to jump</div>
-    </div>`;
-  const $ = (s) => root.querySelector(s);
-  const loading = $('.wf-loading'), hud = $('.wf-hud');
-  let toastTimer = 0, locTimer = 0;
-  ctx.engine.canvas.addEventListener('click', () => {
-    if (!ui.modalOpen) ctx.input.requestPointerLock();
-    $('.wf-hint').style.display = 'none';
+  root.innerHTML = '';
+  root.classList.add('wf-ui');
+  const params = ctx.params;
+  const capture = params.has('capture');
+  if (capture) root.classList.add('capture');
+  preloadFonts().then(() => {
+    ui.fontsReady = true;
+    bigmap?.redraw();
   });
+
   const ui = {
     name: 'ui',
+    root,
     modalOpen: false,
     money: 250,
-    setLoading(p, label) {
-      $('.wf-bar i').style.width = `${Math.round(p * 100)}%`;
-      if (label) $('.wf-label').textContent = label;
-    },
-    hideLoading() {
-      if (ctx.params.has('capture')) loading.style.display = 'none';
-      loading.style.opacity = 0;
-      setTimeout(() => (loading.style.display = 'none'), 650);
-      hud.style.display = '';
-    },
-    setHudVisible(v) {
-      hud.style.display = v ? '' : 'none';
-    },
-    toast(text) {
-      const t = $('.wf-toast');
-      t.textContent = text;
-      t.style.opacity = 1;
-      toastTimer = 2.5;
-    },
-    lateUpdate(dt) {
-      const h = ctx.sky?.hours ?? 12;
-      $('.t').textContent = `${String(Math.floor(h)).padStart(2, '0')}:${String(Math.floor((h % 1) * 60)).padStart(2, '0')}`;
-      $('.m').textContent = ui.money;
-      if (toastTimer > 0 && (toastTimer -= dt) <= 0) $('.wf-toast').style.opacity = 0;
-      if ((locTimer -= dt) <= 0) {
-        locTimer = 0.5;
-        const p = ctx.player?.position;
-        const d = p && districtAt(p.x, p.z);
-        $('.wf-loc').textContent = d ? d.name : '';
+    waypoint: null,
+    objectiveTarget: null,
+    objectiveText: '',
+    markers: new Map(),
+    route: null,
+    touchMode: false,
+    state: 'loading', // loading | title | play
+  };
+  ui.settings = createSettings(ctx);
+  ui.settings.applyAll();
+  ui.nav = createNav();
+  const loading = createLoading(ui, ctx);
+  const router = createRouter(ctx);
+  let mapData = null;
+  ui.getMapData = () => {
+    if (!mapData && ctx.world) mapData = buildMapData(ctx);
+    return mapData;
+  };
+
+  // ------------------------------------------------------------------ HUD DOM
+  const hud = frag(`<div class="wf-hud" hidden>
+    <div class="wf-tl">
+      <div class="wf-obj"><span class="wf-eyebrow"><i class="dia"></i><span class="ttl">Objective</span></span><p class="txt"></p><span class="dist"></span></div>
+      <div class="wf-tipcard"><header><span class="ic">${ICONS.info}</span><b></b><button type="button" class="x" aria-label="Dismiss tip">${ICONS.close}</button></header><p></p></div>
+    </div>
+    <div class="wf-tr">
+      <div class="wf-clock"><span class="wx"></span><b class="t">4:00</b><small class="ap">PM</small><span class="sep"></span><span class="temp">61°</span></div>
+      <div class="wf-date"></div>
+      <div class="wf-money"><i>$</i><b>250</b></div>
+      <div class="wf-delta"></div>
+      <div class="wf-toasts"></div>
+    </div>
+    <div class="wf-banner"><span class="pre"><i></i><span class="pt">Now entering</span><i></i></span><h2></h2><p></p></div>
+    <div class="wf-bl"></div>
+    <div class="wf-prompt"><span class="k"></span><span class="t"></span></div>
+    <div class="wf-sub"><b class="who"></b><span class="line"></span></div>
+    <div class="wf-speedo"><div class="dial">${speedoSVG()}</div><div class="read"><b class="v">0</b><small class="u">MPH</small><span class="gear">D</span></div></div>
+    <div class="wf-wmark"><span class="dia"></span><span class="d"></span><span class="arrow"></span></div>
+    <div class="wf-lockhint">${ICONS.target}<span>Click to steer the camera</span></div>
+  </div>`);
+  root.append(hud);
+  const $ = (s) => hud.querySelector(s);
+  const el = {
+    obj: $('.wf-obj'), objTxt: $('.wf-obj .txt'), objDist: $('.wf-obj .dist'), objTtl: $('.wf-obj .ttl'),
+    tip: $('.wf-tipcard'), tipTitle: $('.wf-tipcard b'), tipBody: $('.wf-tipcard p'),
+    wx: $('.wf-clock .wx'), time: $('.wf-clock .t'), ap: $('.wf-clock .ap'), temp: $('.wf-clock .temp'), date: $('.wf-date'),
+    money: $('.wf-money b'), delta: $('.wf-delta'), toasts: $('.wf-toasts'),
+    banner: $('.wf-banner'), bannerPre: $('.wf-banner .pt'), bannerH: $('.wf-banner h2'), bannerP: $('.wf-banner p'),
+    prompt: $('.wf-prompt'), promptK: $('.wf-prompt .k'), promptT: $('.wf-prompt .t'),
+    sub: $('.wf-sub'), subWho: $('.wf-sub .who'), subLine: $('.wf-sub .line'),
+    speedo: $('.wf-speedo'), speedFill: $('.wf-speedo .fill'), needle: $('.wf-speedo .needle'), speedV: $('.wf-speedo .v'), speedU: $('.wf-speedo .u'), gear: $('.wf-speedo .gear'),
+    wmark: $('.wf-wmark'), wmarkD: $('.wf-wmark .d'), wmarkArrow: $('.wf-wmark .arrow'),
+    lockhint: $('.wf-lockhint'),
+  };
+  const minimap = createMinimap(ui, ctx, $('.wf-bl'));
+  const bigmap = createBigMap(ui, ctx);
+  const pause = createPause(ui, ctx);
+  const title = createTitle(ui, ctx);
+  const touch = createTouch(ui, ctx);
+  ui.touchMode = params.get('touch') === '1' || (!capture && isTouchDevice());
+  root.classList.toggle('touch', ui.touchMode);
+
+  // ------------------------------------------------------------------ state
+  const st = {
+    t: 0, slow: 0, areaTimer: 0, areaId: null, districtId: null, area: '', street: '', districtPath: null,
+    pendingArea: null, pendingT: 0, bannerSeen: new Map(), bannerT: 0,
+    dlg: [], dlgT: 0, dlgCur: null, tipQ: [], tipT: 0, tipCur: null, tutorial: [],
+    moneyShown: null, moneyTarget: null, deltaT: 0,
+    routeT: 0, routeFor: '', day: 0, lastHours: null, pad: [], frozeSim: false, prevEnabled: true, expectUnlock: false,
+    speedShown: 0, speedTxtT: 0,
+  };
+  const tmpV = new Vector3(), tmpV2 = new Vector3();
+  let screenW = innerWidth, screenH = innerHeight;
+  addEventListener('resize', () => {
+    screenW = innerWidth;
+    screenH = innerHeight;
+    minimap.resize();
+    if (bigmap.open) bigmap.resize();
+  });
+  const seenTips = (() => {
+    try {
+      return new Set(JSON.parse(localStorage.getItem('wfb-tips-v1') || '[]'));
+    } catch {
+      return new Set();
+    }
+  })();
+
+  // ------------------------------------------------------------------ helpers
+  function playerPose() {
+    const v = ctx.vehicles?.current;
+    const obj = v?.object || v?.mesh || v?.group;
+    const pos = v?.position || obj?.position || ctx.player?.position;
+    const heading = v ? v.heading ?? obj?.rotation?.y ?? 0 : ctx.player?.heading ?? 0;
+    return { x: pos?.x ?? 0, z: pos?.z ?? 0, heading, vehicle: v || null };
+  }
+  function cameraYaw() {
+    const cam = ctx.engine.camera;
+    cam.getWorldDirection(tmpV);
+    return Math.atan2(-tmpV.x, -tmpV.z);
+  }
+  ui.playerState = () => {
+    const p = playerPose();
+    return { ...p, area: st.area, areaId: st.areaId, street: st.street, districtPath: st.districtPath };
+  };
+  ui.getMoney = () => ctx.missions?.money ?? ui.money;
+  ui.weatherState = () => {
+    const w = ctx.weather;
+    const kind = (w && (w.current || w.type || w.state || w.kind)) || 'clear';
+    const night = (ctx.sky?.nightFactor ?? 0) > 0.5;
+    const label = { clear: night ? 'Clear night' : 'Clear', cloudy: 'Cloudy', rain: 'Rain', snow: 'Snow', fog: 'Fog' }[kind] || 'Clear';
+    const h = ctx.sky?.hours ?? 12;
+    let f = w?.temperatureF;
+    if (f == null) f = 55 + 7 * Math.cos(((h - 15) / 24) * Math.PI * 2) - (kind === 'rain' ? 5 : kind === 'snow' ? 24 : kind === 'fog' ? 2 : kind === 'cloudy' ? 2 : 0);
+    const temp = ui.settings.get('units') === 'metric' ? `${Math.round((f - 32) / 1.8)}°C` : `${Math.round(f)}°F`;
+    return { kind, night, label, temp, f };
+  };
+
+  function locate(x, z) {
+    let area = null, areaId = null, district = null;
+    for (const p of PARKS) {
+      if (p.kind !== 'plaza' && pointInPoly(x, z, p.poly)) {
+        area = p.name;
+        areaId = p.id;
+        break;
       }
-    },
+    }
+    for (const d of DISTRICTS) {
+      if (pointInPoly(x, z, d.poly)) {
+        district = d;
+        break;
+      }
+    }
+    if (!district) {
+      let bd = 140;
+      for (const d of DISTRICTS) {
+        const dd = distToPolyEdge(x, z, d.poly);
+        if (dd < bd) {
+          bd = dd;
+          district = d;
+        }
+      }
+    }
+    if (!area && district) {
+      area = district.name;
+      areaId = district.id;
+    }
+    let street = '', sd = 45;
+    for (const r of ROADS) {
+      const d = distToPolyline(x, z, r.pts);
+      if (d < sd) {
+        sd = d;
+        street = r.name;
+      }
+    }
+    street = street.replace(/ (Cambridge|Charlestown|Seaport|South)$/, '');
+    return { area: area || 'Boston', areaId, district, street };
+  }
+
+  function updateLocation(force) {
+    const p = playerPose();
+    const loc = locate(p.x, p.z);
+    st.street = loc.street;
+    if (loc.district?.id !== st.districtId) {
+      st.districtId = loc.district?.id || null;
+      const md = ui.getMapData();
+      st.districtPath = md?.districts.find((d) => d.id === st.districtId)?.path || null;
+      if (loc.district && ui.state === 'play') {
+        st.selfEmit = true;
+        ctx.events.emit('district:enter', loc.district);
+        st.selfEmit = false;
+      }
+    }
+    if (loc.areaId !== st.areaId) {
+      if (force) {
+        st.areaId = loc.areaId;
+        st.area = loc.area;
+      } else if (st.pendingArea !== loc.areaId) {
+        st.pendingArea = loc.areaId;
+        st.pendingT = 0;
+      } else if (st.pendingT > 0.6) {
+        st.areaId = loc.areaId;
+        st.area = loc.area;
+        showAreaBanner();
+      }
+    } else st.pendingArea = null;
+    minimap.setLocation(st.street ? st.street.toUpperCase() : st.area.toUpperCase(), st.street ? st.area : '');
+  }
+
+  function showAreaBanner(forceShow) {
+    if (!st.areaId || ui.state !== 'play') return;
+    const last = st.bannerSeen.get(st.areaId) || -1e9;
+    if (!forceShow && st.t - last < 25) return;
+    st.bannerSeen.set(st.areaId, st.t);
+    const info = AREA_INFO[st.areaId] || {};
+    ui.banner(st.area, info.tag || '', 'Now entering', info.est);
+  }
+
+  // ------------------------------------------------------------------ public API
+  ui.setLoading = (p, label) => loading.set(p, label);
+  ui.hideLoading = () => loading.hide();
+  ui.setHudVisible = (v) => {
+    hud.hidden = !v;
+    if (v) minimap.resize();
+  };
+
+  ui.toast = (text, opts = {}) => {
+    const t = frag(`<div class="wf-toast ${opts.kind || ''}"><span class="ic">${ICONS[opts.icon] || ICONS.info}</span><span class="tx">${esc(text)}</span></div>`);
+    el.toasts.prepend(t);
+    while (el.toasts.children.length > 3) el.toasts.lastElementChild.remove();
+    requestAnimationFrame(() => t.classList.add('in'));
+    if (capture) t.classList.add('in');
+    setTimeout(() => {
+      t.classList.remove('in');
+      t.classList.add('out');
+      setTimeout(() => t.remove(), 400);
+    }, (opts.seconds || 3.2) * 1000);
+  };
+
+  ui.dialogue = (speaker, text, seconds) => {
+    if (!text) return;
+    const dur = seconds || clamp(1.8 + text.length * 0.055, 2.8, 9);
+    st.dlg.push({ speaker: speaker || '', text, dur });
+    if (!st.dlgCur) nextLine();
+  };
+  function nextLine() {
+    const l = st.dlg.shift();
+    st.dlgCur = l || null;
+    st.dlgT = 0;
+    if (!l) {
+      toggleClass(el.sub, 'on', false);
+      return;
+    }
+    setText(el.subWho, l.speaker ? `${l.speaker}` : '');
+    toggleClass(el.subWho, 'none', !l.speaker);
+    setText(el.subLine, l.text);
+    toggleClass(el.sub, 'on', ui.settings.get('subtitles'));
+  }
+
+  ui.objective = (text, opts = {}) => {
+    ui.objectiveText = text || '';
+    if (opts.target !== undefined) ui.setObjectiveTarget(opts.target);
+    if (!text) {
+      ui.setObjectiveTarget(null);
+      toggleClass(el.obj, 'on', false);
+      return;
+    }
+    setText(el.objTtl, opts.title || 'Objective');
+    setText(el.objTxt, text);
+    el.obj.classList.remove('on');
+    void el.obj.offsetWidth;
+    el.obj.classList.add('on');
+  };
+  ui.setObjectiveTarget = (p) => {
+    ui.objectiveTarget = p ? { x: p.x, z: p.z } : null;
+    st.routeFor = '';
+    bigmap.redraw();
+  };
+  ui.setWaypoint = (p) => {
+    ui.waypoint = p ? { x: p.x, z: p.z } : null;
+    st.routeFor = '';
+    updateRoute(true);
+    ctx.events.emit('waypoint:set', ui.waypoint);
+  };
+  Object.defineProperty(ui, 'waypointPos', { get: () => ui.waypoint });
+
+  ui.prompt = (k, text) => {
+    if (!k && !text) {
+      toggleClass(el.prompt, 'on', false);
+      st.promptKey = null;
+      return;
+    }
+    st.promptKey = k;
+    st.promptText = text;
+    renderPrompt();
+    toggleClass(el.prompt, 'on', true);
+  };
+  function renderPrompt() {
+    const dev = ui.touchMode ? 'touch' : ctx.input?.lastDevice;
+    const k = st.promptKey || 'F';
+    let glyph;
+    if (dev === 'gamepad') glyph = key(PAD_GLYPH[k] || k, `pad ${(PAD_GLYPH[k] || k).toLowerCase()}`);
+    else if (dev === 'touch') glyph = `<span class="wf-touchglyph">${/car|drive|vehicle|taxi|ride/i.test(st.promptText || '') ? ICONS.car : ICONS.info}</span>`;
+    else glyph = key(k, k.length > 1 ? 'wide' : '');
+    const sig = dev + k;
+    if (el.promptK._sig !== sig) {
+      el.promptK._sig = sig;
+      el.promptK.innerHTML = glyph;
+    }
+    setText(el.promptT, st.promptText || '');
+  }
+
+  ui.tip = (id, titleText, html, opts = {}) => {
+    if (id && seenTips.has(id) && !opts.force) return;
+    st.tipQ.push({ id, title: titleText, html, dur: opts.seconds || 9 });
+    if (!st.tipCur) nextTip();
+  };
+  function nextTip() {
+    const t = st.tipQ.shift();
+    st.tipCur = t || null;
+    st.tipT = 0;
+    if (!t) {
+      toggleClass(el.tip, 'on', false);
+      return;
+    }
+    setText(el.tipTitle, t.title);
+    el.tipBody.innerHTML = t.html;
+    el.tip.classList.remove('on');
+    void el.tip.offsetWidth;
+    el.tip.classList.add('on');
+    if (t.id && !capture) {
+      seenTips.add(t.id);
+      try {
+        localStorage.setItem('wfb-tips-v1', JSON.stringify([...seenTips]));
+      } catch {
+        /* ignore */
+      }
+    }
+  }
+  $('.wf-tipcard .x').addEventListener('click', () => nextTip());
+
+  ui.banner = (h, p, pre = 'Now entering', est) => {
+    setText(el.bannerPre, pre);
+    setText(el.bannerH, h);
+    setText(el.bannerP, est ? `${p}${p ? '  ·  ' : ''}${est}` : p);
+    el.banner.classList.remove('on', 'gold');
+    void el.banner.offsetWidth;
+    el.banner.classList.add('on');
+    st.bannerT = 0;
+  };
+  ui.missionComplete = (h, reward) => {
+    ui.banner(h || 'Mission complete', reward ? `+$${fmtMoney(reward)}` : '', 'Mission complete');
+    el.banner.classList.add('gold');
+  };
+
+  ui.addMapMarker = (id, m) => {
+    ui.markers.set(id, { type: m.type || 'marker', name: m.name || '', x: m.x, z: m.z, color: m.color, pri: 3 });
+    bigmap.redraw();
+  };
+  ui.removeMapMarker = (id) => {
+    ui.markers.delete(id);
+    bigmap.redraw();
+  };
+
+  // ------------------------------------------------------------------ modal plumbing
+  ui.setModal = (on, kind) => {
+    ui.modalOpen = on;
+    ui.modalKind = on ? kind : null;
+    if (ctx.input) {
+      if (on) {
+        if (!st.modalInput) {
+          st.prevEnabled = ctx.input.enabled;
+          st.modalInput = true;
+        }
+        ctx.input.enabled = false;
+        if (document.pointerLockElement) {
+          st.expectUnlock = true;
+          ctx.input.exitPointerLock();
+        }
+      } else if (st.modalInput) {
+        ctx.input.enabled = st.prevEnabled !== false;
+        st.modalInput = false;
+        ctx.input.endFrame?.();
+      }
+    }
+    touch.reset();
+    touch.show(!on && ui.touchMode && ui.state === 'play');
+    toggleClass(hud, 'under-modal', on && kind !== 'title');
+  };
+  function freeze(on) {
+    const eng = ctx.engine;
+    if (on) {
+      if (!eng.paused) {
+        eng.paused = true;
+        st.frozeSim = true;
+      }
+      ctx.events.emit('game:pause');
+    } else {
+      if (st.frozeSim) {
+        eng.paused = false;
+        eng._last = performance.now();
+        st.frozeSim = false;
+      }
+      ctx.events.emit('game:resume');
+    }
+  }
+  ui.refreshFrozenFrame = () => {
+    if (st.frozeSim) {
+      try {
+        ctx.engine.advance(0);
+      } catch (e) {
+        console.error(e);
+      }
+    }
+  };
+
+  ui.openPause = (panel) => {
+    if (ui.state !== 'play') return;
+    if (bigmap.open) bigmap.hide();
+    if (!pause.open) {
+      ui.setModal(true, 'pause');
+      freeze(true);
+      pause.show(panel);
+    }
+  };
+  ui.closePause = (relock) => {
+    if (!pause.open) return;
+    pause.hide();
+    ui.setModal(false);
+    freeze(false);
+    if (relock === true && !ui.touchMode) ctx.input?.requestPointerLock?.();
+  };
+  ui.openMap = (fromPause) => {
+    if (ui.state !== 'play') return;
+    st.mapFromPause = !!fromPause && pause.open;
+    if (pause.open) {
+      pause.el.classList.add('behind');
+    } else {
+      ui.setModal(true, 'map');
+      freeze(true);
+    }
+    updateRoute(true);
+    bigmap.show();
+  };
+  ui.closeMap = () => {
+    if (!bigmap.open) return;
+    bigmap.hide();
+    if (st.mapFromPause && pause.open) {
+      pause.el.classList.remove('behind');
+      pause.refresh();
+      ui.nav.focusFirst();
+    } else {
+      ui.setModal(false);
+      freeze(false);
+    }
+    st.mapFromPause = false;
+  };
+  ui.returnToTitle = () => {
+    if (bigmap.open) bigmap.hide();
+    if (pause.open) pause.hide();
+    freeze(false);
+    ui.prompt(null);
+    ui.state = 'title';
+    title.show();
+  };
+
+  ui.beginPlay = (mode, missionId) => {
+    ui.state = 'play';
+    ui.setModal(false);
+    ui.setHudVisible(true);
+    updateLocation(true);
+    ctx.events.emit('game:start', { mode, missionId, capture });
+    if (mode === 'mission' && missionId) ctx.missions?.start?.(missionId);
+    const demo = params.get('uidemo');
+    if (demo) runDemo(demo);
+    else if (!capture) {
+      st.t = 0;
+      setTimeout(() => showAreaBanner(true), 1200);
+      if (mode !== 'autostart' || !params.has('autostart')) queueTutorial();
+    }
+  };
+
+  function queueTutorial() {
+    const touchy = ui.touchMode;
+    ui.tip(
+      'move',
+      'Getting around',
+      touchy
+        ? 'Drag the <b>left side</b> of the screen to walk and the <b>right side</b> to look. Tap the bolt to sprint.'
+        : `Walk with ${key('W')}${key('A')}${key('S')}${key('D')} and steer the camera with the mouse. Hold ${key('Shift', 'wide')} to sprint, ${key('Space', 'xwide')} to jump.`,
+      { seconds: 11 },
+    );
+    st.tutorial = [
+      [16, 'map', 'Your city map', touchy ? 'Tap the map button to open the city map, then tap anywhere to drop a waypoint.' : `Press ${key('M')} for the city map. Click anywhere to drop a waypoint — the gold route will guide you.`],
+      [34, 'car', 'Need a ride?', touchy ? 'Walk up to a car and tap the car button to get in.' : `Walk up to a car and press ${key('F')} to get in. ${key('H')} sounds the horn.`],
+      [56, 'pause', 'Make it yours', touchy ? 'Tap pause for graphics, audio and control settings.' : `${key('Esc', 'wide')} pauses the game. Graphics, audio and controls live in Settings.`],
+    ];
+  }
+
+  function runDemo(mode) {
+    ui.objective('Meet Aunt Maureen outside Park Street Station', { target: { x: 196, z: -128 }, title: 'Chapter 1 · Welcome Home' });
+    ui.dialogue('Aunt Maureen', 'There you are! Grab a coffee, then we’re taking the long way ’round the Common.', 30);
+    if (mode !== 'drive') {
+      ui.tip(
+        'demo-move',
+        'Getting around',
+        ui.touchMode
+          ? 'Drag the <b>left side</b> of the screen to walk and the <b>right side</b> to look around.'
+          : `Walk with ${key('W')}${key('A')}${key('S')}${key('D')} and steer the camera with the mouse. Hold ${key('Shift', 'wide')} to sprint, ${key('Space', 'xwide')} to jump.`,
+        { seconds: 60, force: true },
+      );
+      ui.prompt('F', 'Talk to Aunt Maureen');
+    }
+    if (mode === 'drive') {
+      st.demoSpeed = { speedMph: 34, gear: 3, rpm: 0.58 };
+      ui.setWaypoint({ x: -640, z: 200 });
+    }
+    st.bannerSeen.clear();
+    if (params.get('banner') === '1') showAreaBanner(true);
+  }
+
+  // ------------------------------------------------------------------ input wiring
+  addEventListener('keydown', (e) => {
+    if (e.target?.tagName === 'INPUT' && e.target.type !== 'range') return;
+    if (bigmap.open) {
+      if (bigmap.onKey(e, true)) e.preventDefault();
+      return;
+    }
+    if (ui.nav.active && ui.nav.onKey(e)) return;
+    if (ui.state === 'play' && !ui.modalOpen && !e.repeat) {
+      if (e.code === 'Escape' || e.code === 'KeyP') {
+        e.preventDefault();
+        ui.openPause();
+      } else if (e.code === 'KeyM') ui.openMap();
+    }
+  });
+  addEventListener('keyup', (e) => bigmap.open && bigmap.onKey(e, false));
+  document.addEventListener('pointerlockchange', () => {
+    const locked = !!document.pointerLockElement;
+    if (locked) return;
+    if (st.expectUnlock) {
+      st.expectUnlock = false;
+      return;
+    }
+    // Esc while pointer-locked never reaches keydown: treat losing the lock as "pause"
+    if (ui.state === 'play' && !ui.modalOpen && !capture) ui.openPause();
+  });
+  ctx.engine.canvas.addEventListener('click', () => {
+    if (ui.state === 'play' && !ui.modalOpen && !ui.touchMode) ctx.input.requestPointerLock();
+  });
+  ctx.events.on('district:enter', (d) => {
+    if (st.selfEmit || !d) return;
+    st.areaId = d.id;
+    st.area = d.name;
+    showAreaBanner(true);
+  });
+  ctx.events.on('money:changed', (total, delta) => {
+    ui.money = total;
+    if (delta) {
+      setText(el.delta, `${delta > 0 ? '+' : '−'}$${fmtMoney(Math.abs(delta))}`);
+      toggleClass(el.delta, 'neg', delta < 0);
+      el.delta.classList.remove('on');
+      void el.delta.offsetWidth;
+      el.delta.classList.add('on');
+    }
+  });
+  ctx.events.on('mission:start', (m) => {
+    if (!m) return;
+    if (m.objective || m.title) ui.objective(m.objective || m.title, { title: m.title ? `Mission · ${m.title}` : 'Objective', target: m.target });
+  });
+  ctx.events.on('mission:update', (m) => {
+    if (m?.objective) ui.objective(m.objective, { title: m.title ? `Mission · ${m.title}` : undefined, target: m.target });
+  });
+  ctx.events.on('mission:complete', (m) => {
+    ui.objective(null);
+    ui.missionComplete(m?.title, m?.reward);
+  });
+  ctx.events.on('collectible:found', (it) => ui.toast(`Found: ${it?.name || 'a collectible'}`, { icon: 'trophy', kind: 'gold' }));
+  ctx.events.on('player:damage', () => {
+    hud.classList.remove('hurt');
+    void hud.offsetWidth;
+    hud.classList.add('hurt');
+  });
+
+  ctx.events.on('game:ready', () => {
+    ui.settings.applyAll(); // audio exists now
+    mapData = null;
+    ui.getMapData();
+    minimap.resize();
+    const forceMenu = params.get('menu') === '1';
+    const panel = params.get('ui');
+    if (forceMenu || !params.has('autostart')) {
+      ui.state = 'title';
+      title.show(['settings', 'controls', 'credits', 'missions'].includes(panel) ? panel : null);
+      return;
+    }
+    ui.beginPlay('autostart');
+    if (panel === 'map') ui.openMap();
+    else if (panel === 'pause') ui.openPause();
+    else if (panel === 'settings' || panel === 'controls') ui.openPause(panel);
+  });
+
+  // ------------------------------------------------------------------ per-frame
+  function updateRoute(force) {
+    const dest = ui.waypoint || ui.objectiveTarget;
+    if (!dest) {
+      ui.route = null;
+      st.routeFor = '';
+      return;
+    }
+    const p = playerPose();
+    const key2 = `${dest.x.toFixed(0)},${dest.z.toFixed(0)}`;
+    const start = st.routeStart;
+    const moved = !start || Math.hypot(start.x - p.x, start.z - p.z) > 35;
+    if (!force && key2 === st.routeFor && !moved) return;
+    st.routeFor = key2;
+    st.routeStart = { x: p.x, z: p.z };
+    ui.route = router.route(p.x, p.z, dest.x, dest.z);
+  }
+
+  function updateClock() {
+    const h = ctx.sky?.hours ?? 12;
+    if (st.lastHours != null && h < st.lastHours - 12) st.day++;
+    st.lastHours = h;
+    const c = fmtClock(h);
+    setText(el.time, c.time);
+    setText(el.ap, c.ampm);
+    const wx = ui.weatherState();
+    setText(el.temp, wx.temp.replace(/[FC]$/, ''));
+    const sig = wx.kind + (wx.night ? 'n' : 'd');
+    if (el.wx._sig !== sig) {
+      el.wx._sig = sig;
+      el.wx.innerHTML = weatherIcon(wx.kind, wx.night);
+    }
+    const date = new Date(2026, 9, 17 + st.day);
+    setText(el.date, `${DAYS[date.getDay()]} · OCT ${date.getDate()} · ${wx.label.toUpperCase()}`);
+  }
+
+  function updateMoney(dt) {
+    const target = ui.getMoney();
+    if (st.moneyShown == null) st.moneyShown = target;
+    if (st.moneyShown !== target) {
+      const d = target - st.moneyShown;
+      st.moneyShown += Math.sign(d) * Math.max(1, Math.abs(d) * Math.min(1, dt * 6));
+      if (Math.abs(target - st.moneyShown) < 1) st.moneyShown = target;
+    }
+    setText(el.money, fmtMoney(st.moneyShown));
+  }
+
+  function updateSpeedo(pose, dt) {
+    const v = pose.vehicle;
+    const data = v || st.demoSpeed;
+    toggleClass(el.speedo, 'on', !!data);
+    if (!data) return;
+    let mph = data.speedMph ?? (data.speed != null ? data.speed * 2.23694 : 0);
+    mph = Math.abs(mph);
+    st.speedShown += (mph - st.speedShown) * Math.min(1, (dt || 0.016) * 10);
+    const metric = ui.settings.get('units') === 'metric';
+    const shown = metric ? st.speedShown * 1.609 : st.speedShown;
+    const frac = clamp(st.speedShown / SPEEDO_MAX, 0, 1);
+    setStyle(el.speedFill, 'strokeDasharray', `${(frac * 100).toFixed(1)} 100`);
+    setStyle(el.needle, 'transform', `rotate(${(-135 + frac * 270).toFixed(1)}deg)`);
+    setText(el.speedV, String(Math.round(shown)));
+    setText(el.speedU, metric ? 'KM/H' : 'MPH');
+    const gear = data.gear === -1 || data.reverse ? 'R' : data.gear === 0 ? 'N' : data.gear != null ? String(data.gear) : 'D';
+    setText(el.gear, gear);
+  }
+
+  function updateWorldMarker(pose) {
+    const dest = ui.objectiveTarget || ui.waypoint;
+    if (!dest || ui.modalOpen) {
+      toggleClass(el.wmark, 'on', false);
+      return;
+    }
+    const cam = ctx.engine.camera;
+    cam.updateMatrixWorld();
+    const gy = ctx.world?.groundHeight?.(dest.x, dest.z) ?? 0;
+    tmpV.set(dest.x, gy + 3.2, dest.z);
+    tmpV2.copy(tmpV).applyMatrix4(cam.matrixWorldInverse);
+    const behind = tmpV2.z > 0;
+    tmpV.project(cam);
+    let x = (tmpV.x * 0.5 + 0.5) * screenW, y = (-tmpV.y * 0.5 + 0.5) * screenH;
+    if (behind) {
+      x = screenW - x;
+      y = screenH - y;
+    }
+    const m = 46;
+    const off = behind || x < m || x > screenW - m || y < m || y > screenH - m;
+    let ang = 0;
+    if (off) {
+      const cx = screenW / 2, cy = screenH / 2;
+      let dx = x - cx, dy = y - cy;
+      if (behind && Math.abs(dy) < 1) dy = 1;
+      const sx = (cx - m) / Math.max(1e-3, Math.abs(dx)), sy = (cy - m) / Math.max(1e-3, Math.abs(dy));
+      const k = Math.min(sx, sy);
+      x = cx + dx * k;
+      y = cy + dy * k;
+      ang = Math.atan2(dy, dx);
+    }
+    toggleClass(el.wmark, 'on', true);
+    toggleClass(el.wmark, 'edge', off);
+    toggleClass(el.wmark, 'wp', !ui.objectiveTarget);
+    setStyle(el.wmark, 'transform', `translate3d(${x.toFixed(1)}px, ${y.toFixed(1)}px, 0)`);
+    if (off) setStyle(el.wmarkArrow, 'transform', `rotate(${ang.toFixed(3)}rad)`);
+    const d = Math.hypot(dest.x - pose.x, dest.z - pose.z);
+    setText(el.wmarkD, fmtDistance(d, ui.settings.get('units')));
+  }
+
+  function pollPadGameplay() {
+    const pads = navigator.getGamepads ? navigator.getGamepads() : [];
+    for (const pad of pads) {
+      if (!pad) continue;
+      const prev = st.pad[pad.index] || [];
+      const edge = (i) => pad.buttons[i]?.pressed && !prev[i];
+      if (edge(9)) ui.openPause();
+      else if (edge(8)) ui.openMap();
+      st.pad[pad.index] = pad.buttons.map((b) => b.pressed);
+    }
+  }
+
+  ui.update = (dt) => {
+    if (title.active) title.update(dt);
+    if (ui.state === 'play' && ui.touchMode) touch.update(!!ctx.vehicles?.current);
+  };
+
+  ui.lateUpdate = (dt) => {
+    if (ui.state !== 'play' || hud.hidden) {
+      if (bigmap.open) bigmap.tick();
+      return;
+    }
+    st.t += dt;
+    st.slow += dt;
+    st.pendingT += dt;
+    const pose = playerPose();
+    const yaw = cameraYaw();
+
+    // timers: dialogue, tips, banner, tutorial
+    if (st.dlgCur && (st.dlgT += dt) > st.dlgCur.dur) nextLine();
+    if (st.tipCur && (st.tipT += dt) > st.tipCur.dur) nextTip();
+    if (el.banner.classList.contains('on') && (st.bannerT += dt) > 5.2) el.banner.classList.remove('on');
+    if (st.tutorial.length && st.t > st.tutorial[0][0] && !st.tipCur) {
+      const [, id, tt, html] = st.tutorial.shift();
+      ui.tip(id, tt, html, { seconds: 9 });
+    }
+
+    // 5 Hz: text, location, route
+    if (st.slow > 0.2 || dt === 0) {
+      st.slow = 0;
+      updateClock();
+      updateLocation(false);
+      updateRoute(false);
+      const dest = ui.objectiveTarget || ui.waypoint;
+      const units = ui.settings.get('units');
+      if (dest) {
+        const d = fmtDistance(Math.hypot(dest.x - pose.x, dest.z - pose.z), units);
+        minimap.setDistance(d, ui.objectiveTarget ? 'objective' : 'waypoint');
+        setText(el.objDist, ui.objectiveTarget ? d : '');
+      } else minimap.setDistance(null);
+      const pl = ctx.player;
+      let hp = 1, sta = 1;
+      if (pl) {
+        const h = pl.health;
+        hp = typeof h === 'number' ? h / (pl.maxHealth || 100) : h && h.max ? h.current / h.max : 1;
+        const s = pl.stamina;
+        sta = typeof s === 'number' ? (s > 1 ? s / (pl.maxStamina || 100) : s) : 1;
+      }
+      minimap.setBars(hp, sta);
+      if (st.promptKey) renderPrompt();
+      const locked = !!document.pointerLockElement;
+      toggleClass(el.lockhint, 'on', !locked && !ui.touchMode && !capture && !ctx.vehicles?.current && st.t > 0.5);
+      toggleClass(el.sub, 'size-s', ui.settings.get('subtitleSize') === 'small');
+      toggleClass(el.sub, 'size-l', ui.settings.get('subtitleSize') === 'large');
+    }
+    updateMoney(dt);
+    updateSpeedo(pose, dt);
+    updateWorldMarker(pose);
+    const mph = Math.abs(pose.vehicle?.speedMph ?? st.demoSpeed?.speedMph ?? 0);
+    minimap.draw(
+      {
+        x: pose.x, z: pose.z, yaw, heading: pose.heading, dt,
+        rotate: ui.settings.get('minimapRotate'),
+        range: pose.vehicle || st.demoSpeed ? clamp(160 + mph * 2.6, 160, 340) : 150,
+        route: ui.route,
+        waypoint: ui.waypoint,
+        objective: ui.objectiveTarget,
+        markers: ui.markers.size ? [...ui.markers.values()] : null,
+      },
+      ui.getMapData(),
+    );
+    if (!capture) pollPadGameplay();
+  };
+
+  ui.dispose = () => {
+    root.innerHTML = '';
   };
   return ui;
 }
