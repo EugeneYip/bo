@@ -210,8 +210,8 @@ export function createSky(ctx) {
     let exposure;
     if (elDeg >= 18) exposure = 1;
     else if (elDeg >= 0) exposure = lerp(1.75, 1.0, Math.sqrt(elDeg / 18));
-    else exposure = 1.75 * Math.exp(0.3 * Math.min(-elDeg, 8));
-    exposure *= 1 + W.overcast * 0.35;
+    else exposure = 1.75 * Math.exp(0.3 * Math.min(-elDeg, 9));
+    exposure *= 1 + W.overcast * 1.1;
     api.exposure = exposure;
     const night = 1 - smooth(elDeg, -7, 3);
     api.nightFactor = night;
@@ -224,7 +224,7 @@ export function createSky(ctx) {
     }
     uniforms.uSunDir.value.copy(sd);
     uniforms.uMoonDir.value.copy(api.moonDir);
-    const skyScale = SUN_E * exposure * 1.05 * (1 - W.overcast * 0.45);
+    const skyScale = SUN_E * exposure * 1.05 * (1 - W.overcast * 0.3);
     uniforms.uSkyScale.value = skyScale;
 
     // sun colour from atmospheric transmittance
