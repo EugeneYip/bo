@@ -183,6 +183,8 @@ export function createBigMap(ui, ctx) {
       project(view, p.x, p.z, P);
       if (P.x < -20 || P.y < -20 || P.x > view.w + 20 || P.y > view.h + 20) continue;
       const size = p.type === 'landmark' ? Math.round(Math.max(24, icon * 1.3)) : icon;
+      const edge = size / 2 + 10; // never draw half an icon under the frame
+      if (P.x < edge || P.y < edge || P.x > view.w - edge || P.y > view.h - edge) continue;
       if (covered(P.x, P.y, size / 2)) continue;
       placed.push({ p, x: P.x, y: P.y, size });
       reserve.push({ x: P.x - size / 2 - 1, y: P.y - size / 2 - 1, w: size + 2, h: size + 2 });
