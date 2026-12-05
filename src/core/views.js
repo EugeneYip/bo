@@ -34,6 +34,10 @@ export const VIEWS = {
 
   // Specialist-owned extra views: add yours ONLY inside your own section (keeps merges clean).
   // [layout] views
+  layout_crosswalk: { camera: { pos: [-414, 2.2, 124], target: [-399, 0, 141], fov: 60 }, time: 15.8 },
+  layout_esplanade: { camera: { pos: [-620, 1.8, -233], target: [-760, 0.4, -246], fov: 62 }, time: 17.2 },
+  layout_bridge: { camera: { pos: [-1182, 5.5, -238], target: [-1200, 6, -430], fov: 60 }, time: 17.0 },
+  layout_aerial_backbay: { camera: { pos: [-520, 140, 300], target: [-420, 0, 40] }, time: 15.0 },
   // [/layout]
   // [buildings] views
   bld_beaconhill_facade: { camera: { pos: [130, 1.8, -279], target: [150, 6.5, -268] }, time: 15.5 },
