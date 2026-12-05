@@ -30,7 +30,7 @@ export const VIEWS = {
   harbor: { camera: { pos: [1020, 6, -150], target: [880, 30, -320] }, time: 17.2 },
   aerial: { camera: { pos: [-200, 320, 520], target: [200, 0, -150] }, time: 15.5 },
   night_skyline: { camera: { pos: [-560, 25, -420], target: [400, 60, -150] }, time: 21.5 },
-  menu: { camera: { pos: [-60, 8, -520], target: [200, 60, -700] }, time: 18.2 },
+  menu: { camera: { pos: [-60, 8, -520], target: [200, 60, -700] }, time: 17.7 },
 
   // Specialist-owned extra views: add yours ONLY inside your own section (keeps merges clean).
   // [layout] views
