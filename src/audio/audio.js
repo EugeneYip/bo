@@ -27,6 +27,11 @@ export function createAudio(ctx, { volumes = {}, onSettings = null } = {}) {
   let ac = null, master = null, ambLP = null, ambience = null, music = null;
   const buses = {};
   const voices = [];
+  const liveVoices = () => {
+    let n = 0;
+    for (const v of voices) if (!v.done) n++;
+    return n;
+  };
   const engines = new Map();
   let skid = null, horn = null, lastEngineEvt = -10, lastStepEvt = -10, stride = 0, lastVariant = '', warmIdx = 0;
   let duckLevel = 1, duckTarget = 1, pauseLevel = 1, wantMusic = null;
@@ -51,7 +56,7 @@ export function createAudio(ctx, { volumes = {}, onSettings = null } = {}) {
       return ac ? ac.currentTime : 0;
     },
     get voiceCount() {
-      return voices.length;
+      return liveVoices();
     },
     get volumes() {
       return { ...vol };
@@ -97,9 +102,10 @@ export function createAudio(ctx, { volumes = {}, onSettings = null } = {}) {
     play(name, opts = {}) {
       if (!audio.ready || !bank.has(name)) return null;
       const prio = opts.priority ?? 1;
-      if (voices.length >= MAX_VOICES) {
+      if (liveVoices() >= MAX_VOICES) {
+        // steal the lowest-priority, oldest one-shot (stopped voices fade out and do not count)
         let worst = null;
-        for (const v of voices) if (!v.loop && (!worst || v.prio < worst.prio || (v.prio === worst.prio && v.t0 < worst.t0))) worst = v;
+        for (const v of voices) if (!v.done && !v.loop && (!worst || v.prio < worst.prio || (v.prio === worst.prio && v.t0 < worst.t0))) worst = v;
         if (!worst || worst.prio > prio) return null;
         worst.stop(0.03);
       }

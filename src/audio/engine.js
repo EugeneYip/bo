@@ -102,7 +102,7 @@ export function createEngineVoice(ac, bank, dest, presetName, { spatial = false 
       whineG.gain.setTargetAtTime(p.whine * (0.3 + rn), t, smooth);
       noiseBp.frequency.setTargetAtTime(400 + Math.min(40, Math.abs(speed)) * 45, t, smooth);
       noiseG.gain.setTargetAtTime(p.noise * Math.min(1, 0.15 + Math.abs(speed) / 30), t, smooth * 2);
-      const g = p.gain * (0.42 + 0.58 * th) * (0.75 + 0.35 * rn) * voice.level;
+      const g = 0.74 * p.gain * (0.42 + 0.58 * th) * (0.75 + 0.35 * rn) * voice.level;
       out.gain.setTargetAtTime(g, t, smooth);
     },
     setPosition(pos) {

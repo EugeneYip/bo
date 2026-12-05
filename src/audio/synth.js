@@ -537,7 +537,7 @@ export function synthesize(name) {
 export function createBank() {
   const cache = new Map();
   return {
-    has: (name) => !!ONE_SHOTS[name],
+    has: (name) => cache.has(name) || !!ONE_SHOTS[name],
     get(name) {
       let b = cache.get(name);
       if (b) return b;
