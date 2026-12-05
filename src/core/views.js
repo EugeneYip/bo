@@ -36,6 +36,8 @@ export const VIEWS = {
   // [layout] views
   // [/layout]
   // [buildings] views
+  bld_beaconhill_facade: { camera: { pos: [130, 1.8, -279], target: [150, 6.5, -268] }, time: 15.5 },
+  bld_fidi_canyon: { camera: { pos: [594, 1.8, 101], target: [700, 60, 158] }, time: 16.0 },
   // [/buildings]
   // [landmarks] views
   // [/landmarks]

@@ -42,6 +42,7 @@ export function createShared(cellMask, cellsX, cellsZ) {
     uOppColor: { value: new THREE.Color(0.32, 0.2, 0.15) },
     uSignGlow: { value: 0.2 },
     uBounce: { value: new THREE.Color(0.3, 0.28, 0.25) },
+    uStreetGlow: { value: new THREE.Color(0, 0, 0) },
   };
 }
 
@@ -61,6 +62,7 @@ export function createFacadeMaterial(arrays, shared, { lod1 = false } = {}) {
     s.uniforms.uCellGrid = shared.uCellGrid;
     s.uniforms.uWet = shared.uWet;
     s.uniforms.uBounce = shared.uBounce;
+    s.uniforms.uStreetGlow = shared.uStreetGlow;
     s.vertexShader = s.vertexShader
       .replace(
         '#include <common>',
@@ -98,6 +100,7 @@ uniform highp sampler2DArray uProcA;
 uniform highp sampler2DArray uProcB;
 uniform float uWet;
 uniform vec3 uBounce;
+uniform vec3 uStreetGlow;
 varying vec2 vTexUv;
 varying vec2 vUvM;
 flat varying float vLayer;
@@ -166,6 +169,8 @@ roughnessFactor = mix(roughnessFactor, 0.14, uWet * 0.85);`,
   float bAO = texA.a * vMatP.z;
   // street-canyon bounce light (facades in shade are lit by the sunlit street and opposite walls)
   reflectedLight.indirectDiffuse += diffuseColor.rgb * uBounce;
+  // night: warm wash from street lighting and shop windows, fading with height
+  reflectedLight.indirectDiffuse += diffuseColor.rgb * uStreetGlow * exp(-max(vWPos.y, 0.0) * 0.11);
   reflectedLight.indirectDiffuse *= bAO;
   reflectedLight.indirectSpecular *= bAO;
   reflectedLight.directDiffuse *= mix(1.0, vMatP.z, 0.4);

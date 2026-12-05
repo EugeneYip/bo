@@ -311,6 +311,7 @@ export async function createBuildings(ctx, onProgress = () => {}) {
     shared.uGroundRefl.value.setRGB(0.05, 0.05, 0.052).multiplyScalar(0.15 + day);
     if (fog) shared.uBounce.value.copy(fog).lerp(tmpC.setRGB(0.95, 0.82, 0.68), 0.5).multiplyScalar(0.02 + 0.3 * day * day);
     else shared.uBounce.value.setRGB(0.3, 0.27, 0.23).multiplyScalar(0.02 + 0.3 * day * day);
+    shared.uStreetGlow.value.setRGB(1.0, 0.68, 0.4).multiplyScalar(0.22 * night);
     shared.uOppColor.value.setRGB(0.3, 0.19, 0.14).multiplyScalar(0.2 + day * 0.8);
   }
 

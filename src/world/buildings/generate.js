@@ -127,9 +127,12 @@ function planRowhouse(p, rng, d, brown) {
   p.doorBay = p.fp.slot % 2 === 0 ? 0 : p.bay.n - 1;
   p.ww = Math.min(1.2, p.bay.cell * 0.56);
   const fl = [];
+  // shops on commercial streets (Newbury garden-level shops, Charles St); decided up front so a
+  // brownstone shop gets a taller, street-grade garden level that reads from the sidewalk
+  const wantShop = p.shopStreet && new RNG(`shop-${p.seed}`).bool(brown ? 0.8 : 0.7);
   if (brown) {
     p.yard = Math.min(3.8, p.D * 0.24);
-    const garden = 1.85;
+    const garden = wantShop ? 2.8 : 1.85;
     fl.push({ y0: 0, y1: garden, row: { sill: 0.45, h: 1.05, pattern: 1, lintel: 'flat' } });
     const parlorH = rng.float(3.7, 4.1);
     fl.push({ y0: garden, y1: garden + parlorH, row: { sill: 0.42, h: 2.55, pattern: 1, lintel: 'hood' } });
@@ -191,8 +194,7 @@ function planRowhouse(p, rng, d, brown) {
   for (let i = 0; i < nCh; i++) p.chimneys.push({ x: rng.bool() ? 0 : p.W, z: -(p.D - p.yard) * (i === 0 ? 0.22 : 0.7), h: rng.float(1.3, 2.4) });
   p.roofStuff = { hatch: rng.bool(0.6), skylight: rng.bool(0.4), hvac: rng.bool(0.25), tank: false, antenna: rng.bool(0.15) };
   p.top = p.H + (p.roof === 'mansard' ? p.mansardH : p.roof === 'gable' ? (p.D - p.yard) * 0.25 : 0.35);
-  // shops on commercial streets (Newbury garden-level shops, Charles St)
-  if (p.shopStreet && (brown ? rng.bool(0.8) : rng.bool(0.7))) {
+  if (wantShop) {
     p.shop = { sign: -1, awning: rng.bool(0.6) ? rng.int(0, 6) : -1, blade: rng.bool(0.5) ? rng.int(0, 15) : -1 };
     if (!brown) {
       // federal storefront replaces ground-floor windows
@@ -1267,6 +1269,7 @@ function emitStoop(E, p, F, doorCx, doorW) {
     }
     // fence along the lot front (gap at the stoop)
     const fz = yard - 0.08;
+    if (p.shop) return; // shop fronts keep an open paved forecourt
     if (sx0 - 0.1 > 0.1) railing(f, F, 0.05, sx0 - 0.05, 0.03, fz, 0.95, iron, 0.14);
     if (p.W - 0.05 > sx1 + 0.1) railing(f, F, sx1 + 0.05, p.W - 0.05, 0.03, fz, 0.95, iron, 0.14);
   } else {
