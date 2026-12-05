@@ -18,6 +18,7 @@ import { MISSIONS, SPEAKERS } from './story.js';
 import { createShops } from './shops.js';
 import { createTransit } from './transit.js';
 import { createCollectibles } from './collectibles.js';
+import { createPatrons } from './patrons.js';
 import { createDiscovery } from './discovery.js';
 import { createAchievements } from './achievements.js';
 import { createRide } from './duckboat.js';
@@ -211,6 +212,7 @@ export function createGameplay(ctx) {
   game.transit = createTransit(game);
   game.collectibles = createCollectibles(game);
   game.discovery = createDiscovery(game);
+  game.patrons = createPatrons(game); // seated café customers (needs ctx.props.seats + ctx.peds)
   game.director = createMissionDirector(game, MISSIONS);
   game.shops.init();
   markers.setEnabled(!capture); // capture views show markers only when they request gameplay state
@@ -424,6 +426,7 @@ export function createGameplay(ctx) {
       }
       game.collectibles.update(dt);
       game.discovery.update(dt);
+      if (game.live) game.patrons.update(dt);
       markers.update(dt);
       hud.update(dt);
       // prompt arbitration: mission > transit > shop

@@ -510,7 +510,7 @@ export function createMissionDirector(game, defs) {
       if (!d.start || director.state(d.id) !== 'available') continue;
       if (d.autoStart && !d.repeatable) continue;
       const s = resolve(d.start, game);
-      const m = markers.add({ x: s.x, z: s.z, radius: 2.4, icon: s.icon || 'person', color: d.color || '#ffb547', label: s.label || d.title, beam: !d.repeatable, kind: 'start', small: !!d.repeatable, maxDistance: d.repeatable ? 260 : Infinity, mapMarker: 'mission' });
+      const m = markers.add({ x: s.x, z: s.z, radius: 2.4, icon: s.icon || 'person', color: d.color || '#ffb547', label: s.label || d.title, beam: !d.repeatable, kind: 'start', small: !!d.repeatable, maxDistance: d.repeatable ? 30 : 60, mapMarker: d.repeatable ? null : 'mission' });
       m.def = d;
       startMarkers.set(d.id, m);
     }

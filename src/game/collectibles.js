@@ -122,7 +122,8 @@ export function createCollectibles(game) {
   const items = placeMedallions();
   const found = new Set(game.store.data.collectibles);
   const scene = ctx.engine.scene;
-  const geo = new THREE.CylinderGeometry(0.36, 0.36, 0.06, 32, 1).rotateX(Math.PI / 2);
+  // like the real trail markers: a bronze plaque set flush into the sidewalk (cap faces up)
+  const geo = new THREE.CylinderGeometry(0.34, 0.36, 0.035, 32, 1);
   const face = faceTexture();
   const side = new THREE.MeshStandardMaterial({ color: 0xa8692f, metalness: 0.95, roughness: 0.3, emissive: 0x2a1204 });
   const cap = new THREE.MeshStandardMaterial({ map: face, metalness: 0.9, roughness: 0.34, emissive: 0x2a1204, emissiveMap: face, emissiveIntensity: 0.35 });
@@ -135,7 +136,9 @@ export function createCollectibles(game) {
   const glowGeo = new THREE.BufferGeometry();
   glowGeo.setAttribute('position', new THREE.BufferAttribute(glowPos, 3));
   const glowTex = glowTexture();
-  const glow = new THREE.Points(glowGeo, new THREE.PointsMaterial({ map: glowTex, size: 1.6, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, color: 0xffb070, toneMapped: false }));
+  const glowCol = new Float32Array(items.length * 3);
+  glowGeo.setAttribute('color', new THREE.BufferAttribute(glowCol, 3));
+  const glow = new THREE.Points(glowGeo, new THREE.PointsMaterial({ map: glowTex, size: 0.9, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, color: 0xffc890, vertexColors: true, toneMapped: false }));
   glow.frustumCulled = false;
   glow.name = 'medallion-glow';
   scene.add(glow);
@@ -154,12 +157,11 @@ export function createCollectibles(game) {
       m4.makeScale(0, 0, 0);
       glowPos[i * 3 + 1] = -1000;
     } else {
-      const bob = Math.sin(time * 2 + i) * 0.08;
-      q.setFromAxisAngle(up, time * 1.6 + i);
-      v.set(it.x, it.y + 1.0 + bob, it.z);
+      q.setFromAxisAngle(up, i * 2.399);
+      v.set(it.x, it.y + 0.012, it.z);
       m4.compose(v, q, s.set(1, 1, 1));
       glowPos[i * 3] = it.x;
-      glowPos[i * 3 + 1] = it.y + 1.0 + bob;
+      glowPos[i * 3 + 1] = it.y + 0.08;
       glowPos[i * 3 + 2] = it.z;
     }
     mesh.setMatrixAt(i, m4);
@@ -235,13 +237,13 @@ export function createCollectibles(game) {
       for (const i of nearList) {
         const it = items[i];
         if (found.has(it.id)) continue;
-        writeInstance(i, it);
+        // a brief sun glint now and then, only when close enough to notice
+        const d = Math.hypot(it.x - p.x, it.z - p.z);
+        const tw = Math.max(0, Math.sin(time * 1.3 + i * 1.7)) ** 24 * Math.max(0, 1 - d / 30);
+        glowCol[i * 3] = glowCol[i * 3 + 1] = glowCol[i * 3 + 2] = 0.15 * Math.max(0, 1 - d / 12) + tw;
         if (game.live && !game.ride.active && Math.hypot(it.x - p.x, it.z - p.z) < pick) api.collect(it.id);
       }
-      if (nearList.length) {
-        mesh.instanceMatrix.needsUpdate = true;
-        glowGeo.attributes.position.needsUpdate = true;
-      }
+      if (nearList.length) glowGeo.attributes.color.needsUpdate = true;
       for (let k = reveal.length - 1; k >= 0; k--) {
         if ((reveal[k].t -= dt) <= 0) {
           reveal[k].m.remove();

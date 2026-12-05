@@ -81,7 +81,7 @@ export function createShops(game) {
         const m = markers.add({
           x: s.pos.x, z: s.pos.z, radius: 1.4, icon: s.kind === 'food' ? 'food' : s.kind === 'shop' ? 'shop' : 'coffee',
           color: s.kind === 'food' ? '#ff9a5c' : s.kind === 'shop' ? '#7fd1ff' : '#d9a066', small: true, label: '', showDistance: false,
-          beam: false, ring: true, maxDistance: 70, kind: 'shop', iconHeight: 2.8, wallHeight: 0.6,
+          beam: false, ring: false, maxDistance: 6, kind: 'shop', iconHeight: 2.3,
         });
         marks.push(m);
       }

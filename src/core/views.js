@@ -91,6 +91,7 @@ export const VIEWS = {
     player: { x: 203, z: -124, heading: 2.71 }, time: 16.2,
     gameplay: { mission: 'welcome_home', step: 0, say: [['Dot', 'Is that you coming up out of Park Street? Look at you! Ten years and you still walk like your father.']] },
   },
+  gp_marker: { player: { x: 163, z: -14, heading: 0.15 }, time: 17.2, gameplay: { mission: 'welcome_home', step: 0 } },
   gp_drive: {
     vehicle: { x: 241, z: -12, heading: 0, model: 'sedan' }, player: { x: 241, z: -12, heading: 0 }, time: 16.8,
     gameplay: { mission: 'back_bay', step: 1, say: [['Dot', "Left on Boylston. And use your blinker, this isn't a demolition derby."]] },

@@ -1,6 +1,6 @@
-// World markers: a glowing ground ring + light column in 3D, and a floating DOM badge with a
-// distance readout that is always visible (through buildings) and clamps to the screen edge with
-// a direction arrow when the target is off screen.
+// World markers: a soft light pool projected on the ground with a gentle breathing pulse, a thin
+// light column that only fades in from a distance (to find the spot across town), and an optional
+// DOM badge (range-limited) that clamps to the screen edge with a direction arrow.
 import * as THREE from 'three';
 import { ICONS } from './icons.js';
 import { fmtDistance } from './geo.js';
@@ -15,14 +15,12 @@ void main() {
   vec2 p = vUv * 2.0 - 1.0;
   float r = length(p);
   if (r > 1.0) discard;
-  float a = atan(p.y, p.x);
-  float rim = smoothstep(0.80, 0.90, r) * (1.0 - smoothstep(0.95, 1.0, r));
-  float inner = smoothstep(0.55, 0.6, r) * (1.0 - smoothstep(0.62, 0.68, r)) * (0.55 + 0.45 * step(0.0, sin(a * 10.0 + uTime * 2.0)));
-  float fill = (1.0 - r) * 0.18;
-  float pulse = fract(uTime * 0.55);
-  float wave = smoothstep(0.06, 0.0, abs(r - pulse)) * (1.0 - pulse) * 0.9;
-  float alpha = (rim + inner * 0.8 + fill + wave) * uAlpha;
-  gl_FragColor = vec4(uColor * (1.2 + rim), alpha);
+  float breathe = 0.8 + 0.2 * sin(uTime * 2.2);
+  float pool = pow(1.0 - r, 1.7) * 0.2;                                        // soft pool of light
+  float edge = smoothstep(0.84, 0.9, r) * (1.0 - smoothstep(0.92, 0.985, r)) * 0.42; // one thin soft edge
+  float ph = fract(uTime * 0.22);
+  float ripple = smoothstep(0.06, 0.0, abs(r - (1.0 - ph) * 0.86)) * ph * 0.14;  // slow inward ripple
+  gl_FragColor = vec4(uColor, (pool + edge + ripple) * breathe * uAlpha);
 }`;
 const WALL_FS = /* glsl */ `
 uniform vec3 uColor; uniform float uTime; uniform float uAlpha;
@@ -39,11 +37,10 @@ varying vec2 vUv;
 void main() {
   float h = vUv.y;
   float x = abs(vUv.x * 2.0 - 1.0);
-  float core = pow(1.0 - x, 6.0);
-  float halo = pow(1.0 - x, 2.0) * 0.35;
-  float a = smoothstep(0.0, 0.015, h) * pow(1.0 - h, 1.8) * (core * 0.55 + halo);
-  a *= 0.85 + 0.15 * sin(h * 50.0 - uTime * 3.0);
-  gl_FragColor = vec4(mix(uColor, vec3(1.0), core * 0.35) * 1.5, a * uAlpha);
+  float core = pow(1.0 - x, 12.0);
+  float halo = pow(1.0 - x, 3.0) * 0.22;
+  float a = smoothstep(0.0, 0.05, h) * pow(1.0 - h, 2.4) * (core * 0.6 + halo);
+  gl_FragColor = vec4(mix(uColor, vec3(1.0), core * 0.3), a * uAlpha);
 }`;
 
 function makeMat(fs, color) {
@@ -56,6 +53,8 @@ function makeMat(fs, color) {
     blending: THREE.AdditiveBlending,
     side: THREE.DoubleSide,
     toneMapped: false,
+    polygonOffset: true,
+    polygonOffsetFactor: -2,
   });
 }
 
@@ -95,14 +94,18 @@ export function createMarkers(ctx, hud) {
         const rm = makeMat(RING_FS, m.color);
         const ring = new THREE.Mesh(ringGeo, rm);
         ring.scale.setScalar(m.radius);
-        ring.position.y = 0.09;
+        ring.position.y = 0.05;
         ring.renderOrder = 5;
-        const wm = makeMat(WALL_FS, m.color);
-        const wall = new THREE.Mesh(wallGeo, wm);
-        wall.scale.set(m.radius * 0.9, opts.wallHeight ?? 1.6, m.radius * 0.9);
-        wall.renderOrder = 6;
-        g.add(ring, wall);
-        m.mats.push(rm, wm);
+        g.add(ring);
+        m.mats.push(rm);
+        if (opts.wall) {
+          const wm = makeMat(WALL_FS, m.color);
+          const wall = new THREE.Mesh(wallGeo, wm);
+          wall.scale.set(m.radius * 0.9, opts.wallHeight ?? 1.6, m.radius * 0.9);
+          wall.renderOrder = 6;
+          g.add(wall);
+          m.mats.push(wm);
+        }
       }
       if (opts.beam) {
         const bm = makeMat(BEAM_FS, m.color);
@@ -112,6 +115,7 @@ export function createMarkers(ctx, hud) {
         beam.frustumCulled = false;
         g.add(beam);
         m.beam = beam;
+        m.beamMat = bm;
         m.mats.push(bm);
       }
       g.traverse((o) => {
@@ -188,10 +192,13 @@ export function createMarkers(ctx, hud) {
         m.group.position.set(m.x, y, m.z);
         m.group.visible = m.visible && enabled;
         if (m.beam) {
-          // camera-facing light column that widens with distance so it reads from across town
+          // thin camera-facing light column: invisible up close, fades in past ~40 m
           const cx = camera.position.x - m.x, cz = camera.position.z - m.z;
+          const d = Math.hypot(cx, cz);
           m.beam.rotation.y = Math.atan2(cx, cz);
-          m.beam.scale.x = Math.min(9, Math.max(1.6, Math.hypot(cx, cz) * 0.014));
+          m.beam.scale.x = Math.min(3.4, Math.max(0.5, d * 0.006));
+          m.beamMat.uniforms.uAlpha.value = Math.min(1, Math.max(0, (d - 40) / 60));
+          m.beam.visible = d > 40;
         }
         for (const mt of m.mats) mt.uniforms.uTime.value = time;
       }
