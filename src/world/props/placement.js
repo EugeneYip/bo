@@ -554,6 +554,7 @@ export function planProps(ctx, opts = {}) {
         const walkable = (x, z, r = 0.4) => !onRoad(x, z, 0.55 + r) && !nearView(x, z, 3 + r);
         walkRoadSide(road, side, 11, bOff, 9 + (side > 0 ? 4 : 0), (p) => {
           if (nearIntersection(p.x, p.z, 6) || isWater(p.x, p.z) || inPark(p.x, p.z) || nearView(p.x, p.z, 3)) return;
+          if (inPark(p.x + p.nx * 4, p.z + p.nz * 4) || isWater(p.x + p.nx * 4, p.z + p.nz * 4)) return; // no shopfront here
           const h = hash2(Math.round(p.x), Math.round(p.z), 17);
           const rot = faceRot(-p.nx, -p.nz);
           const y = walkY(p.x, p.z);
