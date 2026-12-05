@@ -36,9 +36,9 @@ export const VIEWS = {
   // [layout] views
   // [/layout]
   // [buildings] views
-  bld_beaconhill_facade: { camera: { pos: [125, 1.8, -278.4], target: [147, 6.5, -268] }, time: 15.5 },
+  bld_beaconhill_facade: { camera: { pos: [113, 1.8, -278.4], target: [122, 7, -268] }, time: 15.5 },
   bld_fidi_canyon: { camera: { pos: [620, 2.2, -62], target: [621, 62, 40] }, time: 16.0 },
-  bld_newbury_storefronts: { camera: { pos: [-560, 1.7, 45], target: [-545, 4.5, 30] }, time: 16.5 },
+  bld_newbury_storefronts: { camera: { pos: [-578, 1.7, 32.2], target: [-556, 2.9, 29.2] }, time: 16.5 },
   // [/buildings]
   // [landmarks] views
   lm_statehouse_close: { camera: { pos: [52, 3, -146], target: [75, 21, -196], fov: 58 }, time: 16.6 },

@@ -1,7 +1,7 @@
 import { RNG, hash2 } from '../../core/rng.js';
 import { DISTRICTS } from '../mapdata.js';
 import { Frame, mat, withAO } from './geo.js';
-import { LAYER as L } from './textures.js';
+import { LAYER as L, isBrick } from './textures.js';
 
 // Procedural building generator.
 //   planBuilding(footprint, index) -> plan  (all random choices, deterministic)
@@ -137,7 +137,7 @@ function planRowhouse(p, rng, d, brown) {
   const wantShop = p.shopStreet && new RNG(`shop-${p.seed}`).bool(brown ? 0.8 : 0.7);
   if (brown) {
     p.yard = Math.min(3.8, p.D * 0.24);
-    const garden = wantShop ? 2.8 : 1.85;
+    const garden = wantShop ? 2.8 : 1.5 + hash2(p.index, 3, 17) * 0.6;
     fl.push({ y0: 0, y1: garden, row: { sill: 0.45, h: 1.05, pattern: 1, lintel: 'flat' } });
     const parlorH = rng.float(3.7, 4.1);
     fl.push({ y0: garden, y1: garden + parlorH, row: { sill: 0.42, h: 2.55, pattern: 1, lintel: 'hood' } });
@@ -656,7 +656,7 @@ function windowBoxPlants(E, p, F, xa, xb, wy0, salt) {
   const h = (k) => hash2(p.index * 7 + salt, k, 91);
   f.box(F, xa + 0.03, xb - 0.03, wy0 - 0.1, wy0 + 0.04, 0.1, 0.3, E.foliage, 1 | 2 | 4 | 16);
   const pal = [FLOWERS[Math.floor(h(1) * FLOWERS.length)], FLOWERS[Math.floor(h(2) * FLOWERS.length)]];
-  const leafDark = mat(L.FOLIAGE, T(0.7, 0.8, 0.7), { grime: 0 });
+  const leafDark = mat(L.FOLIAGE, T(0.42, 0.52, 0.38), { grime: 0 });
   const n = Math.max(3, Math.round((xb - xa) / 0.16));
   for (let k = 0; k < n; k++) {
     const cx = xa + 0.06 + ((k + 0.5) / n) * (xb - xa - 0.12) + (h(10 + k) - 0.5) * 0.05;
@@ -937,22 +937,35 @@ function emitRowhouse(p, E) {
   // ---- bow / bay front ----
   if (bow) emitBow(E, p, F, bx0, bx1, spec, floors);
 
-  // ---- cornice ----
-  const corniceY = H - (brown ? profH('bracket') : profH('simple'));
-  const prof = brown ? PROFILES.bracket : PROFILES.simple;
-  const cm = brown ? p.trim : mat(L.PAINT, PAINT.white, { grime: 0.3 });
+  // ---- cornice (per-house variant: scroll brackets, corbelled brick, stone, painted wood) ----
+  const cv = hash2(p.index, 5, 77);
+  const brickWall = isBrick(p.wall.layer);
+  const ctype = brown ? (brickWall && cv < 0.3 ? 'corbel' : cv < 0.82 ? 'bracket' : 'stone') : brickWall && cv < 0.35 ? 'corbel' : 'simple';
+  const prof = ctype === 'stone' ? PROFILES.stone.map(([z, y]) => [z * 0.75, y * 0.72]) : PROFILES[ctype];
+  const corniceY = H - prof[prof.length - 1][1];
+  const cm = ctype === 'corbel' ? p.wall : brown ? p.trim : mat(L.PAINT, hash2(p.index, 6, 3) < 0.7 ? PAINT.white : PAINT.cream, { grime: 0.3 });
+  const caps = (p.neighborL >= H - 0.2 ? 0 : 1) | (p.neighborR >= H - 0.2 ? 0 : 2);
   if (lod0) {
-    f.profile(F, 0, W, prof.map(([z, y]) => [z, y + corniceY]), cm, (p.neighborL >= H - 0.2 ? 0 : 1) | (p.neighborR >= H - 0.2 ? 0 : 2));
-    if (brown) {
-      for (let x = 0.35; x < W - 0.2; x += W / Math.max(3, Math.round(W / 1.1))) {
-        f.box(F, x - 0.07, x + 0.07, corniceY + 0.1, corniceY + 0.6, 0.05, 0.5, cm, 1 | 2 | 8 | 16);
+    f.profile(F, 0, W, prof.map(([z, y]) => [z, y + corniceY]), cm, caps);
+    if (ctype === 'bracket') {
+      // scroll consoles: tall thin drop + projecting upper block, with a dentil course between
+      const n = Math.max(3, Math.round(W / 1.05));
+      for (let k = 0; k <= n; k++) {
+        const x = 0.22 + (k / n) * (W - 0.44);
+        f.box(F, x - 0.06, x + 0.06, corniceY + 0.06, corniceY + 0.56, 0.05, 0.17, cm, 1 | 2 | 8 | 16);
+        f.box(F, x - 0.07, x + 0.07, corniceY + 0.36, corniceY + 0.62, 0.17, 0.52, cm, 1 | 2 | 8 | 16);
       }
-    } else {
-      // dentils
+      for (let x = 0.12; x < W - 0.1; x += 0.19) f.box(F, x, x + 0.09, corniceY + 0.5, corniceY + 0.57, 0.14, 0.2, cm, 1 | 2 | 8 | 16);
+    } else if (ctype === 'corbel') {
+      // sawtooth (diagonal header) course under the corbel steps
+      for (let x = 0.1; x < W - 0.1; x += 0.24) f.box(F, x, x + 0.12, corniceY - 0.3, corniceY - 0.06, 0, 0.07, cm, 1 | 2 | 8 | 16);
+    } else if (ctype === 'simple') {
       for (let x = 0.1; x < W - 0.1; x += 0.16) f.box(F, x, x + 0.08, corniceY + 0.12, corniceY + 0.2, 0.06, 0.15, cm, 1 | 2 | 8 | 16);
+    } else {
+      for (let x = 0.15; x < W - 0.1; x += 0.22) f.box(F, x, x + 0.1, corniceY + 0.44, corniceY + 0.52, 0.12, 0.2, cm, 1 | 2 | 8 | 16);
     }
   } else {
-    f.box(F, 0, W, corniceY, H, 0, brown ? 0.6 : 0.24, cm, 4 | 8 | 16 | 1 | 2);
+    f.box(F, 0, W, corniceY, H, 0, Math.min(0.6, prof[Math.floor(prof.length / 2)][0] + 0.1), cm, 4 | 8 | 16 | 1 | 2);
   }
 
   // ---- mass: side walls, back, roof ----

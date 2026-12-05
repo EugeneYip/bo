@@ -371,7 +371,7 @@ const WINDOW_FRAG_MAIN = /* glsl */ `
   float lr = office ? mix(r0, rf, 0.75) : r0;
   bool lit = lr < uNight * litP;
   if (office && q4 < 0.22 && rf < 0.7) lit = true; // scattered offices keep lights on all day
-  if (!office && !shop && r3 > 0.86) lit = true;   // a few homes have a lamp on even by day
+  if (!office && !shop && r3 > 0.8) lit = true;    // some homes have a lamp on even by day
   if (shop || resto) lit = uNight > 0.02 || q4 < 0.85;
   if (hall) lit = uNight > 0.15 || q4 < 0.5;
   vec3 lampC = office ? vec3(0.85, 0.93, 1.0) : (q2 < 0.7 ? vec3(1.0, 0.72, 0.42) : vec3(1.0, 0.86, 0.66));
@@ -455,9 +455,27 @@ const WINDOW_FRAG_MAIN = /* glsl */ `
     }
   }
 
+  // shop display window: mannequins / display stands just behind the glass
+  if (shop) {
+    float tz2 = 0.75 * inv.z;
+    if (tz2 < t) {
+      vec3 Q = P + d * tz2;
+      float slot = floor(Q.x / 1.15 + q1 * 3.0);
+      float cx = fract(Q.x / 1.15 + q1 * 3.0) - 0.5;
+      float on = step(wh(vec2(slot, 9.0) + sd), 0.65);
+      float body = step(abs(cx), 0.07 + 0.06 * step(Q.y, 1.25)) * step(0.45, Q.y) * step(Q.y, 1.72);
+      float head = step(length(vec2(cx * 1.15, Q.y - 1.84)), 0.085);
+      float stand = step(abs(cx), 0.25) * step(Q.y, 0.42) * step(0.3, Q.y);
+      if (on * (body + head + stand) > 0.5) {
+        col = stand > 0.5 ? vec3(0.2, 0.18, 0.16) : (head > 0.5 ? vec3(0.85, 0.8, 0.74) : wallPalette(wh(vec2(slot, 4.0) + sd)) * 0.85);
+        H = Q;
+        t = tz2;
+      }
+    }
+  }
   // light: daylight falling off with depth + lamps
   float depthF = clamp(H.z / D, 0.0, 1.0);
-  vec3 dayL = vec3(1.0, 0.97, 0.93) * uDayLight * (shop ? 0.45 : (office ? 0.26 : 0.22)) * (1.0 - 0.65 * depthF);
+  vec3 dayL = vec3(1.0, 0.97, 0.93) * uDayLight * (shop ? 0.45 : (office ? 0.28 : 0.26)) * (1.0 - 0.85 * depthF);
   vec3 dl = lampP - H;
   float dist2 = dot(dl, dl);
   vec3 lampL = lampC * lampI * (0.25 + 1.6 / (1.0 + 0.45 * dist2));
@@ -517,7 +535,7 @@ const WINDOW_FRAG_MAIN = /* glsl */ `
   vec3 refl = envC;
   // the street canyon: buildings across the street fill the lower part of the reflection
   float az = atan(R.x, R.z);
-  float elev = (vWin2.x - vWPos.y) / 24.0;
+  float elev = (vWin2.x - vWPos.y) / 15.0; // opposite street wall roughly one street width away
   float colId = floor(az * 7.0 + seed * 0.13);
   float ch = wh(vec2(colId, 3.1));
   float skyline = elev * (0.55 + 0.9 * ch);
@@ -544,7 +562,7 @@ const WINDOW_FRAG_MAIN = /* glsl */ `
   float Fr = F0 + (1.0 - F0) * pow(1.0 - cosT, 5.0);
   // the window reveal and lintel shade the top of the pane from the sky
   float revealOcc = mix(0.55, 1.0, smoothstep(1.0, 0.82, wuv.y));
-  Fr = min(1.0, Fr * 1.35);
+  Fr = min(1.0, Fr * 1.15);
   vec3 glass = interior * gtint * 0.9 * (1.0 - Fr) + refl * revealOcc * Fr * mix(vec3(1.0), gtint * 1.35, office ? 0.6 : 0.0);
   if (!inWin) {
     // opaque spandrel panel behind glass
