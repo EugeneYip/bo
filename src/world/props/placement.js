@@ -805,5 +805,33 @@ export function planProps(ctx, opts = {}) {
     sign(signs, ws.x, gh(ws.x, ws.z) + 1.25, ws.z, wsRot, 0.9, 0.9, 'roadwork', 'back');
   }
 
+  // ---------------------------------------------------------------- light pools follow the ground
+  // Each pool is split at up to two curb lines: the sidewalk part sits on the lamp's ground, the
+  // carriageway part on the road surface, so no disc floats over the road below a raised curb.
+  for (const l of lamps) {
+    const R = (l.gas ? 9 : 13) / 2;
+    const pool = { R, a: null, b: null, roadY: l.ground };
+    const curb = (exclude) => {
+      const n = roads.nearest(l.x, l.z, (r) => !r.bridge && r !== exclude, R + 30);
+      if (!n || n.d < n.road.w / 2 + 0.2) return null; // lamp on the carriageway / median: no split
+      const dc = n.d - n.road.w / 2;
+      if (dc > R) return null;
+      const nx = (n.px - l.x) / n.d, nz = (n.pz - l.z) / n.d;
+      return { n, nx, nz, dc, v: [nx, nz, dc / R] };
+    };
+    const A = curb(null);
+    if (A) {
+      const rx = l.x + A.nx * (A.dc + 1.2), rz = l.z + A.nz * (A.dc + 1.2);
+      const roadY = reportsCurb ? gh(rx, rz) : Math.max(gh(rx, rz), swY - 0.04);
+      if (roadY < l.ground - 0.02) {
+        pool.a = A.v;
+        pool.roadY = roadY;
+        const B = curb(A.n.road);
+        if (B && B.nx * A.nx + B.nz * A.nz < 0.9) pool.b = B.v;
+      }
+    }
+    l.pool = pool;
+  }
+
   return { inst, signs, panels, colliders, lamps, intersections, signalHeads, pedHeads, roads, stations };
 }

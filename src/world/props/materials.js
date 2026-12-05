@@ -12,8 +12,8 @@ import * as THREE from 'three';
 export const PROP_UNIFORMS = {
   uNight: { value: 0 },
   uTime: { value: 0 },
-  uLampColor: { value: new THREE.Color(1.0, 0.5, 0.17) },
-  uLampGain: { value: 2.8 },
+  uLampColor: { value: new THREE.Color(0xffa957) }, // 2700K
+  uLampGain: { value: 4.2 },
   uSignalGain: { value: 3.4 },
   uSkyColor: { value: new THREE.Color(0.55, 0.68, 0.85) },
 };
@@ -293,16 +293,24 @@ export function createLightPoolMaterial() {
     uniforms: {
       ...THREE.UniformsUtils.clone(THREE.UniformsLib.fog),
       uNight: PROP_UNIFORMS.uNight,
-      uColor: { value: new THREE.Color(1.0, 0.6, 0.28) },
+      uColor: { value: new THREE.Color(0xffad5c) },
       uGain: { value: 0.55 },
     },
     vertexShader: /* glsl */ `
+      attribute vec4 iCurbA; // curb A: direction to road (xz), distance / radius, keep side (-1 walk, +1 road, 0 all)
+      attribute vec4 iCurbB; // curb B: direction, distance / radius, enabled
       varying vec2 vUv;
+      varying vec2 vLocal;
+      varying vec4 vCurbA;
+      varying vec4 vCurbB;
       varying float vSeed;
       #include <common>
       #include <fog_pars_vertex>
       void main() {
         vUv = uv * 2.0 - 1.0;
+        vLocal = position.xz * 2.0;
+        vCurbA = iCurbA;
+        vCurbB = iCurbB;
         vec4 wp = instanceMatrix * vec4(position, 1.0);
         vSeed = fract(sin(dot(instanceMatrix[3].xz, vec2(12.9898, 78.233))) * 43758.5453);
         vec4 mvPosition = viewMatrix * modelMatrix * wp;
@@ -314,24 +322,35 @@ export function createLightPoolMaterial() {
       uniform vec3 uColor;
       uniform float uGain;
       varying vec2 vUv;
+      varying vec2 vLocal;
+      varying vec4 vCurbA;
+      varying vec4 vCurbB;
       varying float vSeed;
       #include <common>
       #include <fog_pars_fragment>
       void main() {
         float r = length(vUv);
         if (r > 1.0) discard;
+        if (abs(vCurbA.w) > 0.5) {
+          float sA = dot(vLocal, vCurbA.xy) - vCurbA.z;
+          float sB = vCurbB.w > 0.5 ? dot(vLocal, vCurbB.xy) - vCurbB.z : -1.0;
+          float onRoad = max(sA, sB);
+          if (onRoad * vCurbA.w < 0.0) discard;
+        }
         float core = exp(-r * r * 3.2);
         float rim = smoothstep(1.0, 0.55, r);
         float a = (core * 0.85 + 0.15 * rim) * rim * uNight * uGain * (0.85 + 0.3 * vSeed);
-        gl_FragColor = vec4(uColor * a, 1.0);
+        vec3 col = uColor * a;
         #ifdef USE_FOG
-          #ifdef FOG_EXP2
-            float fogFactor = 1.0 - exp(-fogDensity * fogDensity * vFogDepth * vFogDepth);
-          #else
-            float fogFactor = smoothstep(fogNear, fogFar, vFogDepth);
-          #endif
-          gl_FragColor.rgb *= 1.0 - fogFactor;
+          // run the shared fog chunk on black and on white: (white - black) = 1 - fogFactor
+          gl_FragColor = vec4(0.0, 0.0, 0.0, 1.0);
+          #include <fog_fragment>
+          vec3 fogBlack = gl_FragColor.rgb;
+          gl_FragColor = vec4(1.0);
+          #include <fog_fragment>
+          col *= clamp(gl_FragColor.rgb - fogBlack, 0.0, 1.0);
         #endif
+        gl_FragColor = vec4(col, 1.0);
       }`,
     transparent: true,
     depthWrite: false,
