@@ -3,9 +3,8 @@ import { GROUP, groups } from '../core/physics.js';
 import { PARKS } from '../world/mapdata.js';
 import { pointInPoly, polyBounds } from '../world/geom.js';
 import { BONES, B, NB, PARENT } from './skeleton.js';
-import { buildBody } from './bodygen.js';
-import { buildHead } from './headgen.js';
-import { mergeParts, OPT } from './humangeo.js';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { playerGeometry, PLAYER_SPEC } from './humans.js';
 import { createSkinnedHumanMaterial } from './humanmat.js';
 import {
   Pose, animRig, locomotion, gaitParams, blendPose, applyLook, clamp, smooth,
@@ -31,7 +30,7 @@ import {
 // Events: 'player:footstep' { surface, position, foot, speed }, 'player:damage' (amount),
 //         'player:land' { speed }, 'player:jump'
 
-export const PLAYER_SPEC = { type: 'm', build: 0.15, top: 'jacket', bottom: 'jeans', shoes: 'sneakers', opts: [] };
+export { PLAYER_SPEC };
 const PLAYER_PALETTE = ['#c4957a', '#2a1c13', '#1d2a4a', '#d8d4cc', '#3d5878', '#f1f0ec', '#c9cbcf', '#7d2a2a', '#4b3424', '#262626'];
 
 const parkBoxes = PARKS.filter((p) => p.kind !== 'plaza').map((p) => ({ p, b: polyBounds(p.poly) }));
@@ -41,15 +40,15 @@ export function surfaceAt(ctx, x, y, z) {
   return y > 0.08 ? 'sidewalk' : 'road';
 }
 
-export function buildPlayerMesh() {
-  const body = buildBody(PLAYER_SPEC, 'hero');
-  const head = buildHead({ sex: 'm', hair: 'quiff' }, 'hero');
-  const geo = mergeParts([...body.parts, ...head.parts]);
+export function buildPlayerMesh(gen) {
+  const geo = mergeGeometries([gen.body, gen.head]);
+  gen.body.dispose();
+  gen.head.dispose();
   const pal = PLAYER_PALETTE.map((h, i) => {
     const c = new THREE.Color(h);
     return new THREE.Vector4(c.r, c.g, c.b, i === 1 ? 1 : 1);
   });
-  const rig = body.rig;
+  const rig = gen.rig;
   const mat = createSkinnedHumanMaterial(pal, rig.v(B.head));
   const mesh = new THREE.SkinnedMesh(geo, mat);
   const bones = BONES.map(([name]) => {
@@ -73,14 +72,16 @@ export function buildPlayerMesh() {
   return { mesh, bones, rig, material: mat, uniforms: mat.userData.uniforms };
 }
 
-export function createPlayer(ctx) {
+/** Resolves once the player's hero mesh has been sculpted (in a worker). */
+export async function createPlayer(ctx) {
+  const gen = await playerGeometry();
   const { scene } = ctx.engine;
   const { RAPIER, world } = ctx.physics;
   const radius = 0.3, halfHeight = 0.56;
 
   const object = new THREE.Group();
   object.name = 'player';
-  const built = buildPlayerMesh();
+  const built = buildPlayerMesh(gen);
   object.add(built.mesh);
   scene.add(object);
   const ar = animRig(built.rig);
@@ -469,7 +470,6 @@ export function createPlayer(ctx) {
     for (let i = 0; i < NB; i++) bones[i].quaternion.fromArray(pose.q, i * 4);
     bones[B.hips].position.set(hipsBind.x + pose.hip[0], hipsBind.y + pose.hip[1], hipsBind.z + pose.hip[2]);
   }
-  void OPT;
   void ARMS_MASK;
   void clipTalk;
   return player;

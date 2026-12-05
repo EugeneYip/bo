@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { faceTexture, fabricTexture } from './headgen.js';
-import { NB } from './skeleton.js';
+import { NB, B } from './skeleton.js';
 
 // Human materials. One MeshStandardMaterial-based shader for every procedural human:
 //   * per-vertex palette REGION (skin, hair, top, bottom, shoes...) -> per-instance colors
@@ -56,7 +56,13 @@ float optVisible(float opt, float mask) {
       int bi = int(skinIndex[k] + 0.5);
       int t = ${ROW.BONES} + bi * 3;
       vec4 a = rowTex(r, t), b = rowTex(r, t + 1), c = rowTex(r, t + 2);
-      pos += w * xfp(a, b, c, position - uBind[bi]);
+      vec3 bp = uBind[bi];
+#ifdef HUMAN_HEAD
+      // heads are sculpted on the canonical rig: re-seat neck/chest-bound hair on this body
+      if (bi == ${B.neck}) bp -= rowTex(r, ${ROW.MISC + 1}).xyz;
+      else if (bi == ${B.chest}) bp -= rowTex(r, ${ROW.MISC + 2}).xyz;
+#endif
+      pos += w * xfp(a, b, c, position - bp);
       nrm += w * xfn(a, b, c, normal);
     }
     vec4 a = rowTex(r, 0), b = rowTex(r, 1), c = rowTex(r, 2);
@@ -135,8 +141,7 @@ vec3 humanSurface() {
   } else if (mat == 3) { // eye
     vec3 lp = p - uHeadBind;
     vec2 uv = vec2((lp.x + 0.075) / 0.15, (lp.y + 0.045) / 0.19);
-    vec4 ft = texture2D(uFace, clamp(uv, 0.003, 0.497) * vec2(1.0) * 0.5 + vec2(0.0));
-    ft = texture2D(uFace, clamp(uv, 0.003, 0.997) * 0.5);
+    vec4 ft = texture2D(uFace, clamp(uv, 0.003, 0.997) * 0.5);
     vec3 sclera = vec3(0.86, 0.84, 0.8);
     vec3 iris = vIrisC * (0.55 + 0.7 * ft.r);
     col = ft.a > 0.75 ? sclera : (ft.a > 0.3 ? iris : vec3(0.01));
@@ -247,7 +252,7 @@ export function createSkinnedHumanMaterial(palette, headBind) {
 }
 
 /** Material + shadow depth material for GPU-skinned instanced crowds. */
-export function createCrowdMaterials(boneTex, bind, headBind) {
+export function createCrowdMaterials(boneTex, bind, headBind, isHead = false) {
   const bindArr = [];
   for (let i = 0; i < NB; i++) bindArr.push(new THREE.Vector3(bind[i * 3], bind[i * 3 + 1], bind[i * 3 + 2]));
   const uniforms = {
@@ -258,14 +263,14 @@ export function createCrowdMaterials(boneTex, bind, headBind) {
     uHeadBind: { value: new THREE.Vector3(...headBind) },
   };
   const mat = new THREE.MeshStandardMaterial({ roughness: 0.8, metalness: 0 });
-  mat.defines = { HUMAN_CROWD: '' };
+  mat.defines = isHead ? { HUMAN_CROWD: '', HUMAN_HEAD: '' } : { HUMAN_CROWD: '' };
   mat.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, uniforms);
     patchCommon(shader, 'crowd');
   };
-  mat.customProgramCacheKey = () => 'human-crowd-v1';
+  mat.customProgramCacheKey = () => (isHead ? 'human-crowd-head-v1' : 'human-crowd-v1');
   const depth = new THREE.MeshDepthMaterial();
-  depth.defines = { HUMAN_CROWD: '' };
+  depth.defines = mat.defines;
   depth.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, uniforms);
     shader.vertexShader = shader.vertexShader
@@ -273,6 +278,6 @@ export function createCrowdMaterials(boneTex, bind, headBind) {
       .replace('#include <begin_vertex>', 'vec3 cPos, cNrm; crowdSkin(cPos, cNrm);\n vec3 transformed = cPos;')
       .replace('#include <project_vertex>', '#include <project_vertex>\n if (hHidden > 0.5) gl_Position = vec4(0.0, 0.0, 2.0, 1.0);');
   };
-  depth.customProgramCacheKey = () => 'human-crowd-depth-v1';
+  depth.customProgramCacheKey = () => (isHead ? 'human-crowd-head-depth-v1' : 'human-crowd-depth-v1');
   return { mat, depth, uniforms };
 }

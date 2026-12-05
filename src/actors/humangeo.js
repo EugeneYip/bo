@@ -165,6 +165,11 @@ export function geometryPart(geo, { bone, region, mat, shade = 1, opt = 0, ao = 
 
 /** Merge part data into one BufferGeometry with skinning + human attributes. */
 export function mergeParts(parts) {
+  return rawGeometry(mergeRaw(parts));
+}
+
+/** Merge parts into plain typed arrays (worker-safe, transferable). */
+export function mergeRaw(parts) {
   let nv = 0, ni = 0;
   for (const p of parts) {
     nv += p.positions.length / 3;
@@ -186,6 +191,16 @@ export function mergeParts(parts) {
     vo += n;
     io += p.indices.length;
   }
+  return { position, normal, skinIndex, skinWeight, info, opt, index: nv > 65535 ? index : new Uint16Array(index) };
+}
+
+/** Typed-array buffers of a raw mesh (for postMessage transfer lists). */
+export function rawBuffers(raw) {
+  return [raw.position, raw.normal, raw.skinIndex, raw.skinWeight, raw.info, raw.opt, raw.index].map((a) => a.buffer);
+}
+
+export function rawGeometry(raw) {
+  const { position, normal, skinIndex, skinWeight, info, opt, index } = raw;
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.BufferAttribute(position, 3));
   g.setAttribute('normal', new THREE.BufferAttribute(normal, 3));
@@ -193,7 +208,7 @@ export function mergeParts(parts) {
   g.setAttribute('skinWeight', new THREE.BufferAttribute(skinWeight, 4));
   g.setAttribute('aInfo', new THREE.BufferAttribute(info, 4));
   g.setAttribute('aOpt', new THREE.BufferAttribute(opt, 1));
-  g.setIndex(new THREE.BufferAttribute(nv > 65535 ? index : new Uint16Array(index), 1));
+  g.setIndex(new THREE.BufferAttribute(index, 1));
   g.computeBoundingSphere();
   return g;
 }
