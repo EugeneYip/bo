@@ -9,7 +9,7 @@ export default function build(b) {
   const brick = L.variant('brick', 'fh_brick', { flood: { color: 0xffd6a4, intensity: 1.0, y0: 0, y1: 20, top: 0.3 } });
   const white = L.variant('whitePaint', 'fh_white', { flood: { color: 0xfff0d6, intensity: 1.2, y0: 0, y1: 36, top: 0.7 } });
   const W = 22, D = 40, H = 16.5;
-  b.box(W - 0.6, H, D - 0.6, brick, { y0: 0 });
+  b.box(W - 1.8, H, D - 1.8, brick, { y0: 0 });
   b.solid(W, H + 7, D);
   const facade = (w, nb, front) => {
     const step = w / nb;

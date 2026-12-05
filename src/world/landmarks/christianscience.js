@@ -13,7 +13,7 @@ export default function build(b) {
 
   // ---------------------------------------------------------------- domed extension
   const EX = -14, EZ = -12, EW = 44;
-  b.box(EW, 26, EW, lime, { x: EX, y0: 0, z: EZ });
+  b.box(EW - 2, 26, EW - 2, lime, { x: EX, y0: 0, z: EZ });
   b.solid(EW, 26, EW, { x: EX, z: EZ });
   for (let k = 0; k < 4; k++) {
     b.at({ x: EX, z: EZ, ry: (k * Math.PI) / 2 }, () => {
@@ -64,7 +64,7 @@ export default function build(b) {
 
   // ---------------------------------------------------------------- original church (Romanesque)
   const OX = 28, OZ = -16;
-  b.box(22, 14, 30, granite, { x: OX, y0: 0, z: OZ });
+  b.box(20.4, 14, 30, granite, { x: OX, y0: 0, z: OZ });
   b.solid(22, 22, 30, { x: OX, z: OZ });
   b.gable(30.6, 22.8, 8, 'slate', { x: OX, y0: 14, z: OZ, ry: Math.PI / 2 });
   for (const s of [-1, 1]) {
@@ -76,6 +76,9 @@ export default function build(b) {
   }
   b.at({ x: OX, z: OZ + 15 }, () => {
     b.pane(roseShape(3.2), 'winChurch', { y: 9.5, z: 0.04, uvRect: [0, 0, 0.5, 1] });
+    b.add(new THREE.TorusGeometry(3.3, 0.22, 8, 40), granite, { y: 9.5, z: 0.12 });
+    b.add(new THREE.TorusGeometry(1.2, 0.1, 6, 24), granite, { y: 9.5, z: 0.1, tier: 'mid' });
+    for (let i = 0; i < 12; i++) b.box(0.12, 2.0, 0.12, granite, { y: 9.5 + Math.cos((i / 12) * Math.PI * 2) * 2.2, x: Math.sin((i / 12) * Math.PI * 2) * 2.2, z: 0.1, rz: -(i / 12) * Math.PI * 2, tier: 'mid' });
     b.quad(3, 4.4, 'door', { y: 2.2, z: 0.04, uvRect: [0, 0, 0.5, 1] });
   });
   // bell tower with pyramid roof

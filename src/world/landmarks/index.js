@@ -51,6 +51,7 @@ const BUILDERS = {
 const LOD_SCALE = { low: 0.55, medium: 0.8, high: 1, ultra: 1.3 };
 
 export async function buildLandmarks(ctx, onProgress = () => {}) {
+  const tBuild0 = performance.now();
   await loadFont();
   const { scene, camera } = ctx.engine;
   const lib = createMaterialLibrary(ctx);
@@ -114,7 +115,9 @@ export async function buildLandmarks(ctx, onProgress = () => {}) {
     onProgress((i + 1) / LANDMARKS.length);
   }
   scene.add(root);
+  const tGeo = performance.now() - tBuild0;
   await assets.whenIdle(); // textures decoded before the first frame (no empty-texture uploads)
+  ctx.landmarkStats = { buildMs: Math.round(tGeo), totalMs: Math.round(performance.now() - tBuild0), tris: totalTris };
 
   const system = {
     name: 'landmarks',
