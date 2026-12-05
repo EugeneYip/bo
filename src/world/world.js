@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { ROADS, ROAD_TYPES, DISTRICTS, PARKS, WATER, WORLD_BOUNDS } from './mapdata.js';
-import { pointInPoly, offsetPolyline, polylineLength, samplePolyline } from './geom.js';
+import { ROADS, ROAD_TYPES, DISTRICTS, PARKS, WATER, WORLD_BOUNDS, LANDMARKS } from './mapdata.js';
+import { pointInPoly, offsetPolyline, polylineLength, samplePolyline, segIntersect } from './geom.js';
 import { addStaticBox } from '../core/physics.js';
 import { RNG } from '../core/rng.js';
 
@@ -132,11 +132,17 @@ export async function buildWorld(ctx, onProgress = () => {}) {
     if (c < 0 || occ[c]) return true;
     for (const w of WATER) if (pointInPoly(x, z, w.poly)) return true;
     for (const p of PARKS) if (pointInPoly(x, z, p.poly)) return true;
+    for (const l of LANDMARKS) {
+      const fp = l.footprint || { w: 50, d: 50 };
+      if (Math.abs(x - l.pos.x) < fp.w / 2 + 4 && Math.abs(z - l.pos.z) < fp.d / 2 + 4) return true;
+    }
     return false;
   };
+  const isWater = (x, z) => WATER.some((w) => pointInPoly(x, z, w.poly));
 
-  const byStyle = new Map();
-  let count = 0;
+  // Placeholder lots: rectangles fronting each street. Format matches ARCHITECTURE.md:
+  //   { poly:[4 x {x,z}], front:{a,b}, district, style, floors, width, depth, yaw }
+  const lots = [];
   for (const r of ROADS) {
     if (r.bridge || r.type === 'highway') continue;
     const t = ROAD_TYPES[r.type];
@@ -147,11 +153,11 @@ export async function buildWorld(ctx, onProgress = () => {}) {
         const p = samplePolyline(r.pts, s);
         const w = rng.float(9, 18);
         const depth = rng.float(14, 26);
-        const off = side * (t.width / 2 + t.sidewalk + 1.5 + depth / 2);
+        const setback = t.width / 2 + t.sidewalk + 1.5;
+        const off = side * (setback + depth / 2);
         const cx = p.x - p.tz * off, cz = p.z + p.tx * off;
         const d = districtAt(cx, cz);
         let ok = !!d;
-        // test footprint corners + centre
         const nx = -p.tz, nz = p.tx;
         if (ok) {
           for (const [a, b] of [[0, 0], [-0.5, -0.5], [0.5, -0.5], [-0.5, 0.5], [0.5, 0.5]]) {
@@ -164,34 +170,136 @@ export async function buildWorld(ctx, onProgress = () => {}) {
         }
         if (ok) {
           const [f0, f1] = d.floors;
-          const floors = rng.int(f0, f1);
-          const h = floors * 3.4 + rng.float(0, 2);
-          const yaw = Math.atan2(p.tx, p.tz);
-          const m = new THREE.Matrix4().makeRotationY(yaw - Math.PI / 2).setPosition(cx, 0, cz);
-          const geo = new THREE.BoxGeometry(w - 0.4, h, depth).translate(0, h / 2, 0).applyMatrix4(m);
-          const key = d.style;
-          if (!byStyle.has(key)) byStyle.set(key, []);
-          byStyle.get(key).push(geo);
-          addStaticBox(ctx.physics, { x: cx, y: h / 2, z: cz }, { x: (w - 0.4) / 2, y: h / 2, z: depth / 2 }, yaw - Math.PI / 2);
+          const corner = (a, b) => ({ x: cx + p.tx * a * w + nx * b * depth, z: cz + p.tz * a * w + nz * b * depth });
+          // front edge = the side facing the street (b = -side * 0.5)
+          const fb = -side * 0.5;
+          lots.push({
+            poly: [corner(-0.5, -0.5), corner(0.5, -0.5), corner(0.5, 0.5), corner(-0.5, 0.5)],
+            front: { a: corner(-0.5, fb), b: corner(0.5, fb) },
+            center: { x: cx, z: cz },
+            width: w - 0.4,
+            depth,
+            yaw: Math.atan2(p.tx, p.tz) - Math.PI / 2 + (side > 0 ? Math.PI : 0), // facade normal faces the street
+            district: d.id,
+            style: d.style,
+            floors: rng.int(f0, f1),
+            street: r.name,
+          });
           for (let a = -0.5; a <= 0.5; a += 0.25) for (let b = -0.5; b <= 0.5; b += 0.25) mark(cx + p.tx * a * w + nx * b * depth, cz + p.tz * a * w + nz * b * depth);
-          count++;
         }
         s += w;
       }
     }
   }
+
+  // Placeholder buildings (boxes) from the lots — removed by the buildings module via
+  // ctx.world.removePlaceholderBuildings() once real buildings are generated.
+  const placeholderGroup = new THREE.Group();
+  placeholderGroup.name = 'placeholder-buildings';
+  const placeholderBodies = [];
+  const byStyle = new Map();
+  for (const lot of lots) {
+    const h = lot.floors * 3.4;
+    const m = new THREE.Matrix4().makeRotationY(lot.yaw).setPosition(lot.center.x, 0, lot.center.z);
+    const geo = new THREE.BoxGeometry(lot.width, h, lot.depth).translate(0, h / 2, 0).applyMatrix4(m);
+    if (!byStyle.has(lot.style)) byStyle.set(lot.style, []);
+    byStyle.get(lot.style).push(geo);
+    placeholderBodies.push(addStaticBox(ctx.physics, { x: lot.center.x, y: h / 2, z: lot.center.z }, { x: lot.width / 2, y: h / 2, z: lot.depth / 2 }, lot.yaw));
+  }
   for (const [style, geos] of byStyle) {
     const mesh = new THREE.Mesh(mergeGeometries(geos), new THREE.MeshStandardMaterial({ color: DISTRICT_TINT[style] || 0x999999, roughness: 0.85 }));
     mesh.castShadow = true;
     mesh.receiveShadow = true;
-    scene.add(mesh);
+    placeholderGroup.add(mesh);
   }
+  scene.add(placeholderGroup);
+
+  // Placeholder driving lanes (right-hand traffic), sidewalks and furniture slots.
+  const lanes = [];
+  const sidewalks = [];
+  const slots = { lamp: [], tree: [], hydrant: [], bench: [], signal: [], sign: [], bin: [], meter: [], bikeDock: [] };
+  for (const r of ROADS) {
+    const t = ROAD_TYPES[r.type];
+    const y = r.bridge ? r.bridge.deck + 0.06 : 0.06;
+    const perDir = Math.max(1, Math.floor(t.lanes / 2));
+    const laneW = (t.width - (t.median || 0)) / Math.max(2, t.lanes);
+    for (let k = 0; k < perDir; k++) {
+      const off = (t.median || 0) / 2 + laneW * (k + 0.5);
+      const fwd = offsetPolyline(r.pts, off).map((q) => ({ ...q, y }));
+      lanes.push({ id: lanes.length, road: r.name, dir: 1, offset: off, pts: fwd, next: [], speed: t.speed });
+      if (!r.oneway) {
+        const back = offsetPolyline([...r.pts].reverse(), off).map((q) => ({ ...q, y }));
+        lanes.push({ id: lanes.length, road: r.name, dir: -1, offset: off, pts: back, next: [], speed: t.speed });
+      }
+    }
+    if (!t.sidewalk) continue;
+    const L = polylineLength(r.pts);
+    for (const side of [-1, 1]) {
+      const swOff = side * (t.width / 2 + t.sidewalk / 2);
+      sidewalks.push({ road: r.name, pts: offsetPolyline(r.pts, swOff), width: t.sidewalk, y: r.bridge ? r.bridge.deck : 0.15 });
+      if (r.bridge) continue;
+      const curbOff = side * (t.width / 2 + 0.6);
+      let i = 0;
+      for (let s = 8 + (side > 0 ? 12 : 0); s < L - 8; s += 12, i++) {
+        const p = samplePolyline(r.pts, s);
+        const x = p.x - p.tz * curbOff, z = p.z + p.tx * curbOff;
+        if (blockedForProps(x, z)) continue;
+        const rot = Math.atan2(p.tx, p.tz) + (side > 0 ? -Math.PI / 2 : Math.PI / 2); // faces the road
+        if (i % 2 === 0) slots.lamp.push({ x, z, rot });
+        else slots.tree.push({ x: p.x - p.tz * (curbOff + side * 0.4), z: p.z + p.tx * (curbOff + side * 0.4), rot });
+        if (i % 9 === 4) slots.hydrant.push({ x, z, rot });
+        if (i % 7 === 3) slots.bin.push({ x, z, rot });
+        if (i % 11 === 6) slots.bench.push({ x, z, rot });
+        if (i % 5 === 1 && t.lanes >= 2) slots.meter.push({ x, z, rot });
+      }
+    }
+  }
+  function blockedForProps(x, z) {
+    return isWater(x, z) || x < W.minX || x > W.maxX || z < W.minZ || z > W.maxZ;
+  }
+  // Connect lanes end -> start by proximity (crude intersections) and drop signals at crossings.
+  for (const a of lanes) {
+    const end = a.pts[a.pts.length - 1];
+    for (const b of lanes) {
+      if (a === b || b.road === a.road) continue;
+      const st = b.pts[0];
+      if (Math.hypot(st.x - end.x, st.z - end.z) < 25) a.next.push(b.id);
+    }
+  }
+  for (let i = 0; i < ROADS.length; i++) {
+    for (let j = i + 1; j < ROADS.length; j++) {
+      const A = ROADS[i], B = ROADS[j];
+      if (A.bridge || B.bridge || A.type === 'highway' || B.type === 'highway' || A.type === 'lane' || B.type === 'lane') continue;
+      for (let a = 1; a < A.pts.length; a++) {
+        for (let b = 1; b < B.pts.length; b++) {
+          const hit = segIntersect(A.pts[a - 1], A.pts[a], B.pts[b - 1], B.pts[b]);
+          if (!hit) continue;
+          const ta = ROAD_TYPES[A.type], tb = ROAD_TYPES[B.type];
+          const ox = tb.width / 2 + 1.2, oz = ta.width / 2 + 1.2;
+          for (const [sx, sz] of [[1, 1], [-1, 1], [1, -1], [-1, -1]]) slots.signal.push({ x: hit.x + sx * ox, z: hit.z + sz * oz, rot: 0, roads: [A.name, B.name] });
+        }
+      }
+    }
+  }
+
   onProgress(1);
 
   return {
-    buildingCount: count,
+    lots,
+    lanes,
+    roadGraph: { nodes: [], edges: [], lanes },
+    sidewalks,
+    slots,
     districtAt,
+    isWater,
     groundHeight: () => 0,
     isWalkable: (x, z) => !blocked(x, z),
+    placeholderBuildings: placeholderGroup,
+    removePlaceholderBuildings() {
+      scene.remove(placeholderGroup);
+      placeholderGroup.traverse((o) => o.geometry?.dispose());
+      for (const b of placeholderBodies) ctx.physics.world.removeRigidBody(b);
+      placeholderBodies.length = 0;
+    },
   };
 }

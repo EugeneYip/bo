@@ -22,6 +22,8 @@ import { createPlayer } from './actors/player.js';
 // --- [/characters] ---
 // --- [vehicles] imports ---
 // --- [/vehicles] ---
+// --- [streetprops] imports ---
+// --- [/streetprops] ---
 // --- [ui] imports ---
 import { createUI } from './ui/hud.js';
 // --- [/ui] ---
@@ -77,6 +79,9 @@ async function boot() {
 
   // --- [landmarks] ---
   // --- [/landmarks] ---
+
+  // --- [streetprops] lamps, signals, hydrants, benches, signage ---
+  // --- [/streetprops] ---
 
   // --- [characters] player + pedestrians ---
   ctx.cameraRig = createCameraRig(ctx);

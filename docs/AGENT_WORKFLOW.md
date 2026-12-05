@@ -25,20 +25,20 @@ Never copy their content, branding, text or layout literally — we beat them wi
 3. **Blind pair**: for each view pick the closest reference image and run
    `node tools/compare.mjs .shots/<you>-<iter>/<view>.png <reference.png> .shots/<you>-<iter>/pair_<view>.png`.
    The answer key is written to `pair_<view>.png.key.json` — never show it to the critic.
-4. **Critic**: spawn a *fresh* sub-agent (Agent tool, `subagent_type: "general-purpose"`) with the
-   critic prompt below and ONLY the pair image paths (and, separately, close-up images of your work
-   if useful). Do not tell it which side is ours, what you changed, or what you hope to hear.
-5. **Read the verdict** against the key. If the critic did not pick ours as clearly better on every
-   pair, or any score is below 9/10, or it lists defects you can fix: fix the top defects and go to 1.
-   Spawn a NEW critic each round (never reuse one; it must not anchor on earlier rounds).
-6. **Commit** after every successful round:
+4. **Self-critique first**: look at every screenshot and pair yourself as a hostile art director
+   would. Fix everything obviously weak before asking for an external review.
+5. **External blind critic (run by the orchestrator)**: sub-agents cannot spawn sub-agents here, so
+   when a round is ready, END YOUR TURN with a short report (section 3) listing the absolute paths
+   of the pair images. The orchestrator spawns a fresh, blind critic with the prompt below and sends
+   you its verdict as a new message. Then fix the top defects and continue the loop. Every round
+   gets a NEW critic (no anchoring).
+6. **Commit** after every round, before reporting:
    `git add -A && git commit -m "<area>: <what improved>"` (with the attribution lines given to you).
 7. **Clean up** after each round: delete earlier `.shots/<you>-*` directories you no longer need,
    temp files, downloaded originals. Keep disk usage small.
 
-Stop only when a fresh critic, blind, picks ours as better on every pair *and* scores ours ≥ 9/10
-on every axis *and* says it is impressed — or when you have exhausted your budget, in which case
-report precisely what is still weak.
+The loop ends only when a fresh critic, blind, picks ours as better on every pair *and* scores ours
+≥ 9/10 on every axis *and* says it is impressed. The orchestrator decides when that has happened.
 
 ## 2. Critic prompt (paste verbatim, then list the image paths)
 
@@ -58,10 +58,11 @@ report precisely what is still weak.
 >
 > Read every image with the Read tool. Be specific, be brutal, no hedging. Answer in a compact list.
 
-## 3. Report back (your final message)
+## 3. Report back (your final message each round — keep it under 300 words)
 
 * Branch name + final commit hash (`git rev-parse --abbrev-ref HEAD`, `git rev-parse HEAD`).
 * What you built (bullets), files touched, any contract changes other agents must know.
-* Last critic verdict per pair (which side won, scores) and the top remaining defects.
+* Absolute paths of this round's pair images (`pair_*.png`) for the critic, plus the key results.
+* Your own honest assessment of the top remaining weaknesses.
 * Performance: draw calls / triangles at your views; load-time impact.
 * Do NOT push. The orchestrator merges your branch.

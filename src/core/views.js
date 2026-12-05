@@ -31,6 +31,26 @@ export const VIEWS = {
   aerial: { camera: { pos: [-200, 320, 520], target: [200, 0, -150] }, time: 15.5 },
   night_skyline: { camera: { pos: [-560, 25, -420], target: [400, 60, -150] }, time: 21.5 },
   menu: { camera: { pos: [-60, 8, -520], target: [200, 60, -700] }, time: 18.2 },
+
+  // Specialist-owned extra views: add yours ONLY inside your own section (keeps merges clean).
+  // [layout] views
+  // [/layout]
+  // [buildings] views
+  // [/buildings]
+  // [landmarks] views
+  // [/landmarks]
+  // [atmosphere] views
+  // [/atmosphere]
+  // [characters] views
+  // [/characters]
+  // [vehicles] views
+  // [/vehicles]
+  // [streetprops] views
+  // [/streetprops]
+  // [ui] views
+  // [/ui]
+  // [gameplay] views
+  // [/gameplay]
 };
 
 export const DEFAULT_SHOT_VIEWS = ['spawn', 'newbury_shops', 'statehouse', 'downtown_skyline', 'drive_boylston', 'night_newbury'];

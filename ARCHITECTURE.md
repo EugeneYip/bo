@@ -93,12 +93,13 @@ water surface y = -1.2 with stone embankments. Bridges carry their deck height i
 | Owner (agent) | Owns | Notes |
 | --- | --- | --- |
 | core (orchestrator) | `src/core/*`, `src/main.js` skeleton, `tools/*`, `index.html` | Agents edit only their bracketed section in `main.js` |
-| layout | `src/world/mapdata.js` (ROADS/DISTRICTS/PARKS/WATER), `world/world.js`, `world/roads*.js`, `world/blocks.js`, `world/ground.js`, `world/streetprops*.js` | Landmarks agent may edit the LANDMARKS array only |
+| layout | `src/world/mapdata.js` (ROADS/DISTRICTS/PARKS/WATER/WORLD_BOUNDS), `world/world.js`, `world/roads*.js`, `world/blocks.js`, `world/ground.js`, `world/geom.js` | Landmarks agent owns the LANDMARKS array; gameplay owns POIS/SPAWN |
 | buildings | `src/world/buildings/**` | consumes `world.lots` |
 | landmarks | `src/world/landmarks/**`, LANDMARKS array | one file per landmark id |
 | atmosphere | `src/render/**`, `src/world/water.js`, `src/world/vegetation.js`, `src/world/weather.js` | sky, light, shadows, post, water, trees, weather |
 | characters | `src/actors/**` | player, procedural humans, animation, pedestrians |
 | vehicles | `src/vehicles/**` | models, physics, enter/exit, traffic AI |
+| streetprops | `src/world/props/**` | street furniture models + instancing from `world.slots` |
 | ui | `src/ui/**`, fonts | menus, HUD, minimap, map, touch controls |
 | gameplay | `src/game/**`, `src/audio/**` | missions, story, economy, save, audio |
 
@@ -122,4 +123,5 @@ water surface y = -1.2 with stone embankments. Bridges carry their deck height i
 * `node tools/shot.mjs --views spawn,statehouse --quality high --out .shots/<name>` — deterministic
   screenshots of named views (`src/core/views.js`), report in `report.json` (errors, draw calls, tris).
 * `node tools/compare.mjs ours.png reference.png pair.png` — blind side-by-side (A/B random) for critics.
+* `node tools/probe.mjs "<js expression>"` — evaluate an expression in the running game (e.g. counts, stats).
 * `window.__game` in the browser console: `view(name)`, `setTime(h)`, `teleport(x,z,h)`, `stats()`.
