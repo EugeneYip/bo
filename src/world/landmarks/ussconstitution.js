@@ -67,10 +67,10 @@ export default function build(b) {
   }
   // spanker boom + gaff on the mizzen
   b.cyl(0.18, 14, wood, { z: 23.5, y: DECK + 3, rx: Math.PI / 2 - 0.05, seg: 6 });
-  b.cyl(0.15, 9, wood, { z: 20.5, y: DECK + 13, rx: Math.PI / 2 + 0.5, seg: 6 });
+  b.cyl(0.15, 9, wood, { z: 20.5, y: DECK + 13, rx: Math.PI / 2 - 0.5, seg: 6 });
   // bowsprit + jibboom
-  b.cyl(0.5, 16, wood, { z: -LEN / 2 - 6, y: DECK + 2.6, rx: Math.PI / 2 - 0.3, r2: 0.3, seg: 8 });
-  b.cyl(0.25, 12, wood, { z: -LEN / 2 - 16, y: DECK + 5.8, rx: Math.PI / 2 - 0.25, r2: 0.12, seg: 6 });
+  b.cyl(0.5, 16, wood, { z: -LEN / 2 - 6, y: DECK + 2.6, rx: -(Math.PI / 2 - 0.3), r2: 0.3, seg: 8 });
+  b.cyl(0.25, 12, wood, { z: -LEN / 2 - 16, y: DECK + 5.8, rx: -(Math.PI / 2 - 0.25), r2: 0.12, seg: 6 });
   // fore-and-aft stays
   const stay = (a, c) => b.tube([a, c], 0.06, 'rope', { tier: 'mid', radial: 3 });
   stay(new THREE.Vector3(0, DECK + 52 * 0.68, -16.5), new THREE.Vector3(0, DECK + 7.8, -LEN / 2 - 20));

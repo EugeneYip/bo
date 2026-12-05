@@ -52,7 +52,7 @@ export const VIEWS = {
   lm_bpl: { camera: { pos: [-668, 3, 168], target: [-750, 13, 196], fov: 58 }, time: 16.2 },
   lm_faneuil: { camera: { pos: [478, 4, -322], target: [560, 14, -293], fov: 62 }, time: 16.6 },
   lm_trinity: { camera: { pos: [-700, 3, 160], target: [-634, 24, 200], fov: 60 }, time: 16.3 },
-  lm_longfellow: { camera: { pos: [-292, 5, -432], target: [-356, 13, -494], fov: 58 }, time: 17.0 },
+  lm_longfellow: { camera: { pos: [-312, 11.5, -446], target: [-356, 17, -494], fov: 58 }, time: 17.0 },
   lm_bunkerhill: { camera: { pos: [252, 3, -948], target: [300, 42, -1010], fov: 60 }, time: 16.8 },
   lm_constitution: { camera: { pos: [748, 4, -728], target: [720, 18, -790], fov: 60 }, time: 17.2 },
   lm_mitdome: { camera: { pos: [-950, 4, -598], target: [-950, 26, -722], fov: 58 }, time: 16.5 },
