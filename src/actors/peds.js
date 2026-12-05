@@ -8,7 +8,13 @@
 //   scare(pos, radius)         pedestrians inside radius flee (returns how many)
 //   impact(pos, radius, vel)   knock pedestrians down (vehicle hits, explosions); vel = {x, z} m/s
 //   knockdown(ped, dirX, dirZ, speed)
+//   nearby(pos, r)             active pedestrians within r metres (array, for traffic avoidance)
 //   respawn(seed?)             rebuild the population around ctx.focus
+//   spawnNamed(id, { x, z, heading, outfit?, act? }) -> handle for story characters ('dot', 'kevin',
+//       'sal' presets, or any id with an outfit { body, hair, sex, colors: { skin, hair, top, top2,
+//       bottom, shoes, acc } }). Named characters never despawn or flee. handle: { id, position,
+//       heading, setPosition(x, z, heading), setAction('talk'|'listen'|'wave'|'phone'|'coffee'|'none'),
+//       walkTo(x, z) -> Promise, lookAt(x, y, z) | lookAt(null), remove() }
 // Events emitted: 'peds:knockdown' { ped, position }
 import * as THREE from 'three';
 import { RNG, hashString } from '../core/rng.js';
@@ -102,6 +108,14 @@ const STYLE = {
   kid: { swing: 1.2, bounce: 1.3, cadence: 1.08 },
 };
 const CRUISE = { business: [1.4, 1.7], student: [1.2, 1.55], casual: [1.1, 1.45], tourist: [0.9, 1.2], elder: [0.75, 1.0], jogger: [2.9, 3.6], kid: [1.1, 1.4] };
+
+// Story characters (see game/story.js)
+const NAMED = {
+  dot: { role: 'elder', sex: 'f', body: 'f_puffer', hair: 'bob', colors: { top: '#e2a62a', top2: '#1f2a44', bottom: '#28324a', hair: '#cfcbc4', acc: '#22304d', skin: '#e3b08e' }, opts: [OPT.GLASSES, OPT.SCARF] },
+  kevin: { role: 'student', sex: 'm', body: 'm_hoodie', hair: 'cap', colors: { top: '#1d4f91', bottom: '#2f3f5c', hair: '#1b1b1d', shoes: '#ecebe6', skin: '#e9b996' }, opts: [] },
+  sal: { role: 'casual', sex: 'm', body: 'm_sweater', hair: 'balding', colors: { top: '#ece6d8', bottom: '#3a3b3e', hair: '#4a3a30', skin: '#d7a27c', shoes: '#2a1d16' }, opts: [OPT.BEARD] },
+};
+const PAL_SLOT = { skin: 0, hair: 1, top: 2, top2: 3, bottom: 4, shoes: 5, sole: 6, acc: 7, iris: 8, leg: 9 };
 
 export async function createPeds(ctx) {
   const lib = await humanLibrary();
@@ -367,6 +381,9 @@ export async function createPeds(ctx) {
     p.speed = 0;
     p.vx = p.vz = 0;
     p.animated = false;
+    p.named = null;
+    p.lookTarget = null;
+    p.onArrive = null;
     p.slot = null;
     writeRowStatic(p);
   }
@@ -655,7 +672,7 @@ export async function createPeds(ctx) {
       }
     }
     // benches (only when street furniture is actually placed in the world)
-    const benches = ctx.streetprops ? (world.slots?.bench || []).filter((b) => (b.x - fx) ** 2 + (b.z - fz) ** 2 < R * R) : [];
+    const benches = (world.slots?.bench || []).filter((b) => (b.placed || b.seatH != null) && (b.x - fx) ** 2 + (b.z - fz) ** 2 < R * R);
     cand = { fx, fz, R, segs, total, parkPts, parkW, benches };
   }
   function targetCount() {
@@ -721,7 +738,7 @@ export async function createPeds(ctx) {
   }
 
   function respawn(seed, cx, cz) {
-    for (const p of [...active]) deactivate(p);
+    for (const p of [...active]) if (!p.named) deactivate(p);
     for (const b of world.slots?.bench || []) b.taken = null;
     rng = new RNG(seed ?? 1);
     const [fx, fz] = cx != null ? [cx, cz] : focusXZ();
@@ -746,7 +763,7 @@ export async function createPeds(ctx) {
     const fwdX = -Math.sin(pl.heading), fwdZ = -Math.cos(pl.heading);
     const ahead = PP.tx * fwdX + PP.tz * fwdZ >= 0 ? 1 : -1; // path dir that points where the player looks
     // clear the area in front of the camera
-    for (const p of [...active]) if (Math.hypot(p.x - px, p.z - pz) < 40) deactivate(p);
+    for (const p of [...active]) if (!p.named && Math.hypot(p.x - px, p.z - pz) < 40) deactivate(p);
     const S = (a) => pr.s + ahead * a;
     const half = path.width / 2 - 0.45;
     const bld = -path.roadSide;
@@ -779,7 +796,7 @@ export async function createPeds(ctx) {
   /** A row of standing characters facing a fixed camera (character sheet for close-up review). */
   function lineup(v) {
     const [tx, , tz] = v.camera.target, [cx, , cz] = v.camera.pos;
-    for (const p of [...active]) if (Math.hypot(p.x - tx, p.z - tz) < 12) deactivate(p);
+    for (const p of [...active]) if (!p.named && Math.hypot(p.x - tx, p.z - tz) < 12) deactivate(p);
     const dx = tx - cx, dz = tz - cz, d = Math.hypot(dx, dz) || 1;
     const rx = -dz / d, rz = dx / d;
     const cast6 = v.characters.cast || [['business', 'm', 'phone'], ['student', 'f', 'coffee'], ['tourist', 'm', 'photo'], ['elder', 'f', 'none'], ['casual', 'm', 'talk'], ['casual', 'f', 'none']];
@@ -995,7 +1012,16 @@ export async function createPeds(ctx) {
         else if (p.mode === 'follow') followLeader(p, dt, pl);
         else {
           const d = steerFree(p, dt, pl, p.wx, p.wz, p.cruise);
-          if (d < 1.2) {
+          if (p.named && d < 0.6) {
+            p.mode = 'fixed';
+            p.state = 'stand';
+            p.dur = Infinity;
+            p.faceH = p.heading;
+            p.speed = 0;
+            const cb = p.onArrive;
+            p.onArrive = null;
+            cb?.();
+          } else if (d < 1.2 && !p.named) {
             if (p.role !== 'jogger' && rng.bool(0.35)) {
               p.state = 'stand';
               p.dur = rng.float(3, 10);
@@ -1007,7 +1033,7 @@ export async function createPeds(ctx) {
           }
         }
         // occasional events: stop to look at a window / check the phone, start or stop texting
-        if (p.mode !== 'follow' && p.role !== 'jogger' && (p.nextEvent -= dt) <= 0) {
+        if (!p.named && p.mode !== 'follow' && p.role !== 'jogger' && (p.nextEvent -= dt) <= 0) {
           p.nextEvent = rng.float(8, 22);
           const r = rng.next();
           if (r < 0.22 && p.mode === 'path' && !hasFollowers(p)) {
@@ -1214,6 +1240,7 @@ export async function createPeds(ctx) {
   }
   function lookAround(p, pl) {
     p.lookWT = 0;
+    if (p.lookTarget) return lookAt(p, p.lookTarget[0], p.lookTarget[1], p.lookTarget[2], 1);
     if (pl && p.state !== 'talk') {
       const d = Math.hypot(pl.position.x - p.x, pl.position.z - p.z);
       if (d < 7 && ((p.id * 7) % 10 < 5 || (p.lookTimer || 0) > 0)) lookAt(p, pl.position.x, pl.position.y + 1.55, pl.position.z, smooth(7, 3, d));
@@ -1222,7 +1249,7 @@ export async function createPeds(ctx) {
   }
 
   function knockdown(p, dirX, dirZ, speed = 4) {
-    if (!p.active || p.state === 'down') return;
+    if (!p.active || p.state === 'down' || p.named) return;
     p.group = null;
     p.leader = null;
     p.mode = 'fixed';
@@ -1241,6 +1268,11 @@ export async function createPeds(ctx) {
   }
   function scareOne(p, sx, sz, force) {
     if (!p.active || p.state === 'down' || p.state === 'getup') return;
+    if (p.named) {
+      p.flinch = 1;
+      p.lookTimer = 3;
+      return;
+    }
     if (p.state === 'flee' && !force) return;
     let dx = p.x - sx, dz = p.z - sz;
     const d = Math.hypot(dx, dz) || 1;
@@ -1321,6 +1353,88 @@ export async function createPeds(ctx) {
     poseMatrices(pose, ar, data, renderer.boneOffset(p.row), p.headScale);
   }
 
+  // ---------------------------------------------------------------- named story characters
+  const named = new Map();
+  function spawnNamed(id, o = {}) {
+    const key = String(id).toLowerCase();
+    named.get(key)?.remove();
+    const preset = { ...(NAMED[key] || { role: 'casual' }), ...(o.outfit || {}) };
+    const p = freePed();
+    if (!p) return null;
+    const keep = rng;
+    rng = new RNG(hashString('named:' + key));
+    cast(p, preset.role || 'casual', { sex: preset.sex });
+    rng = keep;
+    if (preset.body) {
+      const bi = BODY_ARCHETYPES.findIndex((a) => a.id === preset.body);
+      if (bi >= 0) {
+        p.body = bi;
+        p.ar = ars[bi];
+      }
+    }
+    if (preset.hair) {
+      const hi = HEAD_ARCHETYPES.findIndex((h) => h.hair === preset.hair && h.sex === (preset.sex || HEAD_ARCHETYPES[p.head].sex));
+      if (hi >= 0) p.head = hi;
+    }
+    for (const [k, hex] of Object.entries(preset.colors || {})) if (PAL_SLOT[k] != null) color(hex, p.pal, PAL_SLOT[k] * 4, k === 'hair' ? p.pal[7] : 1);
+    if (preset.opts) {
+      p.optBase = 0;
+      for (const op of preset.opts) p.optBase |= bit(op);
+    }
+    p.x = o.x ?? 0;
+    p.z = o.z ?? 0;
+    p.y = groundAt(p.x, p.z);
+    p.heading = p.faceH = o.heading ?? 0;
+    p.mode = 'fixed';
+    activate(p);
+    p.named = key;
+    p.state = 'stand';
+    p.dur = Infinity;
+    p.act = p.actNext = o.act || 'none';
+    p.actW = p.act === 'none' ? 0 : 1;
+    p.talkSeed = 3;
+    writeMask(p);
+    const h = {
+      id: key,
+      ped: p,
+      get position() {
+        return p.position;
+      },
+      get heading() {
+        return p.heading;
+      },
+      setPosition(x, z, heading = p.heading) {
+        p.x = x;
+        p.z = z;
+        p.y = groundAt(x, z);
+        p.heading = p.faceH = heading;
+        p.position.set(p.x, p.y, p.z);
+      },
+      setAction(act = 'none') {
+        setAct(p, act);
+      },
+      walkTo(x, z) {
+        p.mode = 'free';
+        p.state = 'walk';
+        p.wx = x;
+        p.wz = z;
+        return new Promise((res) => (p.onArrive = res));
+      },
+      lookAt(x, y, z) {
+        p.lookTarget = x == null ? null : [x, y, z];
+      },
+      remove() {
+        if (named.get(key) === h) named.delete(key);
+        p.named = null;
+        p.lookTarget = null;
+        p.onArrive = null;
+        if (p.active) deactivate(p);
+      },
+    };
+    named.set(key, h);
+    return h;
+  }
+
   // ---------------------------------------------------------------- system
   let popTimer = 0;
   const api = {
@@ -1366,6 +1480,12 @@ export async function createPeds(ctx) {
       if (n) api.scare(pos, radius * 4);
       return n;
     },
+    nearby(pos, r = 30) {
+      const out = [];
+      for (const p of active) if (Math.hypot(p.x - pos.x, p.z - pos.z) < r) out.push(p);
+      return out;
+    },
+    spawnNamed,
     knockdown,
     respawn,
     stats: () => ({ active: active.length, ...renderer.stats }),
@@ -1387,7 +1507,7 @@ export async function createPeds(ctx) {
         }
         for (const p of [...active]) {
           const d = Math.hypot(p.x - fx, p.z - fz);
-          if (d > 95 || (d > 80 && !inView(p.x, p.z, 200))) deactivate(p);
+          if (!p.named && (d > 95 || (d > 80 && !inView(p.x, p.z, 200)))) deactivate(p);
         }
         const n = targetCount();
         for (let k = 0; k < 3 && active.length < n; k++) spawnOne(fx, fz, 45, 75, true);

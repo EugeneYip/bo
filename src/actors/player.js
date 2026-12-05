@@ -119,6 +119,7 @@ export async function createPlayer(ctx) {
     velocity: new THREE.Vector3(),
     heading: 0,
     active: true,
+    speedMultiplier: 1, // gameplay buffs (e.g. caffeine)
     grounded: true,
     speed: 0,
     health: 100,
@@ -176,9 +177,9 @@ export async function createPlayer(ctx) {
           a.dur = opts.duration ?? 1.25;
           a.from = player.position.clone();
           a.fromH = player.heading;
-          a.to = opts.seat ? new THREE.Vector3(opts.seat.x, opts.seat.y ?? player.position.y, opts.seat.z) : player.position.clone();
           a.door = opts.door ? new THREE.Vector3(opts.door.x, player.position.y, opts.door.z) : a.from.clone();
-          a.toH = opts.heading ?? player.heading;
+          a.to = opts.seat ? new THREE.Vector3(opts.seat.x, opts.seat.y ?? player.position.y, opts.seat.z) : a.door.clone();
+          a.toH = opts.heading ?? opts.vehicle?.heading ?? player.heading;
         } else if (name === 'exitVehicle') {
           a.dur = opts.duration ?? 1.1;
           a.to = opts.door ? new THREE.Vector3(opts.door.x, 0, opts.door.z) : player.position.clone();
@@ -239,7 +240,8 @@ export async function createPlayer(ctx) {
         if (player.stamina > 0.35) exhausted = false;
       }
       const sprinting = wantSprint && !exhausted;
-      const walk = 1.9, jog = 3.7, sprint = 6.4;
+      const sm = player.speedMultiplier || 1;
+      const walk = 1.9 * sm, jog = 3.7 * sm, sprint = 6.4 * sm;
       const target = mag < 0.05 ? 0 : sprinting ? sprint : wantSprint ? jog : walk * (mag < 0.6 ? 0.65 + mag * 0.5 : 1);
       // acceleration curves
       const hv = new THREE.Vector2(player.velocity.x, player.velocity.z);
@@ -373,7 +375,7 @@ export async function createPlayer(ctx) {
           const side = i === 0 ? -1 : 1;
           const fx = player.position.x + Math.cos(player.heading) * side * 0.1;
           const fz = player.position.z - Math.sin(player.heading) * side * 0.1;
-          ctx.events.emit('player:footstep', { surface: surfaceAt(ctx, fx, player.position.y, fz), position: new THREE.Vector3(fx, player.position.y, fz), foot: side < 0 ? 'left' : 'right', speed: v });
+          ctx.events.emit('player:footstep', { surface: surfaceAt(ctx, fx, player.position.y, fz), position: new THREE.Vector3(fx, player.position.y, fz), foot: side < 0 ? 'left' : 'right', speed: v, intensity: clamp(0.3 + v / 7, 0.3, 1) });
         }
       }
     }
