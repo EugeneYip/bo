@@ -19,13 +19,16 @@ import { createWeather } from './world/weather.js';
 import { buildWorld } from './world/world.js';
 // --- [/layout] ---
 // --- [buildings] imports ---
+import { createBuildings } from './world/buildings/index.js';
 // --- [/buildings] ---
 // --- [landmarks] imports ---
+import { buildLandmarks } from './world/landmarks/index.js';
 // --- [/landmarks] ---
 // --- [characters] imports ---
 import { createPlayer } from './actors/player.js';
 // --- [/characters] ---
 // --- [vehicles] imports ---
+import { createVehicles } from './vehicles/index.js';
 // --- [/vehicles] ---
 // --- [streetprops] imports ---
 import { createProps } from './world/props/index.js';
@@ -34,6 +37,7 @@ import { createProps } from './world/props/index.js';
 import { createUI } from './ui/hud.js';
 // --- [/ui] ---
 // --- [gameplay] imports ---
+import { createGameplay } from './game/index.js';
 // --- [/gameplay] ---
 
 // Boot sequence. `ctx` is the shared game context passed to every system — see ARCHITECTURE.md.
@@ -83,9 +87,13 @@ async function boot() {
   // --- [/layout] ---
 
   // --- [buildings] ---
+  ctx.buildings = await createBuildings(ctx, (p) => progress(0.58 + p * 0.2, 'Laying brownstone and brick'));
+  ctx.engine.add(ctx.buildings, 25);
   // --- [/buildings] ---
 
   // --- [landmarks] ---
+  ctx.landmarkSystem = await buildLandmarks(ctx, (p) => progress(0.6 + p * 0.08, 'Gilding the State House dome'));
+  ctx.engine.add(ctx.landmarkSystem, 25);
   // --- [/landmarks] ---
 
   // --- [atmosphere] late: vegetation, water, street lights, weather (need ctx.world) ---
@@ -114,9 +122,19 @@ async function boot() {
   // --- [/characters] ---
 
   // --- [vehicles] player vehicles + traffic ---
+  {
+    const veh = createVehicles(ctx);
+    ctx.engine.add(veh.system, 40);
+    ctx.engine.add(veh.hazardSys, 41);
+    ctx.engine.add(veh.render, 950);
+  }
   // --- [/vehicles] ---
 
   // --- [gameplay] missions, economy, collectibles, save, audio ---
+  progress(0.93, 'Hiding medallions along the Freedom Trail');
+  const gameplay = createGameplay(ctx); // sets ctx.missions + ctx.audio
+  ctx.engine.add(gameplay.system, 500);
+  ctx.engine.add(gameplay.audio, 950); // listener follows the camera (after cameraRig @900)
   // --- [/gameplay] ---
 
   // --- [ui] late (HUD, menus, minimap) ---
