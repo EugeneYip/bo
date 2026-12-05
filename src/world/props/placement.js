@@ -61,6 +61,27 @@ export function planProps(ctx, opts = {}) {
   const treeOcc = new Occupancy();
   for (const t of ctx.vegetation?.trees || world.slots?.tree || []) treeOcc.add(t.x, t.z, 0.45 * Math.min(1.5, t.scale || 1));
   const free = (x, z, r) => occ.free(x, z, r) && treeOcc.free(x, z, r);
+  // building frontage: a lot polygon just behind the sidewalk (falls back to "not park / water")
+  const lotGrid = new Map();
+  const LOT_CELL = 32;
+  for (const lot of world.lots || []) {
+    if (!lot.poly?.length) continue;
+    let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
+    for (const q of lot.poly) {
+      x0 = Math.min(x0, q.x); x1 = Math.max(x1, q.x); z0 = Math.min(z0, q.z); z1 = Math.max(z1, q.z);
+    }
+    for (let i = Math.floor(x0 / LOT_CELL); i <= Math.floor(x1 / LOT_CELL); i++) {
+      for (let j = Math.floor(z0 / LOT_CELL); j <= Math.floor(z1 / LOT_CELL); j++) {
+        const k = i * 100003 + j;
+        let c = lotGrid.get(k);
+        if (!c) lotGrid.set(k, (c = []));
+        c.push(lot.poly);
+      }
+    }
+  }
+  const inLot = (x, z) => (lotGrid.get(Math.floor(x / LOT_CELL) * 100003 + Math.floor(z / LOT_CELL)) || []).some((poly) => pointInPoly(x, z, poly));
+  const hasFrontage = (x, z, nx, nz) =>
+    lotGrid.size ? inLot(x + nx * 2.5, z + nz * 2.5) || inLot(x + nx * 5, z + nz * 5) : !inPark(x + nx * 4, z + nz * 4) && !isWater(x + nx * 4, z + nz * 4);
   const inst = {};
   const signs = [];
   const panels = [];
@@ -587,7 +608,7 @@ export function planProps(ctx, opts = {}) {
         const walkable = (x, z, r = 0.4) => !onRoad(x, z, 0.55 + r) && !nearView(x, z, 3 + r);
         walkRoadSide(road, side, 11, bOff, 9 + (side > 0 ? 4 : 0), (p) => {
           if (nearIntersection(p.x, p.z, 6) || isWater(p.x, p.z) || inPark(p.x, p.z) || nearView(p.x, p.z, 3)) return;
-          if (inPark(p.x + p.nx * 4, p.z + p.nz * 4) || isWater(p.x + p.nx * 4, p.z + p.nz * 4)) return; // no shopfront here
+          if (!hasFrontage(p.x, p.z, p.nx, p.nz)) return; // no shopfront here
           const h = hash2(Math.round(p.x), Math.round(p.z), 17);
           const rot = faceRot(-p.nx, -p.nz);
           const y = walkY(p.x, p.z);
