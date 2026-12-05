@@ -155,6 +155,12 @@ float macroA = bNoise(vUvM * vec2(0.23, 0.31) + bId * 17.0);
 float macroB = bNoise(vUvM * vec2(0.9, 1.3) + 5.3);
 alb *= 0.84 + 0.24 * macroA + 0.1 * (macroB - 0.5);
 alb.r *= 1.0 + (bNoise(vUvM * 0.17 + 9.1) - 0.5) * 0.12;
+// stone / metal cladding: panel-to-panel tonal variation so large walls don't read as wallpaper
+if (!brickL && (vLayer < 3.5 || abs(vLayer - 10.0) < 0.5)) {
+  vec2 pc = floor(vUvM / vec2(1.52, 1.26));
+  float amp = vLayer > 0.5 && vLayer < 1.5 ? 0.08 : 0.16;
+  alb *= 1.0 - amp * 0.5 + amp * bHash(pc + bId * 31.0);
+}
 float gA = vMatP.w;
 float streak = bNoise(vec2(vUvM.x * 2.7, vWPos.y * 0.11)) * bNoise(vec2(vUvM.x * 0.61 + 3.1, vWPos.y * 0.045 + 1.7));
 float blot = bNoise(vec2(vUvM.x * 0.13, vWPos.y * 0.09) + vWPos.xz * 0.02);

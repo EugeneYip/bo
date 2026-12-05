@@ -377,14 +377,16 @@ function planTower(p, rng, d) {
   p.frame = skin === 'punched' ? rng.pick([FRAME.alu, FRAME.bronze, FRAME.white]) : skin === 'curtain' ? FRAME.alu : rng.pick([FRAME.alu, FRAME.bronze]);
   p.cellW = skin === 'curtain' ? 1.5 : skin === 'punched' ? rng.float(2.6, 3.4) : skin === 'grid' ? rng.float(1.5, 2.2) : 1.5;
   p.balconies = st === 'midrise_modern' && skin !== 'curtain' && rng.bool(0.5);
-  p.crown = st !== 'midrise_modern' && floorsN > 14 ? rng.weighted([['penthouse', 4], ['spire', 1], ['slant', 1]]) : 'penthouse';
+  p.crown = st !== 'midrise_modern' && floorsN > 14 ? rng.weighted([['penthouse', 3], ['stepped', 2.2], ['pyramid', 1.4], ['spire', 0.8], ['slant', 1]]) : 'penthouse';
+  p.crownLit = st !== 'midrise_modern' && floorsN > 12 && rng.bool(0.6);
+  p.crownMat = rng.pick([mat(L.SLATE, T(0.75, 0.78, 0.82), { grime: 0.2 }), mat(L.PAINT, T(0.42, 0.66, 0.56), { grime: 0.35 }), mat(L.POLISHED, T(0.32, 0.36, 0.42), { grime: 0 })]);
   const retail = p.retail || st === 'glass_modern';
   p.shop = retail && rng.bool(0.6) ? { sign: -1, awning: -1, blade: -1 } : null;
   p.kind = st === 'midrise_modern' || (st === 'highrise' && skin === 'punched') ? KIND.res : KIND.office;
   p.litP = p.kind === KIND.office ? 0.5 : 0.6;
   p.curtainP = p.kind === KIND.res ? 0.7 : 0.3;
   p.roofStuff = { hvac: true, antenna: rng.bool(0.5), tank: false };
-  p.top = totalH + 4;
+  p.top = totalH + (p.crown === 'spire' ? 45 : p.crown === 'pyramid' || p.crown === 'stepped' ? 22 : p.crown === 'slant' ? 14 : 9);
 }
 
 /** After all plans exist: record neighbor heights so party walls are only built where exposed. */
@@ -1722,12 +1724,57 @@ function emitTower(p, E) {
   const top = p.tiers[p.tiers.length - 1];
   const tw = top.x1 - top.x0, td = top.z1 - top.z0;
   const Ft = F.sub(top.x0, 0, top.z1, 0);
-  const ph = p.crown === 'penthouse' ? Math.min(7, 3 + tw * 0.12) : 5;
-  const ins = Math.min(4, tw * 0.2);
-  f.box(Ft, ins, tw - ins, top.y1, top.y1 + ph, -td + ins, -ins, E.grille, 1 | 2 | 16 | 32);
-  f.box(Ft, ins - 0.1, tw - ins + 0.1, top.y1 + ph, top.y1 + ph + 0.3, -td + ins - 0.1, -ins + 0.1, p.clad, 63);
-  if (p.crown === 'spire') {
-    f.box(Ft, tw / 2 - 0.25, tw / 2 + 0.25, top.y1 + ph, top.y1 + ph + 18, -td / 2 - 0.25, -td / 2 + 0.25, E.metal, 1 | 2 | 16 | 32);
+  const capM = p.skin === 'curtain' ? p.mullion : p.clad;
+  let yTop = top.y1;
+  // lit crown band just under the parapet (soft light strip, glows at night)
+  if (p.crownLit) {
+    const faces = [[Ft, tw], [Ft.right(tw, td), td], [Ft.back(tw, td), tw], [Ft.left(tw, td), td]];
+    for (const [Ff, len] of faces) E.s.rect(Ff, 0.3, len - 0.3, top.y1 - 0.75, top.y1 - 0.2, 0.09, E.atlas.lamp, 1);
+  }
+  if (p.crown === 'stepped' || p.crown === 'spire') {
+    // wedding-cake setbacks with their own window bands
+    let x0 = 0, x1 = tw, z0 = -td, z1 = 0;
+    const steps = p.crown === 'spire' ? 2 : 3;
+    for (let k = 0; k < steps; k++) {
+      const ix = (x1 - x0) * 0.14, iz = (z1 - z0) * 0.14;
+      x0 += ix; x1 -= ix; z0 += iz; z1 -= iz;
+      const h = Math.max(3.2, p.fh * (k === 0 ? 2 : 1.4));
+      const w = x1 - x0, d = z1 - z0;
+      const Fs = F.sub(top.x0 + x0, 0, top.z1 + z1, 0);
+      f.box(Fs, 0, w, yTop, yTop + h, -d, 0, capM, 1 | 2 | 16 | 32);
+      const { W, W2 } = winData(p, p.kind, 8, p.frame, 700 + k, 0, { solid: 1, tint: p.glassTint, depth: 6 });
+      W[0] = 0.8;
+      for (const [Ff, len] of [[Fs, w], [Fs.right(w, d), d], [Fs.back(w, d), w], [Fs.left(w, d), d]]) {
+        E.w.rect(Ff, 0.4, len - 0.4, yTop + 0.3, yTop + h - 0.5, 0.02, 0.4, yTop + 0.3, [1.5, h - 0.8, 1.5, h - 1.6], W, W2);
+      }
+      f.quadL(Fs, [[0, yTop + h, 0], [w, yTop + h, 0], [w, yTop + h, -d], [0, yTop + h, -d]], [0, 1, 0], E.tar, [0, 0, w, 0, w, d, 0, d]);
+      if (lod0) f.box(Fs, -0.08, w + 0.08, yTop + h - 0.05, yTop + h + 0.4, -d - 0.08, 0.08, capM, 1 | 2 | 4 | 16 | 32);
+      yTop += h;
+    }
+    if (p.crown === 'spire') {
+      const cx = top.x0 + (x0 + x1) / 2, cz = top.z1 + (z0 + z1) / 2;
+      const Fc = F.sub(cx, 0, cz, 0);
+      const r = Math.min(x1 - x0, z1 - z0) * 0.32;
+      f.cylinder(Fc, 0, 0, r, yTop, yTop + 3, E.metal, 8, true);
+      f.cone(Fc, 0, 0, r * 0.9, yTop + 3, yTop + 3 + Math.min(26, 6 + p.H * 0.12), E.metal, 8);
+      yTop += 3;
+    }
+  } else if (p.crown === 'pyramid') {
+    const ph = Math.min(16, Math.max(5, Math.min(tw, td) * 0.45));
+    const cx = tw / 2, cz = -td / 2;
+    const pm = p.crownMat;
+    const apex = [cx, top.y1 + ph, cz];
+    const pts = [[0, top.y1, 0], [tw, top.y1, 0], [tw, top.y1, -td], [0, top.y1, -td]];
+    for (let k = 0; k < 4; k++) {
+      const a = pts[k], b = pts[(k + 1) % 4];
+      const mx = (a[0] + b[0]) / 2 - cx, mz = (a[2] + b[2]) / 2 - cz;
+      const ml = Math.hypot(mx, mz), sl = Math.hypot(ml, ph);
+      const n = [(mx / ml) * (ph / sl), ml / sl, (mz / ml) * (ph / sl)];
+      const L0 = Math.hypot(b[0] - a[0], b[2] - a[2]);
+      f.triL(Ft, [a, b, apex], n, pm, [0, 0, L0, 0, L0 / 2, sl]);
+    }
+    if (lod0) f.box(Ft, cx - 0.12, cx + 0.12, top.y1 + ph - 0.3, top.y1 + ph + 3.5, cz - 0.12, cz + 0.12, E.metal, 1 | 2 | 16 | 32);
+    yTop = top.y1 + ph;
   } else if (p.crown === 'slant') {
     const sh = Math.min(12, tw * 0.4);
     const sl = Math.hypot(td, sh);
@@ -1736,11 +1783,33 @@ function emitTower(p, E) {
     f.triL(Fl, [[0, top.y1, 0], [td, top.y1, 0], [0, top.y1 + sh, 0]], [0, 0, 1], p.clad, [0, 0, td, 0, 0, sh]);
     f.triL(Fr, [[0, top.y1, 0], [td, top.y1, 0], [td, top.y1 + sh, 0]], [0, 0, 1], p.clad, [0, 0, td, 0, td, sh]);
     f.rect(Ft.back(tw, td), 0, tw, top.y1, top.y1 + sh, 0, p.clad);
+    yTop = top.y1 + sh;
   }
-  if (lod0 && p.roofStuff.antenna) {
+  // mechanical penthouse (louvered), set back from the edges, on every flat top
+  const flatTop = p.crown === 'penthouse' || p.crown === 'stepped';
+  let ph = 0;
+  if (flatTop) {
+    ph = Math.min(6.5, 3 + tw * 0.1);
+    const insX = Math.min(5, tw * 0.22), insZ = Math.min(5, td * 0.22);
+    const base = p.crown === 'stepped' ? yTop : top.y1;
+    const x0 = p.crown === 'stepped' ? tw * 0.34 : insX, x1 = p.crown === 'stepped' ? tw * 0.66 : tw - insX;
+    const z0 = p.crown === 'stepped' ? -td * 0.66 : -td + insZ, z1 = p.crown === 'stepped' ? -td * 0.34 : -insZ;
+    f.box(Ft, x0, x1, base, base + ph, z0, z1, E.grille, 1 | 2 | 16 | 32);
+    f.box(Ft, x0 - 0.15, x1 + 0.15, base + ph, base + ph + 0.35, z0 - 0.15, z1 + 0.15, capM, 63);
+    f.quadL(Ft, [[x0, base + ph + 0.35, z1], [x1, base + ph + 0.35, z1], [x1, base + ph + 0.35, z0], [x0, base + ph + 0.35, z0]], [0, 1, 0], E.tar, [0, 0, x1 - x0, 0, x1 - x0, z1 - z0, 0, z1 - z0]);
+    if (lod0) {
+      // louver fins on the long faces
+      for (let x = x0 + 0.6; x < x1 - 0.3; x += 0.7) f.box(Ft, x - 0.04, x + 0.04, base + 0.3, base + ph - 0.2, z1, z1 + 0.18, capM, 1 | 2 | 16);
+    }
+    yTop = base + ph;
+  }
+  if (lod0 && p.roofStuff.antenna && p.crown !== 'spire' && p.crown !== 'pyramid') {
     for (let k = 0; k < 2; k++) {
-      const ax = tw * (0.35 + k * 0.3), az = -td * 0.5;
-      f.box(Ft, ax - 0.06, ax + 0.06, top.y1 + ph, top.y1 + ph + 8 + k * 3, az - 0.06, az + 0.06, E.metal, 1 | 2 | 16 | 32);
+      const ax = tw * (0.4 + k * 0.2), az = -td * 0.5;
+      const mh = 6 + k * 4 + (p.index % 3) * 2;
+      f.box(Ft, ax - 0.1, ax + 0.1, yTop, yTop + mh, az - 0.1, az + 0.1, E.metal, 1 | 2 | 16 | 32);
+      for (let y = yTop + 2; y < yTop + mh - 0.5; y += 2.2) f.box(Ft, ax - 0.6, ax + 0.6, y, y + 0.06, az - 0.04, az + 0.04, E.metal, 1 | 2 | 4 | 8 | 16 | 32);
+      E.s.rect(Ft, ax - 0.18, ax + 0.18, yTop + mh, yTop + mh + 0.36, az + 0.11, E.atlas.lamp, 1);
     }
   }
   if (lod0) {
