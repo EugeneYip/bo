@@ -225,6 +225,13 @@ export function createBigMap(ui, ctx) {
       if (zoom) zf *= 1 + zoom * 0.03;
       if (pad.buttons[0]?.pressed && !loop._a) toggleWaypointAt(view.w / 2, view.h / 2);
       loop._a = pad.buttons[0]?.pressed;
+      const back = pad.buttons[1]?.pressed || pad.buttons[8]?.pressed || pad.buttons[9]?.pressed;
+      if (back && loop._b === false) {
+        loop._b = true;
+        ui.closeMap();
+        return;
+      }
+      loop._b = !!back;
       if (Math.abs(pad.axes[0]) > 0.2 || Math.abs(pad.axes[1]) > 0.2) el.classList.add('pad');
     }
     if (dx || dz) {
@@ -354,6 +361,7 @@ export function createBigMap(ui, ctx) {
       draw();
       requestAnimationFrame(() => el.classList.add('on'));
       if (ctx.params.has('capture')) el.classList.add('on');
+      loop._b = true; // ignore the button that opened the map until released
       if (!raf) raf = requestAnimationFrame(loop);
     },
     hide() {
@@ -380,7 +388,7 @@ export function createBigMap(ui, ctx) {
     },
     /** called from the HUD loop: keep the player marker live if the sim runs underneath */
     tick() {
-      if (open) dirty = true;
+      if (open) draw();
     },
     resize,
     redraw() {

@@ -47,7 +47,10 @@ export const VIEWS = {
   // [/vehicles]
   // [streetprops] views
   // [/streetprops]
-  // [ui] views
+  // [ui] views (title-screen postcard shots; the title animates between these)
+  menu_backbay: { camera: { pos: [-1070, 15.5, -455], target: [-710, 55, 125], fov: 44 }, time: 17.3 },
+  menu_statehouse: { camera: { pos: [52, 4.3, -27], target: [60, 22, -195], fov: 50 }, time: 16.6 },
+  menu_harbor: { camera: { pos: [1058, 7.7, -137], target: [810, 56, -287], fov: 46 }, time: 17.1 },
   // [/ui]
   // [gameplay] views
   // [/gameplay]
