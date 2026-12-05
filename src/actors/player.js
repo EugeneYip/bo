@@ -1,50 +1,117 @@
 import * as THREE from 'three';
 import { GROUP, groups } from '../core/physics.js';
+import { PARKS } from '../world/mapdata.js';
+import { pointInPoly, polyBounds } from '../world/geom.js';
+import { BONES, B, NB, PARENT } from './skeleton.js';
+import { buildBody } from './bodygen.js';
+import { buildHead } from './headgen.js';
+import { mergeParts, OPT } from './humangeo.js';
+import { createSkinnedHumanMaterial } from './humanmat.js';
+import {
+  Pose, animRig, locomotion, gaitParams, blendPose, applyLook, clamp, smooth,
+  clipPhone, clipCall, clipTalk, clipWave, clipCoffee, clipPhoto, clipSit, clipDrive, clipAir,
+  clipDown, clipGetUp, clipEnterVehicle, UPPER_MASK, ARMS_MASK, RIGHT_ARM_MASK,
+} from './anim.js';
 
-// PLACEHOLDER player (capsule). Owned by the characters agent, who replaces the visual with a
-// procedural rigged human and full animation. Public contract (keep stable):
-//   ctx.player.position     THREE.Vector3 (feet position)
-//   ctx.player.heading      yaw radians (0 = facing north / -z)
-//   ctx.player.velocity     THREE.Vector3
-//   ctx.player.teleport(x, z, heading)
-//   ctx.player.setActive(bool)   hide + disable when the player is inside a vehicle
-//   ctx.player.getCameraTarget(out)
-//   ctx.player.cameraProfile
-//   ctx.player.object       THREE.Object3D root
-//   ctx.player.rigidBody    Rapier body (excluded from camera ray casts)
+// The player: a procedural, skinned protagonist (navy field jacket, jeans, white sneakers) on the
+// shared human skeleton, driven by a responsive third-person controller.
+//
+// Public contract (stable, see ARCHITECTURE.md):
+//   position (feet, Vector3), heading (0 = north/-z), velocity (Vector3), teleport(x, z, heading),
+//   setActive(bool), getCameraTarget(out), cameraProfile, object (root Object3D), rigidBody, health
+// Additions:
+//   stamina 0..1, maxHealth, grounded, speed, bones (name -> THREE.Bone, attach props to hands),
+//   damage(amount, source), heal(n), knockdown(dirX, dirZ)
+//   playAction(name, opts) -> Promise   names: 'wave' | 'phone' | 'call' | 'talk' | 'photo' | 'coffee'
+//       (upper-body, opts.duration seconds, Infinity = until stopAction), 'sit' {x,z,heading,seatH},
+//       'enterVehicle' {door:{x,z}, seat:{x,y,z}, heading, duration}, 'exitVehicle' {door:{x,z}, heading},
+//       'drive' {steer?: () => -1..1} (holds the driving pose until stopAction), 'knockdown' {dirX,dirZ},
+//       'getUp'
+//   stopAction()  ends the current looping action (resolves its promise)
+// Events: 'player:footstep' { surface, position, foot, speed }, 'player:damage' (amount),
+//         'player:land' { speed }, 'player:jump'
+
+export const PLAYER_SPEC = { type: 'm', build: 0.15, top: 'jacket', bottom: 'jeans', shoes: 'sneakers', opts: [] };
+const PLAYER_PALETTE = ['#c4957a', '#2a1c13', '#1d2a4a', '#d8d4cc', '#3d5878', '#f1f0ec', '#c9cbcf', '#7d2a2a', '#4b3424', '#262626'];
+
+const parkBoxes = PARKS.filter((p) => p.kind !== 'plaza').map((p) => ({ p, b: polyBounds(p.poly) }));
+export function surfaceAt(ctx, x, y, z) {
+  if (ctx.world?.surfaceAt) return ctx.world.surfaceAt(x, z);
+  for (const { p, b } of parkBoxes) if (x > b.minX && x < b.maxX && z > b.minZ && z < b.maxZ && pointInPoly(x, z, p.poly)) return 'grass';
+  return y > 0.08 ? 'sidewalk' : 'road';
+}
+
+export function buildPlayerMesh() {
+  const body = buildBody(PLAYER_SPEC, 'hero');
+  const head = buildHead({ sex: 'm', hair: 'quiff' }, 'hero');
+  const geo = mergeParts([...body.parts, ...head.parts]);
+  const pal = PLAYER_PALETTE.map((h, i) => {
+    const c = new THREE.Color(h);
+    return new THREE.Vector4(c.r, c.g, c.b, i === 1 ? 1 : 1);
+  });
+  const rig = body.rig;
+  const mat = createSkinnedHumanMaterial(pal, rig.v(B.head));
+  const mesh = new THREE.SkinnedMesh(geo, mat);
+  const bones = BONES.map(([name]) => {
+    const b = new THREE.Bone();
+    b.name = name;
+    return b;
+  });
+  for (let i = 0; i < NB; i++) {
+    const p = PARENT[i];
+    const pp = p >= 0 ? rig.pos.subarray(p * 3, p * 3 + 3) : [0, 0, 0];
+    bones[i].position.set(rig.pos[i * 3] - pp[0], rig.pos[i * 3 + 1] - pp[1], rig.pos[i * 3 + 2] - pp[2]);
+    if (p >= 0) bones[p].add(bones[i]);
+  }
+  mesh.add(bones[0]);
+  mesh.updateMatrixWorld(true);
+  const skeleton = new THREE.Skeleton(bones);
+  mesh.bind(skeleton);
+  mesh.castShadow = true;
+  mesh.receiveShadow = true;
+  mesh.frustumCulled = false;
+  return { mesh, bones, rig, material: mat, uniforms: mat.userData.uniforms };
+}
 
 export function createPlayer(ctx) {
   const { scene } = ctx.engine;
   const { RAPIER, world } = ctx.physics;
-  const radius = 0.32, halfHeight = 0.55;
+  const radius = 0.3, halfHeight = 0.56;
 
   const object = new THREE.Group();
-  const body = new THREE.Mesh(
-    new THREE.CapsuleGeometry(radius, halfHeight * 2, 6, 12),
-    new THREE.MeshStandardMaterial({ color: 0x1d2b4a, roughness: 0.7 }),
-  );
-  body.position.y = halfHeight + radius;
-  body.castShadow = true;
-  object.add(body);
-  const nose = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.1, 0.25), new THREE.MeshStandardMaterial({ color: 0xc8102e }));
-  nose.position.set(0, 1.55, -0.3);
-  object.add(nose);
+  object.name = 'player';
+  const built = buildPlayerMesh();
+  object.add(built.mesh);
   scene.add(object);
+  const ar = animRig(built.rig);
+  const boneMap = Object.fromEntries(built.bones.map((b) => [b.name, b]));
+  const hipsBind = new THREE.Vector3().copy(built.bones[B.hips].position);
 
   const rigidBody = world.createRigidBody(RAPIER.RigidBodyDesc.kinematicPositionBased().setTranslation(0, 2, 0));
   const collider = world.createCollider(
     RAPIER.ColliderDesc.capsule(halfHeight, radius).setCollisionGroups(groups(GROUP.PLAYER, 0xffff & ~GROUP.PLAYER & ~GROUP.TRIGGER)),
     rigidBody,
   );
-  const controller = world.createCharacterController(0.05);
-  controller.enableAutostep(0.45, 0.2, true);
-  controller.enableSnapToGround(0.4);
-  controller.setMaxSlopeClimbAngle((50 * Math.PI) / 180);
+  const controller = world.createCharacterController(0.04);
+  controller.enableAutostep(0.42, 0.18, true);
+  controller.enableSnapToGround(0.45);
+  controller.setMaxSlopeClimbAngle((48 * Math.PI) / 180);
+  controller.setMinSlopeSlideAngle((38 * Math.PI) / 180);
   controller.setApplyImpulsesToDynamicBodies(true);
+
+  // animation state
+  const pose = new Pose(), tmp = new Pose(), over = new Pose();
+  const anim = { phase: 0, idleT: 0, air: 0, land: 0, look: 0, lookYaw: 0, lookPitch: 0, upper: 0, full: 0, turnLean: 0, stepping: 0, lastT: [0, 0.5] };
+  let action = null; // { name, t, dur, opts, resolve, full, upper }
+  let coyote = 0, jumpBuf = 0, airTime = 0, fallSpeed = 0;
+  let staminaDelay = 0, exhausted = false;
+  const desired = new THREE.Vector3();
 
   const player = {
     name: 'player',
     object,
+    mesh: built.mesh,
+    bones: boneMap,
     rigidBody,
     collider,
     position: new THREE.Vector3(),
@@ -52,15 +119,23 @@ export function createPlayer(ctx) {
     heading: 0,
     active: true,
     grounded: true,
-    cameraProfile: { distance: 4.4, height: 1.7, lookHeight: 1.45, fov: 62, lag: 20 },
+    speed: 0,
+    health: 100,
+    maxHealth: 100,
+    stamina: 1,
+    locked: false,
+    cameraProfile: { distance: 3.7, height: 1.62, lookHeight: 1.42, fov: 60, lag: 16 },
     teleport(x, z, heading = 0) {
-      player.position.set(x, 0.05, z);
+      const y = (ctx.world?.groundHeight?.(x, z) ?? 0) + 0.05;
+      player.position.set(x, y, z);
       player.heading = heading;
       player.velocity.set(0, 0, 0);
-      rigidBody.setNextKinematicTranslation({ x, y: 0.05 + halfHeight + radius, z });
-      rigidBody.setTranslation({ x, y: 0.05 + halfHeight + radius, z }, true);
+      rigidBody.setNextKinematicTranslation({ x, y: y + halfHeight + radius, z });
+      rigidBody.setTranslation({ x, y: y + halfHeight + radius, z }, true);
       object.position.copy(player.position);
       object.rotation.y = heading;
+      anim.phase = 0;
+      anim.air = 0;
       if (ctx.cameraRig) {
         ctx.cameraRig.yaw = heading;
         ctx.cameraRig.pitch = 0.12;
@@ -73,51 +148,329 @@ export function createPlayer(ctx) {
       collider.setEnabled(on);
     },
     getCameraTarget(out) {
-      return out.copy(object.position);
+      out.copy(object.position);
+      // gentle over-the-shoulder framing: shift the focus to the camera's right
+      const yaw = ctx.cameraRig ? ctx.cameraRig.yaw : player.heading;
+      out.x += Math.cos(yaw) * 0.16;
+      out.z -= Math.sin(yaw) * 0.16;
+      return out;
+    },
+    damage(amount, source) {
+      if (amount <= 0 || player.health <= 0) return;
+      player.health = Math.max(0, player.health - amount);
+      ctx.events.emit('player:damage', amount, source);
+    },
+    heal(n) {
+      player.health = Math.min(player.maxHealth, player.health + n);
+    },
+    knockdown(dirX = 0, dirZ = 1) {
+      return player.playAction('knockdown', { dirX, dirZ });
+    },
+    playAction(name, opts = {}) {
+      if (action) finishAction(false);
+      return new Promise((resolve) => {
+        const upperNames = { wave: 2.2, phone: Infinity, call: Infinity, talk: 4, photo: 3, coffee: Infinity };
+        const a = { name, t: 0, opts, resolve, dur: opts.duration ?? upperNames[name] ?? 1.2, full: !(name in upperNames) };
+        if (name === 'enterVehicle') {
+          a.dur = opts.duration ?? 1.25;
+          a.from = player.position.clone();
+          a.fromH = player.heading;
+          a.to = opts.seat ? new THREE.Vector3(opts.seat.x, opts.seat.y ?? player.position.y, opts.seat.z) : player.position.clone();
+          a.door = opts.door ? new THREE.Vector3(opts.door.x, player.position.y, opts.door.z) : a.from.clone();
+          a.toH = opts.heading ?? player.heading;
+        } else if (name === 'exitVehicle') {
+          a.dur = opts.duration ?? 1.1;
+          a.to = opts.door ? new THREE.Vector3(opts.door.x, 0, opts.door.z) : player.position.clone();
+          a.toH = opts.heading ?? player.heading;
+          player.setActive(true);
+        } else if (name === 'drive') {
+          a.dur = Infinity;
+        } else if (name === 'sit') {
+          a.dur = opts.duration ?? Infinity;
+          if (opts.x != null) player.teleport(opts.x, opts.z, opts.heading ?? player.heading);
+        } else if (name === 'knockdown') {
+          a.dur = 3.2;
+          const h = player.heading;
+          // fall backwards if hit from the front
+          const fx = -Math.sin(h), fz = -Math.cos(h);
+          a.dir = (opts.dirX ?? 0) * fx + (opts.dirZ ?? 1) * fz > 0 ? -1 : 1;
+          player.velocity.set((opts.dirX || 0) * 3, 2, (opts.dirZ || 0) * 3);
+        } else if (name === 'getUp') {
+          a.dur = 1.4;
+          a.dir = 1;
+        }
+        action = a;
+        player.locked = a.full;
+      });
+    },
+    stopAction() {
+      if (action) finishAction(true);
+    },
+    get action() {
+      return action ? action.name : null;
     },
     fixedUpdate(dt) {
       if (!player.active) return;
       const input = ctx.input;
+      const blocked = ctx.ui?.modalOpen || player.locked;
       const yaw = ctx.cameraRig ? ctx.cameraRig.yaw : player.heading;
-      const mx = input.axis('moveX'), my = input.axis('moveY');
-      const speed = input.down('sprint') ? 6.2 : 2.6;
-      // camera-relative move: forward = direction camera looks (yaw + PI)
-      const fx = -Math.sin(yaw), fz = -Math.cos(yaw);
-      const rx = -fz, rz = fx;
-      let vx = (fx * my + rx * mx) * speed;
-      let vz = (fz * my + rz * mx) * speed;
+      let mx = blocked ? 0 : input.axis('moveX'), my = blocked ? 0 : input.axis('moveY');
       const len = Math.hypot(mx, my);
       if (len > 1) {
-        vx /= len;
-        vz /= len;
+        mx /= len;
+        my /= len;
       }
-      const k = 1 - Math.exp(-dt * 10);
-      player.velocity.x += (vx - player.velocity.x) * k;
-      player.velocity.z += (vz - player.velocity.z) * k;
-      if (player.grounded && input.down('jump')) player.velocity.y = 4.6;
-      player.velocity.y -= 9.81 * 1.6 * dt;
-      const desired = { x: player.velocity.x * dt, y: player.velocity.y * dt, z: player.velocity.z * dt };
-      controller.computeColliderMovement(collider, desired);
-      const mv = controller.computedMovement();
-      player.grounded = controller.computedGrounded();
-      if (player.grounded && player.velocity.y < 0) player.velocity.y = 0;
-      const t = rigidBody.translation();
-      const next = { x: t.x + mv.x, y: t.y + mv.y, z: t.z + mv.z };
-      if (next.y < halfHeight + radius - 0.5) next.y = halfHeight + radius; // never fall through the world
-      rigidBody.setNextKinematicTranslation(next);
-      player.position.set(next.x, next.y - halfHeight - radius, next.z);
-      const hs = Math.hypot(player.velocity.x, player.velocity.z);
-      if (hs > 0.3) {
-        const target = Math.atan2(-player.velocity.x, -player.velocity.z);
-        let d = target - player.heading;
+      const mag = Math.min(1, len);
+      // camera-relative move: forward = direction the camera looks
+      const fx = -Math.sin(yaw), fz = -Math.cos(yaw);
+      const rx = -fz, rz = fx;
+      desired.set(fx * my + rx * mx, 0, fz * my + rz * mx);
+      if (desired.lengthSq() > 1e-6) desired.normalize();
+      // speeds & stamina
+      const wantSprint = !blocked && input.down('sprint') && mag > 0.5;
+      if (wantSprint && !exhausted) {
+        player.stamina = Math.max(0, player.stamina - dt * 0.16);
+        staminaDelay = 0.9;
+        if (player.stamina <= 0) exhausted = true;
+      } else {
+        staminaDelay -= dt;
+        if (staminaDelay <= 0) player.stamina = Math.min(1, player.stamina + dt * 0.22);
+        if (player.stamina > 0.35) exhausted = false;
+      }
+      const sprinting = wantSprint && !exhausted;
+      const walk = 1.9, jog = 3.7, sprint = 6.4;
+      const target = mag < 0.05 ? 0 : sprinting ? sprint : wantSprint ? jog : walk * (mag < 0.6 ? 0.65 + mag * 0.5 : 1);
+      // acceleration curves
+      const hv = new THREE.Vector2(player.velocity.x, player.velocity.z);
+      const cur = hv.length();
+      const g = player.grounded ? 1 : 0.35;
+      let next = cur;
+      if (target > cur) next = Math.min(target, cur + dt * g * (cur < 2 ? 7 : sprinting ? 9 : 6));
+      else next = Math.max(target, cur - dt * g * (target === 0 ? 11 : 6));
+      // steer the velocity direction toward the desired direction (tight at low speed)
+      let dirx = cur > 0.05 ? hv.x / cur : desired.x, dirz = cur > 0.05 ? hv.y / cur : desired.z;
+      if (mag > 0.05) {
+        const a0 = Math.atan2(dirx, dirz), a1 = Math.atan2(desired.x, desired.z);
+        let d = a1 - a0;
         d = Math.atan2(Math.sin(d), Math.cos(d));
-        player.heading += d * Math.min(1, dt * 12);
+        if (Math.abs(d) > 2.4 && cur > 3.5) next = Math.max(0, next - dt * 14); // hard reversal: brake first
+        const rate = (player.grounded ? 1 : 0.3) * (cur < 2 ? 14 : cur < 4 ? 8 : 5);
+        const step = clamp(d, -rate * dt, rate * dt);
+        const a = a0 + step;
+        dirx = Math.sin(a);
+        dirz = Math.cos(a);
       }
+      player.velocity.x = dirx * next;
+      player.velocity.z = dirz * next;
+      // jump with coyote time + input buffer
+      coyote = player.grounded ? 0.12 : coyote - dt;
+      jumpBuf = !blocked && input.pressed('jump') ? 0.14 : jumpBuf - dt;
+      if (jumpBuf > 0 && coyote > 0) {
+        player.velocity.y = 4.9;
+        coyote = 0;
+        jumpBuf = 0;
+        player.grounded = false;
+        ctx.events.emit('player:jump');
+      }
+      player.velocity.y -= 9.81 * 1.75 * dt;
+      if (player.velocity.y < -30) player.velocity.y = -30;
+      const mv = { x: player.velocity.x * dt, y: player.velocity.y * dt, z: player.velocity.z * dt };
+      controller.computeColliderMovement(collider, mv);
+      const m = controller.computedMovement();
+      const wasGrounded = player.grounded;
+      player.grounded = controller.computedGrounded();
+      if (!player.grounded) {
+        airTime += dt;
+        fallSpeed = Math.max(fallSpeed, -player.velocity.y);
+      }
+      if (player.grounded && player.velocity.y < 0) {
+        if (!wasGrounded && airTime > 0.12) {
+          anim.land = clamp(fallSpeed / 9, 0.25, 1);
+          ctx.events.emit('player:land', { speed: fallSpeed });
+          if (fallSpeed > 13) player.damage((fallSpeed - 13) * 9, 'fall');
+          if (fallSpeed > 18) player.knockdown(0, 1);
+        }
+        player.velocity.y = 0;
+        airTime = 0;
+        fallSpeed = 0;
+      }
+      // blocked by walls: keep velocity consistent with actual motion
+      if (dt > 0 && player.grounded) {
+        const ax = m.x / dt, az = m.z / dt;
+        const want = Math.hypot(player.velocity.x, player.velocity.z);
+        const got = Math.hypot(ax, az);
+        if (got < want * 0.6) {
+          player.velocity.x = ax;
+          player.velocity.z = az;
+        }
+      }
+      const t = rigidBody.translation();
+      const nx = { x: t.x + m.x, y: t.y + m.y, z: t.z + m.z };
+      const gh = ctx.world?.groundHeight?.(nx.x, nx.z) ?? 0;
+      if (nx.y < gh + halfHeight + radius - 0.6) {
+        nx.y = gh + halfHeight + radius; // never fall through the world
+        player.velocity.y = 0;
+      }
+      rigidBody.setNextKinematicTranslation(nx);
+      player.position.set(nx.x, nx.y - halfHeight - radius, nx.z);
+      player.speed = Math.hypot(player.velocity.x, player.velocity.z);
+      // facing follows the velocity
+      if (player.speed > 0.25 && !player.locked) {
+        const tgt = Math.atan2(-player.velocity.x, -player.velocity.z);
+        let d = tgt - player.heading;
+        d = Math.atan2(Math.sin(d), Math.cos(d));
+        const turn = d * Math.min(1, dt * (player.speed < 2.5 ? 11 : 8));
+        player.heading += turn;
+        anim.turnRate = turn / dt;
+      } else anim.turnRate = 0;
     },
-    update() {
+    update(dt) {
       object.position.copy(player.position);
       object.rotation.y = player.heading;
+      animate(dt);
+      // camera feel: pull back + widen while sprinting
+      const sp = smooth(3.5, 6.2, player.speed);
+      const cp = player.cameraProfile;
+      cp.distance += (3.7 + sp * 0.75 - cp.distance) * Math.min(1, dt * 3);
+      cp.lookHeight += (1.42 - sp * 0.08 - cp.lookHeight) * Math.min(1, dt * 3);
+      if (ctx.cameraRig && ctx.cameraRig.target === player) ctx.cameraRig.fovKick += (sp * 7 - ctx.cameraRig.fovKick) * Math.min(1, dt * 3);
+    },
+    dispose() {
+      scene.remove(object);
+      built.mesh.geometry.dispose();
+      built.material.dispose();
+      world.removeCharacterController(controller);
+      world.removeRigidBody(rigidBody);
     },
   };
+
+  function finishAction(stopped) {
+    const a = action;
+    action = null;
+    player.locked = false;
+    if (a?.name === 'enterVehicle' && !stopped && a.opts.hideOnSeat !== false) {
+      /* the vehicles system decides visibility via setActive */
+    }
+    a?.resolve?.(!stopped);
+  }
+
+  function animate(dt) {
+    const v = player.speed;
+    const { f } = gaitParams(v, ar.legLen);
+    const turnStep = clamp(Math.abs(anim.turnRate || 0) / 3, 0, 1) * (1 - smooth(0.3, 0.8, v));
+    anim.stepping += ((v > 0.05 ? 1 : turnStep > 0.15 ? 1 : 0) - anim.stepping) * Math.min(1, dt * 6);
+    const rate = v > 0.05 ? f : turnStep > 0.15 ? 1.6 : 0;
+    const prev = anim.phase;
+    anim.phase = (anim.phase + rate * dt) % 1;
+    anim.idleT += dt;
+    // footsteps at heel strike
+    if (player.grounded && rate > 0 && dt > 0) {
+      for (let i = 0; i < 2; i++) {
+        const o = i * 0.5;
+        const a0 = (prev + o) % 1, a1 = (anim.phase + o) % 1;
+        if (a1 < a0) {
+          const side = i === 0 ? -1 : 1;
+          const fx = player.position.x + Math.cos(player.heading) * side * 0.1;
+          const fz = player.position.z - Math.sin(player.heading) * side * 0.1;
+          ctx.events.emit('player:footstep', { surface: surfaceAt(ctx, fx, player.position.y, fz), position: new THREE.Vector3(fx, player.position.y, fz), foot: side < 0 ? 'left' : 'right', speed: v });
+        }
+      }
+    }
+    // turning lean
+    anim.turnLean += (clamp((anim.turnRate || 0) * v * 0.012, -0.18, 0.18) - anim.turnLean) * Math.min(1, dt * 5);
+    // base locomotion
+    const crouch = anim.land > 0 ? anim.land * 0.13 * Math.sin(Math.min(1, anim.land) * Math.PI * 0.5) : 0;
+    anim.land = Math.max(0, anim.land - dt * 3.2);
+    locomotion(pose, ar, { phase: anim.phase, speed: v, idleT: anim.idleT, style: { swing: 1, bounce: 1, crouch }, turnLean: anim.turnLean, lean: 0, stepping: Math.max(anim.stepping, smooth(0.04, 0.5, v)) });
+    // air / landing
+    const inAir = !player.grounded && airTime > 0.08;
+    anim.air += ((inAir ? 1 : 0) - anim.air) * Math.min(1, dt * (inAir ? 10 : 14));
+    if (anim.air > 0.01) {
+      clipAir(tmp, ar, player.velocity.y, anim.idleT);
+      blendPose(pose, pose, tmp, anim.air);
+    }
+    // actions
+    if (action) {
+      const a = action;
+      a.t += dt;
+      const k = a.t;
+      over.copy(pose);
+      let w = 1;
+      switch (a.name) {
+        case 'wave': clipWave(over, k); blendPose(pose, pose, over, envelope(a), RIGHT_ARM_MASK); break;
+        case 'phone': clipPhone(over, k); blendPose(pose, pose, over, envelope(a), UPPER_MASK); break;
+        case 'call': clipCall(over, k); blendPose(pose, pose, over, envelope(a), UPPER_MASK); break;
+        case 'talk': clipTalk(over, k, 1); blendPose(pose, pose, over, envelope(a), UPPER_MASK); break;
+        case 'photo': clipPhoto(over, k); blendPose(pose, pose, over, envelope(a), UPPER_MASK); break;
+        case 'coffee': clipCoffee(over, k); blendPose(pose, pose, over, envelope(a), RIGHT_ARM_MASK); break;
+        case 'sit': clipSit(over, ar, k, a.opts.seatH ?? 0.45, 0); blendPose(pose, pose, over, smooth(0, 0.6, k)); break;
+        case 'drive': clipDrive(over, ar, a.opts.steer ? a.opts.steer() : 0, k); pose.copy(over); break;
+        case 'enterVehicle': {
+          const s = clamp(k / a.dur, 0, 1);
+          clipEnterVehicle(over, ar, s);
+          pose.copy(over);
+          // root motion: step to the door, then slide into the seat
+          const p1 = smooth(0, 0.3, s), p2 = smooth(0.3, 0.95, s);
+          const x = a.from.x + (a.door.x - a.from.x) * p1 + (a.to.x - a.door.x) * p2;
+          const z = a.from.z + (a.door.z - a.from.z) * p1 + (a.to.z - a.door.z) * p2;
+          const y = a.from.y + (a.to.y - a.from.y) * p2;
+          let dh = a.toH - a.fromH;
+          dh = Math.atan2(Math.sin(dh), Math.cos(dh));
+          player.heading = a.fromH + dh * smooth(0.15, 0.7, s);
+          player.teleportSoft(x, y, z);
+          break;
+        }
+        case 'exitVehicle': {
+          const s = clamp(k / a.dur, 0, 1);
+          clipEnterVehicle(over, ar, 1 - s);
+          pose.copy(over);
+          break;
+        }
+        case 'knockdown': {
+          const fall = smooth(0, 0.55, k);
+          if (k < 2.0) {
+            clipDown(over, ar, fall, a.dir, k);
+          } else {
+            clipGetUp(over, ar, clamp((k - 2.0) / 1.2, 0, 1), a.dir);
+          }
+          pose.copy(over);
+          break;
+        }
+        case 'getUp': clipGetUp(over, ar, clamp(k / a.dur, 0, 1), 1); pose.copy(over); break;
+        default: w = 0;
+      }
+      if (k >= a.dur) finishAction(false);
+      void w;
+    }
+    // head look toward where the camera is looking
+    const cy = ctx.cameraRig ? ctx.cameraRig.yaw : player.heading;
+    let rel = cy - player.heading;
+    rel = Math.atan2(Math.sin(rel), Math.cos(rel));
+    const canLook = !action?.full && player.grounded;
+    const lw = canLook ? (1 - smooth(2.0, 2.7, Math.abs(rel))) * (1 - smooth(3, 6, v) * 0.6) : 0;
+    anim.lookYaw += (clamp(rel, -1.0, 1.0) - anim.lookYaw) * Math.min(1, dt * 4);
+    anim.look += (lw - anim.look) * Math.min(1, dt * 3);
+    const cp = ctx.cameraRig ? -(ctx.cameraRig.pitch - 0.15) * 0.6 : 0;
+    applyLook(pose, anim.lookYaw, cp, anim.look * 0.75);
+    applyPose();
+  }
+  function envelope(a) {
+    const inn = smooth(0, 0.3, a.t);
+    const out = a.dur === Infinity ? 1 : 1 - smooth(a.dur - 0.35, a.dur, a.t);
+    return inn * out;
+  }
+  player.teleportSoft = (x, y, z) => {
+    player.position.set(x, y, z);
+    rigidBody.setNextKinematicTranslation({ x, y: y + halfHeight + radius, z });
+    object.position.copy(player.position);
+  };
+  function applyPose() {
+    const bones = built.bones;
+    for (let i = 0; i < NB; i++) bones[i].quaternion.fromArray(pose.q, i * 4);
+    bones[B.hips].position.set(hipsBind.x + pose.hip[0], hipsBind.y + pose.hip[1], hipsBind.z + pose.hip[2]);
+  }
+  void OPT;
+  void ARMS_MASK;
+  void clipTalk;
   return player;
 }

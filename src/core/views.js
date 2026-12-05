@@ -42,6 +42,10 @@ export const VIEWS = {
   // [atmosphere] views
   // [/atmosphere]
   // [characters] views
+  char_closeup: { player: { x: 222, z: -118, heading: 1.13 }, camera: { pos: [219.86, 1.62, -117.62], target: [222, 1.3, -118], fov: 40 }, time: 16.4 },
+  char_full: { player: { x: 222, z: -118, heading: 1.13 }, camera: { pos: [218.6, 1.3, -117.3], target: [222, 0.92, -118], fov: 45 }, time: 16.4 },
+  char_crowd: { player: { x: 238, z: -40, heading: 0.0 }, time: 16.3, characters: { stage: 'crowd' } },
+  char_jogger: { player: { x: 238, z: -60, heading: 0.0 }, time: 16.6, characters: { stage: 'jogger' } },
   // [/characters]
   // [vehicles] views
   // [/vehicles]

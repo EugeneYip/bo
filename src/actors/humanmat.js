@@ -1,0 +1,278 @@
+import * as THREE from 'three';
+import { faceTexture, fabricTexture } from './headgen.js';
+import { NB } from './skeleton.js';
+
+// Human materials. One MeshStandardMaterial-based shader for every procedural human:
+//   * per-vertex palette REGION (skin, hair, top, bottom, shoes...) -> per-instance colors
+//   * per-vertex MATERIAL id -> procedural fabric detail (denim twill, knit ribs, wool, nylon, leather),
+//     roughness/metalness, screen-space bump
+//   * projected face texture (eyes, brows, lips, lash lines) and wet eyes
+//   * baked SDF ambient occlusion
+// Two skinning paths:
+//   'skinned' : THREE.SkinnedMesh (player) — palette from uniforms.
+//   'crowd'   : InstancedBufferGeometry; bone matrices + palette per instance live in a float
+//               texture (one row per pedestrian) and are applied in the vertex shader.
+
+export const ROW = { XFORM: 0, PAL: 3, MISC: 13, BONES: 16 };
+export const ROW_W = ROW.BONES + NB * 3;
+
+const VERT_PARS = /* glsl */ `
+attribute vec4 aInfo;
+attribute float aOpt;
+varying vec4 vInfo;
+varying vec3 vPal;
+varying vec3 vRest;
+varying vec3 vRestN;
+varying vec3 vSkinC;
+varying vec4 vHairC;
+varying vec3 vIrisC;
+float hHidden;
+vec3 fixedRegion(float r, vec3 fallback) {
+  if (r > 12.5) return vec3(0.05, 0.09, 0.14);
+  if (r > 11.5) return vec3(0.55, 0.56, 0.58);
+  if (r > 10.5) return vec3(0.82, 0.81, 0.78);
+  if (r > 9.5) return vec3(0.025, 0.025, 0.028);
+  return fallback;
+}
+float optVisible(float opt, float mask) {
+  if (opt < 0.5) return 1.0;
+  return mod(floor(mask / exp2(opt - 1.0) + 0.001), 2.0);
+}
+#ifdef HUMAN_CROWD
+  attribute float aRow;
+  attribute vec4 skinIndex;
+  attribute vec4 skinWeight;
+  uniform highp sampler2D uBones;
+  uniform vec3 uBind[${NB}];
+  vec4 rowTex(int r, int t) { return texelFetch(uBones, ivec2(t, r), 0); }
+  vec3 xfp(vec4 a, vec4 b, vec4 c, vec3 p) { return vec3(dot(a.xyz, p) + a.w, dot(b.xyz, p) + b.w, dot(c.xyz, p) + c.w); }
+  vec3 xfn(vec4 a, vec4 b, vec4 c, vec3 n) { return vec3(dot(a.xyz, n), dot(b.xyz, n), dot(c.xyz, n)); }
+  void crowdSkin(out vec3 pos, out vec3 nrm) {
+    int r = int(aRow + 0.5);
+    pos = vec3(0.0); nrm = vec3(0.0);
+    for (int k = 0; k < 4; k++) {
+      float w = skinWeight[k];
+      if (w <= 0.0) continue;
+      int bi = int(skinIndex[k] + 0.5);
+      int t = ${ROW.BONES} + bi * 3;
+      vec4 a = rowTex(r, t), b = rowTex(r, t + 1), c = rowTex(r, t + 2);
+      pos += w * xfp(a, b, c, position - uBind[bi]);
+      nrm += w * xfn(a, b, c, normal);
+    }
+    vec4 a = rowTex(r, 0), b = rowTex(r, 1), c = rowTex(r, 2);
+    pos = xfp(a, b, c, pos);
+    nrm = normalize(xfn(a, b, c, nrm));
+    hHidden = 1.0 - optVisible(aOpt, rowTex(r, ${ROW.MISC}).x);
+  }
+  void crowdVaryings() {
+    int r = int(aRow + 0.5);
+    float region = aInfo.x;
+    vec3 pal = region < 9.5 ? rowTex(r, ${ROW.PAL} + int(region + 0.5)).rgb : vec3(1.0);
+    vPal = fixedRegion(region, pal) * aInfo.w;
+    vSkinC = rowTex(r, ${ROW.PAL}).rgb;
+    vHairC = rowTex(r, ${ROW.PAL} + 1);
+    vIrisC = rowTex(r, ${ROW.PAL} + 8).rgb;
+  }
+#else
+  uniform vec4 uPalette[10];
+  uniform vec4 uMisc;
+#endif
+`;
+
+const FRAG_PARS = /* glsl */ `
+uniform sampler2D uFab;
+uniform sampler2D uFace;
+uniform vec3 uHeadBind;
+varying vec4 vInfo;
+varying vec3 vPal;
+varying vec3 vRest;
+varying vec3 vRestN;
+varying vec3 vSkinC;
+varying vec4 vHairC;
+varying vec3 vIrisC;
+float hBump;
+float hRough;
+float hMetal;
+vec3 hEmissive;
+vec4 fabTri(vec3 p, vec3 n, float s) {
+  vec3 w = pow(abs(n), vec3(4.0));
+  w /= (w.x + w.y + w.z + 1e-5);
+  return texture2D(uFab, p.yz * s) * w.x + texture2D(uFab, p.xz * s) * w.y + texture2D(uFab, p.xy * s) * w.z;
+}
+vec3 hPerturb(vec3 surf_pos, vec3 surf_norm, vec2 dHdxy, float faceDir) {
+  vec3 vSigmaX = dFdx(surf_pos.xyz);
+  vec3 vSigmaY = dFdy(surf_pos.xyz);
+  vec3 R1 = cross(vSigmaY, surf_norm);
+  vec3 R2 = cross(surf_norm, vSigmaX);
+  float fDet = dot(vSigmaX, R1) * faceDir;
+  vec3 vGrad = sign(fDet) * (dHdxy.x * R1 + dHdxy.y * R2);
+  return normalize(abs(fDet) * surf_norm - vGrad);
+}
+vec3 humanSurface() {
+  int mat = int(vInfo.y + 0.5);
+  vec3 col = vPal;
+  hRough = 0.8; hMetal = 0.0; hBump = 0.0; hEmissive = vec3(0.0);
+  vec3 p = vRest, n = normalize(vRestN);
+  if (mat == 0 || mat == 1) { // skin / face
+    vec4 f = fabTri(p, n, 9.0);
+    col *= 0.96 + 0.08 * f.r;
+    hRough = 0.5 + 0.1 * f.r;
+    hBump = f.r * 0.00012;
+    if (mat == 1) {
+      vec3 lp = p - uHeadBind;
+      vec2 uv = vec2((lp.x + 0.075) / 0.15, (lp.y + 0.045) / 0.19);
+      float front = smoothstep(-0.02, -0.065, lp.z) * step(0.0, uv.x) * step(uv.x, 1.0) * step(0.0, uv.y) * step(uv.y, 1.0);
+      float v = floor(vHairC.a + 0.5);
+      vec2 uva = (clamp(uv, 0.003, 0.997) + vec2(mod(v, 2.0), floor(v / 2.0))) * 0.5;
+      vec4 ft = texture2D(uFace, uva) * front;
+      vec3 skin = col;
+      col *= 1.0 - 0.6 * ft.r;
+      vec3 lip = skin * mix(vec3(0.86, 0.56, 0.54), vec3(0.82, 0.42, 0.45), step(1.5, v) * step(v, 2.5));
+      col = mix(col, lip, ft.b * 0.85);
+      col = mix(col, vHairC.rgb * 0.75, ft.g);
+      hRough = mix(hRough, 0.35, ft.b);
+    }
+  } else if (mat == 3) { // eye
+    vec3 lp = p - uHeadBind;
+    vec2 uv = vec2((lp.x + 0.075) / 0.15, (lp.y + 0.045) / 0.19);
+    vec4 ft = texture2D(uFace, clamp(uv, 0.003, 0.497) * vec2(1.0) * 0.5 + vec2(0.0));
+    ft = texture2D(uFace, clamp(uv, 0.003, 0.997) * 0.5);
+    vec3 sclera = vec3(0.86, 0.84, 0.8);
+    vec3 iris = vIrisC * (0.55 + 0.7 * ft.r);
+    col = ft.a > 0.75 ? sclera : (ft.a > 0.3 ? iris : vec3(0.01));
+    col = mix(col, sclera, smoothstep(0.62, 0.9, ft.a));
+    hRough = 0.06;
+  } else if (mat == 2) { // hair: strands
+    vec4 f = texture2D(uFab, vec2(atan(p.x - uHeadBind.x, p.z - uHeadBind.z) * 1.7, p.y * 1.2));
+    vec4 g = texture2D(uFab, vec2(atan(p.x - uHeadBind.x, p.z - uHeadBind.z) * 5.3, p.y * 0.35 + 0.37));
+    float s = f.r * 0.6 + g.r * 0.4;
+    col *= 0.62 + 0.75 * s;
+    hRough = 0.34 + 0.25 * s;
+    hBump = s * 0.0007;
+  } else if (mat == 4) { // cotton
+    vec4 f = fabTri(p, n, 14.0);
+    col *= 0.93 + 0.1 * (f.a - 0.5) + 0.1 * (f.r - 0.5);
+    hRough = 0.88; hBump = f.a * 0.00028;
+  } else if (mat == 5) { // denim
+    vec4 f = fabTri(p, n, 5.5);
+    col *= 0.8 + 0.42 * f.g;
+    col = mix(col, col * vec3(1.1, 1.12, 1.2), f.r * 0.25);
+    hRough = 0.84; hBump = f.g * 0.00045;
+  } else if (mat == 6) { // wool
+    vec4 f = fabTri(p, n, 7.0);
+    col *= 0.9 + 0.2 * (f.r - 0.5) + 0.06 * f.a;
+    hRough = 0.95; hBump = f.r * 0.00035;
+  } else if (mat == 7 || mat == 11) { // nylon (puffers, shells) / cotton-twill jacket
+    vec4 f = fabTri(p, n, mat == 7 ? 18.0 : 6.0);
+    if (mat == 7) { col *= 0.97 + 0.06 * f.a; hRough = 0.3 + 0.1 * f.r; hBump = f.a * 0.00012; }
+    else { col *= 0.92 + 0.16 * f.g; hRough = 0.72; hBump = f.g * 0.00032; }
+    // front zipper
+    if (vInfo.x > 1.5 && vInfo.x < 2.5 && abs(p.x) < 0.0045 && p.z < -0.03 && p.y > 0.6) {
+      col = mix(vec3(0.03), vec3(0.35), step(0.5, fract(p.y * 380.0)) * step(abs(p.x), 0.0028));
+      hMetal = 0.6; hRough = 0.35;
+    }
+  } else if (mat == 8) { // leather
+    vec4 f = fabTri(p, n, 11.0);
+    col *= 0.94 + 0.12 * (f.r - 0.5);
+    hRough = 0.34 + 0.3 * f.r; hBump = f.r * 0.00022;
+  } else if (mat == 9) { // rubber
+    vec4 f = fabTri(p, n, 20.0);
+    hRough = 0.7; hBump = f.r * 0.0002;
+  } else if (mat == 10) { // knit
+    vec4 f = fabTri(p, n, 6.5);
+    col *= 0.78 + 0.36 * f.b;
+    hRough = 0.97; hBump = f.b * 0.0011;
+  } else if (mat == 12) { // canvas
+    vec4 f = fabTri(p, n, 9.0);
+    col *= 0.9 + 0.18 * f.a;
+    hRough = 0.85; hBump = f.a * 0.0004;
+  } else if (mat == 13) { // plastic
+    hRough = 0.32;
+  } else if (mat == 14) { // metal
+    hRough = 0.28; hMetal = 1.0;
+  } else if (mat == 15) { // paper
+    hRough = 0.65;
+  }
+  if (vInfo.x > 12.5) hEmissive = vec3(0.12, 0.3, 0.55);
+  return col;
+}
+`;
+
+function patchCommon(shader, mode) {
+  shader.vertexShader = shader.vertexShader
+    .replace('#include <common>', `#include <common>\n${VERT_PARS}`)
+    .replace(
+      '#include <begin_vertex>',
+      mode === 'crowd'
+        ? `vec3 transformed = cPos;\n crowdVaryings();`
+        : `#include <begin_vertex>\n { float region = aInfo.x; vec3 pal = region < 9.5 ? uPalette[int(region + 0.5)].rgb : vec3(1.0); vPal = fixedRegion(region, pal) * aInfo.w; vSkinC = uPalette[0].rgb; vHairC = uPalette[1]; vIrisC = uPalette[8].rgb; hHidden = 1.0 - optVisible(aOpt, uMisc.x); }`,
+    )
+    .replace('#include <project_vertex>', `#include <project_vertex>\n vInfo = aInfo; vRest = position; vRestN = normal;\n if (hHidden > 0.5) gl_Position = vec4(0.0, 0.0, 2.0, 1.0);`);
+  if (mode === 'crowd') {
+    shader.vertexShader = shader.vertexShader.replace('#include <beginnormal_vertex>', 'vec3 cPos, cNrm; crowdSkin(cPos, cNrm);\n vec3 objectNormal = cNrm;');
+  }
+  shader.fragmentShader = shader.fragmentShader
+    .replace('#include <common>', `#include <common>\n${FRAG_PARS}`)
+    .replace('#include <color_fragment>', '#include <color_fragment>\n diffuseColor.rgb = humanSurface();')
+    .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n roughnessFactor = hRough;')
+    .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\n metalnessFactor = hMetal;')
+    .replace(
+      '#include <normal_fragment_maps>',
+      '#include <normal_fragment_maps>\n { float fadeB = smoothstep(14.0, 2.5, -vViewPosition.z); vec2 dH = vec2(dFdx(hBump), dFdy(hBump)) * fadeB; normal = hPerturb(-vViewPosition, normal, dH, faceDirection); }',
+    )
+    .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n totalEmissiveRadiance += hEmissive;')
+    .replace(
+      '#include <aomap_fragment>',
+      '#include <aomap_fragment>\n { float hAO = mix(1.0, vInfo.z, 0.9); reflectedLight.indirectDiffuse *= hAO; reflectedLight.indirectSpecular *= hAO; reflectedLight.directDiffuse *= mix(1.0, hAO, 0.45); reflectedLight.directSpecular *= hAO; }',
+    );
+}
+
+/** Material for a THREE.SkinnedMesh human (player / hero characters). */
+export function createSkinnedHumanMaterial(palette, headBind) {
+  const mat = new THREE.MeshStandardMaterial({ roughness: 0.8, metalness: 0 });
+  const uniforms = {
+    uPalette: { value: palette },
+    uMisc: { value: new THREE.Vector4(0, 0, 0, 0) },
+    uFab: { value: fabricTexture() },
+    uFace: { value: faceTexture() },
+    uHeadBind: { value: new THREE.Vector3(...headBind) },
+  };
+  mat.onBeforeCompile = (shader) => {
+    Object.assign(shader.uniforms, uniforms);
+    patchCommon(shader, 'skinned');
+  };
+  mat.customProgramCacheKey = () => 'human-skinned-v1';
+  mat.userData.uniforms = uniforms;
+  return mat;
+}
+
+/** Material + shadow depth material for GPU-skinned instanced crowds. */
+export function createCrowdMaterials(boneTex, bind, headBind) {
+  const bindArr = [];
+  for (let i = 0; i < NB; i++) bindArr.push(new THREE.Vector3(bind[i * 3], bind[i * 3 + 1], bind[i * 3 + 2]));
+  const uniforms = {
+    uBones: { value: boneTex },
+    uBind: { value: bindArr },
+    uFab: { value: fabricTexture() },
+    uFace: { value: faceTexture() },
+    uHeadBind: { value: new THREE.Vector3(...headBind) },
+  };
+  const mat = new THREE.MeshStandardMaterial({ roughness: 0.8, metalness: 0 });
+  mat.defines = { HUMAN_CROWD: '' };
+  mat.onBeforeCompile = (shader) => {
+    Object.assign(shader.uniforms, uniforms);
+    patchCommon(shader, 'crowd');
+  };
+  mat.customProgramCacheKey = () => 'human-crowd-v1';
+  const depth = new THREE.MeshDepthMaterial();
+  depth.defines = { HUMAN_CROWD: '' };
+  depth.onBeforeCompile = (shader) => {
+    Object.assign(shader.uniforms, uniforms);
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', `#include <common>\n${VERT_PARS}`)
+      .replace('#include <begin_vertex>', 'vec3 cPos, cNrm; crowdSkin(cPos, cNrm);\n vec3 transformed = cPos;')
+      .replace('#include <project_vertex>', '#include <project_vertex>\n if (hHidden > 0.5) gl_Position = vec4(0.0, 0.0, 2.0, 1.0);');
+  };
+  depth.customProgramCacheKey = () => 'human-crowd-depth-v1';
+  return { mat, depth, uniforms };
+}
