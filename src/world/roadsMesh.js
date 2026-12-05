@@ -11,6 +11,8 @@ import { RNG, hash2 } from '../core/rng.js';
 
 export const CURB = 0.15;
 export const CROSSWALK_W = 3.2;
+export const CURB_TOP_W = 0.3, CURB_BEVEL = 0.03, GUTTER_W = 0.38;
+const COLORED = new Set(['curb', 'gutter']);
 const BRICK_DISTRICTS = new Set(['backbay', 'beaconhill', 'northend', 'charlestown', 'govcenter', 'downtown', 'theatre', 'southend']);
 
 // ---------------------------------------------------------------------------------------------
@@ -24,7 +26,7 @@ export class Batcher {
     const key = `${matKey}|${cx},${cz}`;
     let b = this.buckets.get(key);
     if (!b) {
-      b = { matKey, cx, cz, layout, pos: [], nor: [], uv: [], idx: [], lane: layout === 'lane' ? [] : null, mark: layout === 'mark' ? [] : null, col: layout === 'mark' || layout === 'decal' ? [] : null };
+      b = { matKey, cx, cz, layout, pos: [], nor: [], uv: [], idx: [], lane: layout === 'lane' ? [] : null, mark: layout === 'mark' ? [] : null, col: layout === 'mark' || layout === 'decal' || COLORED.has(matKey.split(':')[0]) ? [] : null };
       this.buckets.set(key, b);
     }
     return b;
@@ -239,7 +241,6 @@ export function buildStreets(g, blocksData, bat, { districtAt, mats, quality }) 
 
   // ---------------- sidewalks, curbs, ramps ----------------
   const curbB = (x, z) => bat.get('curb', x, z);
-  const curbTopW = 0.2;
   // corner pieces
   for (const n of g.nodes) {
     const N = { x: n.x, z: n.z };
@@ -275,7 +276,9 @@ export function buildStreets(g, blocksData, bat, { districtAt, mats, quality }) 
         for (const p of c.curb) cpush(p);
         if (c.swJ > 0.02) cpush(curbJ(c.swJ));
       }
-      for (const p of curbPath) push(p);
+      const cFacing = curbPath.length >= 2 ? curbFacing(curbPath, N) : 1;
+      const curbInner = curbPath.length >= 2 ? offsetPolylineMiter(curbPath, -cFacing * CURB_TOP_W, 2) : curbPath;
+      for (const p of curbInner) push(p);
       push(propJ(c.swJ));
       for (let k = c.prop.length - 1; k >= 0; k--) push(c.prop[k]);
       if (poly.length >= 3 && Math.hypot(poly[0].x - poly[poly.length - 1].x, poly[0].z - poly[poly.length - 1].z) < 0.02) poly.pop();
@@ -286,10 +289,11 @@ export function buildStreets(g, blocksData, bat, { districtAt, mats, quality }) 
       const ca = Math.cos(ang), sa = Math.sin(ang);
       const tile = TILE[matKey] || TILE.concrete;
       if (poly.length >= 3) addPoly(bat.get(matKey, mp.x, mp.z), poly, null, CURB, (x, z) => [(x * ca + z * sa) / tile, (-x * sa + z * ca) / tile]);
-      // curb along the corner path (road on the node side)
+      // granite curb + concrete gutter pan along the corner (road on the node side)
       if (curbPath.length >= 2 && !(EI.bridge && swJ < 0.3)) {
         info.curbLines.push(curbPath);
-        emitCurb(curbB(mp.x, mp.z), curbPath, N, CURB, curbTopW);
+        curbProfile(curbB(mp.x, mp.z), curbPath, curbPath.map(() => CURB), curbInner, curbPath.map(() => CURB), cFacing);
+        gutterStrip(bat.get('gutter', mp.x, mp.z), curbPath, cFacing);
       }
     }
   }
@@ -307,7 +311,9 @@ export function buildStreets(g, blocksData, bat, { districtAt, mats, quality }) 
       const s1 = e.length - (side > 0 ? B.cornerL.swJ : B.cornerR.swI);
       if (s1 - s0 < 0.1) continue;
       const curbL = offsetPolylineMiter(e.pts, side * hw, 3);
-      const midW = Math.min(1.6, sw * 0.55);
+      const T = Math.min(CURB_TOP_W, sw * 0.3);
+      const midW = Math.max(T + 0.35, Math.min(1.6, sw * 0.55));
+      const topL = offsetPolylineMiter(e.pts, side * (hw + T), 3);
       const midL = offsetPolylineMiter(e.pts, side * (hw + midW), 3);
       const propL = offsetPolylineMiter(e.pts, side * (hw + sw), 3);
       // ramp zones (crosswalk landings) in edge parameter space
@@ -331,31 +337,39 @@ export function buildStreets(g, blocksData, bat, { districtAt, mats, quality }) 
       const midPt = lerpAt(propL, locate(e.cum, (s0 + s1) / 2));
       const matKey = sidewalkMaterialAt(districtAt, midPt.x, midPt.z, e);
       const tile = TILE[matKey] || TILE.concrete;
-      const rowC = [], rowM = [], rowP = [], curbPts = [], curbYs = [];
+      const rowC = [], rowM = [], rowP = [], curbPts = [], curbYs = [], topPts = [], topYs = [];
       for (const s of ss) {
         const loc = locate(e.cum, s);
-        const pc = lerpAt(curbL, loc), pm = lerpAt(midL, loc), pp = lerpAt(propL, loc);
+        const pc = lerpAt(curbL, loc), pt = lerpAt(topL, loc), pm = lerpAt(midL, loc), pp = lerpAt(propL, loc);
         const yc = curbH(s);
-        rowC.push({ x: pc.x, y: yc, z: pc.z, u: s / tile, v: 0 });
+        const yt = yc + (CURB - yc) * (T / midW);
+        rowC.push({ x: pt.x, y: yt, z: pt.z, u: s / tile, v: T / tile });
         rowM.push({ x: pm.x, y: CURB, z: pm.z, u: s / tile, v: midW / tile });
         rowP.push({ x: pp.x, y: CURB, z: pp.z, u: s / tile, v: sw / tile });
         curbPts.push(pc);
         curbYs.push(yc);
+        topPts.push(pt);
+        topYs.push(yt);
       }
       addRows(bat.get(matKey, midPt.x, midPt.z), [rowC, rowM, rowP]);
       info.strips.push({ edge: e.id, side, s0, s1, sw, hw, mat: matKey });
-      // curb: vertical face toward road + granite top band
-      const cb = curbB(midPt.x, midPt.z);
-      addWall(cb, curbPts, curbYs, -0.02, -side, 1, 1);
-      const inner = ss.map((s) => lerpAt(offsetPolylineMiter(e.pts, side * (hw + curbTopW), 3), locate(e.cum, s)));
-      const topRows = [curbPts.map((p, i) => ({ x: p.x, y: curbYs[i], z: p.z, u: ss[i] / TILE.granite, v: 0 })), inner.map((p, i) => ({ x: p.x, y: rowM[i].y === CURB ? curbYs[i] + (CURB - curbYs[i]) * (curbTopW / midW) : CURB, z: p.z, u: ss[i] / TILE.granite, v: curbTopW / TILE.granite }))];
-      addRows(cb, topRows);
+      // granite curb (face, bevel, top) + concrete gutter pan
+      curbProfile(curbB(midPt.x, midPt.z), curbPts, curbYs, topPts, topYs, -side, ss);
+      gutterStrip(bat.get('gutter', midPt.x, midPt.z), curbPts, -side, ss);
       info.curbLines.push(curbPts);
+      // curb-inlet drains in the gutter every ~36 m
+      if (e.type !== 'lane') {
+        for (let sd = s0 + 5 + hash2(e.id, side, 21) * 8; sd < s1 - 4; sd += 34 + hash2(e.id, Math.round(sd), 22) * 8) {
+          if (zones.some(([z0, z1]) => sd > z0 - 2.5 && sd < z1 + 2.5)) continue;
+          const f = edgeFrame(e, sd);
+          decalRect(bat.get('decal:over', f.x, f.z, 'decal'), f, side * (hw - GUTTER_W * 0.5), 0, 0.5, 0.95, DECAL.drain, [1, 1, 1, 1], 1);
+        }
+      }
       // tactile pads at ramps
       for (const [z0, z1] of zones) {
         const a = Math.max(z0 + 0.25, s0), c = Math.min(z1 - 0.25, s1);
         if (c - a < 1) continue;
-        const r0 = 0.25, r1 = 0.85;
+        const r0 = T + 0.05, r1 = T + 0.65;
         const quad = [];
         for (const [s, r] of [[a, r0], [c, r0], [c, r1], [a, r1]]) {
           const loc = locate(e.cum, s);
@@ -364,7 +378,7 @@ export function buildStreets(g, blocksData, bat, { districtAt, mats, quality }) 
           const dx = seg.x - sg0.x, dz = seg.z - sg0.z, l = Math.hypot(dx, dz) || 1;
           const nx = (-dz / l) * side, nz = (dx / l) * side;
           const off = hw + r;
-          quad.push({ x: base.x + nx * off, z: base.z + nz * off, y: 0.025 + ((CURB - 0.025) * r) / midW + 0.004 });
+          quad.push({ x: base.x + nx * off, z: base.z + nz * off, y: 0.025 + (CURB - 0.025) * Math.min(1, r / midW) + 0.004 });
         }
         decalQuadPts(bat.get('decal:over', quad[0].x, quad[0].z, 'decal'), quad, DECAL.tactile, [1, 1, 1, 1], [0, 0, (c - a) / 0.9, 1]);
         info.ramps.push({ edge: e.id, side, s: (a + c) / 2 });
@@ -412,9 +426,12 @@ export function buildStreets(g, blocksData, bat, { districtAt, mats, quality }) 
     dStart.x /= ds;
     dStart.z /= ds;
     const ring = [...outline, ...nose(c[c.length - 1], dEnd, 1), ...right.reverse(), ...nose(c[0], { x: -dStart.x, z: -dStart.z }, 1)];
-    addPoly(bat.get('grass', mid.x, mid.z), ring, null, CURB, (x, z) => [x / TILE.grass, z / TILE.grass]);
     const closed = [...ring, ring[0]];
-    emitCurb(bat.get('curb', mid.x, mid.z), closed, null, CURB, curbTopW, true);
+    const mFacing = polyArea(ring) < 0 ? -1 : 1;
+    const mInner = offsetPolylineMiter(closed, -mFacing * CURB_TOP_W, 2);
+    addPoly(bat.get('grass', mid.x, mid.z), mInner.slice(0, -1), null, CURB, (x, z) => [x / TILE.grass, z / TILE.grass]);
+    curbProfile(bat.get('curb', mid.x, mid.z), closed, closed.map(() => CURB), mInner, closed.map(() => CURB), mFacing);
+    gutterStrip(bat.get('gutter', mid.x, mid.z), closed, mFacing);
     info.curbLines.push(closed);
     // central path
     const pw = 2.2;
@@ -560,14 +577,6 @@ export function buildStreets(g, blocksData, bat, { districtAt, mats, quality }) 
         }
       }
     }
-    // storm drains at the curb just upstream of each crosswalk
-    if (!e.bridge && e.type !== 'lane') {
-      for (const [s, side] of [[e.setA + (e.cwA || 0) + 3.2, -1], [e.length - e.setB - (e.cwB || 0) - 3.2, 1]]) {
-        if (s < s0 || s > s1) continue;
-        const f = edgeFrame(e, s);
-        decalRect(bat.get('decal:over', f.x, f.z, 'decal'), f, side * (e.width / 2 - 0.32), 0, 0.55, 1.0, DECAL.drain, [1, 1, 1, 1], 1);
-      }
-    }
   }
   return info;
 }
@@ -600,26 +609,57 @@ function addProfileFace(b, c, cc, o0, h0, o1, h1) {
   }
 }
 
-/** Granite curb along a polyline: vertical face toward the road + top band. */
-function emitCurb(b, pts, roadRef, yTop, topW, closedRing = false) {
+/** +1 when the road (roadRef side) lies to the right of travel along pts. */
+function curbFacing(pts, roadRef) {
+  const m = Math.floor((pts.length - 1) / 2);
+  const a = pts[m], c = pts[m + 1];
+  const nx = -(c.z - a.z), nz = c.x - a.x;
+  const mx = (a.x + c.x) / 2, mz = (a.z + c.z) / 2;
+  return (roadRef.x - mx) * nx + (roadRef.z - mz) * nz >= 0 ? 1 : -1;
+}
+
+/**
+ * Granite curb: vertical face toward the road (darkened at its foot), a 45 degree arris bevel that
+ * catches the light, and the flat top band out to `inner` (the sidewalk starts there).
+ * s: optional along-distances for texture continuity.
+ */
+function curbProfile(b, pts, ys, inner, innerYs, facing, s) {
   if (pts.length < 2) return;
-  // decide which side is the road: toward roadRef (node centre) or outward for medians (ring)
-  let facing = 1;
-  if (roadRef) {
-    const m = Math.floor((pts.length - 1) / 2);
-    const a = pts[m], c = pts[m + 1];
-    const dx = c.x - a.x, dz = c.z - a.z;
-    const nx = -dz, nz = dx;
-    const mx = (a.x + c.x) / 2, mz = (a.z + c.z) / 2;
-    facing = (roadRef.x - mx) * nx + (roadRef.z - mz) * nz >= 0 ? 1 : -1;
-  } else if (closedRing) {
-    facing = polyArea(pts) < 0 ? -1 : 1;
+  const cum = s || cumLengths(pts);
+  const bev = offsetPolylineMiter(pts, -facing * CURB_BEVEL, 2);
+  const v0 = b.pos.length / 3;
+  addWall(b, pts, ys.map((y) => Math.max(0, y - CURB_BEVEL)), -0.03, facing, 1 / 0.9, 1 / 0.9);
+  // contact shadow at the foot of the face
+  if (b.col) for (let v = v0; v < b.pos.length / 3; v += 4) for (const k of [v, v + 1]) b.col.splice(k * 4, 3, 0.5, 0.5, 0.52);
+  const vb = b.pos.length / 3;
+  addRows(b, [
+    pts.map((p, i) => ({ x: p.x, y: Math.max(0, ys[i] - CURB_BEVEL), z: p.z, u: cum[i] / TILE.granite, v: 0 })),
+    bev.map((p, i) => ({ x: p.x, y: ys[i], z: p.z, u: cum[i] / TILE.granite, v: CURB_BEVEL / TILE.granite })),
+  ]);
+  // bevel normals: halfway between up and the face normal
+  for (let i = 0; i < pts.length; i++) {
+    const a = pts[Math.max(0, i - 1)], c = pts[Math.min(pts.length - 1, i + 1)];
+    const tx = c.x - a.x, tz = c.z - a.z, l = Math.hypot(tx, tz) || 1;
+    const nx = (-tz / l) * facing * 0.6, nz = (tx / l) * facing * 0.6;
+    for (const k of [vb + i, vb + pts.length + i]) b.nor.splice(k * 3, 3, nx, 0.8, nz);
   }
-  addWall(b, pts, yTop, -0.02, facing, 1, 1);
-  const inner = offsetPolylineMiter(pts, -facing * topW, 2);
-  const cum = cumLengths(pts);
-  const rows = [pts.map((p, i) => ({ x: p.x, y: yTop, z: p.z, u: cum[i] / TILE.granite, v: 0 })), inner.map((p, i) => ({ x: p.x, y: yTop, z: p.z, u: cum[i] / TILE.granite, v: topW / TILE.granite }))];
-  addRows(b, rows);
+  addRows(b, [
+    bev.map((p, i) => ({ x: p.x, y: ys[i], z: p.z, u: cum[i] / TILE.granite, v: CURB_BEVEL / TILE.granite })),
+    inner.map((p, i) => ({ x: p.x, y: innerYs[i], z: p.z, u: cum[i] / TILE.granite, v: CURB_TOP_W / TILE.granite })),
+  ]);
+}
+
+/** Concrete gutter pan on the road side of a curb line (darker toward the curb). */
+function gutterStrip(b, pts, facing, s) {
+  if (pts.length < 2) return;
+  const cum = s || cumLengths(pts);
+  const out = offsetPolylineMiter(pts, facing * GUTTER_W, 2);
+  const v0 = b.pos.length / 3;
+  addRows(b, [
+    out.map((p, i) => ({ x: p.x, y: 0.004, z: p.z, u: cum[i] / 3, v: 0 })),
+    pts.map((p, i) => ({ x: p.x, y: 0.004, z: p.z, u: cum[i] / 3, v: GUTTER_W / 3 })),
+  ]);
+  if (b.col) for (let i = 0; i < pts.length; i++) b.col.splice((v0 + pts.length + i) * 4, 3, 0.72, 0.72, 0.74);
 }
 
 /** Painted line along the edge between s0..s1 at lateral offset; dash = [on, off]. */
@@ -656,6 +696,30 @@ function markLine(mb, e, off, w, s0, s1, col, dash) {
       triUp(bk, i0, i1, i3);
       triUp(bk, i0, i3, i2);
     }
+  }
+}
+
+/** Painted line along an arbitrary polyline of {x, y, z} (e.g. the Freedom Trail across asphalt). */
+export function paintPolyline(mb, pts, w, col) {
+  if (pts.length < 2) return;
+  const pad = 0.07;
+  const cum = cumLengths(pts);
+  const half = cum[cum.length - 1] / 2;
+  const Lp = offsetPolylineMiter(pts, -w / 2 - pad, 2), Rp = offsetPolylineMiter(pts, w / 2 + pad, 2);
+  const mid = pts[Math.floor(pts.length / 2)];
+  const bk = mb(mid.x, mid.z);
+  const base = bk.pos.length / 3;
+  for (let i = 0; i < pts.length; i++) {
+    for (const [p, ac] of [[Lp[i], -(w / 2 + pad)], [Rp[i], w / 2 + pad]]) {
+      vtx(bk, p.x, (pts[i].y ?? 0) + 0.002, p.z, 0, 1, 0, 0, 0);
+      bk.mark.push(ac, w / 2, cum[i] - half, half);
+      bk.col.push(...col);
+    }
+  }
+  for (let i = 1; i < pts.length; i++) {
+    const i0 = base + (i - 1) * 2, i1 = i0 + 1, i2 = base + i * 2, i3 = i2 + 1;
+    triUp(bk, i0, i1, i3);
+    triUp(bk, i0, i3, i2);
   }
 }
 
@@ -702,7 +766,7 @@ export function decalQuadPts(b, pts, cellId, col, tiling) {
   triUp(b, base, base + 2, base + 3);
 }
 
-export { addRows, vtx, triUp, emitCurb, addProfileFace };
+export { addRows, vtx, triUp, curbProfile, gutterStrip, addProfileFace };
 export function inAnyPoly(polys, x, z) {
   return polys.some((p) => pointInPoly(x, z, p));
 }
