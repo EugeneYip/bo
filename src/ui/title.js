@@ -6,6 +6,11 @@ import { logoHTML, ICONS } from './brand.js';
 import { TITLE_SHOTS, TRIVIA } from './data.js';
 import { settingsPanel, controlsPanel, missionsPanel, creditsPanel } from './panels.js';
 import { version } from '../../package.json';
+import { GROUP, groups } from '../core/physics.js';
+
+const VIEW_RAYS = groups(GROUP.CAMERA, GROUP.STATIC);
+// [yaw offset (rad), minimum clear distance (m)]: the frame center must see far, the edges less so
+const FAN = [[0, 110], [-0.35, 48], [0.35, 48], [-0.62, 20], [0.62, 20]];
 
 export function createTitle(ui, ctx) {
   const hasSave = (() => {
@@ -67,6 +72,30 @@ export function createTitle(ui, ctx) {
   // opens: a camera path that clips through tree crowns is lifted, and dropped if still blocked.
   let shots = TITLE_SHOTS;
   function blocked(shot, lift) {
+    return blockedByTrees(shot, lift) || blockedByArchitecture(shot, lift);
+  }
+  // Rapier ray fan against static architecture (buildings, landmarks) from a few points on the path.
+  function blockedByArchitecture(shot, lift) {
+    const phys = ctx.physics;
+    if (!phys?.world || !phys.RAPIER) return false;
+    const { RAPIER, world } = phys;
+    for (const k of [0, 0.5, 1]) {
+      const P = shot.from.pos.map((v, j) => lerp(v, shot.to.pos[j], k));
+      const T = shot.from.target.map((v, j) => lerp(v, shot.to.target[j], k));
+      P[1] += lift;
+      const dx = T[0] - P[0], dy = T[1] - P[1], dz = T[2] - P[2];
+      const flat = Math.hypot(dx, dz) || 1;
+      const pitch = Math.atan2(dy, flat), yaw = Math.atan2(dx, dz);
+      for (const [off, need] of FAN) {
+        const a = yaw + off, c = Math.cos(pitch);
+        const ray = new RAPIER.Ray({ x: P[0], y: P[1], z: P[2] }, { x: Math.sin(a) * c, y: Math.sin(pitch), z: Math.cos(a) * c });
+        const hit = world.castRay(ray, need, true, undefined, VIEW_RAYS);
+        if (hit) return true;
+      }
+    }
+    return false;
+  }
+  function blockedByTrees(shot, lift) {
     const trees = ctx.vegetation?.trees;
     if (!trees?.length) return false;
     const pts = [];
@@ -205,6 +234,7 @@ export function createTitle(ui, ctx) {
       state.savedScale = ctx.sky?.timeScale ?? 1;
       if (ctx.sky) ctx.sky.timeScale = 0;
       validateShots();
+      state.frames = 0;
       setShot(Math.max(0, parseInt(ctx.params.get('titleshot'), 10) || 0));
       camera();
       tick.textContent = TRIVIA[0];
@@ -229,6 +259,15 @@ export function createTitle(ui, ctx) {
     },
     update(dt) {
       if (!state.active) return;
+      // physics scene queries only see colliders after the first steps: re-check the shots once
+      if (++state.frames === 3) {
+        const cur = shots[state.shot]?.id;
+        const before = shots.map((x) => x.id).join();
+        validateShots();
+        if (shots.map((x) => x.id).join() !== before) {
+          setShot(Math.max(0, shots.findIndex((x) => x.id === cur)));
+        }
+      }
       const s = shots[state.shot];
       state.t += dt;
       if (state.t >= s.dur) setShot(state.shot + 1);

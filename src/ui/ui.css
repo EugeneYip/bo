@@ -546,6 +546,9 @@
   .wf-where { grid-template-columns: 1fr; }
 }
 @media (max-height: 460px) {
+  .wf-title-main .wf-logo.lg { font-size: 0.72em; }
+  .wf-mi { padding-top: 0.3em; padding-bottom: 0.3em; }
+  .wf-mi.minor { padding-top: 0.22em; padding-bottom: 0.22em; }
   .wf-title-menu { margin-top: 1.2em; }
   .wf-mi .t small { display: none; }
 }
