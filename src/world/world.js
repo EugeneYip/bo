@@ -10,6 +10,7 @@ import { Batcher, buildStreets, planCrosswalks, CURB } from './roadsMesh.js';
 import { buildGround, WATER_Y, BED_Y, INNER } from './ground.js';
 import { buildBridges } from './roadsBridges.js';
 import { buildPedGraph, buildSlots, buildFreedomTrail } from './roadsPed.js';
+import { buildRaster, C_RAISED, C_WATER, C_POND, F_BRIDGE, F_LOT, PONDS } from './roadsRaster.js';
 
 // City layout: road graph -> junction geometry -> blocks & lots -> street surfaces, sidewalks,
 // curbs, markings, bridges, ground and water cut, pedestrian network, furniture slots.
@@ -21,7 +22,6 @@ import { buildPedGraph, buildSlots, buildFreedomTrail } from './roadsPed.js';
 //   placeholderBuildings, removePlaceholderBuildings(), update(dt), dispose() }
 
 export const POND_Y = -0.3;
-const PONDS = new Set(['lagoon', 'frogpond']);
 
 export function districtAt(x, z) {
   return districtOf(DISTRICTS, x, z);
@@ -32,11 +32,6 @@ const DISTRICT_TINT = {
   classic_commercial: 0xb3a58f, skyscraper: 0x7f8c99, civic: 0xa39a8c, tenement: 0x8f5440, glass_modern: 0x86a0b5, campus: 0xc2b8a3,
 };
 
-// raster classes (low 3 bits) + flags
-const C_BASE = 0, C_ROAD = 1, C_RAISED = 2, C_WATER = 3, C_POND = 4;
-const F_BRIDGE = 8, F_LOT = 16;
-const ROAD_MATS = new Set(['asphalt', 'cobble']);
-const RAISED_MATS = new Set(['brick', 'concrete', 'grass', 'yard', 'plaza', 'parking', 'path', 'curb']);
 const COLLIDE_MATS = new Set(['brick', 'concrete', 'grass', 'yard', 'plaza', 'parking', 'path', 'curb', 'barrier', 'wall', 'bridgeConcrete']);
 
 const tick = () => new Promise((r) => setTimeout(r, 0));
@@ -268,100 +263,4 @@ export async function buildWorld(ctx, onProgress = () => {}) {
       this.removePlaceholderBuildings();
     },
   };
-}
-
-/** 0.5 m classification raster over the street network (water tested analytically outside). */
-function buildRaster(g, bat, lots) {
-  const RES = 0.5;
-  let minX = Infinity, minZ = Infinity, maxX = -Infinity, maxZ = -Infinity;
-  for (const n of g.nodes) {
-    minX = Math.min(minX, n.x);
-    maxX = Math.max(maxX, n.x);
-    minZ = Math.min(minZ, n.z);
-    maxZ = Math.max(maxZ, n.z);
-  }
-  minX -= 60;
-  minZ -= 60;
-  maxX += 60;
-  maxZ += 60;
-  const W = Math.ceil((maxX - minX) / RES), H = Math.ceil((maxZ - minZ) / RES);
-  const data = new Uint8Array(W * H);
-  const fillTri = (ax, az, bx, bz, cx, cz, val, or) => {
-    const x0 = (ax - minX) / RES, z0 = (az - minZ) / RES, x1 = (bx - minX) / RES, z1 = (bz - minZ) / RES, x2 = (cx - minX) / RES, z2 = (cz - minZ) / RES;
-    const jz0 = Math.max(0, Math.ceil(Math.min(z0, z1, z2) - 0.5)), jz1 = Math.min(H - 1, Math.floor(Math.max(z0, z1, z2) - 0.5));
-    const E = [[x0, z0, x1, z1], [x1, z1, x2, z2], [x2, z2, x0, z0]];
-    for (let j = jz0; j <= jz1; j++) {
-      const zc = j + 0.5;
-      let lo = Infinity, hi = -Infinity;
-      for (const [ex0, ez0, ex1, ez1] of E) {
-        if ((ez0 <= zc && ez1 > zc) || (ez1 <= zc && ez0 > zc)) {
-          const x = ex0 + ((zc - ez0) / (ez1 - ez0)) * (ex1 - ex0);
-          if (x < lo) lo = x;
-          if (x > hi) hi = x;
-        }
-      }
-      if (lo > hi) continue;
-      const i0 = Math.max(0, Math.ceil(lo - 0.5)), i1 = Math.min(W - 1, Math.floor(hi - 0.5));
-      if (i1 < i0) continue;
-      const row = j * W;
-      if (or) for (let i = i0; i <= i1; i++) data[row + i] |= val;
-      else data.fill(val, row + i0, row + i1 + 1);
-    }
-  };
-  const pass = (pred, classify) => {
-    for (const b of bat.buckets.values()) {
-      const mk = b.matKey.split(':')[0];
-      if (!pred(mk)) continue;
-      const p = b.pos, idx = b.idx;
-      for (let t = 0; t < idx.length; t += 3) {
-        const a = idx[t] * 3, c = idx[t + 1] * 3, d = idx[t + 2] * 3;
-        // skip vertical faces
-        const ux = p[c] - p[a], uz = p[c + 2] - p[a + 2], vx = p[d] - p[a], vz = p[d + 2] - p[a + 2];
-        if (Math.abs(ux * vz - uz * vx) < 1e-4) continue;
-        const y = (p[a + 1] + p[c + 1] + p[d + 1]) / 3;
-        const r = classify(mk, y);
-        if (r === null) continue;
-        fillTri(p[a], p[a + 2], p[c], p[c + 2], p[d], p[d + 2], r.v, r.or);
-      }
-    }
-  };
-  pass((mk) => RAISED_MATS.has(mk), (mk, y) => (y > 0.08 && y < 0.4 ? { v: C_RAISED, or: false } : null));
-  pass((mk) => ROAD_MATS.has(mk), (mk, y) => (y < 0.08 ? { v: C_ROAD, or: false } : null));
-  // water polygons (scanline, even-odd); do not cover road cells (flat bridges over channels)
-  for (const w of WATER) {
-    const code = PONDS.has(w.id) ? C_POND : C_WATER;
-    const poly = w.poly.map((p) => ({ x: (p.x - minX) / RES, z: (p.z - minZ) / RES }));
-    const bb = polyBounds(poly);
-    const j0 = Math.max(0, Math.ceil(bb.minZ - 0.5)), j1 = Math.min(H - 1, Math.floor(bb.maxZ - 0.5));
-    for (let j = j0; j <= j1; j++) {
-      const zc = j + 0.5;
-      const xs = [];
-      for (let i = 0, k = poly.length - 1; i < poly.length; k = i++) {
-        const a = poly[k], b = poly[i];
-        if ((a.z <= zc && b.z > zc) || (b.z <= zc && a.z > zc)) xs.push(a.x + ((zc - a.z) / (b.z - a.z)) * (b.x - a.x));
-      }
-      xs.sort((a, b) => a - b);
-      const row = j * W;
-      for (let k = 0; k + 1 < xs.length; k += 2) {
-        const i0 = Math.max(0, Math.ceil(xs[k] - 0.5)), i1 = Math.min(W - 1, Math.floor(xs[k + 1] - 0.5));
-        for (let i = i0; i <= i1; i++) if ((data[row + i] & 7) !== C_ROAD) data[row + i] = (data[row + i] & ~7) | code;
-      }
-    }
-  }
-  // bridge decks (anything raised well above the street on deck materials)
-  pass((mk) => mk === 'asphalt' || mk === 'concrete', (mk, y) => (y > 0.45 ? { v: F_BRIDGE, or: true } : null));
-  // building lots
-  for (const lot of lots) {
-    const p = lot.poly;
-    for (let k = 1; k + 1 < p.length; k++) fillTri(p[0].x, p[0].z, p[k].x, p[k].z, p[k + 1].x, p[k + 1].z, F_LOT, true);
-  }
-  const at = (x, z) => {
-    const i = Math.floor((x - minX) / RES), j = Math.floor((z - minZ) / RES);
-    if (i < 0 || j < 0 || i >= W || j >= H) {
-      for (const w of WATER) if (pointInPoly(x, z, w.poly)) return PONDS.has(w.id) ? C_POND : C_WATER;
-      return C_BASE;
-    }
-    return data[j * W + i];
-  };
-  return { at, W, H, minX, minZ, RES, data };
 }

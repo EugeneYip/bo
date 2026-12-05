@@ -513,7 +513,7 @@ function injectGround(mat, opts) {
             // dry / trampled patches and darker lush areas
             vec3 dry = vec3(0.42, 0.36, 0.22);
             float dmask = smoothstep(0.55, 0.78, w2.b * 0.6 + w1.b * 0.5);
-            diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * 0.55 + dry * 0.35, dmask * 0.75);
+            diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * 0.6 + dry * 0.3, dmask * 0.45);
             diffuseColor.rgb *= mix(0.8, 1.08, w1.b);
           #else
             float patchM = w1.g * ${patchAmt.toFixed(2)};
@@ -611,11 +611,11 @@ export function createMaterials(ctx) {
   injectGround(plaza, { wear, crack, wetUniform, macroTint: [0.85, 1.08], crackAmt: 0, patchAmt: 0, puddles: 0.6 });
   const concrete = std(concreteSet, { color: new THREE.Color(1.05, 1.03, 1.0), normalScale: new THREE.Vector2(0.8, 0.8) });
   injectGround(concrete, { wear, crack, wetUniform, macroTint: [0.82, 1.1], crackAmt: 0.35, patchAmt: 0, puddles: 0.5 });
-  const yard = std(concreteSet, { color: new THREE.Color(0.62, 0.6, 0.57) });
+  const yard = std(concreteSet, { color: new THREE.Color(0.7, 0.68, 0.64) });
   injectGround(yard, { wear, crack, wetUniform, macroTint: [0.7, 1.1], crackAmt: 0.6, patchAmt: 0.5 });
   const cobble = std(cobbleSet, { color: new THREE.Color(0.95, 0.92, 0.9), normalScale: new THREE.Vector2(1.3, 1.3) });
   injectGround(cobble, { wear, crack, wetUniform, macroTint: [0.8, 1.12], crackAmt: 0, patchAmt: 0, puddles: 0.8 });
-  const grass = std(grassSet, { color: new THREE.Color(0.92, 1.0, 0.86), normalScale: new THREE.Vector2(1, 1) });
+  const grass = std(grassSet, { color: new THREE.Color(0.74, 0.96, 0.58), normalScale: new THREE.Vector2(1, 1) });
   injectGround(grass, { wear, crack, wetUniform, grass: true, macroTint: [0.82, 1.12], puddles: 0.3 });
   const terrain = std(grassSet, { color: new THREE.Color(0.7, 0.78, 0.62) });
   injectGround(terrain, { wear, crack, wetUniform, grass: true, macroTint: [0.7, 1.15], puddles: 0 });

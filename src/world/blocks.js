@@ -294,7 +294,7 @@ function subdivide(g, blk, f, prop, d0, districts, parks, fps, bridgeEdges, inWa
         if (!shrink.every((p) => pointInPoly(p.x, p.z, prop))) continue;
         const cx = (a.x + b.x) / 2 + inx * dep / 2, cz = (a.z + b.z) / 2 + inz * dep / 2;
         if (blocked({ x: cx, z: cz }) || poly.some(blocked)) continue;
-        if (fps.some((fp) => convexOverlap(poly, fp.rect, 2))) continue;
+        if (fps.some((fp) => convexOverlap(poly, fp.rect, 0.5))) continue;
         let bad = false;
         for (const be of bridgeEdges) {
           if (!be.bridge.deck) continue;

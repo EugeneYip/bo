@@ -7,7 +7,7 @@ import { BED_Y } from './ground.js';
 // Bridge decks: raised sidewalks, curbs, parapets with fascia, soffit, piers, plus a collision
 // trimesh (deck + walkways + parapets) and lamp slots along the walkways.
 
-const PARAPET_W = 0.42, PARAPET_H = 1.05, DECK_T = 1.3;
+const PARAPET_W = 0.42, PARAPET_H = 0.5, RAIL_H = 1.1, DECK_T = 1.3;
 
 export function buildBridges(g, bat) {
   const col = { pos: [], idx: [] };
@@ -63,11 +63,24 @@ export function buildBridges(g, bat) {
         parOut.map((p, i) => ({ x: p.x, y: parTop[i], z: p.z, u: cc[i] / 2, v: 0.2 })),
       ]);
       addWall(bc, parOut, parTop, ys.map((y) => y - DECK_T), side, 0.5, 0.5);
+      // steel railing on the parapet: posts + top and mid rails
+      const st = bat.get('steel', mid.x, mid.z);
+      const railLine = off(side * (hw + sw + PARAPET_W / 2));
+      for (const [h, th] of [[RAIL_H, 0.09], [PARAPET_H + 0.32, 0.05]]) bar(st, railLine, ys.map((y) => y + CURB + h), th, 0.07);
+      for (let s = 1; s < cc[cc.length - 1]; s += 2.4) {
+        let k = 1;
+        while (k < cc.length - 1 && cc[k] < s) k++;
+        const t = (s - cc[k - 1]) / (cc[k] - cc[k - 1] || 1);
+        const a = railLine[k - 1], b = railLine[k];
+        const dx = b.x - a.x, dz = b.z - a.z, l = Math.hypot(dx, dz) || 1;
+        const y = ys[k - 1] + (ys[k] - ys[k - 1]) * t + CURB;
+        box(st, a.x + dx * t, a.z + dz * t, dx / l, dz / l, -dz / l, dx / l, 0.07, 0.07, y + PARAPET_H, y + RAIL_H);
+      }
       // colliders: walkway + parapet inner face + curb face
       for (let i = 1; i < c.length; i++) {
         const P = (arr, k, y) => ({ x: arr[k].x, y, z: arr[k].z });
         quad(P(curb, i - 1, topY[i - 1]), P(walkOut, i - 1, topY[i - 1]), P(walkOut, i, topY[i]), P(curb, i, topY[i]));
-        quad(P(walkOut, i - 1, topY[i - 1]), P(walkOut, i, topY[i]), P(walkOut, i, parTop[i] + 0.3), P(walkOut, i - 1, parTop[i - 1] + 0.3));
+        quad(P(walkOut, i - 1, topY[i - 1]), P(walkOut, i, topY[i]), P(walkOut, i, parTop[i] + 0.75), P(walkOut, i - 1, parTop[i - 1] + 0.75));
         quad(P(curb, i - 1, ys[i - 1]), P(curb, i, ys[i]), P(curb, i, topY[i]), P(curb, i - 1, topY[i - 1]));
       }
       // lamps on the walkway (curb side), every ~32 m
@@ -123,6 +136,15 @@ export function buildBridges(g, bat) {
     }
   }
   return { collider: { pos: new Float32Array(col.pos), idx: new Uint32Array(col.idx) }, lamps, decks };
+}
+
+/** Thin rail bar along pts with top heights ys: two side faces + top. */
+function bar(b, pts, ys, th, w) {
+  const L = offsetPolylineMiter(pts, -w / 2, 2), R = offsetPolylineMiter(pts, w / 2, 2);
+  const cc = cumLengths(pts);
+  addWall(b, L, ys, ys.map((y) => y - th), -1, 1, 1);
+  addWall(b, R, ys, ys.map((y) => y - th), 1, 1, 1);
+  addRows(b, [L.map((p, i) => ({ x: p.x, y: ys[i], z: p.z, u: cc[i], v: 0 })), R.map((p, i) => ({ x: p.x, y: ys[i], z: p.z, u: cc[i], v: w }))]);
 }
 
 /** Axis box (4 sides + top) centred at (x,z) with tangent t / normal n: length along t, width along n. */
