@@ -119,6 +119,11 @@ export const LANDMARK_SHORT = {
 // title.js); otherwise they fall back to the neighborhood the camera is in.
 export const TITLE_SHOTS = [
   {
+    id: 'sunset', lead: true, title: 'The Charles', sub: 'Sundown, looking upriver', area: 'The Charles', areaSub: 'Sundown, looking upriver', time: 17.7, dur: 14, fov: 50,
+    from: { pos: [-400, 5.5, -440], target: [-890, 26, -262] },
+    to: { pos: [-455, 6.5, -418], target: [-900, 27, -256] },
+  },
+  {
     id: 'zakim', landmark: 'zakim', title: 'Zakim Bridge', sub: 'North Station · golden hour', area: 'West End', areaSub: 'Golden hour · live in-engine', time: 17.75, dur: 13, fov: 48,
     from: { pos: [-75, 7, -530], target: [190, 36, -676] },
     to: { pos: [-10, 9.5, -566], target: [204, 42, -690] },

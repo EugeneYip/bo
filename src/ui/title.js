@@ -97,7 +97,7 @@ export function createTitle(ui, ctx) {
       }
     }
     // lead with shots whose featured landmark exists (or that feature none)
-    const rank = (sh) => (!sh.landmark ? 1 : landmarkPresent(sh.landmark) ? 0 : 2);
+    const rank = (sh) => (sh.lead ? -1 : !sh.landmark ? 1 : landmarkPresent(sh.landmark) ? 0 : 2);
     out.sort((a, b) => rank(a) - rank(b));
     shots = out.length ? out : TITLE_SHOTS;
     const pips = shotEl.querySelector('.pips');
