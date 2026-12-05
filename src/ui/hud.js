@@ -241,8 +241,23 @@ export function createUI(ctx) {
     return { area: area || 'Boston', areaId, district, street, type };
   }
 
+  function resetLocation() {
+    el.banner.classList.remove('on');
+    st.pendingArea = null;
+    updateLocation(true);
+  }
+  ctx.events.on('view:applied', () => ui.state === 'play' && resetLocation());
   function updateLocation(force) {
     const p = playerPose();
+    // a jump of more than ~80 m between 5 Hz checks is a teleport, not travel
+    if (!force && st.lastLocX != null && Math.hypot(p.x - st.lastLocX, p.z - st.lastLocZ) > 80) {
+      st.lastLocX = p.x;
+      st.lastLocZ = p.z;
+      resetLocation();
+      return;
+    }
+    st.lastLocX = p.x;
+    st.lastLocZ = p.z;
     const loc = locate(p.x, p.z);
     st.street = loc.street;
     st.limitMph = LIMITS[loc.type] || 25;
@@ -761,10 +776,16 @@ export function createUI(ctx) {
       toggleClass(el.wmark, 'on', false);
       return;
     }
+    const near = Math.hypot(dest.x - pose.x, dest.z - pose.z);
+    if (near < 18) {
+      // within interaction range the prompt and the world itself take over
+      toggleClass(el.wmark, 'on', false);
+      return;
+    }
     const cam = ctx.engine.camera;
     cam.updateMatrixWorld();
     const gy = ctx.world?.groundHeight?.(dest.x, dest.z) ?? 0;
-    tmpV.set(dest.x, gy + 3.2, dest.z);
+    tmpV.set(dest.x, gy + 1.8, dest.z);
     tmpV2.copy(tmpV).applyMatrix4(cam.matrixWorldInverse);
     const behind = tmpV2.z > 0;
     tmpV.project(cam);
@@ -831,7 +852,7 @@ export function createUI(ctx) {
     // timers: dialogue, tips, banner, tutorial
     if (st.dlgCur && (st.dlgT += dt) > st.dlgCur.dur) nextLine();
     if (st.tipCur && (st.tipT += dt) > st.tipCur.dur) nextTip();
-    if (el.banner.classList.contains('on') && (st.bannerT += dt) > 5.2) el.banner.classList.remove('on');
+    if (el.banner.classList.contains('on') && (st.bannerT += dt) > 3.4) el.banner.classList.remove('on');
     if (st.tutorial.length && st.t > st.tutorial[0][0] && !st.tipCur) {
       const [, id, tt, html] = st.tutorial.shift();
       ui.tip(id, tt, html, { seconds: 9 });
