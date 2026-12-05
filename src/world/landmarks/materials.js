@@ -230,6 +230,7 @@ uniform float uLmNight;
 uniform float uLmMacro;
 uniform vec3 uLmFlood;
 uniform vec3 uLmFloodY;
+uniform float uLmFloodP;
 uniform float uLmEmDay;
 float lmHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 float lmNoise(vec2 p) {
@@ -248,6 +249,7 @@ function patch(m, d) {
     uLmMacro: { value: macro },
     uLmFlood: { value: floodColor },
     uLmFloodY: { value: new THREE.Vector3(fl?.y0 ?? 0, fl?.y1 ?? 30, fl?.top ?? 0.25) },
+    uLmFloodP: { value: fl?.pow ?? 1 },
     uLmEmDay: { value: d.emDay ?? (d.win ? 0 : 1) },
     uLmMinW: { value: new THREE.Vector2(d.minPx ?? 0, d.baseR ?? 0) },
   };
@@ -289,7 +291,7 @@ function patch(m, d) {
         {
           vec3 nW = inverseTransformDirection(normal, viewMatrix);
           float hh = clamp((vLmW.y - uLmFloodY.x) / max(uLmFloodY.y - uLmFloodY.x, 0.001), 0.0, 1.0);
-          float fall = mix(1.0, uLmFloodY.z, hh) * (vLmW.y > uLmFloodY.y + 2.0 ? 0.0 : 1.0);
+          float fall = mix(uLmFloodY.z, 1.0, pow(1.0 - hh, uLmFloodP)) * (vLmW.y > uLmFloodY.y + 2.0 ? 0.0 : 1.0);
           float facing = 0.55 + 0.45 * (1.0 - abs(nW.y));
           totalEmissiveRadiance += diffuseColor.rgb * uLmFlood * uLmNight * fall * facing;
         }`,
