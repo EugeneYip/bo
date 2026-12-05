@@ -68,7 +68,7 @@ export function createPause(ui, ctx) {
     }
     const pl = ui.playerState();
     const data = ui.getMapData();
-    const v = { cx: pl.x, cz: pl.z, scale: Math.max(0.55, w / 900), rot: 0, w, h, dpr };
+    const v = { cx: pl.x, cz: pl.z, scale: Math.max(0.4, w / 1300), rot: 0, w, h, dpr };
     drawBase(g, data, v, PAL_CREAM, { districtLines: true, trail: true, route: ui.route, highlight: pl.districtPath, highlightColor: 'rgba(181,56,42,0.12)', minRoadPx: 1.3 });
     drawLabels(g, data, v, PAL_CREAM, { districtAlpha: 0.5, labelScale: 0.62, margin: 6 });
     const P = { x: 0, y: 0 };
@@ -107,7 +107,7 @@ export function createPause(ui, ctx) {
     hero.width = card.width;
     hero.height = card.height;
     hero.getContext('2d').drawImage(card, 0, 0);
-    setText(where.querySelector('.est'), info.est ? `Est. ${info.est}` : '');
+    setText(where.querySelector('.est'), info.est || '');
     // progress tiles
     const pr = ui.progress?.snapshot();
     if (pr) {
@@ -121,7 +121,7 @@ export function createPause(ui, ctx) {
     }
     const dev = ctx.input?.lastDevice;
     el.querySelector('.hint').innerHTML =
-      dev === 'gamepad' ? '<span><kbd class="wf-key pad a">A</kbd> Select</span><span><kbd class="wf-key pad b">B</kbd> Resume</span>' : '<span><kbd class="wf-key">↑</kbd><kbd class="wf-key">↓</kbd> Select</span><span><kbd class="wf-key wide">Enter</kbd> Confirm</span><span><kbd class="wf-key wide">Esc</kbd> Resume</span>';
+      dev === 'gamepad' ? '<span><kbd class="wf-key pad a">A</kbd> Select</span><span><kbd class="wf-key pad b">B</kbd> Resume</span>' : '<span><kbd class="wf-key">↑</kbd><kbd class="wf-key">↓</kbd> Select</span><span><kbd class="wf-key wide">Esc</kbd> Resume</span>';
     drawWhere();
   }
 
