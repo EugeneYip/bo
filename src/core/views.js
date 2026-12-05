@@ -87,7 +87,14 @@ export const VIEWS = {
   menu_harbor: { camera: { pos: [1058, 7.7, -137], target: [810, 56, -287], fov: 46 }, time: 17.1 },
   // [/ui]
   // [gameplay] views
-  gp_meet: { player: { x: 203, z: -124, heading: 2.71 }, time: 16.2, gameplay: { mission: 'welcome_home', step: 0 } },
+  gp_meet: {
+    player: { x: 203, z: -124, heading: 2.71 }, time: 16.2,
+    gameplay: { mission: 'welcome_home', step: 0, say: [['Dot', 'Is that you coming up out of Park Street? Look at you! Ten years and you still walk like your father.']] },
+  },
+  gp_drive: {
+    vehicle: { x: 241, z: -12, heading: 0, model: 'sedan' }, player: { x: 241, z: -12, heading: 0 }, time: 16.8,
+    gameplay: { mission: 'back_bay', step: 1, say: [['Dot', "Left on Boylston. And use your blinker, this isn't a demolition derby."]] },
+  },
   gp_trail: {
     player: { x: 96, z: -161, heading: -1.33 }, time: 16.6,
     gameplay: { mission: 'freedom_trail', step: 4, say: [['Dot', "That dome is real gold leaf. They painted it gray during the war so bombers couldn't find it. Best disguise in Boston history."]] },
@@ -95,7 +102,7 @@ export const VIEWS = {
   gp_coffee: { player: { x: 242.5, z: 2, heading: -1.57 }, time: 16.4, gameplay: { mission: 'coffee_run', step: 0, shopMenu: 'tremont_coffee' } },
   gp_transit: { player: { x: 202, z: -127, heading: 2.4 }, time: 16.4, gameplay: { transitMenu: 'park_street' } },
   gp_race: {
-    vehicle: { x: -275, z: -370, heading: 2.75, model: 'sports' }, player: { x: -275, z: -370, heading: 2.75 }, time: 17.4,
+    vehicle: { x: -275, z: -370, heading: 2.75, model: 'hatch' }, player: { x: -275, z: -370, heading: 2.75 }, time: 17.4,
     gameplay: { mission: 'storrow_sprint', step: 3, raceClock: 7.4, clearDialogue: true },
   },
   gp_duck: {
@@ -104,7 +111,7 @@ export const VIEWS = {
   },
   gp_medallion: {
     player: { x: 71.8, z: -172.6, heading: -0.12 }, time: 16.3,
-    gameplay: { feed: [{ text: 'Bronze medallion 2/50', sub: 'Near Park Street Church', amount: 25, icon: 'medallion', color: '#c98a4b' }, { text: 'Landmark discovered', sub: 'Massachusetts State House', amount: 50, icon: 'landmark', color: '#ffd27a' }] },
+    gameplay: { feed: [{ text: 'Bronze medallion 2/50', sub: 'Near Park Street Church', amount: 25, icon: 'medallion', color: '#c98a4b' }] },
   },
   // [/gameplay]
 };

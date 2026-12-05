@@ -53,7 +53,8 @@ export function createMissionDirector(game, defs) {
       }
       clearStartMarkers();
       if (!opts.silent) {
-        game.audio?.play?.('missionStart');
+        game.audio?.play?.('missionStart', { volume: 0.55 });
+        game.audio?.music?.stinger?.('intro');
         hud.banner({ kind: 'info', kicker: def.tag === 'Side job' ? 'SIDE JOB' : 'STORY MISSION', title: def.title, small: def.summary || '', seconds: 3.4 });
       }
       ctx.events.emit('mission:start', run);
@@ -101,8 +102,10 @@ export function createMissionDirector(game, defs) {
       if (name === 'vehicle:collision' && run.step.damage) {
         // prefer relative impact speed (m/s); otherwise derive it from the impulse (N*s for a
         // ~1.2 t car when large, a normalized 0..~40 strength when small)
+        // vehicles report `intensity` = impact delta-v (m/s); `speed` there is the car's own speed
         const imp = Number(data?.impulse ?? data?.strength);
-        const dv = Number(data?.speed ?? data?.relativeSpeed) || (Number.isFinite(imp) ? (imp > 100 ? imp / (data?.mass || 1200) : imp / 4) : 4);
+        const dv = Number(data?.intensity ?? data?.relativeSpeed) || (Number.isFinite(imp) ? (imp > 100 ? imp / (data?.mass || 1200) : imp / 4) : Number(data?.speed) * 0.4 || 4);
+        if (data?.other === 'prop') return; // hydrants and signs are not worth a ruined cannoli
         const add = Math.min(0.45, Math.max(0, (dv - 1) / 12));
         if (add > 0.01) {
           run.damage = Math.min(1, run.damage + add);
@@ -241,7 +244,8 @@ export function createMissionDirector(game, defs) {
     if (reward) game.addMoney(reward, def.title);
     const extra = r.results.bannerSmall || def.completeText || '';
     hud.banner({ kind: 'complete', kicker: def.tag === 'Side job' ? 'JOB DONE' : 'MISSION COMPLETE', title: def.title, small: extra, reward: reward ? `+$${reward.toLocaleString('en-US')}` : '', seconds: 5 });
-    game.audio?.music?.stinger?.('complete');
+    game.audio?.music?.stinger?.(def.tag === 'Side job' ? 'job' : 'complete');
+    if (reward > 0) game.audio?.payout?.(reward);
     if (def.achievement) game.achievements.unlock(def.achievement);
     r.title = def.title;
     r.reward = reward;
@@ -393,6 +397,9 @@ export function createMissionDirector(game, defs) {
         if (run.data.entered) return true;
         if (game.inVehicle() && run.stepT > 0.2) return true;
         const sp = run.data.spawn;
+        // the vehicles system recycles loose cars far from the player: bring ours back when needed
+        const cars = ctx.vehicles?.cars;
+        if (run.data.parked && cars?.has && !cars.has(run.data.parked) && game.distTo(sp.x, sp.z) < 220) run.data.parked = game.spawnParked(sp);
         const near = game.distTo(sp.x, sp.z) < 3.6;
         if (!run.data.parked) {
           game.requestPrompt(near ? ['F', step.prompt || 'Get in', 'mission'] : null, 'mission');
@@ -437,7 +444,9 @@ export function createMissionDirector(game, defs) {
         const p = run.data.pts[run.data.i];
         if (reached(run, { ...step, radius: step.radius || 10 }, p)) {
           run.data.i++;
-          game.audio?.play?.('checkpoint');
+          // chimes climb a semitone per gate; the last gate gets its own flourish
+          const last = run.data.i >= run.data.pts.length;
+          game.audio?.play?.(last ? 'finish' : 'checkpoint', { channel: 'ui', rate: last ? 1 : 2 ** (Math.min(run.data.i - 1, 12) / 12), priority: 3 });
           for (const m of run.marks) m.remove();
           run.marks = [];
           if (run.data.i >= run.data.pts.length) {

@@ -236,7 +236,7 @@ export function createCollectibles(game) {
         const it = items[i];
         if (found.has(it.id)) continue;
         writeInstance(i, it);
-        if (!game.ride.active && Math.hypot(it.x - p.x, it.z - p.z) < pick) api.collect(it.id);
+        if (game.live && !game.ride.active && Math.hypot(it.x - p.x, it.z - p.z) < pick) api.collect(it.id);
       }
       if (nearList.length) {
         mesh.instanceMatrix.needsUpdate = true;

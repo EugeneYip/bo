@@ -10,24 +10,30 @@ await withGame('paused=1&save=1&newgame=1&quality=low&autostart=1', async ({ pag
   await ev(() => {
     const g = window.__game;
     const M = () => g.ctx.missions;
+    const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     window.__t = {
       info: () => M().activeInfo,
       press(code) {
         g.ctx.input.justDown.add(code);
         g.advance(1 / 60);
       },
+      /** Teleport like the game does: keep the car when the step needs one. */
+      go(x, z, h = 0) {
+        M().game.teleport(x, z, h, { keepVehicle: true });
+      },
       /** Drive the current step to completion like a player would (teleport to targets). */
-      drive() {
+      async drive() {
         const r = M().active;
         if (!r) return 'idle';
         const s = r.step;
         switch (s.type) {
           case 'goto':
-            g.teleport(r.data.at.x, r.data.at.z, 0);
-            g.advance(s.dwell ? s.dwell + 0.3 : 0.2);
+            this.go(r.data.at.x, r.data.at.z);
+            g.advance(s.dwell ? s.dwell + 0.3 : 0.25);
             break;
           case 'interact':
-            g.teleport(r.data.at.x, r.data.at.z, 0);
+            if (g.ctx.vehicles?.current) g.ctx.vehicles.exitPlayerVehicle(false);
+            M().game.teleport(r.data.at.x, r.data.at.z, 0);
             g.advance(0.1);
             this.press('KeyF');
             break;
@@ -43,16 +49,25 @@ await withGame('paused=1&save=1&newgame=1&quality=low&autostart=1', async ({ pag
             break;
           case 'checkpoints':
             for (const p of r.data.pts) {
-              g.teleport(p.x, p.z, 0);
+              this.go(p.x, p.z);
               g.advance(0.25);
             }
             break;
           case 'vehicle': {
-            const sp = r.data.spawn;
-            if (sp) g.teleport(sp.x + 1.5, sp.z, 0);
-            g.advance(0.3);
+            // walk up to the mission car's door and press F: the vehicles system does the rest
+            if (g.ctx.vehicles?.current) g.ctx.vehicles.exitPlayerVehicle(false);
+            const car = r.data.parked, sp = r.data.spawn;
+            const yaw = car?.yaw ?? sp.heading ?? 0;
+            const W = car?.model?.dims?.W ?? 1.9;
+            const cx = car?.x ?? sp.x, cz = car?.z ?? sp.z;
+            M().game.teleport(cx - Math.cos(yaw) * (W / 2 + 0.6), cz + Math.sin(yaw) * (W / 2 + 0.6), yaw);
+            g.advance(0.2);
             this.press('KeyF');
-            if (M().active === r && r.step === s) g.ctx.events.emit('vehicle:enter', {});
+            for (let k = 0; k < 60 && !g.ctx.vehicles?.current; k++) {
+              await sleep(50);
+              g.advance(0.05);
+            }
+            window.__entered = (window.__entered || 0) + (g.ctx.vehicles?.current ? 1 : 0);
             g.advance(0.3);
             break;
           }
@@ -98,7 +113,7 @@ await withGame('paused=1&save=1&newgame=1&quality=low&autostart=1', async ({ pag
         if (!d) return null;
         if (d.start) {
           const p = typeof d.start === 'function' ? d.start() : d.start;
-          __game.teleport(p.x, p.z, 0);
+          __game.ctx.missions.game.teleport(p.x, p.z, 0);
         }
         __game.advance(7);
         return d.id;
@@ -114,6 +129,8 @@ await withGame('paused=1&save=1&newgame=1&quality=low&autostart=1', async ({ pag
   check(expected.every((id) => story.done.includes(id)), 'all eight story missions complete in order', JSON.stringify(story.done));
   check(JSON.stringify(seen) === JSON.stringify(expected), 'missions started in story order', JSON.stringify(seen));
   check(story.money > 1500, `money accumulated ($${story.money})`);
+  const entered = await ev(() => window.__entered || 0);
+  check(entered >= 4, `vehicle steps ran through the real vehicles system (${entered} cars entered)`);
   for (const a of ['wicked_welcome', 'caffeinated', 'patriot', 'meters_running', 'wicked_local', 'quack']) check(story.ach.includes(a), `achievement ${a}`);
 
   console.log('Fail & retry');
@@ -122,7 +139,10 @@ await withGame('paused=1&save=1&newgame=1&quality=low&autostart=1', async ({ pag
     __game.advance(0.2);
   });
   let f = await ev(() => __t.info());
-  check(f && f.id === 'job_sals' && f.type === 'goto' && f.timeLeft > 0, 'side job starts with a timed delivery step', JSON.stringify(f));
+  check(f && f.id === 'job_sals' && f.type === 'vehicle', "side job starts at Sal's van", JSON.stringify(f));
+  await ev(() => __t.drive());
+  f = await ev(() => ({ ...__t.info(), car: __game.ctx.vehicles?.current?.type }));
+  check(f && f.type === 'goto' && f.timeLeft > 0 && f.car === 'van', 'in the van with a timed delivery step', JSON.stringify(f));
   await ev((secs) => __game.advance(secs), f.timeLeft + 1.5);
   f = await ev(() => ({ active: __t.info(), failed: !!__game.ctx.missions.game.director.failed, banner: (document.querySelector('.wf-banner.on') || document.querySelector('#wfg .banner.fail'))?.textContent || '' }));
   check(!f.active && f.failed && /fail/i.test(f.banner), 'mission fails when the timer runs out', JSON.stringify(f));
@@ -131,7 +151,7 @@ await withGame('paused=1&save=1&newgame=1&quality=low&autostart=1', async ({ pag
   f = await ev(() => __t.info());
   check(f && f.id === 'job_sals' && f.timeLeft > 0, 'press R retries the job with a fresh timer', JSON.stringify(f));
   await ev(() => {
-    for (let k = 0; k < 4; k++) __game.ctx.events.emit('vehicle:collision', { speed: 9 });
+    for (let k = 0; k < 4; k++) __game.ctx.events.emit('vehicle:collision', { intensity: 9, speed: 12, other: 'static' });
     __game.advance(0.1);
   });
   f = await ev(() => ({ active: __t.info(), reason: __game.ctx.missions.game.director.failed?.reason }));

@@ -263,13 +263,13 @@ export const MISSIONS = [
         ],
       },
       {
-        type: 'vehicle', spawn: () => ({ ...PLACES.salsScooter(), model: 'scooter' }), label: "Sal's scooter", prompt: 'Ride the delivery scooter', checkpoint: true,
+        type: 'vehicle', spawn: () => ({ ...PLACES.salsScooter(), model: 'van' }), label: "Sal's van", prompt: 'Drive the delivery van', checkpoint: true,
         retryAt: () => ({ ...PLACES.salsCounter(), heading: 0.74 }),
-        objective: "Get on Sal's delivery scooter",
+        objective: "Get in Sal's delivery van",
       },
       {
         type: 'goto', at: PLACES.mountVernon, radius: 8, inVehicle: true, icon: 'box', color: '#8ee07a', label: 'Delivery', timeLimit: 150, damage: true,
-        failText: 'The ricotta went warm', crushText: 'The cannoli are crushed', meterLabel: 'CANNOLI CONDITION', exitSub: 'Get back on the scooter!',
+        failText: 'The ricotta went warm', crushText: 'The cannoli are crushed', meterLabel: 'CANNOLI CONDITION', exitSub: 'Get back in the van!',
         objective: 'Deliver the cannoli to Mount Vernon Street, Beacon Hill',
         sub: 'Every bump costs you tip money',
       },
@@ -490,7 +490,7 @@ export const MISSIONS = [
       game.store.data.stats.deliveries++;
     },
     steps: [
-      { type: 'vehicle', spawn: () => ({ ...PLACES.salsScooter(), model: 'scooter' }), label: 'Scooter', prompt: 'Ride the scooter', objective: "Get on Sal's scooter", allowCurrent: true },
+      { type: 'vehicle', spawn: () => ({ ...PLACES.salsScooter(), model: 'van' }), label: 'Van', prompt: 'Drive the van', objective: "Get in Sal's van", allowCurrent: true },
       {
         type: 'goto', at: (g, run) => run.params.drop, radius: 8, inVehicle: true, icon: 'box', color: '#8ee07a', label: 'Delivery', damage: true,
         timeLimit: (g, run) => run.params.time, failText: 'The pastry went stale',

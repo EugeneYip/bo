@@ -25,6 +25,7 @@ import { createAudio } from '../audio/audio.js';
 import { fmtMoney } from './geo.js';
 
 const MODEL_PREFS = {
+  van: ['van', 'pickup', 'suv', 'sedan'],
   scooter: ['scooter', 'moped', 'motorbike', 'bike', 'hatch', 'compact', 'sedan'],
   sports: ['sports', 'hatch', 'coupe', 'muscle', 'sedan'],
   taxi: ['taxi', 'cab', 'sedan'],
@@ -59,6 +60,12 @@ export function createGameplay(ctx) {
 
   const game = {
     ctx, hud, markers, store, audio, capture,
+    viewActive: false, // a capture view that requested gameplay state is showing
+    viewDialogue: false,
+    /** Real play (or a gameplay capture view): prompts, pickups, discovery and markers run. */
+    get live() {
+      return game.started || game.viewActive;
+    },
     started: false,
     footFactor: 3.2,
     buffs: {},
@@ -72,7 +79,7 @@ export function createGameplay(ctx) {
     inVehicle: () => !!ctx.vehicles?.current,
     vehiclePos() {
       const v = ctx.vehicles?.current;
-      return v?.position || v?.object?.position || v?.mesh?.position || v?.group?.position || null;
+      return v?.position || v?.object?.position || v?.mesh?.position || v?.group?.position || (typeof v?.x === 'number' ? v : null);
     },
     pos() {
       if (game.inVehicle()) {
@@ -88,6 +95,7 @@ export function createGameplay(ctx) {
     speed() {
       const v = ctx.vehicles?.current;
       if (v) {
+        if (typeof v.speedMph === 'number') return v.speedMph * 0.44704;
         if (typeof v.speed === 'number') return Math.abs(v.speed);
         const vel = v.velocity || v.body?.linvel?.() || v.rigidBody?.linvel?.();
         return vel ? Math.hypot(vel.x, vel.z) : 0;
@@ -95,8 +103,18 @@ export function createGameplay(ctx) {
       const pv = ctx.player?.velocity;
       return pv ? Math.hypot(pv.x, pv.z) : 0;
     },
-    teleport(x, z, heading = 0) {
-      if (game.inVehicle()) ctx.vehicles.exitPlayerVehicle?.(true);
+    /** Move the player; with keepVehicle the current car is moved instead of being left behind. */
+    teleport(x, z, heading = 0, { keepVehicle = false } = {}) {
+      const car = ctx.vehicles?.current;
+      if (car && keepVehicle && car.body?.teleport) {
+        const gy = ctx.world?.groundHeight?.(x, z) ?? 0;
+        car.body.teleport(x, gy + 0.6, z, heading);
+        car.x = x;
+        car.z = z;
+        car.yaw = heading;
+        return;
+      }
+      if (car) ctx.vehicles.exitPlayerVehicle?.(true);
       ctx.player?.teleport?.(x, z, heading);
     },
     pickModel(want) {
@@ -141,7 +159,9 @@ export function createGameplay(ctx) {
       return true;
     },
     // ---- dialogue ----
-    say(speaker, text, secs) {
+    say(speaker, text, secs, force = false) {
+      // capture views stay clean: story lines only when the view asked for them
+      if (capture && !force && !game.viewDialogue) return;
       dlg.queue.push({ speaker, text, secs: secs ?? Math.min(9, Math.max(2.6, 1.4 + text.length * 0.055)) });
     },
     dialogueIdle: () => !dlg.cur && dlg.queue.length === 0,
@@ -193,6 +213,7 @@ export function createGameplay(ctx) {
   game.discovery = createDiscovery(game);
   game.director = createMissionDirector(game, MISSIONS);
   game.shops.init();
+  markers.setEnabled(!capture); // capture views show markers only when they request gameplay state
   game.transit.unlock('park_street');
   if (ctx.ui && 'money' in ctx.ui) ctx.ui.money = Math.floor(store.data.money);
 
@@ -260,6 +281,7 @@ export function createGameplay(ctx) {
   function beginPlay(mode = 'story') {
     if (game.started) return;
     game.started = true;
+    markers.setEnabled(true);
     audio.music.stop(2.5);
     const d = store.data;
     if (store.loadedFromDisk && d.player && !params.has('view')) ctx.player?.teleport?.(d.player.x, d.player.z, d.player.heading);
@@ -308,6 +330,9 @@ export function createGameplay(ctx) {
   // ---- capture-mode views (core/views.js [gameplay] section) -------------------------------------
   ctx.events.on('view:applied', (v) => {
     if (!capture && !v.gameplay) return;
+    game.viewActive = !!v.gameplay;
+    game.viewDialogue = !!v.gameplay?.dialogue;
+    markers.setEnabled(game.live);
     game.director.reset();
     game.ride.stop();
     game.clearDialogue();
@@ -330,7 +355,7 @@ export function createGameplay(ctx) {
       }
     }
     if (g.clearDialogue) game.clearDialogue();
-    if (g.say) for (const l of g.say) game.say(l[0], l[1], l[2] || 8);
+    if (g.say) for (const l of g.say) game.say(l[0], l[1], l[2] || 8, true);
     if (g.hint) hud.hint(g.hint[0], g.hint[1], 30, true);
     if (g.rideAt != null) game.ride.seek(g.rideAt);
     if (g.shopMenu) game.shops.open(g.shopMenu);
@@ -393,8 +418,10 @@ export function createGameplay(ctx) {
       // subsystems
       game.ride.update(dt);
       game.director.update(dt);
-      game.transit.update(dt);
-      game.shops.update(dt);
+      if (game.live) {
+        game.transit.update(dt);
+        game.shops.update(dt);
+      }
       game.collectibles.update(dt);
       game.discovery.update(dt);
       markers.update(dt);
@@ -408,7 +435,7 @@ export function createGameplay(ctx) {
         }
       }
       game.promptOwner = top;
-      const pr = top && !hud.menuOpen ? prompts.get(top) : null;
+      const pr = top && !hud.menuOpen && game.live ? prompts.get(top) : null;
       hud.prompt(pr?.[0], pr?.[1]); // ctx.ui.prompt when present
       if (hud.menuOpen) audio.duck(0.6);
       // distance stats

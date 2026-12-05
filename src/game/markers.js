@@ -165,10 +165,18 @@ export function createMarkers(ctx, hud) {
     for (const m of [...list]) if (!kind || m.kind === kind) remove(m);
   }
 
+  let enabled = true;
   return {
     add,
     remove,
     clear,
+    /** Hide every marker (3D + badges), e.g. in capture views that are not about gameplay. */
+    setEnabled(v) {
+      enabled = !!v;
+    },
+    get enabled() {
+      return enabled;
+    },
     get list() {
       return [...list];
     },
@@ -178,7 +186,7 @@ export function createMarkers(ctx, hud) {
         if (!m.group) continue;
         const y = m.y ?? groundY(m.x, m.z);
         m.group.position.set(m.x, y, m.z);
-        m.group.visible = m.visible;
+        m.group.visible = m.visible && enabled;
         if (m.beam) {
           // camera-facing light column that widens with distance so it reads from across town
           const cx = camera.position.x - m.x, cz = camera.position.z - m.z;
@@ -192,7 +200,7 @@ export function createMarkers(ctx, hud) {
     lateUpdate() {
       const W = innerWidth, H = innerHeight;
       const ref = ctx.player?.position || camera.position;
-      const hidden = hud.menuOpen || hud.fadeValue > 0.2;
+      const hidden = hud.menuOpen || hud.fadeValue > 0.2 || !enabled;
       camera.getWorldDirection(_f);
       const margin = 46;
       for (const m of list) {
