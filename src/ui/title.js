@@ -1,0 +1,195 @@
+// Title screen: live 3D backdrop (slow cinematic camera moves across Boston postcard views via
+// ctx.cameraOverride), logo lockup, main menu, side sheets and a trivia ticker.
+
+import { frag, esc, lerp, easeInOut, setText } from './util.js';
+import { logoHTML, ICONS } from './brand.js';
+import { TITLE_SHOTS, TRIVIA } from './data.js';
+import { settingsPanel, controlsPanel, missionsPanel, creditsPanel } from './panels.js';
+import { version } from '../../package.json';
+
+export function createTitle(ui, ctx) {
+  const hasSave = (() => {
+    try {
+      return !!(ctx.missions?.hasSave?.() || localStorage.getItem('wfb-save-v1'));
+    } catch {
+      return false;
+    }
+  })();
+  const items = [
+    ['play', hasSave ? 'Continue' : 'Play', hasSave ? 'Pick up where you left off' : 'Story · Chapter 1: Welcome Home', true],
+    ['free', 'Free Roam', 'Fifteen neighborhoods, no rules'],
+    ['missions', 'Missions', 'Chapters & side jobs'],
+    ['settings', 'Settings'],
+    ['controls', 'Controls'],
+    ['credits', 'Credits'],
+  ];
+  const el = frag(`<div class="wf-title" hidden>
+    <div class="wf-title-shade"></div>
+    <div class="wf-title-grain"></div>
+    <div class="wf-title-fade"></div>
+    <div class="wf-title-main">
+      ${logoHTML('lg')}
+      <nav class="wf-title-menu" aria-label="Main menu">
+        ${items
+          .map(
+            ([id, label, sub, primary], i) => `<button type="button" data-nav data-act="${id}" class="wf-mi ${primary ? 'primary' : ''} ${i >= 3 ? 'minor' : ''}">
+              <span class="n">${String(i + 1).padStart(2, '0')}</span>
+              <span class="t"><b>${label}</b>${sub ? `<small>${sub}</small>` : ''}</span>
+              ${primary ? `<span class="go">${ICONS.play}</span>` : ''}
+            </button>`,
+          )
+          .join('')}
+      </nav>
+    </div>
+    <aside class="wf-title-shot"><span class="idx"></span><b></b><small></small><div class="pips">${TITLE_SHOTS.map(() => '<i></i>').join('')}</div></aside>
+    <div class="wf-sheet"><button type="button" class="wf-sheet-x" data-nav aria-label="Close">${ICONS.close}</button><div class="wf-sheet-body"></div></div>
+    <footer class="wf-title-ticker">
+      <span class="lbl">Did you know?</span>
+      <div class="txt"><span></span></div>
+      <span class="ver">v${esc(version)} · Early access</span>
+    </footer>
+  </div>`);
+  ui.root.append(el);
+  const fade = el.querySelector('.wf-title-fade');
+  const shotEl = el.querySelector('.wf-title-shot');
+  const sheet = el.querySelector('.wf-sheet');
+  const sheetBody = sheet.querySelector('.wf-sheet-body');
+  const tick = el.querySelector('.wf-title-ticker .txt span');
+  const capture = ctx.params.has('capture');
+
+  const state = { active: false, shot: 0, t: 0, savedHours: null, savedScale: null, trivia: 0, triviaTimer: 0 };
+  const menuScope = { root: el.querySelector('.wf-title-menu'), onBack: null };
+  let sheetScope = null;
+
+  function setShot(i) {
+    state.shot = i % TITLE_SHOTS.length;
+    state.t = 0;
+    const s = TITLE_SHOTS[state.shot];
+    ctx.sky?.setTime?.(s.time);
+    setText(shotEl.querySelector('.idx'), `${String(state.shot + 1).padStart(2, '0')} / ${String(TITLE_SHOTS.length).padStart(2, '0')}`);
+    setText(shotEl.querySelector('b'), s.title);
+    setText(shotEl.querySelector('small'), s.sub);
+    shotEl.querySelectorAll('.pips i').forEach((p, k) => p.classList.toggle('on', k === state.shot));
+    shotEl.classList.remove('in');
+    void shotEl.offsetWidth; // restart caption animation (once per shot, not per frame)
+    shotEl.classList.add('in');
+  }
+
+  function camera() {
+    const s = TITLE_SHOTS[state.shot];
+    const k = easeInOut(Math.min(1, state.t / s.dur));
+    const L = (a, b) => [lerp(a[0], b[0], k), lerp(a[1], b[1], k), lerp(a[2], b[2], k)];
+    const ov = ctx.cameraOverride && ctx.cameraOverride._title ? ctx.cameraOverride : { _title: true };
+    ov.pos = L(s.from.pos, s.to.pos);
+    ov.target = L(s.from.target, s.to.target);
+    ov.fov = s.fov;
+    ctx.cameraOverride = ov;
+  }
+
+  function nextTrivia() {
+    state.trivia = (state.trivia + 1) % TRIVIA.length;
+    tick.classList.remove('in');
+    void tick.offsetWidth;
+    tick.textContent = TRIVIA[state.trivia];
+    tick.classList.add('in');
+  }
+
+  function openSheet(kind) {
+    let panel;
+    if (kind === 'settings') panel = settingsPanel(ui, ctx);
+    else if (kind === 'controls') panel = controlsPanel(ui, ctx);
+    else if (kind === 'credits') panel = creditsPanel();
+    else if (kind === 'missions') panel = missionsPanel(ui, ctx, (id) => start('mission', id));
+    sheetBody.replaceChildren(panel);
+    sheet.classList.add('open');
+    el.classList.add('sheet-open');
+    if (sheetScope) ui.nav.pop(sheetScope);
+    ui.nav.remember(menuScope);
+    sheetScope = { root: sheet, onBack: closeSheet, onTab: panel.cycleTab };
+    ui.nav.push(sheetScope);
+  }
+  function closeSheet() {
+    sheet.classList.remove('open');
+    el.classList.remove('sheet-open');
+    if (sheetScope) ui.nav.pop(sheetScope);
+    sheetScope = null;
+  }
+
+  function start(mode, missionId) {
+    if (!state.active) return;
+    title.hide();
+    ui.beginPlay(mode, missionId);
+  }
+
+  el.addEventListener('click', (e) => {
+    if (e.target.closest('.wf-sheet-x')) return closeSheet();
+    const b = e.target.closest('[data-act]');
+    if (!b) return;
+    const act = b.dataset.act;
+    if (act === 'play') start(hasSave ? 'continue' : 'story');
+    else if (act === 'free') start('free');
+    else openSheet(act);
+  });
+  el.addEventListener('mouseover', (e) => {
+    const b = e.target.closest('[data-nav]');
+    if (b && document.activeElement !== b && !b.matches('input')) b.focus({ preventScroll: true });
+  });
+
+  const title = {
+    el,
+    get active() {
+      return state.active;
+    },
+    show(panel) {
+      state.active = true;
+      el.hidden = false;
+      el.classList.toggle('instant', capture);
+      requestAnimationFrame(() => el.classList.add('on'));
+      if (capture) el.classList.add('on');
+      state.savedHours = ctx.sky?.hours ?? 16;
+      state.savedScale = ctx.sky?.timeScale ?? 1;
+      if (ctx.sky) ctx.sky.timeScale = 0;
+      setShot(0);
+      camera();
+      tick.textContent = TRIVIA[0];
+      tick.classList.add('in');
+      ui.setModal(true, 'title');
+      ui.setHudVisible(false);
+      ui.nav.push(menuScope);
+      if (panel) openSheet(panel);
+    },
+    hide() {
+      state.active = false;
+      closeSheet();
+      ui.nav.pop(menuScope);
+      el.classList.remove('on');
+      setTimeout(() => (el.hidden = true), capture ? 0 : 700);
+      if (ctx.cameraOverride?._title) ctx.cameraOverride = null;
+      if (ctx.sky) {
+        ctx.sky.timeScale = state.savedScale ?? 1;
+        if (state.savedHours != null) ctx.sky.setTime(state.savedHours);
+      }
+      ctx.cameraRig?.snap?.();
+    },
+    update(dt) {
+      if (!state.active) return;
+      const s = TITLE_SHOTS[state.shot];
+      state.t += dt;
+      if (state.t >= s.dur) setShot(state.shot + 1);
+      // keep the shot's lighting even if something else (a view) changed the clock
+      if (ctx.sky && Math.abs((ctx.sky.hours ?? s.time) - s.time) > 0.02) ctx.sky.setTime(s.time);
+      if (ctx.sky && ctx.sky.timeScale !== 0) ctx.sky.timeScale = 0;
+      camera();
+      // dip to navy between shots
+      const edge = Math.min(state.t, s.dur - state.t);
+      const f = capture ? 0 : Math.max(0, 1 - edge / 0.7);
+      fade.style.opacity = f.toFixed(3);
+      state.triviaTimer += dt;
+      if (state.triviaTimer > 8) {
+        state.triviaTimer = 0;
+        nextTrivia();
+      }
+    },
+  };
+  return title;
+}
