@@ -38,7 +38,7 @@ const PHOTO = [
   { id: 'concrete_wall_008', desat: 0.8, mean: 0.62, contrast: 1.1 },
 ];
 
-const BASE = `${import.meta.env.BASE_URL}assets/tex/`;
+const BASE = `${import.meta.env?.BASE_URL ?? "/"}assets/tex/`;
 
 async function loadImage(url) {
   const res = await fetch(url);
