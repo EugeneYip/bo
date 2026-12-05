@@ -133,32 +133,73 @@ export async function createPeds(ctx) {
 
   // ---------------------------------------------------------------- sidewalk network
   const roadByName = new Map(ROADS.map((r) => [r.name, r]));
+  const edges = world.roadGraph?.edges || [];
+  const pedNodes = world.sidewalks?.nodes || null;
   const paths = [];
-  for (const sw of world.sidewalks || []) {
+  const pathByLink = new Map();
+  const KIND_W = { sidewalk: 1, crosswalk: 0.12, walkway: 0.6, path: 0.9 };
+  for (const [li, sw] of (world.sidewalks || []).entries()) {
     const pts = sw.pts;
     if (!pts || pts.length < 2) continue;
     const cum = new Float64Array(pts.length);
     for (let i = 1; i < pts.length; i++) cum[i] = cum[i - 1] + Math.hypot(pts[i].x - pts[i - 1].x, pts[i].z - pts[i - 1].z);
     const len = cum[pts.length - 1];
-    if (len < 4) continue;
+    if (len < 0.5) continue;
+    const kind = sw.kind || 'sidewalk';
     const name = sw.road || '';
-    let w = 1;
-    for (const [re, k] of ROAD_DENSITY) if (re.test(name)) { w = k; break; }
+    let w = KIND_W[kind] ?? 1;
+    if (kind === 'path') w *= (PARK_DENSITY[sw.park] ?? 0.03) * 22;
+    for (const [re, k] of ROAD_DENSITY) if (re.test(name)) { w *= k; break; }
     // which side of the path is the roadway (+1 = path-right)
     let roadSide = sw.roadSide || 0;
-    const road = roadByName.get(name);
-    if (!roadSide && road) {
-      const m = (pts.length / 2) | 0, a = pts[Math.max(0, m - 1)], b = pts[Math.min(pts.length - 1, m)];
+    const rpts = sw.edge != null && edges[sw.edge] ? edges[sw.edge].pts : roadByName.get(name)?.pts;
+    if (!roadSide && rpts && kind !== 'crosswalk') {
+      const m = Math.max(1, (pts.length / 2) | 0), a = pts[m - 1], b = pts[m];
       const tx = b.x - a.x, tz = b.z - a.z, l = Math.hypot(tx, tz) || 1;
       const mx = (a.x + b.x) / 2, mz = (a.z + b.z) / 2;
       let best = Infinity, bx = mx, bz = mz;
-      for (let i = 1; i < road.pts.length; i++) {
-        const p = closestOnSeg(mx, mz, road.pts[i - 1], road.pts[i]);
-        if (p.d < best) { best = p.d; bx = p.x; bz = p.z; }
+      for (let i = 1; i < rpts.length; i++) {
+        const c = closestOnSeg(mx, mz, rpts[i - 1], rpts[i]);
+        if (c.d < best) { best = c.d; bx = c.x; bz = c.z; }
       }
       roadSide = ((bx - mx) * (-tz / l) + (bz - mz) * (tx / l)) >= 0 ? 1 : -1;
     }
-    paths.push({ i: paths.length, pts, cum, len, width: sw.width || 3, y: sw.y ?? 0.15, road: name, w, roadSide: roadSide || 1, next: sw.next });
+    const ys = pts[0].y != null ? Float32Array.from(pts, (q) => q.y ?? sw.y ?? 0.15) : null;
+    const path = { i: paths.length, link: sw.id ?? li, pts, cum, len, ys, width: Math.max(1.2, sw.width || 3), y: sw.y ?? pts[0].y ?? 0.15, road: name, kind, w, roadSide: roadSide || 1, a: sw.a, b: sw.b, signal: sw.signal ?? null, edge: sw.edge ?? null, next: sw.next };
+    paths.push(path);
+    pathByLink.set(path.link, path);
+  }
+  // static street furniture to walk around (and never stand inside)
+  const OBST_R = { lamp: 0.22, tree: 0.55, parkTree: 0.6, hydrant: 0.25, bin: 0.35, meter: 0.15, signal: 0.25, sign: 0.12, bench: 0.8, bikeDock: 0.7 };
+  const OCELL = 4;
+  const obst = new Map();
+  for (const [k, list] of Object.entries(world.slots || {})) {
+    const r = OBST_R[k];
+    if (!r || !Array.isArray(list)) continue;
+    for (const o of list) {
+      const q = o.placed && typeof o.placed === 'object' ? o.placed : o;
+      if (q.x == null) continue;
+      const key = Math.floor(q.x / OCELL) * 100003 + Math.floor(q.z / OCELL);
+      let arr = obst.get(key);
+      if (!arr) obst.set(key, (arr = []));
+      arr.push({ x: q.x, z: q.z, r });
+    }
+  }
+  function obstaclesNear(x, z, fn) {
+    const ix = Math.floor(x / OCELL), iz = Math.floor(z / OCELL);
+    for (let a = -1; a <= 1; a++) {
+      for (let b = -1; b <= 1; b++) {
+        const arr = obst.get((ix + a) * 100003 + iz + b);
+        if (arr) for (const o of arr) fn(o);
+      }
+    }
+  }
+  function clearance(x, z) {
+    let m = Infinity;
+    obstaclesNear(x, z, (o) => {
+      m = Math.min(m, Math.hypot(x - o.x, z - o.z) - o.r);
+    });
+    return m;
   }
   // segment hash
   const CELL = 16;
@@ -211,7 +252,8 @@ export async function createPeds(ctx) {
     }
     return best;
   }
-  const PP = { x: 0, z: 0, tx: 1, tz: 0 };
+  const PP = { x: 0, y: 0, z: 0, tx: 1, tz: 0 };
+  const PP2 = { x: 0, y: 0, z: 0, tx: 1, tz: 0 };
   function pathPoint(p, s, out = PP) {
     const cum = p.cum;
     s = clamp(s, 0, p.len);
@@ -228,9 +270,12 @@ export async function createPeds(ctx) {
     out.z = a.z + (b.z - a.z) * t;
     out.tx = (b.x - a.x) / L;
     out.tz = (b.z - a.z) / L;
+    out.y = p.ys ? p.ys[lo] + (p.ys[hi] - p.ys[lo]) * t : p.y;
     return out;
   }
-  function groundAt(x, z) {
+  const layoutGround = !!(world.groundHeight && world.surfaceAt);
+  function groundAt(x, z, yHint) {
+    if (layoutGround) return world.groundHeight(x, z, yHint);
     if (world.surfaceHeight) return world.surfaceHeight(x, z);
     const pr = projectToPaths(x, z, 4);
     if (pr && Math.abs(pr.lat) < pr.path.width / 2 + 0.05) return pr.path.y;
@@ -416,7 +461,8 @@ export async function createPeds(ctx) {
     pathPoint(path, p.s);
     p.x = PP.x + -PP.tz * lat;
     p.z = PP.z + PP.tx * lat;
-    p.y = path.y;
+    p.y = groundAt(p.x, p.z, PP.y);
+    p.waitSignal = false;
     p.heading = headingOf(PP.tx * dir, PP.tz * dir);
   }
   function laneFor(path, dir) {
@@ -453,7 +499,10 @@ export async function createPeds(ctx) {
   function spawnFollower(leader, role, side) {
     const q = freePed();
     if (!q) return null;
-    cast(q, role);
+    for (let k = 0; k < 6; k++) {
+      cast(q, role);
+      if (q.body !== leader.body && q.head !== leader.head) break;
+    }
     placeOnPath(q, leader.path, leader.s - leader.dir * 0.1, leader.dir, clamp(leader.lat + side * leader.dir * 0.65, -leader.path.width / 2 + 0.3, leader.path.width / 2 - 0.3));
     activate(q);
     q.mode = 'follow';
@@ -462,6 +511,7 @@ export async function createPeds(ctx) {
     q.state = 'walk';
     q.cruise = leader.cruise;
     q.speed = leader.speed;
+    q.phase = (leader.phase + 0.35 + rng.float(0, 0.3)) % 1;
     if (rng.bool(0.35) && q.hasCup) {
       q.act = q.actNext = 'coffee';
       q.actW = 1;
@@ -485,7 +535,18 @@ export async function createPeds(ctx) {
       startWander(q);
     }
   }
+  function clearSpot(path, s, lat) {
+    for (const ds of [0, 1.6, -1.6, 3.2, -3.2]) {
+      const ss = clamp(s + ds, 0.5, path.len - 0.5);
+      pathPoint(path, ss, PP2);
+      if (clearance(PP2.x + -PP2.tz * lat, PP2.z + PP2.tx * lat) > 0.9) return ss;
+    }
+    return -1;
+  }
   function spawnStander(path, s, act, opts = {}) {
+    if (path.kind === 'crosswalk') return null;
+    s = clearSpot(path, s, -path.roadSide * (path.width / 2 - 0.5));
+    if (s < 0) return null;
     const p = freePed();
     if (!p) return null;
     cast(p, opts.role || pickRole(path.pts[0].x, path.pts[0].z));
@@ -507,6 +568,9 @@ export async function createPeds(ctx) {
     return p;
   }
   function spawnTalkGroup(path, s, n) {
+    if (path.kind === 'crosswalk') return [];
+    s = clearSpot(path, s, -path.roadSide * (path.width / 2 - 0.5) * 0.45);
+    if (s < 0) return [];
     const half = path.width / 2 - 0.5;
     const side = -path.roadSide;
     pathPoint(path, s);
@@ -599,24 +663,19 @@ export async function createPeds(ctx) {
     const p = freePed();
     if (!p) return null;
     cast(p, rng.pick(['elder', 'casual', 'student', 'tourist', 'business']));
-    // face the roadway: away from the nearest sidewalk centre line
-    const pr = projectToPaths(slot.x, slot.z, 6);
-    let fx = -Math.sin(slot.rot || 0), fz = -Math.cos(slot.rot || 0);
-    if (pr) {
-      pathPoint(pr.path, pr.s);
-      const sgn = pr.lat >= 0 ? 1 : -1;
-      fx = -PP.tz * sgn;
-      fz = PP.tx * sgn;
-    }
-    const depth = slot.depth ?? 0.22;
-    p.x = slot.x + fx * depth;
-    p.z = slot.z + fz * depth;
-    p.y = slot.y ?? groundAt(slot.x, slot.z);
+    const b = slot.placed && typeof slot.placed === 'object' ? slot.placed : slot;
+    const rot = b.rot ?? slot.rot ?? 0;
+    const fx = Math.sin(rot), fz = Math.cos(rot); // the way the seat faces
+    const depth = slot.depth ?? 0.2;
+    const along = rng.float(-0.4, 0.4);
+    p.x = b.x + fx * depth + fz * along;
+    p.z = b.z + fz * depth - fx * along;
+    p.y = b.y ?? groundAt(b.x, b.z);
     p.heading = p.faceH = headingOf(fx, fz);
     p.mode = 'fixed';
     activate(p);
     p.state = 'sit';
-    p.seatH = slot.seatH ?? 0.45;
+    p.seatH = slot.seatH ?? 0.47;
     p.slot = slot;
     slot.taken = p;
     p.act = p.actNext = rng.bool(0.45) && p.hasPhone ? 'phone' : rng.bool(0.3) && p.hasCup ? 'coffee' : 'none';
@@ -629,6 +688,7 @@ export async function createPeds(ctx) {
   // ---------------------------------------------------------------- population management
   let cand = null;
   let lastCand = [Infinity, Infinity];
+  const SPAWN_R = 58;
   function refreshCandidates(fx, fz, R) {
     const segs = [];
     let total = 0;
@@ -668,7 +728,7 @@ export async function createPeds(ctx) {
         if (!k) continue;
         if (projectToPaths(x, z, 3)) continue;
         parkPts.push(x, z);
-        parkW += 64 * k.dens;
+        parkW += 64 * k.dens * 0.35;
       }
     }
     // benches (only when street furniture is actually placed in the world)
@@ -678,7 +738,7 @@ export async function createPeds(ctx) {
   function targetCount() {
     const n = Math.min(POOL - 20, quality().pedestrianCount ?? 60);
     if (!cand) return n;
-    return Math.round(n * clamp((cand.total + cand.parkW) / 650, 0.2, 1));
+    return Math.round(n * clamp((cand.total + cand.parkW) / 420, 0.25, 1));
   }
   const _fr = new THREE.Frustum(), _m4 = new THREE.Matrix4(), _sph = new THREE.Sphere();
   function spawnOne(fx, fz, rMin, rMax, avoidView) {
@@ -743,11 +803,11 @@ export async function createPeds(ctx) {
     rng = new RNG(seed ?? 1);
     const [fx, fz] = cx != null ? [cx, cz] : focusXZ();
     lastCand = [fx, fz];
-    refreshCandidates(fx, fz, 75);
+    refreshCandidates(fx, fz, SPAWN_R);
     updateFrustum();
     const n = targetCount();
     let guard = 0;
-    while (active.length < n && guard++ < n * 3) spawnOne(fx, fz, 3, 75, false);
+    while (active.length < n && guard++ < n * 3) spawnOne(fx, fz, 2.5, SPAWN_R, false);
   }
 
   // ---------------------------------------------------------------- staging for character close-up views
@@ -767,6 +827,7 @@ export async function createPeds(ctx) {
     const S = (a) => pr.s + ahead * a;
     const half = path.width / 2 - 0.45;
     const bld = -path.roadSide;
+    rng = new RNG(hashString('stage:' + kind));
     if (kind === 'jogger') {
       const j = spawnWalker(path, S(12.5), -ahead, { role: 'jogger', alone: true, lat: clamp(pr.lat - ahead * 1.1, -half, half), sex: 'f' });
       if (j) j.cruise = j.speed = 3.3;
@@ -775,21 +836,31 @@ export async function createPeds(ctx) {
       spawnStander(path, S(19), 'phone', { dur: 60 });
       return;
     }
-    // busy crowd
-    const toward = -ahead;
-    const c1 = spawnWalker(path, S(8.5), toward, { role: 'student', lat: -ahead * half * 0.55, alone: true, act: 'coffee' });
-    if (c1) spawnFollower(c1, 'student', 1);
-    spawnTalkGroup(path, S(13), 3);
-    spawnStander(path, S(6), 'phone', { dur: 60, face: -1 });
-    spawnWalker(path, S(16), toward, { role: 'business', alone: true, act: 'phone' });
-    spawnWalker(path, S(11), ahead, { role: 'casual', alone: true });
-    spawnWalker(path, S(19), ahead, { role: 'tourist', alone: true, lat: ahead * half * 0.3 });
-    spawnWalker(path, S(21), toward, { role: 'elder', alone: true, lat: -ahead * half * 0.2 });
-    spawnWalker(path, S(25), toward, { role: 'family' });
-    spawnStander(path, S(22), 'photo', { role: 'tourist', dur: 60, face: 1 });
-    spawnWalker(path, S(28), ahead, { role: 'student' });
-    spawnWalker(path, S(31), toward, { role: 'casual' });
-    spawnWalker(path, S(35), toward, { role: 'business' });
+    // busy sidewalk: two-way flow at mixed speeds, spread along the block, plus a few lingerers
+    const taken = [];
+    const free = (ss, lat) => {
+      pathPoint(path, ss, PP2);
+      const x = PP2.x + -PP2.tz * lat, z = PP2.z + PP2.tx * lat;
+      if (Math.hypot(x - px, z - pz) < 1.6 || clearance(x, z) < 0.6) return false;
+      for (const t of taken) if (Math.hypot(t[0] - x, t[1] - z) < 1.3) return false;
+      taken.push([x, z]);
+      return true;
+    };
+    const roles = ['casual', 'student', 'business', 'tourist', 'casual', 'student', 'elder', 'business', 'casual', 'family'];
+    const n = kind === 'crowd' ? 24 : 14;
+    for (let k = 0; k < n; k++) {
+      const a = -5 + (k / n) * 36 + rng.float(-1, 1);
+      const toward = rng.bool(0.58);
+      const dir = toward ? -ahead : ahead;
+      const lat = laneFor(path, dir);
+      if (!free(S(a), lat)) continue;
+      const w = spawnWalker(path, S(a), dir, { role: rng.pick(roles), lat, alone: rng.bool(0.75) });
+      if (w) w.phase = rng.next();
+    }
+    const tg = spawnTalkGroup(path, S(12), 2);
+    for (const m of tg) taken.push([m.x, m.z]);
+    spawnStander(path, S(7.5), 'phone', { dur: 60, face: -1 });
+    spawnStander(path, S(19), 'coffee', { dur: 60, face: 1 });
     void bld;
   }
 
@@ -879,9 +950,16 @@ export async function createPeds(ctx) {
     const fx = PP.tx * p.dir, fz = PP.tz * p.dir;
     const rx = -fz, rz = fx;
     let push = 0, slow = 1;
-    const v0 = p.state === 'jog' ? p.cruise : p.state === 'stand' ? 0 : p.cruise;
+    let v0 = p.state === 'jog' ? p.cruise : p.state === 'stand' ? 0 : p.cruise;
+    // wait at the curb for the walk signal
+    if (p.waitSignal) {
+      const nearStart = p.dir > 0 ? p.s < 1.6 : p.s > path.len - 1.6;
+      const st = nearStart && path.signal != null ? world.roadGraph?.signalState?.(path.signal, ctx.engine.time || 0) : null;
+      if (st && st.walk && st.walk[path.edge] === false) v0 = 0;
+      else if (!nearStart || !st || st.walk?.[path.edge]) p.waitSignal = false;
+    }
     const look = p.state === 'jog' ? 4.5 : 3;
-    const consider = (qx, qz, qvx, qvz, rad, strength) => {
+    const consider = (qx, qz, qvx, qvz, rad, strength, solid) => {
       const dx = qx - p.x, dz = qz - p.z;
       const df = dx * fx + dz * fz, dl = dx * rx + dz * rz;
       if (df < -0.3 || df > look || Math.abs(dl) > rad) return;
@@ -889,13 +967,14 @@ export async function createPeds(ctx) {
       const side = dl > 0.08 ? -1 : dl < -0.08 ? 1 : 1;
       push += side * (rad - Math.abs(dl)) * k * 2.2;
       const qv = qvx * fx + qvz * fz;
-      if (df < 1.3 && Math.abs(dl) < rad * 0.6 && qv < v0 * 0.8) slow = Math.min(slow, clamp((df - 0.5) / 0.9, 0, 1) + Math.max(0, qv) / Math.max(0.1, v0));
+      if (!solid && df < 1.3 && Math.abs(dl) < rad * 0.6 && qv < v0 * 0.8) slow = Math.min(slow, clamp((df - 0.5) / 0.9, 0, 1) + Math.max(0, qv) / Math.max(0.1, v0));
     };
     neighbors(p, (q) => {
       if (q === p.leader || q.leader === p || (p.leader && q.leader === p.leader)) return;
       consider(q.x, q.z, q.vx, q.vz, 0.85, 1);
     });
     if (pl) consider(pl.position.x, pl.position.z, pl.velocity?.x || 0, pl.velocity?.z || 0, 1.15, 1.6);
+    obstaclesNear(p.x, p.z, (o) => consider(o.x, o.z, 0, 0, o.r + 0.42, 1.8, true));
     const half = Math.max(0.3, path.width / 2 - 0.3);
     const target = clamp(p.latT + push * p.dir, -half, half);
     const dLat = clamp(target - p.lat, -1, 1) * 1.8;
@@ -905,13 +984,55 @@ export async function createPeds(ctx) {
     p.s += p.dir * p.speed * dt;
     if (p.s <= 0 || p.s >= path.len) pathEnd(p);
     pathPoint(p.path, p.s);
-    const nx = PP.x + -PP.tz * p.lat, nz = PP.z + PP.tx * p.lat;
+    let nx = PP.x + -PP.tz * p.lat, nz = PP.z + PP.tx * p.lat;
+    // never walk through furniture: slide out of any obstacle we still touch
+    obstaclesNear(nx, nz, (o) => {
+      const dx = nx - o.x, dz = nz - o.z, d = Math.hypot(dx, dz), m = o.r + 0.3;
+      if (d < m && d > 1e-4) {
+        const k = (m - d) / d;
+        nx += dx * k;
+        nz += dz * k;
+        p.lat += (dx * -PP.tz + dz * PP.tx) * k;
+      }
+    });
     moveTo(p, nx, nz, dt);
-    p.y = p.path.y;
+    p.y = groundAt(nx, nz, PP.y);
   }
   function pathEnd(p) {
     const path = p.path;
     const atEnd = p.s >= path.len;
+    const nodeId = atEnd ? path.b : path.a;
+    if (pedNodes && nodeId != null && pedNodes[nodeId]) {
+      const ox = PP.tx * p.dir, oz = PP.tz * p.dir;
+      const opts = [];
+      let tot = 0;
+      for (const id of pedNodes[nodeId].links) {
+        const q = pathByLink.get(id);
+        if (!q || q === path) continue;
+        const fromA = q.a === nodeId;
+        pathPoint(q, fromA ? Math.min(2, q.len / 2) : Math.max(q.len - 2, q.len / 2), PP2);
+        const straight = (PP2.tx * ox + PP2.tz * oz) * (fromA ? 1 : -1);
+        let w = q.kind === 'crosswalk' ? 0.5 : q.kind === 'path' ? 0.9 : 1;
+        if (p.role === 'jogger' && q.kind === 'path') w *= 3;
+        w *= 0.3 + Math.max(0, straight);
+        opts.push([q, fromA, w]);
+        tot += w;
+      }
+      if (opts.length) {
+        let r = rng.next() * tot, pick = opts[opts.length - 1];
+        for (const o of opts) if ((r -= o[2]) <= 0) { pick = o; break; }
+        const [q, fromA] = pick;
+        p.path = q;
+        p.dir = fromA ? 1 : -1;
+        p.s = fromA ? Math.min(0.3, q.len / 2) : Math.max(q.len - 0.3, q.len / 2);
+        pathPoint(q, p.s);
+        const half = Math.max(0.3, q.width / 2 - 0.3);
+        p.lat = clamp((p.x - PP.x) * -PP.tz + (p.z - PP.z) * PP.tx, -half, half);
+        p.latT = laneFor(q, p.dir);
+        p.waitSignal = q.kind === 'crosswalk' && q.signal != null;
+        return;
+      }
+    }
     const e = atEnd ? path.pts[path.pts.length - 1] : path.pts[0];
     // continue on a connecting sidewalk if there is one
     let next = null;
@@ -1494,23 +1615,24 @@ export async function createPeds(ctx) {
       const pl = ctx.player && ctx.player.object?.visible !== false ? ctx.player : null;
       const [fx, fz] = focusXZ();
       const count = quality().pedestrianCount ?? 60;
-      const lod0D = 6 + count * 0.17;
-      const cullD = 72 + count * 0.25;
+      const lod0D = Math.min(15, 8 + count * 0.05);
+      const lod1D = count <= 30 ? 30 : 40;
+      const cullD = 70 + count * 0.15;
       updateFrustum();
       // population
       popTimer -= dt;
       if (popTimer <= 0 && dt > 0) {
         popTimer = 0.3;
-        if (Math.hypot(fx - lastCand[0], fz - lastCand[1]) > 12) {
-          refreshCandidates(fx, fz, 75);
+        if (Math.hypot(fx - lastCand[0], fz - lastCand[1]) > 10) {
+          refreshCandidates(fx, fz, SPAWN_R);
           lastCand = [fx, fz];
         }
         for (const p of [...active]) {
           const d = Math.hypot(p.x - fx, p.z - fz);
-          if (!p.named && (d > 95 || (d > 80 && !inView(p.x, p.z, 200)))) deactivate(p);
+          if (!p.named && (d > SPAWN_R + 14 || (d > SPAWN_R + 4 && !inView(p.x, p.z, 200)))) deactivate(p);
         }
         const n = targetCount();
-        for (let k = 0; k < 3 && active.length < n; k++) spawnOne(fx, fz, 45, 75, true);
+        for (let k = 0; k < 4 && active.length < n; k++) spawnOne(fx, fz, 34, SPAWN_R, true);
       }
       buildGrid();
       if (dt > 0) for (let i = 0; i < active.length; i++) think(active[i], dt, pl);
@@ -1526,6 +1648,8 @@ export async function createPeds(ctx) {
         _sph.center.set(p.x, p.y + 0.9, p.z);
         _sph.radius = d < lod0D ? 3.5 : 1.3; // generous near the camera so off-screen shadows stay
         if (!_fr.intersectsSphere(_sph)) continue;
+        if (p.state === 'down') renderer.blob(p.x, p.y, p.z, p.heading, 0.75 * p.scale, 1.15 * p.scale);
+        else if (p.state !== 'sit') renderer.blob(p.x, p.y, p.z, p.heading, 0.62 * p.scale, 0.46 * p.scale);
         const interval = d < 14 ? 0 : d < 28 ? 1 / 30 : d < 45 ? 1 / 20 : d < 70 ? 1 / 12 : 1 / 8;
         if (p.accum >= interval || !p.animated) {
           animate(p, Math.min(p.accum, 0.25));
@@ -1533,8 +1657,9 @@ export async function createPeds(ctx) {
           p.animated = true;
         }
         writeXform(data, p.row * ROW_W * 4, p.x, p.y, p.z, p.heading, p.scale);
-        renderer.add(p.row, p.body, p.head, d < lod0D ? 0 : 1);
+        renderer.add(p.row, p.body, p.head, d < lod0D ? 0 : d < lod1D ? 1 : 2);
       }
+      if (pl && pl.object?.visible !== false) renderer.blob(pl.position.x, pl.position.y, pl.position.z, pl.heading, 0.64, 0.48);
       renderer.end(active.length);
     },
   };
