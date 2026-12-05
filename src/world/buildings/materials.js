@@ -376,7 +376,7 @@ const WINDOW_FRAG_MAIN = /* glsl */ `
   if (hall) lit = uNight > 0.15 || q4 < 0.5;
   vec3 lampC = office ? vec3(0.85, 0.93, 1.0) : (q2 < 0.7 ? vec3(1.0, 0.72, 0.42) : vec3(1.0, 0.86, 0.66));
   if (shop) lampC = q2 < 0.5 ? vec3(1.0, 0.9, 0.75) : vec3(1.0, 0.8, 0.55);
-  float lampI = lit ? (office ? 1.25 : (shop ? 2.2 : (resto ? 1.4 : 1.15))) : 0.0;
+  float lampI = lit ? (office ? 0.95 : (shop ? 1.15 : (resto ? 1.0 : 0.9))) : 0.0;
   vec3 lampP = vec3(RW * (0.35 + 0.3 * q3), RH - 0.15, D * 0.45);
 
   // ---- surfaces ----
@@ -411,6 +411,18 @@ const WINDOW_FRAG_MAIN = /* glsl */ `
     }
   } else if (t == tx) {
     col = wallC * 0.85;
+    if (shop) {
+      // side-wall shelving (what you mostly see through a shop window at an angle)
+      vec2 sw = H.zy;
+      float sh = fract(sw.y / 0.42);
+      if (sw.y > 0.25 && sw.y < 2.2) {
+        vec2 pcell = floor(vec2(sw.x / (0.09 + 0.1 * wh(vec2(floor(sw.y / 0.42), 2.0) + sd)), sw.y / 0.42));
+        float ph = wh(pcell + sd + 5.0);
+        vec3 prod = wallPalette(ph) * (0.55 + 0.45 * wh(pcell + 1.3));
+        float top = smoothstep(0.75, 0.7, sh - 0.25 * wh(pcell + 2.9));
+        col = sh < 0.14 ? vec3(0.2, 0.15, 0.11) : (ph < 0.12 || top < 0.5 ? vec3(0.06, 0.05, 0.05) : prod * (0.35 + 0.35 * sh));
+      }
+    }
   } else if (d.y < 0.0) {
     vec2 fl = H.xz;
     if (office) col = vec3(0.28, 0.29, 0.31);
@@ -478,7 +490,7 @@ const WINDOW_FRAG_MAIN = /* glsl */ `
   vec3 dayL = vec3(1.0, 0.97, 0.93) * uDayLight * (shop ? 0.45 : (office ? 0.28 : 0.26)) * (1.0 - 0.85 * depthF);
   vec3 dl = lampP - H;
   float dist2 = dot(dl, dl);
-  vec3 lampL = lampC * lampI * (0.25 + 1.6 / (1.0 + 0.45 * dist2));
+  vec3 lampL = lampC * lampI * (0.2 + 1.1 / (1.0 + 0.35 * dist2));
   if (office && lit) lampL = lampC * lampI * 0.85;
   vec3 room = col * (dayL * (isCeil > 0.5 ? 0.55 : 1.0) + lampL + vec3(0.004, 0.005, 0.008));
   // ceiling fixtures
@@ -517,6 +529,7 @@ const WINDOW_FRAG_MAIN = /* glsl */ `
   }
   vec3 curL = curC * (vec3(1.0, 0.97, 0.92) * uDayLight * 0.3 + lampC * lampI * 0.55 + 0.006);
   vec3 interior = mix(room, curL, cover);
+  interior /= 1.0 + 0.35 * max(interior.r, max(interior.g, interior.b)); // keep lit rooms from clipping to white
 
   // ---- glass reflection ----
   // per-pane normal jitter (old crown glass is wavy, curtain-wall panels are slightly out of plane)
@@ -550,7 +563,7 @@ const WINDOW_FRAG_MAIN = /* glsl */ `
   }
   if (R.y < 0.0) refl = mix(refl, uGroundRefl, smoothstep(0.0, -0.25, R.y));
   float cosT = clamp(-dot(V, Np), 0.0, 1.0);
-  float F0 = office ? 0.09 : 0.055;
+  float F0 = office ? 0.09 : (shop ? 0.08 : 0.055);
   vec3 gtint = vec3(1.0);
   if (office) {
     if (tintIdx < 0.5) gtint = vec3(0.55, 0.68, 0.72);

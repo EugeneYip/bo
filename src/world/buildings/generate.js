@@ -137,7 +137,7 @@ function planRowhouse(p, rng, d, brown) {
   const wantShop = p.shopStreet && new RNG(`shop-${p.seed}`).bool(brown ? 0.8 : 0.7);
   if (brown) {
     p.yard = Math.min(3.8, p.D * 0.24);
-    const garden = wantShop ? 2.8 : 1.5 + hash2(p.index, 3, 17) * 0.6;
+    const garden = wantShop ? 3.35 : 1.5 + hash2(p.index, 3, 17) * 0.6;
     fl.push({ y0: 0, y1: garden, row: { sill: 0.45, h: 1.05, pattern: 1, lintel: 'flat' } });
     const parlorH = rng.float(3.7, 4.1);
     fl.push({ y0: garden, y1: garden + parlorH, row: { sill: 0.42, h: 2.55, pattern: 1, lintel: 'hood' } });
@@ -903,7 +903,8 @@ function emitRowhouse(p, E) {
   const doorW = brown ? Math.min(1.45, bay.cell * 0.78) : Math.min(1.2, bay.cell * 0.68);
   const dfl = floors[doorFi];
   const doorTop = brown ? dfl.y0 + 3.05 : dfl.y0 + 2.75;
-  const fedShop = shopOn && !brown;
+  // shop houses drop the stoop: the whole street-grade floor becomes the shopfront (Newbury style)
+  const fedShop = shopOn;
   if (!fedShop) spec.custom.push({
     fi: doorFi,
     xa: doorCx - doorW / 2,
@@ -914,14 +915,7 @@ function emitRowhouse(p, E) {
   if (shopOn) {
     const sfi = 0;
     floors[sfi] = { ...floors[sfi], row: null };
-    if (brown) {
-      // garden-level shop spans the non-door bays (under the stoop side)
-      const sx0 = doorBay === 0 ? bay.x0 + bay.cell + 0.1 : 0.15;
-      const sx1 = doorBay === 0 ? W - 0.15 : bay.x0 + (bay.n - 1) * bay.cell - 0.1;
-      spec.custom.push({ fi: 0, xa: sx0, xb: sx1, top: floors[0].y1, fn: (E2, F2, xa, xb, y0, yt) => storefront(E2, p, F2, xa, xb, y0, yt + 0.02, { trim: mat(L.PAINT, rng.pick([PAINT.black, PAINT.green, PAINT.navy, PAINT.oxblood]), { grime: 0.2 }), wall: p.wall, sign: signIdx, awning: -1, blade: p.shop.blade, frame: FRAME.black, doorAt: doorBay === 0 ? 'right' : 'left' }) });
-    } else {
-      spec.custom.push({ fi: 0, xa: 0.1, xb: W - 0.1, top: floors[0].y1 - 0.05, fn: (E2, F2, xa, xb, y0, yt) => storefront(E2, p, F2, xa, xb, y0, yt, { trim: mat(L.PAINT, rng.pick([PAINT.black, PAINT.green, PAINT.navy, PAINT.oxblood, PAINT.cream]), { grime: 0.2 }), wall: p.wall, sign: signIdx, awning: p.shop.awning, blade: p.shop.blade, frame: FRAME.black, doorAt: doorBay === 0 ? 'left' : 'right' }) });
-    }
+    spec.custom.push({ fi: 0, xa: 0.1, xb: W - 0.1, top: floors[0].y1 - 0.05, fn: (E2, F2, xa, xb, y0, yt) => storefront(E2, p, F2, xa, xb, y0, yt, { trim: mat(L.PAINT, rng.pick([PAINT.black, PAINT.green, PAINT.navy, PAINT.oxblood, PAINT.cream]), { grime: 0.2 }), wall: p.wall, sign: signIdx, awning: p.shop.awning, blade: p.shop.blade, frame: FRAME.black, doorAt: doorBay === 0 ? 'left' : 'right' }) });
   }
   if (lod0) facadeGrid(E, p, F, spec);
   else {
