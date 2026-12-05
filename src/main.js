@@ -11,6 +11,7 @@ import { SPAWN } from './world/mapdata.js';
 import { createSky } from './render/sky.js';
 import { createPost } from './render/post.js';
 import { createVegetation } from './world/vegetation.js';
+import { createWater } from './world/water.js';
 // --- [/atmosphere] ---
 // --- [layout] imports ---
 import { buildWorld } from './world/world.js';
@@ -88,6 +89,8 @@ async function boot() {
   progress(0.62, 'Turning the maples scarlet');
   ctx.vegetation = createVegetation(ctx);
   ctx.engine.add(ctx.vegetation, 25);
+  ctx.water = createWater(ctx);
+  ctx.engine.add(ctx.water, 26);
   // --- [/atmosphere] ---
 
   // --- [streetprops] lamps, signals, hydrants, benches, signage ---

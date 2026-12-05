@@ -149,6 +149,8 @@ export function createSky(ctx) {
     get environment() {
       return scene.environment;
     },
+    /** unblurred sky cube (HalfFloat) for mirror-like reflections (water) */
+    envCube: cubeRT.texture,
     setTime(h) {
       api.hours = ((h % 24) + 24) % 24;
       apply(true);
@@ -205,8 +207,8 @@ export function createSky(ctx) {
     // pre-exposure for sun-driven light: bright day 1.0, boosted through golden hour & twilight
     let exposure;
     if (elDeg >= 18) exposure = 1;
-    else if (elDeg >= 0) exposure = lerp(1.32, 1.0, elDeg / 18);
-    else exposure = 1.32 * Math.exp(0.36 * Math.min(-elDeg, 8));
+    else if (elDeg >= 0) exposure = lerp(1.75, 1.0, Math.sqrt(elDeg / 18));
+    else exposure = 1.75 * Math.exp(0.3 * Math.min(-elDeg, 8));
     exposure *= 1 + W.overcast * 0.35;
     api.exposure = exposure;
     const night = 1 - smooth(elDeg, -7, 3);

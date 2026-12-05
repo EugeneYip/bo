@@ -125,7 +125,7 @@ vec4 cirrus(vec3 dir, float cosSun) {
 	// streaks stretched along the wind
 	mat2 r = mat2(0.94, 0.34, -0.34, 0.94);
 	vec2 q = r * p;
-	float n = texture2D(tNoise, q * vec2(0.6, 3.5)).g * 0.6 + texture2D(tNoise, q * vec2(1.7, 9.0) + 0.2).a * 0.4;
+	float n = texture2D(tNoise, q * vec2(0.7, 2.2)).g * 0.6 + texture2D(tNoise, q * vec2(2.0, 5.5) + 0.2).a * 0.4;
 	float m = texture2D(tNoise, p * 0.25 + 0.7).r;
 	float d = smoothstep(0.6, 0.95, n) * smoothstep(0.4, 0.8, m) * uCirrus;
 	float a = d * smoothstep(0.0, 0.2, dir.y) * 0.55;
