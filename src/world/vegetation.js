@@ -1,0 +1,1120 @@
+import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { RNG, hash2 } from '../core/rng.js';
+import { PARKS, ROADS, ROAD_TYPES, WATER, LANDMARKS } from './mapdata.js';
+import { pointInPoly } from './geom.js';
+
+// Fall-foliage vegetation: instanced 3D trees (several species, leaf-card crowns with procedural
+// alpha-tested leaf atlas, bark-textured trunks/branches, wind sway, back-lit translucency, LOD),
+// near-camera grass tufts and fallen-leaf litter, Public Garden hedges and mum flower beds.
+// All placement is deterministic (core/rng.js). Exposes ctx.vegetation:
+//   { treeCount, trees: [{x,z,species,scale}], setWind(strength), isTree(x,z,r) }
+
+const TAU = Math.PI * 2;
+const C = (hex) => new THREE.Color(hex);
+
+// ----------------------------------------------------------------------------- species
+const SPECIES = {
+  redMaple: { tile: 0, shape: 'ellipsoid', trunkH: 2.6, trunkR: 0.24, cy: 7.0, rx: 3.6, ry: 3.7, clusters: 105, card: 1.75, branches: 6,
+    palette: ['#b8241a', '#9c1d18', '#cf3f1a', '#d4561e', '#8f2a17', '#c23a1f'] },
+  sugarMaple: { tile: 6, shape: 'ellipsoid', trunkH: 2.8, trunkR: 0.27, cy: 7.8, rx: 3.5, ry: 4.4, clusters: 110, card: 1.75, branches: 6,
+    palette: ['#e0791a', '#e89a1f', '#d65d17', '#ebb02a', '#cf6a1a'] },
+  oak: { tile: 1, shape: 'ellipsoid', trunkH: 2.9, trunkR: 0.36, cy: 7.6, rx: 5.0, ry: 3.7, clusters: 125, card: 1.85, branches: 7,
+    palette: ['#8f3d1c', '#a5562a', '#7d4a22', '#6c6a2c', '#9b4720', '#5f6e2e'] },
+  elm: { tile: 2, shape: 'vase', trunkH: 3.6, trunkR: 0.32, cy: 9.0, rx: 5.2, ry: 4.0, clusters: 120, card: 1.8, branches: 7,
+    palette: ['#d8b22e', '#c9a530', '#b9a83a', '#e2bf35', '#a39a36'] },
+  ginkgo: { tile: 5, shape: 'ellipsoid', trunkH: 2.4, trunkR: 0.2, cy: 7.0, rx: 2.5, ry: 4.6, clusters: 80, card: 1.6, branches: 5,
+    palette: ['#eccb2a', '#f0d43a', '#e2c024', '#d8c43a'] },
+  willow: { tile: 4, shape: 'willow', trunkH: 2.4, trunkR: 0.34, cy: 7.0, rx: 4.6, ry: 3.6, clusters: 90, card: 1.5, branches: 7,
+    palette: ['#a8ad48', '#b9b44c', '#9aa443', '#c4b54e'] },
+  pine: { tile: 3, shape: 'cone', trunkH: 2.0, trunkR: 0.26, cy: 7.0, rx: 3.3, ry: 6.0, clusters: 95, card: 1.8, branches: 0,
+    palette: ['#2f4a2b', '#34502e', '#29432a', '#3a5531'] },
+  green: { tile: 6, shape: 'ellipsoid', trunkH: 2.7, trunkR: 0.26, cy: 7.4, rx: 3.8, ry: 3.9, clusters: 105, card: 1.75, branches: 6,
+    palette: ['#5f7c2f', '#6d8a36', '#7b8a32', '#8a8c34'] },
+};
+const SPECIES_IDS = Object.keys(SPECIES);
+
+// ----------------------------------------------------------------------------- leaf atlas
+function leafPath(g, type, s) {
+  g.beginPath();
+  if (type === 0) {
+    // palmate maple leaf
+    const pts = 60;
+    for (let i = 0; i <= pts; i++) {
+      const a = (i / pts) * TAU;
+      const lobe = Math.pow(Math.abs(Math.cos(2.5 * a)), 0.7);
+      const notch = 0.42 + 0.58 * lobe;
+      const r = s * notch * (a > Math.PI * 0.75 && a < Math.PI * 1.25 ? 0.75 : 1);
+      const x = Math.sin(a) * r, y = -Math.cos(a) * r;
+      i ? g.lineTo(x, y) : g.moveTo(x, y);
+    }
+  } else if (type === 1) {
+    // lobed oak leaf along the midrib
+    const n = 40;
+    const side = [];
+    for (let i = 0; i <= n; i++) {
+      const t = i / n;
+      const w = s * 0.42 * Math.sin(Math.PI * Math.pow(t, 0.8)) * (0.72 + 0.28 * Math.cos(t * 9 * Math.PI));
+      side.push([w, -s + t * 2 * s]);
+    }
+    g.moveTo(0, -s);
+    for (const [w, y] of side) g.lineTo(w, y);
+    for (let i = side.length - 1; i >= 0; i--) g.lineTo(-side[i][0], side[i][1]);
+  } else if (type === 2) {
+    // small serrated oval (elm, linden)
+    g.ellipse(0, 0, s * 0.45, s * 0.85, 0, 0, TAU);
+  } else if (type === 4) {
+    // narrow lanceolate willow leaf
+    g.ellipse(0, 0, s * 0.14, s * 0.95, 0, 0, TAU);
+  } else if (type === 5) {
+    // ginkgo fan
+    g.moveTo(0, s * 0.6);
+    g.lineTo(-s * 0.75, -s * 0.45);
+    g.quadraticCurveTo(0, -s * 0.85, s * 0.75, -s * 0.45);
+    g.closePath();
+  } else {
+    // conifer needle tuft
+    for (let k = 0; k < 9; k++) {
+      const a = -0.9 + (k / 8) * 1.8;
+      g.moveTo(0, s * 0.4);
+      g.lineTo(Math.sin(a) * s * 1.1, s * 0.4 - Math.cos(a) * s * 1.2);
+    }
+  }
+}
+
+// 4 x 2 tiles of 512 px: 0 maple, 1 oak, 2 elm/linden, 3 pine needles, 4 willow, 5 ginkgo, 6 small maple
+const ATLAS_COLS = 4, ATLAS_ROWS = 2;
+function makeLeafAtlas() {
+  const T = 512;
+  const cv = document.createElement('canvas');
+  cv.width = T * ATLAS_COLS;
+  cv.height = T * ATLAS_ROWS;
+  const g = cv.getContext('2d');
+  g.clearRect(0, 0, cv.width, cv.height);
+  const rng = new RNG('leaf-atlas');
+  const CFG = [
+    { type: 0, count: 150, size: 0.052, twigs: 7 },
+    { type: 1, count: 130, size: 0.06, twigs: 7 },
+    { type: 2, count: 230, size: 0.034, twigs: 8 },
+    { type: 3, count: 120, size: 0.07, twigs: 9 },
+    { type: 4, count: 260, size: 0.05, twigs: 9 },
+    { type: 5, count: 170, size: 0.042, twigs: 7 },
+    { type: 0, count: 230, size: 0.038, twigs: 8 },
+  ];
+  for (let tile = 0; tile < CFG.length; tile++) {
+    const cfg = CFG[tile];
+    const ox = (tile % ATLAS_COLS) * T, oy = Math.floor(tile / ATLAS_COLS) * T;
+    const cx = ox + T / 2, cy = oy + T / 2;
+    g.save();
+    g.beginPath();
+    g.rect(ox, oy, T, T);
+    g.clip();
+    g.strokeStyle = 'rgb(66,50,38)';
+    g.lineCap = 'round';
+    const tips = [];
+    if (cfg.type === 4) {
+      // willow: hanging strands from the top edge
+      for (let k = 0; k < cfg.twigs; k++) {
+        const x = ox + T * (0.1 + 0.8 * (k / (cfg.twigs - 1))) + rng.float(-12, 12);
+        g.lineWidth = 2.5;
+        g.beginPath();
+        g.moveTo(x, oy + 8);
+        const sway = rng.float(-30, 30);
+        g.quadraticCurveTo(x + sway * 0.5, oy + T * 0.5, x + sway, oy + T * rng.float(0.82, 0.97));
+        g.stroke();
+        for (let t = 0.05; t <= 0.95; t += 0.04) tips.push([x + sway * t * t, oy + 8 + (T * 0.9) * t, Math.PI / 2]);
+      }
+    } else {
+      for (let k = 0; k < cfg.twigs; k++) {
+        const a = (k / cfg.twigs) * TAU + rng.float(-0.3, 0.3);
+        const len = T * rng.float(0.3, 0.43);
+        g.lineWidth = cfg.type === 3 ? 5 : 3.5;
+        g.beginPath();
+        g.moveTo(cx, cy);
+        const mx = cx + Math.cos(a) * len * 0.5 + rng.float(-12, 12), my = cy + Math.sin(a) * len * 0.5 + rng.float(-12, 12);
+        const ex = cx + Math.cos(a) * len, ey = cy + Math.sin(a) * len;
+        g.quadraticCurveTo(mx, my, ex, ey);
+        g.stroke();
+        for (let t = 0.15; t <= 1.0; t += 0.12) tips.push([cx + (ex - cx) * t, cy + (ey - cy) * t, a]);
+      }
+    }
+    const size = T * cfg.size;
+    for (let i = 0; i < cfg.count; i++) {
+      const tip = tips[Math.floor(rng.next() * tips.length)];
+      const r = rng.float(0, cfg.type === 4 ? T * 0.02 : T * 0.07);
+      const a = rng.float(0, TAU);
+      const x = tip[0] + Math.cos(a) * r, y = tip[1] + Math.sin(a) * r;
+      if (cfg.type !== 4 && Math.hypot(x - cx, y - cy) > T * 0.47) continue;
+      const shade = rng.float(0.62, 1.0);
+      const warm = rng.float(-0.08, 0.08);
+      const rr = Math.round(255 * Math.min(1, shade * (1 + warm)));
+      const gg = Math.round(255 * shade * 0.96);
+      const bb = Math.round(255 * shade * (0.88 - warm));
+      g.save();
+      g.translate(x, y);
+      g.rotate(tip[2] + Math.PI / 2 + rng.float(-0.8, 0.8) * (cfg.type === 4 ? 0.4 : 1));
+      const sc = rng.float(0.7, 1.25);
+      if (cfg.type === 3) {
+        g.strokeStyle = `rgb(${rr},${gg},${bb})`;
+        g.lineWidth = 2.2;
+        leafPath(g, 3, size * sc);
+        g.stroke();
+      } else {
+        g.fillStyle = `rgb(${rr},${gg},${bb})`;
+        leafPath(g, cfg.type, size * sc);
+        g.fill();
+        if (size * sc > 14) {
+          g.strokeStyle = `rgba(${Math.round(rr * 0.7)},${Math.round(gg * 0.62)},${Math.round(bb * 0.55)},0.7)`;
+          g.lineWidth = 1.2;
+          g.beginPath();
+          g.moveTo(0, size * sc * 0.8);
+          g.lineTo(0, -size * sc * 0.8);
+          g.stroke();
+        }
+      }
+      g.restore();
+    }
+    g.restore();
+  }
+  const tex = new THREE.CanvasTexture(cv);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
+  tex.generateMipmaps = true;
+  tex.minFilter = THREE.LinearMipmapLinearFilter;
+  tex.name = 'wfb-leaf-atlas';
+  return tex;
+}
+
+// single leaf / grass / flower atlas for ground cover (256 x 64 strip: leaf, grass, mum, hedge)
+function makeGroundAtlas() {
+  const W = 512, H = 128;
+  const cv = document.createElement('canvas');
+  cv.width = W;
+  cv.height = H;
+  const g = cv.getContext('2d');
+  const rng = new RNG('ground-atlas');
+  // 0: single fallen maple leaf
+  g.save();
+  g.translate(64, 64);
+  g.fillStyle = '#fff';
+  leafPath(g, 0, 54);
+  g.fill();
+  g.strokeStyle = 'rgba(150,120,100,0.8)';
+  g.lineWidth = 2;
+  g.beginPath();
+  g.moveTo(0, 56);
+  g.lineTo(0, -50);
+  g.stroke();
+  g.restore();
+  // 1: grass blades tuft
+  for (let i = 0; i < 46; i++) {
+    const x = 128 + 8 + rng.float(0, 112);
+    const h = rng.float(60, 124);
+    const lean = rng.float(-18, 18);
+    const s = rng.float(0.6, 1.0);
+    const yel = rng.float(0, 1) < 0.25;
+    g.fillStyle = yel ? `rgb(${Math.round(230 * s)},${Math.round(215 * s)},${Math.round(150 * s)})` : `rgb(${Math.round(200 * s)},${Math.round(235 * s)},${Math.round(170 * s)})`;
+    g.beginPath();
+    g.moveTo(x - 2.6, 128);
+    g.quadraticCurveTo(x + lean * 0.4, 128 - h * 0.6, x + lean, 128 - h);
+    g.quadraticCurveTo(x + lean * 0.4 + 1.5, 128 - h * 0.6, x + 2.6, 128);
+    g.fill();
+  }
+  // 2: chrysanthemum clump (flowers on foliage)
+  g.save();
+  g.translate(320, 64);
+  for (let i = 0; i < 60; i++) {
+    const a = rng.float(0, TAU), r = rng.float(0, 52);
+    g.fillStyle = `rgb(${Math.round(rng.float(60, 90))},${Math.round(rng.float(95, 125))},${Math.round(rng.float(55, 75))})`;
+    g.beginPath();
+    g.ellipse(Math.cos(a) * r, Math.sin(a) * r, 9, 5, a, 0, TAU);
+    g.fill();
+  }
+  for (let i = 0; i < 46; i++) {
+    const a = rng.float(0, TAU), r = Math.sqrt(rng.next()) * 50;
+    const x = Math.cos(a) * r, y = Math.sin(a) * r;
+    g.fillStyle = '#fff';
+    for (let p = 0; p < 10; p++) {
+      const pa = (p / 10) * TAU;
+      g.beginPath();
+      g.ellipse(x + Math.cos(pa) * 4.5, y + Math.sin(pa) * 4.5, 4, 1.8, pa, 0, TAU);
+      g.fill();
+    }
+    g.fillStyle = 'rgb(200,170,90)';
+    g.beginPath();
+    g.arc(x, y, 2.2, 0, TAU);
+    g.fill();
+  }
+  g.restore();
+  // 3: dense small-leaf hedge texture (opaque)
+  g.fillStyle = 'rgb(58,82,44)';
+  g.fillRect(384, 0, 128, 128);
+  for (let i = 0; i < 900; i++) {
+    const x = 384 + rng.float(0, 128), y = rng.float(0, 128);
+    const s = rng.float(0.55, 1.25);
+    g.fillStyle = `rgb(${Math.round(70 * s)},${Math.round(104 * s)},${Math.round(52 * s)})`;
+    g.beginPath();
+    g.ellipse(x, y, 3.2, 1.9, rng.float(0, TAU), 0, TAU);
+    g.fill();
+  }
+  const tex = new THREE.CanvasTexture(cv);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
+  tex.name = 'wfb-ground-atlas';
+  return tex;
+}
+
+// ----------------------------------------------------------------------------- geometry builders
+const _m = new THREE.Matrix4();
+const _q = new THREE.Quaternion();
+const _v1 = new THREE.Vector3();
+const _v2 = new THREE.Vector3();
+const _v3 = new THREE.Vector3();
+const UP = new THREE.Vector3(0, 1, 0);
+
+/** Tapered tube along a polyline of {p: Vector3, r} with parallel-transport frames. */
+function tube(path, radial, out, vScale = 1.2) {
+  const { pos, nor, uv, idx } = out;
+  const base = pos.length / 3;
+  let n0 = new THREE.Vector3(1, 0, 0);
+  let lenAcc = 0;
+  for (let i = 0; i < path.length; i++) {
+    const p = path[i].p;
+    const t = new THREE.Vector3().subVectors(path[Math.min(i + 1, path.length - 1)].p, path[Math.max(i - 1, 0)].p).normalize();
+    if (i === 0) {
+      n0 = Math.abs(t.y) < 0.9 ? new THREE.Vector3().crossVectors(t, UP).normalize() : new THREE.Vector3(1, 0, 0);
+    } else {
+      n0.sub(_v1.copy(t).multiplyScalar(n0.dot(t))).normalize();
+      lenAcc += p.distanceTo(path[i - 1].p);
+    }
+    const b0 = new THREE.Vector3().crossVectors(t, n0).normalize();
+    for (let k = 0; k <= radial; k++) {
+      const a = (k / radial) * TAU;
+      const nx = n0.x * Math.cos(a) + b0.x * Math.sin(a);
+      const ny = n0.y * Math.cos(a) + b0.y * Math.sin(a);
+      const nz = n0.z * Math.cos(a) + b0.z * Math.sin(a);
+      const r = path[i].r;
+      pos.push(p.x + nx * r, p.y + ny * r, p.z + nz * r);
+      nor.push(nx, ny, nz);
+      uv.push((k / radial) * Math.max(1, Math.round(r * 8)), lenAcc / vScale);
+    }
+  }
+  for (let i = 0; i < path.length - 1; i++) {
+    for (let k = 0; k < radial; k++) {
+      const a = base + i * (radial + 1) + k, b = a + radial + 1;
+      idx.push(a, b, a + 1, a + 1, b, b + 1);
+    }
+  }
+}
+
+function buildTrunk(sp, rng, lod) {
+  const out = { pos: [], nor: [], uv: [], idx: [] };
+  const radial = lod ? 5 : 8;
+  const lean = new THREE.Vector3(rng.float(-0.25, 0.25), 0, rng.float(-0.25, 0.25));
+  const top = sp.shape === 'cone' ? sp.cy + sp.ry * 0.8 : sp.cy + sp.ry * 0.25;
+  const path = [];
+  const segs = lod ? 3 : 6;
+  for (let i = 0; i <= segs; i++) {
+    const t = i / segs;
+    const y = t * top;
+    const flare = 1 + Math.pow(1 - Math.min(1, y / 0.8), 3) * 0.6;
+    path.push({ p: new THREE.Vector3(lean.x * t * t * 2, y, lean.z * t * t * 2), r: sp.trunkR * (1 - t * 0.78) * flare });
+  }
+  // roots dip slightly below ground to avoid a floating look
+  path[0].p.y = -0.15;
+  tube(path, radial, out);
+  if (!lod) {
+    const nb = sp.branches;
+    for (let b = 0; b < nb; b++) {
+      const a = (b / nb) * TAU + rng.float(-0.4, 0.4);
+      const h0 = sp.trunkH + rng.float(0, 1.2) + (sp.shape === 'vase' ? -0.6 : 0);
+      const startT = h0 / top;
+      const start = new THREE.Vector3(lean.x * startT * startT * 2, h0, lean.z * startT * startT * 2);
+      const elev = sp.shape === 'vase' ? rng.float(0.75, 1.0) : sp.shape === 'willow' ? rng.float(0.5, 0.8) : rng.float(0.45, 0.85);
+      const len = Math.max(sp.rx, sp.ry) * rng.float(0.65, 0.95);
+      const dir = new THREE.Vector3(Math.cos(a) * Math.cos(elev), Math.sin(elev), Math.sin(a) * Math.cos(elev));
+      const bp = [];
+      const r0 = sp.trunkR * rng.float(0.32, 0.45);
+      for (let i = 0; i <= 4; i++) {
+        const t = i / 4;
+        const p = start.clone().addScaledVector(dir, len * t);
+        p.y += Math.sin(t * Math.PI) * 0.4 + (sp.shape === 'willow' ? -t * t * 1.2 : t * 0.5);
+        bp.push({ p, r: r0 * (1 - t * 0.85) });
+      }
+      tube(bp, 5, out);
+      // a pair of twigs
+      for (let k = 0; k < 2; k++) {
+        const s = bp[2 + k].p;
+        const a2 = a + rng.float(-1.2, 1.2);
+        const d2 = new THREE.Vector3(Math.cos(a2), rng.float(0.3, 0.9), Math.sin(a2)).normalize();
+        tube([{ p: s.clone(), r: r0 * 0.35 }, { p: s.clone().addScaledVector(d2, len * 0.4), r: r0 * 0.08 }], 4, out);
+      }
+    }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(out.pos, 3));
+  g.setAttribute('normal', new THREE.Float32BufferAttribute(out.nor, 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(out.uv, 2));
+  g.setIndex(out.idx);
+  return g;
+}
+
+function buildCrown(sp, rng, lod) {
+  const pos = [], nor = [], uv = [], col = [], idx = [];
+  const center = new THREE.Vector3(0, sp.cy, 0);
+  const n = Math.round(sp.clusters * (lod ? 0.3 : 1));
+  const cardScale = lod ? 1.65 : 1;
+  const tw = 1 / ATLAS_COLS, th = 1 / ATLAS_ROWS;
+  const tu = (sp.tile % ATLAS_COLS) * tw, tv = 1 - (Math.floor(sp.tile / ATLAS_COLS) + 1) * th; // canvas y down -> uv y up
+  const pushCard = (p, normal, up, w, h, shade, outward) => {
+    const right = _v1.crossVectors(up, normal).normalize();
+    const u2 = _v2.crossVectors(normal, right).normalize();
+    const b = pos.length / 3;
+    const corners = [[-1, -1], [1, -1], [1, 1], [-1, 1]];
+    const sn = outward;
+    for (const [cx, cy] of corners) {
+      pos.push(p.x + right.x * cx * w * 0.5 + u2.x * cy * h * 0.5, p.y + right.y * cx * w * 0.5 + u2.y * cy * h * 0.5, p.z + right.z * cx * w * 0.5 + u2.z * cy * h * 0.5);
+      // spherical normals give soft volumetric crowns
+      const nn = _v3.copy(normal).multiplyScalar(0.3).addScaledVector(sn, 0.7).normalize();
+      nor.push(nn.x, nn.y, nn.z);
+      uv.push(tu + (cx * 0.5 + 0.5) * tw, tv + (cy * 0.5 + 0.5) * th);
+      col.push(shade[0], shade[1]);
+    }
+    idx.push(b, b + 1, b + 2, b, b + 2, b + 3);
+  };
+  for (let i = 0; i < n; i++) {
+    let p, outward;
+    if (sp.shape === 'cone') {
+      const t = Math.pow(rng.next(), 0.85);
+      const y = sp.trunkH + t * sp.ry * 1.75;
+      const rad = sp.rx * (1 - t) * rng.float(0.75, 1.05) + 0.3;
+      const a = rng.float(0, TAU);
+      p = new THREE.Vector3(Math.cos(a) * rad, y, Math.sin(a) * rad);
+      outward = new THREE.Vector3(Math.cos(a), 0.45, Math.sin(a)).normalize();
+    } else {
+      // random direction, biased to the outer shell
+      let d;
+      do {
+        d = new THREE.Vector3(rng.float(-1, 1), rng.float(-1, 1), rng.float(-1, 1));
+      } while (d.lengthSq() > 1 || d.lengthSq() < 0.01);
+      d.normalize();
+      if (sp.shape === 'vase' && d.y < -0.2) d.y *= 0.5;
+      const shell = 0.62 + 0.38 * Math.sqrt(rng.next());
+      let rx = sp.rx, ry = sp.ry;
+      if (sp.shape === 'vase') rx *= 0.7 + 0.45 * (d.y * 0.5 + 0.5);
+      p = new THREE.Vector3(d.x * rx * shell, d.y * ry * shell, d.z * rx * shell).add(center);
+      outward = new THREE.Vector3(d.x / rx, d.y / ry, d.z / rx).normalize();
+      if (sp.shape === 'willow') {
+        // drooping curtain: push clusters down and outward
+        p.y -= Math.max(0, -d.y) * 1.5 + 0.6;
+        outward.y *= 0.5;
+        outward.normalize();
+      }
+    }
+    const inner = sp.shape === 'cone' ? 1 : p.distanceTo(center) / Math.max(sp.rx, sp.ry);
+    const ao = THREE.MathUtils.clamp(0.55 + 0.45 * (outward.y * 0.5 + 0.5), 0.45, 1) * THREE.MathUtils.clamp(0.6 + inner * 0.45, 0.6, 1.05);
+    const v = rng.float(0.82, 1.1) * ao;
+    // hue variation: lower / inner cards lag behind (less turned), a few run ahead
+    const turn = THREE.MathUtils.clamp((1 - inner) * 0.9 + (outward.y < -0.2 ? 0.25 : 0) + (rng.next() < 0.2 ? rng.float(0.4, 0.9) : rng.float(0, 0.25)), 0, 1);
+    const shade = [v, turn];
+    const w = sp.card * rng.float(0.8, 1.2) * cardScale;
+    if (sp.shape === 'willow') {
+      // long hanging strands
+      const hang = new THREE.Vector3(outward.x, 0, outward.z).normalize();
+      pushCard(p.clone().add(new THREE.Vector3(0, -1.0, 0)), hang, UP, w * 0.9, w * 1.7, shade, outward);
+      const side = new THREE.Vector3().crossVectors(UP, hang);
+      pushCard(p.clone().add(new THREE.Vector3(0, -0.8, 0)), side, UP, w * 0.8, w * 1.5, shade, outward);
+      continue;
+    }
+    // two crossed cards per cluster
+    const rot = rng.float(0, TAU);
+    const up0 = Math.abs(outward.y) > 0.95 ? new THREE.Vector3(1, 0, 0) : UP.clone();
+    const tilt = new THREE.Vector3(rng.float(-0.4, 0.4), rng.float(-0.4, 0.4), rng.float(-0.4, 0.4));
+    const nA = outward.clone().add(tilt).normalize();
+    const upA = up0.clone().applyAxisAngle(nA, rot).normalize();
+    pushCard(p, nA, upA, w, w, shade, outward);
+    const nB = new THREE.Vector3().crossVectors(nA, upA).normalize().lerp(outward, 0.25).normalize();
+    pushCard(p, nB, nA, w * 0.9, w * 0.9, [shade[0] * 0.93, shade[1]], outward);
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  g.setAttribute('leafVar', new THREE.Float32BufferAttribute(col, 2));
+  g.setIndex(idx);
+  return g;
+}
+
+// ----------------------------------------------------------------------------- materials
+function windVertex(isLeaf) {
+  return /* glsl */ `
+	#include <begin_vertex>
+	{
+		#ifdef USE_BATCHING
+			vec3 wfbInst = batchingMatrix[3].xyz;
+		#elif defined( USE_INSTANCING )
+			vec3 wfbInst = instanceMatrix[3].xyz;
+		#else
+			vec3 wfbInst = vec3(0.0);
+		#endif
+		float wfbPh = dot(wfbInst.xz, vec2(0.071, 0.113));
+		float wfbH = max(transformed.y - 1.0, 0.0);
+		float wfbS = sin(uWfbTime * 0.8 + wfbPh) * 0.6 + sin(uWfbTime * 1.9 + wfbPh * 1.7) * 0.25;
+		transformed.x += wfbS * wfbH * wfbH * 0.0022 * uWfbWind;
+		transformed.z += (wfbS * 0.6 + 0.3) * wfbH * wfbH * 0.0016 * uWfbWind;
+		${isLeaf ? 'transformed += normal * sin(uWfbTime * 5.0 + dot(position, vec3(2.1, 1.7, 2.9)) + wfbPh * 3.0) * 0.05 * uWfbWind;' : ''}
+	}`;
+}
+
+function patchWind(material, uniforms, isLeaf, extra) {
+  material.onBeforeCompile = (shader) => {
+    shader.uniforms.uWfbTime = uniforms.time;
+    shader.uniforms.uWfbWind = uniforms.wind;
+    shader.vertexShader = 'uniform float uWfbTime;\nuniform float uWfbWind;\n' + shader.vertexShader.replace('#include <begin_vertex>', windVertex(isLeaf));
+    if (extra) extra(shader);
+  };
+  material.customProgramCacheKey = () => (isLeaf ? 'wfb-leaf' : 'wfb-bark') + (extra ? '-x' : '');
+}
+
+const LEAF_FRAGMENT = (shader) => {
+  shader.vertexShader = shader.vertexShader
+    .replace('void main() {', 'attribute vec2 leafVar;\nvarying vec2 vLeafVar;\nvoid main() {\n\tvLeafVar = leafVar;');
+  shader.fragmentShader = shader.fragmentShader
+    .replace('void main() {', 'varying vec2 vLeafVar;\nvoid main() {')
+    .replace(
+      '#include <color_fragment>',
+      `#if defined( USE_COLOR ) || defined( USE_COLOR_ALPHA )
+		vec3 leafBase = vColor.rgb;
+	#else
+		vec3 leafBase = vec3(1.0);
+	#endif
+	vec3 leafAlt = vec3(leafBase.r * 0.9 + leafBase.g * 0.25 + 0.03, max(leafBase.g * 1.05, leafBase.r * 0.6), leafBase.b * 0.6);
+	diffuseColor.rgb *= mix(leafBase, leafAlt, clamp(vLeafVar.y, 0.0, 1.0)) * vLeafVar.x;`,
+    );
+  // keep spherical normals on both faces
+  shader.fragmentShader = shader.fragmentShader.replace(
+    '#include <normal_fragment_begin>',
+    THREE.ShaderChunk.normal_fragment_begin.replace('normal *= faceDirection;', ''),
+  );
+  // crisp, coverage-preserving alpha test
+  shader.fragmentShader = shader.fragmentShader.replace(
+    '#include <alphatest_fragment>',
+    'diffuseColor.a = clamp((diffuseColor.a - 0.5) / max(fwidth(diffuseColor.a), 1e-4) + 0.5, 0.0, 1.0);\nif (diffuseColor.a < 0.5) discard;',
+  );
+  // wrapped diffuse + back-lit translucency (glowing leaves against a low sun)
+  shader.fragmentShader = shader.fragmentShader.replace(
+    '#include <lights_physical_pars_fragment>',
+    `#include <lights_physical_pars_fragment>
+void RE_Direct_Leaf( const in IncidentLight directLight, const in vec3 geometryPosition, const in vec3 geometryNormal, const in vec3 geometryViewDir, const in vec3 geometryClearcoatNormal, const in PhysicalMaterial material, inout ReflectedLight reflectedLight ) {
+	float wrapNL = saturate( ( dot( geometryNormal, directLight.direction ) + 0.35 ) / 1.35 );
+	reflectedLight.directDiffuse += wrapNL * directLight.color * BRDF_Lambert( material.diffuseColor );
+	float back = pow( saturate( dot( geometryViewDir, - directLight.direction ) ), 4.0 );
+	reflectedLight.directDiffuse += directLight.color * material.diffuseColor * ( back * 0.45 + 0.04 );
+	float dotNL = saturate( dot( geometryNormal, directLight.direction ) );
+	reflectedLight.directSpecular += dotNL * directLight.color * BRDF_GGX( directLight.direction, geometryViewDir, geometryNormal, material ) * 0.25;
+}
+#undef RE_Direct
+#define RE_Direct RE_Direct_Leaf`,
+  );
+};
+
+// ----------------------------------------------------------------------------- placement helpers
+function buildRoadIndex() {
+  const segs = [];
+  for (const r of ROADS) {
+    const t = ROAD_TYPES[r.type];
+    const half = t.width / 2 + (t.sidewalk || 0);
+    for (let i = 1; i < r.pts.length; i++) segs.push({ a: r.pts[i - 1], b: r.pts[i], half, boulevard: r.type === 'boulevard', median: t.median || 0, bridge: !!r.bridge });
+  }
+  const CELL = 64;
+  const grid = new Map();
+  for (const s of segs) {
+    const pad = s.half + 4;
+    const x0 = Math.floor((Math.min(s.a.x, s.b.x) - pad) / CELL), x1 = Math.floor((Math.max(s.a.x, s.b.x) + pad) / CELL);
+    const z0 = Math.floor((Math.min(s.a.z, s.b.z) - pad) / CELL), z1 = Math.floor((Math.max(s.a.z, s.b.z) + pad) / CELL);
+    for (let x = x0; x <= x1; x++) for (let z = z0; z <= z1; z++) {
+      const k = x * 73856093 ^ z * 19349663;
+      if (!grid.has(k)) grid.set(k, []);
+      grid.get(k).push(s);
+    }
+  }
+  return {
+    /** clearance from the nearest road edge (negative = on the road/sidewalk) */
+    clearance(x, z) {
+      const k = Math.floor(x / CELL) * 73856093 ^ Math.floor(z / CELL) * 19349663;
+      const list = grid.get(k);
+      if (!list) return 1e9;
+      let best = 1e9;
+      for (const s of list) {
+        const dx = s.b.x - s.a.x, dz = s.b.z - s.a.z;
+        const L2 = dx * dx + dz * dz || 1;
+        let t = ((x - s.a.x) * dx + (z - s.a.z) * dz) / L2;
+        t = Math.max(0, Math.min(1, t));
+        const d = Math.hypot(x - (s.a.x + dx * t), z - (s.a.z + dz * t));
+        let c = d - s.half;
+        if (s.boulevard && d < s.median / 2 - 0.5) c = 1e9; // inside the Comm Ave mall
+        if (c < best) best = c;
+      }
+      return best;
+    },
+  };
+}
+
+function inWater(x, z, margin = 0) {
+  for (const w of WATER) {
+    if (pointInPoly(x, z, w.poly)) return true;
+    if (margin > 0) {
+      const p = w.poly;
+      for (let i = 0, j = p.length - 1; i < p.length; j = i++) {
+        const ax = p[j].x, az = p[j].z, bx = p[i].x, bz = p[i].z;
+        const dx = bx - ax, dz = bz - az;
+        const L2 = dx * dx + dz * dz || 1;
+        const t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / L2));
+        if (Math.hypot(x - ax - dx * t, z - az - dz * t) < margin) return true;
+      }
+    }
+  }
+  return false;
+}
+
+function polyBounds(poly) {
+  let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
+  for (const p of poly) {
+    minX = Math.min(minX, p.x);
+    maxX = Math.max(maxX, p.x);
+    minZ = Math.min(minZ, p.z);
+    maxZ = Math.max(maxZ, p.z);
+  }
+  return { minX, maxX, minZ, maxZ };
+}
+
+function distToSegment(x, z, a, b) {
+  const dx = b.x - a.x, dz = b.z - a.z;
+  const L2 = dx * dx + dz * dz || 1;
+  const t = Math.max(0, Math.min(1, ((x - a.x) * dx + (z - a.z) * dz) / L2));
+  return Math.hypot(x - a.x - dx * t, z - a.z - dz * t);
+}
+
+// visual footpaths through the parks (trees keep clear of them)
+const PATHS = [
+  // Boston Common
+  [{ x: -150, z: 130 }, { x: 228, z: -40 }],
+  [{ x: -150, z: -160 }, { x: 228, z: 130 }],
+  [{ x: 40, z: 130 }, { x: 40, z: -160 }],
+  [{ x: 200, z: -140 }, { x: -60, z: 130 }],
+  // Public Garden: central axis + lagoon bridge path
+  [{ x: -392, z: -12 }, { x: -168, z: -12 }],
+  [{ x: -280, z: 132 }, { x: -280, z: -157 }],
+];
+
+const CLEARINGS = [
+  { x: 110, z: 60, r: 26 }, // Soldiers and Sailors Monument hill
+  { x: 40, z: 12, r: 46 }, // Frog Pond + surrounds
+  { x: 215, z: -152, r: 16 }, // Park Street Church corner
+  { x: -390, z: -60, r: 16 }, // Washington statue / Arlington gate
+  { x: 290, z: -1000, r: 24 }, // Bunker Hill monument
+  { x: -950, z: -660, r: 50 }, // Killian Court lawn centre
+  { x: -330, z: 72, r: 16 }, // lagoon south lawn overlook
+];
+
+// ----------------------------------------------------------------------------- main
+export function createVegetation(ctx) {
+  const { scene, camera } = ctx.engine;
+  const s = ctx.quality.settings;
+  const density = s.treeDensity ?? 1;
+  const roads = buildRoadIndex();
+  const uniforms = { time: { value: 0 }, wind: { value: 1 } };
+  const landmarkClear = LANDMARKS.filter((l) => l.id !== 'swanboats' && l.id !== 'acornstreet').map((l) => ({ x: l.pos.x, z: l.pos.z, r: (l.footprint ? Math.max(l.footprint.w, l.footprint.d) / 2 : 22) + 4 }));
+
+  const trees = [];
+  const occupied = new Map(); // coarse hash grid for spacing
+  const OCC = 4;
+  const okSpacing = (x, z, r) => {
+    const cx = Math.floor(x / OCC), cz = Math.floor(z / OCC);
+    const k = Math.ceil(r / OCC);
+    for (let i = -k; i <= k; i++) for (let j = -k; j <= k; j++) {
+      const list = occupied.get((cx + i) * 100003 + (cz + j));
+      if (!list) continue;
+      for (const t of list) if (Math.hypot(t.x - x, t.z - z) < Math.max(r, t.r)) return false;
+    }
+    return true;
+  };
+  const addTree = (x, z, species, scale, r) => {
+    trees.push({ x, z, species, scale, r, seed: trees.length });
+    const k = Math.floor(x / OCC) * 100003 + Math.floor(z / OCC);
+    if (!occupied.has(k)) occupied.set(k, []);
+    occupied.get(k).push({ x, z, r });
+  };
+
+  const rng = new RNG('vegetation');
+  const pickWeighted = (pairs) => rng.weighted(pairs);
+
+  // --- Comm Ave mall: double row of elms (with some maples) along the median
+  for (const r of ROADS) {
+    if (r.type !== 'boulevard') continue;
+    for (let i = 1; i < r.pts.length; i++) {
+      const a = r.pts[i - 1], b = r.pts[i];
+      const L = Math.hypot(b.x - a.x, b.z - a.z);
+      const tx = (b.x - a.x) / L, tz = (b.z - a.z) / L;
+      for (let d = 6; d < L - 4; d += 10 / Math.sqrt(density)) {
+        for (const side of [-1, 1]) {
+          const x = a.x + tx * d - tz * side * 3.6, z = a.z + tz * d + tx * side * 3.6;
+          if (inWater(x, z)) continue;
+          const sp = pickWeighted([['elm', 6], ['redMaple', 2], ['sugarMaple', 1.5], ['green', 1.2]]);
+          addTree(x + rng.float(-0.4, 0.4), z + rng.float(-0.4, 0.4), sp, rng.float(0.85, 1.12), 4.5);
+        }
+      }
+    }
+  }
+
+  // --- parks: Poisson-like dart throwing with paths and clearings
+  const parkMix = {
+    common: [['oak', 4], ['elm', 3], ['redMaple', 3], ['sugarMaple', 2.5], ['green', 2.5], ['pine', 1], ['ginkgo', 0.6]],
+    publicgarden: [['redMaple', 3], ['sugarMaple', 2], ['ginkgo', 1.2], ['oak', 1.2], ['green', 2], ['pine', 0.8], ['elm', 1]],
+    esplanade: [['redMaple', 3], ['sugarMaple', 3], ['oak', 2], ['green', 2], ['elm', 1]],
+    greenway: [['ginkgo', 2], ['redMaple', 2], ['sugarMaple', 2], ['green', 1.5]],
+    bunkerhill: [['oak', 2], ['redMaple', 2], ['sugarMaple', 1], ['green', 1]],
+    killian: [['oak', 1], ['elm', 1], ['green', 1]],
+  };
+  const parkSpacing = { common: 11, publicgarden: 10.5, esplanade: 9.5, greenway: 9, bunkerhill: 10, killian: 13 };
+  for (const park of PARKS) {
+    if (park.kind === 'plaza') continue;
+    const mix = parkMix[park.id] || parkMix.common;
+    const spacing = (parkSpacing[park.id] || 11) / Math.sqrt(density);
+    const bb = polyBounds(park.poly);
+    const area = (bb.maxX - bb.minX) * (bb.maxZ - bb.minZ);
+    const tries = Math.round((area / (spacing * spacing)) * 4);
+    const prng = new RNG(`park-${park.id}`);
+    for (let t = 0; t < tries; t++) {
+      const x = prng.float(bb.minX, bb.maxX), z = prng.float(bb.minZ, bb.maxZ);
+      if (!pointInPoly(x, z, park.poly)) continue;
+      if (roads.clearance(x, z) < 2.5) continue;
+      if (inWater(x, z, park.id === 'publicgarden' ? 2.5 : 6)) continue;
+      if (PATHS.some((p) => distToSegment(x, z, p[0], p[1]) < 3.8)) continue;
+      if (CLEARINGS.some((c) => Math.hypot(x - c.x, z - c.z) < c.r)) continue;
+      if (landmarkClear.some((c) => Math.hypot(x - c.x, z - c.z) < c.r)) continue;
+      // open lawns: low-frequency noise thins trees in patches
+      const lawn = hash2(Math.floor(x / 40), Math.floor(z / 40), 9);
+      if (park.id === 'common' && lawn < 0.28) continue;
+      const r = spacing * prng.float(0.75, 1.0);
+      if (!okSpacing(x, z, r)) continue;
+      let sp = prng.weighted(mix);
+      // weeping willows ring the Public Garden lagoon
+      if (park.id === 'publicgarden' && inWater(x, z, 9)) sp = prng.bool(0.55) ? 'willow' : sp;
+      addTree(x, z, sp, prng.float(0.82, 1.2), r);
+    }
+  }
+
+  // --- Copley Square: trees along the plaza edges
+  const copley = PARKS.find((p) => p.id === 'copleysq');
+  if (copley) {
+    const bb = polyBounds(copley.poly);
+    for (let x = bb.minX + 4; x <= bb.maxX - 4; x += 9) {
+      for (const z of [bb.minZ + 3.5, bb.maxZ - 3.5]) if (okSpacing(x, z, 5) && !landmarkClear.some((c) => Math.hypot(x - c.x, z - c.z) < c.r - 6)) addTree(x, z, rng.pick(['redMaple', 'sugarMaple', 'green']), rng.float(0.8, 1.0), 5);
+    }
+  }
+
+  // --- street trees from the layout slots
+  const slots = ctx.world?.slots?.tree || [];
+  const streetMix = [['redMaple', 3], ['sugarMaple', 2], ['ginkgo', 2], ['elm', 2], ['oak', 1.4], ['green', 2.2], ['pine', 0.3]];
+  for (let i = 0; i < slots.length; i++) {
+    if (hash2(i, 3, 77) > density) continue;
+    const sl = slots[i];
+    if (!okSpacing(sl.x, sl.z, 3.5)) continue;
+    const sp = new RNG(1000 + i).weighted(streetMix);
+    addTree(sl.x, sl.z, sp, 0.68 + hash2(i, 5, 1) * 0.22, 3.5);
+  }
+
+  // ------------------------------------------------------------------ geometry library
+  const VARIANTS = 2;
+  const barkMat = new THREE.MeshStandardMaterial({ color: 0xb8aaa0, roughness: 0.95, metalness: 0 });
+  {
+    // CC0 Poly Haven bark (loaded directly so nothing uploads before the image exists)
+    const loader = new THREE.TextureLoader();
+    const base = `${import.meta.env.BASE_URL}assets/tex/bark_brown_02/bark_brown_02_`;
+    const load = (m, srgb) => {
+      const t = loader.load(base + m + '.webp');
+      t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
+      t.wrapS = t.wrapT = THREE.RepeatWrapping;
+      t.anisotropy = 4;
+      return t;
+    };
+    barkMat.map = load('diff', true);
+    barkMat.normalMap = load('nor_gl', false);
+    barkMat.roughnessMap = load('arm', false);
+  }
+  patchWind(barkMat, uniforms, false);
+  const leafTex = makeLeafAtlas();
+  const leafMat = new THREE.MeshStandardMaterial({
+    map: leafTex,
+    alphaTest: 0.5,
+    side: THREE.DoubleSide,
+    vertexColors: false,
+    roughness: 0.78,
+    metalness: 0,
+  });
+  patchWind(leafMat, uniforms, true, LEAF_FRAGMENT);
+  const leafDepth = new THREE.MeshDepthMaterial({ map: leafTex, alphaTest: 0.5, side: THREE.DoubleSide });
+  patchWind(leafDepth, uniforms, true);
+  const barkDepth = new THREE.MeshDepthMaterial();
+  patchWind(barkDepth, uniforms, false);
+
+  const lib = {}; // species -> [{ trunk:[lod0,lod1], crown:[lod0,lod1] }]
+  let barkVerts = 0, barkIdx = 0, leafVerts = 0, leafIdx = 0;
+  for (const id of SPECIES_IDS) {
+    lib[id] = [];
+    for (let v = 0; v < VARIANTS; v++) {
+      const vr = new RNG(`${id}-${v}`);
+      const entry = { trunk: [buildTrunk(SPECIES[id], vr, 0), buildTrunk(SPECIES[id], new RNG(`${id}-${v}-l`), 1)], crown: [buildCrown(SPECIES[id], vr, 0), buildCrown(SPECIES[id], new RNG(`${id}-${v}-c`), 1)] };
+      for (const g of entry.trunk) {
+        barkVerts += g.attributes.position.count;
+        barkIdx += g.index.count;
+      }
+      for (const g of entry.crown) {
+        leafVerts += g.attributes.position.count;
+        leafIdx += g.index.count;
+      }
+      lib[id].push(entry);
+    }
+  }
+  const N = Math.max(1, trees.length);
+  const barkMesh = new THREE.BatchedMesh(N, barkVerts, barkIdx, barkMat);
+  const leafMesh = new THREE.BatchedMesh(N, leafVerts, leafIdx, leafMat);
+  for (const m of [barkMesh, leafMesh]) {
+    m.castShadow = true;
+    m.receiveShadow = true;
+    m.sortObjects = false;
+    m.perObjectFrustumCulled = true;
+  }
+  barkMesh.customDepthMaterial = barkDepth;
+  leafMesh.customDepthMaterial = leafDepth;
+  barkMesh.name = 'trees-bark';
+  leafMesh.name = 'trees-leaves';
+  const gid = {};
+  for (const id of SPECIES_IDS) {
+    gid[id] = lib[id].map((e) => ({ trunk: e.trunk.map((g) => barkMesh.addGeometry(g)), crown: e.crown.map((g) => leafMesh.addGeometry(g)) }));
+  }
+  const col = new THREE.Color();
+  for (const t of trees) {
+    const sp = SPECIES[t.species];
+    const variant = t.seed % VARIANTS;
+    const ids = gid[t.species][variant];
+    t.variant = variant;
+    t.bi = barkMesh.addInstance(ids.trunk[0]);
+    t.li = leafMesh.addInstance(ids.crown[0]);
+    t.lod = 0;
+    const tr = new RNG(t.seed * 7 + 3);
+    _q.setFromAxisAngle(UP, tr.float(0, TAU));
+    const sc = t.scale;
+    _m.compose(_v1.set(t.x, 0, t.z), _q, _v2.set(sc * tr.float(0.92, 1.08), sc, sc * tr.float(0.92, 1.08)));
+    barkMesh.setMatrixAt(t.bi, _m);
+    leafMesh.setMatrixAt(t.li, _m);
+    col.set(sp.palette[tr.int(0, sp.palette.length - 1)]);
+    // individual trees vary in how far they have turned
+    const hsl = {};
+    col.getHSL(hsl);
+    col.setHSL(hsl.h + tr.float(-0.015, 0.015), Math.min(1, hsl.s * tr.float(0.9, 1.08)), hsl.l * tr.float(0.9, 1.1));
+    t.color = col.clone();
+    leafMesh.setColorAt(t.li, col);
+    barkMesh.setColorAt(t.bi, col.setRGB(1, 1, 1));
+    t.crownR = Math.max(sp.rx, sp.ry * 0.6) * sc;
+  }
+  scene.add(barkMesh, leafMesh);
+
+  // ------------------------------------------------------------------ ground cover (near camera)
+  const groundTex = makeGroundAtlas();
+  const coverMat = new THREE.MeshStandardMaterial({ map: groundTex, alphaTest: 0.5, side: THREE.DoubleSide, vertexColors: false, roughness: 0.9 });
+  patchWind(coverMat, uniforms, false, (shader) => {
+    shader.fragmentShader = shader.fragmentShader.replace(
+      '#include <normal_fragment_begin>',
+      THREE.ShaderChunk.normal_fragment_begin.replace('normal *= faceDirection;', ''),
+    );
+  });
+  // fallen leaf quad (flat), grass tuft (3 crossed quads), mum clump (dome of cards)
+  const leafQuad = new THREE.PlaneGeometry(0.16, 0.16).rotateX(-Math.PI / 2);
+  setUvRect(leafQuad, 0, 0, 0.25, 1);
+  const tuft = makeTuft();
+  const mum = makeMum();
+  const coverCap = Math.round(9000 * (s.propDensity ?? 1));
+  const leafCap = Math.round(14000 * (s.propDensity ?? 1));
+  const grassIM = new THREE.InstancedMesh(tuft, coverMat, coverCap);
+  const litterIM = new THREE.InstancedMesh(leafQuad, coverMat.clone(), leafCap);
+  for (const im of [grassIM, litterIM]) {
+    im.count = 0;
+    im.frustumCulled = false;
+    im.receiveShadow = true;
+    im.castShadow = false;
+    scene.add(im);
+  }
+  grassIM.name = 'grass-tufts';
+  litterIM.name = 'leaf-litter';
+  const coverParks = PARKS.filter((p) => p.kind !== 'plaza');
+  const treeGrid = new Map();
+  const TG = 24;
+  for (const t of trees) {
+    const k = Math.floor(t.x / TG) * 100003 + Math.floor(t.z / TG);
+    if (!treeGrid.has(k)) treeGrid.set(k, []);
+    treeGrid.get(k).push(t);
+  }
+  const lastCover = new THREE.Vector3(1e9, 0, 0);
+  const R_GRASS = 42, R_LEAF = 60;
+  const isStreetTree = new Set(trees.filter((t, i) => i >= trees.length - slots.length).map((t) => t));
+
+  function rebuildCover(focus) {
+    lastCover.copy(focus);
+    let gi = 0, li = 0;
+    const CELL = 6;
+    const cx0 = Math.floor((focus.x - R_GRASS) / CELL), cx1 = Math.floor((focus.x + R_GRASS) / CELL);
+    const cz0 = Math.floor((focus.z - R_GRASS) / CELL), cz1 = Math.floor((focus.z + R_GRASS) / CELL);
+    for (let cx = cx0; cx <= cx1; cx++) {
+      for (let cz = cz0; cz <= cz1; cz++) {
+        const mx = (cx + 0.5) * CELL, mz = (cz + 0.5) * CELL;
+        if (Math.hypot(mx - focus.x, mz - focus.z) > R_GRASS) continue;
+        const park = coverParks.find((p) => pointInPoly(mx, mz, p.poly));
+        if (!park) continue;
+        const n = 14;
+        for (let i = 0; i < n && gi < coverCap; i++) {
+          const x = (cx + hash2(cx * 31 + i, cz, 11)) * CELL, z = (cz + hash2(cx, cz * 31 + i, 12)) * CELL;
+          if (inWater(x, z) || roads.clearance(x, z) < 0.3) continue;
+          if (PATHS.some((p) => distToSegment(x, z, p[0], p[1]) < 1.6)) continue;
+          const sc = 0.55 + hash2(cx + i, cz - i, 13) * 0.7;
+          _q.setFromAxisAngle(UP, hash2(cx - i, cz + i, 14) * TAU);
+          _m.compose(_v1.set(x, 0.02, z), _q, _v2.set(sc, sc * (0.8 + hash2(i, cx, 15) * 0.5), sc));
+          grassIM.setMatrixAt(gi, _m);
+          const dry = hash2(cx * 7 + i, cz * 3, 16);
+          grassIM.setColorAt(gi, col.setRGB(0.36 + dry * 0.22, 0.47 + dry * 0.1, 0.2 + dry * 0.04));
+          gi++;
+        }
+      }
+    }
+    // leaf litter around nearby trees
+    const tx0 = Math.floor((focus.x - R_LEAF) / TG), tx1 = Math.floor((focus.x + R_LEAF) / TG);
+    const tz0 = Math.floor((focus.z - R_LEAF) / TG), tz1 = Math.floor((focus.z + R_LEAF) / TG);
+    for (let a = tx0; a <= tx1; a++) {
+      for (let b = tz0; b <= tz1; b++) {
+        const list = treeGrid.get(a * 100003 + b);
+        if (!list) continue;
+        for (const t of list) {
+          if (t.species === 'pine') continue;
+          const d = Math.hypot(t.x - focus.x, t.z - focus.z);
+          if (d > R_LEAF) continue;
+          const street = isStreetTree.has(t);
+          const count = street ? 26 : 48;
+          const radius = street ? 2.0 : t.crownR * 1.15;
+          const y = street ? 0.172 : 0.03;
+          for (let i = 0; i < count && li < leafCap; i++) {
+            const h1 = hash2(t.seed, i, 21), h2 = hash2(t.seed, i, 22);
+            const rr = radius * Math.sqrt(h1);
+            const x = t.x + Math.cos(h2 * TAU) * rr, z = t.z + Math.sin(h2 * TAU) * rr;
+            if (!street && (inWater(x, z) || roads.clearance(x, z) < 0.2)) continue;
+            if (street && roads.clearance(x, z) < -1.8) continue;
+            const sc = 0.7 + hash2(t.seed, i, 23) * 0.7;
+            _q.setFromEuler(new THREE.Euler(hash2(t.seed, i, 24) * 0.3, hash2(t.seed, i, 25) * TAU, hash2(t.seed, i, 26) * 0.3));
+            _m.compose(_v1.set(x, y + hash2(t.seed, i, 27) * 0.01, z), _q, _v2.set(sc, sc, sc));
+            litterIM.setMatrixAt(li, _m);
+            const v = 0.75 + hash2(t.seed, i, 28) * 0.4;
+            col.copy(t.color).multiplyScalar(v);
+            if (hash2(t.seed, i, 29) < 0.3) col.lerp(C('#6b4a2a'), 0.55); // older, browned leaves
+            litterIM.setColorAt(li, col);
+            li++;
+          }
+        }
+      }
+    }
+    grassIM.count = gi;
+    litterIM.count = li;
+    for (const im of [grassIM, litterIM]) {
+      im.instanceMatrix.needsUpdate = true;
+      if (im.instanceColor) im.instanceColor.needsUpdate = true;
+    }
+  }
+
+  // ------------------------------------------------------------------ Public Garden hedges + beds
+  const garden = PARKS.find((p) => p.id === 'publicgarden');
+  const extras = [];
+  if (garden) {
+    // hedges tile the last quarter of the ground atlas via a dedicated cropped texture
+    const hedgeMat = new THREE.MeshStandardMaterial({ map: cropTexture(groundTex.image, 384, 0, 128, 128), roughness: 0.95 });
+    const hedgeGeo = roundedHedge();
+    const hedges = [];
+    // low hedges lining the central east-west walk and the north-south walk
+    for (let x = -385; x <= -175; x += 7) {
+      if (Math.abs(x + 280) < 6 || Math.abs(x + 230) < 30) continue;
+      for (const side of [-1, 1]) hedges.push([x, -12 + side * 3.2, 0, 6]);
+    }
+    for (let z = -150; z <= 125; z += 7) {
+      if (Math.abs(z + 12) < 6 || inWater(-280, z, 3)) continue;
+      for (const side of [-1, 1]) hedges.push([-280 + side * 3.2, z, Math.PI / 2, 6]);
+    }
+    const hedgeIM = new THREE.InstancedMesh(hedgeGeo, hedgeMat, hedges.length);
+    hedges.forEach(([x, z, rot, len], i) => {
+      _q.setFromAxisAngle(UP, rot);
+      _m.compose(_v1.set(x, 0, z), _q, _v2.set(len, 1, 1));
+      hedgeIM.setMatrixAt(i, _m);
+    });
+    hedgeIM.castShadow = hedgeIM.receiveShadow = true;
+    hedgeIM.name = 'hedges';
+    scene.add(hedgeIM);
+    extras.push(hedgeIM);
+
+    // flower beds: oval soil beds filled with chrysanthemum clumps
+    const beds = [
+      { x: -372, z: -12, rx: 9, rz: 4 }, { x: -330, z: -22, rx: 7, rz: 3 }, { x: -330, z: -2, rx: 7, rz: 3 },
+      { x: -200, z: -22, rx: 7, rz: 3 }, { x: -200, z: -2, rx: 7, rz: 3 }, { x: -280, z: 100, rx: 4, rz: 8 },
+      { x: -280, z: -120, rx: 4, rz: 8 }, { x: -380, z: -95, rx: 6, rz: 6 }, { x: -380, z: 75, rx: 6, rz: 6 },
+    ];
+    const soilMat = new THREE.MeshStandardMaterial({ color: 0x3b2a1f, roughness: 1 });
+    const soilGeo = new THREE.CylinderGeometry(1, 1.05, 0.16, 32).translate(0, 0.06, 0);
+    const soilIM = new THREE.InstancedMesh(soilGeo, soilMat, beds.length);
+    const mumMax = 1600;
+    const mumIM = new THREE.InstancedMesh(mum, coverMat, mumMax);
+    let mi = 0;
+    const mumColors = ['#d9761c', '#e7b52a', '#8e1f2c', '#c23a2a', '#efe0c0', '#b0306a'];
+    beds.forEach((bd, i) => {
+      _m.compose(_v1.set(bd.x, 0, bd.z), _q.identity(), _v2.set(bd.rx, 1, bd.rz));
+      soilIM.setMatrixAt(i, _m);
+      const brng = new RNG(`bed-${i}`);
+      const ringCol = mumColors[i % mumColors.length], innerCol = mumColors[(i + 2) % mumColors.length];
+      const n = Math.round(bd.rx * bd.rz * 3.2);
+      for (let k = 0; k < n && mi < mumMax; k++) {
+        const a = brng.float(0, TAU), r = Math.sqrt(brng.next()) * 0.92;
+        const x = bd.x + Math.cos(a) * r * bd.rx, z = bd.z + Math.sin(a) * r * bd.rz;
+        const sc = brng.float(0.8, 1.15);
+        _q.setFromAxisAngle(UP, brng.float(0, TAU));
+        _m.compose(_v1.set(x, 0.12, z), _q, _v2.set(sc, sc, sc));
+        mumIM.setMatrixAt(mi, _m);
+        mumIM.setColorAt(mi, col.set(r > 0.6 ? ringCol : innerCol).multiplyScalar(brng.float(0.85, 1.1)));
+        mi++;
+      }
+    });
+    mumIM.count = mi;
+    for (const im of [soilIM, mumIM]) {
+      im.receiveShadow = true;
+      im.castShadow = im === mumIM;
+      scene.add(im);
+      extras.push(im);
+    }
+    soilIM.name = 'flower-beds';
+    mumIM.name = 'mums';
+  }
+
+  // ------------------------------------------------------------------ LOD update
+  const lastLod = new THREE.Vector3(1e9, 0, 0);
+  function updateLod() {
+    const cp = camera.position;
+    lastLod.copy(cp);
+    const s2 = ctx.quality.settings;
+    const near = s2.name === 'low' ? 70 : s2.name === 'medium' ? 110 : 150;
+    const far = s2.drawDistance;
+    for (const t of trees) {
+      const d = Math.hypot(t.x - cp.x, t.z - cp.z);
+      const lod = d < near ? 0 : d < far ? 1 : 2;
+      if (lod === t.lod) continue;
+      if (lod === 2) {
+        barkMesh.setVisibleAt(t.bi, false);
+        leafMesh.setVisibleAt(t.li, false);
+      } else {
+        const ids = gid[t.species][t.variant];
+        if (t.lod === 2) {
+          barkMesh.setVisibleAt(t.bi, true);
+          leafMesh.setVisibleAt(t.li, true);
+        }
+        barkMesh.setGeometryIdAt(t.bi, ids.trunk[lod]);
+        leafMesh.setGeometryIdAt(t.li, ids.crown[lod]);
+      }
+      t.lod = lod;
+    }
+  }
+
+  const api = {
+    name: 'vegetation',
+    treeCount: trees.length,
+    trees,
+    barkMesh,
+    leafMesh,
+    uniforms,
+    setWind(v) {
+      uniforms.wind.value = v;
+    },
+    isTree(x, z, r = 1) {
+      const k = Math.floor(x / TG) * 100003 + Math.floor(z / TG);
+      return (treeGrid.get(k) || []).some((t) => Math.hypot(t.x - x, t.z - z) < r);
+    },
+    update() {
+      uniforms.time.value = ctx.engine.time;
+      const cp = camera.position;
+      if (cp.distanceToSquared(lastLod) > 64) updateLod();
+      const f = ctx.focus || cp;
+      if (Math.hypot(f.x - lastCover.x, f.z - lastCover.z) > 12) rebuildCover(f);
+    },
+    dispose() {
+      for (const o of [barkMesh, leafMesh, grassIM, litterIM, ...extras]) {
+        scene.remove(o);
+        o.dispose?.();
+      }
+      leafTex.dispose();
+      groundTex.dispose();
+    },
+  };
+  updateLod();
+  return api;
+}
+
+// ----------------------------------------------------------------------------- small helpers
+function setUvRect(geo, u0, v0, u1, v1) {
+  const uv = geo.attributes.uv;
+  for (let i = 0; i < uv.count; i++) uv.setXY(i, u0 + uv.getX(i) * (u1 - u0), v0 + uv.getY(i) * (v1 - v0));
+}
+
+function makeTuft() {
+  const parts = [];
+  for (let k = 0; k < 3; k++) {
+    const p = new THREE.PlaneGeometry(0.55, 0.32).translate(0, 0.16, 0);
+    setUvRect(p, 0.25, 0, 0.5, 1);
+    p.rotateY((k / 3) * Math.PI);
+    // normals point up so the tuft shades like the lawn
+    const n = p.attributes.normal;
+    for (let i = 0; i < n.count; i++) n.setXYZ(i, 0, 1, 0);
+    parts.push(p);
+  }
+  return mergeGeometries(parts);
+}
+
+function makeMum() {
+  const parts = [];
+  for (let k = 0; k < 4; k++) {
+    const p = new THREE.PlaneGeometry(0.5, 0.5).rotateX(-Math.PI / 2 + (k ? 0.9 : 0)).translate(0, k ? 0.14 : 0.3, k ? 0.12 : 0);
+    p.rotateY((k / 4) * TAU);
+    setUvRect(p, 0.5, 0, 0.75, 1);
+    const n = p.attributes.normal;
+    for (let i = 0; i < n.count; i++) n.setXYZ(i, 0, 1, 0);
+    parts.push(p);
+  }
+  return mergeGeometries(parts);
+}
+
+function roundedHedge() {
+  const g = new THREE.BoxGeometry(1, 0.9, 1.1, 6, 4, 4);
+  const p = g.attributes.position;
+  for (let i = 0; i < p.count; i++) {
+    const x = p.getX(i), y = p.getY(i), z = p.getZ(i);
+    // round the top edges and add leafy lumps
+    const ry = y > 0 ? 1 - Math.pow(Math.abs(z) / 0.55, 4) * 0.25 : 1;
+    const lump = 1 + (hash2(Math.round(x * 20), Math.round(y * 20 + z * 20), 5) - 0.5) * 0.08;
+    p.setXYZ(i, x, (y * ry + 0.45) * lump, z * lump * (y > 0.3 ? 0.9 : 1));
+  }
+  g.computeVertexNormals();
+  return g;
+}
+
+function cropTexture(img, x, y, w, h) {
+  const cv = document.createElement('canvas');
+  cv.width = w;
+  cv.height = h;
+  cv.getContext('2d').drawImage(img, x, y, w, h, 0, 0, w, h);
+  const t = new THREE.CanvasTexture(cv);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.repeat.set(3, 0.5);
+  return t;
+}

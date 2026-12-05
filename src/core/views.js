@@ -30,7 +30,7 @@ export const VIEWS = {
   harbor: { camera: { pos: [1020, 6, -150], target: [880, 30, -320] }, time: 17.2 },
   aerial: { camera: { pos: [-200, 320, 520], target: [200, 0, -150] }, time: 15.5 },
   night_skyline: { camera: { pos: [-560, 25, -420], target: [400, 60, -150] }, time: 21.5 },
-  menu: { camera: { pos: [-60, 8, -520], target: [200, 60, -700] }, time: 18.2 },
+  menu: { camera: { pos: [-60, 8, -520], target: [200, 60, -700] }, time: 17.7 },
 
   // Specialist-owned extra views: add yours ONLY inside your own section (keeps merges clean).
   // [layout] views
@@ -40,12 +40,17 @@ export const VIEWS = {
   // [landmarks] views
   // [/landmarks]
   // [atmosphere] views
+  rain_newbury: { player: { x: -560, z: 33, heading: -1.5708 }, time: 16.8, weather: 'rain' },
   // [/atmosphere]
   // [characters] views
   // [/characters]
   // [vehicles] views
   // [/vehicles]
   // [streetprops] views
+  props_corner: { camera: { pos: [-389, 1.7, 166], target: [-404, 3.6, 139], fov: 58 }, time: 13.2 },
+  props_newbury: { camera: { pos: [-688, 1.65, 52], target: [-705, 1.6, 44], fov: 58 }, time: 16.6 },
+  props_common: { camera: { pos: [186.5, 1.7, -134.5], target: [195, 2.1, -126.5], fov: 58 }, time: 16.2 },
+  props_night: { camera: { pos: [-389, 1.7, 166], target: [-404, 3.6, 139], fov: 58 }, time: 21.2 },
   // [/streetprops]
   // [ui] views (title-screen postcard shots; the title animates between these)
   menu_backbay: { camera: { pos: [-1070, 15.5, -455], target: [-710, 55, 125], fov: 44 }, time: 17.3 },
