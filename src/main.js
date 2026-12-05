@@ -9,6 +9,7 @@ import { createCameraRig } from './core/camera.js';
 import { SPAWN } from './world/mapdata.js';
 // --- [atmosphere] imports ---
 import { createSky } from './render/sky.js';
+import { createPost } from './render/post.js';
 // --- [/atmosphere] ---
 // --- [layout] imports ---
 import { buildWorld } from './world/world.js';
@@ -67,6 +68,8 @@ async function boot() {
   progress(0.06, 'Raising the sun over the Harbor');
   ctx.sky = createSky(ctx);
   ctx.engine.add(ctx.sky, 10);
+  ctx.post = createPost(ctx);
+  ctx.engine.add(ctx.post, 950);
   // --- [/atmosphere] ---
 
   // --- [layout] roads, sidewalks, blocks, lots, ground, bridges ---

@@ -1,91 +1,371 @@
 import * as THREE from 'three';
-import { Sky } from 'three/addons/objects/Sky.js';
+import { SunLight } from 'three/addons/lights/SunLight.js';
+import { installShaderChunks, FOG_UNIFORMS } from './chunks.js';
+import { createSkyLUT, scatterJS, transmittanceJS } from './atmosphere.js';
+import { createSkyUniforms, createSkyMaterial } from './skyShader.js';
+import { getNoiseTexture } from './noise.js';
 
-// PLACEHOLDER sky / sun / time-of-day. Owned by the lighting & atmosphere agent, who will
-// replace internals. Public contract (keep stable):
-//   ctx.sky.setTime(hours)    0..24
-//   ctx.sky.hours             current time
-//   ctx.sky.sunDir            THREE.Vector3 (normalized, pointing TO the sun)
-//   ctx.sky.sun               THREE.DirectionalLight (casts shadows, follows player)
-//   ctx.sky.nightFactor       0 (day) .. 1 (full night) — used by windows/streetlights
+// Sky, sun/moon, time of day, shadows, image-based lighting, exposure and fog.
+// Public contract (stable):
+//   ctx.sky.setTime(hours)    0..24            ctx.sky.hours        current time
+//   ctx.sky.sunDir            Vector3 to the sun (normalized)
+//   ctx.sky.sun               the shadow-casting key light (three SunLight, 2 cascades). At night it
+//                             follows the moon. Do NOT add other shadow-casting DirectionalLights.
+//   ctx.sky.nightFactor       0 (day) .. 1 (full night) — windows, street lights, car lights
 //   ctx.sky.timeScale         game minutes per real second (default 1 → 24 min days)
+//   ctx.sky.frozen            stop the clock
+//   ctx.sky.uniforms          shared uniforms for custom shaders: { uSunDir, uTime, uNight }
+//   ctx.sky.exposure          current pre-exposure applied to sun-driven light (informative)
 //   event 'time:changed'      (hours)
+// Mid-October Boston solar model: sunrise ≈ 07:05, solar noon ≈ 12:45, sunset ≈ 18:12.
 
 const BOSTON_LAT = 42.36 * (Math.PI / 180);
+const DEG = Math.PI / 180;
+const SUN_E = 4.3; // solar irradiance scale in pre-exposed scene units
+
+function solarDir(h, declDeg, noon, out) {
+  const decl = declDeg * DEG;
+  const ha = ((h - noon) / 12) * Math.PI;
+  const sinEl = Math.sin(BOSTON_LAT) * Math.sin(decl) + Math.cos(BOSTON_LAT) * Math.cos(decl) * Math.cos(ha);
+  const el = Math.asin(sinEl);
+  const az = Math.atan2(Math.sin(ha), Math.cos(ha) * Math.sin(BOSTON_LAT) - Math.tan(decl) * Math.cos(BOSTON_LAT));
+  // az: 0 = south, + = west. World: south = +z, west = -x
+  const cosEl = Math.cos(el);
+  return out.set(-Math.sin(az) * cosEl, Math.sin(el), Math.cos(az) * cosEl).normalize();
+}
+
+const lum = (c) => 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+const smooth = THREE.MathUtils.smoothstep;
+const lerp = THREE.MathUtils.lerp;
 
 export function createSky(ctx) {
-  const { scene } = ctx.engine;
-  const sky = new Sky();
-  sky.scale.setScalar(10000);
-  scene.add(sky);
-  const u = sky.material.uniforms;
-  u.turbidity.value = 4;
-  u.rayleigh.value = 1.4;
-  u.mieCoefficient.value = 0.004;
-  u.mieDirectionalG.value = 0.82;
+  installShaderChunks();
+  const { scene, renderer, camera } = ctx.engine;
+  renderer.toneMapping = THREE.NoToneMapping; // post.js tone-maps (AgX + grade)
+  renderer.toneMappingExposure = 1;
+  const q = () => ctx.quality.settings;
 
-  const hemi = new THREE.HemisphereLight(0xbfd8ff, 0x6b5a48, 0.9);
-  scene.add(hemi);
-  const sun = new THREE.DirectionalLight(0xfff1dd, 3.2);
+  // ------------------------------------------------------------------ dome + LUT
+  const noise = getNoiseTexture();
+  const lut = createSkyLUT(renderer);
+  const uniforms = createSkyUniforms(noise, lut.texture);
+  const dome = new THREE.Mesh(new THREE.SphereGeometry(3000, 48, 24), createSkyMaterial(uniforms));
+  dome.name = 'sky-dome';
+  dome.frustumCulled = false;
+  dome.renderOrder = 1e6;
+  dome.matrixAutoUpdate = false;
+  scene.add(dome);
+
+  // env capture scene (dome with lit ground hemisphere) -> PMREM
+  const envScene = new THREE.Scene();
+  const envDome = new THREE.Mesh(new THREE.SphereGeometry(100, 32, 16), createSkyMaterial(uniforms, true));
+  envDome.frustumCulled = false;
+  envScene.add(envDome);
+  const cubeRT = new THREE.WebGLCubeRenderTarget(128, { type: THREE.HalfFloatType, generateMipmaps: false });
+  const cubeCam = new THREE.CubeCamera(1, 1000, cubeRT);
+  envScene.add(cubeCam);
+  const pmrem = new THREE.PMREMGenerator(renderer);
+  let pmremRT = null;
+
+  // ------------------------------------------------------------------ lights
+  const sun = new SunLight(0xffffff, 3);
+  sun.name = 'sun';
   sun.castShadow = true;
-  const q = ctx.quality.settings;
-  sun.shadow.mapSize.set(q.shadowMapSize, q.shadowMapSize);
-  const d = q.shadowDistance / 2;
-  Object.assign(sun.shadow.camera, { left: -d, right: d, top: d, bottom: -d, near: 1, far: 800 });
-  sun.shadow.bias = -0.0004;
-  sun.shadow.normalBias = 0.6;
-  scene.add(sun, sun.target);
+  sun.shadow.bias = -0.00012;
+  sun.shadow.normalBias = 0.05;
+  sun.shadow.radius = 1.6;
+  scene.add(sun);
 
-  scene.fog = new THREE.FogExp2(0xc9d6e3, 0.0011 * q.fogDensityScale);
+  // coarse far-shadow carrier (zero intensity; blended in beyond the cascades by chunks.js)
+  let farSun = null;
+  function setupFarShadow() {
+    const s = q();
+    const want = s.shadows && s.name !== 'low';
+    if (want && !farSun) {
+      farSun = new THREE.DirectionalLight(0x000000, 0);
+      farSun.name = 'sun-far-shadow';
+      farSun.castShadow = true;
+      farSun.shadow.autoUpdate = false;
+      farSun.shadow.bias = -0.0006;
+      farSun.shadow.normalBias = 0.5;
+      farSun.shadow.radius = 1.2;
+      scene.add(farSun, farSun.target);
+    } else if (!want && farSun) {
+      scene.remove(farSun, farSun.target);
+      farSun.shadow.map?.dispose();
+      farSun = null;
+    }
+    if (farSun) {
+      const size = s.name === 'ultra' ? 4096 : 2048;
+      if (farSun.shadow.mapSize.x !== size) {
+        farSun.shadow.mapSize.set(size, size);
+        farSun.shadow.map?.dispose();
+        farSun.shadow.map = null;
+      }
+      const half = s.name === 'ultra' ? 900 : 700;
+      Object.assign(farSun.shadow.camera, { left: -half, right: half, top: half, bottom: -half, near: 1, far: 3600 });
+      farSun.shadow.camera.updateProjectionMatrix();
+      farSun.shadow.needsUpdate = true;
+    }
+  }
 
+  function applyQuality() {
+    const s = q();
+    renderer.shadowMap.enabled = s.shadows;
+    const size = s.shadowMapSize >= 4096 ? 2048 : s.shadowMapSize >= 2048 ? 1536 : 1024;
+    if (sun.shadow.mapSize.x !== size) {
+      sun.shadow.mapSize.set(size, size);
+      sun.shadow.map?.dispose();
+      sun.shadow.map = null;
+    }
+    sun.shadow.camera.far = s.shadowDistance;
+    sun.castShadow = s.shadows;
+    setupFarShadow();
+  }
+  applyQuality();
+  ctx.quality.onChange?.(() => applyQuality());
+
+  scene.fog = new THREE.FogExp2(0xbfcfe0, 0.0003);
+
+  // ------------------------------------------------------------------ state
   const api = {
     name: 'sky',
     hours: 16,
     timeScale: 1,
-    sunDir: new THREE.Vector3(),
-    sun,
-    hemi,
-    nightFactor: 0,
     frozen: false,
+    sunDir: new THREE.Vector3(0, 1, 0),
+    moonDir: new THREE.Vector3(0, -1, 0),
+    sun,
+    nightFactor: 0,
+    exposure: 1,
+    sunElevation: 0,
+    dome,
+    uniforms: { uSunDir: uniforms.uSunDir, uTime: uniforms.uTime, uNight: uniforms.uNight },
+    skyUniforms: uniforms,
+    weather: { cover: 0.34, cirrus: 0.4, overcast: 0, fogDensity: 1, fogFalloff: 1, dim: 0 },
+    fogColor: scene.fog.color,
+    sunColor: new THREE.Color(),
+    ambientColor: new THREE.Color(),
+    get environment() {
+      return scene.environment;
+    },
     setTime(h) {
       api.hours = ((h % 24) + 24) % 24;
-      apply();
+      apply(true);
       ctx.events.emit('time:changed', api.hours);
+    },
+    /** Called by the weather system when cloud cover / haze changes. */
+    setWeather(w) {
+      Object.assign(api.weather, w);
+      apply(true);
     },
     update(dt) {
       if (!api.frozen && dt > 0) {
         api.hours = (api.hours + (dt * api.timeScale) / 60) % 24;
-        apply();
+        apply(false);
       }
-      // shadow camera follows the focus point
-      const f = ctx.focus || ctx.engine.camera.position;
-      sun.target.position.set(f.x, 0, f.z);
-      sun.position.copy(sun.target.position).addScaledVector(api.sunDir, 400);
+      uniforms.uTime.value = ctx.engine.time;
+      // dome follows the camera
+      dome.matrix.makeTranslation(camera.position.x, camera.position.y, camera.position.z);
+      dome.matrixWorld.copy(dome.matrix);
+      updateFarShadow();
+      if (envDirty) regenerateEnv();
+    },
+    dispose() {
+      scene.remove(dome, sun);
+      if (farSun) scene.remove(farSun, farSun.target);
+      lut.dispose();
+      cubeRT.dispose();
+      pmremRT?.dispose();
+      pmrem.dispose();
+      dome.geometry.dispose();
+      dome.material.dispose();
+      envDome.geometry.dispose();
+      envDome.material.dispose();
     },
   };
 
-  function apply() {
+  // ------------------------------------------------------------------ time of day
+  const _v = new THREE.Vector3();
+  const lastLut = { el: -99 };
+  const lastEnv = { dir: new THREE.Vector3(), night: -1, cover: -1, overcast: -1 };
+  let envDirty = true;
+
+  function apply(force) {
     const h = api.hours;
-    // simple solar model. The game is set in mid-October (fall foliage): declination ≈ -9°,
-    // solar noon ≈ 12:45 EDT, so sunset lands near 18:15 and golden hour around 17:00–18:00.
-    const decl = -9 * (Math.PI / 180);
-    const ha = ((h - 12.75) / 12) * Math.PI;
-    const sinEl = Math.sin(BOSTON_LAT) * Math.sin(decl) + Math.cos(BOSTON_LAT) * Math.cos(decl) * Math.cos(ha);
-    const el = Math.asin(sinEl);
-    const az = Math.atan2(Math.sin(ha), Math.cos(ha) * Math.sin(BOSTON_LAT) - Math.tan(decl) * Math.cos(BOSTON_LAT));
-    // az: 0 = south, + = west. Convert to world: south = +z, west = -x
-    const cosEl = Math.cos(el);
-    api.sunDir.set(-Math.sin(az) * cosEl, Math.sin(el), Math.cos(az) * cosEl).normalize();
-    u.sunPosition.value.copy(api.sunDir);
-    const day = THREE.MathUtils.smoothstep(sinEl, -0.12, 0.15);
-    api.nightFactor = 1 - day;
-    const warm = 1 - THREE.MathUtils.smoothstep(sinEl, 0.02, 0.35);
-    sun.intensity = 3.4 * THREE.MathUtils.smoothstep(sinEl, -0.02, 0.12);
-    sun.color.setRGB(1, 0.93 - warm * 0.35, 0.85 - warm * 0.55);
-    hemi.intensity = 0.15 + 0.85 * day;
-    hemi.color.setRGB(0.55 + 0.2 * day, 0.62 + 0.25 * day, 0.85 + 0.15 * day).multiplyScalar(day * 0.9 + 0.1);
-    scene.fog.color.setRGB(0.05 + 0.75 * day, 0.07 + 0.78 * day, 0.12 + 0.8 * day).lerp(new THREE.Color(1, 0.72, 0.5), warm * day * 0.35);
-    ctx.engine.renderer.toneMappingExposure = 0.75 + 0.35 * day;
+    solarDir(h, -9, 12.75, api.sunDir);
+    // Hunter's moon: nearly full, rising in the east at dusk
+    solarDir(h - 12.4, 9, 12.75, api.moonDir);
+    const sd = api.sunDir;
+    const el = Math.asin(sd.y);
+    api.sunElevation = el / DEG;
+    const elDeg = api.sunElevation;
+    const W = api.weather;
+
+    // pre-exposure for sun-driven light: bright day 1.0, boosted through golden hour & twilight
+    let exposure;
+    if (elDeg >= 18) exposure = 1;
+    else if (elDeg >= 0) exposure = lerp(1.32, 1.0, elDeg / 18);
+    else exposure = 1.32 * Math.exp(0.36 * Math.min(-elDeg, 8));
+    exposure *= 1 + W.overcast * 0.35;
+    api.exposure = exposure;
+    const night = 1 - smooth(elDeg, -7, 3);
+    api.nightFactor = night;
+    uniforms.uNight.value = smooth(-elDeg, 4, 12);
+
+    // LUT only depends on sun elevation
+    if (force || Math.abs(el - lastLut.el) > 0.0012) {
+      lut.update(el);
+      lastLut.el = el;
+    }
+    uniforms.uSunDir.value.copy(sd);
+    uniforms.uMoonDir.value.copy(api.moonDir);
+    const skyScale = SUN_E * exposure * 1.05 * (1 - W.overcast * 0.45);
+    uniforms.uSkyScale.value = skyScale;
+
+    // sun colour from atmospheric transmittance
+    const T = transmittanceJS(sd);
+    const Tl = lum(T);
+    const tint = Tl > 1e-5 ? [T[0] / Tl, T[1] / Tl, T[2] / Tl] : [1, 0.5, 0.2];
+    // keep a little saturation headroom so low sun reads golden, not neon
+    const sunCol = new THREE.Color(tint[0], tint[1], tint[2]);
+    const horizonFade = smooth(elDeg, -1.2, 1.5);
+    const sunI = SUN_E * Tl * exposure * horizonFade * (1 - W.overcast * 0.82) * 1.0;
+    api.sunColor.copy(sunCol).multiplyScalar(sunI);
+    uniforms.uSunDisc.value.setRGB(T[0], T[1], T[2]).multiplyScalar(SUN_E * exposure * 420 * horizonFade);
+
+    // moon light
+    const moonUp = smooth(api.moonDir.y, -0.02, 0.15);
+    const moonI = 0.32 * smooth(-elDeg, 3, 10) * moonUp * (1 - W.overcast * 0.7);
+    const useMoon = elDeg < -2.5;
+    const keyDir = useMoon ? api.moonDir : sd;
+    sun.position.copy(keyDir).multiplyScalar(100);
+    if (useMoon) {
+      sun.color.setRGB(0.62, 0.72, 1.0);
+      sun.intensity = moonI;
+    } else {
+      sun.color.copy(sunCol);
+      sun.intensity = sunI;
+    }
+    uniforms.uMoonColor.value.setRGB(0.9, 0.95, 1.05).multiplyScalar(0.55 + 0.45 * uniforms.uNight.value);
+    uniforms.uStars.value = smooth(-elDeg, 6, 16) * (1 - W.overcast) * (1 - smooth(W.fogDensity, 2, 6)) * 0.9;
+
+    // horizon / fog colours from the same scattering model
+    const sAz = Math.atan2(sd.z, sd.x);
+    const hel = 1.5 * DEG;
+    const dirAt = (dphi, e) => _v.set(Math.cos(sAz + dphi) * Math.cos(e), Math.sin(e), Math.sin(sAz + dphi) * Math.cos(e));
+    const away = scatterJS(dirAt(Math.PI, hel), sd);
+    const side = scatterJS(dirAt(Math.PI / 2, hel), sd);
+    const toward = scatterJS(dirAt(0, hel), sd);
+    const zenith = scatterJS(_v.set(0, 1, 0), sd);
+    const fogBase = new THREE.Color((away[0] + side[0]) / 2, (away[1] + side[1]) / 2, (away[2] + side[2]) / 2).multiplyScalar(skyScale);
+    const fogSun = new THREE.Color(Math.max(0, toward[0] - away[0]), Math.max(0, toward[1] - away[1]), Math.max(0, toward[2] - away[2])).multiplyScalar(skyScale);
+    // night horizon (city glow) — never let the fog go black
+    const nightHz = new THREE.Color(0.035, 0.032, 0.04).multiplyScalar(1 + W.overcast * 1.5);
+    fogBase.lerp(nightHz, uniforms.uNight.value * 0.9).add(nightHz.clone().multiplyScalar(0.25 * night));
+    // overcast / fog weather: grey-out
+    const g = fogBase.r * 0.2126 + fogBase.g * 0.7152 + fogBase.b * 0.0722;
+    fogBase.lerp(new THREE.Color(g * 0.95, g, g * 1.04), Math.min(1, W.overcast * 0.9 + (W.fogDensity > 3 ? 0.5 : 0)));
+    fogSun.multiplyScalar(1 - W.overcast * 0.8);
+    scene.fog.color.copy(fogBase);
+    uniforms.uHorizon.value.copy(fogBase);
+    uniforms.uHorizonSun.value.copy(fogSun);
+    renderer.setClearColor(fogBase);
+
+    const fogScale = q().fogDensityScale;
+    scene.fog.density = 0.00028 * fogScale * W.fogDensity * (1 + night * 0.4);
+    FOG_UNIFORMS.wfbFogParams.x = (1 / 260) * W.fogFalloff;
+    FOG_UNIFORMS.wfbFogParams.y = 0;
+    FOG_UNIFORMS.wfbFogParams.z = 1;
+    FOG_UNIFORMS.wfbFogParams.w = W.fogDensity > 3 ? 1 : 0.92;
+    FOG_UNIFORMS.wfbFogSunDir.x = sd.x;
+    FOG_UNIFORMS.wfbFogSunDir.y = sd.y;
+    FOG_UNIFORMS.wfbFogSunDir.z = sd.z;
+    FOG_UNIFORMS.wfbFogSunColor.x = fogSun.r;
+    FOG_UNIFORMS.wfbFogSunColor.y = fogSun.g;
+    FOG_UNIFORMS.wfbFogSunColor.z = fogSun.b;
+    // blue-hour fill (artistic multiple scattering): peaks just after sunset
+    const twi = smooth(elDeg, -15, -3) * (1 - smooth(elDeg, 1, 10)) * (1 - W.overcast * 0.6);
+    uniforms.uTwiZenith.value.setRGB(0.012, 0.024, 0.07).multiplyScalar(twi);
+    uniforms.uTwiHorizon.value.setRGB(0.05, 0.04, 0.065).multiplyScalar(twi);
+    scene.fog.color.add(uniforms.uTwiHorizon.value);
+    uniforms.uHorizon.value.copy(scene.fog.color);
+    renderer.setClearColor(scene.fog.color);
+    uniforms.uHazeHeight.value = 0.045 + 0.04 * W.fogDensity * 0.3 + W.overcast * 0.05;
+
+    // clouds lit by sun/moon + sky ambient
+    const zen = new THREE.Color(zenith[0], zenith[1], zenith[2]).multiplyScalar(skyScale);
+    const amb = zen.clone().multiplyScalar(2.2).lerp(fogBase, 0.45);
+    amb.add(new THREE.Color(0.02, 0.022, 0.03).multiplyScalar(night));
+    api.ambientColor.copy(amb);
+    uniforms.uCloudAmb.value.copy(amb).multiplyScalar(1 + W.overcast * 0.6);
+    const cloudSun = api.sunColor.clone().multiplyScalar(0.55);
+    if (useMoon) cloudSun.setRGB(0.5, 0.58, 0.8).multiplyScalar(moonI * 0.35);
+    uniforms.uCloudSun.value.copy(cloudSun);
+    // cirrus is still sunlit after ground sunset (high altitude)
+    const Tc = transmittanceJS(_v.set(sd.x, Math.max(sd.y, 0) + 0.03, sd.z).normalize());
+    const cirrusI = SUN_E * exposure * 0.28 * smooth(elDeg, -6, 0.5) * (1 - W.overcast);
+    uniforms.uCirrusColor.value.setRGB(Tc[0], Tc[1] * 0.92, Tc[2] * 0.85).multiplyScalar(cirrusI / Math.max(lum(Tc), 0.05) * Math.min(1, lum(Tc) * 4 + 0.15));
+    uniforms.uCloudCover.value = W.cover;
+    uniforms.uCirrus.value = W.cirrus;
+    uniforms.uOvercast.value = W.overcast;
+    uniforms.uCloudDensity.value = 1 + W.overcast;
+
+    // ground colour for IBL lower hemisphere
+    const sunIrr = api.sunColor.clone().multiplyScalar(Math.max(sd.y, 0));
+    if (useMoon) sunIrr.setRGB(0.62, 0.72, 1).multiplyScalar(moonI * Math.max(api.moonDir.y, 0));
+    uniforms.uGround.value.setRGB(0.16, 0.15, 0.13).multiply(sunIrr.add(amb.clone().multiplyScalar(0.9))).multiplyScalar(1 / Math.PI);
+
+    // environment regeneration thresholds
+    if (force || lastEnv.dir.angleTo(sd) > 0.8 * DEG || Math.abs(lastEnv.night - night) > 0.04 || lastEnv.cover !== W.cover || lastEnv.overcast !== W.overcast) {
+      envDirty = true;
+    }
+  }
+
+  function regenerateEnv() {
+    envDirty = false;
+    lastEnv.dir.copy(api.sunDir);
+    lastEnv.night = api.nightFactor;
+    lastEnv.cover = api.weather.cover;
+    lastEnv.overcast = api.weather.overcast;
+    const prevAuto = renderer.shadowMap.autoUpdate;
+    renderer.shadowMap.autoUpdate = false;
+    cubeCam.update(renderer, envScene);
+    pmremRT = pmrem.fromCubemap(cubeRT.texture, pmremRT);
+    renderer.shadowMap.autoUpdate = prevAuto;
+    scene.environment = pmremRT.texture;
+    scene.environmentIntensity = 1.0;
+  }
+
+  // ------------------------------------------------------------------ far shadow follow
+  const farState = { pos: new THREE.Vector3(1e9, 0, 0), dir: new THREE.Vector3(), fwd: new THREE.Vector3(), t: -1e9 };
+  const _fwd = new THREE.Vector3();
+  function updateFarShadow() {
+    if (!farSun) return;
+    const keyDir = _v.copy(sun.position).normalize();
+    camera.getWorldDirection(_fwd);
+    _fwd.y = 0;
+    if (_fwd.lengthSq() < 1e-4) _fwd.set(0, 0, -1);
+    _fwd.normalize();
+    const p = camera.position;
+    const moved = Math.hypot(p.x - farState.pos.x, p.z - farState.pos.z) > 45;
+    const turned = _fwd.dot(farState.fwd) < 0.95;
+    const sunMoved = keyDir.angleTo(farState.dir) > 0.35 * DEG;
+    if (!(moved || turned || sunMoved || ctx.engine.time - farState.t > 20)) return;
+    farState.pos.copy(p);
+    farState.fwd.copy(_fwd);
+    farState.dir.copy(keyDir);
+    farState.t = ctx.engine.time;
+    const half = farSun.shadow.camera.right;
+    const cx = p.x + _fwd.x * half * 0.55, cz = p.z + _fwd.z * half * 0.55;
+    // snap to texel grid
+    const texel = (2 * half) / farSun.shadow.mapSize.x;
+    const sx = Math.round(cx / texel) * texel, sz = Math.round(cz / texel) * texel;
+    farSun.target.position.set(sx, 0, sz);
+    farSun.position.set(sx, 0, sz).addScaledVector(keyDir, 1600);
+    farSun.target.updateMatrixWorld();
+    farSun.updateMatrixWorld();
+    farSun.shadow.needsUpdate = true;
   }
 
   api.setTime(16);
