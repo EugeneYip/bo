@@ -1,6 +1,6 @@
 import { offsetPolylineMiter, slicePolyline, locate, lerpAt, cumLengths, pointInPoly, distToSegment, polyBounds } from './geom.js';
 import { edgeFrame } from './roads.js';
-import { addRows, decalRect, CURB } from './roadsMesh.js';
+import { addRows, decalRect, paintPolyline, CURB } from './roadsMesh.js';
 import { DECAL } from './roadsConst.js';
 import { RNG, hash2 } from '../core/rng.js';
 
@@ -416,18 +416,20 @@ export function buildFreedomTrail(ped, stops, bat) {
     }
   }
   // geometry
-  const W = 0.36;
-  let sAcc = 0, nextMed = 25;
-  for (const sg of segs) {
-    const pts = sg.pts;
-    if (pts.length < 2) continue;
+  // Two lengthwise rows of red brick set into the sidewalk; a painted red line across asphalt;
+  // bronze medallions every ~30 m.
+  const W = 0.32;
+  const red = [0.42, 0.045, 0.03, 0.92];
+  let sAcc = 0, nextMed = 12;
+  const brickRun = (pts) => {
+    if (pts.length < 2) return;
     const L = offsetPolylineMiter(pts, -W / 2, 2), R = offsetPolylineMiter(pts, W / 2, 2);
     const cum = cumLengths(pts);
     const mid = pts[Math.floor(pts.length / 2)];
     const tb = bat.get('trail', mid.x, mid.z, 'decal');
     addRows(tb, [
-      L.map((p, i) => ({ x: p.x, y: (pts[i].y ?? CURB) + 0.012, z: p.z, u: 0, v: (sAcc + cum[i]) / 0.42 })),
-      R.map((p, i) => ({ x: p.x, y: (pts[i].y ?? CURB) + 0.012, z: p.z, u: 1, v: (sAcc + cum[i]) / 0.42 })),
+      L.map((p, i) => ({ x: p.x, y: (pts[i].y ?? CURB) + 0.01, z: p.z, u: 0, v: (sAcc + cum[i]) / 0.84 })),
+      R.map((p, i) => ({ x: p.x, y: (pts[i].y ?? CURB) + 0.01, z: p.z, u: 1, v: (sAcc + cum[i]) / 0.84 })),
     ]);
     // medallions
     while (nextMed < sAcc + cum[cum.length - 1]) {
@@ -437,13 +439,22 @@ export function buildFreedomTrail(ped, stops, bat) {
       const t = (s - cum[k - 1]) / (cum[k] - cum[k - 1] || 1);
       const a = pts[k - 1], b = pts[k];
       const dx = b.x - a.x, dz = b.z - a.z, l = Math.hypot(dx, dz) || 1;
-      if (sg.kind !== 'crosswalk') {
-        const f = { x: a.x + dx * t, z: a.z + dz * t, y: (a.y ?? CURB) + 0.016, tx: dx / l, tz: dz / l, nx: -dz / l, nz: dx / l };
-        decalRect(bat.get('decal:over', f.x, f.z, 'decal'), f, 0, 0, 0.42, 0.42, DECAL.medallion, [1, 1, 1, 1]);
-      }
-      nextMed += 55;
+      const f = { x: a.x + dx * t, z: a.z + dz * t, y: (a.y ?? CURB) + 0.016, tx: dx / l, tz: dz / l, nx: -dz / l, nz: dx / l };
+      decalRect(bat.get('decal:over', f.x, f.z, 'decal'), f, 0, 0, 0.3, 0.3, DECAL.medallion, [1, 1, 1, 1]);
+      nextMed += 30;
     }
     sAcc += cum[cum.length - 1];
+  };
+  for (const sg of segs) {
+    const pts = sg.pts;
+    if (pts.length < 2) continue;
+    if (sg.kind === 'crosswalk' && pts.length === 4) {
+      brickRun([pts[0], pts[1]]);
+      const road = [pts[1], pts[2]].map((p) => ({ x: p.x, y: 0, z: p.z }));
+      paintPolyline((x, z) => bat.get('marks', x, z, 'mark'), road, W, red);
+      sAcc += Math.hypot(pts[2].x - pts[1].x, pts[2].z - pts[1].z);
+      brickRun([pts[2], pts[3]]);
+    } else brickRun(pts);
   }
   return { path, length: sAcc };
 }

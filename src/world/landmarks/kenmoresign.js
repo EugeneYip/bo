@@ -17,7 +17,7 @@ export default function build(b) {
 
   // ---------------------------------------------------------------- building
   const BW = 30, BD = 20, BH = 22;
-  b.box(BW - 0.6, BH, BD - 0.6, brick, { y0: 0 });
+  b.box(BW - 1.6, BH, BD - 1.6, brick, { y0: 0 });
   b.solid(BW, BH, BD);
   for (const [w, ry, off] of [[BW, 0, BD / 2], [BW, Math.PI, BD / 2], [BD, Math.PI / 2, BW / 2], [BD, -Math.PI / 2, BW / 2]]) {
     b.at({ ry }, () => {

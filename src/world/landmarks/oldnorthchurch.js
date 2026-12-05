@@ -9,7 +9,7 @@ export default function build(b) {
   // ---------------------------------------------------------------- nave
   const NW = 15, NL = 25, NH = 12.5;
   const nz = -4.5; // nave centre
-  b.box(NW - 0.6, NH, NL - 0.6, brick, { y0: 0, z: nz });
+  b.box(NW - 1.6, NH, NL - 1.6, brick, { y0: 0, z: nz });
   b.solid(NW, NH + 6, NL, { z: nz });
   for (const s of [-1, 1]) {
     b.at({ x: (s * NW) / 2, z: nz, ry: (s * Math.PI) / 2 }, () => {

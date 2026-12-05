@@ -2,7 +2,8 @@ import * as THREE from 'three';
 import { hash2 } from '../../core/rng.js';
 
 // Facade texture arrays.
-//   photo array (1k, CC0 Poly Haven scans): 0 brick, 1 ashlar (brownstone/limestone), 2 granite, 3 concrete
+//   photo array (1k, CC0 Poly Haven scans): 0 brick, 1 ashlar (brownstone/limestone), 2 granite, 3 concrete,
+//                                           4..6 = layers 16..18 (dark plum, buff and bright red brick)
 //   proc  array (512, generated here):      4.. see LAYER below
 // Each array is a pair of DataArrayTextures:
 //   A = albedo.rgb (sRGB) + ambient occlusion (a)
@@ -25,17 +26,25 @@ export const LAYER = {
   WOOD: 13,
   POLISHED: 14,
   GRILLE: 15,
+  // extra scanned layers appended after the procedural block (photo array slots 4..6)
+  BRICK_DARK: 16,
+  BRICK_BUFF: 17,
+  BRICK_RED: 18,
 };
 export const PHOTO_LAYERS = 4;
+export const isBrick = (layer) => layer === 0 || layer === 16 || layer === 17 || layer === 18;
 
 /** metres covered by one texture repeat, per layer (normalized-UV layers use 1). */
-export const LAYER_METRES = [1.6, 2.0, 3.0, 3.6, 2, 1.5, 2.2, 4, 1, 1, 3, 0.8, 2.5, 1.2, 1.6, 1];
+export const LAYER_METRES = [0.85, 2.0, 3.0, 3.6, 2, 1.5, 2.2, 4, 1, 1, 3, 0.8, 2.5, 1.2, 1.6, 1, 1.8, 1.65, 1.15];
 
 const PHOTO = [
   { id: 'red_brick_03', desat: 0, mean: null },
   { id: 'sandstone_blocks_08', desat: 1, mean: 0.66, contrast: 1.6 },
   { id: 'granite_wall', desat: 0.88, mean: 0.6, contrast: 1.0 },
   { id: 'concrete_wall_008', desat: 0.8, mean: 0.62, contrast: 1.1 },
+  { id: 'brick_wall_10', desat: 0, mean: null },
+  { id: 'brick_wall_003', desat: 0, mean: null },
+  { id: 'brick_4', desat: 0, mean: null },
 ];
 
 const BASE = `${(import.meta.env && import.meta.env.BASE_URL) || "./"}assets/tex/`;

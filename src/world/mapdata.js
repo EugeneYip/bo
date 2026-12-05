@@ -97,7 +97,7 @@ export const ROADS = [
   { name: 'Causeway Street', type: 'avenue', pts: line([-60, 548], [60, 530], [190, 512], [330, 505], [480, 498]) },
   { name: 'New Sudbury Street', type: 'street', pts: line([300, 335], [318, 440], [375, 470], [430, 465], [472, 411]) },
   { name: 'Court Street', type: 'street', pts: line([300, 335], [350, 232]) },
-  { name: 'Leonard P. Zakim Bridge', type: 'bridge', pts: line([190, 512], [195, 600], [205, 700], [215, 840]), bridge: { deck: 14 }, width: 24, lanes: 6, sidewalk: [0, 0] },
+  { name: 'Leonard P. Zakim Bridge', type: 'bridge', pts: line([190, 512], [195, 600], [205, 700], [215, 840]), bridge: { deck: 14, structure: 'landmark' }, width: 24, lanes: 6, sidewalk: [0, 0] }, // deck structure built by landmarks/zakim.js
   { name: 'North Washington Street', type: 'avenue', pts: line([472, 411], [480, 498]) },
   { name: 'Charlestown Bridge', type: 'bridge', pts: line([480, 498], [497, 640], [518, 840]), bridge: { deck: 8 } },
 
@@ -261,6 +261,11 @@ export const WATER = [
   { id: 'frogpond', name: 'Frog Pond', poly: poly([20, -30], [55, -40], [75, -15], [60, 15], [25, 15]) },
   { id: 'fortpoint', name: 'Fort Point Channel', poly: poly([890, -40], [890, -560], [940, -560], [940, -40]) },
 ];
+
+// --- Boat ramps ---------------------------------------------------------------
+// Concrete ramp into the water for the duck-tour amphibians. start: on land at the road edge;
+// dir: heading of the ramp (x, z); the slab begins where the axis meets the bank.
+export const RAMPS = [{ id: 'duck', name: 'Duck Tour Ramp', start: P(-81.5, 556), dir: { x: -0.38, z: -0.92 }, w: 8, len: 30, drop: 2.8 }];
 
 // --- Freedom Trail ------------------------------------------------------------
 // Stops along the real route; world/roadsTrail.js routes a continuous red-brick line between

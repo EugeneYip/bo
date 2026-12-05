@@ -13,7 +13,7 @@ export const VIEWS = {
   // Gameplay-representative third-person views (compare directly with reference street shots)
   spawn: { player: { x: 222, z: -118, heading: 1.13 }, time: 16.2 },
   tremont_sidewalk: { player: { x: 244, z: -60, heading: 0.15 }, time: 15.5 },
-  newbury_shops: { player: { x: -560, z: 33, heading: -1.5708 }, time: 16.5 },
+  newbury_shops: { player: { x: -560, z: 33, heading: -1.5708 }, time: 14.8 }, // sun still clears the rooflines
   commave_mall: { player: { x: -650, z: -60, heading: -1.5708 }, time: 16.8 },
   beaconhill_lane: { player: { x: -90, z: -230, heading: 1.5708 }, time: 15.0 },
   northend_street: { player: { x: 600, z: -470, heading: -0.8 }, time: 17.0 },
@@ -30,24 +30,25 @@ export const VIEWS = {
   harbor: { camera: { pos: [1020, 6, -150], target: [880, 30, -320] }, time: 17.2 },
   aerial: { camera: { pos: [-200, 320, 520], target: [200, 0, -150] }, time: 15.5 },
   night_skyline: { camera: { pos: [-560, 25, -420], target: [400, 60, -150] }, time: 21.5 },
-  menu: { camera: { pos: [-60, 8, -520], target: [200, 60, -700] }, time: 17.7 },
+  menu: { camera: { pos: [-420, 6, -430], target: [-890, 26, -262], fov: 50 }, time: 17.7 }, // up the Charles into the sun
 
   // Specialist-owned extra views: add yours ONLY inside your own section (keeps merges clean).
   // [layout] views
-  layout_crosswalk: { camera: { pos: [-414, 2.2, 124], target: [-399, 0, 141], fov: 60 }, time: 15.8 },
+  layout_crosswalk: { camera: { pos: [-429, 1.7, 151], target: [-398, 0.4, 139.5], fov: 62 }, time: 15.8 },
   layout_esplanade: { camera: { pos: [-620, 1.8, -233], target: [-760, 0.4, -246], fov: 62 }, time: 17.2 },
   layout_bridge: { camera: { pos: [-1182, 5.5, -238], target: [-1200, 6, -430], fov: 60 }, time: 17.0 },
   layout_aerial_backbay: { camera: { pos: [-520, 140, 300], target: [-420, 0, 40] }, time: 15.0 },
   // [/layout]
   // [buildings] views
-  bld_beaconhill_facade: { camera: { pos: [130, 1.8, -279], target: [150, 6.5, -268] }, time: 15.5 },
-  bld_fidi_canyon: { camera: { pos: [594, 1.8, 101], target: [700, 60, 158] }, time: 16.0 },
-  bld_newbury_storefronts: { camera: { pos: [-560, 1.7, 45], target: [-545, 4.5, 30] }, time: 16.5 },
+  bld_beaconhill_facade: { camera: { pos: [113, 1.8, -278.4], target: [122, 7, -268] }, time: 15.5 },
+  bld_fidi_canyon: { camera: { pos: [620, 2.2, -62], target: [621, 62, 40] }, time: 16.0 },
+  bld_newbury_storefronts: { camera: { pos: [-689, 1.7, 32.3], target: [-667, 2.9, 29.2] }, time: 16.5 },
   // [/buildings]
   // [landmarks] views
   lm_statehouse_close: { camera: { pos: [52, 3, -146], target: [75, 21, -196], fov: 58 }, time: 16.6 },
   lm_statehouse_night: { camera: { pos: [40, 6, -120], target: [75, 24, -200], fov: 55 }, time: 21.2 },
-  lm_zakim_close: { camera: { pos: [140, 4, -585], target: [200, 46, -690], fov: 60 }, time: 17.4 },
+  lm_zakim_close: { camera: { pos: [118, 6, -556], target: [200, 40, -690], fov: 60 }, time: 16.8 },
+  lm_zakim_dusk: { camera: { pos: [96, 9, -548], target: [200, 44, -700], fov: 58 }, time: 18.75 },
   lm_zakim_night: { camera: { pos: [-60, 8, -520], target: [200, 50, -700] }, time: 21.0 },
   lm_fenway_inside: { camera: { pos: [-1550, 14, 262], target: [-1481, 8, 165], fov: 62 }, time: 19.1 },
   lm_fenway_aerial: { camera: { pos: [-1360, 95, 360], target: [-1495, 0, 228], fov: 55 }, time: 17.0 },
@@ -67,6 +68,9 @@ export const VIEWS = {
   lm_southstation: { camera: { pos: [768, 3, 212], target: [810, 17, 258], fov: 62 }, time: 16.2 },
   lm_acorn: { camera: { pos: [-142, 1.7, -199], target: [-100, 5, -199], fov: 62 }, time: 15.5 },
   lm_chinatown: { camera: { pos: [702, 2, 350], target: [670, 7.5, 346.7], fov: 60 }, time: 20.8 },
+  lm_swanboats: { camera: { pos: [-248, 3, 72], target: [-263, 0, 38], fov: 60 }, time: 15.8 },
+  lm_ica: { camera: { pos: [1112, 4, -2], target: [1080, 13, 58], fov: 62 }, time: 16.6 },
+  lm_csplaza: { camera: { pos: [-952, 26, 352], target: [-985, 24, 284], fov: 62 }, time: 16.2 },
   lm_cityhall: { camera: { pos: [378, 3, -345], target: [390, 20, -418], fov: 62 }, time: 16.4 },
   // [/landmarks]
   // [atmosphere] views

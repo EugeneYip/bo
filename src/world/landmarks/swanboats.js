@@ -3,7 +3,7 @@ import * as THREE from 'three';
 // Swan boats on the Public Garden lagoon: a small timber landing with a canopy and a few pedal
 // pontoon boats, each carrying benches and a big white swan at the stern. Local +z = shore side.
 
-const WL = -1.2;
+const WL = -0.3; // pond surface (water.js: ponds at y = -0.3)
 
 export default function build(b) {
   const L = b.lib;
