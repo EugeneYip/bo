@@ -65,8 +65,12 @@ export function planProps(ctx, opts = {}) {
   const knock = [];
   const isWater = (x, z) => (world.isWater ? world.isWater(x, z) : false);
   const gh = (x, z) => (world.groundHeight ? world.groundHeight(x, z) : 0) || 0;
-  // Props stand on whatever the world reports (raised sidewalks return their curb height).
-  const walkY = world.groundHeight ? gh : () => SIDEWALK_Y;
+  // Props stand on whatever groundHeight() reports once it reports raised sidewalks. A world that
+  // draws curbs but reports 0 there (the placeholder) falls back to the sidewalk's own y.
+  const swProbe = (world.sidewalks || []).filter((s) => s.pts?.length >= 2 && !(s.y > 1)).slice(0, 12);
+  const reportsCurb = swProbe.some((s) => gh((s.pts[0].x + s.pts[1].x) / 2, (s.pts[0].z + s.pts[1].z) / 2) > 0.05);
+  const swY = typeof swProbe[0]?.y === 'number' ? swProbe[0].y : SIDEWALK_Y;
+  const walkY = reportsCurb ? gh : (x, z) => Math.max(gh(x, z), swY);
   // Keep the named gameplay views clear: the player spot and the trailing third-person camera.
   const viewKeep = Object.values(VIEWS)
     .map((v) => v.player || v.vehicle)
