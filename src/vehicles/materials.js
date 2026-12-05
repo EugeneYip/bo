@@ -65,6 +65,18 @@ roughnessFactor = mix(0.55, roughnessFactor, pMask) + vPaint.a * 0.08 + dirtMask
 material.clearcoat *= 1.0 - clamp(dirtMask, 0.0, 0.8) * 0.6;
 material.clearcoatRoughness = clamp(material.clearcoatRoughness + dirtMask * 0.3, 0.0, 1.0);
 #endif`],
+          // sun glints: cap the direct specular lobes (clear coat + base) below the bloom threshold so a
+          // car in direct sun reads glossy without blowing out into a glare blob
+          ['fs', '#include <lights_fragment_end>', `#include <lights_fragment_end>
+{
+  const vec3 LUM = vec3(0.2126, 0.7152, 0.0722);
+  float bsL = dot(reflectedLight.directSpecular, LUM);
+  reflectedLight.directSpecular *= min(1.0, 0.4 / max(bsL, 1e-4));
+  #ifdef USE_CLEARCOAT
+  float ccL = dot(clearcoatSpecularDirect, LUM);
+  clearcoatSpecularDirect *= min(1.0, 0.55 / max(ccL, 1e-4));
+  #endif
+}`],
           // ground occlusion: reflections that point below the horizon see dark asphalt, not sky
           ['fs', '#include <lights_fragment_maps>', `#include <lights_fragment_maps>
 {
@@ -159,8 +171,8 @@ gl_FragColor = vec4(outgoingLight, mix(diffuseColor.a, 0.98, vfres));`]],
   if (band < 0.5) k = head * 3.2;
   else if (band < 1.5) k = 1.3;
   else if (band < 2.5) k = myInd * 6.0;
-  else if (band < 3.5) k = 0.4 + head * 1.3 + brake * 2.8;
-  else if (band < 4.5) k = brake * 2.6;
+  else if (band < 3.5) k = 2.8 + head * 0.8 + brake * 1.6;
+  else if (band < 4.5) k = brake * 4.0;
   else if (band < 5.5) k = rev * 3.5;
   else if (band < 6.5) k = myInd * 6.0;
   else {
@@ -172,8 +184,13 @@ gl_FragColor = vec4(outgoingLight, mix(diffuseColor.a, 0.98, vfres));`]],
   if (off > 0.5 && band > 0.5 && band < 6.5 && band != 2.0 && band != 6.0) k = 0.0;
   if (off > 0.5 && band < 0.5) k = 0.0;
   totalEmissiveRadiance *= k;
-  // keep red lamps red through the filmic tone curve (bright reds drift toward orange)
-  if (band > 2.5 && band < 4.5) totalEmissiveRadiance *= vec3(1.0, 0.35, 0.4);
+  // red lamps: the lens itself glows faintly around the bulb cores (ribs / reflector cups read lit)
+  if (band > 2.5 && band < 4.5) {
+    float lensK = band < 3.5 ? (off > 0.5 ? 0.0 : 0.8 + head * 0.4 + brake * 1.2) : brake * 1.2;
+    totalEmissiveRadiance += diffuseColor.rgb * lensK;
+    // keep red lamps red through the filmic tone curve (bright reds drift toward orange)
+    totalEmissiveRadiance *= vec3(1.0, 0.26, 0.3);
+  }
 }`]],
     });
   };

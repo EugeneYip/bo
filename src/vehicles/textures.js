@@ -446,12 +446,14 @@ export function lightsAtlas() {
       g.fillStyle = 'rgba(255,90,90,0.12)';
       g.fillRect(x, y + h * (0.1 + k * 0.085), w, h * 0.02);
     }
-    // LED light guide (thin) across the top third
+    // dim inner glow over the whole lens (the bulbs light the cavity), brighter LED light guide
+    q.fillStyle = '#3c0604';
+    q.fillRect(x, y + h * 0.08, w, h * 0.84);
     g.fillStyle = 'rgba(255,120,110,0.4)';
-    g.fillRect(x, y + h * 0.2, w, h * 0.06);
+    g.fillRect(x, y + h * 0.2, w, h * 0.08);
     q.fillStyle = '#ff2a1c';
-    q.fillRect(x, y + h * 0.2, w, h * 0.06);
-    bulbs(y, h, 4, '#ff2016', 0.3);
+    q.fillRect(x, y + h * 0.2, w, h * 0.08);
+    bulbs(y, h, 4, '#ff2016', 0.42);
     bezel(y, h);
   }
   // brake (centre high-mount): row of LEDs

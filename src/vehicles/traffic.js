@@ -203,7 +203,12 @@ export function createTraffic(ctx, vs) {
       net.sample(lane, s, _p);
       // keep clear of the player and other cars
       const pv = vs.current;
-      if (pv && Math.hypot(_p.x - pv.x, _p.z - pv.z) < 12) continue;
+      if (pv) {
+        const dx = pv.x - _p.x, dz = pv.z - _p.z, d = Math.hypot(dx, dz);
+        if (d < 12) continue;
+        // never spawn up the lane behind the player's car: it could not stop in time
+        if (d < 45 && dx * _p.tx + dz * _p.tz > 0.8 * d) continue;
+      }
       if (ctx.player?.active && Math.hypot(_p.x - ctx.player.position.x, _p.z - ctx.player.position.z) < 6) continue;
       let clash = false;
       for (const c of cars) if (Math.abs(c.x - _p.x) < 14 && Math.abs(c.z - _p.z) < 14 && Math.hypot(c.x - _p.x, c.z - _p.z) < 13) {
