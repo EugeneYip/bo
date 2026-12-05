@@ -28,6 +28,7 @@ await withGame('paused=1&save=1&newgame=1&quality=low&autostart=1', async ({ pag
         const s = r.step;
         switch (s.type) {
           case 'goto':
+            if (s.onFoot && g.ctx.vehicles?.current) g.ctx.vehicles.exitPlayerVehicle(false);
             this.go(r.data.at.x, r.data.at.z);
             g.advance(s.dwell ? s.dwell + 0.3 : 0.25);
             break;
@@ -133,6 +134,7 @@ await withGame('paused=1&save=1&newgame=1&quality=low&autostart=1', async ({ pag
   check(entered >= 4, `vehicle steps ran through the real vehicles system (${entered} cars entered)`);
   for (const a of ['wicked_welcome', 'caffeinated', 'patriot', 'meters_running', 'wicked_local', 'quack']) check(story.ach.includes(a), `achievement ${a}`);
 
+  await ev(() => __game.ctx.vehicles?.current && __game.ctx.vehicles.exitPlayerVehicle(false));
   console.log('Fail & retry');
   await ev(() => {
     __game.ctx.missions.start('job_sals');
@@ -158,6 +160,10 @@ await withGame('paused=1&save=1&newgame=1&quality=low&autostart=1', async ({ pag
   check(!f.active && !!f.reason, 'heavy collisions ruin the cargo and fail the job', JSON.stringify(f));
   await ev(() => __game.advance(13));
 
+  await ev(() => {
+    if (__game.ctx.vehicles?.current) __game.ctx.vehicles.exitPlayerVehicle(false);
+    __game.advance(0.2);
+  });
   console.log('Collectibles, shops, transit, discovery');
   const c = await ev(() => {
     const M = __game.ctx.missions;

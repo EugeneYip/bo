@@ -280,6 +280,7 @@ export function createMissionDirector(game, defs) {
     const distance = target && step.showDistance !== false ? fmtDistance(target._dist || game.distTo(target.x, target.z)) : '';
     let sub = resolve(step.sub, game, run) || '';
     if (step.inVehicle && game.hasVehicles && !game.inVehicle() && run.stepT > 0.5) sub = step.exitSub || 'Get back in the vehicle.';
+    if (step.onFoot && game.inVehicle() && game.distTo(target?.x ?? 0, target?.z ?? 0) < 120) sub = 'Park and step out — press [F].';
     const info = {
       tag: run.def.tag || 'Story', title: run.def.title, color: run.def.color, objective: obj || run.lastObj || '', sub, distance,
       steps: run.def.steps.filter((s) => s.type !== 'talk' && s.type !== 'wait').length,
