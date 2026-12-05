@@ -424,6 +424,62 @@ function ambLoop(kind) {
       for (let k = 0; k < 900; k++) burst(b, len(r() * (D - 0.05)), 0.004, 0.3 + r() * 0.5, 100 + k, 'bp', 2500 + r() * 4000, 2);
       break;
     }
+    case 'cafe': {
+      // sidewalk cafe: close, brighter conversation than the street crowd + cups and cutlery
+      b = new Float32Array(len(D));
+      const r = mulberry32(81);
+      for (let v = 0; v < 7; v++) {
+        const nz = white(b.length, 90 + v);
+        filt(nz, 'bp', 600 + r() * 1400, 3.2);
+        const rate = 3.5 + r() * 3, ph0 = r() * 10, amp = 0.35 + r() * 0.5;
+        let g = 0;
+        for (let i = 0; i < b.length; i++) {
+          if ((i & 63) === 0) {
+            const t = i / SR;
+            const syl = Math.max(0, Math.sin(TAU * rate * t + ph0)) ** 2;
+            g = syl * (Math.sin(TAU * 0.17 * t + v * 1.7) > -0.2 ? 1 : 0.05) * amp;
+          }
+          b[i] += nz[i] * g;
+        }
+      }
+      filt(b, 'lp', 3200, 0.7);
+      for (let t = 0.2; t < D - 0.5; t += 0.25 + r() * 0.9) {
+        const f = 2200 + r() * 2600, a = 0.12 + r() * 0.18;
+        mode(b, len(t), f, a, 0.05 + r() * 0.06);
+        mode(b, len(t), f * 1.47, a * 0.6, 0.03);
+        if (r() < 0.3) mode(b, len(t + 0.06), f * 1.1, a * 0.5, 0.04);
+      }
+      for (const t0 of [2.1, 6.4]) for (let k = 0; k < 5; k++) burst(b, len(t0 + k * 0.13), 0.09, 0.3, (300 + k + t0 * 10) | 0, 'bp', 900 + k * 40, 4, 0.01, 0.8);
+      break;
+    }
+    case 'stadium': {
+      // a ballpark heard from outside: a broad murmuring roar that swells, with distant applause
+      b = pink(len(D), 101);
+      filt(b, 'bp', 600, 0.8);
+      const sw = pink(len(D), 102);
+      filt(sw, 'bp', 1150, 1.3);
+      for (let i = 0; i < b.length; i++) {
+        const t = i / SR;
+        b[i] = b[i] * (0.65 + 0.35 * Math.sin((TAU * t * 2) / D + 1)) + sw[i] * 0.4 * (0.5 + 0.5 * Math.sin((TAU * t * 3) / D));
+      }
+      const r = mulberry32(103);
+      for (let k = 0; k < 260; k++) {
+        const t = 3.6 + r() * 2.2;
+        burst(b, len(t), 0.012, 0.25 * Math.sin(Math.PI * ((t - 3.6) / 2.2)), 500 + k, 'bp', 1300 + r() * 1400, 1.4);
+      }
+      filt(b, 'lp', 1700, 0.7);
+      break;
+    }
+    case 'roofrain': {
+      // rain on roofs, awnings and car tops: low drumming patter + gutter drips
+      b = brown(len(D), 111);
+      filt(b, 'lp', 900, 0.7);
+      for (let i = 0; i < b.length; i++) b[i] *= 0.5;
+      const r = mulberry32(112);
+      for (let k = 0; k < 700; k++) burst(b, len(r() * (D - 0.05)), 0.006, 0.25 + r() * 0.4, 200 + k, 'bp', 900 + r() * 1800, 1.5);
+      for (let t = 0.1; t < D - 0.3; t += 0.18 + r() * 0.5) mode(b, len(t), 1400 + r() * 2200, 0.16 + r() * 0.2, 0.025, { glide: 0.4, glideRate: 60 });
+      break;
+    }
     default:
       b = new Float32Array(len(1));
   }
@@ -514,6 +570,60 @@ const ONE_SHOTS = {
     for (let i = 0; i < b.length; i++) { const t = i / SR; const f = 900 + 450 * Math.sin(TAU * t / 2.2); ph += f / SR; b[i] = (Math.sin(TAU * ph) + 0.3 * Math.sin(TAU * ph * 2)) * Math.min(1, t) * Math.min(1, 4.5 - t); }
     return normalize(filt(b, 'lp', 1600), 0.5);
   },
+  foghorn: () => {
+    // harbor diaphone: a buzzy high "bee" then a lower grunting "oh", with a long echo off the water
+    const D = 3.8;
+    const b = new Float32Array(len(D));
+    for (const [t0, dur, f] of [[0, 1.4, 178], [1.4, 2.2, 139]]) {
+      const n0 = len(t0), n = len(dur);
+      let ph = 0;
+      for (let i = 0; i < n && n0 + i < b.length; i++) {
+        const t = i / SR;
+        ph += (f * (1 + 0.004 * Math.sin(TAU * 5 * t))) / SR;
+        const p = ph % 1;
+        b[n0 + i] += (2 * p - 1) * Math.min(1, t / 0.22) * Math.min(1, (dur - t) / 0.3) * 0.5;
+      }
+    }
+    filt(b, 'lp', 650, 1.1);
+    filt(b, 'peak', 290, 2, 6);
+    const out = new Float32Array(len(D + 2.4));
+    out.set(b);
+    for (const [dl, g] of [[0.42, 0.34], [1.05, 0.2], [1.9, 0.1]]) {
+      const o = len(dl);
+      for (let i = 0; i < b.length && i + o < out.length; i++) out[i + o] += b[i] * g;
+    }
+    return normalize(filt(out, 'lp', 900, 0.7), 0.8);
+  },
+  cheer: () => {
+    // a distant ballpark cheer: crowd roar swelling over ~3 s, a couple of whistles
+    const D = 3.4;
+    const b = pink(len(D), 121);
+    filt(b, 'bp', 900, 0.9);
+    for (let i = 0; i < b.length; i++) {
+      const t = i / SR;
+      b[i] *= Math.min(1, t / 0.45) * Math.exp(-Math.max(0, t - 0.9) * 1.2);
+    }
+    mode(b, len(0.5), 2300, 0.1, 0.25, { glide: -0.15, glideRate: 4 });
+    mode(b, len(1.1), 2050, 0.08, 0.3, { glide: 0.12, glideRate: 3 });
+    return normalize(filt(b, 'lp', 2200, 0.7), 0.7);
+  },
+  payTick: () => { const b = new Float32Array(len(0.07)); mode(b, 0, 2637, 0.5, 0.018); mode(b, 0, 3951, 0.25, 0.012); burst(b, 0, 0.004, 0.2, 15, 'hp', 5000); return normalize(b, 0.4); },
+  payDone: () => {
+    // cash drawer: slide + bell chord
+    const b = new Float32Array(len(1.4));
+    burst(b, 0, 0.12, 0.5, 16, 'bp', 1400, 0.8, 0.01, 0.6);
+    mode(b, len(0.1), 180, 0.4, 0.05);
+    [2093, 2637, 3136].forEach((f, i) => bell(b, len(0.13 + i * 0.015), f, 0.45, 0.7, 0.8));
+    return normalize(b, 0.62);
+  },
+  finish: () => {
+    // final checkpoint: three rising chimes over a soft whoosh
+    const b = new Float32Array(len(1.6));
+    burst(b, 0, 0.5, 0.25, 17, 'bp', 2400, 0.7, 0.2, 0.5);
+    [1320, 1760, 2637].forEach((f, i) => bell(b, len(i * 0.1), f, 0.5, 0.6, 0.7));
+    return normalize(b, 0.62);
+  },
+  shift: () => { const b = new Float32Array(len(0.12)); mode(b, 0, 92, 0.6, 0.03); burst(b, 0, 0.03, 0.35, 18, 'lp', 700, 0.8); mode(b, len(0.01), 1150, 0.06, 0.012); return normalize(b, 0.45); },
   churchBell: () => { const b = new Float32Array(len(7)); bell(b, 0, 220, 0.8, 4.0, 0.7); return normalize(b, 0.8); },
   skid: skidLoop,
 };
@@ -521,7 +631,7 @@ for (let s = 0; s < 4; s++) ONE_SHOTS[`chirp${s}`] = () => chirp(s);
 for (let s = 0; s < 3; s++) ONE_SHOTS[`gull${s}`] = () => gull(s);
 export const SURFACES = ['brick', 'stone', 'asphalt', 'cobble', 'wood', 'metal', 'grass', 'gravel', 'water', 'snow'];
 for (const surf of SURFACES) for (let v = 0; v < 4; v++) ONE_SHOTS[`step_${surf}_${v}`] = () => footstep(surf, v);
-export const AMBIENT_LOOPS = ['traffic', 'wind', 'water', 'crowd', 'leaves', 'crickets', 'rain'];
+export const AMBIENT_LOOPS = ['traffic', 'wind', 'water', 'crowd', 'leaves', 'crickets', 'rain', 'cafe', 'stadium', 'roofrain'];
 for (const a of AMBIENT_LOOPS) ONE_SHOTS[`amb_${a}`] = () => ambLoop(a);
 
 export const SOUND_NAMES = Object.keys(ONE_SHOTS);
