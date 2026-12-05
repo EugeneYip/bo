@@ -15,7 +15,8 @@ export class LaneNet {
     this.nodes = g.nodes || [];
     this.edges = g.edges || [];
     this.nodeById = new Map(this.nodes.map((n) => [n.id, n]));
-    this.edgeById = new Map(this.edges.map((e) => [e.id, e]));
+    this.edgeById = new Map(this.edges.map((e, i) => [e.id ?? i, e]));
+    this.signalStateFn = typeof g.signalState === 'function' ? g.signalState : null;
     const roadByName = new Map(ROADS.map((r) => [r.name, r]));
     this.lanes = [];
     this.byId = new Map();
@@ -34,7 +35,7 @@ export class LaneNet {
         type = e.type || type;
         bridge = !!e.bridge;
         name = e.name || name;
-        median = ROAD_TYPES[type]?.median || 0;
+        median = e.median ?? ROAD_TYPES[type]?.median ?? 0;
       } else if (l.road && roadByName.has(l.road)) {
         const r = roadByName.get(l.road);
         const t = ROAD_TYPES[r.type];
@@ -46,13 +47,15 @@ export class LaneNet {
       }
       const lane = {
         id: l.id, src: l, pts, cum, len, next: l.next || [], speed: l.speed || ROAD_TYPES[type]?.speed || 11,
-        offset: l.offset ?? 2, dir: l.dir ?? 1, edge: l.edge, road: name, type, roadWidth, lanesTotal, median, bridge,
-        laneW: Math.max(2.6, (roadWidth - median) / Math.max(2, lanesTotal)), outer: false, parking: 'none', drift: 0,
-        endNode: null,
+        offset: Math.abs(l.offset ?? 2), dir: l.dir ?? 1, edge: l.edge, road: name, type, roadWidth, lanesTotal, median, bridge,
+        laneW: l.width || e?.laneW || Math.max(2.6, (roadWidth - median) / Math.max(2, lanesTotal)), outer: false, parking: 'none', drift: 0,
+        endNode: null, junction: l.junction ?? null, turn: l.turn ?? null,
+        // real road graph: kerbside parking strip is outside the driving lanes, never a travel lane
+        curbPark: !!(e && e.parking && e.layout && e.layout.park),
       };
       if (e) {
-        const nid = lane.dir >= 0 ? e.b : e.a;
-        lane.endNode = this.nodeById.get(nid) || null;
+        const nid = l.to ?? (lane.dir >= 0 ? e.b : e.a);
+        lane.endNode = this.nodeById.get(nid) || this.nodes[nid] || null;
       }
       this.lanes.push(lane);
       this.byId.set(lane.id, lane);
@@ -65,6 +68,7 @@ export class LaneNet {
       groups.get(k).push(l);
     }
     for (const arr of groups.values()) {
+      if (arr[0].junction != null) continue;
       let best = arr[0];
       for (const l of arr) if (l.offset > best.offset) best = l;
       best.outer = true;
@@ -216,10 +220,15 @@ export class LaneNet {
  * provides them; otherwise a fixed two-phase cycle by approach axis offset by signal.phase.
  * Returns 'green' | 'yellow' | 'red'.
  */
-export function signalState(node, approachHeading, time, edgeId = null) {
+export function signalState(node, approachHeading, time, edgeId = null, graphFn = null) {
   const sg = node?.signal;
   if (!sg) return 'green';
   if (typeof sg.state === 'function') return sg.state(edgeId, approachHeading, time);
+  if (graphFn && node.id != null && edgeId != null) {
+    const st = graphFn(node.id, time);
+    const c = st?.edges?.[edgeId];
+    if (c) return c;
+  }
   if (Array.isArray(sg.green) && edgeId != null) return sg.green.includes(edgeId) ? 'green' : 'red';
   const cycle = sg.cycle || 34;
   const offset = typeof sg.phase === 'number' ? (sg.phase <= 1 ? sg.phase * cycle : sg.phase) : 0;

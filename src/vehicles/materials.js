@@ -52,12 +52,19 @@ float pMask = 1.0;
 pMask = sampledDiffuseColor.a;
 #endif
 diffuseColor.rgb *= mix(vec3(1.0), vPaint.rgb, pMask);
-diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.55, 0.5, 0.45), vMisc.y * (1.0 - smoothstep(0.0, 0.6, vColor.r - 0.4)));
+// road grime: strongest low on the body (baked AO in vColor.r), a light film everywhere
+float dirtMask = vMisc.y * (0.18 + 0.82 * (1.0 - smoothstep(0.0, 0.6, vColor.r - 0.4)));
+diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.16, 0.14, 0.11) * (0.6 + 0.4 * diffuseColor.rgb), clamp(dirtMask * 0.85, 0.0, 0.7));
 diffuseColor.a = 1.0;`],
           ['fs', '#include <metalnessmap_fragment>', `#include <metalnessmap_fragment>
 metalnessFactor = vPaint.a * pMask;`],
           ['fs', '#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
-roughnessFactor = mix(0.55, roughnessFactor, pMask) + vPaint.a * 0.08;`],
+roughnessFactor = mix(0.55, roughnessFactor, pMask) + vPaint.a * 0.08 + dirtMask * 0.35;`],
+          ['fs', '#include <lights_physical_fragment>', `#include <lights_physical_fragment>
+#ifdef USE_CLEARCOAT
+material.clearcoat *= 1.0 - clamp(dirtMask, 0.0, 0.8) * 0.6;
+material.clearcoatRoughness = clamp(material.clearcoatRoughness + dirtMask * 0.3, 0.0, 1.0);
+#endif`],
           // ground occlusion: reflections that point below the horizon see dark asphalt, not sky
           ['fs', '#include <lights_fragment_maps>', `#include <lights_fragment_maps>
 {
@@ -76,11 +83,28 @@ roughnessFactor = mix(0.55, roughnessFactor, pMask) + vPaint.a * 0.08;`],
   };
 
   // ---- tinted glass with a Fresnel-driven opacity (reflective at grazing angles)
-  mats.glass = new THREE.MeshStandardMaterial({ color: 0x080b0e, roughness: 0.03, metalness: 0.0, transparent: true, opacity: 0.58, envMapIntensity: 2.2, side: THREE.DoubleSide });
+  // The env probe alone is too soft to read as glass from the chase camera, so a sky/horizon/ground
+  // gradient (colours fed from the live sky each frame) is reflected on top with Schlick Fresnel.
+  mats.glassUniforms = {
+    uGlassHor: { value: new THREE.Color(0.75, 0.8, 0.86) },
+    uGlassZen: { value: new THREE.Color(0.3, 0.45, 0.75) },
+    uGlassGnd: { value: new THREE.Color(0.06, 0.06, 0.06) },
+  };
+  mats.glass = new THREE.MeshStandardMaterial({ color: 0x06090c, roughness: 0.04, metalness: 0.0, transparent: true, opacity: 0.62, envMapIntensity: 1.2, side: THREE.DoubleSide });
   mats.glass.onBeforeCompile = (sh) => {
+    Object.assign(sh.uniforms, mats.glassUniforms);
     inject(sh, {
-      replace: [['fs', '#include <opaque_fragment>', `float vfres = pow(1.0 - clamp(abs(dot(normalize(normal), normalize(vViewPosition))), 0.0, 1.0), 3.0);
-gl_FragColor = vec4(outgoingLight, mix(diffuseColor.a, 0.97, vfres));`]],
+      fsHead: 'uniform vec3 uGlassHor;\nuniform vec3 uGlassZen;\nuniform vec3 uGlassGnd;\n',
+      replace: [['fs', '#include <opaque_fragment>', `vec3 gN = normalize(normal), gV = normalize(vViewPosition);
+float gNdV = clamp(abs(dot(gN, gV)), 0.0, 1.0);
+float vfres = 0.05 + 0.95 * pow(1.0 - gNdV, 4.0);
+vec3 gR = inverseTransformDirection(reflect(-gV, gN * sign(dot(gN, gV) + 1e-4)), viewMatrix);
+vec3 gSky = mix(uGlassHor, uGlassZen, smoothstep(0.02, 0.55, gR.y));
+// a soft dark band just above the horizon stands in for the city skyline
+gSky = mix(gSky, uGlassGnd * 2.2, (1.0 - smoothstep(0.02, 0.16, gR.y)) * step(0.0, gR.y) * 0.55);
+vec3 gRefl = mix(uGlassGnd, gSky, smoothstep(-0.04, 0.02, gR.y));
+outgoingLight += gRefl * (0.12 + 0.88 * vfres) * 0.85;
+gl_FragColor = vec4(outgoingLight, mix(diffuseColor.a, 0.98, vfres));`]],
     });
   };
   mats.glass.customProgramCacheKey = () => 'veh-glass';
@@ -132,8 +156,8 @@ gl_FragColor = vec4(outgoingLight, mix(diffuseColor.a, 0.97, vfres));`]],
   float sgn = mod(floor(misc / 8.0), 2.0), off = mod(floor(misc / 16.0), 2.0);
   float myInd = vSideX < 0.0 ? indL : indR;
   float k = 0.0;
-  if (band < 0.5) k = mix(0.18, 5.0, head);
-  else if (band < 1.5) k = 2.6;
+  if (band < 0.5) k = head * 3.2;
+  else if (band < 1.5) k = 1.3;
   else if (band < 2.5) k = myInd * 6.0;
   else if (band < 3.5) k = 0.4 + head * 1.3 + brake * 2.8;
   else if (band < 4.5) k = brake * 2.6;
@@ -304,15 +328,28 @@ export function createVehicleEnv(ctx, materials) {
     },
     update(force = false) {
       const s = ctx.sky;
-      const h = s?.hours ?? 16, cover = s?.weather?.cover ?? 0;
-      const src = s?.envCube || null;
-      if (force || !pm || Math.abs(h - last.h) > 0.08 || Math.abs(cover - last.cover) > 0.04 || src !== last.src) {
-        last.h = h;
-        last.cover = cover;
-        last.src = src;
-        build();
+      // glass reflection gradient follows the live sky every frame (cheap uniforms)
+      const gu = materials.glassUniforms;
+      if (gu) {
+        const fog = ctx.engine.scene.fog;
+        const hz = fog ? fog.color : _c.setRGB(0.7, 0.75, 0.82);
+        gu.uGlassHor.value.copy(hz).multiplyScalar(1.05);
+        gu.uGlassZen.value.copy(hz).multiply(_sun.setRGB(0.55, 0.72, 1.05));
+        gu.uGlassGnd.value.copy(hz).multiplyScalar(0.12);
       }
-      const target = pm.texture;
+      // atmosphere's sky PMREM (scene.environment) is preferred; envMap = null inherits it
+      let target = null;
+      if (!ctx.engine.scene.environment) {
+        const h = s?.hours ?? 16, cover = s?.weather?.cover ?? 0;
+        const src = s?.envCube || null;
+        if (force || !pm || Math.abs(h - last.h) > 0.08 || Math.abs(cover - last.cover) > 0.04 || src !== last.src) {
+          last.h = h;
+          last.cover = cover;
+          last.src = src;
+          build();
+        }
+        target = pm.texture;
+      }
       if (target !== api.texture || force) {
         api.texture = target;
         for (const m of [...materials.envTargets, ...extra]) {

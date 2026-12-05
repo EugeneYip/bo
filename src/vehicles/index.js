@@ -203,11 +203,11 @@ export function createVehicles(ctx) {
     ctx.events.emit('vehicle:enter', car);
   }
 
-  function spawnPlayerVehicle({ x, z, heading = 0, model = 'sedan', paint } = {}) {
+  function spawnPlayerVehicle({ x, z, heading = 0, model = 'sedan', paint, speed = 0 } = {}) {
     if (vs.current) exitPlayerVehicle(true);
     const type = TYPES[model] ? model : 'sedan';
     const spec = TYPES[type];
-    const car = vs.makeCar(type, { paint: paint || (type === 'sedan' ? HERO_PAINT : [...spec.colors[0], spec.metallic]), plate: 3, dirt: 0.02 });
+    const car = vs.makeCar(type, { paint: paint || (type === 'sedan' ? HERO_PAINT : [...spec.colors[0], spec.metallic]), plate: 3, dirt: 0.22 });
     car.spawned = true;
     car.x = x;
     car.z = z;
@@ -222,6 +222,13 @@ export function createVehicles(ctx) {
       vs.releaseCar(c);
     }
     becomePlayer(car);
+    if (speed > 0) {
+      // rolling start (views / missions): body velocity, wheel spin and a cruise hold
+      car.body.body.setLinvel({ x: -Math.sin(heading) * speed, y: 0, z: -Math.cos(heading) * speed }, true);
+      for (const w of car.body.wheels) w.spinVel = speed / (w.def?.r || 0.33);
+      car.speed = speed;
+      car.cruise = speed;
+    }
     if (ctx.player) {
       ctx.player.position?.set(x, car.y, z);
     }
@@ -322,8 +329,20 @@ export function createVehicles(ctx) {
 
   function controls() {
     const inp = ctx.input;
-    if (ctx.ui?.modalOpen || !inp) return { throttle: 0, brake: 0, steer: 0, handbrake: false };
-    return { throttle: inp.throttle(), brake: inp.brake(), steer: inp.axis('moveX'), handbrake: inp.down('handbrake') };
+    const c = ctx.ui?.modalOpen || !inp
+      ? { throttle: 0, brake: 0, steer: 0, handbrake: false }
+      : { throttle: inp.throttle(), brake: inp.brake(), steer: inp.axis('moveX'), handbrake: inp.down('handbrake') };
+    // cruise from a spawn with an initial speed: hold it until the player touches the controls
+    const car = vs.current;
+    if (car && car.cruise) {
+      if (c.throttle > 0.05 || c.brake > 0.05 || Math.abs(c.steer) > 0.05 || c.handbrake) car.cruise = 0;
+      else {
+        const err = car.cruise - (car.speed || 0);
+        c.throttle = clamp(0.3 + err * 0.6, 0, 1);
+        c.brake = err < -1.5 ? 0.3 : 0;
+      }
+    }
+    return c;
   }
 
   function syncFromBody(car) {
@@ -475,7 +494,7 @@ export function createVehicles(ctx) {
         // lamps
         if (vs.current) {
           const night = ctx.sky ? ctx.sky.nightFactor : 0;
-          const head = night > 0.3 || (ctx.weather?.wetness || 0) > 0.5 ? 1 : 0;
+          const head = night > 0.45 || (ctx.weather?.wetness || 0) > 0.6 ? 1 : 0;
           const brakeLit = b.braking > 0.05 || (Math.abs(car.speed) < 0.3 && (b.throttleApplied < 0.05)) ? 1 : 0;
           car.light[0] = head;
           car.light[1] = brakeLit;

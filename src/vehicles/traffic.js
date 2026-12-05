@@ -22,11 +22,12 @@ export function createTraffic(ctx, vs) {
   const R_SPAWN = Math.min(210, (S.drawDistance ?? 750) * 0.2 + 40);
   const R_DESPAWN = R_SPAWN * 1.3;
   const R_PHYS = 70;
+  const sigTime = () => ctx.engine.time ?? time; // same clock as the street-props signal heads
   let lastFocus = null;
   let time = 0;
   let uid = 1;
 
-  const usable = new Set(net.lanes.filter((l) => l.parking !== 'dedicated' && l.len > 25 && l.type !== 'lane'));
+  const usable = new Set(net.lanes.filter((l) => l.parking !== 'dedicated' && l.junction == null && l.len > 25 && l.type !== 'lane'));
 
   function pickType(lane) {
     let t = rng.weighted(TRAFFIC_MIX);
@@ -275,7 +276,7 @@ export function createTraffic(ctx, vs) {
       }
     } else if (node && node.signal) {
       samplePath(car, seg.len - car.s, _p);
-      const st = signalState(node, Math.atan2(-_p.tx, -_p.tz), time, seg.lane.edge);
+      const st = signalState(node, Math.atan2(-_p.tx, -_p.tz), sigTime(), seg.lane.edge, net.signalStateFn);
       const toLine = seg.len - car.s - half - 1.5;
       const canStop = toLine > (car.v * car.v) / (2 * 4.5);
       if ((st === 'red' || (st === 'yellow' && canStop)) && toLine > -1 && toLine < gap) {
@@ -370,7 +371,7 @@ export function createTraffic(ctx, vs) {
 
   function lights(car) {
     const night = ctx.sky ? ctx.sky.nightFactor : 0;
-    const head = night > 0.35 || (ctx.weather?.wetness || 0) > 0.5 ? 1 : 0;
+    const head = night > 0.45 || (ctx.weather?.wetness || 0) > 0.6 ? 1 : 0;
     const brake = car.acc < -0.8 || car.v < 0.25 ? 1 : 0;
     const blinkOn = (time * 1.6 + car.blink) % 1 < 0.5;
     const ind = car.indicator && blinkOn ? car.indicator : 0;
@@ -393,7 +394,7 @@ export function createTraffic(ctx, vs) {
     get count() {
       return cars.length;
     },
-    signalState: (node, heading, edgeId) => signalState(node, heading, time, edgeId),
+    signalState: (node, heading, edgeId) => signalState(node, heading, sigTime(), edgeId, net.signalStateFn),
     setDensity(n) {
       target = n;
     },

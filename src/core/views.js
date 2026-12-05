@@ -17,7 +17,7 @@ export const VIEWS = {
   commave_mall: { player: { x: -650, z: -60, heading: -1.5708 }, time: 16.8 },
   beaconhill_lane: { player: { x: -90, z: -230, heading: 1.5708 }, time: 15.0 },
   northend_street: { player: { x: 600, z: -470, heading: -0.8 }, time: 17.0 },
-  drive_boylston: { vehicle: { x: -300, z: 145, heading: -1.5708, model: 'sedan' }, time: 16.0 },
+  drive_boylston: { vehicle: { x: -300, z: 145, heading: -1.5708, model: 'sedan', speed: 12 }, time: 16.0 },
   night_newbury: { player: { x: -560, z: 33, heading: -1.5708 }, time: 21.0 },
 
   // Landmark / postcard views (free camera)

@@ -1,6 +1,7 @@
 import { RNG } from '../core/rng.js';
 import { TYPES, PARKED_MIX } from './specs.js';
 import { VehicleBody } from './dynamics.js';
+import { VIEWS } from '../core/views.js';
 
 // Kerbside parked cars. Slots are derived once from the outer driving lanes of streets/avenues
 // wherever lots front the street (no parking along parks, water, bridges, intersections or
@@ -50,50 +51,115 @@ export function createParked(ctx, vs) {
   const isWater = world.isWater || (() => false);
 
   const p = { x: 0, z: 0, y: 0, tx: 0, tz: 0 };
-  for (const lane of net.lanes) {
-    if (!lane.outer || lane.bridge || lane.type === 'highway' || lane.type === 'lane') continue;
-    const curb = lane.perDir >= 2 ? lane.laneW / 2 : lane.roadWidth / 2 - lane.offset;
-    if (curb < 0.9) continue;
-    let any = false;
-    let s = 14;
-    while (s < lane.len - 14) {
-      net.sample(lane, s, p);
-      const nx = -p.tz, nz = p.tx;
-      const type = rng.weighted(PARKED_MIX);
-      const spec = TYPES[type];
-      const half = 0.95;
-      const off = curb - half - 0.22;
-      const x = p.x + nx * off, z = p.z + nz * off;
-      const step = spec.L + rng.float(1.0, 2.6);
-      // keep clear of crossings: any lane of another road nearby
-      let crossing = false;
-      for (const [l2, i] of net.near(x, z, 16)) {
-        if (l2.road === lane.road) continue;
-        const a = l2.pts[i - 1], b = l2.pts[i];
-        const dx = b.x - a.x, dz = b.z - a.z;
-        const L2 = dx * dx + dz * dz || 1;
-        let t = ((x - a.x) * dx + (z - a.z) * dz) / L2;
-        t = Math.max(0, Math.min(1, t));
-        if (Math.hypot(x - (a.x + dx * t), z - (a.z + dz * t)) < l2.roadWidth / 2 + 7) {
-          crossing = true;
-          break;
+  const classAt = world.groundClassAt || null;
+  const onRoad = (x, z) => !classAt || classAt(x, z) === 'road';
+  // keep named view spots clear (the player / camera stands there)
+  const keepClear = [];
+  for (const v of Object.values(VIEWS)) {
+    if (v.player) keepClear.push([v.player.x, v.player.z, 6.5]);
+    if (v.vehicle) keepClear.push([v.vehicle.x, v.vehicle.z, 7.5]);
+    if (v.camera) keepClear.push([v.camera.pos[0], v.camera.pos[2], 4.5]);
+  }
+  const nearView = (x, z) => keepClear.some(([vx, vz, r]) => Math.abs(vx - x) < r && Math.abs(vz - z) < r && Math.hypot(vx - x, vz - z) < r);
+  const overlaps = (x, z, L) => {
+    const cx = Math.floor(x / CELL), cz = Math.floor(z / CELL);
+    for (let i = cx - 1; i <= cx + 1; i++) for (let j = cz - 1; j <= cz + 1; j++) {
+      const a = grid.get(`${i},${j}`);
+      if (!a) continue;
+      for (const o of a) if (Math.hypot(o.x - x, o.z - z) < (L + TYPES[o.type].L) / 2 + 0.35) return true;
+    }
+    return false;
+  };
+  const addSlot = (x, z, yaw, type) => {
+    const spec = TYPES[type];
+    const colors = spec.colors;
+    const col = colors[rng.int(0, colors.length - 1)];
+    // slight per-car tint so repeated colours are not identical clones
+    const jit = rng.float(0.88, 1.08);
+    const metal = rng.bool(spec.metallic ? 0.65 : 0) ? spec.metallic + rng.float(-0.1, 0.25) : 0;
+    const slot = { x, z, yaw, type, paint: [Math.min(1, col[0] * jit), Math.min(1, col[1] * jit), Math.min(1, col[2] * jit), metal], plate: rng.int(0, 7), dirt: rng.float(0, 0.5), car: null, gone: false };
+    slots.push(slot);
+    const key = `${Math.floor(x / CELL)},${Math.floor(z / CELL)}`;
+    if (!grid.has(key)) grid.set(key, []);
+    grid.get(key).push(slot);
+    return slot;
+  };
+  const okSpot = (x, z, tx, tz, L) =>
+    onRoad(x, z) && onRoad(x + tx * L * 0.45, z + tz * L * 0.45) && onRoad(x - tx * L * 0.45, z - tz * L * 0.45) &&
+    !hydrantNear(x, z) && !isWater(x, z) && !nearView(x, z) && !overlaps(x, z, L);
+
+  const edges = net.edges || [];
+  if (edges.some((e) => e.layout)) {
+    // real road graph: cars hug the kerb inside the edge's parking strip, both sides
+    for (const e of edges) {
+      if (!e.parking || !e.layout || !e.layout.park || e.bridge || e.type === 'highway' || !e.pts || e.pts.length < 2) continue;
+      const pts = e.pts;
+      const cum = [0];
+      for (let i = 1; i < pts.length; i++) cum.push(cum[i - 1] + Math.hypot(pts[i].x - pts[i - 1].x, pts[i].z - pts[i - 1].z));
+      const len = cum[cum.length - 1];
+      const s0 = (e.setA || 0) + 7, s1 = len - (e.setB || 0) - 7;
+      if (s1 - s0 < 6) continue;
+      const curbOff = e.width / 2 - 1.12;
+      for (const side of [1, -1]) {
+        const heading = e.oneway ? 1 : side; // two-way: cars face their side's travel direction
+        let s = s0 + rng.float(0, 4);
+        let seg = 1;
+        while (s < s1) {
+          while (seg < pts.length - 1 && cum[seg] < s) seg++;
+          const a = pts[seg - 1], b = pts[seg];
+          const sl = cum[seg] - cum[seg - 1] || 1;
+          const u = (s - cum[seg - 1]) / sl;
+          const tx = (b.x - a.x) / sl, tz = (b.z - a.z) / sl;
+          const type = rng.weighted(PARKED_MIX);
+          const L = TYPES[type].L;
+          const lat = curbOff + rng.float(-0.12, 0.06);
+          // right of the edge direction is (-tz, tx)
+          const x = a.x + (b.x - a.x) * u + -tz * lat * side, z = a.z + (b.z - a.z) * u + tx * lat * side;
+          const occupied = rng.bool(0.66);
+          if (occupied && okSpot(x, z, tx, tz, L)) {
+            const yaw = Math.atan2(-tx * heading, -tz * heading) + rng.float(-0.025, 0.025);
+            addSlot(x, z, yaw, type);
+          }
+          s += L + rng.float(0.8, 3.4) + (rng.bool(0.1) ? rng.float(5, 12) : 0);
         }
       }
-      const occupied = rng.bool(0.74);
-      if (!crossing && occupied && frontsNear(x, z, 14) && !hydrantNear(x, z) && !isWater(x, z)) {
-        const colors = spec.colors;
-        const col = colors[rng.int(0, colors.length - 1)];
-        const metal = rng.bool(spec.metallic ? 0.65 : 0) ? spec.metallic + rng.float(-0.1, 0.25) : 0;
-        const slot = { x, z, yaw: Math.atan2(-p.tx, -p.tz) + (rng.bool(0.5) ? 0 : 0), type, paint: [col[0], col[1], col[2], metal], plate: rng.int(0, 7), dirt: rng.float(0, 0.5), car: null, gone: false };
-        slots.push(slot);
-        const key = `${Math.floor(x / CELL)},${Math.floor(z / CELL)}`;
-        if (!grid.has(key)) grid.set(key, []);
-        grid.get(key).push(slot);
-        any = true;
-      }
-      s += step;
     }
-    if (any) lane.parking = lane.perDir >= 2 ? 'dedicated' : 'shared';
+  } else {
+    for (const lane of net.lanes) {
+      if (!lane.outer || lane.bridge || lane.type === 'highway' || lane.type === 'lane') continue;
+      const curb = lane.perDir >= 2 ? lane.laneW / 2 : lane.roadWidth / 2 - lane.offset;
+      if (curb < 0.9) continue;
+      let any = false;
+      let s = 14;
+      while (s < lane.len - 14) {
+        net.sample(lane, s, p);
+        const nx = -p.tz, nz = p.tx;
+        const type = rng.weighted(PARKED_MIX);
+        const spec = TYPES[type];
+        const off = curb - 0.95 - 0.22;
+        const x = p.x + nx * off, z = p.z + nz * off;
+        const step = spec.L + rng.float(0.8, 3.4) + (rng.bool(0.1) ? rng.float(5, 12) : 0);
+        let crossing = false;
+        for (const [l2, i] of net.near(x, z, 16)) {
+          if (l2.road === lane.road) continue;
+          const a = l2.pts[i - 1], b = l2.pts[i];
+          const dx = b.x - a.x, dz = b.z - a.z;
+          const L2 = dx * dx + dz * dz || 1;
+          let t = ((x - a.x) * dx + (z - a.z) * dz) / L2;
+          t = Math.max(0, Math.min(1, t));
+          if (Math.hypot(x - (a.x + dx * t), z - (a.z + dz * t)) < l2.roadWidth / 2 + 7) {
+            crossing = true;
+            break;
+          }
+        }
+        if (!crossing && rng.bool(0.68) && frontsNear(x, z, 14) && okSpot(x, z, p.tx, p.tz, spec.L)) {
+          addSlot(x, z, Math.atan2(-p.tx, -p.tz) + rng.float(-0.025, 0.025), type);
+          any = true;
+        }
+        s += step;
+      }
+      if (any) lane.parking = lane.perDir >= 2 ? 'dedicated' : 'shared';
+    }
   }
 
   const live = new Set();
