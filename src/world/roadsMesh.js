@@ -1,0 +1,717 @@
+import * as THREE from 'three';
+import { offsetPolylineMiter, slicePolyline, locate, lerpAt, cumLengths, polyArea, pointInPoly } from './geom.js';
+import { curbHalf, sideWalkWidth, deckHeight, laneLayout, edgeFrame } from './roads.js';
+import { TILE, DECAL } from './roadsMaterials.js';
+import { RNG, hash2 } from '../core/rng.js';
+
+// Street surface geometry. Everything is emitted into a Batcher that merges triangles per
+// (material, chunk) so the whole city costs a few dozen draw calls, with per-chunk culling.
+//
+// Heights: road y = 0, sidewalk / block tops y = CURB (0.15), bridge decks follow deckHeight().
+
+export const CURB = 0.15;
+export const CROSSWALK_W = 3.2;
+const BRICK_DISTRICTS = new Set(['backbay', 'beaconhill', 'northend', 'charlestown', 'govcenter', 'downtown', 'theatre', 'southend']);
+
+// ---------------------------------------------------------------------------------------------
+export class Batcher {
+  constructor(chunk = 600) {
+    this.chunk = chunk;
+    this.buckets = new Map();
+  }
+  get(matKey, x, z, layout = 'std') {
+    const cx = Math.floor(x / this.chunk), cz = Math.floor(z / this.chunk);
+    const key = `${matKey}|${cx},${cz}`;
+    let b = this.buckets.get(key);
+    if (!b) {
+      b = { matKey, cx, cz, layout, pos: [], nor: [], uv: [], idx: [], lane: layout === 'lane' ? [] : null, mark: layout === 'mark' ? [] : null, col: layout === 'mark' || layout === 'decal' ? [] : null };
+      this.buckets.set(key, b);
+    }
+    return b;
+  }
+  build(materials, { castShadow = new Set(), renderOrder = {} } = {}) {
+    const meshes = [];
+    for (const b of this.buckets.values()) {
+      if (!b.idx.length) continue;
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.Float32BufferAttribute(b.pos, 3));
+      g.setAttribute('normal', new THREE.Float32BufferAttribute(b.nor, 3));
+      g.setAttribute('uv', new THREE.Float32BufferAttribute(b.uv, 2));
+      if (b.lane) g.setAttribute('aLane', new THREE.Float32BufferAttribute(b.lane, 3));
+      if (b.mark) g.setAttribute('aMark', new THREE.Float32BufferAttribute(b.mark, 4));
+      if (b.col) g.setAttribute('color', new THREE.Float32BufferAttribute(b.col, 4));
+      const n = b.pos.length / 3;
+      g.setIndex(n > 65535 ? new THREE.Uint32BufferAttribute(b.idx, 1) : new THREE.Uint16BufferAttribute(b.idx, 1));
+      g.computeBoundingSphere();
+      g.computeBoundingBox();
+      const mat = materials[b.matKey.split(':')[0]];
+      const mesh = new THREE.Mesh(g, mat);
+      mesh.receiveShadow = true;
+      mesh.castShadow = castShadow.has(b.matKey.split(':')[0]);
+      mesh.matrixAutoUpdate = false;
+      mesh.updateMatrix();
+      mesh.renderOrder = renderOrder[b.matKey.split(':')[0]] || 0;
+      mesh.userData.chunk = { cx: b.cx, cz: b.cz };
+      mesh.name = `layout:${b.matKey}:${b.cx},${b.cz}`;
+      meshes.push(mesh);
+    }
+    this.buckets.clear();
+    return meshes;
+  }
+}
+
+/** Push a vertex; returns its index. */
+function vtx(b, x, y, z, nx, ny, nz, u, v) {
+  b.pos.push(x, y, z);
+  b.nor.push(nx, ny, nz);
+  b.uv.push(u, v);
+  return b.pos.length / 3 - 1;
+}
+/** Triangle with automatic up-facing (for horizontal surfaces). */
+function triUp(b, i0, i1, i2) {
+  const p = b.pos;
+  const ax = p[i1 * 3] - p[i0 * 3], az = p[i1 * 3 + 2] - p[i0 * 3 + 2];
+  const bx = p[i2 * 3] - p[i0 * 3], bz = p[i2 * 3 + 2] - p[i0 * 3 + 2];
+  // y component of (a x b) = az*bx - ax*bz ; positive => counter-clockwise seen from above (+y normal)
+  if (az * bx - ax * bz >= 0) b.idx.push(i0, i1, i2);
+  else b.idx.push(i0, i2, i1);
+}
+
+/** Flat polygon (with optional holes) at height y (number or fn(x,z)). uvFn(x,z) -> [u,v]. */
+export function addPoly(b, outer, holes, y, uvFn, extra) {
+  if (outer.length < 3) return;
+  const area = polyArea(outer);
+  if (Math.abs(area) < 0.02) return;
+  const c2 = outer.map((p) => new THREE.Vector2(p.x, p.z));
+  const h2 = (holes || []).map((h) => h.map((p) => new THREE.Vector2(p.x, p.z)));
+  let tris;
+  try {
+    tris = THREE.ShapeUtils.triangulateShape(c2, h2);
+  } catch {
+    return;
+  }
+  const all = [...outer, ...(holes || []).flat()];
+  const base = b.pos.length / 3;
+  for (const p of all) {
+    const yy = typeof y === 'function' ? y(p.x, p.z) : y;
+    const [u, v] = uvFn(p.x, p.z);
+    vtx(b, p.x, yy, p.z, 0, 1, 0, u, v);
+    if (b.lane) b.lane.push(0, 0, 0);
+    if (b.col) b.col.push(...(extra?.col || [1, 1, 1, 1]));
+  }
+  for (const t of tris) triUp(b, base + t[0], base + t[1], base + t[2]);
+}
+
+/** Vertical wall along a polyline. yTop/yBot numbers or arrays. facing: +1 = normal to the right of travel. */
+export function addWall(b, pts, yTop, yBot, facing = 1, uScale = 1, vScale = 1) {
+  if (pts.length < 2) return;
+  let s = 0;
+  for (let i = 1; i < pts.length; i++) {
+    const a = pts[i - 1], c = pts[i];
+    const dx = c.x - a.x, dz = c.z - a.z;
+    const L = Math.hypot(dx, dz);
+    if (L < 1e-4) continue;
+    const nx = (-dz / L) * facing, nz = (dx / L) * facing;
+    const ta = Array.isArray(yTop) ? yTop[i - 1] : yTop, tc = Array.isArray(yTop) ? yTop[i] : yTop;
+    const ba = Array.isArray(yBot) ? yBot[i - 1] : yBot, bc = Array.isArray(yBot) ? yBot[i] : yBot;
+    const i0 = vtx(b, a.x, ba, a.z, nx, 0, nz, s * uScale, ba * vScale);
+    const i1 = vtx(b, c.x, bc, c.z, nx, 0, nz, (s + L) * uScale, bc * vScale);
+    const i2 = vtx(b, c.x, tc, c.z, nx, 0, nz, (s + L) * uScale, tc * vScale);
+    const i3 = vtx(b, a.x, ta, a.z, nx, 0, nz, s * uScale, ta * vScale);
+    if (b.col) for (let k = 0; k < 4; k++) b.col.push(1, 1, 1, 1);
+    // winding so the face normal points along (nx, nz)
+    const ex = c.x - a.x, ez = c.z - a.z;
+    const crossY = ez * 0 - ex * 0; // placeholder (vertical faces): decide by facing
+    void crossY;
+    if (facing > 0) b.idx.push(i0, i2, i1, i0, i3, i2);
+    else b.idx.push(i0, i1, i2, i0, i2, i3);
+  }
+}
+
+/** Quad strip between rows (arrays of equal length) of {x,y,z,u,v}. */
+function addRows(b, rows, laneRows) {
+  const base = b.pos.length / 3;
+  const W = rows[0].length;
+  rows.forEach((row, r) =>
+    row.forEach((p, k) => {
+      vtx(b, p.x, p.y, p.z, 0, 1, 0, p.u, p.v);
+      if (b.lane) b.lane.push(...(laneRows ? laneRows[r][k] : [0, 0, 0]));
+      if (b.col) b.col.push(1, 1, 1, 1);
+    }),
+  );
+  for (let r = 1; r < rows.length; r++) {
+    for (let k = 1; k < W; k++) {
+      const a = base + (r - 1) * W + k - 1, c = base + (r - 1) * W + k;
+      const d = base + r * W + k - 1, e = base + r * W + k;
+      triUp(b, a, c, e);
+      triUp(b, a, e, d);
+    }
+  }
+}
+
+// ---------------------------------------------------------------------------------------------
+
+export function sidewalkMaterialAt(districtAt, x, z, e) {
+  if (e && e.verge && !e.swL && !e.swR) return 'grass';
+  const d = districtAt(x, z);
+  return d && BRICK_DISTRICTS.has(d.id) ? 'brick' : 'concrete';
+}
+
+/** Decide crosswalks + ramps for every edge end (stored on edges as cwA / cwB). */
+export function planCrosswalks(g) {
+  for (const e of g.edges) {
+    const len = e.length - e.setA - e.setB;
+    for (const end of ['A', 'B']) {
+      const n = g.nodes[end === 'A' ? e.a : e.b];
+      let cw = 0;
+      if (n.crosswalk && !e.bridge && e.type !== 'highway' && (e.type !== 'lane' || n.signal) && len > CROSSWALK_W * 2 + 4) {
+        cw = e.type === 'lane' ? 2.6 : CROSSWALK_W;
+        // need sidewalks on both sides to land on
+        if (sideWalkWidth(e, 1) < 1 || sideWalkWidth(e, -1) < 1) cw = 0;
+      }
+      e[`cw${end}`] = cw;
+    }
+  }
+}
+
+/** Build all street geometry into the batcher. Returns extra data (ramps, curb lines, strips). */
+export function buildStreets(g, blocksData, bat, { districtAt, mats, quality }) {
+  const info = { strips: [], ramps: [], curbLines: [] };
+  const rng = new RNG('street-decals');
+  const white = mats.linear(0.93, 0.93, 0.9);
+  const yellow = mats.linear(0.96, 0.72, 0.14);
+
+  // ---------------- roads (edge ribbons) ----------------
+  for (const e of g.edges) {
+    const s0 = e.setA, s1 = e.length - e.setB;
+    if (s1 - s0 < 0.05) continue;
+    const hw = e.width / 2;
+    const lay = e.layout || laneLayout(e);
+    const center = slicePolyline(e.pts, e.cum, s0, s1);
+    const ccum = cumLengths(center);
+    const L = offsetPolylineMiter(center, -hw, 2), R = offsetPolylineMiter(center, hw, 2);
+    const cobble = e.surface === 'cobble';
+    const mid = center[Math.floor(center.length / 2)];
+    const b = bat.get(cobble ? 'cobble' : 'asphalt', mid.x, mid.z, 'lane');
+    const per = lay.fwd.length;
+    const M = e.median || 0;
+    const laneVal = (across) => {
+      if (cobble) return [0, 0, 0];
+      if (e.oneway) return [across + (per * lay.laneW) / 2, lay.laneW, per * lay.laneW];
+      return [Math.abs(across) - M / 2, lay.laneW, per * lay.laneW];
+    };
+    const rows = [], lanes = [];
+    for (let i = 0; i < center.length; i++) {
+      const y = deckHeight(e, s0 + ccum[i]);
+      const sAlong = s0 + ccum[i];
+      const row = [], lr = [];
+      for (const [p, across] of [[L[i], -hw], [center[i], 0], [R[i], hw]]) {
+        const uv = cobble ? [sAlong / TILE.cobble, across / TILE.cobble] : [p.x / TILE.asphalt, p.z / TILE.asphalt];
+        row.push({ x: p.x, y, z: p.z, u: uv[0], v: uv[1] });
+        lr.push(laneVal(across));
+      }
+      rows.push(row);
+      lanes.push(lr);
+    }
+    // rows are along the road; transpose into 3 longitudinal rows for addRows
+    const lon = [0, 1, 2].map((k) => rows.map((r) => r[k]));
+    const lonLane = [0, 1, 2].map((k) => lanes.map((r) => r[k]));
+    addRows(b, lon, lonLane);
+  }
+
+  // ---------------- junction surfaces ----------------
+  for (const n of g.nodes) {
+    if (!n.poly) continue;
+    const allCobble = n.inc.every((it) => g.edges[it.edge].surface === 'cobble');
+    const b = bat.get(allCobble ? 'cobble' : 'asphalt', n.x, n.z, 'lane');
+    addPoly(b, n.poly, null, 0, (x, z) => (allCobble ? [x / TILE.cobble, z / TILE.cobble] : [x / TILE.asphalt, z / TILE.asphalt]));
+  }
+
+  // ---------------- sidewalks, curbs, ramps ----------------
+  const curbB = (x, z) => bat.get('curb', x, z);
+  const curbTopW = 0.2;
+  // corner pieces
+  for (const n of g.nodes) {
+    const N = { x: n.x, z: n.z };
+    for (const c of n.corners) {
+      const I = n.inc[c.ii], J = n.inc[c.jj];
+      const EI = g.edges[I.edge], EJ = g.edges[J.edge];
+      const swI = I.swR, swJ = J.swL;
+      if (swI < 0.3 && swJ < 0.3) continue;
+      if (EI.bridge && EJ.bridge) continue;
+      const curbI = (s) => ({ x: N.x + I.p.x * I.hw + I.d.x * s, z: N.z + I.p.z * I.hw + I.d.z * s });
+      const propI = (s) => ({ x: N.x + I.p.x * (I.hw + swI) + I.d.x * s, z: N.z + I.p.z * (I.hw + swI) + I.d.z * s });
+      const curbJ = (s) => ({ x: N.x - J.p.x * J.hw + J.d.x * s, z: N.z - J.p.z * J.hw + J.d.z * s });
+      const propJ = (s) => ({ x: N.x - J.p.x * (J.hw + swJ) + J.d.x * s, z: N.z - J.p.z * (J.hw + swJ) + J.d.z * s });
+      const poly = [];
+      const push = (p) => {
+        const l = poly[poly.length - 1];
+        if (!l || Math.hypot(l.x - p.x, l.z - p.z) > 0.02) poly.push(p);
+      };
+      const curbPath = [];
+      const cpush = (p) => {
+        const l = curbPath[curbPath.length - 1];
+        if (!l || Math.hypot(l.x - p.x, l.z - p.z) > 0.02) curbPath.push(p);
+      };
+      push(propI(c.swI));
+      if (c.convex) {
+        cpush(curbI(c.swI));
+        if (c.tA < c.swI - 0.02) cpush(curbI(c.tA));
+        for (const p of c.curb) cpush(p);
+        if (c.tB < c.swJ - 0.02) cpush(curbJ(c.tB));
+        cpush(curbJ(c.swJ));
+      } else {
+        if (c.swI > 0.02) cpush(curbI(c.swI));
+        for (const p of c.curb) cpush(p);
+        if (c.swJ > 0.02) cpush(curbJ(c.swJ));
+      }
+      for (const p of curbPath) push(p);
+      push(propJ(c.swJ));
+      for (let k = c.prop.length - 1; k >= 0; k--) push(c.prop[k]);
+      if (poly.length >= 3 && Math.hypot(poly[0].x - poly[poly.length - 1].x, poly[0].z - poly[poly.length - 1].z) < 0.02) poly.pop();
+      const mp = c.prop[0];
+      const useE = swI >= swJ ? EI : EJ;
+      const matKey = EI.bridge ? sidewalkMaterialAt(districtAt, mp.x, mp.z, EJ) : sidewalkMaterialAt(districtAt, mp.x, mp.z, useE);
+      const ang = Math.atan2(I.d.z, I.d.x);
+      const ca = Math.cos(ang), sa = Math.sin(ang);
+      const tile = TILE[matKey] || TILE.concrete;
+      if (poly.length >= 3) addPoly(bat.get(matKey, mp.x, mp.z), poly, null, CURB, (x, z) => [(x * ca + z * sa) / tile, (-x * sa + z * ca) / tile]);
+      // curb along the corner path (road on the node side)
+      if (curbPath.length >= 2 && !(EI.bridge && swJ < 0.3)) {
+        info.curbLines.push(curbPath);
+        emitCurb(curbB(mp.x, mp.z), curbPath, N, CURB, curbTopW);
+      }
+    }
+  }
+  // edge strips
+  for (const e of g.edges) {
+    if (e.bridge) continue;
+    const A = g.nodes[e.a].inc.find((it) => it.edge === e.id && it.out === 1);
+    const B = g.nodes[e.b].inc.find((it) => it.edge === e.id && it.out === -1);
+    if (!A || !B) continue;
+    const hw = curbHalf(e);
+    for (const side of [1, -1]) {
+      const sw = sideWalkWidth(e, side);
+      if (sw < 0.3) continue;
+      const s0 = side > 0 ? A.cornerR.swI : A.cornerL.swJ;
+      const s1 = e.length - (side > 0 ? B.cornerL.swJ : B.cornerR.swI);
+      if (s1 - s0 < 0.1) continue;
+      const curbL = offsetPolylineMiter(e.pts, side * hw, 3);
+      const midW = Math.min(1.6, sw * 0.55);
+      const midL = offsetPolylineMiter(e.pts, side * (hw + midW), 3);
+      const propL = offsetPolylineMiter(e.pts, side * (hw + sw), 3);
+      // ramp zones (crosswalk landings) in edge parameter space
+      const zones = [];
+      if (e.cwA) zones.push([e.setA, e.setA + e.cwA]);
+      if (e.cwB) zones.push([e.length - e.setB - e.cwB, e.length - e.setB]);
+      const flare = 0.9;
+      const params = new Set([s0, s1]);
+      for (let i = 0; i < e.cum.length; i++) if (e.cum[i] > s0 && e.cum[i] < s1) params.add(e.cum[i]);
+      for (const [z0, z1] of zones) for (const s of [z0 - flare, z0, z1, z1 + flare]) if (s > s0 && s < s1) params.add(s);
+      const ss = [...params].sort((p, q) => p - q);
+      const curbH = (s) => {
+        let h = CURB;
+        for (const [z0, z1] of zones) {
+          if (s >= z0 && s <= z1) h = 0.025;
+          else if (s > z0 - flare && s < z0) h = Math.min(h, CURB + ((0.025 - CURB) * (s - (z0 - flare))) / flare);
+          else if (s > z1 && s < z1 + flare) h = Math.min(h, 0.025 + ((CURB - 0.025) * (s - z1)) / flare);
+        }
+        return h;
+      };
+      const midPt = lerpAt(propL, locate(e.cum, (s0 + s1) / 2));
+      const matKey = sidewalkMaterialAt(districtAt, midPt.x, midPt.z, e);
+      const tile = TILE[matKey] || TILE.concrete;
+      const rowC = [], rowM = [], rowP = [], curbPts = [], curbYs = [];
+      for (const s of ss) {
+        const loc = locate(e.cum, s);
+        const pc = lerpAt(curbL, loc), pm = lerpAt(midL, loc), pp = lerpAt(propL, loc);
+        const yc = curbH(s);
+        rowC.push({ x: pc.x, y: yc, z: pc.z, u: s / tile, v: 0 });
+        rowM.push({ x: pm.x, y: CURB, z: pm.z, u: s / tile, v: midW / tile });
+        rowP.push({ x: pp.x, y: CURB, z: pp.z, u: s / tile, v: sw / tile });
+        curbPts.push(pc);
+        curbYs.push(yc);
+      }
+      addRows(bat.get(matKey, midPt.x, midPt.z), [rowC, rowM, rowP]);
+      info.strips.push({ edge: e.id, side, s0, s1, sw, hw, mat: matKey });
+      // curb: vertical face toward road + granite top band
+      const cb = curbB(midPt.x, midPt.z);
+      addWall(cb, curbPts, curbYs, -0.02, -side, 1, 1);
+      const inner = ss.map((s) => lerpAt(offsetPolylineMiter(e.pts, side * (hw + curbTopW), 3), locate(e.cum, s)));
+      const topRows = [curbPts.map((p, i) => ({ x: p.x, y: curbYs[i], z: p.z, u: ss[i] / TILE.granite, v: 0 })), inner.map((p, i) => ({ x: p.x, y: rowM[i].y === CURB ? curbYs[i] + (CURB - curbYs[i]) * (curbTopW / midW) : CURB, z: p.z, u: ss[i] / TILE.granite, v: curbTopW / TILE.granite }))];
+      addRows(cb, topRows);
+      info.curbLines.push(curbPts);
+      // tactile pads at ramps
+      for (const [z0, z1] of zones) {
+        const a = Math.max(z0 + 0.25, s0), c = Math.min(z1 - 0.25, s1);
+        if (c - a < 1) continue;
+        const r0 = 0.25, r1 = 0.85;
+        const quad = [];
+        for (const [s, r] of [[a, r0], [c, r0], [c, r1], [a, r1]]) {
+          const loc = locate(e.cum, s);
+          const base = lerpAt(e.pts, loc);
+          const seg = e.pts[Math.min(e.pts.length - 1, loc.i + 1)], sg0 = e.pts[loc.i];
+          const dx = seg.x - sg0.x, dz = seg.z - sg0.z, l = Math.hypot(dx, dz) || 1;
+          const nx = (-dz / l) * side, nz = (dx / l) * side;
+          const off = hw + r;
+          quad.push({ x: base.x + nx * off, z: base.z + nz * off, y: 0.025 + ((CURB - 0.025) * r) / midW + 0.004 });
+        }
+        decalQuadPts(bat.get('decal:over', quad[0].x, quad[0].z, 'decal'), quad, DECAL.tactile, [1, 1, 1, 1], [0, 0, (c - a) / 0.9, 1]);
+        info.ramps.push({ edge: e.id, side, s: (a + c) / 2 });
+      }
+    }
+  }
+
+  // ---------------- medians (Comm Ave mall, highway barrier) ----------------
+  for (const e of g.edges) {
+    if (!e.median || e.bridge) continue;
+    const a0 = e.setA + (e.cwA ? e.cwA + 2.2 : 2), a1 = e.length - e.setB - (e.cwB ? e.cwB + 2.2 : 2);
+    if (a1 - a0 < 6) continue;
+    const c = slicePolyline(e.pts, e.cum, a0, a1);
+    const cc = cumLengths(c);
+    const M = e.median;
+    const mid = c[Math.floor(c.length / 2)];
+    if (e.type === 'highway') {
+      // jersey barrier
+      const prof = [[-0.32, 0], [-0.18, 0.25], [-0.08, 0.81], [0.08, 0.81], [0.18, 0.25], [0.32, 0]];
+      const bb = bat.get('barrier', mid.x, mid.z);
+      const offs = prof.map(([o]) => offsetPolylineMiter(c, o, 2));
+      for (let k = 1; k < prof.length; k++) {
+        const r0 = offs[k - 1].map((p, i) => ({ x: p.x, y: prof[k - 1][1], z: p.z, u: cc[i] / 2, v: prof[k - 1][1] }));
+        const r1 = offs[k].map((p, i) => ({ x: p.x, y: prof[k][1], z: p.z, u: cc[i] / 2, v: prof[k][1] }));
+        addSlopedRows(bb, r0, r1);
+      }
+      continue;
+    }
+    // raised grass mall with a central path and granite curbs, rounded noses at the ends
+    const half = M / 2;
+    const outline = [...offsetPolylineMiter(c, -half, 2)];
+    const right = offsetPolylineMiter(c, half, 2);
+    const nose = (p, d, sgn) => {
+      const pts = [];
+      for (let k = 1; k < 8; k++) {
+        const a = (Math.PI * k) / 8;
+        // semicircle from left to right around the end
+        const ox = -d.z * -Math.cos(a) * half + d.x * Math.sin(a) * half * sgn;
+        const oz = d.x * -Math.cos(a) * half + d.z * Math.sin(a) * half * sgn;
+        pts.push({ x: p.x + ox, z: p.z + oz });
+      }
+      return pts;
+    };
+    const dEnd = { x: c[c.length - 1].x - c[c.length - 2].x, z: c[c.length - 1].z - c[c.length - 2].z };
+    const dl = Math.hypot(dEnd.x, dEnd.z) || 1;
+    dEnd.x /= dl;
+    dEnd.z /= dl;
+    const dStart = { x: c[1].x - c[0].x, z: c[1].z - c[0].z };
+    const ds = Math.hypot(dStart.x, dStart.z) || 1;
+    dStart.x /= ds;
+    dStart.z /= ds;
+    const ring = [...outline, ...nose(c[c.length - 1], dEnd, 1), ...right.reverse(), ...nose(c[0], { x: -dStart.x, z: -dStart.z }, 1)];
+    addPoly(bat.get('grass', mid.x, mid.z), ring, null, CURB, (x, z) => [x / TILE.grass, z / TILE.grass]);
+    const closed = [...ring, ring[0]];
+    emitCurb(bat.get('curb', mid.x, mid.z), closed, null, CURB, curbTopW, true);
+    info.curbLines.push(closed);
+    // central path
+    const pw = 2.2;
+    const pl = offsetPolylineMiter(c, -pw, 2), pr = offsetPolylineMiter(c, pw, 2);
+    const pb = bat.get('path', mid.x, mid.z);
+    addRows(pb, [pl.map((p, i) => ({ x: p.x, y: CURB, z: p.z, u: cc[i] / TILE.path, v: 0 })), pr.map((p, i) => ({ x: p.x, y: CURB, z: p.z, u: cc[i] / TILE.path, v: (2 * pw) / TILE.path }))]);
+    e.mall = { a0, a1, half, path: pw };
+  }
+
+  // ---------------- markings ----------------
+  for (const e of g.edges) {
+    if (e.markings === 'none' && !e.cwA && !e.cwB) continue;
+    const lay = e.layout || laneLayout(e);
+    const hw = e.width / 2;
+    const age = 0.55 + hash2(e.id, 3, 99) * 0.45;
+    const W = [...white.slice(0, 3), age], Y = [...yellow.slice(0, 3), age];
+    const s0 = e.setA, s1 = e.length - e.setB;
+    const l0 = s0 + (e.cwA ? e.cwA + 1.9 : 0.6), l1 = s1 - (e.cwB ? e.cwB + 1.9 : 0.6);
+    const M = e.median || 0;
+    const per = lay.fwd.length;
+    const nA = g.nodes[e.a], nB = g.nodes[e.b];
+    const mb = (x, z) => bat.get('marks', x, z, 'mark');
+    if (e.markings !== 'none' && l1 - l0 > 1.5) {
+      const line = (off, w, col, dash) => markLine(mb, e, off, w, l0, l1, col, dash);
+      if (!e.oneway && M === 0) {
+        line(0.13, 0.11, Y);
+        line(-0.13, 0.11, Y);
+      }
+      if (M > 0 && e.type === 'highway') {
+        line(M / 2 + 0.35, 0.12, Y);
+        line(-M / 2 - 0.35, 0.12, Y);
+      }
+      if (e.oneway) {
+        for (let k = 1; k < per; k++) line(-(per * lay.laneW) / 2 + lay.laneW * k, 0.12, W, [3, 6]);
+        if (e.type !== 'street') {
+          line(-(per * lay.laneW) / 2 - 0.15, 0.12, Y);
+          line((per * lay.laneW) / 2 + 0.15, 0.12, W);
+        }
+      } else {
+        for (let k = 1; k < per; k++) {
+          line(M / 2 + lay.laneW * k, 0.12, W, [3, 6]);
+          line(-(M / 2 + lay.laneW * k), 0.12, W, [3, 6]);
+        }
+        if (e.type === 'avenue' || e.type === 'highway' || e.type === 'boulevard' || e.type === 'bridge') {
+          const eo = M / 2 + per * lay.laneW + 0.15;
+          if (eo < hw - 0.2) {
+            line(eo, 0.12, W);
+            line(-eo, 0.12, W);
+          }
+        }
+      }
+    }
+    // crosswalks + stop bars + arrows at each end
+    for (const end of ['A', 'B']) {
+      const cw = e[`cw${end}`];
+      const node = end === 'A' ? nA : nB;
+      const sNear = end === 'A' ? s0 : s1;
+      const dirIn = end === 'A' ? 1 : -1; // direction pointing away from the node along the edge param
+      if (cw) {
+        const zc = sNear + dirIn * (cw / 2);
+        const f = edgeFrame(e, zc);
+        const signal = !!node.signal;
+        const x0 = -hw + 0.35, x1 = hw - 0.35;
+        // transverse lines
+        for (const z of [-cw / 2 + 0.16, cw / 2 - 0.16]) markRect(mb, f, (x0 + x1) / 2, z * dirIn, x1 - x0, 0.3, W);
+        if (signal || e.type !== 'street') {
+          // continental bars between the lines (skip median)
+          for (let x = x0 + 0.45; x < x1 - 0.3; x += 1.2) {
+            if (M && Math.abs(x) < M / 2 + 0.3) continue;
+            markRect(mb, f, x, 0, 0.6, cw - 0.7, W);
+          }
+        }
+      }
+      // stop bar on the incoming half (traffic arriving at this node)
+      if (e.markings !== 'none' && (cw || node.signal)) {
+        const zs = sNear + dirIn * ((cw || 0) + 1.1);
+        if (zs > s0 && zs < s1) {
+          const f = edgeFrame(e, zs);
+          let a, c;
+          if (e.oneway) {
+            if (end === 'A') a = c = null;
+            else {
+              a = -(per * lay.laneW) / 2;
+              c = (per * lay.laneW) / 2;
+            }
+          } else if (end === 'A') {
+            a = -(M / 2 + per * lay.laneW);
+            c = -M / 2 - 0.15;
+          } else {
+            a = M / 2 + 0.15;
+            c = M / 2 + per * lay.laneW;
+          }
+          if (a !== null && a !== undefined) markRect(mb, f, (a + c) / 2, 0, c - a, 0.45, W);
+          // turn arrows for multi-lane approaches at signals
+          const nIn = e.oneway ? (end === 'B' ? per : 0) : per;
+          if (node.signal && nIn >= 2) {
+            const za = zs + dirIn * 7;
+            if (za > s0 && za < s1) {
+              const fa = edgeFrame(e, za);
+              for (let k = 0; k < nIn; k++) {
+                let off;
+                if (e.oneway) off = -(per * lay.laneW) / 2 + lay.laneW * (k + 0.5);
+                else off = end === 'B' ? M / 2 + lay.laneW * (k + 0.5) : -(M / 2 + lay.laneW * (k + 0.5));
+                const inner = e.oneway ? k === 0 : k === 0;
+                const outer = k === nIn - 1;
+                const kind = inner ? DECAL.arrowSL : outer ? DECAL.arrowSR : DECAL.arrowS;
+                // arrow points toward the node: travel direction = -dirIn along the edge param
+                decalRect(bat.get('decal:over', fa.x, fa.z, 'decal'), fa, off, 0, 1.15, 3.2, kind, [...white.slice(0, 3), age], -dirIn);
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+
+  // ---------------- road decals: manholes, drains, patches ----------------
+  const dens = quality.propDensity ?? 1;
+  for (const e of g.edges) {
+    const s0 = e.setA + 2, s1 = e.length - e.setB - 2;
+    if (s1 - s0 < 6) continue;
+    const lay = e.layout || laneLayout(e);
+    const lanesOff = [...lay.fwd, ...lay.back];
+    if (e.surface !== 'cobble' && lanesOff.length) {
+      for (let s = s0 + rng.float(5, 25); s < s1; s += rng.float(28, 60) / dens) {
+        const f = edgeFrame(e, s);
+        const off = rng.pick(lanesOff) + rng.float(-0.6, 0.6);
+        decalRect(bat.get('decal:over', f.x, f.z, 'decal'), { ...f, y: f.y }, off, 0, 0.78, 0.78, DECAL.manhole, [1, 1, 1, 1], 1, rng.float(0, 6.28));
+      }
+      // utility patches (under the paint)
+      for (let s = s0 + rng.float(0, 30); s < s1; s += rng.float(35, 90) / dens) {
+        const f = edgeFrame(e, s);
+        const w = rng.float(1.2, Math.min(4, e.width * 0.4)), l = rng.float(1.5, 6);
+        const off = rng.float(-e.width / 2 + w / 2, e.width / 2 - w / 2);
+        decalRect(bat.get('decal:under', f.x, f.z, 'decal'), f, off, 0, w, l, rng.bool() ? DECAL.patch : DECAL.patch2, [1, 1, 1, rng.float(0.65, 0.95)], 1);
+      }
+      // oil stains in parking lanes
+      if (e.parking) {
+        for (let s = s0 + 3; s < s1; s += rng.float(6, 14) / dens) {
+          const f = edgeFrame(e, s);
+          const side = rng.bool() ? 1 : -1;
+          decalRect(bat.get('decal:under', f.x, f.z, 'decal'), f, side * (e.width / 2 - 1.15), 0, 1.6, 2.4, DECAL.stain, [1, 1, 1, 0.8], 1, rng.float(-0.3, 0.3));
+        }
+      }
+    }
+    // storm drains at the curb just upstream of each crosswalk
+    if (!e.bridge && e.type !== 'lane') {
+      for (const [s, side] of [[e.setA + (e.cwA || 0) + 3.2, -1], [e.length - e.setB - (e.cwB || 0) - 3.2, 1]]) {
+        if (s < s0 || s > s1) continue;
+        const f = edgeFrame(e, s);
+        decalRect(bat.get('decal:over', f.x, f.z, 'decal'), f, side * (e.width / 2 - 0.32), 0, 0.55, 1.0, DECAL.drain, [1, 1, 1, 1], 1);
+      }
+    }
+  }
+  return info;
+}
+
+function addSlopedRows(b, r0, r1) {
+  // rows along the barrier; compute face normal from cross product
+  const base = b.pos.length / 3;
+  const n = r0.length;
+  for (let i = 0; i < n; i++) {
+    const p = r0[i], q = r1[i];
+    const nx = q.z - p.z, ny = 0, nz = -(q.x - p.x);
+    void nx;
+    void ny;
+    void nz;
+  }
+  for (const row of [r0, r1]) for (const p of row) {
+    vtx(b, p.x, p.y, p.z, 0, 1, 0, p.u, p.v);
+    if (b.col) b.col.push(1, 1, 1, 1);
+  }
+  for (let i = 1; i < n; i++) {
+    const a = base + i - 1, c = base + i, d = base + n + i - 1, e = base + n + i;
+    b.idx.push(a, d, c, c, d, e);
+    b.idx.push(a, c, d, c, e, d); // double-sided (thin barrier faces, small cost)
+  }
+  // fix normals: compute per-vertex from adjacent geometry
+  const pos = b.pos;
+  for (let i = 0; i < n; i++) {
+    const ia = base + i, ib = base + n + i;
+    const dx = pos[ib * 3] - pos[ia * 3], dy = pos[ib * 3 + 1] - pos[ia * 3 + 1], dz = pos[ib * 3 + 2] - pos[ia * 3 + 2];
+    const j = Math.min(n - 1, i + 1), k = Math.max(0, i - 1);
+    const tx = pos[(base + j) * 3] - pos[(base + k) * 3], tz = pos[(base + j) * 3 + 2] - pos[(base + k) * 3 + 2];
+    // normal = along x up-profile
+    let nx = tz * dy - 0 * dz, ny = 0 * dz - tz * dx + (tx * dz - tz * dx) * 0, nz = 0 * dx - tx * dy;
+    ny = tx * dz - tz * dx === 0 ? 0.5 : Math.abs(dx) + Math.abs(dz) > 1e-3 ? Math.abs(dy) < 0.3 ? 0.9 : 0.3 : 0.5;
+    const l = Math.hypot(nx, ny, nz) || 1;
+    nx /= l;
+    ny /= l;
+    nz /= l;
+    for (const iv of [ia, ib]) {
+      b.nor[iv * 3] = nx;
+      b.nor[iv * 3 + 1] = ny;
+      b.nor[iv * 3 + 2] = nz;
+    }
+  }
+}
+
+/** Granite curb along a polyline: vertical face toward the road + top band. */
+function emitCurb(b, pts, roadRef, yTop, topW, closedRing = false) {
+  if (pts.length < 2) return;
+  // decide which side is the road: toward roadRef (node centre) or outward for medians (ring)
+  let facing = 1;
+  if (roadRef) {
+    const m = Math.floor((pts.length - 1) / 2);
+    const a = pts[m], c = pts[m + 1];
+    const dx = c.x - a.x, dz = c.z - a.z;
+    const nx = -dz, nz = dx;
+    const mx = (a.x + c.x) / 2, mz = (a.z + c.z) / 2;
+    facing = (roadRef.x - mx) * nx + (roadRef.z - mz) * nz >= 0 ? 1 : -1;
+  } else if (closedRing) {
+    facing = polyArea(pts) < 0 ? -1 : 1;
+  }
+  addWall(b, pts, yTop, -0.02, facing, 1, 1);
+  const inner = offsetPolylineMiter(pts, -facing * topW, 2);
+  const cum = cumLengths(pts);
+  const rows = [pts.map((p, i) => ({ x: p.x, y: yTop, z: p.z, u: cum[i] / TILE.granite, v: 0 })), inner.map((p, i) => ({ x: p.x, y: yTop, z: p.z, u: cum[i] / TILE.granite, v: topW / TILE.granite }))];
+  addRows(b, rows);
+}
+
+/** Painted line along the edge between s0..s1 at lateral offset; dash = [on, off]. */
+function markLine(mb, e, off, w, s0, s1, col, dash) {
+  const pieces = [];
+  if (dash) {
+    const period = dash[0] + dash[1];
+    let s = s0 + ((period - ((s0 - (hash2(e.id, 5, 1) * period)) % period)) % period);
+    if (s - dash[1] > s0) s -= period;
+    for (; s < s1; s += period) {
+      const a = Math.max(s0, s), b = Math.min(s1, s + dash[0]);
+      if (b - a > 0.4) pieces.push([a, b]);
+    }
+  } else pieces.push([s0, s1]);
+  const pad = 0.07;
+  for (const [a, b] of pieces) {
+    const c = slicePolyline(e.pts, e.cum, a, b);
+    const cc = cumLengths(c);
+    const Lp = offsetPolylineMiter(c, off - w / 2 - pad, 2), Rp = offsetPolylineMiter(c, off + w / 2 + pad, 2);
+    const mid = c[Math.floor(c.length / 2)];
+    const bk = mb(mid.x, mid.z);
+    const half = (b - a) / 2;
+    const base = bk.pos.length / 3;
+    for (let i = 0; i < c.length; i++) {
+      const y = deckHeight(e, a + cc[i]);
+      for (const [p, ac] of [[Lp[i], -(w / 2 + pad)], [Rp[i], w / 2 + pad]]) {
+        vtx(bk, p.x, y, p.z, 0, 1, 0, 0, 0);
+        bk.mark.push(ac, w / 2, cc[i] - half, half);
+        bk.col.push(...col);
+      }
+    }
+    for (let i = 1; i < c.length; i++) {
+      const i0 = base + (i - 1) * 2, i1 = i0 + 1, i2 = base + i * 2, i3 = i2 + 1;
+      triUp(bk, i0, i1, i3);
+      triUp(bk, i0, i3, i2);
+    }
+  }
+}
+
+/** Painted rectangle in an edge frame f: centre at lateral x, along z; width (across) w, length l. */
+function markRect(mb, f, x, z, w, l, col) {
+  const pad = 0.07;
+  const cx = f.x + f.nx * x + f.tx * z, cz = f.z + f.nz * x + f.tz * z;
+  const bk = mb(cx, cz);
+  const base = bk.pos.length / 3;
+  const hw = w / 2 + pad, hl = l / 2 + pad;
+  for (const [a, b] of [[-hw, -hl], [hw, -hl], [hw, hl], [-hw, hl]]) {
+    vtx(bk, cx + f.nx * a + f.tx * b, f.y, cz + f.nz * a + f.tz * b, 0, 1, 0, 0, 0);
+    bk.mark.push(a, w / 2, b, l / 2);
+    bk.col.push(...col);
+  }
+  triUp(bk, base, base + 1, base + 2);
+  triUp(bk, base, base + 2, base + 3);
+}
+
+/** Atlas decal rectangle in an edge frame (dir +-1 flips along axis, rot extra rotation). */
+export function decalRect(b, f, x, z, w, l, cellId, col, dir = 1, rot = 0) {
+  const cx = f.x + f.nx * x + f.tx * z, cz = f.z + f.nz * x + f.tz * z;
+  const cr = Math.cos(rot), sr = Math.sin(rot);
+  const tx = (f.tx * cr - f.nx * sr) * dir, tz = (f.tz * cr - f.nz * sr) * dir;
+  const nx = (f.nx * cr + f.tx * sr) * dir, nz = (f.nz * cr + f.tz * sr) * dir;
+  const pts = [];
+  for (const [a, c] of [[-w / 2, l / 2], [w / 2, l / 2], [w / 2, -l / 2], [-w / 2, -l / 2]]) pts.push({ x: cx + nx * a + tx * c, z: cz + nz * a + tz * c, y: f.y ?? 0 });
+  decalQuadPts(b, pts, cellId, col);
+}
+
+/** Quad (4 pts with y) mapped to atlas cell; pts order: top-left, top-right, bottom-right, bottom-left. */
+export function decalQuadPts(b, pts, cellId, col, tiling) {
+  const cs = 0.25, inset = 0.004;
+  const u0 = (cellId % 4) * cs + inset, v0 = 1 - (Math.floor(cellId / 4) + 1) * cs + inset;
+  const u1 = u0 + cs - inset * 2, v1 = v0 + cs - inset * 2;
+  const uvs = [[u0, v1], [u1, v1], [u1, v0], [u0, v0]];
+  const base = b.pos.length / 3;
+  pts.forEach((p, i) => {
+    vtx(b, p.x, p.y ?? 0, p.z, 0, 1, 0, uvs[i][0], uvs[i][1]);
+    b.col.push(...col);
+  });
+  void tiling;
+  triUp(b, base, base + 1, base + 2);
+  triUp(b, base, base + 2, base + 3);
+}
+
+export { addRows, vtx, triUp, emitCurb };
+export function inAnyPoly(polys, x, z) {
+  return polys.some((p) => pointInPoly(x, z, p));
+}
