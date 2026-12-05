@@ -1,3 +1,4 @@
+import * as THREE from 'three';
 import { domeProfile } from './kit.js';
 
 // Massachusetts State House (Bulfinch, 1798) + 1917 marble wings, on a granite terrace over Beacon St.
@@ -58,7 +59,11 @@ export default function build(b) {
       // white string courses + corner pilasters
       b.box(11.2, 0.35, 0.3, white, { y0: 5.6, z: 0.1, tier: 'mid' });
       b.box(11.2, 0.3, 0.25, white, { y0: 12.3, z: 0.1, tier: 'mid' });
-      for (const px of [-5.3, 5.3]) b.box(0.7, H, 0.3, white, { x: px, y0: 0, z: 0.12, tier: 'mid' });
+      for (const px of [-5.3, 5.3]) {
+        b.box(0.75, H - 1.2, 0.5, white, { x: px, y0: 0.6, z: 0.2 });
+        b.box(1.0, 0.6, 0.62, white, { x: px, y0: 0, z: 0.26 });
+        b.box(1.05, 0.55, 0.66, white, { x: px, y0: H - 0.6, z: 0.28 });
+      }
     });
     // side walls of the Bulfinch block (facing +-x), mostly hidden by the wings
     b.at({ x: side * 26, y: T, z: 2, ry: side * Math.PI / 2 }, () => {
@@ -83,14 +88,21 @@ export default function build(b) {
     for (const a of arches) b.box(3.3, 0.18, 0.3, white, { x: a.x, y0: 3.4, z: -0.1, tier: 'mid' });
   });
   // loggia: side walls, ceiling, floor and back wall with doors
-  for (const side of [-1, 1]) b.box(0.9, AH, 4.2, brick, { x: side * 14.55, y0: T, z: PZ - 2.6 });
-  b.box(28.2, 0.5, 4.4, white, { y0: T + AH - 0.5, z: PZ - 2.6 });
+  for (const side of [-1, 1]) b.box(0.9, AH, 4.2, brick, { x: side * 14.55, y0: T, z: PZ - 2.6, tint: 0x9a9a9a });
+  b.box(28.2, 0.5, 4.4, white, { y0: T + AH - 0.5, z: PZ - 2.6, tint: 0x8c8c8c });
+  b.inTier('mid', () => {
+    for (let i = 0; i < 7; i++) {
+      b.cyl(0.02, 0.6, 'iron', { x: -12 + i * 4, y0: T + AH - 1.1, z: PZ - 2.4, seg: 4 });
+      b.cyl(0.22, 0.55, 'lamp', { x: -12 + i * 4, y0: T + AH - 1.65, z: PZ - 2.4, r2: 0.3, seg: 6 });
+    }
+  });
   b.box(30, 0.25, 4.6, granite, { y0: T, z: PZ - 2.5 });
   b.at({ x: 0, y: T, z: PZ - 4.7 }, () => {
     const doors = [];
     for (let i = 0; i < 7; i++) doors.push({ x: -12 + i * 4, y: 0.25, w: 1.6, h: 3.4, arch: true });
-    b.wall(30, AH, 0.4, doors, brick);
+    b.wall(30, AH, 0.4, doors, brick, { tint: 0xa8a8a8 });
     b.glaze(doors, 'door', { recess: 0.15 });
+    for (const d of doors) b.quad(1.6, 0.8, 'winFan', { x: d.x, y: 4.25, z: -0.1, uvRect: [0, 0.75, 0.5, 1] });
   });
   b.solid(30, AH, 4.8, { y0: T, z: PZ - 2.4 });
   // colonnade terrace + pavilion wall behind the columns
@@ -101,9 +113,11 @@ export default function build(b) {
       holes.push({ x: -12 + i * 4, y: 0.6, w: 1.7, h: 5.2 });
       holes.push({ x: -12 + i * 4, y: 7.2, w: 1.5, h: 2.4 });
     }
-    b.wall(30, H - AH - 0.5, 0.6, holes, brick);
+    b.wall(30, H - AH - 0.5, 0.6, holes, brick, { tint: 0xc4c4c4 });
     b.glaze(holes, win, { trim: white });
   });
+  // shaded portico soffit under the entablature
+  b.box(29.6, 0.12, 4.0, white, { y0: T + AH + 0.5 + 0.8 + 9.4 - 0.1, z: PZ - 2.6, tint: 0x7a7a7a });
   // the Corinthian colonnade: paired columns at the ends, singles between
   const colY = T + AH + 0.5;
   const colH = 9.4;
@@ -120,15 +134,26 @@ export default function build(b) {
   b.ring(31.6, 6, [[0, 0], [0.25, 0.25], [0.4, 0.5]], white, { y: eY + 1.65, z: PZ - 2.4 });
   // pediment with raking cornice
   const pY = eY + 2.15;
-  b.gable(5.8, 32, 4.4, white, { y0: pY, z: PZ - 2.4, ry: Math.PI / 2 });
-  b.at({ x: 0, y: pY, z: PZ + 0.55 }, () => {
+  b.gable(5.8, 32, 4.4, 'slate', { y0: pY, z: PZ - 2.4, ry: Math.PI / 2 });
+  b.at({ x: 0, y: pY, z: PZ + 0.5 }, () => {
+    const tri = new THREE.Shape();
+    tri.moveTo(-15.6, 0).lineTo(15.6, 0).lineTo(0, 4.3).lineTo(-15.6, 0);
+    const oc = new THREE.Path();
+    oc.absarc(0, 1.9, 1.0, 0, Math.PI * 2, true);
+    tri.holes.push(oc);
+    b.extrude(tri, 6.0, white, { z: 0.02 });
     for (const side of [-1, 1]) {
-      const len = Math.hypot(16, 4.4);
-      b.box(len, 0.45, 0.7, white, { x: side * 8, y: 2.2, z: 0, rz: -side * Math.atan2(4.4, 16), tier: 'mid' });
+      const len = Math.hypot(16, 4.4) + 0.8;
+      b.box(len, 0.55, 0.9, white, { x: side * 8, y: 2.35, z: 0.2, rz: -side * Math.atan2(4.4, 16) });
+      b.box(len, 0.2, 1.1, white, { x: side * 8, y: 2.72, z: 0.25, rz: -side * Math.atan2(4.4, 16), tier: 'mid' });
     }
-    // oculus in the tympanum
-    b.cyl(0.9, 0.2, 'iron', { x: 0, y: 1.9, z: 0.05, rx: Math.PI / 2, seg: 20, tier: 'mid' });
-    b.cyl(1.15, 0.15, white, { x: 0, y: 1.9, z: -0.02, rx: Math.PI / 2, seg: 20, tier: 'mid' });
+    b.box(32.2, 0.4, 0.8, white, { y0: -0.1, z: 0.25 });
+    // recessed oculus: moulded ring, glazing, muntins
+    b.add(new THREE.TorusGeometry(1.08, 0.13, 8, 32), white, { y: 1.9, z: 0.08, tier: 'mid' });
+    b.add(new THREE.CircleGeometry(1.0, 28), 'glassDark', { y: 1.9, z: -0.35 });
+    b.box(2.0, 0.07, 0.07, white, { y: 1.9, z: -0.3, tier: 'mid' });
+    b.box(0.07, 2.0, 0.07, white, { y: 1.9, z: -0.3, tier: 'mid' });
+    b.add(new THREE.TorusGeometry(0.45, 0.035, 4, 20), white, { y: 1.9, z: -0.3, tier: 'mid' });
   });
 
   // ---------------------------------------------------------------- attic, drum, gold dome, lantern
@@ -156,13 +181,15 @@ export default function build(b) {
   const R = 9.7, rise = 9.2;
   b.lathe(domeProfile(R, rise, 18, 1.7), gold, { x: 0, y: domeY, z: DZ, seg: 64 });
   // gilded ribs
-  b.inTier('mid', () => {
+  {
+    const prof = domeProfile(R + 0.06, rise + 0.06, 16, 1.75);
     for (let i = 0; i < 16; i++) {
       const a = (i / 16) * Math.PI * 2;
-      const prof = domeProfile(R + 0.08, rise + 0.08, 14, 1.7);
-      b.lathe(prof, gold, { x: 0, y: domeY, z: DZ, seg: 1, phiStart: a - 0.012, phiLength: 0.024 });
+      const pts = prof.map(([pr, py]) => new THREE.Vector3(Math.sin(a) * pr, domeY + py, DZ + Math.cos(a) * pr));
+      b.tube(pts, 0.14, gold, { segments: 20, radial: 5, tier: i % 2 ? 'mid' : 'base' });
     }
-  });
+    b.add(new THREE.TorusGeometry(R + 0.05, 0.22, 6, 64).rotateX(Math.PI / 2), gold, { y: domeY + 0.2, z: DZ });
+  }
   b.solid(20, domeY + rise - aY, 20, { y0: aY, z: DZ });
   // lantern
   const lY = domeY + rise - 0.2;
@@ -173,12 +200,41 @@ export default function build(b) {
       b.colonnade(1, Math.sin(a) * 2.45, Math.sin(a) * 2.45, Math.cos(a) * 2.45, 0, 4.0, 0.2, white, { order: 'ionic', tier: 'mid' });
     }
     b.cyl(1.9, 4.0, 'lamp', { y0: 0, seg: 16, tier: 'base' });
-    b.cyl(2.85, 0.6, white, { y0: 4.0, seg: 24 });
-    b.lathe([[2.95, 4.6], [3.05, 4.8], [2.6, 5.0]], white, { seg: 24 });
-    b.lathe(domeProfile(2.6, 2.0, 10, 0.25), gold, { y: 5.0, seg: 32 });
-    // pinecone finial
-    b.lathe([[0.3, 7.0], [0.55, 7.3], [0.75, 7.8], [0.7, 8.4], [0.45, 9.0], [0.15, 9.5], [0.02, 9.7]], gold, { seg: 16 });
-    b.cyl(0.3, 0.6, gold, { y0: 6.95, seg: 12 });
+    for (let i = 0; i < 8; i++) {
+      const a = ((i + 0.5) / 8) * Math.PI * 2;
+      b.at({ x: Math.sin(a) * 2.05, z: Math.cos(a) * 2.05, ry: a }, () => {
+        const ar = new THREE.Shape();
+        ar.moveTo(-0.62, 0.4).lineTo(0.62, 0.4).lineTo(0.62, 2.9);
+        ar.absarc(0, 2.9, 0.62, 0, Math.PI, false);
+        ar.lineTo(-0.62, 0.4);
+        b.pane(ar, 'winSash', { uvRect: [0, 0, 0.5, 1] });
+      });
+    }
+    for (let i = 0; i < 48; i++) {
+      const a = (i / 48) * Math.PI * 2;
+      b.cyl(0.06, 0.55, white, { x: Math.sin(a) * 3.15, y0: -0.75, z: Math.cos(a) * 3.15, seg: 6, tier: 'near' });
+    }
+    b.add(new THREE.TorusGeometry(3.15, 0.08, 4, 48).rotateX(Math.PI / 2), white, { y: -0.15, tier: 'mid' });
+    b.cyl(3.4, 0.25, white, { y0: -0.95, seg: 32 });
+    b.lathe([[2.75, 4.0], [2.9, 4.2], [2.9, 4.6], [3.15, 4.75], [3.15, 4.95], [2.6, 5.05]], white, { seg: 32 });
+    b.lathe(domeProfile(2.6, 2.0, 10, 0.3), gold, { y: 5.0, seg: 32 });
+    {
+      const prof = domeProfile(2.64, 2.04, 8, 0.3);
+      for (let i = 0; i < 8; i++) {
+        const a = (i / 8) * Math.PI * 2;
+        b.tube(prof.map(([pr, py]) => new THREE.Vector3(Math.sin(a) * pr, 5.0 + py, Math.cos(a) * pr)), 0.06, gold, { segments: 10, radial: 4, tier: 'mid' });
+      }
+    }
+    // pinecone finial on a moulded stem
+    b.lathe([[0.32, 6.95], [0.42, 7.05], [0.2, 7.3], [0.16, 7.5], [0.34, 7.6], [0.22, 7.75]], gold, { seg: 16 });
+    const cone = [[0.22, 7.75]];
+    for (let k = 0; k < 7; k++) {
+      const y = 7.85 + k * 0.24;
+      const rr = 0.62 * Math.sin(Math.PI * (0.18 + 0.7 * (k / 6)));
+      cone.push([rr * 1.0, y], [rr * 0.82, y + 0.1]);
+    }
+    cone.push([0.16, 9.6], [0.02, 9.85]);
+    b.lathe(cone, gold, { seg: 14 });
   });
 
   // ---------------------------------------------------------------- 1917 marble wings

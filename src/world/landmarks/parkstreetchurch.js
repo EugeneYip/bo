@@ -10,7 +10,7 @@ export default function build(b) {
 
   // nave
   const NW = 19, NL = 22, NH = 15, NZ = -6;
-  b.box(NW - 0.6, NH, NL, brick, { y0: 0, z: NZ });
+  b.box(NW - 1.4, NH, NL, brick, { y0: 0, z: NZ });
   b.solid(NW, NH + 6, NL, { z: NZ });
   for (const s of [-1, 1]) {
     b.at({ x: (s * NW) / 2, z: NZ, ry: (s * Math.PI) / 2 }, () => {
@@ -29,7 +29,7 @@ export default function build(b) {
 
   // tower: brick base with arched door, then white stages
   const TZ = 7.5, T = 8.4;
-  b.box(T, 19, T, brick, { y0: 0, z: TZ });
+  b.box(T - 1.2, 19, T - 1.2, brick, { y0: 0, z: TZ });
   b.solid(T, 19, T, { z: TZ });
   b.at({ z: TZ + T / 2 }, () => {
     const holes = [{ x: 0, y: 0, w: 2.4, h: 4.4, arch: true }, { x: 0, y: 8.5, w: 1.8, h: 4.2, arch: true }, { x: 0, y: 15, w: 1.6, h: 1.6, arch: true }];

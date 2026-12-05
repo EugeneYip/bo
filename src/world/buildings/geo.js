@@ -204,6 +204,15 @@ export class FacadeBuffer extends BaseBuffer {
     U[0] = x0 + uo; U[1] = y0 + vo; U[2] = x1 + uo; U[3] = y0 + vo; U[4] = x1 + uo; U[5] = y1 + vo; U[6] = x0 + uo; U[7] = y1 + vo;
     this.quadW(P, F.nx, 0, F.nz, U, m);
   }
+  /** rect() whose top edge carries grime `gTop` (> 0.75 = rain-drip zone in the facade shader). */
+  rectDrip(F, x0, x1, y0, y1, z, m, uo = 0, gTop = 1) {
+    if (x1 - x0 < 1e-4 || y1 - y0 < 1e-4) return;
+    const b = this.vcount;
+    this.rect(F, x0, x1, y0, y1, z, m, uo);
+    const a = this.mat.a, g = clamp255(gTop * 255);
+    a[(b + 2) * 4 + 3] = g;
+    a[(b + 3) * 4 + 3] = g;
+  }
   /** Generic local quad (4 local points [x,y,z]) with explicit local normal. */
   quadL(F, pts, n, m, U) {
     const P = _P;

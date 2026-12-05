@@ -13,7 +13,7 @@ export default function build(b) {
 
   // ---------------------------------------------------------------- central hall
   const HL = 112, HW = 15, HH = 11;
-  b.box(HL, HH, HW - 0.4, granite, { y0: 0 });
+  b.box(HL, HH, HW - 1.6, granite, { y0: 0 });
   b.solid(HL, HH, HW);
   for (const s of [-1, 1]) {
     b.at({ z: (s * HW) / 2, ry: s > 0 ? 0 : Math.PI }, () => {
@@ -62,7 +62,7 @@ export default function build(b) {
   // ---------------------------------------------------------------- North / South Market buildings
   for (const s of [-1, 1]) {
     const cz = s * 22.5, MW = 13, ML = 118, MH = 15;
-    b.box(ML, MH, MW - 0.4, brick, { y0: 0, z: cz });
+    b.box(ML, MH, MW - 1.6, brick, { y0: 0, z: cz });
     b.solid(ML, MH, MW, { z: cz });
     for (const f of [-1, 1]) {
       b.at({ z: cz + (f * MW) / 2, ry: f > 0 ? 0 : Math.PI }, () => {
