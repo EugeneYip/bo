@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { offsetPolylineMiter, slicePolyline, locate, lerpAt, cumLengths, polyArea, pointInPoly } from './geom.js';
 import { curbHalf, sideWalkWidth, deckHeight, laneLayout, edgeFrame } from './roads.js';
-import { TILE, DECAL } from './roadsMaterials.js';
+import { TILE, DECAL } from './roadsConst.js';
 import { RNG, hash2 } from '../core/rng.js';
 
 // Street surface geometry. Everything is emitted into a Batcher that merges triangles per
@@ -148,6 +148,19 @@ function addRows(b, rows, laneRows) {
 
 // ---------------------------------------------------------------------------------------------
 
+/** Centreline slice of an edge; bridge decks are resampled so the ramp profile stays smooth. */
+export function sliceE(e, a, b, step = 6) {
+  const pts = slicePolyline(e.pts, e.cum, a, b);
+  if (!e.bridge || !e.bridge.deck) return pts;
+  const out = [pts[0]];
+  for (let i = 1; i < pts.length; i++) {
+    const p = pts[i - 1], q = pts[i];
+    const n = Math.max(1, Math.ceil(Math.hypot(q.x - p.x, q.z - p.z) / step));
+    for (let k = 1; k <= n; k++) out.push({ x: p.x + ((q.x - p.x) * k) / n, z: p.z + ((q.z - p.z) * k) / n });
+  }
+  return out;
+}
+
 export function sidewalkMaterialAt(districtAt, x, z, e) {
   if (e && e.verge && !e.swL && !e.swR) return 'grass';
   const d = districtAt(x, z);
@@ -184,7 +197,7 @@ export function buildStreets(g, blocksData, bat, { districtAt, mats, quality }) 
     if (s1 - s0 < 0.05) continue;
     const hw = e.width / 2;
     const lay = e.layout || laneLayout(e);
-    const center = slicePolyline(e.pts, e.cum, s0, s1);
+    const center = sliceE(e, s0, s1);
     const ccum = cumLengths(center);
     const L = offsetPolylineMiter(center, -hw, 2), R = offsetPolylineMiter(center, hw, 2);
     const cobble = e.surface === 'cobble';
@@ -623,7 +636,7 @@ function markLine(mb, e, off, w, s0, s1, col, dash) {
   } else pieces.push([s0, s1]);
   const pad = 0.07;
   for (const [a, b] of pieces) {
-    const c = slicePolyline(e.pts, e.cum, a, b);
+    const c = sliceE(e, a, b);
     const cc = cumLengths(c);
     const Lp = offsetPolylineMiter(c, off - w / 2 - pad, 2), Rp = offsetPolylineMiter(c, off + w / 2 + pad, 2);
     const mid = c[Math.floor(c.length / 2)];

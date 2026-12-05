@@ -1,5 +1,8 @@
 import * as THREE from 'three';
 import { loadPBR } from '../core/assets.js';
+import { TILE, DECAL } from './roadsConst.js';
+
+export { TILE, DECAL };
 import { RNG, fbm2, valueNoise2 } from '../core/rng.js';
 
 // Materials for streets & ground: CC0 PBR sets (Poly Haven) + procedural canvas textures for
@@ -8,7 +11,6 @@ import { RNG, fbm2, valueNoise2 } from '../core/rng.js';
 // Shader injections add world-space macro variation (breaks tiling), lane oil/tyre tracks and
 // a wetness response driven by ctx.weather.wetness (puddles, darkening, gloss).
 
-export const TILE = { asphalt: 5, brick: 1.7, concrete: 6, cobble: 2.4, grass: 3.5, granite: 1.2, path: 4 };
 
 const srgbToLinear = (c) => (c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4));
 
@@ -203,9 +205,6 @@ function makeGraniteTexture(aniso, { base = [150, 148, 144], blocks = false } = 
 }
 
 /** Decal atlas (4x4 cells of 256px): manhole, drain, patch, arrows, tree pit, tactile, medallion... */
-export const DECAL = {
-  manhole: 0, drain: 1, patch: 2, arrowS: 3, arrowL: 4, arrowR: 5, arrowSL: 6, arrowSR: 7, treepit: 8, tactile: 9, medallion: 10, patch2: 11, only: 12, stain: 13, grate: 14, hatch: 15,
-};
 function makeDecalAtlas(aniso) {
   const C = 256, S = C * 4;
   const c = canvas(S);

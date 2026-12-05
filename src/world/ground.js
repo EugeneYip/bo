@@ -1,6 +1,6 @@
 import { offsetPolylineMiter, cumLengths, pointInPoly, polyArea, polyBounds } from './geom.js';
 import { addPoly, addWall, addRows, CURB } from './roadsMesh.js';
-import { TILE } from './roadsMaterials.js';
+import { TILE } from './roadsConst.js';
 import { fbm2 } from '../core/rng.js';
 
 // Ground below and around the street network: base terrain with the water cut out, rolling
