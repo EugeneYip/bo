@@ -5,6 +5,7 @@ import { planProps } from './placement.js';
 import { createAtlas } from './atlas.js';
 import { createPropMaterial, createSignMaterial, createPanelMaterial, createLightPoolMaterial, signQuadGeometry, PROP_UNIFORMS } from './materials.js';
 import { createPropPhysics } from './physics.js';
+import { createPropQueries } from './queries.js';
 import { createSignalController } from './signalctl.js';
 import { buildAcorn, buildGasLamp } from './models/lamps.js';
 import { buildSignalPole, buildSignalArm, buildSignalHead, buildPedHead } from './models/signals.js';
@@ -21,6 +22,9 @@ import {
 // ctx.props = {
 //   signals: { intersections, query(x, z, dirX, dirZ, maxDist), stateFor(id, dirX, dirZ) }   // traffic API
 //   lamps:   [{x, y, z, gas, ground}]  lamp head positions (for lighting / atmosphere systems)
+//   obstaclesNear(x, z, r, out?) -> [{x, z, r} | {x, z, x2, z2, r}]  static props (pedestrian avoidance)
+//   parkingBlocked(x, z, halfLen?) -> bool, noParkingZones  hydrant / bus stop / dock / cafe curb zones
+//   Benches and hydrants actually placed get slot.placed = true (slot x/z updated if moved).
 //   layers:  Map name -> PropLayer, stats(), count, dispose()
 // }
 // One draw call per visible (model, LOD); everything instanced from ctx.world.slots plus placements
@@ -114,7 +118,7 @@ export async function createProps(ctx, onProgress = () => {}) {
   const plan = planProps(ctx, { density: q.propDensity ?? 1 });
   onProgress(0.3);
 
-  const streetNames = plan.roads.roads.filter((r) => !r.bridge && r.type !== 'highway').map((r) => r.name);
+  const streetNames = [...new Set([...plan.roads.roads.filter((r) => r.type !== 'highway').map((r) => r.name), ...(ctx.world?.slots?.sign || []).flatMap((q) => [q.street, q.cross]).filter(Boolean)])];
   const atlas = await createAtlas(streetNames, plan.stations, q.anisotropy || 8);
   onProgress(0.5);
 
@@ -276,6 +280,7 @@ export async function createProps(ctx, onProgress = () => {}) {
     });
   }
 
+  const queries = createPropQueries(plan, knockables, layers);
   const api = {
     name: 'props',
     layers,
@@ -283,6 +288,9 @@ export async function createProps(ctx, onProgress = () => {}) {
     signals,
     lamps: plan.lamps,
     physics,
+    obstaclesNear: queries.obstaclesNear,
+    parkingBlocked: queries.parkingBlocked,
+    noParkingZones: queries.noParkingZones,
     plan: { intersections: plan.intersections.length, colliders: plan.colliders.length, knockables: knockables.length },
     count: layerList.reduce((n, L) => n + L.count, 0),
     buildMs: 0,

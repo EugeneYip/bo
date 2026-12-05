@@ -1,119 +1,123 @@
-// Traffic signal controller. Each signalised intersection runs a two-phase cycle:
-//   axis 0 green -> yellow -> all-red -> axis 1 green -> yellow -> all-red
-// offset by the intersection's phase (roadGraph node.signal.phase when the layout provides it).
-// Drives the per-instance lens state of signal heads (0 red, 1 yellow, 2 green) and pedestrian
-// heads (1 hand, 2 walk, 0 dark during the flashing-hand interval) and answers traffic queries.
+// Traffic signal controller. Every signalised intersection carries a phase plan
+//   sig = { phases: [{ green, yellow, edges? }], allRed, cycle, offset }
+// which is the layout's own roadGraph node.signal when the world provides one (so the drawn heads,
+// the road graph and every traffic consumer agree), else a synthetic two-phase plan.
+// Vehicle heads bind to a phase (0 red, 1 yellow, 2 green). Pedestrian heads bind to the phase of
+// the road they cross: WALK while any other phase is green, flashing hand through its clearance.
 
-export const CYCLE = { green: 14, yellow: 3.2, allRed: 1.6 };
-const HALF = CYCLE.green + CYCLE.yellow + CYCLE.allRed;
-const PERIOD = HALF * 2;
-const WALK = 9; // seconds of steady WALK at the start of the parallel green
-
+const WALK = 9; // seconds of steady WALK at the start of a phase
 const STATE_NAMES = ['red', 'yellow', 'green'];
+
+/** Active phase index and seconds into it (time inside the cycle, layout formula). */
+function activePhase(sig, t) {
+  let u = (((t + (sig.offset || 0)) % sig.cycle) + sig.cycle) % sig.cycle;
+  for (let i = 0; i < sig.phases.length; i++) {
+    const p = sig.phases[i];
+    const len = p.green + p.yellow + sig.allRed;
+    if (u < len) return { i, v: u };
+    u -= len;
+  }
+  return { i: 0, v: 0 };
+}
+
+/** 0 red, 1 yellow, 2 green for phase `p`. */
+function lensState(sig, p, t) {
+  if (p < 0) return 2;
+  const a = activePhase(sig, t);
+  if (a.i !== p) return 0;
+  const ph = sig.phases[p];
+  return a.v < ph.green ? 2 : a.v < ph.green + ph.yellow ? 1 : 0;
+}
+
+/** Pedestrian head crossing the road served by phase `p`: 2 walk, 1 hand, 0 (flash off). */
+function pedState(sig, p, t) {
+  const a = activePhase(sig, t);
+  if (a.i === p || p < 0) return 1;
+  const ph = sig.phases[a.i];
+  if (a.v < Math.min(WALK, ph.green * 0.6)) return 2;
+  if (a.v < ph.green + ph.yellow) return Math.floor(a.v * 2) % 2 ? 1 : 0;
+  return 1;
+}
 
 export function createSignalController(plan, headLayer, pedLayer) {
   const inters = plan.intersections;
 
-  function phaseOf(it, t) {
-    const u = (((t + it.phase) % PERIOD) + PERIOD) % PERIOD;
-    const axis = u < HALF ? 0 : 1;
-    const v = u - axis * HALF;
-    return { axis, v };
+  /** Approach arm of `it` for traffic travelling along (dirX, dirZ). */
+  function armFor(it, dirX, dirZ) {
+    let best = null, bd = -2;
+    for (const arm of it.arms) {
+      const d = -(arm.dx * dirX + arm.dz * dirZ); // arm points away from the node
+      if (d > bd) {
+        bd = d;
+        best = arm;
+      }
+    }
+    return best;
   }
-
-  /** 0 red, 1 yellow, 2 green for the given axis at time t. */
-  function lensState(it, axis, t) {
-    const { axis: active, v } = phaseOf(it, t);
-    if (active !== axis) return 0;
-    if (v < CYCLE.green) return 2;
-    if (v < CYCLE.green + CYCLE.yellow) return 1;
-    return 0;
-  }
-
-  /** Pedestrian head state for crossings parallel to `axis`: 2 walk, 1 hand, 0 (flash off). */
-  function pedState(it, axis, t) {
-    const { axis: active, v } = phaseOf(it, t);
-    if (active !== axis) return 1;
-    if (v < WALK) return 2;
-    if (v < CYCLE.green + CYCLE.yellow) return Math.floor(v * 2) % 2 ? 1 : 0;
-    return 1;
-  }
+  const armForEdge = (it, edgeId) => it.arms.find((a) => a.edge === edgeId) || null;
+  const stateOf = (it, arm, t) => STATE_NAMES[lensState(it.sig, arm ? arm.phase : -1, t)];
 
   const api = {
-    intersections: inters.map((it) => ({
-      id: it.id,
-      x: it.x,
-      z: it.z,
-      roads: it.roads.map((r) => r.name),
-      axes: [0, 1].map((ax) => {
-        const arm = it.it.arms.find((a) => it.axisOf(a.road) === ax);
-        return arm ? { x: arm.dx, z: arm.dz } : null;
-      }),
-    })),
+    intersections: inters.map((it) => ({ id: it.id, x: it.x, z: it.z, node: it.node ? it.node.id : null, roads: it.roads.slice() })),
     time: 0,
     /** State of intersection `id` for traffic travelling along (dirX, dirZ): 'red' | 'yellow' | 'green'. */
     stateFor(id, dirX, dirZ) {
       const it = inters[id];
       if (!it) return 'green';
-      return STATE_NAMES[lensState(it, axisForDir(it, dirX, dirZ), api.time)];
+      return stateOf(it, armFor(it, dirX, dirZ), api.time);
     },
     /**
      * Next signal ahead of a vehicle at (x, z) heading (dirX, dirZ) within maxDist metres.
-     * Returns { id, state, distance, stopX, stopZ } or null. stop point = intersection edge.
+     * Returns { id, node, state, distance, stopX, stopZ } or null; distance is to the stop line
+     * (behind the crosswalk on layout junctions).
      */
     query(x, z, dirX, dirZ, maxDist = 45) {
-      let best = null, bd = maxDist;
+      let best = null, bd = Infinity, bArm = null;
       for (const it of inters) {
         const dx = it.x - x, dz = it.z - z;
+        if (Math.abs(dx) > maxDist + 30 || Math.abs(dz) > maxDist + 30) continue;
         const along = dx * dirX + dz * dirZ;
-        if (along <= 0 || along > bd) continue;
+        if (along <= 0) continue;
+        const arm = armFor(it, dirX, dirZ);
+        if (!arm) continue;
         const lateral = Math.abs(dx * -dirZ + dz * dirX);
-        if (lateral > 14) continue;
+        if (lateral > Math.max(14, arm.halfW + 2)) continue;
+        const dist = along - arm.stop;
+        if (dist > maxDist || along >= bd) continue;
         bd = along;
         best = it;
+        bArm = arm;
       }
       if (!best) return null;
-      const ax = axisForDir(best, dirX, dirZ);
-      const cross = best.roads.find((r) => best.axisOf(r) !== ax) || best.roads[0];
-      const back = (cross ? cross.w / 2 : 6) + 2.5;
       return {
         id: best.id,
-        state: STATE_NAMES[lensState(best, ax, api.time)],
-        distance: bd - back,
-        stopX: best.x - dirX * back,
-        stopZ: best.z - dirZ * back,
+        node: best.node ? best.node.id : null,
+        state: stateOf(best, bArm, api.time),
+        distance: bd - bArm.stop,
+        stopX: best.x - dirX * bArm.stop,
+        stopZ: best.z - dirZ * bArm.stop,
       };
     },
     update(t) {
       api.time = t;
       if (headLayer) {
-        for (const h of plan.signalHeads) headLayer.attr.iState[h.layerId] = lensState(inters[h.inter], h.axis, t);
+        for (const h of plan.signalHeads) headLayer.attr.iState[h.layerId] = lensState(inters[h.inter].sig, h.phase, t);
         headLayer.syncAttrs();
       }
       if (pedLayer) {
-        for (const h of plan.pedHeads) pedLayer.attr.iState[h.layerId] = pedState(inters[h.inter], h.axis, t);
+        for (const h of plan.pedHeads) pedLayer.attr.iState[h.layerId] = pedState(inters[h.inter].sig, h.crossPhase, t);
         pedLayer.syncAttrs();
-      }
-      // mirror onto roadGraph nodes for consumers that read the graph directly
-      for (const it of inters) {
-        if (it.node && it.node.signal) {
-          it.node.signal.state = [lensState(it, 0, t), lensState(it, 1, t)].map((s) => STATE_NAMES[s]);
-          it.node.signal.roads = it.roads.map((r) => r.name);
-        }
       }
     },
   };
 
-  function axisForDir(it, dirX, dirZ) {
-    let best = 0, bd = -1;
-    for (const arm of it.it.arms) {
-      const d = Math.abs(arm.dx * dirX + arm.dz * dirZ);
-      if (d > bd) {
-        bd = d;
-        best = it.axisOf(arm.road);
-      }
-    }
-    return best;
+  // graph consumers (vehicles' lane fallback) read node.signal.state(edgeId, heading, time)
+  for (const it of inters) {
+    if (!it.node || !it.node.signal) continue;
+    it.node.signal.state = (edgeId, heading, time) => {
+      const arm = (edgeId != null && armForEdge(it, edgeId)) || armFor(it, -Math.sin(heading || 0), -Math.cos(heading || 0));
+      return stateOf(it, arm, time ?? api.time);
+    };
   }
 
   return api;
