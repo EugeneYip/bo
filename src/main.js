@@ -10,6 +10,7 @@ import { SPAWN } from './world/mapdata.js';
 // --- [atmosphere] imports ---
 import { createSky } from './render/sky.js';
 import { createPost } from './render/post.js';
+import { createVegetation } from './world/vegetation.js';
 // --- [/atmosphere] ---
 // --- [layout] imports ---
 import { buildWorld } from './world/world.js';
@@ -82,6 +83,12 @@ async function boot() {
 
   // --- [landmarks] ---
   // --- [/landmarks] ---
+
+  // --- [atmosphere] late: vegetation, water, street lights, weather (need ctx.world) ---
+  progress(0.62, 'Turning the maples scarlet');
+  ctx.vegetation = createVegetation(ctx);
+  ctx.engine.add(ctx.vegetation, 25);
+  // --- [/atmosphere] ---
 
   // --- [streetprops] lamps, signals, hydrants, benches, signage ---
   // --- [/streetprops] ---
