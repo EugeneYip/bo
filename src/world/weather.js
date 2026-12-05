@@ -171,12 +171,20 @@ export function createWeather(ctx) {
     update(dt) {
       if (dt > 0) {
         const k = 1 - Math.exp(-dt * 0.35);
-        for (const key in target) state[key] += (target[key] - state[key]) * k;
-        apply();
+        let diff = 0;
+        for (const key in target) {
+          const d = target[key] - state[key];
+          diff = Math.max(diff, Math.abs(d));
+          state[key] = Math.abs(d) < 2e-3 ? target[key] : state[key] + d * k;
+        }
+        if (diff > 0) apply();
       }
       const u = pmat.uniforms;
       u.uTime.value = ctx.engine.time;
       u.uCenter.value.copy(camera.position);
+      // precipitation picks up the ambient light (and lamps at night)
+      const amb = ctx.sky?.ambientColor;
+      if (amb && precip.visible) u.uColor.value.copy(amb).multiplyScalar(u.uSnow.value ? 2.2 : 1.6).addScalar(0.04 + (ctx.sky.nightFactor || 0) * 0.05);
       const p = Math.max(state.rain, state.snow);
       geo.instanceCount = Math.round(N * Math.min(1, p * 1.2));
       precip.visible = geo.instanceCount > 0;
@@ -198,9 +206,6 @@ export function createWeather(ctx) {
     u.uSpeed.value = snow ? 1.3 : 11;
     u.uWind.value.set(1.5 * state.wind, 0.8 * state.wind);
     u.uOpacity.value = snow ? 0.9 : 0.32;
-    // precipitation picks up the ambient light (and lamps at night)
-    const amb = ctx.sky?.ambientColor;
-    if (amb) u.uColor.value.copy(amb).multiplyScalar(snow ? 2.2 : 1.6).addScalar(0.04 + (ctx.sky.nightFactor || 0) * 0.05);
     if (state.wet > 0.02 && lastScan < 0) scanMaterials();
   }
 

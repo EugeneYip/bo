@@ -158,8 +158,10 @@ export function createSky(ctx) {
     },
     /** Called by the weather system when cloud cover / haze changes. */
     setWeather(w) {
+      let delta = 0;
+      for (const k in w) if (typeof w[k] === 'number') delta = Math.max(delta, Math.abs((api.weather[k] ?? 0) - w[k]));
       Object.assign(api.weather, w);
-      apply(true);
+      if (delta > 1e-5) apply(false);
     },
     update(dt) {
       if (!api.frozen && dt > 0) {
@@ -232,7 +234,7 @@ export function createSky(ctx) {
     // keep a little saturation headroom so low sun reads golden, not neon
     const sunCol = new THREE.Color(tint[0], tint[1], tint[2]);
     const horizonFade = smooth(elDeg, -1.2, 1.5);
-    const sunI = SUN_E * Tl * exposure * horizonFade * (1 - W.overcast * 0.82) * 1.0;
+    const sunI = SUN_E * Tl * exposure * horizonFade * Math.max(0.04, 1 - W.overcast * 1.05);
     api.sunColor.copy(sunCol).multiplyScalar(sunI);
     uniforms.uSunDisc.value.setRGB(T[0], T[1], T[2]).multiplyScalar(SUN_E * exposure * 420 * horizonFade);
 
@@ -319,7 +321,7 @@ export function createSky(ctx) {
     uniforms.uGround.value.setRGB(0.16, 0.15, 0.13).multiply(sunIrr.add(amb.clone().multiplyScalar(0.9))).multiplyScalar(1 / Math.PI);
 
     // environment regeneration thresholds
-    if (force || lastEnv.dir.angleTo(sd) > 0.8 * DEG || Math.abs(lastEnv.night - night) > 0.04 || lastEnv.cover !== W.cover || lastEnv.overcast !== W.overcast) {
+    if (force || lastEnv.dir.angleTo(sd) > 0.8 * DEG || Math.abs(lastEnv.night - night) > 0.04 || Math.abs(lastEnv.cover - W.cover) > 0.03 || Math.abs(lastEnv.overcast - W.overcast) > 0.03) {
       envDirty = true;
     }
   }

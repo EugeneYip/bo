@@ -10,8 +10,11 @@ import * as THREE from 'three';
 // quality tier, never changes => no shader recompiles), so nearby people, cars and facades are
 // lit properly. Everything scales with ctx.sky.nightFactor. Lamp-head meshes, lit windows and car
 // lights belong to their owners: make them emissive (emissiveIntensity 2-8) and they will bloom.
-// If nobody registers lamps by the first frame, lamps are auto-placed from world.slots.lamp; the
-// first external addLamp() call removes those placeholders.
+// opts.light = false keeps a lamp out of the PointLight pool (glow / pool only).
+// Integration: if ctx.props.lamps exists (street-props system, which draws its own pools and
+// point lights), only glow halos are added for those lamps. Otherwise, if nobody registers lamps
+// by the first frame, lamps are auto-placed from world.slots.lamp. The first external addLamp()
+// call removes these automatic lamps.
 
 const MAX_LAMPS = 4096;
 
@@ -139,14 +142,17 @@ export function createLights(ctx) {
   // fixed pool of real point lights near the camera
   const tier = ctx.quality.settings.name;
   const NPL = { low: 2, medium: 5, high: 8, ultra: 12 }[tier] ?? 6;
+  // created lazily (only once some lamp may drive a real light) so unused lights cost nothing
   const pls = [];
-  for (let i = 0; i < NPL; i++) {
-    const l = new THREE.PointLight(0xffd39a, 0, 16, 2);
-    l.castShadow = false;
-    l.userData.lamp = null;
-    l.userData.target = 0;
-    scene.add(l);
-    pls.push(l);
+  function ensurePointLights() {
+    if (pls.length || !lamps.some((L) => L.light)) return;
+    for (let i = 0; i < NPL; i++) {
+      const l = new THREE.PointLight(0xffd39a, 0, 16, 2);
+      l.castShadow = false;
+      l.userData.lamp = null;
+      scene.add(l);
+      pls.push(l);
+    }
   }
 
   function rebuildAttributes() {
@@ -179,6 +185,7 @@ export function createLights(ctx) {
       groundY: opts.groundY ?? 0.16,
       glow: opts.glow !== false,
       pool: opts.pool !== false,
+      light: opts.light !== false,
       auto,
     };
     lamps.push(L);
@@ -195,7 +202,9 @@ export function createLights(ctx) {
     assignT = ctx.engine.time;
     // nearest lamps (partial selection)
     const best = [];
+    if (!pls.length) return;
     for (const L of lamps) {
+      if (!L.light) continue;
       const d = (L.x - f.x) ** 2 + (L.z - f.z) ** 2 + (L.y - f.y) ** 2 * 0.5;
       if (best.length < NPL) {
         best.push([d, L]);
@@ -253,6 +262,11 @@ export function createLights(ctx) {
     },
     autoPopulate() {
       if (lamps.length || externalSeen) return;
+      const props = ctx.props?.lamps;
+      if (props?.length) {
+        for (const l of props) addLampInternal({ x: l.x, y: l.y, z: l.z }, { color: l.gas ? 0xffb46a : 0xffd8a8, intensity: l.gas ? 0.45 : 0.6, pool: false, light: false }, true);
+        return;
+      }
       const slots = ctx.world?.slots?.lamp || [];
       for (const s of slots) addLampInternal({ x: s.x, y: 4.4, z: s.z }, {}, true);
     },
@@ -263,6 +277,7 @@ export function createLights(ctx) {
       }
       if (dirty) {
         rebuildAttributes();
+        ensurePointLights();
         assignPointLights(true);
       }
       const n = ctx.sky?.nightFactor ?? 0;
