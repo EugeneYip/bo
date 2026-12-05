@@ -151,7 +151,7 @@ function planRowhouse(p, rng, d, brown) {
     p.trim = p.isBrownstone ? p.wall : rng.bool(0.6) ? p.stone : mat(L.PAINT, rng.pick([PAINT.black, PAINT.green, PAINT.brown, PAINT.cream]), { grime: 0.3 });
     p.frame = rng.weighted([[FRAME.black, 4], [FRAME.white, 2], [FRAME.brown, 2], [FRAME.green, 1.5], [FRAME.cream, 1]]);
     p.roof = rng.bool(0.45) ? 'mansard' : 'flat';
-    p.bow = rng.bool(0.6) && !twoBay ? { type: rng.bool(0.6) ? 'bow' : 'bay', proj: rng.float(1.0, 1.35), top: rng.bool(0.5) ? fl.length - 1 : fl.length - 2 } : null;
+    p.bow = rng.bool(0.6) && !twoBay && !wantShop ? { type: rng.bool(0.6) ? 'bow' : 'bay', proj: rng.float(1.0, 1.35), top: rng.bool(0.5) ? fl.length - 1 : fl.length - 2 } : null;
     p.stoop = { rise: garden, bay: p.doorBay };
     p.doorFloor = 1;
     p.doorColor = rng.pick(DOOR_COLORS);
