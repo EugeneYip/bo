@@ -63,6 +63,44 @@ export function createTitle(ui, ctx) {
 
   // Does the world contain this landmark? Accepts ctx.world.landmarks as a Map, array or
   // object keyed by id, or a scene object named "landmark:<id>".
+  // Shots are re-validated against what the world actually contains each time the title
+  // opens: a camera path that clips through tree crowns is lifted, and dropped if still blocked.
+  let shots = TITLE_SHOTS;
+  function blocked(shot, lift) {
+    const trees = ctx.vegetation?.trees;
+    if (!trees?.length) return false;
+    const pts = [];
+    for (const k of [0, 0.33, 0.66, 1]) {
+      const P = shot.from.pos.map((v, j) => lerp(v, shot.to.pos[j], k));
+      const T = shot.from.target.map((v, j) => lerp(v, shot.to.target[j], k));
+      P[1] += lift;
+      const d = [T[0] - P[0], T[1] - P[1], T[2] - P[2]];
+      const len = Math.hypot(d[0], d[1], d[2]) || 1;
+      for (const r of [0, 3, 7, 12, 18, 26, 36]) pts.push([P[0] + (d[0] / len) * r, P[1] + (d[1] / len) * r, P[2] + (d[2] / len) * r]);
+    }
+    for (const t of trees) {
+      const sc = t.scale || 1, rad = 5.5 * sc + 1.5, top = 13.5 * sc;
+      for (const q of pts) if (q[1] < top && Math.abs(q[0] - t.x) < rad && Math.abs(q[2] - t.z) < rad && Math.hypot(q[0] - t.x, q[2] - t.z) < rad) return true;
+    }
+    return false;
+  }
+  function validateShots() {
+    const out = [];
+    for (const sh of TITLE_SHOTS) {
+      const lift = [0, 5, 10, 16].find((l) => !blocked(sh, l));
+      if (lift == null) continue;
+      if (!lift) out.push(sh);
+      else {
+        const up = (p) => [p[0], p[1] + lift, p[2]];
+        const tl = (p) => [p[0], p[1] + lift * 0.4, p[2]];
+        out.push({ ...sh, from: { pos: up(sh.from.pos), target: tl(sh.from.target) }, to: { pos: up(sh.to.pos), target: tl(sh.to.target) } });
+      }
+    }
+    shots = out.length ? out : TITLE_SHOTS;
+    const pips = shotEl.querySelector('.pips');
+    if (pips.children.length !== shots.length) pips.innerHTML = shots.map(() => '<i></i>').join('');
+  }
+
   function landmarkPresent(id) {
     const L = ctx.world?.landmarks;
     if (L) {
@@ -74,11 +112,11 @@ export function createTitle(ui, ctx) {
   }
 
   function setShot(i) {
-    state.shot = i % TITLE_SHOTS.length;
+    state.shot = i % shots.length;
     state.t = 0;
-    const s = TITLE_SHOTS[state.shot];
+    const s = shots[state.shot];
     ctx.sky?.setTime?.(s.time);
-    setText(shotEl.querySelector('.idx'), `${String(state.shot + 1).padStart(2, '0')} / ${String(TITLE_SHOTS.length).padStart(2, '0')}`);
+    setText(shotEl.querySelector('.idx'), `${String(state.shot + 1).padStart(2, '0')} / ${String(shots.length).padStart(2, '0')}`);
     const named = !s.landmark || landmarkPresent(s.landmark);
     setText(shotEl.querySelector('b'), named ? s.title : s.area || s.title);
     setText(shotEl.querySelector('small'), named ? s.sub : s.areaSub || s.sub);
@@ -89,7 +127,7 @@ export function createTitle(ui, ctx) {
   }
 
   function camera() {
-    const s = TITLE_SHOTS[state.shot];
+    const s = shots[state.shot];
     const k = easeInOut(Math.min(1, state.t / s.dur));
     const L = (a, b) => [lerp(a[0], b[0], k), lerp(a[1], b[1], k), lerp(a[2], b[2], k)];
     const ov = ctx.cameraOverride && ctx.cameraOverride._title ? ctx.cameraOverride : { _title: true };
@@ -114,6 +152,7 @@ export function createTitle(ui, ctx) {
     else if (kind === 'credits') panel = creditsPanel();
     else if (kind === 'missions') panel = missionsPanel(ui, ctx, (id) => start('mission', id));
     sheetBody.replaceChildren(panel);
+    sheet.classList.toggle('wide', kind === 'missions');
     sheet.classList.add('open');
     el.classList.add('sheet-open');
     if (sheetScope) ui.nav.pop(sheetScope);
@@ -162,6 +201,7 @@ export function createTitle(ui, ctx) {
       state.savedHours = ctx.sky?.hours ?? 16;
       state.savedScale = ctx.sky?.timeScale ?? 1;
       if (ctx.sky) ctx.sky.timeScale = 0;
+      validateShots();
       setShot(0);
       camera();
       tick.textContent = TRIVIA[0];
@@ -186,7 +226,7 @@ export function createTitle(ui, ctx) {
     },
     update(dt) {
       if (!state.active) return;
-      const s = TITLE_SHOTS[state.shot];
+      const s = shots[state.shot];
       state.t += dt;
       if (state.t >= s.dur) setShot(state.shot + 1);
       // keep the shot's lighting even if something else (a view) changed the clock
