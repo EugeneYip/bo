@@ -43,11 +43,11 @@ export default function build(b, def) {
     return { x: p.x, z: p.z, dx, dz, qx: dz, qz: -dx };
   };
 
-  const concrete = L.variant('formConcrete', 'zk_concrete', { color: 0xdfe3e8, flood: { color: 0x7fb0ff, intensity: 0.8, y0: 2, y1: 86, top: 0.75 } });
+  const concrete = L.variant('formConcrete', 'zk_concrete', { color: 0xdfe3e8, flood: { color: 0x8ab8ff, intensity: 0.9, y0: 2, y1: 80, top: 0.3 } });
   L.define('zk_soffit', { ...L.def('formConcrete'), color: 0xb9bec4, macro: 0.1 });
   L.define('zk_steel', { color: 0xd3d8dd, metal: 0.35, rough: 0.45, macro: 0.04, flood: { color: 0x9cc4ff, intensity: 0.6, y0: 0, y1: 16, top: 1 } });
   L.define('zk_cap', { color: 0xdfe4ea, metal: 0.9, rough: 0.22, envBoost: 1.4, flood: { color: 0x7fb4ff, intensity: 2.0, y0: 70, y1: 85, top: 1 } });
-  L.define('zk_led', { color: 0x9cc8ff, emissive: 0x3d7bff, emDay: 0.0, emIntensity: 3.0, rough: 0.3, ao: false });
+  L.define('zk_led', { color: 0x9cc8ff, emissive: 0x3d7bff, emDay: 0.0, emIntensity: 5.0, rough: 0.3, ao: false });
   L.define('zk_fender', { color: 0x1a1b1d, rough: 0.85 });
   L.define('zk_cable', { ...L.def('cable'), emissive: 0x4f86ff, emIntensity: 3.0, baseR: 0.16 });
 
@@ -64,7 +64,7 @@ export default function build(b, def) {
       for (const s of [-1, 1]) {
         b.box(1.6, 2.2, L2, 'zk_steel', { x: s * (DH - 0.8), y0: deck - 2.8 });
         b.box(0.14, 1.25, L2, 'zk_steel', { x: s * (DH + 0.07), y0: deck - 0.95 });
-        b.box(0.1, 0.14, L2, 'zk_led', { x: s * (DH + 0.18), y0: deck - 1.0 });
+        b.box(0.1, 0.22, L2, 'zk_led', { x: s * (DH + 0.18), y0: deck - 1.05 });
         // concrete barrier with steel railing on top
         b.box(0.46, 1.0, L2, 'concreteWarm', { x: s * (DH - 0.23), y0: deck + 0.1 });
         b.solid(0.5, 2.2, len, { x: s * (DH - 0.23), y0: deck });

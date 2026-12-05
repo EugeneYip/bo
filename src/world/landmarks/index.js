@@ -118,7 +118,6 @@ export async function buildLandmarks(ctx, onProgress = () => {}) {
   const tGeo = performance.now() - tBuild0;
   await assets.whenIdle(); // textures decoded before the first frame (no empty-texture uploads)
   ctx.landmarkStats = { buildMs: Math.round(tGeo), totalMs: Math.round(performance.now() - tBuild0), tris: totalTris };
-  console.warn(`[landmarks] TIMING ${JSON.stringify(ctx.landmarkStats)}`);
 
   const system = {
     name: 'landmarks',

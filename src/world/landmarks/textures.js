@@ -450,7 +450,7 @@ function heightToNormal(hc, strength = 2.0) {
  */
 export function brickMaps() {
   return cached('brick', () => {
-    const S = 2048, N = 1024;
+    const S = 2048, N = 512;
     const rnd = mulberry32(9127);
     const courses = 64, pairs = 14;
     const ch = S / courses, pw = S / pairs;
@@ -484,7 +484,7 @@ export function brickMaps() {
         if (b.x < 0) draw(b.x + S);
         if (b.x + b.w > S) draw(b.x - S);
       }
-      for (let i = 0; i < 90000; i++) {
+      for (let i = 0; i < 45000; i++) {
         const v = rnd();
         g.fillStyle = v < 0.5 ? 'rgba(20,10,8,0.18)' : 'rgba(255,225,200,0.12)';
         g.fillRect(rnd() * S, rnd() * S, 1 + rnd() * 2, 1 + rnd() * 1.5);
@@ -527,7 +527,7 @@ export function ashlarMap() {
           x += w;
         }
       }
-      for (let i = 0; i < 26000; i++) {
+      for (let i = 0; i < 12000; i++) {
         g.fillStyle = rnd() < 0.5 ? 'rgba(90,80,70,0.06)' : 'rgba(255,255,255,0.08)';
         g.fillRect(rnd() * S, rnd() * S, 1 + rnd() * 3, 1 + rnd() * 2);
       }
@@ -604,7 +604,7 @@ export function formConcreteMaps() {
         for (const fx of [0.25, 0.75]) for (const fy of [0.2, 0.5, 0.8]) g.fillRect(i * pw + fx * pw - 2, j * ph + fy * ph - 2, 4, 4);
       }
       for (const s of streaks) streak(g, s, (k) => `rgba(60,64,70,${s.a * k})`);
-      for (let i = 0; i < 30000; i++) {
+      for (let i = 0; i < 12000; i++) {
         g.fillStyle = rnd() < 0.5 ? 'rgba(40,40,45,0.07)' : 'rgba(255,255,255,0.08)';
         g.fillRect(rnd() * S, rnd() * S, 1 + rnd() * 2, 1 + rnd() * 2);
       }

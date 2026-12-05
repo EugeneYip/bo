@@ -76,6 +76,9 @@ export default function build(b) {
   }
   b.at({ x: OX, z: OZ + 15 }, () => {
     b.pane(roseShape(3.2), 'winChurch', { y: 9.5, z: 0.04, uvRect: [0, 0, 0.5, 1] });
+    b.add(new THREE.TorusGeometry(3.3, 0.22, 8, 40), granite, { y: 9.5, z: 0.12 });
+    b.add(new THREE.TorusGeometry(1.2, 0.1, 6, 24), granite, { y: 9.5, z: 0.1, tier: 'mid' });
+    for (let i = 0; i < 12; i++) b.box(0.12, 2.0, 0.12, granite, { y: 9.5 + Math.cos((i / 12) * Math.PI * 2) * 2.2, x: Math.sin((i / 12) * Math.PI * 2) * 2.2, z: 0.1, rz: -(i / 12) * Math.PI * 2, tier: 'mid' });
     b.quad(3, 4.4, 'door', { y: 2.2, z: 0.04, uvRect: [0, 0, 0.5, 1] });
   });
   // bell tower with pyramid roof
