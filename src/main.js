@@ -19,6 +19,7 @@ import { createWeather } from './world/weather.js';
 import { buildWorld } from './world/world.js';
 // --- [/layout] ---
 // --- [buildings] imports ---
+import { createBuildings } from './world/buildings/index.js';
 // --- [/buildings] ---
 // --- [landmarks] imports ---
 import { buildLandmarks } from './world/landmarks/index.js';
@@ -84,6 +85,8 @@ async function boot() {
   // --- [/layout] ---
 
   // --- [buildings] ---
+  ctx.buildings = await createBuildings(ctx, (p) => progress(0.58 + p * 0.2, 'Laying brownstone and brick'));
+  ctx.engine.add(ctx.buildings, 25);
   // --- [/buildings] ---
 
   // --- [landmarks] ---

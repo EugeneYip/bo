@@ -1,0 +1,372 @@
+import * as THREE from 'three';
+import { WORLD_BOUNDS, SPAWN } from '../mapdata.js';
+import { GROUP, groups } from '../../core/physics.js';
+import { makeFootprints } from './lots.js';
+import { planBuilding, linkNeighbors, emitBuilding, colliders } from './generate.js';
+import { FacadeBuffer, WindowBuffer, SignBuffer, mat } from './geo.js';
+import { loadPhotoArrays, makeProcArrays, LAYER as L } from './textures.js';
+import { createSignAtlas } from './signs.js';
+import { createShared, createFacadeMaterial, createLod1DepthMaterial, createWindowMaterial, createSignMaterial } from './materials.js';
+
+// Buildings system.
+//   createBuildings(ctx, onProgress) -> ctx.buildings = { name, count, chunks, setNight(f|null), plans, ... }
+// Streaming / LOD:
+//   * The city is split into 100 m cells. Cells near the camera get a detailed LOD0 mesh set
+//     (recessed windows, cornices, stoops, railings, storefronts, roof clutter), built lazily.
+//   * Far geometry (LOD1: masses, flat interior-mapped window rows, simple cornices) is merged in
+//     400 m regions — three draw calls per region. Vertices of cells currently shown at LOD0 are
+//     collapsed in the LOD1 vertex shader through a small cell-mask texture, so nothing is drawn twice.
+
+const CELL = 100;
+const REGION = 4;
+
+const LOD0_DIST = { low: 150, medium: 210, high: 270, ultra: 380 };
+
+export async function createBuildings(ctx, onProgress = () => {}) {
+  const q = ctx.quality.settings;
+  const scene = ctx.engine.scene;
+  const tier = q.name || 'high';
+  const t0 = performance.now();
+
+  // --- textures (start async loads first) ---
+  const photoP = loadPhotoArrays(tier === 'low' ? 512 : 1024, q.anisotropy || 4);
+  const proc = makeProcArrays(tier === 'low' ? 256 : 512, q.anisotropy || 4);
+  const atlas = createSignAtlas(tier === 'low' ? 1024 : 2048, q.anisotropy || 4);
+  onProgress(0.1);
+
+  // --- plans ---
+  ctx.world.removePlaceholderBuildings?.();
+  const fps = makeFootprints(ctx.world.lots || []);
+  const plans = [];
+  for (let i = 0; i < fps.length; i++) {
+    try {
+      plans.push(planBuilding(fps[i], plans.length));
+    } catch (e) {
+      /* skip degenerate footprint */
+    }
+  }
+  linkNeighbors(plans);
+  onProgress(0.25);
+
+  // --- cells & regions ---
+  const minX = WORLD_BOUNDS.minX - 300, minZ = WORLD_BOUNDS.minZ - 300;
+  const cellsX = Math.ceil((WORLD_BOUNDS.maxX + 300 - minX) / CELL);
+  const cellsZ = Math.ceil((WORLD_BOUNDS.maxZ + 300 - minZ) / CELL);
+  const maskData = new Uint8Array(cellsX * cellsZ);
+  const maskTex = new THREE.DataTexture(maskData, cellsX, cellsZ, THREE.RedFormat, THREE.UnsignedByteType);
+  maskTex.minFilter = maskTex.magFilter = THREE.NearestFilter;
+  maskTex.generateMipmaps = false;
+  maskTex.unpackAlignment = 1;
+  maskTex.needsUpdate = true;
+
+  const cells = new Map();
+  for (const p of plans) {
+    const F = p.F;
+    const cxw = F.px(p.W / 2, -p.Dm / 2), czw = F.pz(p.W / 2, -p.Dm / 2);
+    const ci = Math.max(0, Math.min(cellsX - 1, Math.floor((cxw - minX) / CELL)));
+    const cj = Math.max(0, Math.min(cellsZ - 1, Math.floor((czw - minZ) / CELL)));
+    p.cell = cj * cellsX + ci;
+    let c = cells.get(p.cell);
+    if (!c) {
+      c = { id: p.cell, i: ci, j: cj, plans: [], lod0: null, want: false, shown: false, lastUsed: 0, minX: Infinity, maxX: -Infinity, minZ: Infinity, maxZ: -Infinity, maxY: 0 };
+      cells.set(p.cell, c);
+    }
+    c.plans.push(p);
+    const r = Math.max(p.W, p.Dm) * 0.75 + 4;
+    c.minX = Math.min(c.minX, cxw - r);
+    c.maxX = Math.max(c.maxX, cxw + r);
+    c.minZ = Math.min(c.minZ, czw - r);
+    c.maxZ = Math.max(c.maxZ, czw + r);
+    c.maxY = Math.max(c.maxY, p.top || p.H);
+  }
+
+  // --- materials ---
+  const photo = await photoP;
+  onProgress(0.4);
+  const arrays = { photo, proc };
+  const shared = createShared(maskTex, cellsX, cellsZ);
+  const interiors = q.windowInteriors !== false;
+  const M = {
+    facade0: createFacadeMaterial(arrays, shared),
+    facade1: createFacadeMaterial(arrays, shared, { lod1: true }),
+    window0: createWindowMaterial(shared, { interiors }),
+    window1: createWindowMaterial(shared, { lod1: true, interiors }),
+    sign0: createSignMaterial(atlas, shared),
+    sign1: createSignMaterial(atlas, shared, { lod1: true }),
+    depth1: createLod1DepthMaterial(shared),
+  };
+  for (const m of [M.window0, M.window1]) m.envMapIntensity = 0;
+  M.window1.polygonOffset = true;
+  M.window1.polygonOffsetFactor = -2;
+  M.window1.polygonOffsetUnits = -4;
+  M.sign1.polygonOffset = true;
+  M.sign1.polygonOffsetFactor = -2;
+  M.sign1.polygonOffsetUnits = -4;
+
+  // shared material states for the generator
+  const S = {
+    iron: mat(L.IRON, [0.13, 0.13, 0.13], { grime: 0.25 }),
+    brass: mat(L.IRON, [2.0, 1.45, 0.5], { grime: 0 }),
+    foliage: mat(L.FOLIAGE, [1, 1, 1], { grime: 0 }),
+    paver: mat(L.BRICK, [0.82, 0.78, 0.76], { grime: 0.6 }),
+    tar: mat(L.TAR, [1, 1, 1], { grime: 0.2 }),
+    slate: mat(L.SLATE, [1, 1, 1], { grime: 0.15 }),
+    metal: mat(L.PANEL, [0.85, 0.85, 0.88], { grime: 0.35 }),
+    grille: mat(L.GRILLE, [1, 1, 1], { grime: 0.25 }),
+    darkGlass: mat(L.POLISHED, [0.3, 0.36, 0.42], { grime: 0 }),
+    capStone: mat(L.ASHLAR, [1.1, 1.04, 0.94], { grime: 0.5 }),
+    terracotta: mat(L.STUCCO, [0.95, 0.45, 0.28], { grime: 0.45 }),
+    tankWood: mat(L.WOOD, [0.95, 0.88, 0.8], { grime: 0.55 }),
+    tankRoof: mat(L.TAR, [0.85, 0.85, 0.85], { grime: 0.3 }),
+    copper: mat(L.PAINT, [0.36, 0.64, 0.54], { grime: 0.45 }),
+  };
+  const defaultChimney = mat(L.BRICK, [0.9, 0.85, 0.82], { grime: 0.6 });
+  S.chimneyBrick = (p) => (p.wall.layer === L.BRICK ? p.wall : defaultChimney);
+
+  const stats = { failed: 0, lod0Built: 0, lod0Tris: 0, lod1Tris: 0 };
+  const makeE = (lod0) => ({ f: new FacadeBuffer(lod0 ? 32768 : 8192), w: new WindowBuffer(lod0 ? 4096 : 2048), s: new SignBuffer(1024), atlas, lod0, ...S });
+  function emitList(list, lod0) {
+    const E = makeE(lod0);
+    for (const p of list) {
+      E.f.cell = E.w.cell = E.s.cell = p.cell;
+      try {
+        emitBuilding(p, E);
+      } catch (e) {
+        stats.failed++;
+        if (!stats.firstError) stats.firstError = String(e.stack || e);
+      }
+    }
+    return E;
+  }
+  function toGroup(E, lod1) {
+    const g = new THREE.Group();
+    g.matrixAutoUpdate = false;
+    if (E.f.vcount) {
+      const m = new THREE.Mesh(E.f.geometry(), lod1 ? M.facade1 : M.facade0);
+      m.castShadow = true;
+      m.receiveShadow = true;
+      if (lod1) m.customDepthMaterial = M.depth1;
+      m.matrixAutoUpdate = false;
+      g.add(m);
+    }
+    if (E.w.vcount) {
+      const m = new THREE.Mesh(E.w.geometry(), lod1 ? M.window1 : M.window0);
+      m.receiveShadow = true;
+      m.matrixAutoUpdate = false;
+      g.add(m);
+    }
+    if (E.s.vcount) {
+      const m = new THREE.Mesh(E.s.geometry(), lod1 ? M.sign1 : M.sign0);
+      m.receiveShadow = true;
+      m.matrixAutoUpdate = false;
+      g.add(m);
+    }
+    g.userData.tris = E.f.tris + E.w.tris + E.s.tris;
+    return g;
+  }
+
+  // --- LOD1 regions (built now, for the whole city) ---
+  const root = new THREE.Group();
+  root.name = 'buildings';
+  root.matrixAutoUpdate = false;
+  scene.add(root);
+  const regions = new Map();
+  for (const c of cells.values()) {
+    const rid = Math.floor(c.j / REGION) * 1000 + Math.floor(c.i / REGION);
+    if (!regions.has(rid)) regions.set(rid, { cells: [], group: null, minX: Infinity, maxX: -Infinity, minZ: Infinity, maxZ: -Infinity });
+    const r = regions.get(rid);
+    r.cells.push(c);
+    r.minX = Math.min(r.minX, c.minX);
+    r.maxX = Math.max(r.maxX, c.maxX);
+    r.minZ = Math.min(r.minZ, c.minZ);
+    r.maxZ = Math.max(r.maxZ, c.maxZ);
+  }
+  let k = 0;
+  for (const r of regions.values()) {
+    const list = r.cells.flatMap((c) => c.plans);
+    const E = emitList(list, false);
+    r.group = toGroup(E, true);
+    stats.lod1Tris += r.group.userData.tris;
+    root.add(r.group);
+    onProgress(0.4 + (0.4 * ++k) / regions.size);
+  }
+
+  // --- colliders (one fixed body per cell) ---
+  const { RAPIER, world } = ctx.physics;
+  const bodies = [];
+  const cg = groups(GROUP.STATIC, 0xffff);
+  for (const c of cells.values()) {
+    const body = world.createRigidBody(RAPIER.RigidBodyDesc.fixed());
+    bodies.push(body);
+    for (const p of c.plans) {
+      for (const b of colliders(p)) {
+        const cy = Math.cos(b.yaw / 2), sy = Math.sin(b.yaw / 2), cp = Math.cos(b.pitch / 2), sp = Math.sin(b.pitch / 2);
+        const desc = RAPIER.ColliderDesc.cuboid(b.hx, b.hy, b.hz)
+          .setTranslation(b.x, b.y, b.z)
+          .setRotation({ x: cy * sp, y: sy * cp, z: -sy * sp, w: cy * cp })
+          .setCollisionGroups(cg)
+          .setFriction(0.8);
+        world.createCollider(desc, body);
+      }
+    }
+  }
+
+  // --- LOD0 streaming ---
+  let lod0Dist = LOD0_DIST[tier] ?? 270;
+  let drawDist = q.drawDistance || 1100;
+  const maxBuilt = tier === 'low' ? 16 : tier === 'medium' ? 26 : 40;
+  let frame = 0;
+  const lastCam = new THREE.Vector3(1e9, 0, 0);
+  let maskDirty = false;
+  let nightOverride = null;
+  const dbg = ctx.params?.get('bld') || ''; // debug: 'lod0' hides far LOD, 'lod1' disables near LOD
+
+  function buildCell(c) {
+    const E = emitList(c.plans, true);
+    c.lod0 = toGroup(E, false);
+    c.lod0.visible = false;
+    root.add(c.lod0);
+    stats.lod0Built++;
+  }
+  function disposeCell(c) {
+    if (!c.lod0) return;
+    root.remove(c.lod0);
+    c.lod0.traverse((o) => o.geometry?.dispose());
+    c.lod0 = null;
+    if (c.shown) {
+      c.shown = false;
+      maskData[c.id] = 0;
+      maskDirty = true;
+    }
+  }
+  function cellDist(c, cam) {
+    const dx = Math.max(c.minX - cam.x, 0, cam.x - c.maxX);
+    const dz = Math.max(c.minZ - cam.z, 0, cam.z - c.maxZ);
+    const dy = Math.max(0, cam.y - c.maxY);
+    return Math.hypot(dx, dy, dz);
+  }
+
+  function updateLOD(force) {
+    const cam = ctx.engine.camera.position;
+    const capture = ctx.engine.paused;
+    if (!force && cam.distanceToSquared(lastCam) < 16 && frame % 20 !== 0) return;
+    lastCam.copy(cam);
+    const need = [];
+    for (const c of cells.values()) {
+      const d = cellDist(c, cam);
+      c.dist = d;
+      const want = dbg !== 'lod1' && d < lod0Dist + (c.shown ? 25 : 0);
+      c.want = want;
+      if (want && !c.lod0) need.push(c);
+    }
+    need.sort((a, b) => a.dist - b.dist);
+    const budget = capture ? Infinity : 7;
+    const tStart = performance.now();
+    for (const c of need) {
+      if (performance.now() - tStart > budget) break;
+      buildCell(c);
+    }
+    for (const c of cells.values()) {
+      const show = c.want && !!c.lod0;
+      if (show) c.lastUsed = frame;
+      if (c.lod0) c.lod0.visible = show;
+      if (show !== c.shown) {
+        c.shown = show;
+        maskData[c.id] = show ? 255 : 0;
+        maskDirty = true;
+      }
+    }
+    // evict far LOD0 sets
+    const built = [...cells.values()].filter((c) => c.lod0 && !c.want);
+    if (stats.lod0Built > 0 && built.length > maxBuilt * 0.5) {
+      built.sort((a, b) => b.dist - a.dist);
+      for (let i = 0; i < built.length - maxBuilt * 0.5; i++) disposeCell(built[i]);
+    }
+    for (const r of regions.values()) {
+      const dx = Math.max(r.minX - cam.x, 0, cam.x - r.maxX);
+      const dz = Math.max(r.minZ - cam.z, 0, cam.z - r.maxZ);
+      r.group.visible = dbg !== 'lod0' && Math.hypot(dx, dz) < drawDist;
+    }
+    if (maskDirty) {
+      maskTex.needsUpdate = true;
+      maskDirty = false;
+    }
+  }
+
+  const tmpC = new THREE.Color();
+  function updateUniforms() {
+    const sky = ctx.sky;
+    const night = nightOverride ?? (sky ? sky.nightFactor : 0);
+    const day = 1 - night;
+    shared.uNight.value = night;
+    shared.uTime.value = ctx.engine.time;
+    shared.uDayLight.value = Math.max(0, day);
+    shared.uWet.value = ctx.weather?.wetness ?? 0;
+    shared.uSignGlow.value = 0.12 + night * 2.4;
+    const fog = scene.fog?.color;
+    if (fog) shared.uSkyHorizon.value.copy(fog).multiplyScalar(0.25 + 0.95 * day);
+    else shared.uSkyHorizon.value.setRGB(0.7, 0.75, 0.82).multiplyScalar(day);
+    shared.uSkyZenith.value.setRGB(0.004 + 0.15 * day, 0.006 + 0.3 * day, 0.016 + 0.62 * day);
+    if (fog) shared.uSkyZenith.value.lerp(tmpC.copy(fog).multiplyScalar(day), 0.2);
+    shared.uGroundRefl.value.setRGB(0.05, 0.05, 0.052).multiplyScalar(0.15 + day);
+    if (fog) shared.uBounce.value.copy(fog).lerp(tmpC.setRGB(0.95, 0.82, 0.68), 0.5).multiplyScalar(0.02 + 0.3 * day * day);
+    else shared.uBounce.value.setRGB(0.3, 0.27, 0.23).multiplyScalar(0.02 + 0.3 * day * day);
+    shared.uStreetGlow.value.setRGB(1.0, 0.68, 0.4).multiplyScalar(0.22 * night);
+    shared.uOppColor.value.setRGB(0.3, 0.19, 0.14).multiplyScalar(0.2 + day * 0.8);
+  }
+
+  // initial LOD0 around spawn (camera may not be placed yet)
+  {
+    const cam = { x: SPAWN.pos.x, y: 2, z: SPAWN.pos.z };
+    if (dbg !== 'lod1') for (const c of cells.values()) if (cellDist(c, cam) < Math.min(lod0Dist, 160)) buildCell(c);
+  }
+  onProgress(1);
+
+  const unsubQ = ctx.quality.onChange?.((s) => {
+    lod0Dist = LOD0_DIST[s.name] ?? 270;
+    drawDist = s.drawDistance || 1100;
+    updateLOD(true);
+  });
+
+  const system = {
+    name: 'buildings',
+    count: plans.length,
+    chunks: cells.size,
+    plans,
+    stats,
+    buildMs: 0,
+    root,
+    setNight(f) {
+      nightOverride = f == null ? null : Math.max(0, Math.min(1, f));
+    },
+    lateUpdate() {
+      frame++;
+      updateUniforms();
+      updateLOD(frame < 3);
+    },
+    /** debug: { visibleLod0Cells, lod0Tris, lod1Tris } */
+    info() {
+      let n = 0, tris = 0;
+      for (const c of cells.values()) if (c.shown) {
+        n++;
+        tris += c.lod0.userData.tris;
+      }
+      return { buildings: plans.length, cells: cells.size, lod0Cells: n, lod0TrisShown: tris, lod1Tris: stats.lod1Tris, failed: stats.failed, firstError: stats.firstError, buildMs: system.buildMs };
+    },
+    dispose() {
+      unsubQ?.();
+      scene.remove(root);
+      root.traverse((o) => o.geometry?.dispose());
+      for (const m of Object.values(M)) m.dispose();
+      photo.A.dispose();
+      photo.B.dispose();
+      proc.A.dispose();
+      proc.B.dispose();
+      atlas.dispose();
+      maskTex.dispose();
+      for (const b of bodies) world.removeRigidBody(b);
+    },
+  };
+  system.buildMs = Math.round(performance.now() - t0);
+  return system;
+}

@@ -1,0 +1,1863 @@
+import { RNG, hash2 } from '../../core/rng.js';
+import { DISTRICTS } from '../mapdata.js';
+import { Frame, mat, withAO } from './geo.js';
+import { LAYER as L } from './textures.js';
+
+// Procedural building generator.
+//   planBuilding(footprint, index) -> plan  (all random choices, deterministic)
+//   emitBuilding(plan, E)                   (geometry for E.lod0 ? detailed : far LOD)
+//   colliders(plan) -> [{ x, y, z, hx, hy, hz, yaw, pitch }]
+// Styles: brownstone, federal_brick (rowhouses), tenement, brick_commercial, classic_commercial,
+// civic, campus (block buildings), skyscraper, highrise, glass_modern, midrise_modern (towers).
+
+const DIST = new Map(DISTRICTS.map((d) => [d.id, d]));
+const COMMERCIAL_STREETS = /Newbury|Boylston|Hanover|Washington|Tremont|State Street|Cambridge Street|Charles Street|Salem|Summer|Beach|Main Street|Massachusetts Avenue|Commercial|Causeway|Atlantic|Congress/;
+const MAJOR_RETAIL = /Newbury|Boylston|Hanover|Washington|Tremont|State Street|Cambridge Street|Charles Street|Salem|Beach/;
+
+const T = (r, g, b) => [r, g, b];
+const BRICK_TINTS = [T(1, 1, 1), T(1.08, 0.95, 0.88), T(0.86, 0.8, 0.78), T(0.95, 0.86, 0.8), T(0.78, 0.68, 0.64), T(1.04, 0.98, 0.94), T(0.92, 0.9, 0.9)];
+const BRICK_RECOLOR = [
+  [T(1.0, 0.82, 0.58), 1], // buff
+  [T(0.78, 0.52, 0.36), 1], // brown
+  [T(0.55, 0.36, 0.3), 1], // dark manganese
+  [T(1.12, 1.06, 0.92), 1], // painted cream
+];
+const BROWNSTONE = [T(0.33, 0.17, 0.115), T(0.38, 0.19, 0.125), T(0.31, 0.19, 0.14), T(0.36, 0.2, 0.15)];
+const LIMESTONE = [T(1.28, 1.15, 0.92), T(1.12, 1.08, 0.98), T(1.2, 1.05, 0.85), T(1.05, 0.98, 0.9)];
+const GRANITE = [T(0.95, 0.95, 0.97), T(1.05, 0.92, 0.86), T(0.75, 0.75, 0.78), T(1.1, 1.08, 1.05)];
+const PAINT = {
+  white: T(0.95, 0.94, 0.9),
+  cream: T(0.88, 0.78, 0.58),
+  black: T(0.035, 0.035, 0.035),
+  green: T(0.03, 0.09, 0.05),
+  oxblood: T(0.32, 0.04, 0.035),
+  navy: T(0.03, 0.05, 0.13),
+  grey: T(0.42, 0.42, 0.4),
+  sage: T(0.4, 0.46, 0.36),
+  tan: T(0.62, 0.5, 0.34),
+  brown: T(0.15, 0.08, 0.05),
+};
+const DOOR_COLORS = [T(0.04, 0.04, 0.04), T(0.03, 0.09, 0.05), T(0.38, 0.04, 0.04), T(0.03, 0.06, 0.16), T(0.15, 0.08, 0.05), T(0.7, 0.55, 0.15), T(0.04, 0.04, 0.04)];
+
+const FRAME = { white: 0, black: 1, green: 2, brown: 3, cream: 4, bronze: 5, alu: 6, oxblood: 7 };
+const KIND = { res: 0, office: 1, shop: 2, hall: 3, resto: 4 };
+
+function flagsOf(pattern, frame, arch = 0, solid = 0, tint = 0) {
+  return pattern + frame * 16 + arch * 128 + solid * 256 + tint * 512;
+}
+
+// =================================================================================================
+// PLANNING
+// =================================================================================================
+
+export function planBuilding(fp, index) {
+  const rng = new RNG(`bldg-${Math.round(fp.ox * 7)}-${Math.round(fp.oz * 7)}-${fp.style}`);
+  const d = DIST.get(fp.district) || { floors: [4, 6] };
+  const p = {
+    index,
+    fp,
+    style: fp.style,
+    seed: rng.float(0, 997),
+    W: fp.width,
+    D: fp.depth,
+    endL: fp.endL,
+    endR: fp.endR,
+    yard: 0,
+    uo: rng.float(0, 30),
+    rng,
+    shopStreet: MAJOR_RETAIL.test(fp.street),
+    retail: COMMERCIAL_STREETS.test(fp.street),
+    district: fp.district,
+    street: fp.street,
+    neighborL: 0,
+    neighborR: 0,
+  };
+  const avgFloors = (d.floors[0] + d.floors[1]) / 2;
+  p.horizonY = Math.min(70, avgFloors * 3.4);
+  switch (fp.style) {
+    case 'brownstone':
+      planRowhouse(p, rng, d, true);
+      break;
+    case 'federal_brick':
+      planRowhouse(p, rng, d, false);
+      break;
+    case 'tenement':
+      planTenement(p, rng, d);
+      break;
+    case 'brick_commercial':
+    case 'classic_commercial':
+    case 'civic':
+    case 'campus':
+      planBlock(p, rng, d);
+      break;
+    default:
+      planTower(p, rng, d);
+  }
+  // facade frame (shifted back by the front yard)
+  p.F = new Frame(fp.ox - fp.nx * p.yard, 0, fp.oz - fp.nz * p.yard, fp.rx, fp.rz, fp.nx, fp.nz);
+  p.Dm = p.D - p.yard; // depth of the mass behind the facade plane
+  delete p.rng;
+  return p;
+}
+
+function pickBrick(rng, recolorP = 0.12) {
+  if (rng.bool(recolorP)) {
+    const [t, rec] = rng.pick(BRICK_RECOLOR);
+    return mat(L.BRICK, t, { rec, grime: rng.float(0.35, 0.7) });
+  }
+  return mat(L.BRICK, rng.pick(BRICK_TINTS), { grime: rng.float(0.3, 0.65) });
+}
+
+function bays(W, minCell, maxCell, margin) {
+  const usable = W - margin * 2;
+  let n = Math.max(1, Math.round(usable / ((minCell + maxCell) / 2)));
+  n = Math.max(1, Math.min(n, Math.floor(usable / minCell) || 1));
+  const cell = usable / n;
+  return { x0: margin, cell, n };
+}
+
+function planRowhouse(p, rng, d, brown) {
+  const W = p.W;
+  const floorsN = rng.int(d.floors[0], d.floors[1]);
+  p.fam = 'row';
+  p.brown = brown;
+  const twoBay = W < 6.1;
+  p.bay = { x0: 0.45, cell: (W - 0.9) / (twoBay ? 2 : 3), n: twoBay ? 2 : 3 };
+  // mirrored pairs: door on the left for even slots
+  p.doorBay = p.fp.slot % 2 === 0 ? 0 : p.bay.n - 1;
+  p.ww = Math.min(1.2, p.bay.cell * 0.56);
+  const fl = [];
+  // shops on commercial streets (Newbury garden-level shops, Charles St); decided up front so a
+  // brownstone shop gets a taller, street-grade garden level that reads from the sidewalk
+  const wantShop = p.shopStreet && new RNG(`shop-${p.seed}`).bool(brown ? 0.8 : 0.7);
+  if (brown) {
+    p.yard = Math.min(3.8, p.D * 0.24);
+    const garden = wantShop ? 2.8 : 1.85;
+    fl.push({ y0: 0, y1: garden, row: { sill: 0.45, h: 1.05, pattern: 1, lintel: 'flat' } });
+    const parlorH = rng.float(3.7, 4.1);
+    fl.push({ y0: garden, y1: garden + parlorH, row: { sill: 0.42, h: 2.55, pattern: 1, lintel: 'hood' } });
+    let y = garden + parlorH;
+    for (let i = 2; i < floorsN; i++) {
+      const h = i === floorsN - 1 ? 3.0 : 3.3;
+      fl.push({ y0: y, y1: y + h, row: { sill: 0.78, h: i === floorsN - 1 ? 1.6 : 1.95, pattern: 1, lintel: rng.bool(0.5) ? 'key' : 'flat' } });
+      y += h;
+    }
+    p.floors = fl;
+    p.corniceH = 0.9;
+    p.H = y + p.corniceH * 0.75;
+    p.isBrownstone = rng.bool(0.58);
+    p.wall = p.isBrownstone ? mat(L.ASHLAR, rng.pick(BROWNSTONE), { grime: rng.float(0.35, 0.6) }) : pickBrick(rng, 0.08);
+    p.stone = p.isBrownstone ? p.wall : mat(L.ASHLAR, rng.pick(BROWNSTONE), { grime: 0.5 });
+    p.trim = p.isBrownstone ? p.wall : rng.bool(0.6) ? p.stone : mat(L.PAINT, rng.pick([PAINT.black, PAINT.green, PAINT.brown, PAINT.cream]), { grime: 0.3 });
+    p.frame = rng.weighted([[FRAME.black, 4], [FRAME.white, 2], [FRAME.brown, 2], [FRAME.green, 1.5], [FRAME.cream, 1]]);
+    p.roof = rng.bool(0.45) ? 'mansard' : 'flat';
+    p.bow = rng.bool(0.6) && !twoBay && !wantShop ? { type: rng.bool(0.6) ? 'bow' : 'bay', proj: rng.float(1.0, 1.35), top: rng.bool(0.5) ? fl.length - 1 : fl.length - 2 } : null;
+    p.stoop = { rise: garden, bay: p.doorBay };
+    p.doorFloor = 1;
+    p.doorColor = rng.pick(DOOR_COLORS);
+    p.shutters = false;
+    p.boxes = rng.bool(0.15);
+    p.curtainP = 0.75;
+    p.litP = 0.62;
+  } else {
+    p.yard = 0;
+    const g = rng.float(3.2, 3.5);
+    fl.push({ y0: 0, y1: g, row: { sill: 1.0, h: 1.75, pattern: 3, lintel: 'flat' } });
+    let y = g;
+    for (let i = 1; i < floorsN; i++) {
+      const top = i === floorsN - 1;
+      const h = i === 1 ? rng.float(3.3, 3.6) : top ? 2.8 : 3.1;
+      fl.push({ y0: y, y1: y + h, row: { sill: i === 1 ? 0.55 : 0.75, h: i === 1 ? 2.25 : top ? 1.45 : 1.8, pattern: 3, lintel: 'flat' } });
+      y += h;
+    }
+    p.floors = fl;
+    p.corniceH = 0.55;
+    p.H = y + 0.45;
+    p.wall = pickBrick(rng, 0.1);
+    p.stone = mat(L.GRANITE, rng.pick(GRANITE), { grime: 0.4 });
+    p.trim = mat(L.PAINT, PAINT.white, { grime: 0.25 });
+    p.frame = rng.weighted([[FRAME.white, 4], [FRAME.black, 2], [FRAME.cream, 1]]);
+    p.roof = rng.weighted([['flat', 4], ['gable', 3], ['mansard', 1]]);
+    p.bow = rng.bool(0.18) && !twoBay ? { type: 'bow', proj: rng.float(0.9, 1.2), top: fl.length - 1 } : null;
+    p.stoop = { rise: 0.6, bay: p.doorBay };
+    p.doorFloor = 0;
+    p.doorColor = rng.pick(DOOR_COLORS);
+    p.shutters = rng.bool(0.72);
+    p.shutterColor = rng.weighted([[PAINT.black, 5], [PAINT.green, 3], [PAINT.brown, 1]]);
+    p.boxes = rng.bool(0.5);
+    p.curtainP = 0.8;
+    p.litP = 0.6;
+  }
+  p.mansardH = 3.0;
+  p.chimneys = [];
+  const nCh = rng.int(1, 2);
+  for (let i = 0; i < nCh; i++) p.chimneys.push({ x: rng.bool() ? 0 : p.W, z: -(p.D - p.yard) * (i === 0 ? 0.22 : 0.7), h: rng.float(1.3, 2.4) });
+  p.roofStuff = { hatch: rng.bool(0.6), skylight: rng.bool(0.4), hvac: rng.bool(0.25), tank: false, antenna: rng.bool(0.15) };
+  p.top = p.H + (p.roof === 'mansard' ? p.mansardH : p.roof === 'gable' ? (p.D - p.yard) * 0.25 : 0.35);
+  if (wantShop) {
+    p.shop = { sign: -1, awning: rng.bool(0.6) ? rng.int(0, 6) : -1, blade: rng.bool(0.5) ? rng.int(0, 15) : -1 };
+    if (!brown) {
+      // federal storefront replaces ground-floor windows
+      p.floors[0].row = null;
+    }
+  }
+}
+
+function planTenement(p, rng, d) {
+  p.fam = 'block';
+  const floorsN = rng.int(d.floors[0], d.floors[1]);
+  const W = p.W;
+  p.bay = bays(W, 2.2, 2.8, 0.55);
+  p.ww = Math.min(1.15, p.bay.cell * 0.5);
+  const g = rng.float(3.8, 4.3);
+  const fl = [{ y0: 0, y1: g, row: null }];
+  let y = g;
+  const pattern = rng.weighted([[1, 3], [2, 3], [3, 1]]);
+  for (let i = 1; i < floorsN; i++) {
+    const h = 3.0;
+    fl.push({ y0: y, y1: y + h, row: { sill: 0.8, h: 1.7, pattern, lintel: rng.bool(0.5) ? 'arch' : 'flat' } });
+    y += h;
+  }
+  p.floors = fl;
+  p.corniceH = 0.95;
+  p.H = y + 0.8;
+  p.wall = pickBrick(rng, 0.28);
+  p.stone = mat(L.ASHLAR, rng.pick(LIMESTONE), { grime: 0.6 });
+  p.trim = mat(L.PAINT, rng.pick([PAINT.cream, PAINT.grey, PAINT.green, PAINT.oxblood, PAINT.tan, PAINT.sage, PAINT.white]), { grime: 0.45 });
+  p.iron = mat(L.IRON, T(0.13, 0.13, 0.13), { grime: 0.3 });
+  p.frame = rng.weighted([[FRAME.white, 3], [FRAME.brown, 2], [FRAME.black, 1], [FRAME.green, 1]]);
+  p.cornice = 'bracket';
+  p.fireEscape = rng.bool(0.6) && floorsN >= 4 && p.bay.n >= 2 ? { b0: 0, b1: Math.min(p.bay.n - 1, 1 + rng.int(0, 1)) } : null;
+  p.shop = { sign: -1, awning: rng.bool(0.7) ? rng.int(0, 6) : -1, blade: rng.bool(0.45) ? rng.int(0, 15) : -1 };
+  p.doorSide = rng.bool() ? 'left' : 'right';
+  p.roof = 'flat';
+  p.parapet = 0.6;
+  p.chimneys = rng.bool(0.6) ? [{ x: rng.float(0.5, W - 0.5), z: -1.5, h: 1.6 }] : [];
+  p.roofStuff = { hatch: true, skylight: rng.bool(0.3), hvac: rng.bool(0.3), tank: rng.bool(0.22), antenna: rng.bool(0.35) };
+  p.curtainP = 0.7;
+  p.litP = 0.6;
+  p.groundKind = KIND.shop;
+  p.top = p.H + p.parapet;
+}
+
+function planBlock(p, rng, d) {
+  p.fam = 'block';
+  const st = p.style;
+  let floorsN = rng.int(d.floors[0], d.floors[1]);
+  if (st === 'classic_commercial' && rng.bool(0.3)) floorsN = Math.min(d.floors[1], floorsN + 3);
+  const W = p.W;
+  const classic = st === 'classic_commercial' || (st === 'campus' && rng.bool(0.45)) || (st === 'civic' && rng.bool(0.3));
+  const concrete = st === 'civic' && !classic;
+  p.classic = classic;
+  p.concrete = concrete;
+  p.bay = bays(W, classic ? 2.6 : 2.4, classic ? 3.4 : 3.2, classic ? 1.0 : 0.7);
+  p.ww = p.bay.cell * (concrete ? 0.62 : st === 'brick_commercial' ? 0.6 : 0.5);
+  const baseFloors = classic ? (floorsN > 7 ? 2 : 1) : 1;
+  const g = rng.float(4.2, 5.0);
+  const fl = [];
+  let y = 0;
+  const pattern = concrete ? 6 : st === 'brick_commercial' ? rng.weighted([[1, 2], [5, 2], [4, 1]]) : rng.weighted([[1, 3], [5, 1]]);
+  for (let i = 0; i < floorsN; i++) {
+    const h = i === 0 ? g : i < baseFloors ? 4.0 : rng.float(3.3, 3.5) * 0 + 3.4;
+    let row = { sill: 0.85, h: h - 1.65, pattern, lintel: classic ? 'key' : st === 'brick_commercial' ? 'arch' : 'none' };
+    if (i === 0) row = null;
+    else if (i < baseFloors) row = { sill: 0.6, h: h - 1.4, pattern: 5, arch: classic ? 1 : 0, lintel: 'none' };
+    fl.push({ y0: y, y1: y + h, row });
+    y += h;
+  }
+  if (concrete) for (const f of fl) if (f.row) Object.assign(f.row, { sill: 1.0, h: f.y1 - f.y0 - 1.3, lintel: 'none' });
+  p.floors = fl;
+  p.baseFloors = baseFloors;
+  p.corniceH = classic ? 1.4 : 0.8;
+  p.H = y + (classic ? 1.2 : 0.7);
+  if (concrete) {
+    p.wall = mat(L.CONCRETE, T(1.1, 1.06, 1.0), { grime: 0.6 });
+    p.stone = p.wall;
+    p.trim = p.wall;
+  } else if (classic) {
+    p.wall = rng.bool(0.7) ? mat(L.ASHLAR, rng.pick(LIMESTONE), { grime: rng.float(0.45, 0.7) }) : mat(L.BRICK, rng.pick(BRICK_RECOLOR.slice(0, 2))[0], { rec: 1, grime: 0.5 });
+    p.stone = mat(L.ASHLAR, rng.pick(LIMESTONE), { grime: 0.55 });
+    p.trim = p.stone;
+  } else {
+    p.wall = pickBrick(rng, 0.2);
+    p.stone = mat(L.ASHLAR, rng.pick(LIMESTONE), { grime: 0.55 });
+    p.trim = rng.bool(0.5) ? p.stone : p.wall;
+  }
+  p.base = classic || rng.bool(0.4) ? mat(L.GRANITE, rng.pick(GRANITE), { grime: 0.45 }) : p.wall;
+  p.frame = concrete ? FRAME.bronze : rng.weighted([[FRAME.black, 2], [FRAME.white, 2], [FRAME.bronze, 2], [FRAME.green, 1]]);
+  p.cornice = concrete ? 'none' : classic ? 'stone' : 'corbel';
+  p.pilasters = st === 'brick_commercial' && rng.bool(0.55);
+  p.fins = concrete;
+  p.roof = 'flat';
+  p.parapet = concrete ? 1.1 : 0.9;
+  const retail = p.retail && st !== 'civic' && st !== 'campus';
+  p.shop = retail ? { sign: -1, awning: rng.bool(0.45) ? rng.int(0, 6) : -1, blade: rng.bool(0.35) ? rng.int(0, 15) : -1 } : null;
+  p.groundKind = retail ? KIND.shop : KIND.hall;
+  p.portico = st === 'campus' && classic && W > 22 && rng.bool(0.6);
+  p.chimneys = [];
+  p.roofStuff = { hatch: true, skylight: false, hvac: true, tank: st === 'brick_commercial' && rng.bool(0.3), antenna: rng.bool(0.3), bulkhead: floorsN > 6 };
+  p.curtainP = st === 'campus' || st === 'civic' ? 0.4 : 0.5;
+  p.litP = st === 'brick_commercial' ? 0.55 : 0.45;
+  p.officeRows = st !== 'brick_commercial';
+  p.top = p.H + p.parapet;
+}
+
+function planTower(p, rng, d) {
+  p.fam = 'tower';
+  const st = p.style;
+  const [f0, f1] = d.floors;
+  let floorsN;
+  if (st === 'skyscraper') floorsN = Math.round(f0 + (f1 - f0) * Math.pow(rng.next(), 1.6));
+  else if (st === 'highrise') floorsN = rng.bool(0.4) ? Math.round(f0 + (f1 - f0) * Math.pow(rng.next(), 1.4)) : rng.int(f0, Math.min(f1, f0 + 8));
+  else floorsN = rng.int(f0, f1);
+  // keep towers proportionate to their footprint
+  const minSide = Math.min(p.W, p.D);
+  floorsN = Math.max(f0, Math.min(floorsN, Math.floor((minSide * 7) / 3.8)));
+  const fh = st === 'midrise_modern' ? 3.1 : 3.8;
+  const baseH = rng.float(5.5, 7.5);
+  const skins = {
+    skyscraper: [['curtain', 5], ['grid', 3], ['ribbon', 2]],
+    highrise: [['curtain', 3], ['grid', 3], ['ribbon', 2], ['punched', 2]],
+    glass_modern: [['curtain', 6], ['grid', 2], ['ribbon', 1]],
+    midrise_modern: [['punched', 4], ['ribbon', 3], ['grid', 2]],
+  }[st];
+  const skin = rng.weighted(skins);
+  p.skin = skin;
+  p.fh = fh;
+  p.floorsN = floorsN;
+  // tiers with setbacks
+  const totalH = baseH + (floorsN - 1) * fh;
+  const tiers = [];
+  const inset0 = st === 'midrise_modern' ? 0 : rng.float(0, 1.5);
+  let x0 = inset0, x1 = p.W - inset0, z0 = -p.D + inset0, z1 = -inset0;
+  const podium = st !== 'midrise_modern' && rng.bool(0.55) && floorsN > 10;
+  let y = 0;
+  if (podium) {
+    const pf = rng.int(2, 4);
+    const ph = baseH + (pf - 1) * fh;
+    tiers.push({ x0: 0, x1: p.W, z0: -p.D, z1: 0, y0: 0, y1: ph, skin: 'podium', base: true });
+    y = ph;
+    const ins = Math.min(5, minSide * 0.12);
+    x0 = ins;
+    x1 = p.W - ins;
+    z0 = -p.D + ins;
+    z1 = -ins * rng.float(0.6, 1.2);
+  }
+  const nSet = floorsN > 28 ? rng.int(1, 2) : floorsN > 16 && rng.bool(0.5) ? 1 : 0;
+  const segH = (totalH - y) / (nSet + 1);
+  for (let k = 0; k <= nSet; k++) {
+    const y1 = k === nSet ? totalH : y + Math.round(segH / fh) * fh;
+    tiers.push({ x0, x1, z0, z1, y0: y, y1, skin, base: y === 0 });
+    y = y1;
+    const sx = Math.min((x1 - x0) * 0.12, rng.float(1.5, 4)), sz = Math.min((z1 - z0) * 0.12, rng.float(1.5, 4));
+    x0 += sx;
+    x1 -= sx;
+    z0 += sz;
+    z1 -= sz * rng.float(0.5, 1.2);
+  }
+  p.tiers = tiers;
+  p.H = totalH;
+  p.baseH = baseH;
+  const glassTint = rng.int(0, 4);
+  p.glassTint = glassTint;
+  const cladding = {
+    grid: rng.pick([mat(L.ASHLAR, T(1.15, 1.08, 0.95), { grime: 0.35 }), mat(L.CONCRETE, T(1.3, 1.25, 1.15), { grime: 0.3 }), mat(L.GRANITE, rng.pick(GRANITE), { grime: 0.3 }), mat(L.PANEL, T(1.3, 1.3, 1.32), { grime: 0.15 })]),
+    ribbon: rng.pick([mat(L.CONCRETE, T(1.25, 1.2, 1.1), { grime: 0.4 }), mat(L.PANEL, T(1.2, 1.2, 1.25), { grime: 0.15 }), mat(L.BRICK, rng.pick(BRICK_TINTS), { grime: 0.3 }), mat(L.GRANITE, T(0.6, 0.58, 0.58), { grime: 0.2 })]),
+    punched: rng.pick([pickBrick(rng, 0.3), mat(L.CONCRETE, T(1.2, 1.15, 1.05), { grime: 0.45 }), mat(L.STUCCO, T(1.1, 1.05, 0.95), { grime: 0.35 })]),
+    curtain: mat(L.PANEL, rng.pick([T(0.25, 0.27, 0.3), T(1.2, 1.2, 1.22), T(0.35, 0.28, 0.2)]), { grime: 0.1 }),
+  };
+  p.clad = cladding[skin];
+  p.mullion = mat(L.PANEL, rng.pick([T(1.25, 1.25, 1.28), T(0.3, 0.3, 0.32), T(0.45, 0.36, 0.26)]), { grime: 0.05 });
+  p.base = rng.bool(0.6) ? mat(L.POLISHED, rng.pick([T(0.8, 0.8, 0.8), T(1.2, 1.0, 0.95), T(0.55, 0.55, 0.58)]), { grime: 0.1 }) : mat(L.GRANITE, rng.pick(GRANITE), { grime: 0.25 });
+  p.frame = skin === 'punched' ? rng.pick([FRAME.alu, FRAME.bronze, FRAME.white]) : skin === 'curtain' ? FRAME.alu : rng.pick([FRAME.alu, FRAME.bronze]);
+  p.cellW = skin === 'curtain' ? 1.5 : skin === 'punched' ? rng.float(2.6, 3.4) : skin === 'grid' ? rng.float(1.5, 2.2) : 1.5;
+  p.balconies = st === 'midrise_modern' && skin !== 'curtain' && rng.bool(0.5);
+  p.crown = st !== 'midrise_modern' && floorsN > 14 ? rng.weighted([['penthouse', 4], ['spire', 1], ['slant', 1]]) : 'penthouse';
+  const retail = p.retail || st === 'glass_modern';
+  p.shop = retail && rng.bool(0.6) ? { sign: -1, awning: -1, blade: -1 } : null;
+  p.kind = st === 'midrise_modern' || (st === 'highrise' && skin === 'punched') ? KIND.res : KIND.office;
+  p.litP = p.kind === KIND.office ? 0.5 : 0.6;
+  p.curtainP = p.kind === KIND.res ? 0.7 : 0.3;
+  p.roofStuff = { hvac: true, antenna: rng.bool(0.5), tank: false };
+  p.top = totalH + 4;
+}
+
+/** After all plans exist: record neighbor heights so party walls are only built where exposed. */
+export function linkNeighbors(plans) {
+  const byRun = new Map();
+  for (const p of plans) {
+    const k = p.fp.run;
+    if (!byRun.has(k)) byRun.set(k, []);
+    byRun.get(k).push(p);
+  }
+  for (const list of byRun.values()) {
+    list.sort((a, b) => a.fp.slot - b.fp.slot);
+    for (let i = 0; i < list.length; i++) {
+      const p = list[i];
+      const l = list[i - 1], r = list[i + 1];
+      p.neighborL = l && !p.endL ? Math.min(l.H, p.top) : 0;
+      p.neighborR = r && !p.endR ? Math.min(r.H, p.top) : 0;
+      p.nbYardL = l ? l.yard : 0;
+      p.nbYardR = r ? r.yard : 0;
+    }
+  }
+}
+
+// =================================================================================================
+// EMISSION HELPERS
+// =================================================================================================
+
+function winData(p, kind, pattern, frame, floorIdx, rd, extra = {}) {
+  const W = [0, p.seed + floorIdx * 7.31 + (extra.seedOff || 0), kind, flagsOf(pattern, frame, extra.arch || 0, extra.solid || 0, extra.tint || 0)];
+  const W2 = [p.horizonY, extra.litP ?? p.litP, extra.depth ?? (kind === KIND.office ? 7 : kind === KIND.shop ? 6 : 4.5), p.curtainP];
+  return { W, W2 };
+}
+
+/** Beam (square section `s`) between two local points in frame F. */
+function beam(f, F, ax, ay, az, bx, by, bz, s, m) {
+  // build an orthonormal basis around the beam axis
+  let dx = bx - ax, dy = by - ay, dz = bz - az;
+  const len = Math.hypot(dx, dy, dz);
+  if (len < 1e-4) return;
+  dx /= len;
+  dy /= len;
+  dz /= len;
+  let ux = 0, uy = 1, uz = 0;
+  if (Math.abs(dy) > 0.9) {
+    ux = 1;
+    uy = 0;
+  }
+  // v = d x u, u' = v x d
+  let vx = dy * uz - dz * uy, vy = dz * ux - dx * uz, vz = dx * uy - dy * ux;
+  const vl = Math.hypot(vx, vy, vz);
+  vx /= vl;
+  vy /= vl;
+  vz /= vl;
+  ux = vy * dz - vz * dy;
+  uy = vz * dx - vx * dz;
+  uz = vx * dy - vy * dx;
+  const h = s / 2;
+  const corners = [
+    [-1, -1],
+    [1, -1],
+    [1, 1],
+    [-1, 1],
+  ];
+  const P = (c, t) => {
+    const [a, b] = corners[c];
+    const bx_ = t ? bx : ax, by_ = t ? by : ay, bz_ = t ? bz : az;
+    return [bx_ + (ux * a + vx * b) * h, by_ + (uy * a + vy * b) * h, bz_ + (uz * a + vz * b) * h];
+  };
+  for (let c = 0; c < 4; c++) {
+    const c2 = (c + 1) % 4;
+    const [a0, b0] = corners[c], [a1, b1] = corners[c2];
+    const nx = (ux * (a0 + a1) + vx * (b0 + b1)) * 0.5, ny = (uy * (a0 + a1) + vy * (b0 + b1)) * 0.5, nz = (uz * (a0 + a1) + vz * (b0 + b1)) * 0.5;
+    const nl = Math.hypot(nx, ny, nz) || 1;
+    f.quadL(F, [P(c, 0), P(c2, 0), P(c2, 1), P(c, 1)], [nx / nl, ny / nl, nz / nl], m, [0, 0, s, 0, s, len, 0, len]);
+  }
+}
+
+/** Ordering check: quad P(c,0),P(c2,0),P(c2,1),P(c,1) may be inward; flip using the normal. */
+
+function railing(f, F, x0, x1, y, z, h, m, spacing = 0.13) {
+  // top rail, bottom rail, balusters along x at depth z
+  const len = x1 - x0;
+  f.box(F, x0, x1, y + h - 0.045, y + h, z - 0.025, z + 0.025, m, 63);
+  f.box(F, x0, x1, y + 0.08, y + 0.11, z - 0.015, z + 0.015, m, 1 | 2 | 4 | 16 | 32);
+  const n = Math.max(2, Math.round(len / spacing));
+  for (let i = 0; i <= n; i++) {
+    const x = x0 + (len * i) / n;
+    f.box(F, x - 0.011, x + 0.011, y, y + h - 0.045, z - 0.011, z + 0.011, m, 1 | 2 | 16 | 32);
+  }
+}
+/** Railing running along z (perpendicular to the facade) at x. */
+function railingZ(f, F, x, za, zb, y, h, m, spacing = 0.13) {
+  const z0 = Math.min(za, zb), z1 = Math.max(za, zb);
+  f.box(F, x - 0.025, x + 0.025, y + h - 0.045, y + h, z0, z1, m, 63);
+  const n = Math.max(2, Math.round((z1 - z0) / spacing));
+  for (let i = 0; i <= n; i++) {
+    const z = z0 + ((z1 - z0) * i) / n;
+    f.box(F, x - 0.011, x + 0.011, y, y + h - 0.045, z - 0.011, z + 0.011, m, 1 | 2 | 16 | 32);
+  }
+}
+
+// cornice profiles: [z, y] from the wall outward/up, back to wall
+const PROFILES = {
+  bracket: [[0, 0], [0.07, 0], [0.07, 0.06], [0.05, 0.08], [0.05, 0.5], [0.14, 0.52], [0.14, 0.58], [0.55, 0.64], [0.57, 0.7], [0.57, 0.82], [0.64, 0.86], [0.64, 0.92], [0, 0.92]],
+  stone: [[0, 0], [0.12, 0], [0.12, 0.1], [0.08, 0.14], [0.08, 0.62], [0.2, 0.66], [0.2, 0.74], [0.95, 0.84], [0.98, 0.94], [0.98, 1.12], [1.1, 1.2], [1.1, 1.3], [0, 1.3]],
+  corbel: [[0, 0], [0.06, 0], [0.06, 0.15], [0.12, 0.15], [0.12, 0.3], [0.18, 0.3], [0.18, 0.45], [0.26, 0.45], [0.26, 0.62], [0, 0.62]],
+  simple: [[0, 0], [0.08, 0], [0.08, 0.2], [0.22, 0.26], [0.24, 0.4], [0, 0.4]],
+  hood: [[0, 0], [0.06, 0], [0.06, 0.24], [0.16, 0.26], [0.17, 0.34], [0, 0.34]],
+  course: [[0, 0], [0.07, 0], [0.07, 0.06], [0.1, 0.1], [0.1, 0.22], [0, 0.22]],
+  sillcourse: [[0, 0], [0.06, 0], [0.08, 0.1], [0.08, 0.14], [0, 0.14]],
+};
+function profH(name) {
+  const pr = PROFILES[name];
+  return pr[pr.length - 1][1];
+}
+
+// =================================================================================================
+// FACADE GRID (punched windows with real reveals)
+// =================================================================================================
+
+/**
+ * spec: { W, x0, cell, n, ww, wall, stone, trim, frame, kind, reveal, floors:[{y0,y1,row,fi}],
+ *         skip(fi, bay) -> 'hide' | 'solid' | null, custom: [{fi, xa, xb, fn}] }
+ */
+function facadeGrid(E, p, F, s) {
+  const f = E.f;
+  const lod0 = E.lod0;
+  const wallR = withAO(s.wall, 0.72);
+  for (const fl of s.floors) {
+    const { y0, y1, row, fi } = fl;
+    const cust = (s.custom || []).filter((c) => c.fi === fi);
+    if (!row) {
+      // solid floor (maybe with custom openings, e.g. a storefront)
+      if (!cust.length) f.rect(F, 0, s.W, y0, y1, 0, s.wall, s.uo);
+      else {
+        let prev = 0;
+        for (const c of cust.sort((a, b) => a.xa - b.xa)) {
+          f.rect(F, prev, c.xa, y0, y1, 0, s.wall, s.uo);
+          if (c.top != null) f.rect(F, c.xa, c.xb, Math.min(y1, c.top), y1, 0, s.wall, s.uo);
+          c.fn(E, F, c.xa, c.xb, y0, Math.min(y1, c.top ?? y1));
+          prev = c.xb;
+        }
+        f.rect(F, prev, s.W, y0, y1, 0, s.wall, s.uo);
+      }
+      continue;
+    }
+    const wy0 = y0 + row.sill, wy1 = Math.min(y1 - 0.12, wy0 + row.h);
+    const ww = row.ww || s.ww;
+    // openings
+    const opens = [];
+    for (let i = 0; i < s.n; i++) {
+      const sk = s.skip ? s.skip(fi, i) : null;
+      if (sk === 'hide') continue;
+      const xc = s.x0 + (i + 0.5) * s.cell;
+      if (sk === 'solid') continue;
+      opens.push({ xa: xc - ww / 2, xb: xc + ww / 2, i, win: true });
+    }
+    for (const c of cust) opens.push({ xa: c.xa, xb: c.xb, c });
+    opens.sort((a, b) => a.xa - b.xa);
+    // hidden bays (behind a bow) leave the wall out entirely
+    const hidden = [];
+    if (s.skip) for (let i = 0; i < s.n; i++) if (s.skip(fi, i) === 'hide') hidden.push([s.x0 + i * s.cell, s.x0 + (i + 1) * s.cell]);
+    const segs = (a, b, ya, yb, list) => {
+      // emit [a,b] minus hidden & given ranges
+      const cuts = [...hidden, ...(list || [])].sort((u, v) => u[0] - v[0]);
+      let x = a;
+      for (const [ca, cb] of cuts) {
+        if (cb <= x || ca >= b) continue;
+        if (ca > x) f.rect(F, x, ca, ya, yb, 0, s.wall, s.uo);
+        x = Math.max(x, cb);
+      }
+      if (x < b) f.rect(F, x, b, ya, yb, 0, s.wall, s.uo);
+    };
+    const custRanges = cust.map((c) => [c.xa, c.xb]);
+    segs(0, s.W, y0, wy0, custRanges);
+    segs(0, s.W, wy1, y1, custRanges);
+    // piers
+    let prev = 0;
+    for (const o of opens) {
+      if (o.xa > prev) segs(prev, o.xa, wy0, wy1, null);
+      prev = Math.max(prev, o.xb);
+    }
+    if (prev < s.W) segs(prev, s.W, wy0, wy1, null);
+    for (const o of opens) {
+      if (o.c) {
+        // custom openings occupy the whole floor height
+        f.rect(F, o.xa, o.xb, o.c.top ?? y1, y1, 0, s.wall, s.uo);
+        o.c.fn(E, F, o.xa, o.xb, y0, o.c.top ?? y1);
+        continue;
+      }
+      windowUnit(E, p, F, s, row, fi, o.i, o.xa, o.xb, wy0, wy1, y0, y1, wallR);
+    }
+  }
+}
+
+function windowUnit(E, p, F, s, row, fi, bayI, xa, xb, wy0, wy1, y0, y1, wallR) {
+  const f = E.f;
+  const rd = s.reveal ?? 0.16;
+  const arch = row.arch ? 1 : 0;
+  const ww = xb - xa;
+  let springY = wy1;
+  if (arch) {
+    springY = wy1 - ww / 2;
+    archSpandrel(f, F, xa, xb, springY, wy1, s.wall, s.uo);
+  }
+  // reveals
+  f.quadL(F, [[xa, wy0, 0], [xa, wy0, -rd], [xa, springY, -rd], [xa, springY, 0]], [1, 0, 0], wallR, [0, wy0, rd, wy0, rd, springY, 0, springY]);
+  f.quadL(F, [[xb, wy0, -rd], [xb, wy0, 0], [xb, springY, 0], [xb, springY, -rd]], [-1, 0, 0], wallR, [0, wy0, rd, wy0, rd, springY, 0, springY]);
+  if (arch) archReveal(f, F, xa, xb, springY, rd, wallR);
+  else f.quadL(F, [[xa, wy1, -rd], [xb, wy1, -rd], [xb, wy1, 0], [xa, wy1, 0]], [0, -1, 0], wallR, [xa, 0, xb, 0, xb, rd, xa, rd]);
+  const hasSill = row.sillStone !== false && s.stone;
+  if (!hasSill) f.quadL(F, [[xa, wy0, 0], [xb, wy0, 0], [xb, wy0, -rd], [xa, wy0, -rd]], [0, 1, 0], wallR, [xa, 0, xb, 0, xb, rd, xa, rd]);
+  // glass
+  const kind = row.kind ?? s.kind ?? KIND.res;
+  const { W, W2 } = winData(p, kind, row.pattern ?? 1, s.frame, fi, rd, { arch });
+  W[0] = wy0 - y0;
+  const cellH = y1 - y0;
+  E.w.rect(F, xa, xb, wy0, wy1, -rd, s.x0, y0, [s.cell, cellH, ww, wy1 - wy0], W, W2);
+  if (!E.lod0) return;
+  // sill
+  if (hasSill) f.box(F, xa - 0.07, xb + 0.07, wy0 - 0.1, wy0 + 0.035, -rd, 0.075, s.stone, 4 | 8 | 16 | 1 | 2);
+  // lintel
+  const lt = row.lintel;
+  if (lt === 'flat' || lt === 'key') {
+    f.box(F, xa - 0.1, xb + 0.1, wy1, wy1 + 0.3, 0, 0.055, s.stone, 1 | 2 | 4 | 8 | 16);
+    if (lt === 'key') f.box(F, (xa + xb) / 2 - 0.11, (xa + xb) / 2 + 0.11, wy1 - 0.04, wy1 + 0.36, 0, 0.09, s.stone, 1 | 2 | 4 | 8 | 16);
+  } else if (lt === 'hood') {
+    f.profile(F, xa - 0.18, xb + 0.18, PROFILES.hood.map(([z, y]) => [z, y + wy1 + 0.02]), s.trim);
+    // little console brackets
+    for (const x of [xa - 0.13, xb + 0.05]) f.box(F, x, x + 0.08, wy1 - 0.32, wy1 + 0.02, 0, 0.13, s.trim, 1 | 2 | 8 | 16);
+  } else if (lt === 'arch') {
+    const dark = withAO(s.wall, 0.85);
+    f.box(F, xa - 0.06, xb + 0.06, wy1, wy1 + 0.24, 0, 0.05, dark, 1 | 2 | 4 | 8 | 16);
+  }
+  if (arch && s.stone) {
+    // keystone on arched openings
+    f.box(F, (xa + xb) / 2 - 0.13, (xa + xb) / 2 + 0.13, wy1 - 0.08, wy1 + 0.32, 0, 0.1, s.stone, 1 | 2 | 4 | 8 | 16);
+  }
+  // shutters
+  if (s.shutters && !arch) {
+    const sw = ww * 0.5;
+    const sm = s.shutters;
+    for (const [a, b] of [[xa - sw - 0.04, xa - 0.04], [xb + 0.04, xb + sw + 0.04]]) {
+      f.quadL(F, [[a, wy0, 0.07], [b, wy0, 0.07], [b, wy1, 0.07], [a, wy1, 0.07]], [0, 0, 1], sm, [0, 0, 1, 0, 1, 1, 0, 1]);
+      f.box(F, a, b, wy0, wy1, 0.02, 0.07, withAO(sm, 0.8), 1 | 2 | 4 | 8);
+    }
+  }
+  // window boxes
+  if (s.boxes && row.box) {
+    const bm = s.boxMat;
+    f.box(F, xa - 0.02, xb + 0.02, wy0 - 0.36, wy0 - 0.1, 0.08, 0.32, bm, 1 | 2 | 4 | 8 | 16);
+    f.box(F, xa + 0.02, xb - 0.02, wy0 - 0.1, wy0 + 0.16, 0.1, 0.3, E.foliage, 1 | 2 | 4 | 16);
+  }
+}
+
+function archSpandrel(f, F, xa, xb, ys, yt, m, uo) {
+  const r = (xb - xa) / 2, cx = (xa + xb) / 2;
+  const seg = 8;
+  for (let i = 0; i < seg; i++) {
+    const a0 = Math.PI - (i / seg) * Math.PI, a1 = Math.PI - ((i + 1) / seg) * Math.PI;
+    const p0 = [cx + Math.cos(a0) * r, ys + Math.sin(a0) * r], p1 = [cx + Math.cos(a1) * r, ys + Math.sin(a1) * r];
+    const corner = i < seg / 2 ? [xa, yt] : [xb, yt];
+    // triangle p0, corner, p1 (CCW seen from front)
+    const pts = [[p0[0], p0[1], 0], [p1[0], p1[1], 0], [corner[0], corner[1], 0]];
+    // ensure CCW: (p1-p0) x (c-p0) z-component must be > 0
+    const cz = (p1[0] - p0[0]) * (corner[1] - p0[1]) - (p1[1] - p0[1]) * (corner[0] - p0[0]);
+    const ord = cz > 0 ? pts : [pts[0], pts[2], pts[1]];
+    f.triL(F, ord, [0, 0, 1], m, ord.flatMap(([x, y]) => [x + uo, y]));
+  }
+  // apex triangle between the two halves
+  f.triL(F, [[cx, ys + r, 0], [xb, yt, 0], [xa, yt, 0]], [0, 0, 1], m, [cx + uo, ys + r, xb + uo, yt, xa + uo, yt]);
+}
+function archReveal(f, F, xa, xb, ys, rd, m) {
+  const r = (xb - xa) / 2, cx = (xa + xb) / 2;
+  const seg = 8;
+  for (let i = 0; i < seg; i++) {
+    const a0 = Math.PI - (i / seg) * Math.PI, a1 = Math.PI - ((i + 1) / seg) * Math.PI;
+    const x0 = cx + Math.cos(a0) * r, y0 = ys + Math.sin(a0) * r, x1 = cx + Math.cos(a1) * r, y1 = ys + Math.sin(a1) * r;
+    const am = (a0 + a1) / 2;
+    f.quadL(F, [[x0, y0, -rd], [x1, y1, -rd], [x1, y1, 0], [x0, y0, 0]], [-Math.cos(am), -Math.sin(am), 0], m, [0, 0, 1, 0, 1, rd, 0, rd]);
+  }
+}
+
+/** LOD1 facade: one wall rect + one window quad per floor row (cells outside windows discarded). */
+function facadeFlat(E, p, F, s) {
+  const f = E.f;
+  f.rect(F, 0, s.W, 0, s.H, 0, s.wall, s.uo);
+  for (const fl of s.floors) {
+    const { y0, y1, row, fi } = fl;
+    if (!row) continue;
+    const ww = row.ww || s.ww;
+    const kind = row.kind ?? s.kind ?? KIND.res;
+    const { W, W2 } = winData(p, kind, row.pattern ?? 1, s.frame, fi, 0.1, { arch: row.arch ? 1 : 0 });
+    W[0] = row.sill;
+    const wy0 = y0 + row.sill, wy1 = Math.min(y1 - 0.12, wy0 + row.h);
+    // runs of visible bays
+    let i = 0;
+    while (i < s.n) {
+      while (i < s.n && s.skip && s.skip(fi, i)) i++;
+      if (i >= s.n) break;
+      let j = i;
+      while (j + 1 < s.n && !(s.skip && s.skip(fi, j + 1))) j++;
+      const xa = s.x0 + i * s.cell, xb = s.x0 + (j + 1) * s.cell;
+      E.w.rect(F, xa, xb, wy0, wy1, 0.0, s.x0, y0, [s.cell, y1 - y0, ww, wy1 - wy0], W, W2);
+      i = j + 1;
+    }
+  }
+}
+
+// =================================================================================================
+// STOREFRONT
+// =================================================================================================
+
+function storefront(E, p, F, xa, xb, y0, y1, opt) {
+  const f = E.f, sb = E.s;
+  const h = y1 - y0;
+  const trim = opt.trim;
+  const lod0 = E.lod0;
+  const fasciaB = y1 - 0.95, fasciaT = y1 - 0.12;
+  const glassT = fasciaB;
+  const bulk = 0.5;
+  const recess = 0.14;
+  const w = xb - xa;
+  if (!lod0) {
+    f.rect(F, xa, xb, fasciaB, y1, 0.1, trim);
+    const { W, W2 } = winData(p, KIND.shop, 7, opt.frame, 0, recess, { seedOff: xa * 3.1, depth: 6 });
+    W[0] = 0;
+    E.w.rect(F, xa, xb, y0, fasciaB, 0.1, xa, y0, [w, h, w, fasciaB - y0], W, W2);
+    if (opt.sign >= 0) {
+      const sh = Math.min(0.7, fasciaT - fasciaB - 0.1), sw = Math.min(w * 0.8, sh * 4.4), cx = (xa + xb) / 2;
+      sb.rect(F, cx - sw / 2, cx + sw / 2, (fasciaB + fasciaT) / 2 - sh / 2, (fasciaB + fasciaT) / 2 + sh / 2, 0.16, E.atlas.fascia(opt.sign), 1);
+    }
+    return;
+  }
+  // pilasters
+  const pw = Math.min(0.4, w * 0.08);
+  {
+    const rr = withAO(trim, 0.75);
+    f.quadL(F, [[xa + pw, y0, 0], [xa + pw, y0, -recess], [xa + pw, fasciaB, -recess], [xa + pw, fasciaB, 0]], [1, 0, 0], rr, [0, 0, recess, 0, recess, 1, 0, 1]);
+    f.quadL(F, [[xb - pw, y0, -recess], [xb - pw, y0, 0], [xb - pw, fasciaB, 0], [xb - pw, fasciaB, -recess]], [-1, 0, 0], rr, [0, 0, recess, 0, recess, 1, 0, 1]);
+    f.quadL(F, [[xa + pw, fasciaB, -recess], [xb - pw, fasciaB, -recess], [xb - pw, fasciaB, 0], [xa + pw, fasciaB, 0]], [0, -1, 0], rr, [0, 0, 1, 0, 1, recess, 0, recess]);
+  }
+  f.box(F, xa, xa + pw, y0, fasciaT, 0, 0.14, trim, 1 | 2 | 16);
+  f.box(F, xb - pw, xb, y0, fasciaT, 0, 0.14, trim, 1 | 2 | 16);
+  // fascia board + cap molding
+  f.box(F, xa, xb, fasciaB, fasciaT, 0, 0.1, trim, 8 | 16);
+  f.profile(F, xa - 0.05, xb + 0.05, [[0, 0], [0.16, 0], [0.18, 0.06], [0.22, 0.08], [0.22, 0.14], [0, 0.14]].map(([z, y]) => [z, y + fasciaT - 0.02]), trim);
+  f.rect(F, xa, xb, fasciaT + 0.12, y1, 0, opt.wall, p.uo);
+  // sign
+  if (opt.sign >= 0) {
+    const sh = Math.min(0.7, fasciaT - fasciaB - 0.1);
+    const sw = Math.min(w - 2 * pw - 0.3, sh * 4.4);
+    const cx = (xa + xb) / 2;
+    sb.rect(F, cx - sw / 2, cx + sw / 2, (fasciaB + fasciaT) / 2 - sh / 2, (fasciaB + fasciaT) / 2 + sh / 2, 0.104, E.atlas.fascia(opt.sign), 1);
+    // gooseneck lamps
+    if (w > 3) {
+      for (const lx of [cx - sw * 0.33, cx + sw * 0.33]) {
+        f.box(F, lx - 0.015, lx + 0.015, fasciaT, fasciaT + 0.18, 0.1, 0.13, E.iron, 1 | 2 | 16 | 32);
+        f.box(F, lx - 0.015, lx + 0.015, fasciaT + 0.15, fasciaT + 0.18, 0.1, 0.42, E.iron, 1 | 2 | 4 | 8);
+        sb.quadL(F, [[lx - 0.09, fasciaT + 0.14, 0.34], [lx + 0.09, fasciaT + 0.14, 0.34], [lx + 0.09, fasciaT + 0.14, 0.5], [lx - 0.09, fasciaT + 0.14, 0.5]], [0, -1, 0], E.atlas.lamp, 1);
+      }
+    }
+  }
+  // door position: recessed entrance
+  const doorW = Math.min(1.6, w * 0.3);
+  const doorX = opt.doorAt === 'left' ? xa + pw + 0.2 : opt.doorAt === 'right' ? xb - pw - 0.2 - doorW : (xa + xb) / 2 - doorW / 2;
+  const dz = -1.0;
+  const g0 = xa + pw, g1 = xb - pw;
+  // bulkheads + display glass left/right of the entrance
+  const { W, W2 } = winData(p, opt.kind ?? KIND.shop, 7, opt.frame, 0, recess, { seedOff: xa * 3.1, depth: 6 });
+  const panes = [[g0, doorX], [doorX + doorW, g1]];
+  for (const [a, b] of panes) {
+    if (b - a < 0.3) continue;
+    f.box(F, a, b, y0, y0 + bulk, -recess, 0.0, withAO(trim, 0.9), 4 | 16);
+    f.box(F, a, b, y0 + bulk - 0.05, y0 + bulk + 0.02, -recess, 0.05, trim, 4 | 16 | 1 | 2);
+    const Wl = [bulk, W[1] + a * 0.37, W[2], W[3]];
+    E.w.rect(F, a, b, y0 + bulk, glassT, -recess, a, y0, [b - a, h, b - a, glassT - y0 - bulk], Wl, W2);
+  }
+  // entrance alcove
+  const tile = mat(L.POLISHED, T(0.9, 0.85, 0.8), { grime: 0.4 });
+  f.quadL(F, [[doorX, y0 + 0.01, 0], [doorX + doorW, y0 + 0.01, 0], [doorX + doorW, y0 + 0.01, dz], [doorX, y0 + 0.01, dz]], [0, 1, 0], tile, [0, 0, doorW, 0, doorW, 1, 0, 1]);
+  f.quadL(F, [[doorX, glassT, dz], [doorX + doorW, glassT, dz], [doorX + doorW, glassT, 0], [doorX, glassT, 0]], [0, -1, 0], withAO(trim, 0.6), [0, 0, doorW, 0, doorW, 1, 0, 1]);
+  // alcove side glass
+  const sideW = [0, W[1] + 5.5, W[2], flagsOf(0, opt.frame)];
+  const Fl = F.sub(doorX, 0, dz, -Math.PI / 2); // left side wall of the alcove facing +x
+  E.w.rect(Fl, 0, -dz, y0 + bulk, glassT, 0, 0, y0, [-dz, h, -dz, glassT - y0 - bulk], [bulk, sideW[1], sideW[2], sideW[3]], W2);
+  f.box(Fl, 0, -dz, y0, y0 + bulk, -0.05, 0, trim, 16);
+  const Fr = F.sub(doorX + doorW, 0, 0, Math.PI / 2);
+  E.w.rect(Fr, 0, -dz, y0 + bulk, glassT, 0, 0, y0, [-dz, h, -dz, glassT - y0 - bulk], [bulk, sideW[1] + 2.2, sideW[2], sideW[3]], W2);
+  f.box(Fr, 0, -dz, y0, y0 + bulk, -0.05, 0, trim, 16);
+  // glass door + transom
+  const Wd = [0.05, W[1] + 9.1, opt.kind ?? KIND.shop, flagsOf(5, opt.frame)];
+  E.w.rect(F, doorX, doorX + doorW, y0, glassT, dz, doorX, y0, [doorW, h, doorW - 0.02, glassT - y0 - 0.05], Wd, W2);
+  // awning
+  if (opt.awning >= 0) {
+    const ax0 = xa + 0.05, ax1 = xb - 0.05;
+    const top = fasciaB - 0.02, proj = 1.35, drop = 0.62, val = 0.26;
+    const uv = E.atlas.awning(opt.awning);
+    const vSplit = uv[1] + (uv[3] - uv[1]) * 0.25;
+    sb.quadL(F, [[ax0, top - drop, proj], [ax1, top - drop, proj], [ax1, top, 0.02], [ax0, top, 0.02]], [0, 0.9, 0.43], [uv[0], vSplit, uv[2], uv[3]], 0);
+    sb.quadL(F, [[ax0, top - drop - val, proj], [ax1, top - drop - val, proj], [ax1, top - drop, proj], [ax0, top - drop, proj]], [0, 0, 1], [uv[0], uv[1], uv[2], vSplit], 0);
+    for (const [x, sgn] of [[ax0, -1], [ax1, 1]]) {
+      sb.quadL(F, [[x, top - drop - val, proj], [x, top, 0.02], [x, top, 0.02], [x, top - drop, proj]], [sgn, 0, 0], [uv[0], uv[1], uv[0] + 0.02, vSplit], 0);
+    }
+  }
+  // blade sign
+  if (opt.blade >= 0 && lod0) {
+    const bx = opt.doorAt === 'left' ? xb - 0.35 : xa + 0.35;
+    const by = y1 + 0.35;
+    f.box(F, bx - 0.02, bx + 0.02, by + 0.5, by + 0.55, 0, 1.05, E.iron, 63);
+    f.box(F, bx - 0.02, bx + 0.02, by - 0.3, by + 0.55, 0, 0.06, E.iron, 63);
+    const Fb = F.sub(bx, 0, 0, -Math.PI / 2);
+    sb.rect(Fb, 0.25, 1.0, by - 0.25, by + 0.5, 0, E.atlas.blade(opt.blade), 1);
+  }
+}
+
+// =================================================================================================
+// ROWHOUSES
+// =================================================================================================
+
+function emitRowhouse(p, E) {
+  const f = E.f;
+  const F = p.F;
+  const W = p.W, D = p.Dm, H = p.H;
+  const lod0 = E.lod0;
+  const rng = new RNG(p.seed * 1000);
+  const bay = p.bay;
+  const doorBay = p.doorBay;
+  const brown = p.brown;
+  const doorFi = p.doorFloor;
+  const bow = p.bow;
+  // bow covers all bays except the door bay
+  let bx0 = 0, bx1 = 0;
+  if (bow) {
+    if (doorBay === 0) {
+      bx0 = bay.x0 + bay.cell - 0.05;
+      bx1 = W - 0.25;
+    } else {
+      bx0 = 0.25;
+      bx1 = bay.x0 + (bay.n - 1) * bay.cell + 0.05;
+    }
+  }
+  const inBow = (i) => bow && i !== doorBay;
+  const frameColor = p.frame;
+  const shutterMat = p.shutters ? mat(L.LOUVER, p.shutterColor, { grime: 0.2 }) : null;
+  const floors = p.floors.map((fl, fi) => ({ ...fl, fi }));
+  // shop at ground / garden level
+  const shopOn = !!p.shop;
+  const signIdx = shopOn ? pickSign(E, p) : -1;
+  const spec = {
+    W,
+    H,
+    x0: bay.x0,
+    cell: bay.cell,
+    n: bay.n,
+    ww: p.ww,
+    wall: p.wall,
+    stone: p.stone,
+    trim: p.trim,
+    frame: frameColor,
+    kind: KIND.res,
+    reveal: brown ? 0.2 : 0.17,
+    uo: p.uo,
+    shutters: shutterMat,
+    boxes: p.boxes,
+    boxMat: mat(L.PAINT, rng.pick([PAINT.black, PAINT.green, PAINT.brown]), { grime: 0.3 }),
+    floors,
+    skip: (fi, i) => {
+      if (inBow(i) && fi <= bow.top) return 'hide';
+      if (i === doorBay && fi === doorFi) return 'solid';
+      if (brown && i === doorBay && fi === 0 && !shopOn) return 'solid';
+      return null;
+    },
+    custom: [],
+  };
+  for (const fl of floors) if (fl.row && fl.fi >= 1 && fl.fi <= 2 && p.boxes) fl.row = { ...fl.row, box: true };
+  const doorCx = bay.x0 + (doorBay + 0.5) * bay.cell;
+  const doorW = brown ? Math.min(1.45, bay.cell * 0.78) : Math.min(1.2, bay.cell * 0.68);
+  const dfl = floors[doorFi];
+  const doorTop = brown ? dfl.y0 + 3.05 : dfl.y0 + 2.75;
+  const fedShop = shopOn && !brown;
+  if (!fedShop) spec.custom.push({
+    fi: doorFi,
+    xa: doorCx - doorW / 2,
+    xb: doorCx + doorW / 2,
+    top: Math.min(dfl.y1 - 0.15, doorTop + 0.15),
+    fn: (E2, F2, xa, xb, y0, yt) => doorway(E2, p, F2, xa, xb, brown ? y0 : y0 + 0.62, yt, spec),
+  });
+  if (shopOn) {
+    const sfi = 0;
+    floors[sfi] = { ...floors[sfi], row: null };
+    if (brown) {
+      // garden-level shop spans the non-door bays (under the stoop side)
+      const sx0 = doorBay === 0 ? bay.x0 + bay.cell + 0.1 : 0.15;
+      const sx1 = doorBay === 0 ? W - 0.15 : bay.x0 + (bay.n - 1) * bay.cell - 0.1;
+      spec.custom.push({ fi: 0, xa: sx0, xb: sx1, top: floors[0].y1, fn: (E2, F2, xa, xb, y0, yt) => storefront(E2, p, F2, xa, xb, y0, yt + 0.02, { trim: mat(L.PAINT, rng.pick([PAINT.black, PAINT.green, PAINT.navy, PAINT.oxblood]), { grime: 0.2 }), wall: p.wall, sign: signIdx, awning: -1, blade: p.shop.blade, frame: FRAME.black, doorAt: doorBay === 0 ? 'right' : 'left' }) });
+    } else {
+      spec.custom.push({ fi: 0, xa: 0.1, xb: W - 0.1, top: floors[0].y1 - 0.05, fn: (E2, F2, xa, xb, y0, yt) => storefront(E2, p, F2, xa, xb, y0, yt, { trim: mat(L.PAINT, rng.pick([PAINT.black, PAINT.green, PAINT.navy, PAINT.oxblood, PAINT.cream]), { grime: 0.2 }), wall: p.wall, sign: signIdx, awning: p.shop.awning, blade: p.shop.blade, frame: FRAME.black, doorAt: doorBay === 0 ? 'left' : 'right' }) });
+    }
+  }
+  if (lod0) facadeGrid(E, p, F, spec);
+  else {
+    facadeFlat(E, p, F, spec);
+    if (shopOn) {
+      const c = spec.custom.find((cc) => cc.fi === 0 && cc.xb - cc.xa > 2);
+      if (c) storefront(E, p, F, c.xa, c.xb, 0, c.top, { trim: p.trim, wall: p.wall, sign: signIdx, frame: FRAME.black, awning: -1, blade: -1 });
+    }
+    // door hint
+    if (!fedShop) f.rect(F, doorCx - doorW / 2, doorCx + doorW / 2, dfl.y0 + (brown ? 0 : 0.6), doorTop, 0.12, mat(L.DOOR, p.doorColor, { grime: 0.1 }));
+  }
+
+  // ---- bow / bay front ----
+  if (bow) emitBow(E, p, F, bx0, bx1, spec, floors);
+
+  // ---- cornice ----
+  const corniceY = H - (brown ? profH('bracket') : profH('simple'));
+  const prof = brown ? PROFILES.bracket : PROFILES.simple;
+  const cm = brown ? p.trim : mat(L.PAINT, PAINT.white, { grime: 0.3 });
+  if (lod0) {
+    f.profile(F, 0, W, prof.map(([z, y]) => [z, y + corniceY]), cm, (p.neighborL >= H - 0.2 ? 0 : 1) | (p.neighborR >= H - 0.2 ? 0 : 2));
+    if (brown) {
+      for (let x = 0.35; x < W - 0.2; x += W / Math.max(3, Math.round(W / 1.1))) {
+        f.box(F, x - 0.07, x + 0.07, corniceY + 0.1, corniceY + 0.6, 0.05, 0.5, cm, 1 | 2 | 8 | 16);
+      }
+    } else {
+      // dentils
+      for (let x = 0.1; x < W - 0.1; x += 0.16) f.box(F, x, x + 0.08, corniceY + 0.12, corniceY + 0.2, 0.06, 0.15, cm, 1 | 2 | 8 | 16);
+    }
+  } else {
+    f.box(F, 0, W, corniceY, H, 0, brown ? 0.6 : 0.24, cm, 4 | 8 | 16 | 1 | 2);
+  }
+
+  // ---- mass: side walls, back, roof ----
+  massWalls(E, p, F, W, D, H);
+  roofs(E, p, F, W, D, H, bay);
+
+  // ---- stoop, yard, fence ----
+  if (!fedShop) emitStoop(E, p, F, doorCx, doorW);
+}
+
+function pickSign(E, p) {
+  const th = E.atlas.themed;
+  let list = th.generic;
+  if (p.district === 'northend') list = th.italian;
+  else if (p.district === 'chinatown') list = th.chinatown;
+  return list[(p.index * 7 + Math.floor(p.seed)) % list.length];
+}
+
+function doorway(E, p, F, xa, xb, ys, yt, spec) {
+  const f = E.f;
+  const brown = p.brown;
+  const lod0 = E.lod0;
+  const w = xb - xa;
+  const rd = 0.42;
+  const doorH = Math.min(yt - ys - 0.55, brown ? 2.55 : 2.25);
+  const dm = mat(L.DOOR, p.doorColor, { grime: 0.15 });
+  const wallR = withAO(spec.wall, 0.7);
+  // below the door sill (stoop landing area) solid wall
+  if (brown) f.rect(F, xa, xb, p.floors[1].y0, ys, 0, spec.wall, p.uo);
+  else f.rect(F, xa, xb, 0, ys, 0, spec.wall, p.uo);
+  // reveal
+  f.quadL(F, [[xa, ys, 0], [xa, ys, -rd], [xa, yt, -rd], [xa, yt, 0]], [1, 0, 0], wallR, [0, ys, rd, ys, rd, yt, 0, yt]);
+  f.quadL(F, [[xb, ys, -rd], [xb, ys, 0], [xb, yt, 0], [xb, yt, -rd]], [-1, 0, 0], wallR, [0, ys, rd, ys, rd, yt, 0, yt]);
+  f.quadL(F, [[xa, yt, -rd], [xb, yt, -rd], [xb, yt, 0], [xa, yt, 0]], [0, -1, 0], wallR, [xa, 0, xb, 0, xb, rd, xa, rd]);
+  f.quadL(F, [[xa, ys, 0], [xb, ys, 0], [xb, ys, -rd], [xa, ys, -rd]], [0, 1, 0], withAO(spec.stone || spec.wall, 0.8), [xa, 0, xb, 0, xb, rd, xa, rd]);
+  // door leaves (double door on brownstones)
+  const leaves = brown && w > 1.2 ? 2 : 1;
+  const lw = w / leaves;
+  for (let k = 0; k < leaves; k++) {
+    const a = xa + k * lw, b = a + lw;
+    f.quadL(F, [[a, ys, -rd], [b, ys, -rd], [b, ys + doorH, -rd], [a, ys + doorH, -rd]], [0, 0, 1], dm, [0, 0, 1, 0, 1, 1, 0, 1]);
+  }
+  // transom / fanlight
+  const tY0 = ys + doorH + 0.06, tY1 = yt - 0.04;
+  if (tY1 - tY0 > 0.2) {
+    f.box(F, xa, xb, ys + doorH, tY0, -rd, -rd + 0.06, withAO(spec.trim || dm, 0.8), 4 | 16);
+    const fan = !brown;
+    const { W, W2 } = winData(p, KIND.hall, fan ? 0 : 4, p.frame, 9, rd, { arch: 0, litP: 0.9 });
+    W[0] = 0;
+    E.w.rect(F, xa, xb, tY0, tY1, -rd + 0.01, xa, tY0, [w, tY1 - tY0, w, tY1 - tY0], W, W2);
+  }
+  if (!lod0) return;
+  // brass hardware hint
+  f.box(F, xa + w * 0.5 - 0.03, xa + w * 0.5 + 0.03, ys + 1.0, ys + 1.12, -rd, -rd + 0.05, mat(L.IRON, T(2.0, 1.5, 0.6), { grime: 0 }), 31);
+  // surround
+  const sm = brown ? spec.trim : mat(L.PAINT, PAINT.white, { grime: 0.25 });
+  const pil = 0.2;
+  f.box(F, xa - pil, xa, ys, yt + 0.02, 0, 0.12, sm, 1 | 2 | 16 | 4);
+  f.box(F, xb, xb + pil, ys, yt + 0.02, 0, 0.12, sm, 1 | 2 | 16 | 4);
+  // entablature / hood
+  const hoodProf = brown ? [[0, 0], [0.14, 0], [0.14, 0.34], [0.26, 0.38], [0.3, 0.5], [0, 0.5]] : [[0, 0], [0.13, 0], [0.13, 0.26], [0.2, 0.3], [0.22, 0.38], [0, 0.38]];
+  f.profile(F, xa - pil - 0.08, xb + pil + 0.08, hoodProf.map(([z, y]) => [z, y + yt]), sm);
+  if (!brown && hash2(p.index, 3, 9) < 0.45) {
+    // pediment
+    const y0 = yt + 0.38, x0 = xa - pil - 0.08, x1 = xb + pil + 0.08, cx = (x0 + x1) / 2, ph = 0.45;
+    f.triL(F, [[x0, y0, 0.2], [x1, y0, 0.2], [cx, y0 + ph, 0.2]], [0, 0, 1], sm, [x0, y0, x1, y0, cx, y0 + ph]);
+    const sl = Math.hypot(cx - x0, ph);
+    f.quadL(F, [[x0, y0, 0.22], [cx, y0 + ph, 0.22], [cx, y0 + ph, 0], [x0, y0, 0]], [-ph / sl, (cx - x0) / sl, 0], sm, [0, 0, sl, 0, sl, 0.22, 0, 0.22]);
+    f.quadL(F, [[cx, y0 + ph, 0.22], [x1, y0, 0.22], [x1, y0, 0], [cx, y0 + ph, 0]], [ph / sl, (cx - x0) / sl, 0], sm, [0, 0, sl, 0, sl, 0.22, 0, 0.22]);
+  }
+  // brass lantern beside the door (federal)
+  if (!brown || hash2(p.index, 5, 1) < 0.3) {
+    const lx = xb + pil + 0.28, ly = ys + 1.9;
+    f.box(F, lx - 0.02, lx + 0.02, ly + 0.2, ly + 0.24, 0, 0.22, E.iron, 63);
+    f.box(F, lx - 0.09, lx + 0.09, ly + 0.18, ly + 0.24, 0.13, 0.31, E.brass, 63);
+    f.box(F, lx - 0.08, lx + 0.08, ly - 0.24, ly - 0.2, 0.14, 0.3, E.brass, 63);
+    const s = E.s;
+    s.quadL(F, [[lx - 0.07, ly - 0.2, 0.3], [lx + 0.07, ly - 0.2, 0.3], [lx + 0.07, ly + 0.18, 0.3], [lx - 0.07, ly + 0.18, 0.3]], [0, 0, 1], E.atlas.lamp, 1);
+    const Fs = F.sub(lx + 0.07, 0, 0.3, Math.PI / 2);
+    s.quadL(Fs, [[0, ly - 0.2, 0], [0.14, ly - 0.2, 0], [0.14, ly + 0.18, 0], [0, ly + 0.18, 0]], [0, 0, 1], E.atlas.lamp, 1);
+    const Fs2 = F.sub(lx - 0.07, 0, 0.16, -Math.PI / 2);
+    s.quadL(Fs2, [[0, ly - 0.2, 0], [0.14, ly - 0.2, 0], [0.14, ly + 0.18, 0], [0, ly + 0.18, 0]], [0, 0, 1], E.atlas.lamp, 1);
+  }
+}
+
+function emitBow(E, p, F, bx0, bx1, spec, floors) {
+  const f = E.f;
+  const bow = p.bow;
+  const proj = bow.proj;
+  const c = bx1 - bx0;
+  // plan polyline from (bx0,0) to (bx1,0)
+  let pts;
+  if (bow.type === 'bay') {
+    const side = proj;
+    pts = [[bx0, 0], [bx0 + side, proj], [bx1 - side, proj], [bx1, 0]];
+  } else {
+    const r = (c * c) / 4 / (2 * proj) + proj / 2;
+    const th = Math.asin(Math.min(1, c / 2 / r));
+    const cx = (bx0 + bx1) / 2, cz = proj - r;
+    const n = 5;
+    pts = [];
+    for (let i = 0; i <= n; i++) {
+      const a = -th + (2 * th * i) / n;
+      pts.push([cx + Math.sin(a) * r, cz + Math.cos(a) * r]);
+    }
+    pts[0] = [bx0, 0];
+    pts[n] = [bx1, 0];
+  }
+  const top = floors[bow.top].y1;
+  const bowFloors = floors.filter((fl) => fl.fi <= bow.top);
+  for (let k = 0; k < pts.length - 1; k++) {
+    const [ax, az] = pts[k], [bx, bz] = pts[k + 1];
+    const len = Math.hypot(bx - ax, bz - az);
+    const ang = Math.atan2(bz - az, bx - ax); // rotation of facet relative to facade x
+    const Fk = F.sub(ax, 0, az, ang);
+    const ww = Math.min(len * (bow.type === 'bay' ? 0.66 : 0.8), p.ww * 1.05);
+    const fs = {
+      ...spec,
+      W: len,
+      H: top,
+      x0: 0,
+      cell: len,
+      n: 1,
+      ww,
+      shutters: null,
+      floors: bowFloors.map((fl) => ({ ...fl, row: fl.row && len > 0.75 && (bow.type === 'bay' || k % 2 === 0) ? { ...fl.row, ww, lintel: fl.row.lintel === 'hood' ? 'flat' : fl.row.lintel } : null })),
+      skip: null,
+      custom: [],
+    };
+    if (E.lod0) facadeGrid(E, p, Fk, fs);
+    else facadeFlat(E, p, Fk, fs);
+    if (E.lod0) f.profile(Fk, -0.02, len + 0.02, PROFILES.course.map(([z, y]) => [z, y + top - 0.22]), p.trim, 3);
+  }
+  // bow lid
+  const cx = (bx0 + bx1) / 2;
+  for (let k = 0; k < pts.length - 1; k++) {
+    const [ax, az] = pts[k], [bx, bz] = pts[k + 1];
+    f.triL(F, [[cx, top, 0], [bx, top, bz], [ax, top, az]], [0, 1, 0], p.trim, [cx, 0, bx, -bz, ax, -az]);
+  }
+}
+
+function massWalls(E, p, F, W, D, H) {
+  const f = E.f;
+  const top = H;
+  // side walls only where taller than the neighbor (exposed party walls)
+  const sides = [
+    [F.left(W, D), p.neighborL, p.endL, p.nbYardL],
+    [F.right(W, D), p.neighborR, p.endR, p.nbYardR],
+  ];
+  for (const [Fs, nb, end, nbYard] of sides) {
+    const from = end ? 0 : Math.max(0, nb - 0.05);
+    if (from < top - 0.01) {
+      f.rect(Fs, 0, D, from, top, 0, p.wall, p.uo * 0.7);
+      // corner / exposed side windows for end buildings
+      if (end && D > 8 && p.fam !== 'tower') {
+        const spec = { W: D, H: top, x0: 1.5, cell: Math.max(2.5, (D - 3) / Math.max(1, Math.round((D - 3) / 3.2))), ww: 0.95, wall: p.wall, frame: p.frame, kind: p.officeRows ? KIND.office : KIND.res, floors: p.floors.map((fl, fi) => ({ ...fl, fi, row: fl.row ? { ...fl.row, arch: 0, ww: 0.95, pattern: fl.row.pattern === 7 ? 1 : fl.row.pattern } : null })), n: 0, uo: 0 };
+        spec.n = Math.max(1, Math.floor((D - 3) / spec.cell));
+        windowsFlush(E, p, Fs, spec);
+      }
+    }
+    if (p.yard > 0 && !end && nb < 0.5) {
+      // nothing
+    }
+  }
+  // back wall with flush windows
+  const Fb = F.back(W, D);
+  f.rect(Fb, 0, W, 0, top, 0, p.wall, p.uo * 1.3);
+  if (p.fam !== 'tower') {
+    const bspec = { W, H: top, x0: p.bay.x0, cell: p.bay.cell, n: p.bay.n, ww: p.ww * 0.95, wall: p.wall, frame: p.frame, kind: p.officeRows ? KIND.office : KIND.res, floors: p.floors.map((fl, fi) => ({ ...fl, fi, row: fl.row ? { ...fl.row, arch: 0, sill: Math.max(0.8, fl.row.sill), h: Math.min(fl.row.h, 1.9), pattern: fl.row.pattern === 7 ? 1 : fl.row.pattern } : fi > 0 ? { sill: 0.9, h: 1.7, pattern: 1 } : null })) };
+    windowsFlush(E, p, Fb, bspec);
+  }
+}
+
+/** Flush window quads (no recess) for secondary facades. */
+function windowsFlush(E, p, F, s) {
+  for (const fl of s.floors) {
+    if (!fl.row) continue;
+    const { y0, y1, row, fi } = fl;
+    const kind = row.kind ?? s.kind;
+    const { W, W2 } = winData(p, kind, row.pattern ?? 1, s.frame, fi + 20, 0.1, { seedOff: 3.3 });
+    W[0] = row.sill;
+    const wy0 = y0 + row.sill, wy1 = Math.min(y1 - 0.15, wy0 + row.h);
+    const ww = row.ww || s.ww;
+    E.w.rect(F, s.x0, s.x0 + s.n * s.cell, wy0, wy1, 0.02, s.x0, y0, [s.cell, y1 - y0, ww, wy1 - wy0], W, W2);
+    if (E.lod0) {
+      for (let i = 0; i < s.n; i++) {
+        const xc = s.x0 + (i + 0.5) * s.cell;
+        E.f.box(F, xc - ww / 2 - 0.05, xc + ww / 2 + 0.05, wy0 - 0.08, wy0 + 0.02, 0, 0.06, p.stone || s.wall, 4 | 16 | 1 | 2);
+      }
+    }
+  }
+}
+
+function roofs(E, p, F, W, D, H, bay) {
+  const f = E.f;
+  const lod0 = E.lod0;
+  const tar = E.tar;
+  const slate = E.slate;
+  if (p.roof === 'mansard') {
+    const mh = p.mansardH, ms = mh * 0.32;
+    const z0 = -0.05;
+    const sl = Math.hypot(mh, ms);
+    const n = [0, ms / sl, mh / sl];
+    f.quadL(F, [[0, H, z0], [W, H, z0], [W, H + mh, z0 - ms], [0, H + mh, z0 - ms]], n, slate, [0, 0, W, 0, W, sl, 0, sl]);
+    // back slope (steeper, plain)
+    const Fb = F.back(W, D);
+    f.quadL(Fb, [[0, H, 0], [W, H, 0], [W, H + mh, -ms * 0.6], [0, H + mh, -ms * 0.6]], [0, 0.3, 0.95], slate, [0, 0, W, 0, W, sl, 0, sl]);
+    // flat top
+    f.quadL(F, [[0, H + mh, z0 - ms], [W, H + mh, z0 - ms], [W, H + mh, -D + ms * 0.6], [0, H + mh, -D + ms * 0.6]], [0, 1, 0], tar, [0, 0, W, 0, W, D, 0, D]);
+    // side gables where exposed
+    for (const [Fs, nb, end, flip] of [[F.left(W, D), p.neighborL, p.endL, false], [F.right(W, D), p.neighborR, p.endR, true]]) {
+      if (!end && nb >= H + mh - 0.1) continue;
+      // trapezoid in side frame coordinates: x = depth from back (0..D)
+      const a = flip ? ms : D - ms, b = flip ? D - ms * 0.6 : ms * 0.6;
+      const xFront = flip ? 0 : D, xBack = flip ? D : 0;
+      f.quadL(Fs, [[Math.min(xBack, xFront), H, 0], [Math.max(xBack, xFront), H, 0], [Math.max(a, b), H + mh, 0], [Math.min(a, b), H + mh, 0]], [0, 0, 1], p.wall, [0, H, D, H, Math.max(a, b), H + mh, Math.min(a, b), H + mh]);
+    }
+    // dormers
+    if (lod0 || true) {
+      for (let i = 0; i < bay.n; i++) {
+        const xc = bay.x0 + (i + 0.5) * bay.cell;
+        dormer(E, p, F, xc, H + 0.35, z0 - 0.02, ms, mh, lod0, i);
+      }
+    }
+  } else if (p.roof === 'gable') {
+    const rise = D * 0.25;
+    const sl = Math.hypot(D / 2, rise);
+    const nf = [0, (D / 2) / sl, rise / sl];
+    f.quadL(F, [[0, H, 0.15], [W, H, 0.15], [W, H + rise, -D / 2], [0, H + rise, -D / 2]], nf, slate, [0, 0, W, 0, W, sl, 0, sl]);
+    const Fb = F.back(W, D);
+    f.quadL(Fb, [[0, H, 0.15], [W, H, 0.15], [W, H + rise, -D / 2], [0, H + rise, -D / 2]], nf, slate, [0, 0, W, 0, W, sl, 0, sl]);
+    for (const [Fs, nb, end] of [[F.left(W, D), p.neighborL, p.endL], [F.right(W, D), p.neighborR, p.endR]]) {
+      if (!end && nb >= H + rise - 0.1) continue;
+      f.triL(Fs, [[0, H, 0], [D, H, 0], [D / 2, H + rise, 0]], [0, 0, 1], p.wall, [0, H, D, H, D / 2, H + rise]);
+    }
+    for (let i = 0; i < bay.n; i++) {
+      if (bay.n === 3 && i === 1 && !lod0) continue;
+      const xc = bay.x0 + (i + 0.5) * bay.cell;
+      dormer(E, p, F, xc, H + 0.5, 0.1 - 0.5 * D * 0.1, D / 2 * 0.55, rise * 0.55, lod0, i);
+    }
+    if (lod0) f.box(F, -0.02, W + 0.02, H + rise - 0.05, H + rise + 0.08, -D / 2 - 0.12, -D / 2 + 0.12, mat(L.IRON, T(0.5, 0.5, 0.52), { grime: 0.2 }), 4 | 16 | 32 | 1 | 2);
+  } else {
+    // flat roof with low parapet
+    const par = p.parapet ?? 0.35;
+    f.quadL(F, [[0, H, 0], [W, H, 0], [W, H, -D], [0, H, -D]], [0, 1, 0], tar, [0, 0, W, 0, W, D, 0, D]);
+    if (lod0) {
+      const cop = p.stone || p.wall;
+      f.box(F, 0, W, H, H + par, -0.3, 0, p.wall, 4 | 16 | 32 | 1 | 2, p.uo);
+      f.box(F, -0.03, W + 0.03, H + par, H + par + 0.08, -0.33, 0.03, cop, 63);
+      f.box(F, 0, W, H, H + par * 0.6, -D, -D + 0.25, p.wall, 4 | 16 | 1 | 2);
+      if (p.endL || p.neighborL < H) f.box(F, 0, 0.25, H, H + par, -D, -0.3, p.wall, 4 | 1 | 2);
+      if (p.endR || p.neighborR < H) f.box(F, W - 0.25, W, H, H + par, -D, -0.3, p.wall, 4 | 1 | 2);
+    } else {
+      f.rect(F, 0, W, H, H + par, 0, p.wall, p.uo);
+    }
+  }
+  roofItems(E, p, F, W, D, H);
+}
+
+function dormer(E, p, F, xc, yb, zf, ms, mh, lod0, i) {
+  const f = E.f;
+  const w = Math.min(1.25, p.ww + 0.3), h = Math.min(mh - 0.55, 1.75);
+  const x0 = xc - w / 2, x1 = xc + w / 2;
+  const back = zf - ms - 0.4;
+  const dm = p.brown ? p.trim : mat(L.PAINT, PAINT.white, { grime: 0.3 });
+  // cheeks
+  f.box(F, x0, x1, yb, yb + h, back, zf, dm, 1 | 2);
+  // front frame around the window
+  const wx0 = x0 + 0.16, wx1 = x1 - 0.16, wy0 = yb + 0.18, wy1 = yb + h - 0.12;
+  f.rect(F, x0, x1, yb, wy0, zf, dm);
+  f.rect(F, x0, x1, wy1, yb + h, zf, dm);
+  f.rect(F, x0, wx0, wy0, wy1, zf, dm);
+  f.rect(F, wx1, x1, wy0, wy1, zf, dm);
+  const rd = 0.1;
+  if (lod0) {
+    const dr = withAO(dm, 0.7);
+    f.quadL(F, [[wx0, wy0, zf], [wx0, wy0, zf - rd], [wx0, wy1, zf - rd], [wx0, wy1, zf]], [1, 0, 0], dr, [0, 0, rd, 0, rd, 1, 0, 1]);
+    f.quadL(F, [[wx1, wy0, zf - rd], [wx1, wy0, zf], [wx1, wy1, zf], [wx1, wy1, zf - rd]], [-1, 0, 0], dr, [0, 0, rd, 0, rd, 1, 0, 1]);
+    f.quadL(F, [[wx0, wy1, zf - rd], [wx1, wy1, zf - rd], [wx1, wy1, zf], [wx0, wy1, zf]], [0, -1, 0], dr, [0, 0, 1, 0, 1, rd, 0, rd]);
+    f.quadL(F, [[wx0, wy0, zf], [wx1, wy0, zf], [wx1, wy0, zf - rd], [wx0, wy0, zf - rd]], [0, 1, 0], dr, [0, 0, 1, 0, 1, rd, 0, rd]);
+  }
+  const { W, W2 } = winData(p, KIND.res, 1, p.frame, 30 + i, rd);
+  W[0] = 0;
+  E.w.rect(F, wx0, wx1, wy0, wy1, zf - rd, wx0, wy0, [wx1 - wx0, wy1 - wy0, wx1 - wx0, wy1 - wy0], W, W2);
+  // little gable roof
+  const ry = yb + h, rh = 0.42, ov = 0.08;
+  const sl = Math.hypot(w / 2 + ov, rh);
+  const roofM = E.slate;
+  f.quadL(F, [[x0 - ov, ry - 0.05, zf + 0.1], [xc, ry + rh, zf + 0.1], [xc, ry + rh, back], [x0 - ov, ry - 0.05, back]], [-rh / sl, (w / 2 + ov) / sl, 0], roofM, [0, 0, sl, 0, sl, 1, 0, 1]);
+  f.quadL(F, [[xc, ry + rh, zf + 0.1], [x1 + ov, ry - 0.05, zf + 0.1], [x1 + ov, ry - 0.05, back], [xc, ry + rh, back]], [rh / sl, (w / 2 + ov) / sl, 0], roofM, [0, 0, sl, 0, sl, 1, 0, 1]);
+  f.triL(F, [[x0, ry, zf + 0.02], [x1, ry, zf + 0.02], [xc, ry + rh - 0.04, zf + 0.02]], [0, 0, 1], dm, [x0, 0, x1, 0, xc, rh]);
+}
+
+function emitStoop(E, p, F, doorCx, doorW) {
+  const f = E.f;
+  const lod0 = E.lod0;
+  const rise = p.stoop.rise;
+  const sw = doorW + 0.5;
+  const sx0 = doorCx - sw / 2, sx1 = doorCx + sw / 2;
+  const stoneM = p.brown ? p.stone : mat(L.GRANITE, GRANITE[0], { grime: 0.45 });
+  const nR = Math.max(2, Math.round(rise / 0.175));
+  const rH = rise / nR;
+  const tread = p.brown ? Math.min(0.28, (p.yard - 0.9) / Math.max(1, nR - 1)) : 0.3;
+  const landing = p.brown ? 0.95 : 0.0;
+  const run = landing + (nR - 1) * tread + (p.brown ? 0 : tread);
+  if (!lod0) {
+    // simple ramp block
+    f.box(F, sx0, sx1, 0, rise, 0, Math.max(0.3, run * 0.6), stoneM, 1 | 2 | 4 | 16);
+    if (p.yard > 0) f.quadL(F, [[0, 0.03, p.yard], [p.W, 0.03, p.yard], [p.W, 0.03, 0], [0, 0.03, 0]], [0, 1, 0], E.paver, [0, 0, p.W, 0, p.W, p.yard, 0, p.yard]);
+    return;
+  }
+  if (p.brown) {
+    const fixed = [[run, 0]];
+    for (let k = 0; k < nR; k++) {
+      const zEdge = run - k * tread;
+      fixed.push([zEdge, (k + 1) * rH]);
+      fixed.push([k < nR - 1 ? zEdge - tread : 0, (k + 1) * rH]);
+    }
+    fixed.push([0, 0]);
+    f.profile(F, sx0, sx1, fixed, stoneM, 3);
+    // iron railings following the nosing line
+    const iron = E.iron;
+    for (const x of [sx0 + 0.05, sx1 - 0.05]) {
+      const zb = run - 0.05, yb = rH + 0.9, zt = landing, yt = rise + 0.9;
+      beam(f, F, x, yb, zb, x, yt, zt, 0.05, iron);
+      beam(f, F, x, yt, zt, x, yt, 0.05, 0.05, iron);
+      // newel post
+      f.box(F, x - 0.06, x + 0.06, rH, rH + 1.05, zb - 0.06, zb + 0.06, iron, 63);
+      f.box(F, x - 0.08, x + 0.08, rH + 1.05, rH + 1.12, zb - 0.08, zb + 0.08, iron, 63);
+      // balusters on each step
+      for (let k = 0; k < nR - 1; k++) {
+        const zE = run - k * tread - tread * 0.5;
+        const yS = (k + 1) * rH;
+        const yR = yb + ((zb - zE) / (zb - zt)) * (yt - yb);
+        f.box(F, x - 0.012, x + 0.012, yS, yR, zE - 0.012, zE + 0.012, iron, 1 | 2 | 16 | 32);
+        const zE2 = zE - tread * 0.5;
+        if (zE2 > landing) {
+          const yR2 = yb + ((zb - zE2) / (zb - zt)) * (yt - yb);
+          f.box(F, x - 0.012, x + 0.012, yS, yR2, zE2 - 0.012, zE2 + 0.012, iron, 1 | 2 | 16 | 32);
+        }
+      }
+      railingZ(f, F, x, 0.05, landing, rise, 0.9, iron, 0.14);
+    }
+    // yard paving, garden bed and fence
+    const yard = p.yard;
+    f.quadL(F, [[0, 0.03, yard], [p.W, 0.03, yard], [p.W, 0.03, 0], [0, 0.03, 0]], [0, 1, 0], E.paver, [0, 0, p.W, 0, p.W, yard, 0, yard]);
+    const bedA = p.doorBay === 0 ? sx1 + 0.3 : 0.2, bedB = p.doorBay === 0 ? p.W - 0.2 : sx0 - 0.3;
+    if (bedB - bedA > 0.8 && !p.shop) {
+      f.box(F, bedA, bedB, 0.03, 0.28, 0.6, yard - 0.4, mat(L.GRANITE, GRANITE[0], { grime: 0.5 }), 1 | 2 | 4 | 16 | 32);
+      f.box(F, bedA + 0.08, bedB - 0.08, 0.28, 0.42, 0.68, yard - 0.48, E.foliage, 1 | 2 | 4 | 16 | 32);
+      // a couple of shrubs
+      const r = new RNG(p.seed * 77);
+      for (let k = 0; k < 2; k++) {
+        const cx = r.float(bedA + 0.4, bedB - 0.4), cz = r.float(1.0, yard - 0.8), s = r.float(0.3, 0.5);
+        f.box(F, cx - s, cx + s, 0.4, 0.4 + s * 1.6, cz - s, cz + s, E.foliage, 1 | 2 | 4 | 16 | 32);
+      }
+    }
+    // fence along the lot front (gap at the stoop)
+    const fz = yard - 0.08;
+    if (p.shop) return; // shop fronts keep an open paved forecourt
+    if (sx0 - 0.1 > 0.1) railing(f, F, 0.05, sx0 - 0.05, 0.03, fz, 0.95, iron, 0.14);
+    if (p.W - 0.05 > sx1 + 0.1) railing(f, F, sx1 + 0.05, p.W - 0.05, 0.03, fz, 0.95, iron, 0.14);
+  } else {
+    // federal: a few granite steps protruding onto the sidewalk
+    const n = nR;
+    for (let k = 0; k < n; k++) {
+      const z1 = (n - k) * tread;
+      f.box(F, sx0 - 0.05 + k * 0.03, sx1 + 0.05 - k * 0.03, 0, (k + 1) * rH, 0, z1, stoneM, 1 | 2 | 4 | 16);
+    }
+    const iron = E.iron;
+    if (hash2(p.index, 11, 2) < 0.7) {
+      for (const x of [sx0 - 0.02, sx1 + 0.02]) {
+        beam(f, F, x, rH + 0.85, n * tread - 0.05, x, rise + 0.85, 0.05, 0.04, iron);
+        f.box(F, x - 0.025, x + 0.025, rH, rH + 0.9, n * tread - 0.08, n * tread - 0.03, iron, 63);
+        for (let k = 1; k < n; k++) {
+          const z = (n - k) * tread - 0.12;
+          f.box(F, x - 0.01, x + 0.01, (k + 1) * rH, rise + 0.85 + ((rH + 0.85 - rise - 0.85) * z) / (n * tread), z - 0.01, z + 0.01, iron, 1 | 2 | 16 | 32);
+        }
+      }
+    }
+    // boot scraper / foot lamp omitted; granite sill strip at the base
+    f.box(F, 0, p.W, 0, 0.45, 0, 0.04, mat(L.GRANITE, GRANITE[0], { grime: 0.5 }), 4 | 16 | 1 | 2);
+  }
+}
+
+// =================================================================================================
+// ROOF ITEMS
+// =================================================================================================
+
+function roofItems(E, p, F, W, D, H) {
+  const f = E.f;
+  const lod0 = E.lod0;
+  const rs = p.roofStuff || {};
+  const r = new RNG(p.seed * 31 + 7);
+  const roofY = p.roof === 'mansard' ? H + p.mansardH : p.roof === 'gable' ? H : H;
+  // chimneys on party walls
+  for (const c of p.chimneys || []) {
+    const cx = Math.min(W - 0.4, Math.max(0.4, c.x));
+    const yb = p.roof === 'gable' ? H + D * 0.25 * (1 - Math.abs(c.z + D / 2) / (D / 2)) - 0.4 : roofY;
+    const w = 0.42, dd = 0.65;
+    f.box(F, cx - w, cx + w, yb - 0.2, yb + c.h, c.z - dd, c.z + dd, p.fam === 'row' ? E.chimneyBrick(p) : p.wall, 63);
+    if (lod0) {
+      f.box(F, cx - w - 0.06, cx + w + 0.06, yb + c.h, yb + c.h + 0.12, c.z - dd - 0.06, c.z + dd + 0.06, E.capStone, 63);
+      for (let k = 0; k < 3; k++) f.cylinder(F, cx, c.z - 0.38 + k * 0.38, 0.1, yb + c.h + 0.12, yb + c.h + 0.42, E.terracotta, 6, true);
+    }
+  }
+  if (!lod0 && p.fam !== 'tower') {
+    if (rs.tank) waterTank(E, F, W * 0.6, -D * 0.6, roofY, false);
+    return;
+  }
+  if (rs.hatch) f.box(F, W * 0.5 - 0.5, W * 0.5 + 0.5, roofY, roofY + 0.5, -D * 0.55 - 0.6, -D * 0.55 + 0.6, E.metal, 63);
+  if (rs.skylight) {
+    const sx = r.float(0.8, Math.max(0.9, W - 1.8));
+    f.box(F, sx, sx + 1.0, roofY, roofY + 0.3, -D * 0.35 - 0.7, -D * 0.35 + 0.7, E.metal, 63);
+    f.box(F, sx + 0.08, sx + 0.92, roofY + 0.3, roofY + 0.36, -D * 0.35 - 0.62, -D * 0.35 + 0.62, E.darkGlass, 4);
+  }
+  if (rs.hvac) {
+    const n = p.fam === 'row' ? 1 : r.int(2, 4);
+    for (let k = 0; k < n; k++) {
+      const hx = r.float(1, Math.max(1.2, W - 2.5)), hz = -r.float(2, Math.max(2.5, D - 3));
+      const hw = r.float(1.0, 2.2), hd = r.float(0.8, 1.6), hh = r.float(0.8, 1.5);
+      f.box(F, hx, hx + hw, roofY, roofY + hh, hz - hd, hz, E.metal, 63);
+      f.box(F, hx + 0.1, hx + hw - 0.1, roofY + 0.2, roofY + hh - 0.15, hz - hd - 0.02, hz - hd + 0.02, E.grille, 16 | 32);
+      if (hw > 1.4) f.cylinder(F, hx + hw * 0.5, hz - hd * 0.5, hd * 0.35, roofY + hh, roofY + hh + 0.12, E.grille, 8, true);
+    }
+  }
+  if (rs.tank) waterTank(E, F, r.float(2, Math.max(2.2, W - 2)), -r.float(3, Math.max(3.2, D - 3)), roofY, true);
+  if (rs.antenna) {
+    const ax = r.float(1, Math.max(1.2, W - 1)), az = -r.float(1, Math.max(1.2, D - 1));
+    const ah = r.float(2.5, 6);
+    f.box(F, ax - 0.03, ax + 0.03, roofY, roofY + ah, az - 0.03, az + 0.03, E.metal, 1 | 2 | 16 | 32);
+    for (let k = 0; k < 3; k++) f.box(F, ax - 0.5 + k * 0.1, ax + 0.5 - k * 0.1, roofY + ah * (0.6 + k * 0.13), roofY + ah * (0.6 + k * 0.13) + 0.025, az - 0.012, az + 0.012, E.metal, 63);
+  }
+  if (rs.bulkhead) {
+    const bw = Math.min(5, W * 0.3), bd = Math.min(5, D * 0.3);
+    f.box(F, W * 0.55, W * 0.55 + bw, roofY, roofY + 3.2, -D * 0.5 - bd / 2, -D * 0.5 + bd / 2, p.wall, 63);
+    f.box(F, W * 0.55 - 0.05, W * 0.55 + bw + 0.05, roofY + 3.2, roofY + 3.35, -D * 0.5 - bd / 2 - 0.05, -D * 0.5 + bd / 2 + 0.05, E.capStone, 63);
+  }
+}
+
+function waterTank(E, F, x, z, y, lod0) {
+  const f = E.f;
+  const legH = 2.2, r = 1.5, h = 3.2;
+  if (lod0) {
+    for (const [dx, dz] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) f.box(F, x + dx * r * 0.65 - 0.07, x + dx * r * 0.65 + 0.07, y, y + legH, z + dz * r * 0.65 - 0.07, z + dz * r * 0.65 + 0.07, E.iron, 1 | 2 | 16 | 32);
+    f.box(F, x - r, x + r, y + legH - 0.12, y + legH, z - r, z + r, E.iron, 4 | 8 | 1 | 2 | 16 | 32);
+  }
+  f.cylinder(F, x, z, r, y + legH, y + legH + h, E.tankWood, lod0 ? 12 : 8, false);
+  if (lod0) for (const hy of [0.5, 1.6, 2.7]) f.cylinder(F, x, z, r + 0.02, y + legH + hy, y + legH + hy + 0.06, E.iron, 12, false);
+  f.cone(F, x, z, r + 0.08, y + legH + h, y + legH + h + 1.0, E.tankRoof, lod0 ? 12 : 8);
+}
+
+// =================================================================================================
+// BLOCK BUILDINGS (tenement / commercial / civic / campus)
+// =================================================================================================
+
+function emitBlock(p, E) {
+  const f = E.f;
+  const F = p.F;
+  const W = p.W, D = p.Dm, H = p.H;
+  const lod0 = E.lod0;
+  const rng = new RNG(p.seed * 1000 + 3);
+  const bay = p.bay;
+  const floors = p.floors.map((fl, fi) => ({ ...fl, fi }));
+  const officeKind = p.officeRows ? KIND.office : KIND.res;
+  for (const fl of floors) if (fl.row) fl.row = { ...fl.row, kind: fl.fi < (p.baseFloors || 1) && fl.fi > 0 && p.classic ? KIND.office : officeKind };
+  const groundH = floors[0].y1;
+  const signIdx = p.shop ? pickSign(E, p) : -1;
+  const shopTrim = p.style === 'tenement' ? mat(L.PAINT, rng.pick([PAINT.black, PAINT.green, PAINT.oxblood, PAINT.navy, PAINT.cream, PAINT.brown]), { grime: 0.25 }) : p.base;
+  const spec = {
+    W,
+    H,
+    x0: bay.x0,
+    cell: bay.cell,
+    n: bay.n,
+    ww: p.ww,
+    wall: p.wall,
+    stone: p.stone,
+    trim: p.trim,
+    frame: p.frame,
+    kind: officeKind,
+    reveal: p.concrete ? 0.45 : p.classic ? 0.24 : 0.18,
+    uo: p.uo,
+    floors,
+    custom: [],
+  };
+  // ground floor
+  const gfn = (E2, F2, xa, xb, y0, yt) => {
+    if (p.shop) {
+      if (p.style === 'tenement') {
+        // shop + residential entrance door
+        const dw = 1.1;
+        const left = p.doorSide === 'left';
+        const sa = left ? xa + dw + 0.5 : xa, sb2 = left ? xb : xb - dw - 0.5;
+        storefront(E2, p, F2, sa, sb2, y0, yt, { trim: shopTrim, wall: p.wall, sign: signIdx, awning: p.shop.awning, blade: p.shop.blade, frame: FRAME.black, doorAt: 'center' });
+        const da = left ? xa + 0.2 : xb - dw - 0.3;
+        entranceDoor(E2, p, F2, da, da + dw, y0, yt);
+        const fa = left ? xa : sb2, fb = left ? sa : xb;
+        f.rect(F2, fa, da, y0, yt, 0, p.wall, p.uo);
+        f.rect(F2, da + dw, fb, y0, yt, 0, p.wall, p.uo);
+        f.rect(F2, da, da + dw, y0 + 2.5, yt, 0, p.wall, p.uo);
+      } else {
+        // a run of storefronts
+        const nS = Math.max(1, Math.round((xb - xa) / rng.float(6, 9)));
+        const sw = (xb - xa) / nS;
+        for (let k = 0; k < nS; k++) {
+          const idx = k === 0 ? signIdx : pickSign(E, { ...p, index: p.index + k * 13 });
+          storefront(E2, p, F2, xa + k * sw, xa + (k + 1) * sw, y0, yt, { trim: k % 2 ? shopTrim : p.base, wall: p.base, sign: idx, awning: k === 0 ? p.shop.awning : (p.index + k) % 3 === 0 ? (p.index + k) % 7 : -1, blade: k === 0 ? p.shop.blade : -1, frame: FRAME.black, doorAt: k % 2 ? 'left' : 'right' });
+        }
+      }
+    } else {
+      groundBase(E2, p, F2, xa, xb, y0, yt, spec);
+    }
+  };
+  spec.custom.push({ fi: 0, xa: 0, xb: W, top: groundH, fn: gfn });
+  if (lod0) {
+    facadeGrid(E, p, F, spec);
+  } else {
+    facadeFlat(E, p, F, { ...spec, H });
+    gfn(E, F, 0, W, 0, groundH);
+  }
+  if (lod0) {
+    // string course above the ground floor and over the base
+    f.profile(F, 0, W, PROFILES.course.map(([z, y]) => [z, y + groundH - 0.1]), p.trim, (p.endL ? 1 : 0) | (p.endR ? 2 : 0));
+    if (p.baseFloors > 1) f.profile(F, 0, W, PROFILES.course.map(([z, y]) => [z, y + floors[p.baseFloors].y0 - 0.1]), p.trim, (p.endL ? 1 : 0) | (p.endR ? 2 : 0));
+    if (p.pilasters) {
+      for (let i = 0; i <= bay.n; i++) {
+        const x = bay.x0 + i * bay.cell;
+        f.box(F, x - 0.28, x + 0.28, groundH, H - p.corniceH * 0.6, 0, 0.12, p.wall, 1 | 2 | 16 | 4);
+      }
+    }
+    if (p.fins) {
+      for (let i = 0; i <= bay.n; i++) {
+        const x = bay.x0 + i * bay.cell;
+        f.box(F, x - 0.18, x + 0.18, groundH, H, 0, 0.75, p.wall, 1 | 2 | 16 | 4);
+      }
+      for (const fl of floors) if (fl.fi > 0) f.box(F, 0, W, fl.y0 - 0.25, fl.y0 + 0.1, 0, 0.45, p.wall, 4 | 8 | 16);
+    }
+    if (p.classic) {
+      // quoins
+      for (let y = groundH; y < H - 1.4; y += 0.7) {
+        const wq = (Math.round(y / 0.7) % 2) ? 0.55 : 0.85;
+        if (p.endL) f.box(F, 0, wq, y + 0.04, y + 0.66, 0, 0.06, p.stone, 1 | 4 | 8 | 16);
+        if (p.endR) f.box(F, W - wq, W, y + 0.04, y + 0.66, 0, 0.06, p.stone, 2 | 4 | 8 | 16);
+      }
+    }
+  }
+  // cornice
+  if (p.cornice !== 'none') {
+    const prof = PROFILES[p.cornice === 'stone' ? 'stone' : p.cornice === 'bracket' ? 'bracket' : 'corbel'];
+    const ph = prof[prof.length - 1][1];
+    const cy = H - ph;
+    const cm = p.cornice === 'bracket' ? p.trim : p.cornice === 'corbel' ? p.wall : p.stone;
+    if (lod0) {
+      f.profile(F, 0, W, prof.map(([z, y]) => [z, y + cy]), cm, (p.neighborL >= H - 0.2 ? 0 : 1) | (p.neighborR >= H - 0.2 ? 0 : 2));
+      if (p.cornice === 'bracket') {
+        const nB = Math.max(2, Math.round(W / 1.1));
+        for (let k = 0; k <= nB; k++) {
+          const x = 0.15 + ((W - 0.3) * k) / nB;
+          f.box(F, x - 0.09, x + 0.09, cy + 0.08, cy + 0.62, 0.05, 0.52, cm, 1 | 2 | 8 | 16);
+        }
+      } else if (p.cornice === 'stone') {
+        for (let x = 0.3; x < W - 0.2; x += 0.65) f.box(F, x - 0.1, x + 0.1, cy + 0.62, cy + 0.82, 0.2, 0.85, cm, 1 | 2 | 8 | 16);
+        for (let x = 0.15; x < W - 0.1; x += 0.2) f.box(F, x, x + 0.1, cy + 0.5, cy + 0.6, 0.08, 0.18, cm, 1 | 2 | 8 | 16);
+      }
+    } else {
+      f.box(F, 0, W, cy, H, 0, prof.reduce((m, [z]) => Math.max(m, z), 0), cm, 4 | 8 | 16 | 1 | 2);
+    }
+  }
+  // fire escape
+  if (p.fireEscape && lod0) fireEscape(E, p, F, floors);
+  else if (p.fireEscape) {
+    const xa = bay.x0 + p.fireEscape.b0 * bay.cell + 0.15, xb = bay.x0 + (p.fireEscape.b1 + 1) * bay.cell - 0.15;
+    for (const fl of floors) if (fl.fi > 0) f.box(F, xa, xb, fl.y0 - 0.05, fl.y0 + 0.95, 0.85, 0.9, E.iron, 16);
+  }
+  if (p.portico && lod0) portico(E, p, F, floors);
+  massWalls(E, p, F, W, D, H);
+  roofs(E, p, F, W, D, H, bay);
+}
+
+function entranceDoor(E, p, F, xa, xb, y0, yt) {
+  const f = E.f;
+  const rd = 0.3;
+  const dh = 2.5;
+  const wr = withAO(p.wall, 0.7);
+  f.quadL(F, [[xa, y0, 0], [xa, y0, -rd], [xa, y0 + dh, -rd], [xa, y0 + dh, 0]], [1, 0, 0], wr, [0, 0, rd, 0, rd, dh, 0, dh]);
+  f.quadL(F, [[xb, y0, -rd], [xb, y0, 0], [xb, y0 + dh, 0], [xb, y0 + dh, -rd]], [-1, 0, 0], wr, [0, 0, rd, 0, rd, dh, 0, dh]);
+  f.quadL(F, [[xa, y0 + dh, -rd], [xb, y0 + dh, -rd], [xb, y0 + dh, 0], [xa, y0 + dh, 0]], [0, -1, 0], wr, [0, 0, 1, 0, 1, rd, 0, rd]);
+  f.quadL(F, [[xa, y0, -rd], [xb, y0, -rd], [xb, y0 + 2.05, -rd], [xa, y0 + 2.05, -rd]], [0, 0, 1], mat(L.DOOR, rng0(p).pick(DOOR_COLORS), { grime: 0.3 }), [0, 0, 1, 0, 1, 1, 0, 1]);
+  const { W, W2 } = winData(p, KIND.hall, 0, p.frame, 11, rd, { litP: 0.95 });
+  W[0] = 0;
+  E.w.rect(F, xa, xb, y0 + 2.1, y0 + dh, -rd + 0.01, xa, y0 + 2.1, [xb - xa, dh - 2.1, xb - xa, dh - 2.1], W, W2);
+  if (E.lod0) f.box(F, xa - 0.12, xb + 0.12, y0 + dh, y0 + dh + 0.22, 0, 0.08, p.stone, 1 | 2 | 4 | 8 | 16);
+}
+function rng0(p) {
+  return new RNG(p.seed * 13 + 1);
+}
+
+/** Non-retail ground floor: granite base with tall (arched) openings and a central entrance. */
+function groundBase(E, p, F, xa, xb, y0, yt, spec) {
+  const f = E.f;
+  const bay = p.bay;
+  const base = p.base;
+  const h = yt - y0;
+  const arch = p.classic;
+  const wins = [];
+  const mid = Math.floor(bay.n / 2);
+  for (let i = 0; i < bay.n; i++) wins.push(i);
+  const ww = Math.min(bay.cell * 0.62, 2.4);
+  const sill = 0.7;
+  const top = h - 0.5;
+  const row = { sill, h: top - sill, pattern: arch ? 5 : 6, arch: arch ? 1 : 0, lintel: 'none', kind: p.groundKind ?? KIND.hall, ww };
+  const gspec = { ...spec, wall: base, stone: base, floors: [{ y0, y1: yt, row, fi: 0 }], custom: [], reveal: 0.3, skip: null, ww };
+  // central entrance
+  const xc = bay.x0 + (mid + 0.5) * bay.cell;
+  const dw = Math.min(bay.cell * 0.75, 2.6);
+  gspec.custom.push({
+    fi: 0,
+    xa: xc - dw / 2,
+    xb: xc + dw / 2,
+    top: yt - 0.5,
+    fn: (E2, F2, a, b, ya, yb) => {
+      const rd = 0.5;
+      const wr = withAO(base, 0.65);
+      f.quadL(F2, [[a, ya, 0], [a, ya, -rd], [a, yb, -rd], [a, yb, 0]], [1, 0, 0], wr, [0, 0, rd, 0, rd, 1, 0, 1]);
+      f.quadL(F2, [[b, ya, -rd], [b, ya, 0], [b, yb, 0], [b, yb, -rd]], [-1, 0, 0], wr, [0, 0, rd, 0, rd, 1, 0, 1]);
+      f.quadL(F2, [[a, yb, -rd], [b, yb, -rd], [b, yb, 0], [a, yb, 0]], [0, -1, 0], wr, [0, 0, 1, 0, 1, rd, 0, rd]);
+      const { W, W2 } = winData(p, KIND.hall, 5, p.frame, 12, rd, { litP: 1 });
+      W[0] = 0;
+      E2.w.rect(F2, a, b, ya, yb, -rd, a, ya, [b - a, yb - ya, b - a, yb - ya], W, W2);
+      if (E2.lod0) f.box(F2, a - 0.3, b + 0.3, yb, yb + 0.35, 0, 0.18, p.stone, 1 | 2 | 4 | 8 | 16);
+    },
+  });
+  gspec.skip = (fi, i) => (i === mid ? 'solid' : null);
+  if (E.lod0) {
+    facadeGrid(E, p, F, { ...gspec, W: p.W, x0: bay.x0, cell: bay.cell, n: bay.n });
+    // granite plinth
+    f.box(F, xa, xb, y0, y0 + 0.5, 0, 0.08, base, 4 | 16 | 1 | 2);
+  } else {
+    f.rect(F, xa, xb, y0, yt, 0.08, base, p.uo);
+    facadeFlat(E, p, F, { ...gspec, W: p.W, H: 0, x0: bay.x0, cell: bay.cell, n: bay.n, skip: (fi, i) => i === mid });
+  }
+}
+
+function fireEscape(E, p, F, floors) {
+  const f = E.f;
+  const iron = E.iron;
+  const bay = p.bay;
+  const xa = bay.x0 + p.fireEscape.b0 * bay.cell + 0.1, xb = bay.x0 + (p.fireEscape.b1 + 1) * bay.cell - 0.1;
+  const dep = 0.95;
+  const ups = floors.filter((fl) => fl.fi > 0);
+  for (let k = 0; k < ups.length; k++) {
+    const y = ups[k].y0 + 0.05;
+    // platform grate
+    f.box(F, xa, xb, y - 0.05, y, 0.02, dep, iron, 63);
+    // front + side rails
+    railing(f, F, xa, xb, y, dep - 0.02, 0.95, iron, 0.22);
+    railingZ(f, F, xa + 0.02, 0.05, dep, y, 0.95, iron, 0.25);
+    railingZ(f, F, xb - 0.02, 0.05, dep, y, 0.95, iron, 0.25);
+    // brackets under the platform
+    for (const x of [xa + 0.1, xb - 0.1]) beam(f, F, x, y - 0.05, dep - 0.1, x, y - 0.6, 0.02, 0.04, iron);
+    // stair down to the platform below
+    if (k > 0) {
+      const yb = ups[k - 1].y0 + 0.05;
+      const sx0 = xb - 0.75, sx1 = xb - 0.15;
+      const z0 = 0.15, z1 = dep - 0.15;
+      // stringers diagonal along x
+      beam(f, F, sx0 - 0.4, yb, (z0 + z1) / 2 - 0.25, xa + 0.35 + 0.4, y, (z0 + z1) / 2 - 0.25, 0.05, iron);
+      beam(f, F, sx0 - 0.4, yb, (z0 + z1) / 2 + 0.25, xa + 0.35 + 0.4, y, (z0 + z1) / 2 + 0.25, 0.05, iron);
+      const nT = 9;
+      for (let t = 1; t < nT; t++) {
+        const tt = t / nT;
+        const x = sx0 - 0.4 + (xa + 0.75 - (sx0 - 0.4)) * tt;
+        const yy = yb + (y - yb) * tt;
+        f.box(F, x - 0.1, x + 0.1, yy - 0.02, yy + 0.01, (z0 + z1) / 2 - 0.25, (z0 + z1) / 2 + 0.25, iron, 4 | 8 | 16 | 32);
+      }
+      void sx1;
+    }
+  }
+  // drop ladder below the first platform
+  if (ups.length) {
+    const y = ups[0].y0;
+    for (const z of [dep - 0.3, dep - 0.7]) f.box(F, xa + 0.3 - 0.02, xa + 0.3 + 0.02, y - 1.4, y, z - 0.02, z + 0.02, iron, 1 | 2 | 16 | 32);
+    for (let t = 0; t < 5; t++) f.box(F, xa + 0.29, xa + 0.31, y - 1.3 + t * 0.28, y - 1.28 + t * 0.28, dep - 0.7, dep - 0.3, iron, 4 | 8 | 16 | 32);
+  }
+}
+
+function portico(E, p, F, floors) {
+  const f = E.f;
+  const W = p.W;
+  const h = floors[Math.min(floors.length - 1, 2)].y1;
+  const n = Math.max(4, Math.min(8, Math.round(W / 4.5))) | 0;
+  const x0 = W * 0.18, x1 = W * 0.82;
+  const depth = 3.2;
+  for (let i = 0; i < n; i++) {
+    const x = x0 + ((x1 - x0) * i) / (n - 1);
+    f.box(F, x - 0.55, x + 0.55, 0, 0.5, depth - 1.1, depth, p.stone, 63);
+    f.cylinder(F, x, depth - 0.55, 0.42, 0.5, h - 0.6, p.stone, 12, false);
+    f.box(F, x - 0.55, x + 0.55, h - 0.6, h - 0.4, depth - 1.1, depth, p.stone, 63);
+  }
+  // entablature + pediment
+  f.box(F, x0 - 0.8, x1 + 0.8, h - 0.4, h + 0.9, 0, depth + 0.1, p.stone, 63);
+  const cx = W / 2, ph = (x1 - x0) * 0.16;
+  f.triL(F, [[x0 - 0.8, h + 0.9, depth + 0.1], [x1 + 0.8, h + 0.9, depth + 0.1], [cx, h + 0.9 + ph, depth + 0.1]], [0, 0, 1], p.stone, [0, 0, 1, 0, 0.5, 0.3]);
+  const sl = Math.hypot(cx - x0 + 0.8, ph);
+  f.quadL(F, [[x0 - 0.8, h + 0.9, depth + 0.1], [cx, h + 0.9 + ph, depth + 0.1], [cx, h + 0.9 + ph, 0], [x0 - 0.8, h + 0.9, 0]], [-ph / sl, (cx - x0 + 0.8) / sl, 0], E.copper, [0, 0, sl, 0, sl, depth, 0, depth]);
+  f.quadL(F, [[cx, h + 0.9 + ph, depth + 0.1], [x1 + 0.8, h + 0.9, depth + 0.1], [x1 + 0.8, h + 0.9, 0], [cx, h + 0.9 + ph, 0]], [ph / sl, (cx - x0 + 0.8) / sl, 0], E.copper, [0, 0, sl, 0, sl, depth, 0, depth]);
+  // steps
+  for (let k = 0; k < 4; k++) f.box(F, x0 - 1.2 + k * 0.1, x1 + 1.2 - k * 0.1, 0, 0.15 * (k + 1) * 0 + 0.12 * (k + 1), depth + 0.8 - k * 0.35, depth + 1.2 - k * 0.35, p.stone, 1 | 2 | 4 | 16);
+}
+
+// =================================================================================================
+// TOWERS
+// =================================================================================================
+
+function emitTower(p, E) {
+  const f = E.f;
+  const F = p.F;
+  const lod0 = E.lod0;
+  const fh = p.fh;
+  for (let ti = 0; ti < p.tiers.length; ti++) {
+    const t = p.tiers[ti];
+    const w = t.x1 - t.x0, d = t.z1 - t.z0;
+    const Ft = F.sub(t.x0, 0, t.z1, 0);
+    // faces: front, right, back, left
+    const faces = [
+      [Ft, w, 'front'],
+      [Ft.right(w, d), d, 'right'],
+      [Ft.back(w, d), w, 'back'],
+      [Ft.left(w, d), d, 'left'],
+    ];
+    for (const [Ff, len, side] of faces) {
+      const exposedSide = side === 'front' || side === 'back' || ti > 0 || (side === 'left' ? p.neighborL < t.y1 : p.neighborR < t.y1) || t.skin !== 'podium';
+      towerFace(E, p, Ff, len, t, ti, side, exposedSide);
+    }
+    // roof cap
+    f.quadL(Ft, [[0, t.y1, 0], [w, t.y1, 0], [w, t.y1, -d], [0, t.y1, -d]], [0, 1, 0], E.tar, [0, 0, w, 0, w, d, 0, d]);
+    if (lod0) {
+      // parapet coping
+      f.box(Ft, -0.05, w + 0.05, t.y1, t.y1 + 0.9, -0.35, 0.05, p.skin === 'curtain' ? p.mullion : p.clad, 63);
+      f.box(Ft, -0.05, w + 0.05, t.y1, t.y1 + 0.9, -d - 0.05, -d + 0.3, p.skin === 'curtain' ? p.mullion : p.clad, 63);
+      f.box(Ft, -0.05, 0.3, t.y1, t.y1 + 0.9, -d, -0.35, p.skin === 'curtain' ? p.mullion : p.clad, 63);
+      f.box(Ft, w - 0.3, w + 0.05, t.y1, t.y1 + 0.9, -d, -0.35, p.skin === 'curtain' ? p.mullion : p.clad, 63);
+    }
+  }
+  // crown
+  const top = p.tiers[p.tiers.length - 1];
+  const tw = top.x1 - top.x0, td = top.z1 - top.z0;
+  const Ft = F.sub(top.x0, 0, top.z1, 0);
+  const ph = p.crown === 'penthouse' ? Math.min(7, 3 + tw * 0.12) : 5;
+  const ins = Math.min(4, tw * 0.2);
+  f.box(Ft, ins, tw - ins, top.y1, top.y1 + ph, -td + ins, -ins, E.grille, 1 | 2 | 16 | 32);
+  f.box(Ft, ins - 0.1, tw - ins + 0.1, top.y1 + ph, top.y1 + ph + 0.3, -td + ins - 0.1, -ins + 0.1, p.clad, 63);
+  if (p.crown === 'spire') {
+    f.box(Ft, tw / 2 - 0.25, tw / 2 + 0.25, top.y1 + ph, top.y1 + ph + 18, -td / 2 - 0.25, -td / 2 + 0.25, E.metal, 1 | 2 | 16 | 32);
+  } else if (p.crown === 'slant') {
+    const sh = Math.min(12, tw * 0.4);
+    const sl = Math.hypot(td, sh);
+    f.quadL(Ft, [[0, top.y1, 0], [tw, top.y1, 0], [tw, top.y1 + sh, -td], [0, top.y1 + sh, -td]], [0, td / sl, sh / sl], p.skin === 'curtain' ? E.darkGlass : p.clad, [0, 0, tw, 0, tw, sl, 0, sl]);
+    const Fl = Ft.left(tw, td), Fr = Ft.right(tw, td);
+    f.triL(Fl, [[0, top.y1, 0], [td, top.y1, 0], [0, top.y1 + sh, 0]], [0, 0, 1], p.clad, [0, 0, td, 0, 0, sh]);
+    f.triL(Fr, [[0, top.y1, 0], [td, top.y1, 0], [td, top.y1 + sh, 0]], [0, 0, 1], p.clad, [0, 0, td, 0, td, sh]);
+    f.rect(Ft.back(tw, td), 0, tw, top.y1, top.y1 + sh, 0, p.clad);
+  }
+  if (lod0 && p.roofStuff.antenna) {
+    for (let k = 0; k < 2; k++) {
+      const ax = tw * (0.35 + k * 0.3), az = -td * 0.5;
+      f.box(Ft, ax - 0.06, ax + 0.06, top.y1 + ph, top.y1 + ph + 8 + k * 3, az - 0.06, az + 0.06, E.metal, 1 | 2 | 16 | 32);
+    }
+  }
+  if (lod0) {
+    // rooftop cooling units on the lower tiers
+    const r = new RNG(p.seed * 5 + 1);
+    for (let ti = 0; ti < p.tiers.length - 1; ti++) {
+      const t = p.tiers[ti];
+      const Ft2 = F.sub(t.x0, 0, t.z1, 0);
+      const w = t.x1 - t.x0, d = t.z1 - t.z0;
+      for (let k = 0; k < 2; k++) {
+        const hx = r.float(1, Math.max(1.5, w - 3)), hz = -r.float(1, Math.max(1.5, Math.min(3, d - 3)));
+        f.box(Ft2, hx, hx + 2.2, t.y1, t.y1 + 1.4, hz - 1.4, hz, E.metal, 63);
+      }
+    }
+  }
+}
+
+function towerFace(E, p, Ff, len, t, ti, side, exposed) {
+  const f = E.f;
+  const lod0 = E.lod0;
+  const fh = p.fh;
+  const y0 = t.y0, y1 = t.y1;
+  const H = y1 - y0;
+  if (!exposed) {
+    f.rect(Ff, 0, len, y0, y1, 0, p.clad);
+    return;
+  }
+  // podium / base: lobby glazing between polished piers
+  const isBase = t.base;
+  let yStart = y0;
+  if (isBase) {
+    const bh = p.baseH;
+    const pw = 0.9;
+    const n = Math.max(1, Math.round(len / 6));
+    const cell = len / n;
+    const shopOn = !!p.shop && side === 'front';
+    for (let i = 0; i < n; i++) {
+      const xa = i * cell + pw / 2, xb = (i + 1) * cell - pw / 2;
+      if (lod0) f.box(Ff, i * cell - pw / 2, i * cell + pw / 2, 0, bh, 0, 0.25, p.base, 1 | 2 | 16);
+      if (shopOn && i % 2 === 1) {
+        storefront(E, p, Ff, xa, xb, 0, bh, { trim: p.base, wall: p.base, sign: pickSign(E, { ...p, index: p.index + i * 5 }), awning: -1, blade: -1, frame: FRAME.bronze, doorAt: 'center', kind: KIND.resto });
+        continue;
+      }
+      const { W, W2 } = winData(p, KIND.hall, 7, p.frame, 40 + i, 0.3, { litP: 1, depth: 9 });
+      W[0] = 0;
+      E.w.rect(Ff, xa, xb, 0, bh - 0.9, lod0 ? -0.3 : 0.02, xa, 0, [xb - xa, bh, xb - xa, bh - 0.9], W, W2);
+      if (lod0) {
+        const wr = withAO(p.base, 0.7);
+        f.quadL(Ff, [[xa, bh - 0.9, -0.3], [xb, bh - 0.9, -0.3], [xb, bh - 0.9, 0], [xa, bh - 0.9, 0]], [0, -1, 0], wr, [0, 0, 1, 0, 1, 0.3, 0, 0.3]);
+      }
+      f.rect(Ff, xa, xb, bh - 0.9, bh, 0, p.base);
+    }
+    if (lod0) f.box(Ff, -0.1, len + 0.1, bh - 0.05, bh + 0.35, 0, 0.5, p.base, 63);
+    else f.rect(Ff, 0, len, 0, bh, -0.05, p.base);
+    yStart = bh;
+    if (t.skin === 'podium') {
+      // podium floors above the lobby: punched stone
+      if (y1 - yStart > 1) towerSkin(E, p, Ff, len, yStart, y1, 'grid', ti, side, true);
+      return;
+    }
+  }
+  towerSkin(E, p, Ff, len, yStart, y1, t.skin, ti, side, false);
+}
+
+function towerSkin(E, p, Ff, len, ya, yb, skin, ti, side, podium) {
+  const f = E.f;
+  const lod0 = E.lod0;
+  const fh = p.fh;
+  const nF = Math.max(1, Math.round((yb - ya) / fh));
+  const cellH = (yb - ya) / nF;
+  const seedOff = ti * 31 + (side === 'front' ? 0 : side === 'back' ? 100 : side === 'left' ? 200 : 300);
+  const kind = p.kind;
+  if (skin === 'curtain') {
+    const nC = Math.max(1, Math.round(len / p.cellW));
+    const cw = len / nC;
+    const sp = 0.9;
+    const { W, W2 } = winData(p, kind, 8, p.frame, seedOff, 0, { solid: 1, tint: p.glassTint, depth: 8 });
+    W[0] = sp;
+    E.w.rect(Ff, 0, len, ya, yb, 0, 0, ya, [cw, cellH, cw, cellH - sp], W, W2);
+    if (lod0) {
+      for (let i = 0; i <= nC; i++) {
+        const x = i * cw;
+        f.box(Ff, x - 0.04, x + 0.04, ya, yb, 0, i % 3 === 0 ? 0.32 : 0.14, p.mullion, 1 | 2 | 16);
+      }
+      for (let k = 1; k < nF; k++) f.box(Ff, 0, len, ya + k * cellH - 0.04, ya + k * cellH + 0.04, 0, 0.06, p.mullion, 4 | 8 | 16);
+    }
+    return;
+  }
+  if (skin === 'ribbon') {
+    const sp = 1.05;
+    const { W, W2 } = winData(p, kind, 6, p.frame, seedOff, 0.3, { solid: 1, tint: p.glassTint });
+    W[0] = sp;
+    E.w.rect(Ff, 0, len, ya, yb, -0.3, 0, ya, [len, cellH, len, cellH - sp], W, W2);
+    if (lod0) {
+      for (let k = 0; k <= nF; k++) {
+        const y = ya + k * cellH;
+        f.box(Ff, -0.02, len + 0.02, y - (k === nF ? 0.4 : 0.02), y + (k === nF ? 0 : sp), -0.3, 0.0, p.clad, 4 | 8 | 16 | 1 | 2);
+      }
+      f.box(Ff, 0, 0.35, ya, yb, -0.3, 0.06, p.clad, 2 | 16 | 1);
+      f.box(Ff, len - 0.35, len, ya, yb, -0.3, 0.06, p.clad, 1 | 16 | 2);
+    } else {
+      for (let k = 0; k < nF; k++) f.rect(Ff, 0, len, ya + k * cellH, ya + k * cellH + sp, 0.0, p.clad);
+    }
+    return;
+  }
+  // grid / punched
+  const punched = skin === 'punched';
+  const target = punched ? p.cellW : podium ? 3 : p.cellW;
+  const nC = Math.max(1, Math.round(len / target));
+  const cw = len / nC;
+  const pw = punched ? cw * 0.42 : Math.min(0.55, cw * 0.28);
+  const sh = punched ? 1.15 : 0.95;
+  const clad = podium ? p.base : p.clad;
+  const depth = punched ? 0.22 : 0.4;
+  const { W, W2 } = winData(p, kind, punched ? 4 : 0, p.frame, seedOff, depth, { solid: lod0 ? 1 : 0, tint: p.glassTint });
+  W[0] = sh;
+  E.w.rect(Ff, 0, len, ya, yb, lod0 ? -depth : 0.02, 0, ya, [cw, cellH, cw - pw, cellH - sh - 0.1], W, W2);
+  if (lod0) {
+    for (let i = 0; i <= nC; i++) {
+      const x = i * cw;
+      const a = Math.max(0, x - pw / 2), b = Math.min(len, x + pw / 2);
+      f.box(Ff, a, b, ya, yb, -depth, 0, clad, 1 | 2 | 16);
+    }
+    for (let k = 0; k <= nF; k++) {
+      const y = ya + k * cellH;
+      const a = k === 0 ? y : y - 0.1, b = k === nF ? y : y + sh;
+      if (b > a) f.box(Ff, 0, len, a, b, -depth, -0.07, clad, 4 | 8 | 16);
+    }
+    if (p.balconies && side === 'front') {
+      for (let k = 1; k < nF; k++) {
+        const y = ya + k * cellH;
+        for (let i = 0; i < nC; i += 2) {
+          const xa = i * cw + pw / 2, xb = Math.min(len - pw / 2, (i + 1) * cw - pw / 2);
+          f.box(Ff, xa, xb, y - 0.15, y, 0, 1.2, clad, 63);
+          f.box(Ff, xa, xb, y, y + 1.0, 1.15, 1.2, E.darkGlass, 16 | 32 | 4);
+        }
+      }
+    }
+  } else {
+    // flat: wall behind with discard windows in front
+    f.rect(Ff, 0, len, ya, yb, 0, clad);
+  }
+}
+
+// =================================================================================================
+// ENTRY POINTS
+// =================================================================================================
+
+export function emitBuilding(p, E) {
+  if (p.fam === 'row') emitRowhouse(p, E);
+  else if (p.fam === 'block') emitBlock(p, E);
+  else emitTower(p, E);
+}
+
+/** Static collider boxes in world space: { x, y, z, hx, hy, hz, yaw, pitch }. */
+export function colliders(p) {
+  const F = p.F;
+  const out = [];
+  const yaw = Math.atan2(F.nx, F.nz); // three.js rotation.y mapping local x -> R, local z -> N
+  const add = (x0, x1, y0, y1, z0, z1, pitch = 0) => {
+    const cx = (x0 + x1) / 2, cz = (z0 + z1) / 2;
+    out.push({ x: F.px(cx, cz), y: (y0 + y1) / 2, z: F.pz(cx, cz), hx: (x1 - x0) / 2, hy: (y1 - y0) / 2, hz: (z1 - z0) / 2, yaw, pitch });
+  };
+  if (p.fam === 'tower') {
+    for (const t of p.tiers) add(t.x0, t.x1, t.y0, t.y1, t.z0, t.z1);
+  } else {
+    add(0, p.W, 0, p.top, -p.Dm, 0);
+    if (p.bow) add(0.3, p.W - 0.3, 0, p.floors[p.bow.top].y1, 0, p.bow.proj * 0.9);
+    if (p.stoop && p.fam === 'row') {
+      const cx = p.bay.x0 + (p.doorBay + 0.5) * p.bay.cell;
+      const sw = 1.6;
+      if (p.brown) {
+        const run = Math.max(1, p.yard - 0.2);
+        const rise = p.stoop.rise;
+        const len = Math.hypot(run, rise);
+        // tilted ramp plate (pitch about local x)
+        const pitch = Math.atan2(rise, run);
+        out.push({ x: F.px(cx, run / 2), y: rise / 2 - 0.1, z: F.pz(cx, run / 2), hx: sw / 2, hy: 0.1, hz: len / 2, yaw, pitch });
+      }
+    }
+  }
+  return out;
+}
