@@ -265,17 +265,61 @@ export function createSky(ctx) {
     };
   }
   let casterScanT = -1;
-  function nearCascadeOnly(renderer_, object, camera_, shadowCamera) {
-    if (shadowCamera !== sun.shadow.getCamera(0)) {
+  // 'near' casters skip every shadow pass but the first cascade: instanced meshes draw zero
+  // instances, plain meshes an empty draw range (restored right after the pass)
+  function nearCascadeOnly(renderer_, object, camera_, shadowCamera, geometry) {
+    if (shadowCamera === sun.shadow.getCamera(0)) return;
+    if (object.isInstancedMesh) {
       object.userData.wfbSavedCount = object.count;
       object.count = 0;
+    } else {
+      object.userData.wfbSavedCount = geometry.drawRange.count;
+      object.userData.wfbSavedGeo = geometry;
+      geometry.drawRange.count = 0;
     }
   }
   function restoreCount(renderer_, object) {
-    if (object.userData.wfbSavedCount !== undefined) {
-      object.count = object.userData.wfbSavedCount;
-      object.userData.wfbSavedCount = undefined;
+    if (object.userData.wfbSavedCount === undefined) return;
+    if (object.isInstancedMesh) object.count = object.userData.wfbSavedCount;
+    else object.userData.wfbSavedGeo.drawRange.count = object.userData.wfbSavedCount;
+    object.userData.wfbSavedCount = undefined;
+    object.userData.wfbSavedGeo = undefined;
+  }
+  // Building LOD1 blocks hide the cells drawn at LOD0 (a cell mask in their depth material).
+  // LOD0 facades only cast into the first cascade, so beyond it the LOD1 blocks cast for every
+  // cell: same massing, a fraction of the triangles. The mask is swapped for an empty one there.
+  let emptyMask = null;
+  function unmaskBeyondFirstCascade(renderer_, object, camera_, shadowCamera, geometry_, depthMaterial) {
+    if (shadowCamera === sun.shadow.getCamera(0)) return;
+    const u = renderer.properties.get(depthMaterial).uniforms?.uCellMask;
+    if (!u?.value?.image) return;
+    const img = u.value.image;
+    if (!emptyMask || emptyMask.image.width !== img.width || emptyMask.image.height !== img.height) {
+      emptyMask?.dispose();
+      emptyMask = new THREE.DataTexture(new Uint8Array(img.width * img.height), img.width, img.height, THREE.RedFormat, THREE.UnsignedByteType);
+      emptyMask.unpackAlignment = 1;
+      emptyMask.needsUpdate = true;
     }
+    object.userData.wfbMaskU = u;
+    object.userData.wfbMask = u.value;
+    u.value = emptyMask;
+  }
+  function restoreMask(renderer_, object) {
+    const u = object.userData.wfbMaskU;
+    if (!u) return;
+    u.value = object.userData.wfbMask;
+    object.userData.wfbMaskU = object.userData.wfbMask = undefined;
+  }
+  function hookShadow(o, before, after) {
+    const pb = o.onBeforeShadow, pa = o.onAfterShadow;
+    o.onBeforeShadow = function (...a) {
+      pb.apply(this, a);
+      before(...a);
+    };
+    o.onAfterShadow = function (...a) {
+      after(...a);
+      pa.apply(this, a);
+    };
   }
   function applyCaster(o, mode) {
     o.userData.wfbCaster = mode;
@@ -285,17 +329,9 @@ export function createSky(ctx) {
     }
     if (mode === 'all') o.layers.enable(FAR_CASTER_LAYER);
     else o.layers.disable(FAR_CASTER_LAYER);
-    if (mode === 'near' && o.isInstancedMesh && !o.userData.wfbNearHooked) {
+    if (mode === 'near' && !o.isBatchedMesh && !o.userData.wfbNearHooked) {
       o.userData.wfbNearHooked = true;
-      const pb = o.onBeforeShadow, pa = o.onAfterShadow;
-      o.onBeforeShadow = function (...a) {
-        pb.apply(this, a);
-        nearCascadeOnly(...a);
-      };
-      o.onAfterShadow = function (...a) {
-        restoreCount(...a);
-        pa.apply(this, a);
-      };
+      hookShadow(o, nearCascadeOnly, restoreCount);
     }
   }
   const _bs = new THREE.Sphere();
@@ -306,8 +342,12 @@ export function createSky(ctx) {
       top.traverse((o) => {
         if (!(o.isMesh || o.isInstancedMesh || o.isBatchedMesh) || !o.castShadow || o.userData.wfbCaster) return;
         if (o.userData.shadowClass) return applyCaster(o, o.userData.shadowClass);
-        // buildings: coarse LOD1 blocks feed the far map; detailed LOD0 facades only the cascades
-        if (isBuildings) return applyCaster(o, o.customDepthMaterial ? 'all' : 'cascades');
+        // buildings: detailed LOD0 facades cast into the first cascade only, coarse LOD1 blocks everywhere else
+        if (isBuildings && o.customDepthMaterial) {
+          hookShadow(o, unmaskBeyondFirstCascade, restoreMask);
+          return applyCaster(o, 'all');
+        }
+        if (isBuildings) return applyCaster(o, 'near');
         if (isLandmarks) return applyCaster(o, 'all');
         if (o.isInstancedMesh) return applyCaster(o, 'near');
         if (o.isBatchedMesh) return applyCaster(o, 'cascades');
