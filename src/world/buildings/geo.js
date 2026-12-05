@@ -444,5 +444,64 @@ export class SignBuffer extends BaseBuffer {
   }
 }
 
+// ---------------------------------------------------------------------------------------------
+/**
+ * Shadow-only proxy geometry: closed low-poly hulls (positions + index only) that stand in for
+ * the detailed LOD0 facades in the shadow passes. Rings are listed counter-clockwise seen from
+ * above, in facade-local coordinates: front-left, front-right, back-right, back-left.
+ */
+export class ProxyBuffer {
+  constructor(n = 4096) {
+    this.pos = new Grow(Float32Array, n * 3);
+    this.idx = new Grow(Uint32Array, n * 3);
+    this.vcount = 0;
+  }
+  get tris() {
+    return this.idx.n / 3;
+  }
+  _v(F, p) {
+    const a = this.pos;
+    a.reserve(3);
+    a.a[a.n++] = F.px(p[0], p[2]);
+    a.a[a.n++] = F.oy + p[1];
+    a.a[a.n++] = F.pz(p[0], p[2]);
+    return this.vcount++;
+  }
+  _t(a, b, c) {
+    const I = this.idx;
+    I.reserve(3);
+    I.a[I.n++] = a;
+    I.a[I.n++] = b;
+    I.a[I.n++] = c;
+  }
+  /** closed hull between a bottom ring and a top ring of equal length (top may be degenerate). */
+  hull(F, bot, top, capTop = true) {
+    const n = bot.length;
+    const b = this.vcount;
+    for (const p of bot) this._v(F, p);
+    for (const p of top) this._v(F, p);
+    for (let i = 0; i < n; i++) {
+      const j = (i + 1) % n;
+      this._t(b + i, b + j, b + n + j);
+      this._t(b + i, b + n + j, b + n + i);
+    }
+    for (let i = 1; i < n - 1; i++) {
+      if (capTop) this._t(b + n, b + n + i, b + n + i + 1);
+      this._t(b, b + i + 1, b + i);
+    }
+  }
+  box(F, x0, x1, y0, y1, z0, z1) {
+    if (x1 <= x0 || y1 <= y0 || z1 <= z0) return;
+    this.hull(F, [[x0, y0, z1], [x1, y0, z1], [x1, y0, z0], [x0, y0, z0]], [[x0, y1, z1], [x1, y1, z1], [x1, y1, z0], [x0, y1, z0]]);
+  }
+  geometry() {
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.BufferAttribute(this.pos.out(), 3));
+    g.setIndex(new THREE.BufferAttribute(this.idx.out(), 1));
+    g.computeBoundingSphere();
+    return g;
+  }
+}
+
 const _P = new Float32Array(12);
 const _U = new Float32Array(8);

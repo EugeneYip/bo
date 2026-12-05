@@ -11,6 +11,9 @@ import { LAYER as L, isBrick } from './textures.js';
 // civic, campus (block buildings), skyscraper, highrise, glass_modern, midrise_modern (towers).
 
 const DIST = new Map(DISTRICTS.map((d) => [d.id, d]));
+// Fine detail (balusters, pickets, plants, dentils, chimney pots) is only emitted for LOD0 cells
+// near the camera; mid-distance LOD0 cells skip it. Set per building by emitBuilding().
+let FINE = true;
 const COMMERCIAL_STREETS = /Newbury|Boylston|Hanover|Washington|Tremont|State Street|Cambridge Street|Charles Street|Salem|Summer|Beach|Main Street|Massachusetts Avenue|Commercial|Causeway|Atlantic|Congress/;
 const MAJOR_RETAIL = /Newbury|Boylston|Hanover|Washington|Tremont|State Street|Cambridge Street|Charles Street|Salem|Beach/;
 
@@ -471,17 +474,18 @@ function railing(f, F, x0, x1, y, z, h, m, spacing = 0.13) {
   const len = x1 - x0;
   f.box(F, x0, x1, y + h - 0.045, y + h, z - 0.025, z + 0.025, m, 63);
   f.box(F, x0, x1, y + 0.08, y + 0.11, z - 0.015, z + 0.015, m, 1 | 2 | 4 | 16 | 32);
-  const n = Math.max(2, Math.round(len / spacing));
+  const n = Math.max(2, Math.round(len / (FINE ? spacing : 1.4)));
+  const t = FINE ? 0.011 : 0.02;
   for (let i = 0; i <= n; i++) {
     const x = x0 + (len * i) / n;
-    f.box(F, x - 0.011, x + 0.011, y, y + h - 0.045, z - 0.011, z + 0.011, m, 1 | 2 | 16 | 32);
+    f.box(F, x - t, x + t, y, y + h - 0.045, z - t, z + t, m, 1 | 2 | 16 | 32);
   }
 }
 /** Railing running along z (perpendicular to the facade) at x. */
 function railingZ(f, F, x, za, zb, y, h, m, spacing = 0.13) {
   const z0 = Math.min(za, zb), z1 = Math.max(za, zb);
   f.box(F, x - 0.025, x + 0.025, y + h - 0.045, y + h, z0, z1, m, 63);
-  const n = Math.max(2, Math.round((z1 - z0) / spacing));
+  const n = Math.max(1, Math.round((z1 - z0) / (FINE ? spacing : 1.4)));
   for (let i = 0; i <= n; i++) {
     const z = z0 + ((z1 - z0) * i) / n;
     f.box(F, x - 0.011, x + 0.011, y, y + h - 0.045, z - 0.011, z + 0.011, m, 1 | 2 | 16 | 32);
@@ -614,16 +618,17 @@ function windowUnit(E, p, F, s, row, fi, bayI, xa, xb, wy0, wy1, y0, y1, wallR) 
   E.w.rect(F, xa, xb, wy0, wy1, -rd, s.x0, y0, [s.cell, cellH, ww, wy1 - wy0], W, W2);
   if (!E.lod0) return;
   // sill
-  if (hasSill) f.box(F, xa - 0.07, xb + 0.07, wy0 - 0.1, wy0 + 0.035, -rd, 0.075, s.stone, 4 | 8 | 16 | 1 | 2);
+  const fc = FINE ? 1 | 2 | 4 | 8 | 16 : 4 | 16; // mid-distance cells drop the tiny side / under faces
+  if (hasSill) f.box(F, xa - 0.07, xb + 0.07, wy0 - 0.1, wy0 + 0.035, -rd, 0.075, s.stone, fc | 8);
   // lintel
   const lt = row.lintel;
   if (lt === 'flat' || lt === 'key') {
-    f.box(F, xa - 0.1, xb + 0.1, wy1, wy1 + 0.3, 0, 0.055, s.stone, 1 | 2 | 4 | 8 | 16);
-    if (lt === 'key') f.box(F, (xa + xb) / 2 - 0.11, (xa + xb) / 2 + 0.11, wy1 - 0.04, wy1 + 0.36, 0, 0.09, s.stone, 1 | 2 | 4 | 8 | 16);
+    f.box(F, xa - 0.1, xb + 0.1, wy1, wy1 + 0.3, 0, 0.055, s.stone, fc);
+    if (lt === 'key') f.box(F, (xa + xb) / 2 - 0.11, (xa + xb) / 2 + 0.11, wy1 - 0.04, wy1 + 0.36, 0, 0.09, s.stone, fc);
   } else if (lt === 'hood') {
     f.profile(F, xa - 0.18, xb + 0.18, PROFILES.hood.map(([z, y]) => [z, y + wy1 + 0.02]), s.trim);
     // little console brackets
-    for (const x of [xa - 0.13, xb + 0.05]) f.box(F, x, x + 0.08, wy1 - 0.32, wy1 + 0.02, 0, 0.13, s.trim, 1 | 2 | 8 | 16);
+    if (FINE) for (const x of [xa - 0.13, xb + 0.05]) f.box(F, x, x + 0.08, wy1 - 0.32, wy1 + 0.02, 0, 0.13, s.trim, 1 | 2 | 8 | 16);
   } else if (lt === 'arch') {
     const dark = withAO(s.wall, 0.85);
     f.box(F, xa - 0.06, xb + 0.06, wy1, wy1 + 0.24, 0, 0.05, dark, 1 | 2 | 4 | 8 | 16);
@@ -656,6 +661,10 @@ function windowBoxPlants(E, p, F, xa, xb, wy0, salt) {
   const h = (k) => hash2(p.index * 7 + salt, k, 91);
   f.box(F, xa + 0.03, xb - 0.03, wy0 - 0.1, wy0 + 0.04, 0.1, 0.3, E.foliage, 1 | 2 | 4 | 16);
   const pal = [FLOWERS[Math.floor(h(1) * FLOWERS.length)], FLOWERS[Math.floor(h(2) * FLOWERS.length)]];
+  if (!FINE) {
+    f.box(F, xa + 0.05, xb - 0.05, wy0 + 0.04, wy0 + 0.17, 0.12, 0.28, mat(L.PAINT, pal[0], { grime: 0 }), 1 | 2 | 4 | 16);
+    return;
+  }
   const leafDark = mat(L.FOLIAGE, T(0.42, 0.52, 0.38), { grime: 0 });
   const n = Math.max(3, Math.round((xb - xa) / 0.16));
   for (let k = 0; k < n; k++) {
@@ -827,6 +836,11 @@ function storefront(E, p, F, xa, xb, y0, y1, opt) {
     for (const [x, sgn] of [[ax0, -1], [ax1, 1]]) {
       sb.quadL(F, [[x, top - drop - val, proj], [x, top, 0.02], [x, top, 0.02], [x, top - drop, proj]], [sgn, 0, 0], [uv[0], uv[1], uv[0] + 0.02, vSplit], 0);
     }
+    if (E.px) {
+      const yf = top - drop - val * 0.7, yb = top - 0.06, pz = proj - 0.03;
+      const ring = (d) => [[ax0, yf + d, pz], [ax1, yf + d, pz], [ax1, yb + d, 0.05], [ax0, yb + d, 0.05]];
+      E.px.hull(F, ring(-0.07), ring(0));
+    }
   }
   // blade sign
   if (opt.blade >= 0 && lod0) {
@@ -929,7 +943,14 @@ function emitRowhouse(p, E) {
   }
 
   // ---- bow / bay front ----
-  if (bow) emitBow(E, p, F, bx0, bx1, spec, floors);
+  if (bow) {
+    emitBow(E, p, F, bx0, bx1, spec, floors);
+    if (E.px) {
+      const yb = floors[bow.top].y1 - 0.05, pr = bow.proj - 0.08, s = bow.type === 'bay' ? bow.proj : (bx1 - bx0) * 0.2;
+      const ring = (y) => [[bx0 + s, y, pr], [bx1 - s, y, pr], [bx1, y, -0.1], [bx0, y, -0.1]];
+      E.px.hull(F, ring(0), ring(yb));
+    }
+  }
 
   // ---- cornice (per-house variant: scroll brackets, corbelled brick, stone, painted wood) ----
   const cv = hash2(p.index, 5, 77);
@@ -939,6 +960,7 @@ function emitRowhouse(p, E) {
   const corniceY = H - prof[prof.length - 1][1];
   const cm = ctype === 'corbel' ? p.wall : brown ? p.trim : mat(L.PAINT, hash2(p.index, 6, 3) < 0.7 ? PAINT.white : PAINT.cream, { grime: 0.3 });
   const caps = (p.neighborL >= H - 0.2 ? 0 : 1) | (p.neighborR >= H - 0.2 ? 0 : 2);
+  if (E.px) E.px.box(F, 0, W, H - (H - corniceY) * 0.45, H - 0.03, -0.1, prof.reduce((m, [z]) => Math.max(m, z), 0) * 0.9);
   if (lod0) {
     f.profile(F, 0, W, prof.map(([z, y]) => [z, y + corniceY]), cm, caps);
     if (ctype === 'bracket') {
@@ -949,14 +971,14 @@ function emitRowhouse(p, E) {
         f.box(F, x - 0.06, x + 0.06, corniceY + 0.06, corniceY + 0.56, 0.05, 0.17, cm, 1 | 2 | 8 | 16);
         f.box(F, x - 0.07, x + 0.07, corniceY + 0.36, corniceY + 0.62, 0.17, 0.52, cm, 1 | 2 | 8 | 16);
       }
-      for (let x = 0.12; x < W - 0.1; x += 0.19) f.box(F, x, x + 0.09, corniceY + 0.5, corniceY + 0.57, 0.14, 0.2, cm, 1 | 2 | 8 | 16);
+      if (FINE) for (let x = 0.12; x < W - 0.1; x += 0.19) f.box(F, x, x + 0.09, corniceY + 0.5, corniceY + 0.57, 0.14, 0.2, cm, 1 | 2 | 8 | 16);
     } else if (ctype === 'corbel') {
       // sawtooth (diagonal header) course under the corbel steps
-      for (let x = 0.1; x < W - 0.1; x += 0.24) f.box(F, x, x + 0.12, corniceY - 0.3, corniceY - 0.06, 0, 0.07, cm, 1 | 2 | 8 | 16);
+      if (FINE) for (let x = 0.1; x < W - 0.1; x += 0.24) f.box(F, x, x + 0.12, corniceY - 0.3, corniceY - 0.06, 0, 0.07, cm, 1 | 2 | 8 | 16);
     } else if (ctype === 'simple') {
-      for (let x = 0.1; x < W - 0.1; x += 0.16) f.box(F, x, x + 0.08, corniceY + 0.12, corniceY + 0.2, 0.06, 0.15, cm, 1 | 2 | 8 | 16);
+      if (FINE) for (let x = 0.1; x < W - 0.1; x += 0.16) f.box(F, x, x + 0.08, corniceY + 0.12, corniceY + 0.2, 0.06, 0.15, cm, 1 | 2 | 8 | 16);
     } else {
-      for (let x = 0.15; x < W - 0.1; x += 0.22) f.box(F, x, x + 0.1, corniceY + 0.44, corniceY + 0.52, 0.12, 0.2, cm, 1 | 2 | 8 | 16);
+      if (FINE) for (let x = 0.15; x < W - 0.1; x += 0.22) f.box(F, x, x + 0.1, corniceY + 0.44, corniceY + 0.52, 0.12, 0.2, cm, 1 | 2 | 8 | 16);
     }
   } else {
     f.box(F, 0, W, corniceY, H, 0, Math.min(0.6, prof[Math.floor(prof.length / 2)][0] + 0.1), cm, 4 | 8 | 16 | 1 | 2);
@@ -1293,6 +1315,7 @@ function emitStoop(E, p, F, doorCx, doorW) {
     if (p.yard > 0) f.quadL(F, [[0, 0.03, p.yard], [p.W, 0.03, p.yard], [p.W, 0.03, 0], [0, 0.03, 0]], [0, 1, 0], E.paver, [0, 0, p.W, 0, p.W, p.yard, 0, p.yard]);
     return;
   }
+  if (E.px) E.px.hull(F, [[sx0, 0, run], [sx1, 0, run], [sx1, 0, 0], [sx0, 0, 0]], [[sx0, rH * 0.8, run], [sx1, rH * 0.8, run], [sx1, rise - 0.03, 0], [sx0, rise - 0.03, 0]]);
   if (p.brown) {
     const fixed = [[run, 0]];
     for (let k = 0; k < nR; k++) {
@@ -1312,7 +1335,7 @@ function emitStoop(E, p, F, doorCx, doorW) {
       f.box(F, x - 0.06, x + 0.06, rH, rH + 1.05, zb - 0.06, zb + 0.06, iron, 63);
       f.box(F, x - 0.08, x + 0.08, rH + 1.05, rH + 1.12, zb - 0.08, zb + 0.08, iron, 63);
       // balusters on each step
-      for (let k = 0; k < nR - 1; k++) {
+      for (let k = 0; k < (FINE ? nR - 1 : 0); k++) {
         const zE = run - k * tread - tread * 0.5;
         const yS = (k + 1) * rH;
         const yR = yb + ((zb - zE) / (zb - zt)) * (yt - yb);
@@ -1339,12 +1362,12 @@ function emitStoop(E, p, F, doorCx, doorW) {
       const nS = Math.max(1, Math.round((bedB - bedA) / 1.1));
       for (let k = 0; k < nS; k++) {
         const cx = bedA + 0.45 + ((k + 0.5) / nS) * (bedB - bedA - 0.9) + r.float(-0.15, 0.15), cz = r.float(1.0, Math.max(1.05, yard - 0.9)), s = r.float(0.28, 0.45);
-        for (let j = 0; j < 4; j++) {
+        for (let j = 0; j < (FINE ? 4 : 2); j++) {
           const ox = r.float(-0.5, 0.5) * s, oz = r.float(-0.5, 0.5) * s, ss = s * r.float(0.5, 0.8), hh = s * r.float(1.0, 1.9);
           f.box(F, cx + ox - ss, cx + ox + ss, 0.3, 0.3 + hh, cz + oz - ss, cz + oz + ss, j % 2 ? leafB : leafA, 1 | 2 | 4 | 16 | 32);
         }
       }
-      if (r.bool(0.6)) {
+      if (r.bool(0.6) && FINE) {
         const fx = r.float(bedA + 0.3, bedB - 0.3), fm = mat(L.PAINT, r.pick(FLOWERS), { grime: 0 });
         for (let j = 0; j < 5; j++) {
           const ox = fx + r.float(-0.3, 0.3), oz = r.float(0.9, Math.max(0.95, yard - 0.7));
@@ -1398,7 +1421,7 @@ function roofItems(E, p, F, W, D, H) {
     f.box(F, cx - w, cx + w, yb - 0.2, yb + c.h, c.z - dd, c.z + dd, p.fam === 'row' ? E.chimneyBrick(p) : p.wall, 63);
     if (lod0) {
       f.box(F, cx - w - 0.06, cx + w + 0.06, yb + c.h, yb + c.h + 0.12, c.z - dd - 0.06, c.z + dd + 0.06, E.capStone, 63);
-      for (let k = 0; k < 3; k++) f.cylinder(F, cx, c.z - 0.38 + k * 0.38, 0.1, yb + c.h + 0.12, yb + c.h + 0.42, E.terracotta, 6, true);
+      if (FINE) for (let k = 0; k < 3; k++) f.cylinder(F, cx, c.z - 0.38 + k * 0.38, 0.1, yb + c.h + 0.12, yb + c.h + 0.42, E.terracotta, 6, true);
     }
   }
   if (!lod0 && p.fam !== 'tower') {
@@ -1548,6 +1571,7 @@ function emitBlock(p, E) {
     const ph = prof[prof.length - 1][1];
     const cy = H - ph;
     const cm = p.cornice === 'bracket' ? p.trim : p.cornice === 'corbel' ? p.wall : p.stone;
+    if (E.px) E.px.box(F, 0, W, H - ph * 0.45, H - 0.03, -0.1, prof.reduce((m, [z]) => Math.max(m, z), 0) * 0.9);
     if (lod0) {
       f.profile(F, 0, W, prof.map(([z, y]) => [z, y + cy]), cm, (p.neighborL >= H - 0.2 ? 0 : 1) | (p.neighborR >= H - 0.2 ? 0 : 2));
       if (p.cornice === 'bracket') {
@@ -1565,6 +1589,10 @@ function emitBlock(p, E) {
     }
   }
   // fire escape
+  if (p.fireEscape && E.px) {
+    const xa = bay.x0 + p.fireEscape.b0 * bay.cell + 0.15, xb = bay.x0 + (p.fireEscape.b1 + 1) * bay.cell - 0.15;
+    for (const fl of floors) if (fl.fi > 0) E.px.box(F, xa, xb, fl.y0 - 0.06, fl.y0 + 0.02, 0.05, 0.9);
+  }
   if (p.fireEscape && lod0) fireEscape(E, p, F, floors);
   else if (p.fireEscape) {
     const xa = bay.x0 + p.fireEscape.b0 * bay.cell + 0.15, xb = bay.x0 + (p.fireEscape.b1 + 1) * bay.cell - 0.15;
@@ -1762,6 +1790,7 @@ function emitTower(p, E) {
       const w = x1 - x0, d = z1 - z0;
       const Fs = F.sub(top.x0 + x0, 0, top.z1 + z1, 0);
       f.box(Fs, 0, w, yTop, yTop + h, -d, 0, capM, 1 | 2 | 16 | 32);
+      E.px?.box(Fs, 0.08, w - 0.08, yTop - 0.1, yTop + h - 0.05, -d + 0.08, -0.08);
       const { W, W2 } = winData(p, p.kind, 8, p.frame, 700 + k, 0, { solid: 1, tint: p.glassTint, depth: 6 });
       W[0] = 0.8;
       for (const [Ff, len] of [[Fs, w], [Fs.right(w, d), d], [Fs.back(w, d), w], [Fs.left(w, d), d]]) {
@@ -1777,6 +1806,7 @@ function emitTower(p, E) {
       const r = Math.min(x1 - x0, z1 - z0) * 0.32;
       f.cylinder(Fc, 0, 0, r, yTop, yTop + 3, E.metal, 8, true);
       f.cone(Fc, 0, 0, r * 0.9, yTop + 3, yTop + 3 + Math.min(26, 6 + p.H * 0.12), E.metal, 8);
+      E.px?.hull(Fc, [[-r * 0.8, yTop, r * 0.8], [r * 0.8, yTop, r * 0.8], [r * 0.8, yTop, -r * 0.8], [-r * 0.8, yTop, -r * 0.8]], [[0, yTop + 3 + Math.min(26, 6 + p.H * 0.12), 0], [0, yTop + 3 + Math.min(26, 6 + p.H * 0.12), 0], [0, yTop + 3 + Math.min(26, 6 + p.H * 0.12), 0], [0, yTop + 3 + Math.min(26, 6 + p.H * 0.12), 0]], false);
       yTop += 3;
     }
   } else if (p.crown === 'pyramid') {
@@ -1794,6 +1824,7 @@ function emitTower(p, E) {
       f.triL(Ft, [a, b, apex], n, pm, [0, 0, L0, 0, L0 / 2, sl]);
     }
     if (lod0) f.box(Ft, cx - 0.12, cx + 0.12, top.y1 + ph - 0.3, top.y1 + ph + 3.5, cz - 0.12, cz + 0.12, E.metal, 1 | 2 | 16 | 32);
+    E.px?.hull(Ft, [[0.1, top.y1 - 0.1, -0.1], [tw - 0.1, top.y1 - 0.1, -0.1], [tw - 0.1, top.y1 - 0.1, -td + 0.1], [0.1, top.y1 - 0.1, -td + 0.1]], [apex, apex, apex, apex], false);
     yTop = top.y1 + ph;
   } else if (p.crown === 'slant') {
     const sh = Math.min(12, tw * 0.4);
@@ -1803,6 +1834,7 @@ function emitTower(p, E) {
     f.triL(Fl, [[0, top.y1, 0], [td, top.y1, 0], [0, top.y1 + sh, 0]], [0, 0, 1], p.clad, [0, 0, td, 0, 0, sh]);
     f.triL(Fr, [[0, top.y1, 0], [td, top.y1, 0], [td, top.y1 + sh, 0]], [0, 0, 1], p.clad, [0, 0, td, 0, td, sh]);
     f.rect(Ft.back(tw, td), 0, tw, top.y1, top.y1 + sh, 0, p.clad);
+    E.px?.hull(Ft, [[0.1, top.y1 - 0.1, -0.1], [tw - 0.1, top.y1 - 0.1, -0.1], [tw - 0.1, top.y1 - 0.1, -td + 0.1], [0.1, top.y1 - 0.1, -td + 0.1]], [[0.1, top.y1 - 0.1, -0.1], [tw - 0.1, top.y1 - 0.1, -0.1], [tw - 0.1, top.y1 + sh - 0.1, -td + 0.1], [0.1, top.y1 + sh - 0.1, -td + 0.1]]);
     yTop = top.y1 + sh;
   }
   // mechanical penthouse (louvered), set back from the edges, on every flat top
@@ -1815,6 +1847,7 @@ function emitTower(p, E) {
     const x0 = p.crown === 'stepped' ? tw * 0.34 : insX, x1 = p.crown === 'stepped' ? tw * 0.66 : tw - insX;
     const z0 = p.crown === 'stepped' ? -td * 0.66 : -td + insZ, z1 = p.crown === 'stepped' ? -td * 0.34 : -insZ;
     f.box(Ft, x0, x1, base, base + ph, z0, z1, E.grille, 1 | 2 | 16 | 32);
+    E.px?.box(Ft, x0, x1, base - 0.1, base + ph + 0.3, z0, z1);
     f.box(Ft, x0 - 0.15, x1 + 0.15, base + ph, base + ph + 0.35, z0 - 0.15, z1 + 0.15, capM, 63);
     f.quadL(Ft, [[x0, base + ph + 0.35, z1], [x1, base + ph + 0.35, z1], [x1, base + ph + 0.35, z0], [x0, base + ph + 0.35, z0]], [0, 1, 0], E.tar, [0, 0, x1 - x0, 0, x1 - x0, z1 - z0, 0, z1 - z0]);
     if (lod0) {
@@ -1979,9 +2012,37 @@ function towerSkin(E, p, Ff, len, ya, yb, skin, ti, side, podium) {
 // =================================================================================================
 
 export function emitBuilding(p, E) {
+  FINE = !!E.lod0 && E.fine !== false;
   if (p.fam === 'row') emitRowhouse(p, E);
   else if (p.fam === 'block') emitBlock(p, E);
   else emitTower(p, E);
+  if (E.px) shadowProxy(p, E.px);
+}
+
+/**
+ * Low-poly shadow caster for one building: the mass with its roof shape, or the tower tiers.
+ * Details that throw readable shadows (cornices, bays, stoops, awnings, fire escapes, crowns)
+ * are added by the emitters through E.px. The front face sits just behind the wall plane so
+ * window reveals and storefront recesses are not self-shadowed.
+ */
+export function shadowProxy(p, P) {
+  const F = p.F;
+  if (p.fam === 'tower') {
+    for (const t of p.tiers) P.box(F, t.x0 + 0.08, t.x1 - 0.08, t.y0, t.y1 - 0.05, t.z0 + 0.08, t.z1 - 0.08);
+    return;
+  }
+  const W = p.W, D = p.Dm, H = p.H, zf = -0.1;
+  P.box(F, 0, W, 0, H, -D, zf);
+  const base = [[0, H, zf], [W, H, zf], [W, H, -D], [0, H, -D]];
+  if (p.roof === 'mansard') {
+    const mh = p.mansardH - 0.08, ms = p.mansardH * 0.32 + 0.05;
+    P.hull(F, base, [[0, H + mh, -ms], [W, H + mh, -ms], [W, H + mh, -D + ms * 0.6], [0, H + mh, -D + ms * 0.6]]);
+  } else if (p.roof === 'gable') {
+    const r = H + D * 0.25 - 0.08;
+    P.hull(F, base, [[0, r, -D / 2], [W, r, -D / 2], [W, r, -D / 2], [0, r, -D / 2]], false);
+  } else if (p.top - H > 0.15) {
+    P.box(F, 0, W, H, p.top - 0.05, -D, zf);
+  }
 }
 
 /** Static collider boxes in world space: { x, y, z, hx, hy, hz, yaw, pitch }. */
