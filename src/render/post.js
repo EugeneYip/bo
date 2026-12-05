@@ -34,6 +34,8 @@ uniform vec3 uShadowTint;
 uniform vec3 uHighTint;
 uniform float uWarmth;
 uniform float uBlackLift;
+uniform float uCurve;
+uniform float uVibrance;
 
 const mat3 LIN_SRGB_TO_REC2020 = mat3(
 	vec3(0.6274, 0.0691, 0.0164),
@@ -81,17 +83,24 @@ float gHash(vec2 p) {
 }
 void mainImage(const in vec4 inputColor, const in vec2 uv, out vec4 outputColor) {
 	vec3 c = max(inputColor.rgb, 0.0) * uExposure;
-	// gentle white-balance toward warm afternoon
-	c *= mix(vec3(1.0), vec3(1.06, 1.0, 0.92), uWarmth);
+	// white balance toward a warm afternoon
+	c *= mix(vec3(1.0), vec3(1.07, 1.0, 0.9), uWarmth);
 	c = agx(c);
-	// split toning: cool shadows, amber highlights
+	// gentle filmic S-curve around mid grey (AgX already has a soft toe and shoulder)
+	c = mix(c, c * c * (3.0 - 2.0 * c), uCurve);
+	// split toning: cool shadows, amber highlights (weights fade to neutral in the mids)
 	float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
-	vec3 tint = mix(uShadowTint, uHighTint, smoothstep(0.03, 0.55, l));
-	c *= tint;
-	c = c + uBlackLift * (1.0 - c) * vec3(0.9, 0.95, 1.05);
+	c *= mix(vec3(1.0), uShadowTint, 1.0 - smoothstep(0.0, 0.42, l));
+	c *= mix(vec3(1.0), uHighTint, smoothstep(0.3, 0.95, l));
+	// lifted, slightly blue blacks: shadows keep detail instead of crushing
+	c += uBlackLift * (1.0 - c) * vec3(0.85, 0.95, 1.15);
+	// vibrance: lift muted colours more than already-saturated ones (controlled saturation)
+	float mx = max(c.r, max(c.g, c.b)), mn = min(c.r, min(c.g, c.b));
+	l = dot(c, vec3(0.2126, 0.7152, 0.0722));
+	c = l + (c - l) * (1.0 + uVibrance * (1.0 - clamp((mx - mn) / max(mx, 1e-3), 0.0, 1.0)));
 	// dither against banding in the sky
 	c += (gHash(gl_FragCoord.xy) - 0.5) / 255.0;
-	outputColor = vec4(max(c, 0.0), inputColor.a);
+	outputColor = vec4(clamp(c, 0.0, 1.0), inputColor.a);
 }`;
 
 class GradeEffect extends Effect {
@@ -100,12 +109,14 @@ class GradeEffect extends Effect {
       blendFunction: BlendFunction.SRC,
       uniforms: new Map([
         ['uExposure', new THREE.Uniform(1)],
-        ['uSaturation', new THREE.Uniform(1.18)],
-        ['uContrast', new THREE.Uniform(1.08)],
+        ['uSaturation', new THREE.Uniform(1.04)],
+        ['uContrast', new THREE.Uniform(1.0)],
         ['uShadowTint', new THREE.Uniform(new THREE.Vector3(0.95, 1.0, 1.06))],
         ['uHighTint', new THREE.Uniform(new THREE.Vector3(1.04, 1.0, 0.94))],
         ['uWarmth', new THREE.Uniform(0.5)],
-        ['uBlackLift', new THREE.Uniform(0.004)],
+        ['uBlackLift', new THREE.Uniform(0.022)],
+        ['uCurve', new THREE.Uniform(0.2)],
+        ['uVibrance', new THREE.Uniform(0.22)],
       ]),
     });
   }
@@ -119,13 +130,15 @@ export function createPost(ctx) {
     stencilBuffer: false,
     multisampling: 0,
   });
+  const msaaFor = (st) => st.msaa ?? (st.name === 'high' || st.name === 'ultra' ? 4 : 0);
+  composer.multisampling = Math.min(msaaFor(ctx.quality.settings), renderer.capabilities.maxSamples || 0);
   const size = renderer.getDrawingBufferSize(new THREE.Vector2());
 
   const renderPass = new RenderPass(scene, camera);
   const ao = new N8AOPostPass(scene, camera, size.x, size.y);
   ao.configuration.aoRadius = 2.2;
   ao.configuration.distanceFalloff = 1.0;
-  ao.configuration.intensity = 2.6;
+  ao.configuration.intensity = 1.7;
   ao.configuration.color = new THREE.Color(0.02, 0.025, 0.04);
   ao.configuration.gammaCorrection = false;
 
@@ -155,6 +168,8 @@ export function createPost(ctx) {
 
   function rebuild() {
     const s = ctx.quality.settings;
+    const ms = Math.min(msaaFor(s), renderer.capabilities.maxSamples || 0);
+    if (composer.multisampling !== ms) composer.multisampling = ms;
     composer.removeAllPasses();
     releasePass(mainPass);
     releasePass(aaPass);
@@ -218,9 +233,9 @@ export function createPost(ctx) {
       const el = ctx.sky?.sunElevation ?? 30;
       const golden = THREE.MathUtils.smoothstep(el, -2, 4) * (1 - THREE.MathUtils.smoothstep(el, 14, 30));
       gradeU.get('uWarmth').value = 0.35 + golden * 0.45 - n * 0.35;
-      api.grade.highTint.set(1.03 + golden * 0.03, 1.0, 0.95 - golden * 0.03).lerp(new THREE.Vector3(1.02, 1.0, 0.97), n);
-      api.grade.shadowTint.set(0.95, 1.0, 1.06).lerp(new THREE.Vector3(0.9, 0.98, 1.12), n);
-      gradeU.get('uSaturation').value = 1.16 + golden * 0.06 - n * 0.06;
+      api.grade.highTint.set(1.04 + golden * 0.04, 1.0, 0.94 - golden * 0.05).lerp(new THREE.Vector3(1.02, 1.0, 0.97), n);
+      api.grade.shadowTint.set(0.93, 0.99, 1.08).lerp(new THREE.Vector3(0.9, 0.98, 1.12), n);
+      gradeU.get('uSaturation').value = 1.04 + golden * 0.04 - n * 0.06;
       bloom.intensity = 0.55 + n * 0.55;
       bloom.luminanceMaterial.threshold = 1.0 - n * 0.25;
     },
