@@ -133,7 +133,7 @@ vec4 cirrus(vec3 dir, float cosSun) {
 	// streaks stretched along the wind
 	mat2 r = mat2(0.94, 0.34, -0.34, 0.94);
 	vec2 q = r * p;
-	q += (vec2(texture2D(tNoise, p * 0.05 + 0.3).g, texture2D(tNoise, p * 0.045 + 0.6).r) - 0.5) * 1.4;
+	q += (vec2(texture2D(tNoise, p * 0.05 + 0.3).g, texture2D(tNoise, p * 0.045 + 0.6).r) - 0.5) * 0.45;
 	float n = texture2D(tNoise, q * vec2(0.7, 2.2)).g * 0.6 + texture2D(tNoise, q * vec2(2.0, 5.5) + 0.2).a * 0.4;
 	float m = texture2D(tNoise, p * 0.25 + 0.7).r;
 	float d = smoothstep(0.6, 0.95, n) * smoothstep(0.4, 0.8, m) * uCirrus;
@@ -214,6 +214,10 @@ void main() {
 	float haze = exp(-max(dir.y, 0.0) / max(uHazeHeight, 1e-3));
 	col = mix(col, fogC, haze * 0.85);
 
+	#ifdef ENV_MODE
+	// image-based lighting: pull the sky's blue toward neutral so shade is not tinted blue
+	col = mix(col, vec3(dot(col, vec3(0.2126, 0.7152, 0.0722))) * vec3(1.04, 1.0, 0.93), 0.3);
+	#endif
 	if (dir.y < 0.0) {
 		#ifdef ENV_MODE
 		float g = smoothstep(0.0, -0.12, dir.y);

@@ -180,10 +180,7 @@ export function createSky(ctx) {
       dome.matrixWorld.copy(dome.matrix);
       updateFarShadow();
       if (envDirty) regenerateEnv();
-      // publish last frame's shadow-pass cost and keep classifying new casters
-      ctx.engine.stats.shadowCalls = shadowStats.calls;
-      ctx.engine.stats.shadowTris = shadowStats.tris;
-      shadowStats.calls = shadowStats.tris = 0;
+      // keep classifying new shadow casters
       if (!NO_CASTER_POLICY && (ctx.engine.time - casterScanT > 4 || casterScanT < 0)) casterPolicy();
     },
     /**
@@ -214,15 +211,21 @@ export function createSky(ctx) {
   // keeps shadow passes cheap: buildings, landmarks and trees cast everywhere (incl. the far
   // map); other large meshes only in the cascades; instanced crowds / small props and tiny
   // meshes only in the first cascade. Owners can override with ctx.sky.setShadowCasting().
-  const shadowStats = { calls: 0, tris: 0 };
+  const shadowStats = { calls: 0, tris: 0, frame: -1 };
   {
     const sm = renderer.shadowMap;
     const orig = sm.render.bind(sm);
     sm.render = (lights, sc, cam) => {
       const c0 = renderer.info.render.calls, t0 = renderer.info.render.triangles;
       orig(lights, sc, cam);
+      if (shadowStats.frame !== ctx.engine.frame) {
+        shadowStats.frame = ctx.engine.frame;
+        shadowStats.calls = shadowStats.tris = 0;
+      }
       shadowStats.calls += renderer.info.render.calls - c0;
       shadowStats.tris += renderer.info.render.triangles - t0;
+      ctx.engine.stats.shadowCalls = shadowStats.calls;
+      ctx.engine.stats.shadowTris = shadowStats.tris;
     };
   }
   let casterScanT = -1;
@@ -324,7 +327,7 @@ export function createSky(ctx) {
     const horizonFade = smooth(elDeg, -1.2, 1.5);
     const sunI = SUN_E * Tl * exposure * horizonFade * Math.max(0.04, 1 - W.overcast * 1.05);
     api.sunColor.copy(sunCol).multiplyScalar(sunI);
-    uniforms.uSunDisc.value.setRGB(T[0], T[1], T[2]).multiplyScalar(SUN_E * exposure * 420 * horizonFade);
+    uniforms.uSunDisc.value.setRGB(T[0], T[1], T[2]).multiplyScalar(SUN_E * exposure * 150 * horizonFade);
 
     // moon light
     const moonUp = smooth(api.moonDir.y, -0.02, 0.15);
@@ -351,7 +354,7 @@ export function createSky(ctx) {
     const toward = scatterJS(dirAt(0, hel), sd);
     const zenith = scatterJS(_v.set(0, 1, 0), sd);
     const fogBase = new THREE.Color((away[0] + side[0]) / 2, (away[1] + side[1]) / 2, (away[2] + side[2]) / 2).multiplyScalar(skyScale);
-    const fogSun = new THREE.Color(Math.max(0, toward[0] - away[0]), Math.max(0, toward[1] - away[1]), Math.max(0, toward[2] - away[2])).multiplyScalar(skyScale * 1.5);
+    const fogSun = new THREE.Color(Math.max(0, toward[0] - away[0]), Math.max(0, toward[1] - away[1]), Math.max(0, toward[2] - away[2])).multiplyScalar(skyScale * 1.15);
     // night horizon (city glow) — never let the fog go black
     const nightHz = new THREE.Color(0.035, 0.032, 0.04).multiplyScalar(1 + W.overcast * 1.5);
     fogBase.lerp(nightHz, uniforms.uNight.value * 0.9).add(nightHz.clone().multiplyScalar(0.25 * night));
@@ -365,10 +368,10 @@ export function createSky(ctx) {
     renderer.setClearColor(fogBase);
 
     const fogScale = q().fogDensityScale;
-    scene.fog.density = 0.00075 * fogScale * W.fogDensity * (1 + night * 0.4);
+    scene.fog.density = 0.0006 * fogScale * W.fogDensity * (1 + night * 0.4);
     FOG_UNIFORMS.wfbFogParams.x = (1 / 300) * W.fogFalloff;
     // sky fill in shadows: IBL is the only ambient term, keep it generous (shadows never crush)
-    scene.environmentIntensity = 1.9 - night * 0.5;
+    scene.environmentIntensity = 2.35 - night * 0.8;
     FOG_UNIFORMS.wfbFogParams.y = 0;
     FOG_UNIFORMS.wfbFogParams.z = 1;
     FOG_UNIFORMS.wfbFogParams.w = W.fogDensity > 3 ? 1 : 0.92;
@@ -408,7 +411,7 @@ export function createSky(ctx) {
     // ground colour for IBL lower hemisphere
     const sunIrr = api.sunColor.clone().multiplyScalar(Math.max(sd.y, 0));
     if (useMoon) sunIrr.setRGB(0.62, 0.72, 1).multiplyScalar(moonI * Math.max(api.moonDir.y, 0));
-    uniforms.uGround.value.setRGB(0.3, 0.24, 0.17).multiply(sunIrr.add(amb.clone().multiplyScalar(0.9))).multiplyScalar(1 / Math.PI);
+    uniforms.uGround.value.setRGB(0.38, 0.29, 0.2).multiply(sunIrr.add(amb.clone().multiplyScalar(0.9))).multiplyScalar(1 / Math.PI);
 
     // environment regeneration thresholds
     if (force || lastEnv.dir.angleTo(sd) > 0.8 * DEG || Math.abs(lastEnv.night - night) > 0.04 || Math.abs(lastEnv.cover - W.cover) > 0.03 || Math.abs(lastEnv.overcast - W.overcast) > 0.03) {

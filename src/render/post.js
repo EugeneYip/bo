@@ -93,7 +93,7 @@ void mainImage(const in vec4 inputColor, const in vec2 uv, out vec4 outputColor)
 	c *= mix(vec3(1.0), uShadowTint, 1.0 - smoothstep(0.0, 0.42, l));
 	c *= mix(vec3(1.0), uHighTint, smoothstep(0.3, 0.95, l));
 	// lifted, slightly blue blacks: shadows keep detail instead of crushing
-	c += uBlackLift * (1.0 - c) * vec3(0.85, 0.95, 1.15);
+	c += uBlackLift * (1.0 - c) * vec3(1.0, 0.97, 0.92);
 	// vibrance: lift muted colours more than already-saturated ones (controlled saturation)
 	float mx = max(c.r, max(c.g, c.b)), mn = min(c.r, min(c.g, c.b));
 	l = dot(c, vec3(0.2126, 0.7152, 0.0722));
@@ -114,8 +114,8 @@ class GradeEffect extends Effect {
         ['uShadowTint', new THREE.Uniform(new THREE.Vector3(0.95, 1.0, 1.06))],
         ['uHighTint', new THREE.Uniform(new THREE.Vector3(1.04, 1.0, 0.94))],
         ['uWarmth', new THREE.Uniform(0.5)],
-        ['uBlackLift', new THREE.Uniform(0.022)],
-        ['uCurve', new THREE.Uniform(0.2)],
+        ['uBlackLift', new THREE.Uniform(0.032)],
+        ['uCurve', new THREE.Uniform(0.32)],
         ['uVibrance', new THREE.Uniform(0.22)],
       ]),
     });
@@ -138,7 +138,7 @@ export function createPost(ctx) {
   const ao = new N8AOPostPass(scene, camera, size.x, size.y);
   ao.configuration.aoRadius = 2.2;
   ao.configuration.distanceFalloff = 1.0;
-  ao.configuration.intensity = 1.7;
+  ao.configuration.intensity = 1.35;
   ao.configuration.color = new THREE.Color(0.02, 0.025, 0.04);
   ao.configuration.gammaCorrection = false;
 
@@ -151,7 +151,7 @@ export function createPost(ctx) {
     levels: 7,
   });
   const grade = new GradeEffect();
-  const vignette = new VignetteEffect({ offset: 0.32, darkness: 0.42 });
+  const vignette = new VignetteEffect({ offset: 0.35, darkness: 0.3 });
   const smaa = new SMAAEffect({ preset: SMAAPreset.HIGH, edgeDetectionMode: EdgeDetectionMode.COLOR });
   const fxaa = new FXAAEffect();
 
@@ -234,10 +234,10 @@ export function createPost(ctx) {
       const golden = THREE.MathUtils.smoothstep(el, -2, 4) * (1 - THREE.MathUtils.smoothstep(el, 14, 30));
       gradeU.get('uWarmth').value = 0.35 + golden * 0.45 - n * 0.35;
       api.grade.highTint.set(1.04 + golden * 0.04, 1.0, 0.94 - golden * 0.05).lerp(new THREE.Vector3(1.02, 1.0, 0.97), n);
-      api.grade.shadowTint.set(0.93, 0.99, 1.08).lerp(new THREE.Vector3(0.9, 0.98, 1.12), n);
+      api.grade.shadowTint.set(1.0, 1.0, 1.0).lerp(new THREE.Vector3(0.94, 0.98, 1.07), n);
       gradeU.get('uSaturation').value = 1.04 + golden * 0.04 - n * 0.06;
-      bloom.intensity = 0.55 + n * 0.55;
-      bloom.luminanceMaterial.threshold = 1.0 - n * 0.25;
+      bloom.intensity = 0.42 + n * 0.6;
+      bloom.luminanceMaterial.threshold = 1.25 - n * 0.45;
     },
     render(dt) {
       composer.render(dt);
