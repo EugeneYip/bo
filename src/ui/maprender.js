@@ -532,18 +532,19 @@ function drawBadge(g, poi, size) {
     g.fill();
     star(g, 0, i * 0.05, i * 0.72, i * 0.3, '#d9a845');
   } else if (poi.type === 'landmark') {
+    // gold-rimmed navy medallion, cream pictogram filling most of it
     g.beginPath();
     g.arc(0, 0, r, 0, Math.PI * 2);
-    g.fillStyle = '#16294a';
+    g.fillStyle = '#d9a845';
     g.fill();
     g.shadowColor = 'transparent';
     g.beginPath();
-    g.arc(0, 0, r - Math.max(1.3, size * 0.08), 0, Math.PI * 2);
-    g.fillStyle = '#d9a845';
-    g.fill();
+    g.arc(0, 0, r - Math.max(1.4, size * 0.09), 0, Math.PI * 2);
     g.fillStyle = '#16294a';
-    g.strokeStyle = '#16294a';
-    glyph(g, poi.glyph, r * 0.62);
+    g.fill();
+    g.fillStyle = '#f6eedb';
+    g.strokeStyle = '#f6eedb';
+    glyph(g, poi.glyph, r * 0.66);
   } else {
     g.beginPath();
     g.arc(0, 0, r, 0, Math.PI * 2);
@@ -607,156 +608,187 @@ function trainGlyph(g, u) {
 }
 
 /** Landmark pictograms in a unit box of half-size u. */
+// Landmark pictograms, drawn in unit space (-1..1) and scaled by u.
 function glyph(g, type, u) {
-  g.lineWidth = Math.max(1, u * 0.18);
+  g.save();
+  g.scale(u, u);
+  g.lineWidth = 0.2;
   g.lineJoin = 'round';
   g.lineCap = 'round';
-  const R = (x, y, w, h) => g.fillRect(x * u, y * u, w * u, h * u);
+  const R = (x, y, w, h) => g.fillRect(x, y, w, h);
   g.beginPath();
   switch (type) {
-    case 'dome':
-      g.arc(0, 0.25 * u, 0.62 * u, Math.PI, 0);
+    case 'dome': // gilded dome on a columned base
+      g.arc(0, 0.05, 0.62, Math.PI, 0);
       g.fill();
-      R(-0.85, 0.3, 1.7, 0.28);
-      R(-0.08, -0.75, 0.16, 0.45);
-      R(-0.75, 0.62, 1.5, 0.22);
-      break;
-    case 'steeple':
-      g.moveTo(0, -1);
-      g.lineTo(0.3, -0.15);
-      g.lineTo(-0.3, -0.15);
-      g.fill();
-      R(-0.3, -0.18, 0.6, 1.08);
-      R(-0.7, 0.35, 1.4, 0.55);
-      break;
-    case 'monument':
-      g.moveTo(0, -1);
-      g.lineTo(0.22, -0.72);
-      g.lineTo(0.3, 0.6);
-      g.lineTo(-0.3, 0.6);
-      g.lineTo(-0.22, -0.72);
-      g.fill();
-      R(-0.6, 0.6, 1.2, 0.32);
-      break;
-    case 'bridge':
-      g.moveTo(-0.55, 0.8);
-      g.lineTo(-0.3, -0.95);
-      g.lineTo(-0.05, 0.8);
-      g.moveTo(0.05, 0.8);
-      g.lineTo(0.3, -0.95);
-      g.lineTo(0.55, 0.8);
-      g.stroke();
-      R(-1, 0.25, 2, 0.24);
-      break;
-    case 'ballpark':
-      g.moveTo(0, -0.85);
-      g.lineTo(0.85, 0);
-      g.lineTo(0, 0.85);
-      g.lineTo(-0.85, 0);
-      g.closePath();
-      g.stroke();
+      R(-0.07, -0.95, 0.14, 0.42);
       g.beginPath();
-      g.arc(0, 0, 0.22 * u, 0, Math.PI * 2);
+      g.arc(0, -0.95, 0.12, 0, Math.PI * 2);
+      g.fill();
+      R(-0.9, 0.1, 1.8, 0.2);
+      for (const x of [-0.75, -0.4, -0.05, 0.3, 0.6]) R(x, 0.32, 0.15, 0.42);
+      R(-0.95, 0.74, 1.9, 0.2);
+      break;
+    case 'steeple': // church spire
+      g.moveTo(0, -1);
+      g.lineTo(0.24, -0.25);
+      g.lineTo(-0.24, -0.25);
+      g.fill();
+      R(-0.3, -0.27, 0.6, 1.2);
+      R(-0.72, 0.3, 1.44, 0.63);
+      break;
+    case 'monument': // obelisk
+      g.moveTo(0, -1);
+      g.lineTo(0.2, -0.75);
+      g.lineTo(0.3, 0.62);
+      g.lineTo(-0.3, 0.62);
+      g.lineTo(-0.2, -0.75);
+      g.fill();
+      R(-0.62, 0.62, 1.24, 0.32);
+      break;
+    case 'bridge': // cable-stayed towers and fanned cables
+      g.moveTo(-0.5, 0.85);
+      g.lineTo(-0.3, -0.95);
+      g.lineTo(-0.1, 0.85);
+      g.moveTo(0.1, 0.85);
+      g.lineTo(0.3, -0.95);
+      g.lineTo(0.5, 0.85);
+      g.stroke();
+      g.lineWidth = 0.09;
+      g.beginPath();
+      for (const t of [-0.6, -0.3]) {
+        g.moveTo(-0.3, t);
+        g.lineTo(-1, 0.28);
+        g.moveTo(0.3, t);
+        g.lineTo(1, 0.28);
+      }
+      g.stroke();
+      R(-1, 0.25, 2, 0.2);
+      break;
+    case 'ballpark': // diamond with bases
+      g.moveTo(0, 0.85);
+      g.lineTo(-0.95, -0.1);
+      g.quadraticCurveTo(0, -1.2, 0.95, -0.1);
+      g.closePath();
+      g.fill();
+      g.save();
+      g.fillStyle = '#16294a';
+      g.beginPath();
+      g.moveTo(0, 0.55);
+      g.lineTo(0.42, 0.13);
+      g.lineTo(0, -0.29);
+      g.lineTo(-0.42, 0.13);
+      g.closePath();
+      g.fill();
+      g.restore();
+      g.beginPath();
+      g.arc(0, 0.13, 0.12, 0, Math.PI * 2);
       g.fill();
       break;
     case 'arena':
-      g.ellipse(0, 0, 0.85 * u, 0.6 * u, 0, 0, Math.PI * 2);
+      g.ellipse(0, 0, 0.9, 0.62, 0, 0, Math.PI * 2);
       g.stroke();
       g.beginPath();
-      g.ellipse(0, 0, 0.35 * u, 0.22 * u, 0, 0, Math.PI * 2);
+      g.ellipse(0, 0, 0.42, 0.26, 0, 0, Math.PI * 2);
       g.fill();
       break;
-    case 'tower':
-      R(-0.32, -0.95, 0.64, 1.85);
-      R(-0.7, 0.35, 0.3, 0.55);
-      R(0.42, 0.05, 0.3, 0.85);
+    case 'tower': // skyscraper with antenna
+      R(-0.34, -0.7, 0.68, 1.62);
+      R(-0.04, -1, 0.08, 0.32);
+      R(-0.82, 0.2, 0.36, 0.72);
+      R(0.46, -0.15, 0.36, 1.07);
       break;
     case 'book':
       g.moveTo(0, -0.45);
-      g.quadraticCurveTo(-0.5 * u, -0.75 * u, -0.95 * u, -0.5 * u);
-      g.lineTo(-0.95 * u, 0.6 * u);
-      g.quadraticCurveTo(-0.5 * u, 0.4 * u, 0, 0.7 * u);
-      g.quadraticCurveTo(0.5 * u, 0.4 * u, 0.95 * u, 0.6 * u);
-      g.lineTo(0.95 * u, -0.5 * u);
-      g.quadraticCurveTo(0.5 * u, -0.75 * u, 0, -0.45 * u);
+      g.quadraticCurveTo(-0.5, -0.75, -0.95, -0.5);
+      g.lineTo(-0.95, 0.6);
+      g.quadraticCurveTo(-0.5, 0.4, 0, 0.7);
+      g.quadraticCurveTo(0.5, 0.4, 0.95, 0.6);
+      g.lineTo(0.95, -0.5);
+      g.quadraticCurveTo(0.5, -0.75, 0, -0.45);
       g.fill();
       break;
     case 'fish':
-      g.ellipse(-0.12 * u, 0, 0.62 * u, 0.4 * u, 0, 0, Math.PI * 2);
+      g.ellipse(-0.12, 0, 0.62, 0.42, 0, 0, Math.PI * 2);
       g.fill();
       g.beginPath();
-      g.moveTo(0.4 * u, 0);
-      g.lineTo(0.95 * u, -0.45 * u);
-      g.lineTo(0.95 * u, 0.45 * u);
+      g.moveTo(0.38, 0);
+      g.lineTo(0.98, -0.48);
+      g.lineTo(0.98, 0.48);
       g.fill();
       break;
-    case 'ship':
-      g.moveTo(-0.95 * u, 0.3 * u);
-      g.lineTo(0.95 * u, 0.3 * u);
-      g.lineTo(0.6 * u, 0.85 * u);
-      g.lineTo(-0.6 * u, 0.85 * u);
+    case 'ship': // tall ship
+      g.moveTo(-0.98, 0.35);
+      g.lineTo(0.98, 0.35);
+      g.lineTo(0.62, 0.88);
+      g.lineTo(-0.62, 0.88);
       g.fill();
-      R(-0.06, -0.95, 0.12, 1.25);
+      R(-0.05, -1, 0.1, 1.38);
       g.beginPath();
-      g.moveTo(0.12 * u, -0.8 * u);
-      g.lineTo(0.75 * u, 0.15 * u);
-      g.lineTo(0.12 * u, 0.15 * u);
-      g.moveTo(-0.12 * u, -0.6 * u);
-      g.lineTo(-0.6 * u, 0.15 * u);
-      g.lineTo(-0.12 * u, 0.15 * u);
+      g.moveTo(0.12, -0.85);
+      g.lineTo(0.78, 0.2);
+      g.lineTo(0.12, 0.2);
+      g.moveTo(-0.12, -0.62);
+      g.lineTo(-0.66, 0.2);
+      g.lineTo(-0.12, 0.2);
       g.fill();
       break;
     case 'anchor':
-      g.arc(0, -0.65 * u, 0.2 * u, 0, Math.PI * 2);
-      g.moveTo(0, -0.45 * u);
-      g.lineTo(0, 0.85 * u);
-      g.moveTo(-0.45 * u, -0.2 * u);
-      g.lineTo(0.45 * u, -0.2 * u);
-      g.moveTo(-0.75 * u, 0.25 * u);
-      g.quadraticCurveTo(-0.6 * u, 0.85 * u, 0, 0.85 * u);
-      g.quadraticCurveTo(0.6 * u, 0.85 * u, 0.75 * u, 0.25 * u);
+      g.arc(0, -0.68, 0.2, 0, Math.PI * 2);
+      g.moveTo(0, -0.48);
+      g.lineTo(0, 0.85);
+      g.moveTo(-0.45, -0.2);
+      g.lineTo(0.45, -0.2);
+      g.moveTo(-0.75, 0.25);
+      g.quadraticCurveTo(-0.6, 0.85, 0, 0.85);
+      g.quadraticCurveTo(0.6, 0.85, 0.75, 0.25);
       g.stroke();
       break;
     case 'museum':
-    case 'civic':
-      g.moveTo(-0.95 * u, -0.35 * u);
-      g.lineTo(0, -0.95 * u);
-      g.lineTo(0.95 * u, -0.35 * u);
+    case 'civic': // pediment and columns
+      g.moveTo(-0.98, -0.35);
+      g.lineTo(0, -0.95);
+      g.lineTo(0.98, -0.35);
       g.fill();
-      for (const x of [-0.7, -0.25, 0.2, 0.62]) R(x, -0.25, 0.16, 0.8);
-      R(-0.95, 0.6, 1.9, 0.3);
+      for (const x of [-0.75, -0.3, 0.14, 0.58]) R(x, -0.22, 0.17, 0.8);
+      R(-0.98, 0.62, 1.96, 0.3);
       break;
-    case 'gate':
-      R(-0.65, -0.4, 0.2, 1.3);
-      R(0.45, -0.4, 0.2, 1.3);
-      g.moveTo(-1 * u, -0.5 * u);
-      g.quadraticCurveTo(0, -0.75 * u, 1 * u, -0.5 * u);
-      g.lineTo(0.85 * u, -0.85 * u);
-      g.quadraticCurveTo(0, -1.05 * u, -0.85 * u, -0.85 * u);
+    case 'gate': // paifang gate
+      R(-0.68, -0.42, 0.2, 1.32);
+      R(0.48, -0.42, 0.2, 1.32);
+      g.moveTo(-1, -0.5);
+      g.quadraticCurveTo(0, -0.72, 1, -0.5);
+      g.lineTo(0.85, -0.86);
+      g.quadraticCurveTo(0, -1.05, -0.85, -0.86);
       g.fill();
-      R(-0.65, -0.15, 1.3, 0.16);
+      R(-0.68, -0.15, 1.36, 0.16);
       break;
     case 'rail':
+      g.restore();
       trainGlyph(g, u);
-      break;
+      return;
     case 'swan':
-      g.moveTo(-0.9 * u, 0.2 * u);
-      g.quadraticCurveTo(0, 0.95 * u, 0.85 * u, 0.2 * u);
-      g.lineTo(0.35 * u, 0.2 * u);
-      g.quadraticCurveTo(0.15 * u, -0.2 * u, 0.4 * u, -0.6 * u);
-      g.quadraticCurveTo(0.6 * u, -0.95 * u, 0.25 * u, -0.95 * u);
-      g.quadraticCurveTo(-0.05 * u, -0.8 * u, 0.15 * u, -0.5 * u);
-      g.quadraticCurveTo(-0.15 * u, -0.1 * u, 0.05 * u, 0.2 * u);
+      g.moveTo(-0.9, 0.2);
+      g.quadraticCurveTo(0, 0.95, 0.85, 0.2);
+      g.lineTo(0.35, 0.2);
+      g.quadraticCurveTo(0.15, -0.2, 0.4, -0.6);
+      g.quadraticCurveTo(0.6, -0.95, 0.25, -0.95);
+      g.quadraticCurveTo(-0.05, -0.8, 0.15, -0.5);
+      g.quadraticCurveTo(-0.15, -0.1, 0.05, 0.2);
       g.closePath();
       g.fill();
       break;
-    case 'sign':
-      R(-0.85, -0.85, 1.7, 0.95);
-      R(-0.1, 0.1, 0.2, 0.8);
+    case 'sign': // rooftop sign on a frame
+      R(-0.9, -0.85, 1.8, 0.95);
+      R(-0.55, 0.1, 0.14, 0.82);
+      R(0.41, 0.1, 0.14, 0.82);
       break;
     default:
+      g.restore();
       star(g, 0, 0.05 * u, 0.95 * u, 0.42 * u, g.fillStyle);
+      return;
   }
+  g.restore();
 }
 
 /** Objective diamond / waypoint pin / player arrow painters (screen space). */
