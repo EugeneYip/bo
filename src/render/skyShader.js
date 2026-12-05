@@ -88,33 +88,41 @@ float hash13(vec3 p) {
 }
 
 vec3 horizonFog(vec3 dir) {
-	return uHorizon + uHorizonSun * pow(max(dot(dir, uSunDir), 0.0), 5.0);
+	float mu = max(dot(dir, uSunDir), 0.0);
+	return uHorizon + uHorizonSun * (pow(mu, 4.0) * 0.75 + pow(mu, 32.0) * 1.2);
 }
 
 // fair-weather cumulus layer; returns rgb (premultiplied) + alpha
+const mat2 CR1 = mat2(0.8, 0.6, -0.6, 0.8);
 float cloudField(vec2 p) {
-	float mask = texture2D(tNoise, p * 0.23 + 0.13).r;
-	float cell = texture2D(tNoise, p * 0.9).b;
-	float det = texture2D(tNoise, p * 2.3 + 0.31).g;
-	float fine = texture2D(tNoise, p * 6.3 - 0.17).a;
-	return mask * 0.55 + cell * 0.38 + det * 0.14 + fine * 0.07 - 0.12;
+	// low-frequency domain warp breaks up the texture tiling
+	vec2 w = vec2(texture2D(tNoise, p * 0.071 + 0.37).g, texture2D(tNoise, p * 0.063 - 0.21).a) - 0.5;
+	p += w * 1.1;
+	float mask = texture2D(tNoise, CR1 * p * 0.19 + 0.13).r;
+	float cell = texture2D(tNoise, p * 0.83).b;
+	float det = texture2D(tNoise, CR1 * p * 2.1 + 0.31).g;
+	float fine = texture2D(tNoise, p * 5.7 - 0.17).a;
+	return mask * 0.6 + cell * 0.36 + det * 0.13 + fine * 0.06 - 0.15;
 }
 vec4 cumulus(vec3 dir, float cosSun) {
 	if (dir.y <= 0.0) return vec4(0.0);
 	float t = 2.0 / (dir.y + 0.1);
 	vec2 p = dir.xz * t * 0.13 + uWind * uTime;
 	float n = cloudField(p);
-	float cover = uCloudCover;
-	float d = smoothstep(1.0 - cover, 1.0 - cover + 0.16 + uOvercast * 0.35, n);
+	float lo = 1.0 - uCloudCover;
+	float d = smoothstep(lo, lo + 0.2 + uOvercast * 0.35, n);
 	if (d <= 0.001) return vec4(0.0);
-	// self shadowing toward the sun
-	vec2 sp = p + normalize(uSunDir.xz + 1e-5) * 0.05 * (1.0 + (1.0 - abs(uSunDir.y)) * 1.5);
-	float d2 = smoothstep(1.0 - cover, 1.0 - cover + 0.3, cloudField(sp));
-	float light = exp(-d2 * 2.8 * uCloudDensity) * (1.0 - uOvercast * 0.6);
-	float powder = 1.0 - exp(-d * 3.0);
-	float silver = (pow(max(cosSun, 0.0), 5.0) * 1.6 + pow(max(cosSun, 0.0), 40.0) * 4.0) * (1.0 - d * 0.7);
-	vec3 col = uCloudAmb * (0.6 + 0.4 * dir.y) * (1.0 - d * 0.4) + uCloudSun * (light * (0.35 + powder) + silver * light);
-	float a = d * smoothstep(0.0, 0.1, dir.y);
+	// short light march toward the sun: lit tops / edges, shadowed cores and undersides
+	vec2 sstep = normalize(uSunDir.xz + 1e-5) * (0.035 + (1.0 - abs(uSunDir.y)) * 0.05);
+	float od = 0.0;
+	for (int i = 1; i <= 3; i++) od += max(cloudField(p + sstep * float(i)) - lo, 0.0);
+	float thick = max(n - lo, 0.0);
+	float light = exp(-od * 4.5 * uCloudDensity) * (1.0 - uOvercast * 0.6);
+	float powder = 1.0 - exp(-thick * 9.0);
+	float core = smoothstep(0.0, 0.35, thick);
+	float silver = (pow(max(cosSun, 0.0), 6.0) * 1.4 + pow(max(cosSun, 0.0), 48.0) * 4.0) * (1.0 - d * 0.6);
+	vec3 col = uCloudAmb * mix(1.05, 0.6, core) * (0.75 + 0.25 * dir.y) + uCloudSun * (light * (0.25 + 1.1 * powder) + silver * light);
+	float a = d * smoothstep(0.0, 0.08, dir.y);
 	return vec4(col * a, a);
 }
 
@@ -125,6 +133,7 @@ vec4 cirrus(vec3 dir, float cosSun) {
 	// streaks stretched along the wind
 	mat2 r = mat2(0.94, 0.34, -0.34, 0.94);
 	vec2 q = r * p;
+	q += (vec2(texture2D(tNoise, p * 0.05 + 0.3).g, texture2D(tNoise, p * 0.045 + 0.6).r) - 0.5) * 1.4;
 	float n = texture2D(tNoise, q * vec2(0.7, 2.2)).g * 0.6 + texture2D(tNoise, q * vec2(2.0, 5.5) + 0.2).a * 0.4;
 	float m = texture2D(tNoise, p * 0.25 + 0.7).r;
 	float d = smoothstep(0.6, 0.95, n) * smoothstep(0.4, 0.8, m) * uCirrus;

@@ -175,6 +175,7 @@ export function createPropPhysics(ctx, layers, knockables, opts = {}) {
               lp.z = t.z;
             } else lastPos.set(b.handle, { x: t.x, z: t.z });
           }
+          if (speed > 70) return; // a teleport, not a vehicle
           const heavy = dynamic || speed > 7; // kinematic + fast = AI vehicle
           if (speed < (heavy ? 1.0 : 0.6)) return;
           const r = heavy ? 3.6 + speed * 0.12 : 1.3;
