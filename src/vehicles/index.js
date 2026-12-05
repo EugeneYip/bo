@@ -465,7 +465,7 @@ export function createVehicles(ctx) {
           car.light[3] = (b.reversing && car.speed < 0.5 ? 1 : 0) | (car.type === 'taxi' ? 8 : 0);
           if (car.type === 'police' && inp?.down('horn')) car.light[3] |= (simTime * 3) % 1 < 0.5 ? 2 : 4;
           const hs = headSpot;
-          hs.intensity = head ? 60 * night : 0;
+          hs.intensity = head ? 2600 * night : 0;
           const fwd = _v.set(0, 0, -1).applyQuaternion(car.quat);
           hs.position.set(car.x + fwd.x * (car.spec.L / 2 - 0.2), car.y + 0.75, car.z + fwd.z * (car.spec.L / 2 - 0.2));
           hs.target.position.set(car.x + fwd.x * 22, car.y - 0.5, car.z + fwd.z * 22);
