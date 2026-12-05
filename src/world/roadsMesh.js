@@ -11,7 +11,7 @@ import { RNG, hash2 } from '../core/rng.js';
 
 export const CURB = 0.15;
 export const CROSSWALK_W = 3.2;
-export const CURB_TOP_W = 0.3, CURB_BEVEL = 0.03, GUTTER_W = 0.38;
+export const CURB_TOP_W = 0.2, CURB_BEVEL = 0.02, GUTTER_W = 0.38;
 const COLORED = new Set(['curb', 'gutter']);
 const BRICK_DISTRICTS = new Set(['backbay', 'beaconhill', 'northend', 'charlestown', 'govcenter', 'downtown', 'theatre', 'southend']);
 
@@ -135,7 +135,7 @@ function addRows(b, rows, laneRows) {
     row.forEach((p, k) => {
       vtx(b, p.x, p.y, p.z, 0, 1, 0, p.u, p.v);
       if (b.lane) b.lane.push(...(laneRows ? laneRows[r][k] : [0, 0, 0]));
-      if (b.col) b.col.push(1, 1, 1, 1);
+      if (b.col) b.col.push(...(p.c || [1, 1, 1, 1]));
     }),
   );
   for (let r = 1; r < rows.length; r++) {
@@ -294,6 +294,7 @@ export function buildStreets(g, blocksData, bat, { districtAt, mats, quality }) 
         info.curbLines.push(curbPath);
         curbProfile(curbB(mp.x, mp.z), curbPath, curbPath.map(() => CURB), curbInner, curbPath.map(() => CURB), cFacing);
         gutterStrip(bat.get('gutter', mp.x, mp.z), curbPath, cFacing);
+        if (matKey === 'brick') soldierBand(bat, curbInner, offsetPolylineMiter(curbInner, -cFacing * 0.2, 2), curbInner.map(() => CURB), cumLengths(curbInner));
       }
     }
   }
@@ -316,11 +317,17 @@ export function buildStreets(g, blocksData, bat, { districtAt, mats, quality }) 
       const topL = offsetPolylineMiter(e.pts, side * (hw + T), 3);
       const midL = offsetPolylineMiter(e.pts, side * (hw + midW), 3);
       const propL = offsetPolylineMiter(e.pts, side * (hw + sw), 3);
-      // ramp zones (crosswalk landings) in edge parameter space
-      const zones = [];
-      if (e.cwA) zones.push([e.setA, e.setA + e.cwA]);
-      if (e.cwB) zones.push([e.length - e.setB - e.cwB, e.length - e.setB]);
+      // ramp zones (crosswalk landings) in edge parameter space, kept clear of the corner pieces
       const flare = 0.9;
+      const zones = [];
+      const addZone = (z0, z1) => {
+        z0 = Math.max(z0, s0 + flare + 0.05);
+        z1 = Math.min(z1, s1 - flare - 0.05);
+        if (z1 - z0 >= 1.2) zones.push([z0, z1]);
+      };
+      if (e.cwA) addZone(e.setA, e.setA + e.cwA);
+      if (e.cwB) addZone(e.length - e.setB - e.cwB, e.length - e.setB);
+      const inRamp = (s) => zones.some(([z0, z1]) => s > z0 - flare - 1e-3 && s < z1 + flare + 1e-3);
       const params = new Set([s0, s1]);
       for (let i = 0; i < e.cum.length; i++) if (e.cum[i] > s0 && e.cum[i] < s1) params.add(e.cum[i]);
       for (const [z0, z1] of zones) for (const s of [z0 - flare, z0, z1, z1 + flare]) if (s > s0 && s < s1) params.add(s);
@@ -351,7 +358,34 @@ export function buildStreets(g, blocksData, bat, { districtAt, mats, quality }) 
         topPts.push(pt);
         topYs.push(yt);
       }
-      addRows(bat.get(matKey, midPt.x, midPt.z), [rowC, rowM, rowP]);
+      // walk surface; the band next to the curb becomes a concrete curb ramp (with flares) at crosswalks
+      addRows(bat.get(matKey, midPt.x, midPt.z), [rowM, rowP]);
+      for (const [i0, i1, ramp] of runsOf(ss, inRamp)) {
+        const sl = (r) => r.slice(i0, i1 + 1);
+        if (ramp) {
+          const rc = sl(rowC).map((q, k) => ({ ...q, u: ss[i0 + k] / TILE.concrete, v: T / TILE.concrete }));
+          const rm = sl(rowM).map((q, k) => ({ ...q, u: ss[i0 + k] / TILE.concrete, v: midW / TILE.concrete }));
+          addRows(bat.get('concrete', midPt.x, midPt.z), [rc, rm]);
+        } else addRows(bat.get(matKey, midPt.x, midPt.z), [sl(rowC), sl(rowM)]);
+      }
+      // soldier-course borders on brick walks (curb side and building line)
+      if (matKey === 'brick' && sw >= 1.8) {
+        const sbIn = offsetPolylineMiter(e.pts, side * (hw + T + 0.2), 3), sbOut = offsetPolylineMiter(e.pts, side * (hw + sw - 0.2), 3);
+        const A = [], B = [], C = [], D = [];
+        for (const sv of ss) {
+          const loc = locate(e.cum, sv);
+          A.push(lerpAt(topL, loc));
+          B.push(lerpAt(sbIn, loc));
+          C.push(lerpAt(sbOut, loc));
+          D.push(lerpAt(propL, loc));
+        }
+        for (const [i0, i1, ramp] of runsOf(ss, inRamp)) {
+          if (ramp) continue;
+          const sl = (r) => r.slice(i0, i1 + 1);
+          soldierBand(bat, sl(A), sl(B), sl(ss).map(() => CURB), sl(ss));
+        }
+        soldierBand(bat, D, C, ss.map(() => CURB), ss);
+      }
       info.strips.push({ edge: e.id, side, s0, s1, sw, hw, mat: matKey });
       // granite curb (face, bevel, top) + concrete gutter pan
       curbProfile(curbB(midPt.x, midPt.z), curbPts, curbYs, topPts, topYs, -side, ss);
@@ -365,22 +399,39 @@ export function buildStreets(g, blocksData, bat, { districtAt, mats, quality }) 
           decalRect(bat.get('decal:over', f.x, f.z, 'decal'), f, side * (hw - GUTTER_W * 0.5), 0, 0.5, 0.95, DECAL.drain, [1, 1, 1, 1], 1);
         }
       }
-      // tactile pads at ramps
+      // curb ramps: raised tactile warning pad + tooled joints around the ramp and its flares
+      const frameAt = (sv, r, y) => {
+        const loc = locate(e.cum, sv);
+        const base = lerpAt(e.pts, loc);
+        const seg = e.pts[Math.min(e.pts.length - 1, loc.i + 1)], sg0 = e.pts[loc.i];
+        const dx = seg.x - sg0.x, dz = seg.z - sg0.z, l = Math.hypot(dx, dz) || 1;
+        const off = hw + r;
+        return { x: base.x + (-dz / l) * side * off, z: base.z + (dx / l) * side * off, y };
+      };
+      const rampY = (r) => 0.025 + (CURB - 0.025) * Math.min(1, r / midW);
+      const jointCol = [0.05, 0.048, 0.045, 0.8];
+      const mbk = (x, z) => bat.get('marks', x, z, 'mark');
       for (const [z0, z1] of zones) {
-        const a = Math.max(z0 + 0.25, s0), c = Math.min(z1 - 0.25, s1);
-        if (c - a < 1) continue;
-        const r0 = T + 0.05, r1 = T + 0.65;
-        const quad = [];
-        for (const [s, r] of [[a, r0], [c, r0], [c, r1], [a, r1]]) {
-          const loc = locate(e.cum, s);
-          const base = lerpAt(e.pts, loc);
-          const seg = e.pts[Math.min(e.pts.length - 1, loc.i + 1)], sg0 = e.pts[loc.i];
-          const dx = seg.x - sg0.x, dz = seg.z - sg0.z, l = Math.hypot(dx, dz) || 1;
-          const nx = (-dz / l) * side, nz = (dx / l) * side;
-          const off = hw + r;
-          quad.push({ x: base.x + nx * off, z: base.z + nz * off, y: 0.025 + (CURB - 0.025) * Math.min(1, r / midW) + 0.004 });
+        const a = z0 + 0.12, c = z1 - 0.12;
+        const r0 = T + 0.03, r1 = Math.min(T + 0.63, sw - 0.1);
+        const tb = bat.get('tactile', midPt.x, midPt.z);
+        const P = (sv, r) => frameAt(sv, r, rampY(r) + 0.007);
+        const du = (c - a) / 0.6, dv = (r1 - r0) / 0.6;
+        addRows(tb, [
+          [{ ...P(a, r0), u: 0, v: 0 }, { ...P(c, r0), u: du, v: 0 }],
+          [{ ...P(a, r1), u: 0, v: dv }, { ...P(c, r1), u: du, v: dv }],
+        ]);
+        // joints: along the top of the ramp, and across at the ramp / flare boundaries
+        const along = ss.filter((sv) => sv >= z0 - flare - 1e-3 && sv <= z1 + flare + 1e-3).map((sv) => frameAt(sv, midW, CURB + 0.001));
+        paintPolyline(mbk, along, 0.025, jointCol);
+        for (const sv of [z0 - flare, z0, z1, z1 + flare]) {
+          const pts = [];
+          for (let k = 0; k <= 4; k++) {
+            const r = T + ((midW - T) * k) / 4;
+            pts.push(frameAt(sv, r, (sv === z0 || sv === z1 ? rampY(r) : CURB) + 0.001));
+          }
+          paintPolyline(mbk, pts, 0.022, jointCol);
         }
-        decalQuadPts(bat.get('decal:over', quad[0].x, quad[0].z, 'decal'), quad, DECAL.tactile, [1, 1, 1, 1], [0, 0, (c - a) / 0.9, 1]);
         info.ramps.push({ edge: e.id, side, s: (a + c) / 2 });
       }
     }
@@ -430,6 +481,7 @@ export function buildStreets(g, blocksData, bat, { districtAt, mats, quality }) 
     const mFacing = polyArea(ring) < 0 ? -1 : 1;
     const mInner = offsetPolylineMiter(closed, -mFacing * CURB_TOP_W, 2);
     addPoly(bat.get('grass', mid.x, mid.z), mInner.slice(0, -1), null, CURB, (x, z) => [x / TILE.grass, z / TILE.grass]);
+    bleedStrip(bat, mInner, mInner.map(() => CURB), -mFacing, 0.3, 0.42);
     curbProfile(bat.get('curb', mid.x, mid.z), closed, closed.map(() => CURB), mInner, closed.map(() => CURB), mFacing);
     gutterStrip(bat.get('gutter', mid.x, mid.z), closed, mFacing);
     info.curbLines.push(closed);
@@ -440,6 +492,8 @@ export function buildStreets(g, blocksData, bat, { districtAt, mats, quality }) 
     addRows(pb, [pl.map((p, i) => ({ x: p.x, y: CURB + 0.004, z: p.z, u: cc[i] / TILE.path, v: 0 })), pr.map((p, i) => ({ x: p.x, y: CURB + 0.004, z: p.z, u: cc[i] / TILE.path, v: (2 * pw) / TILE.path }))]);
     edging(bat.get('curb', mid.x, mid.z), pl, pl.map(() => CURB), -1);
     edging(bat.get('curb', mid.x, mid.z), pr, pr.map(() => CURB), 1);
+    bleedStrip(bat, offsetPolylineMiter(pl, -0.18, 2), pl.map(() => CURB), -1);
+    bleedStrip(bat, offsetPolylineMiter(pr, 0.18, 2), pr.map(() => CURB), 1);
     e.mall = { a0, a1, half, path: pw };
   }
 
@@ -449,7 +503,7 @@ export function buildStreets(g, blocksData, bat, { districtAt, mats, quality }) 
     const lay = e.layout || laneLayout(e);
     const hw = e.width / 2;
     const age = 0.72 + hash2(e.id, 3, 99) * 0.28;
-    const W = [...white.slice(0, 3), age], Y = [...yellow.slice(0, 3), age];
+    const W = [...white.slice(0, 3), age], Y = [yellow[0] * 0.9, yellow[1] * 0.86, yellow[2] * 0.8, age - 0.16];
     const s0 = e.setA, s1 = e.length - e.setB;
     const l0 = s0 + (e.cwA ? e.cwA + 1.9 : 0.6), l1 = s1 - (e.cwB ? e.cwB + 1.9 : 0.6);
     const M = e.median || 0;
@@ -582,17 +636,24 @@ export function buildStreets(g, blocksData, bat, { districtAt, mats, quality }) 
     const lay = e.layout || laneLayout(e);
     const lanesOff = [...lay.fwd, ...lay.back];
     if (e.surface !== 'cobble' && lanesOff.length) {
-      for (let s = s0 + rng.float(5, 25); s < s1; s += rng.float(28, 60) / dens) {
+      for (let s = s0 + rng.float(4, 18); s < s1; s += rng.float(16, 38) / dens) {
         const f = edgeFrame(e, s);
         const off = rng.pick(lanesOff) + rng.float(-0.6, 0.6);
-        decalRect(bat.get('decal:over', f.x, f.z, 'decal'), { ...f, y: f.y }, off, 0, 0.78, 0.78, DECAL.manhole, [1, 1, 1, 1], 1, rng.float(0, 6.28));
+        decalRect(bat.get('decal:over', f.x, f.z, 'decal'), { ...f, y: f.y }, off, 0, 0.8, 0.8, DECAL.manhole, [1, 1, 1, 1], 1, rng.float(0, 6.28));
+      }
+      // small water / gas valve covers near the curb lanes
+      for (let s = s0 + rng.float(3, 12); s < s1; s += rng.float(9, 24) / dens) {
+        const f = edgeFrame(e, s);
+        const side = rng.bool() ? 1 : -1;
+        decalRect(bat.get('decal:over', f.x, f.z, 'decal'), f, side * (e.width / 2 - rng.float(0.9, 2.2)), 0, 0.34, 0.34, DECAL.manhole, [0.9, 0.9, 0.9, 1], 1, rng.float(0, 6.28));
       }
       // utility patches (under the paint)
-      for (let s = s0 + rng.float(0, 20); s < s1; s += rng.float(18, 48) / dens) {
+      for (let s = s0 + rng.float(0, 14); s < s1; s += rng.float(11, 30) / dens) {
         const f = edgeFrame(e, s);
         const w = rng.float(1.2, Math.min(4, e.width * 0.4)), l = rng.float(1.5, 6);
         const off = rng.float(-e.width / 2 + w / 2, e.width / 2 - w / 2);
-        decalRect(bat.get('decal:under', f.x, f.z, 'decal'), f, off, 0, w, l, rng.bool() ? DECAL.patch : DECAL.patch2, [1, 1, 1, rng.float(0.65, 0.95)], 1);
+        const t = rng.bool(0.35) ? rng.float(1.15, 1.4) : rng.float(0.7, 0.95); // sun-bleached old vs fresh dark patches
+        decalRect(bat.get('decal:under', f.x, f.z, 'decal'), f, off, 0, w, l, rng.bool() ? DECAL.patch : DECAL.patch2, [t, t, t * 0.98, rng.float(0.85, 1)], 1);
       }
       // oil stains in parking lanes
       if (e.parking) {
@@ -604,7 +665,76 @@ export function buildStreets(g, blocksData, bat, { districtAt, mats, quality }) 
       }
     }
   }
+  // utility covers in the junction boxes
+  for (const n of g.nodes) {
+    if (!n.poly || n.inc.length < 3 || n.inc.every((it) => g.edges[it.edge].surface === 'cobble')) continue;
+    const nr = new RNG(`jct-${n.id}`);
+    const k = nr.int(1, 2);
+    for (let i = 0; i < k; i++) {
+      const f = { x: n.x + nr.float(-3, 3), z: n.z + nr.float(-3, 3), y: 0, tx: 1, tz: 0, nx: 0, nz: 1 };
+      decalRect(bat.get('decal:over', f.x, f.z, 'decal'), f, 0, 0, 0.8, 0.8, DECAL.manhole, [1, 1, 1, 1], 1, nr.float(0, 6.28));
+    }
+  }
   return info;
+}
+
+/** Index runs [i0, i1, flag] of consecutive segments of `ss` sharing pred(segment midpoint). */
+function runsOf(ss, pred) {
+  const out = [];
+  let i0 = 0, cur = null;
+  for (let i = 0; i + 1 < ss.length; i++) {
+    const v = pred((ss[i] + ss[i + 1]) / 2);
+    if (cur === null) cur = v;
+    else if (v !== cur) {
+      out.push([i0, i, cur]);
+      i0 = i;
+      cur = v;
+    }
+  }
+  if (cur !== null) out.push([i0, ss.length - 1, cur]);
+  return out;
+}
+
+function setCol(b, v, k) {
+  b.col[v * 4] = k;
+  b.col[v * 4 + 1] = k;
+  b.col[v * 4 + 2] = k * 1.01;
+}
+
+/** Soldier-course brick band between polylines a and c (heights ys, along distances s). */
+function soldierBand(bat, a, c, ys, s) {
+  if (a.length < 2) return;
+  const mid = a[Math.floor(a.length / 2)];
+  addRows(bat.get('soldier', mid.x, mid.z), [
+    a.map((p, i) => ({ x: p.x, y: ys[i], z: p.z, u: s[i] / 1.6, v: 0 })),
+    c.map((p, i) => ({ x: p.x, y: ys[i], z: p.z, u: s[i] / 1.6, v: 1 })),
+  ]);
+}
+
+/** Soft soil / worn-turf bleed on grass: alpha `a` at pts fading to 0 at `w` toward `side`. */
+export function bleedStrip(bat, pts, ys, side, w = 0.38, a = 0.55) {
+  if (pts.length < 2) return;
+  const out = offsetPolylineMiter(pts, side * w, 2);
+  const cum = cumLengths(pts);
+  const mid = pts[Math.floor(pts.length / 2)];
+  addRows(bat.get('bleed', mid.x, mid.z, 'decal'), [
+    pts.map((p, i) => ({ x: p.x, y: ys[i] + 0.003, z: p.z, u: cum[i] / 2.3, v: 0, c: [1, 1, 1, a] })),
+    out.map((p, i) => ({ x: p.x, y: ys[i] + 0.003, z: p.z, u: cum[i] / 2.3, v: w / 2.3, c: [1, 1, 1, 0] })),
+  ]);
+}
+
+/** Flat square ring (four mitred quads) around frame f: half sizes h0 (inner) .. h1 (outer). */
+export function squareRing(b, f, h0, h1, y, uvScale = 1, vIn = null, c = undefined) {
+  const P = (a, l) => ({ x: f.x + f.nx * a + f.tx * l, z: f.z + f.nz * a + f.tz * l });
+  const rot = [(a, l) => [a, l], (a, l) => [-l, a], (a, l) => [-a, -l], (a, l) => [l, -a]];
+  const vv = vIn ?? (h1 - h0) / uvScale;
+  for (const R of rot) {
+    const q = (a, l, u, v) => ({ ...P(...R(a, l)), y, u, v, c });
+    addRows(b, [
+      [q(-h1, h1, -h1 / uvScale, 0), q(h1, h1, h1 / uvScale, 0)],
+      [q(-h0, h0, -h0 / uvScale, vv), q(h0, h0, h0 / uvScale, vv)],
+    ]);
+  }
 }
 
 /** One sloped face of an extruded profile along centreline c: from lateral/height (o0,h0) to (o1,h1). */
@@ -655,37 +785,49 @@ function curbProfile(b, pts, ys, inner, innerYs, facing, s) {
   const bev = offsetPolylineMiter(pts, -facing * CURB_BEVEL, 2);
   const v0 = b.pos.length / 3;
   addWall(b, pts, ys.map((y) => Math.max(0, y - CURB_BEVEL)), -0.03, facing, 1 / 0.9, 1 / 0.9);
-  // contact shadow at the foot of the face
-  if (b.col) for (let v = v0; v < b.pos.length / 3; v += 4) for (const k of [v, v + 1]) b.col.splice(k * 4, 3, 0.5, 0.5, 0.52);
+  // split face: weathered mid tone, road grime and a contact shadow toward the foot
+  if (b.col) {
+    for (let v = v0; v < b.pos.length / 3; v += 4) {
+      setCol(b, v, 0.32);
+      setCol(b, v + 1, 0.32);
+      setCol(b, v + 2, 0.74);
+      setCol(b, v + 3, 0.74);
+    }
+  }
+  const lit = [1.2, 1.2, 1.17, 1];
   const vb = b.pos.length / 3;
   addRows(b, [
-    pts.map((p, i) => ({ x: p.x, y: Math.max(0, ys[i] - CURB_BEVEL), z: p.z, u: cum[i] / TILE.granite, v: 0 })),
-    bev.map((p, i) => ({ x: p.x, y: ys[i], z: p.z, u: cum[i] / TILE.granite, v: CURB_BEVEL / TILE.granite })),
+    pts.map((p, i) => ({ x: p.x, y: Math.max(0, ys[i] - CURB_BEVEL), z: p.z, u: cum[i] / TILE.granite, v: 0, c: [0.86, 0.86, 0.86, 1] })),
+    bev.map((p, i) => ({ x: p.x, y: ys[i], z: p.z, u: cum[i] / TILE.granite, v: CURB_BEVEL / TILE.granite, c: lit })),
   ]);
-  // bevel normals: halfway between up and the face normal
+  // bevel normals: halfway between up and the face normal (the arris catches the light)
   for (let i = 0; i < pts.length; i++) {
     const a = pts[Math.max(0, i - 1)], c = pts[Math.min(pts.length - 1, i + 1)];
     const tx = c.x - a.x, tz = c.z - a.z, l = Math.hypot(tx, tz) || 1;
     const nx = (-tz / l) * facing * 0.6, nz = (tx / l) * facing * 0.6;
-    for (const k of [vb + i, vb + pts.length + i]) b.nor.splice(k * 3, 3, nx, 0.8, nz);
+    for (const k of [vb + i, vb + pts.length + i]) {
+      b.nor[k * 3] = nx;
+      b.nor[k * 3 + 1] = 0.8;
+      b.nor[k * 3 + 2] = nz;
+    }
   }
+  // flat top, ending in a dark joint against the walk
+  const jt = offsetPolylineMiter(inner, facing * 0.022, 2);
   addRows(b, [
-    bev.map((p, i) => ({ x: p.x, y: ys[i], z: p.z, u: cum[i] / TILE.granite, v: CURB_BEVEL / TILE.granite })),
-    inner.map((p, i) => ({ x: p.x, y: innerYs[i], z: p.z, u: cum[i] / TILE.granite, v: CURB_TOP_W / TILE.granite })),
+    bev.map((p, i) => ({ x: p.x, y: ys[i], z: p.z, u: cum[i] / TILE.granite, v: CURB_BEVEL / TILE.granite, c: lit })),
+    jt.map((p, i) => ({ x: p.x, y: innerYs[i], z: p.z, u: cum[i] / TILE.granite, v: (CURB_TOP_W - 0.022) / TILE.granite, c: [1, 1, 0.98, 1] })),
+    inner.map((p, i) => ({ x: p.x, y: innerYs[i], z: p.z, u: cum[i] / TILE.granite, v: CURB_TOP_W / TILE.granite, c: [0.42, 0.42, 0.42, 1] })),
   ]);
 }
 
-/** Concrete gutter pan on the road side of a curb line (darker toward the curb). */
+/** Concrete gutter pan on the road side of a curb line: dark seam at the asphalt, grime at the curb. */
 function gutterStrip(b, pts, facing, s) {
   if (pts.length < 2) return;
   const cum = s || cumLengths(pts);
   const out = offsetPolylineMiter(pts, facing * GUTTER_W, 2);
-  const v0 = b.pos.length / 3;
-  addRows(b, [
-    out.map((p, i) => ({ x: p.x, y: 0.004, z: p.z, u: cum[i] / 3, v: 0 })),
-    pts.map((p, i) => ({ x: p.x, y: 0.004, z: p.z, u: cum[i] / 3, v: GUTTER_W / 3 })),
-  ]);
-  if (b.col) for (let i = 0; i < pts.length; i++) b.col.splice((v0 + pts.length + i) * 4, 3, 0.72, 0.72, 0.74);
+  const seam = offsetPolylineMiter(pts, facing * (GUTTER_W - 0.035), 2);
+  const row = (arr, v, c) => arr.map((p, i) => ({ x: p.x, y: 0.004, z: p.z, u: cum[i] / 3, v, c }));
+  addRows(b, [row(out, 0, [0.38, 0.38, 0.39, 1]), row(seam, 0.035 / 3, [0.98, 0.98, 0.97, 1]), row(pts, GUTTER_W / 3, [0.6, 0.6, 0.62, 1])]);
 }
 
 /** Painted line along the edge between s0..s1 at lateral offset; dash = [on, off]. */
@@ -725,17 +867,20 @@ function markLine(mb, e, off, w, s0, s1, col, dash) {
   }
 }
 
-/** Granite path edging: a 10 cm strip standing 3 cm proud along `pts`, on the outward side. */
-export function edging(b, pts, ys, outward, w = 0.1, h = 0.03) {
+/** Granite path edging: an 18 cm strip standing 4.5 cm proud along `pts`, on the outward side. */
+export function edging(b, pts, ys, outward, w = 0.18, h = 0.045) {
   if (pts.length < 2) return;
   const out = offsetPolylineMiter(pts, outward * w, 2);
   const cum = cumLengths(pts);
-  addRows(b, [
-    pts.map((p, i) => ({ x: p.x, y: ys[i] + h, z: p.z, u: cum[i] / TILE.granite, v: 0 })),
-    out.map((p, i) => ({ x: p.x, y: ys[i] + h, z: p.z, u: cum[i] / TILE.granite, v: w / TILE.granite })),
-  ]);
+  const v0 = b.pos.length / 3;
   addWall(b, pts, ys.map((y) => y + h), ys.map((y) => y - 0.02), -outward, 1, 1);
   addWall(b, out, ys.map((y) => y + h), ys.map((y) => y - 0.02), outward, 1, 1);
+  if (b.col) for (let v = v0; v < b.pos.length / 3; v++) setCol(b, v, (v - v0) % 4 < 2 ? 0.36 : 0.72);
+  const lit = [1.14, 1.14, 1.11, 1];
+  addRows(b, [
+    pts.map((p, i) => ({ x: p.x, y: ys[i] + h, z: p.z, u: cum[i] / TILE.granite, v: 0, c: lit })),
+    out.map((p, i) => ({ x: p.x, y: ys[i] + h, z: p.z, u: cum[i] / TILE.granite, v: w / TILE.granite, c: lit })),
+  ]);
 }
 
 /** Painted line along an arbitrary polyline of {x, y, z} (e.g. the Freedom Trail across asphalt). */
