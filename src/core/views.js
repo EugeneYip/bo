@@ -13,7 +13,7 @@ export const VIEWS = {
   // Gameplay-representative third-person views (compare directly with reference street shots)
   spawn: { player: { x: 222, z: -118, heading: 1.13 }, time: 16.2 },
   tremont_sidewalk: { player: { x: 244, z: -60, heading: 0.15 }, time: 15.5 },
-  newbury_shops: { player: { x: -560, z: 33, heading: -1.5708 }, time: 16.5 },
+  newbury_shops: { player: { x: -560, z: 33, heading: -1.5708 }, time: 14.8 }, // sun still clears the rooflines
   commave_mall: { player: { x: -650, z: -60, heading: -1.5708 }, time: 16.8 },
   beaconhill_lane: { player: { x: -90, z: -230, heading: 1.5708 }, time: 15.0 },
   northend_street: { player: { x: 600, z: -470, heading: -0.8 }, time: 17.0 },
@@ -30,7 +30,7 @@ export const VIEWS = {
   harbor: { camera: { pos: [1020, 6, -150], target: [880, 30, -320] }, time: 17.2 },
   aerial: { camera: { pos: [-200, 320, 520], target: [200, 0, -150] }, time: 15.5 },
   night_skyline: { camera: { pos: [-560, 25, -420], target: [400, 60, -150] }, time: 21.5 },
-  menu: { camera: { pos: [-60, 8, -520], target: [200, 60, -700] }, time: 17.7 },
+  menu: { camera: { pos: [-420, 6, -430], target: [-890, 26, -262], fov: 50 }, time: 17.7 }, // up the Charles into the sun
 
   // Specialist-owned extra views: add yours ONLY inside your own section (keeps merges clean).
   // [layout] views
