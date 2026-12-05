@@ -65,7 +65,7 @@ export function sanitize(raw) {
   }
   d.savedAt = num(src.savedAt, 0, 0);
   d.playTime = num(src.playTime, 0, 0);
-  d.money = Math.round(num(src.money, d.money, 0, 1e9));
+  d.money = Math.round(num(src.money, d.money, 0, 1e9) * 100) / 100;
   if (isObj(src.story)) {
     d.story.completed = strArr(src.story.completed, 100);
     d.story.active = typeof src.story.active === 'string' ? src.story.active : null;
