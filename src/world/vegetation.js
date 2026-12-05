@@ -3,6 +3,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { RNG, hash2 } from '../core/rng.js';
 import { PARKS, ROADS, ROAD_TYPES, WATER, LANDMARKS } from './mapdata.js';
 import { pointInPoly } from './geom.js';
+import { tileFbm } from '../render/noise.js';
 
 // Fall-foliage vegetation: instanced 3D trees (several species, leaf-card crowns with procedural
 // alpha-tested leaf atlas, bark-textured trunks/branches, wind sway, back-lit translucency, LOD),
@@ -267,6 +268,7 @@ function makeGroundAtlas() {
 // ----------------------------------------------------------------------------- geometry builders
 const _m = new THREE.Matrix4();
 const _q = new THREE.Quaternion();
+const _e = new THREE.Euler();
 const _v1 = new THREE.Vector3();
 const _v2 = new THREE.Vector3();
 const _v3 = new THREE.Vector3();
@@ -317,12 +319,24 @@ function buildTrunk(sp, rng, lod) {
   for (let i = 0; i <= segs; i++) {
     const t = i / segs;
     const y = t * top;
-    const flare = 1 + Math.pow(1 - Math.min(1, y / 0.8), 3) * 0.6;
+    const flare = 1 + Math.pow(1 - Math.min(1, y / 1.1), 3) * 0.95;
     path.push({ p: new THREE.Vector3(lean.x * t * t * 2, y, lean.z * t * t * 2), r: sp.trunkR * (1 - t * 0.78) * flare });
   }
   // roots dip slightly below ground to avoid a floating look
   path[0].p.y = -0.15;
   tube(path, radial, out);
+  // root buttresses spreading into the ground (no floating trunks)
+  const nr = lod ? 3 : 5;
+  for (let k = 0; k < nr; k++) {
+    const a = (k / nr) * TAU + rng.float(-0.35, 0.35);
+    const reach = sp.trunkR * rng.float(2.4, 3.4);
+    const ca = Math.cos(a), sa = Math.sin(a);
+    tube([
+      { p: new THREE.Vector3(ca * sp.trunkR * 0.3, 0.55, sa * sp.trunkR * 0.3), r: sp.trunkR * 0.42 },
+      { p: new THREE.Vector3(ca * reach * 0.55, 0.1, sa * reach * 0.55), r: sp.trunkR * 0.26 },
+      { p: new THREE.Vector3(ca * reach, -0.08, sa * reach), r: sp.trunkR * 0.08 },
+    ], lod ? 3 : 4, out, 0.6);
+  }
   if (!lod) {
     const nb = sp.branches;
     for (let b = 0; b < nb; b++) {
@@ -499,7 +513,19 @@ const LEAF_FRAGMENT = (shader) => {
   // crisp, coverage-preserving alpha test
   shader.fragmentShader = shader.fragmentShader.replace(
     '#include <alphatest_fragment>',
-    'diffuseColor.a = clamp((diffuseColor.a - 0.5) / max(fwidth(diffuseColor.a), 1e-4) + 0.5, 0.0, 1.0);\nif (diffuseColor.a < 0.5) discard;',
+    `#ifdef USE_MAP
+	// keep coverage in the distance: mip-averaged alpha would otherwise thin crowns into noise
+	vec2 leafTexel = vMapUv * vec2(2048.0, 1024.0);
+	vec2 ldx = dFdx(leafTexel), ldy = dFdy(leafTexel);
+	float leafMip = max(0.0, 0.5 * log2(max(dot(ldx, ldx), dot(ldy, ldy))));
+	diffuseColor.a *= 1.0 + leafMip * 0.22;
+	#endif
+	diffuseColor.a = clamp((diffuseColor.a - 0.5) / max(fwidth(diffuseColor.a), 1e-4) + 0.5, 0.0, 1.0);
+	#ifdef ALPHA_TO_COVERAGE
+	if (diffuseColor.a <= 0.01) discard;
+	#else
+	if (diffuseColor.a < 0.5) discard;
+	#endif`,
   );
   // wrapped diffuse + back-lit translucency (glowing leaves against a low sun)
   shader.fragmentShader = shader.fragmentShader.replace(
@@ -524,7 +550,7 @@ function buildRoadIndex() {
   for (const r of ROADS) {
     const t = ROAD_TYPES[r.type];
     const half = t.width / 2 + (t.sidewalk || 0);
-    for (let i = 1; i < r.pts.length; i++) segs.push({ a: r.pts[i - 1], b: r.pts[i], half, boulevard: r.type === 'boulevard', median: t.median || 0, bridge: !!r.bridge });
+    for (let i = 1; i < r.pts.length; i++) segs.push({ a: r.pts[i - 1], b: r.pts[i], half, road: t.width / 2, boulevard: r.type === 'boulevard', median: t.median || 0, bridge: !!r.bridge });
   }
   const CELL = 64;
   const grid = new Map();
@@ -539,6 +565,24 @@ function buildRoadIndex() {
     }
   }
   return {
+    /** signed distance from the nearest curb line (negative = on the carriageway) */
+    curb(x, z) {
+      const k = Math.floor(x / CELL) * 73856093 ^ Math.floor(z / CELL) * 19349663;
+      const list = grid.get(k);
+      if (!list) return 1e9;
+      let best = 1e9, bestAbs = 1e9;
+      for (const s of list) {
+        if (s.bridge) continue;
+        const dx = s.b.x - s.a.x, dz = s.b.z - s.a.z;
+        const L2 = dx * dx + dz * dz || 1;
+        let t = ((x - s.a.x) * dx + (z - s.a.z) * dz) / L2;
+        t = Math.max(0, Math.min(1, t));
+        const c = Math.hypot(x - (s.a.x + dx * t), z - (s.a.z + dz * t)) - s.road;
+        if (c < 0) return c;
+        if (Math.abs(c) < bestAbs) { bestAbs = Math.abs(c); best = c; }
+      }
+      return best;
+    },
     /** clearance from the nearest road edge (negative = on the road/sidewalk) */
     clearance(x, z) {
       const k = Math.floor(x / CELL) * 73856093 ^ Math.floor(z / CELL) * 19349663;
@@ -639,8 +683,8 @@ export function createVegetation(ctx) {
     }
     return true;
   };
-  const addTree = (x, z, species, scale, r) => {
-    trees.push({ x, z, species, scale, r, seed: trees.length });
+  const addTree = (x, z, species, scale, r, street = false) => {
+    trees.push({ x, z, species, scale, r, street, seed: trees.length });
     const k = Math.floor(x / OCC) * 100003 + Math.floor(z / OCC);
     if (!occupied.has(k)) occupied.set(k, []);
     occupied.get(k).push({ x, z, r });
@@ -656,12 +700,16 @@ export function createVegetation(ctx) {
       const a = r.pts[i - 1], b = r.pts[i];
       const L = Math.hypot(b.x - a.x, b.z - a.z);
       const tx = (b.x - a.x) / L, tz = (b.z - a.z) / L;
-      for (let d = 6; d < L - 4; d += 10 / Math.sqrt(density)) {
-        for (const side of [-1, 1]) {
-          const x = a.x + tx * d - tz * side * 3.6, z = a.z + tz * d + tx * side * 3.6;
+      for (const side of [-1, 1]) {
+        // each row is planted independently: uneven spacing, missing trees, young replacements
+        for (let d = 4 + rng.float(0, 5); d < L - 4; d += (rng.float(7.5, 12.5)) / Math.sqrt(density)) {
+          if (rng.bool(0.08)) continue;
+          const off = side * (3.6 + rng.float(-0.7, 0.7));
+          const x = a.x + tx * d - tz * off, z = a.z + tz * d + tx * off;
           if (inWater(x, z)) continue;
-          const sp = pickWeighted([['elm', 6], ['redMaple', 2], ['sugarMaple', 1.5], ['green', 1.2]]);
-          addTree(x + rng.float(-0.4, 0.4), z + rng.float(-0.4, 0.4), sp, rng.float(0.85, 1.12), 4.5);
+          const sp = pickWeighted([['elm', 6], ['redMaple', 2], ['sugarMaple', 1.5], ['green', 1.2], ['oak', 0.8]]);
+          const young = rng.bool(0.15);
+          addTree(x, z, sp, young ? rng.float(0.55, 0.72) : rng.float(0.82, 1.2), 3.8);
         }
       }
     }
@@ -696,7 +744,10 @@ export function createVegetation(ctx) {
       // open lawns: low-frequency noise thins trees in patches
       const lawn = hash2(Math.floor(x / 40), Math.floor(z / 40), 9);
       if (park.id === 'common' && lawn < 0.28) continue;
-      const r = spacing * prng.float(0.75, 1.0);
+      // smooth grove field: dense clumps and open glades
+      const grove = tileFbm(x * 0.012 + 3.1, z * 0.012 - 1.7, 1024, 3, 8);
+      if (prng.next() > THREE.MathUtils.smoothstep(grove, 0.3, 0.62)) continue;
+      const r = spacing * prng.float(0.5, 1.0) * (1.25 - grove * 0.5);
       if (!okSpacing(x, z, r)) continue;
       let sp = prng.weighted(mix);
       // weeping willows ring the Public Garden lagoon
@@ -720,13 +771,15 @@ export function createVegetation(ctx) {
   for (let i = 0; i < slots.length; i++) {
     if (hash2(i, 3, 77) > density) continue;
     const sl = slots[i];
-    if (!okSpacing(sl.x, sl.z, 3.5)) continue;
+    if (hash2(i, 9, 31) < 0.1) continue; // missing trees / empty pits
+    const jx = (hash2(i, 6, 2) - 0.5) * 0.8, jz = (hash2(i, 7, 3) - 0.5) * 0.8;
+    if (!okSpacing(sl.x + jx, sl.z + jz, 3.5)) continue;
     const sp = new RNG(1000 + i).weighted(streetMix);
-    addTree(sl.x, sl.z, sp, 0.68 + hash2(i, 5, 1) * 0.22, 3.5);
+    addTree(sl.x + jx, sl.z + jz, sp, 0.6 + hash2(i, 5, 1) * 0.42, 3.5, true);
   }
 
   // ------------------------------------------------------------------ geometry library
-  const VARIANTS = 2;
+  const VARIANTS = 3;
   const barkMat = new THREE.MeshStandardMaterial({ color: 0xb8aaa0, roughness: 0.95, metalness: 0 });
   {
     // CC0 Poly Haven bark (loaded directly so nothing uploads before the image exists)
@@ -753,6 +806,8 @@ export function createVegetation(ctx) {
     roughness: 0.78,
     metalness: 0,
   });
+  // smooth leaf-card edges via alpha-to-coverage on tiers that render with MSAA
+  leafMat.alphaToCoverage = (s.msaa ?? (s.name === 'high' || s.name === 'ultra' ? 4 : 0)) > 0;
   patchWind(leafMat, uniforms, true, LEAF_FRAGMENT);
   const leafDepth = new THREE.MeshDepthMaterial({ map: leafTex, alphaTest: 0.5, side: THREE.DoubleSide });
   patchWind(leafDepth, uniforms, true);
@@ -804,22 +859,61 @@ export function createVegetation(ctx) {
     t.li = leafMesh.addInstance(ids.crown[0]);
     t.lod = 0;
     const tr = new RNG(t.seed * 7 + 3);
-    _q.setFromAxisAngle(UP, tr.float(0, TAU));
+    // random heading, a slight lean and an individually shaped crown (wide/narrow, tall/squat)
+    const leanA = tr.float(0, TAU), leanAmt = tr.float(0, 0.075);
+    _q.setFromEuler(_e.set(Math.cos(leanA) * leanAmt, tr.float(0, TAU), Math.sin(leanA) * leanAmt, 'YXZ'));
     const sc = t.scale;
-    _m.compose(_v1.set(t.x, 0, t.z), _q, _v2.set(sc * tr.float(0.92, 1.08), sc, sc * tr.float(0.92, 1.08)));
+    const wide = tr.float(0.82, 1.2);
+    _m.compose(_v1.set(t.x, 0, t.z), _q, _v2.set(sc * wide * tr.float(0.9, 1.1), sc * tr.float(0.86, 1.18), sc * wide * tr.float(0.9, 1.1)));
     barkMesh.setMatrixAt(t.bi, _m);
     leafMesh.setMatrixAt(t.li, _m);
     col.set(sp.palette[tr.int(0, sp.palette.length - 1)]);
     // individual trees vary in how far they have turned
     const hsl = {};
     col.getHSL(hsl);
-    col.setHSL(hsl.h + tr.float(-0.015, 0.015), Math.min(1, hsl.s * tr.float(0.9, 1.08)), hsl.l * tr.float(0.9, 1.1));
+    col.setHSL(hsl.h + tr.float(-0.03, 0.03), Math.min(1, hsl.s * tr.float(0.85, 1.1)), hsl.l * tr.float(0.85, 1.12));
     t.color = col.clone();
     leafMesh.setColorAt(t.li, col);
     barkMesh.setColorAt(t.bi, col.setRGB(1, 1, 1));
     t.crownR = Math.max(sp.rx, sp.ry * 0.6) * sc;
   }
   scene.add(barkMesh, leafMesh);
+
+  // ------------------------------------------------------------------ contact shadows
+  // soft ambient occlusion on the ground: a tight dark ring at the trunk base plus a faint
+  // pool under the crown, so trunks sit in the ground instead of floating on it
+  const aoTex = (() => {
+    const c = document.createElement('canvas');
+    c.width = c.height = 128;
+    const g = c.getContext('2d');
+    const gr = g.createRadialGradient(64, 64, 0, 64, 64, 64);
+    gr.addColorStop(0, 'rgba(0,0,0,1)');
+    gr.addColorStop(0.3, 'rgba(0,0,0,0.62)');
+    gr.addColorStop(0.65, 'rgba(0,0,0,0.2)');
+    gr.addColorStop(1, 'rgba(0,0,0,0)');
+    g.fillStyle = gr;
+    g.fillRect(0, 0, 128, 128);
+    return new THREE.CanvasTexture(c);
+  })();
+  const aoGeo = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
+  const mkAO = (opacity) => new THREE.MeshBasicMaterial({ map: aoTex, color: 0x000000, transparent: true, opacity, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -4 });
+  const baseAO = new THREE.InstancedMesh(aoGeo, mkAO(0.55), N);
+  const crownAO = new THREE.InstancedMesh(aoGeo, mkAO(0.24), N);
+  trees.forEach((t, i) => {
+    const y = t.street ? 0.185 : 0.04;
+    const rb = SPECIES[t.species].trunkR * t.scale * 8;
+    _m.compose(_v1.set(t.x, y, t.z), _q.identity(), _v2.set(rb, 1, rb));
+    baseAO.setMatrixAt(i, _m);
+    const rc = t.crownR * 2.4;
+    _m.compose(_v1.set(t.x, y + 0.003, t.z), _q.identity(), _v2.set(rc, 1, rc));
+    crownAO.setMatrixAt(i, _m);
+  });
+  for (const im of [baseAO, crownAO]) {
+    im.count = trees.length;
+    im.renderOrder = 2;
+    im.name = 'tree-contact-ao';
+    scene.add(im);
+  }
 
   // ------------------------------------------------------------------ ground cover (near camera)
   const groundTex = makeGroundAtlas();
@@ -836,7 +930,7 @@ export function createVegetation(ctx) {
   const tuft = makeTuft();
   const mum = makeMum();
   const coverCap = Math.round(9000 * (s.propDensity ?? 1));
-  const leafCap = Math.round(14000 * (s.propDensity ?? 1));
+  const leafCap = Math.round(24000 * (s.propDensity ?? 1));
   const grassIM = new THREE.InstancedMesh(tuft, coverMat, coverCap);
   const litterIM = new THREE.InstancedMesh(leafQuad, coverMat.clone(), leafCap);
   for (const im of [grassIM, litterIM]) {
@@ -857,8 +951,8 @@ export function createVegetation(ctx) {
     treeGrid.get(k).push(t);
   }
   const lastCover = new THREE.Vector3(1e9, 0, 0);
-  const R_GRASS = 42, R_LEAF = 60;
-  const isStreetTree = new Set(trees.filter((t, i) => i >= trees.length - slots.length).map((t) => t));
+  const R_GRASS = 42, R_LEAF = 48;
+  const isStreetTree = new Set(trees.filter((t) => t.street));
 
   function rebuildCover(focus) {
     lastCover.copy(focus);
@@ -899,24 +993,46 @@ export function createVegetation(ctx) {
           const d = Math.hypot(t.x - focus.x, t.z - focus.z);
           if (d > R_LEAF) continue;
           const street = isStreetTree.has(t);
-          const count = street ? 26 : 48;
-          const radius = street ? 2.0 : t.crownR * 1.15;
+          const radius = street ? 2.6 : t.crownR * 1.2;
           const y = street ? 0.172 : 0.03;
-          for (let i = 0; i < count && li < leafCap; i++) {
-            const h1 = hash2(t.seed, i, 21), h2 = hash2(t.seed, i, 22);
-            const rr = radius * Math.sqrt(h1);
-            const x = t.x + Math.cos(h2 * TAU) * rr, z = t.z + Math.sin(h2 * TAU) * rr;
-            if (!street && (inWater(x, z) || roads.clearance(x, z) < 0.2)) continue;
-            if (street && roads.clearance(x, z) < -1.8) continue;
-            const sc = 0.7 + hash2(t.seed, i, 23) * 0.7;
-            _q.setFromEuler(new THREE.Euler(hash2(t.seed, i, 24) * 0.3, hash2(t.seed, i, 25) * TAU, hash2(t.seed, i, 26) * 0.3));
-            _m.compose(_v1.set(x, y + hash2(t.seed, i, 27) * 0.01, z), _q, _v2.set(sc, sc, sc));
-            litterIM.setMatrixAt(li, _m);
-            const v = 0.75 + hash2(t.seed, i, 28) * 0.4;
-            col.copy(t.color).multiplyScalar(v);
-            if (hash2(t.seed, i, 29) < 0.3) col.lerp(C('#6b4a2a'), 0.55); // older, browned leaves
-            litterIM.setColorAt(li, col);
-            li++;
+          // leaves gather in drifts: a few cluster centres per tree, most leaves near them
+          const nClusters = street ? 4 : 7;
+          const perCluster = street ? 22 : 26;
+          for (let c = 0; c < nClusters && li < leafCap; c++) {
+            const hc1 = hash2(t.seed, c, 41), hc2 = hash2(t.seed, c, 42);
+            let ccx = t.x + Math.cos(hc2 * TAU) * radius * Math.sqrt(hc1);
+            let ccz = t.z + Math.sin(hc2 * TAU) * radius * Math.sqrt(hc1);
+            let cy = y;
+            let spread = 0.5 + hash2(t.seed, c, 43) * 1.1;
+            if (street && c < 2) {
+              // gutter drift: slide the cluster onto the road edge along the curb
+              let best = null;
+              for (let k = 0; k < 10; k++) {
+                const a = hash2(t.seed + k, c, 44) * TAU, rr = 1.5 + hash2(t.seed, k + c, 45) * 3.5;
+                const gx = t.x + Math.cos(a) * rr, gz = t.z + Math.sin(a) * rr;
+                const cd = roads.curb(gx, gz);
+                if (cd < -0.05 && cd > -0.7) { best = [gx, gz]; break; }
+              }
+              if (best) { ccx = best[0]; ccz = best[1]; cy = 0.075; spread = 0.45; }
+            }
+            for (let i = 0; i < perCluster && li < leafCap; i++) {
+              const k = c * 64 + i;
+              const h1 = hash2(t.seed, k, 21), h2 = hash2(t.seed, k, 22);
+              const rr = spread * Math.sqrt(-2 * Math.log(Math.max(h1, 1e-3))) * 0.6;
+              const x = ccx + Math.cos(h2 * TAU) * rr, z = ccz + Math.sin(h2 * TAU) * rr;
+              if (!street && (inWater(x, z) || roads.clearance(x, z) < 0.2)) continue;
+              if (street && cy > 0.1 && roads.curb(x, z) < 0.05) continue;
+              if (street && cy < 0.1 && roads.curb(x, z) > -0.03) continue;
+              const sc = 0.7 + hash2(t.seed, k, 23) * 0.7;
+              _q.setFromEuler(_e.set(hash2(t.seed, k, 24) * 0.35, hash2(t.seed, k, 25) * TAU, hash2(t.seed, k, 26) * 0.35));
+              _m.compose(_v1.set(x, cy + hash2(t.seed, k, 27) * 0.012, z), _q, _v2.set(sc, sc, sc));
+              litterIM.setMatrixAt(li, _m);
+              const v = 0.75 + hash2(t.seed, k, 28) * 0.4;
+              col.copy(t.color).multiplyScalar(v);
+              if (hash2(t.seed, k, 29) < 0.35) col.lerp(C('#6b4a2a'), 0.55); // older, browned leaves
+              litterIM.setColorAt(li, col);
+              li++;
+            }
           }
         }
       }
@@ -931,7 +1047,7 @@ export function createVegetation(ctx) {
 
   // ------------------------------------------------------------------ Public Garden hedges + beds
   const garden = PARKS.find((p) => p.id === 'publicgarden');
-  const extras = [];
+  const extras = [baseAO, crownAO];
   if (garden) {
     // hedges tile the last quarter of the ground atlas via a dedicated cropped texture
     const hedgeMat = new THREE.MeshStandardMaterial({ map: cropTexture(groundTex.image, 384, 0, 128, 128), roughness: 0.95 });

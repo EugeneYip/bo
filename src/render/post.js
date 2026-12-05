@@ -130,6 +130,8 @@ export function createPost(ctx) {
     stencilBuffer: false,
     multisampling: 0,
   });
+  const msaaFor = (st) => st.msaa ?? (st.name === 'high' || st.name === 'ultra' ? 4 : 0);
+  composer.multisampling = Math.min(msaaFor(ctx.quality.settings), renderer.capabilities.maxSamples || 0);
   const size = renderer.getDrawingBufferSize(new THREE.Vector2());
 
   const renderPass = new RenderPass(scene, camera);
@@ -166,6 +168,8 @@ export function createPost(ctx) {
 
   function rebuild() {
     const s = ctx.quality.settings;
+    const ms = Math.min(msaaFor(s), renderer.capabilities.maxSamples || 0);
+    if (composer.multisampling !== ms) composer.multisampling = ms;
     composer.removeAllPasses();
     releasePass(mainPass);
     releasePass(aaPass);
