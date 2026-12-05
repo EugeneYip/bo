@@ -111,8 +111,10 @@ export const VIEWS = {
     gameplay: { mission: 'duck_tour', step: 1, rideAt: 0.36, clearDialogue: true, say: [['Dot', 'Coming up on the Longfellow Bridge. See the towers? Everybody calls them the salt and pepper shakers.']] },
   },
   gp_medallion: {
-    player: { x: 71.8, z: -172.6, heading: -0.12 }, time: 16.3,
-    gameplay: { feed: [{ text: 'Bronze medallion 2/50', sub: 'Near Park Street Church', amount: 25, icon: 'medallion', color: '#c98a4b' }] },
+    // close on the bronze plaque set into the sidewalk below the State House (medal_01)
+    player: { x: 81.8, z: -220.2, heading: 0.6 }, time: 16.3,
+    camera: { pos: [80.4, 1.45, -221.9], target: [77.9, 0.1, -225.3], fov: 48 },
+    gameplay: { feed: [{ text: 'Bronze medallion 2/50', sub: 'Near the State House', amount: 25, icon: 'medallion', color: '#c98a4b' }] },
   },
   // [/gameplay]
 };

@@ -493,7 +493,7 @@ export function createMissionDirector(game, defs) {
     const last = i === pts.length - 1;
     addTargetMarker(run, { ...step, icon: last ? 'checkered' : 'flag', label: last ? 'Finish' : `${i + 1}/${pts.length}`, radius: step.radius || 10 }, pts[i]);
     if (!last) {
-      const n = markers.add({ x: pts[i + 1].x, z: pts[i + 1].z, radius: (step.radius || 10) * 0.8, icon: 'flag', small: true, color: '#9fb4c8', beam: false, ring: true, showDistance: false });
+      const n = markers.add({ x: pts[i + 1].x, z: pts[i + 1].z, radius: (step.radius || 10) * 0.8, icon: 'flag', badge: false, small: true, color: '#9fb4c8', beam: false, ring: true, showDistance: false });
       run.marks.push(n);
     }
   }

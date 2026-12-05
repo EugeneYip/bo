@@ -10,6 +10,22 @@ import { alongPolyline, polylineLength, roadClearance, inWater } from './geo.js'
 export const MEDALLION_COUNT = 50;
 
 /** Pure placement (exported for tests). Returns [{ id, x, z, hint, area }]. */
+// inside (or right against) a landmark footprint — models overhang their footprints a little; tested with both rotation senses to stay conservative
+function inLandmark(x, z) {
+  for (const l of LANDMARKS) {
+    const f = l.footprint;
+    if (!f) continue;
+    const dx = x - l.pos.x, dz = z - l.pos.z;
+    if (Math.hypot(dx, dz) > Math.hypot(f.w, f.d) / 2 + 6) continue;
+    const c = Math.cos(l.rot || 0), s = Math.sin(l.rot || 0);
+    for (const sg of [1, -1]) {
+      const lx = dx * c + sg * dz * s, lz = -sg * dx * s + dz * c;
+      if (Math.abs(lx) < f.w / 2 + 6 && Math.abs(lz) < f.d / 2 + 6) return true;
+    }
+  }
+  return false;
+}
+
 export function placeMedallions() {
   const rng = new RNG('freedom-trail-medallions');
   const out = [];
@@ -24,7 +40,7 @@ export function placeMedallions() {
     for (let s = 6; s < L - 6; s += 8) {
       for (const side of [-1, 1]) {
         const p = alongPolyline(r.pts, s / L, side * off);
-        if (roadClearance(p.x, p.z) < 0.35 || inWater(p.x, p.z)) continue;
+        if (roadClearance(p.x, p.z) < 0.35 || inWater(p.x, p.z) || inLandmark(p.x, p.z)) continue;
         cands.push({ x: p.x, z: p.z, road: r.name, lane: r.type === 'lane' });
       }
     }
@@ -39,7 +55,7 @@ export function placeMedallions() {
         best = c;
       }
     }
-    if (best && bd < 160) out.push({ x: best.x, z: best.z, hint: `Near ${l.name}`, area: l.id });
+    if (best && bd < 160) out.push({ x: best.x, z: best.z, hint: `Near ${l.name}`, area: l.id, sw: true });
   }
   // 2) one inside each park / plaza
   for (const p of PARKS) {
@@ -52,8 +68,8 @@ export function placeMedallions() {
     }
     for (let k = 0; k < 200; k++) {
       const x = rng.float(minX, maxX), z = rng.float(minZ, maxZ);
-      if (!pointInPoly(x, z, p.poly) || inWater(x, z) || roadClearance(x, z) < 4 || taken(x, z)) continue;
-      out.push({ x, z, hint: `Somewhere in ${p.name}`, area: p.id });
+      if (!pointInPoly(x, z, p.poly) || inWater(x, z) || roadClearance(x, z) < 4 || inLandmark(x, z) || taken(x, z)) continue;
+      out.push({ x, z, hint: `Somewhere in ${p.name}`, area: p.id, sw: false });
       break;
     }
   }
@@ -63,7 +79,7 @@ export function placeMedallions() {
   for (const c of [...lanes, ...rest]) {
     if (out.length >= MEDALLION_COUNT) break;
     if (taken(c.x, c.z, 60)) continue;
-    out.push({ x: c.x, z: c.z, hint: `On ${c.road}`, area: c.road });
+    out.push({ x: c.x, z: c.z, hint: `On ${c.road}`, area: c.road, sw: true });
   }
   return out.slice(0, MEDALLION_COUNT).map((m, i) => ({ ...m, id: `medal_${String(i + 1).padStart(2, '0')}`, x: +m.x.toFixed(2), z: +m.z.toFixed(2) }));
 }
@@ -150,7 +166,9 @@ export function createCollectibles(game) {
     const y = ctx.world?.groundHeight?.(x, z);
     return Number.isFinite(y) ? y : 0;
   };
-  for (const it of items) it.y = groundY(it.x, it.z);
+  // sidewalk plaques sit on the raised walk even where groundHeight only reports the street level
+  const walkY = Number(ctx.world?.sidewalkHeight) || 0.16;
+  for (const it of items) it.y = it.sw ? Math.max(groundY(it.x, it.z), walkY) : groundY(it.x, it.z);
 
   function writeInstance(i, it) {
     if (found.has(it.id)) {
