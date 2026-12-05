@@ -372,7 +372,7 @@
 .wf-mission .df em { margin: 0 0 0 0.2em; font: inherit; color: inherit; }
 .wf-mission .state { display: inline-flex; align-items: center; gap: 0.35em; font: 700 0.8em/1 var(--disp); letter-spacing: 0.2em; text-transform: uppercase; padding: 0.5em 0.75em; color: var(--navy900); background: var(--gold); }
 .wf-mission .state svg { width: 1em; height: 1em; }
-.wf-mission.locked .thumb canvas { filter: grayscale(0.85) brightness(0.62); }
+.wf-mission.locked .thumb canvas { filter: grayscale(0.75) brightness(0.8); }
 .wf-mission.locked b { color: rgba(243, 234, 215, 0.9); }
 .wf-mission.locked .state { color: rgba(243, 234, 215, 0.85); background: rgba(243, 234, 215, 0.1); box-shadow: inset 0 0 0 1px rgba(243, 234, 215, 0.18); }
 .wf-mfoot { margin: 1em 0 0; font: 500 0.82em/1.4 var(--text); color: var(--cream-dim); text-align: center; }

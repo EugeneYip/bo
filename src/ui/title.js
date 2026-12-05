@@ -96,6 +96,9 @@ export function createTitle(ui, ctx) {
         out.push({ ...sh, from: { pos: up(sh.from.pos), target: tl(sh.from.target) }, to: { pos: up(sh.to.pos), target: tl(sh.to.target) } });
       }
     }
+    // lead with shots whose featured landmark exists (or that feature none)
+    const rank = (sh) => (!sh.landmark ? 1 : landmarkPresent(sh.landmark) ? 0 : 2);
+    out.sort((a, b) => rank(a) - rank(b));
     shots = out.length ? out : TITLE_SHOTS;
     const pips = shotEl.querySelector('.pips');
     if (pips.children.length !== shots.length) pips.innerHTML = shots.map(() => '<i></i>').join('');
@@ -202,7 +205,7 @@ export function createTitle(ui, ctx) {
       state.savedScale = ctx.sky?.timeScale ?? 1;
       if (ctx.sky) ctx.sky.timeScale = 0;
       validateShots();
-      setShot(0);
+      setShot(Math.max(0, parseInt(ctx.params.get('titleshot'), 10) || 0));
       camera();
       tick.textContent = TRIVIA[0];
       tick.classList.add('in');
