@@ -339,7 +339,7 @@ export class VehicleBody {
         Fx = engineF / driven;
         const tract = mu * Fz * 1.05;
         if (Math.abs(Fx) > tract) {
-          spinning = Math.abs(fwdSpeed) < 18 && throttle > 0.8;
+          spinning = Math.abs(fwdSpeed) < 7 && throttle > 0.8; // launch chirp, not a 40 mph burnout
           Fx = Math.sign(Fx) * tract;
         }
       }
@@ -399,7 +399,7 @@ export class VehicleBody {
       const [a, c2] = idx;
       const A = this.wheels[a], C = this.wheels[c2];
       const diff = (A.comp - C.comp) * P.k * 0.55;
-      for (const [Wh, s] of [[A, -1], [C, 1]]) {
+      for (const [Wh, s] of [[A, 1], [C, -1]]) { // stiffen the compressed side, relieve the other
         _hp.set(Wh.def.x, Wh.def.y + this.restLen, Wh.def.z).applyQuaternion(_q).add(_v.set(t.x, t.y, t.z));
         _imp.copy(_up).multiplyScalar(s * diff * dt);
         b.applyImpulseAtPoint({ x: _imp.x, y: _imp.y, z: _imp.z }, { x: _hp.x, y: _hp.y, z: _hp.z }, true);

@@ -135,8 +135,8 @@ gl_FragColor = vec4(outgoingLight, mix(diffuseColor.a, 1.0, vfres * 0.85));`]],
   if (band < 0.5) k = mix(0.18, 5.0, head);
   else if (band < 1.5) k = 2.6;
   else if (band < 2.5) k = myInd * 6.0;
-  else if (band < 3.5) k = 0.25 + head * 0.7 + brake * 1.5;
-  else if (band < 4.5) k = brake * 2.2;
+  else if (band < 3.5) k = 0.2 + head * 0.6 + brake * 1.2;
+  else if (band < 4.5) k = brake * 1.8;
   else if (band < 5.5) k = rev * 3.5;
   else if (band < 6.5) k = myInd * 6.0;
   else {
@@ -148,6 +148,8 @@ gl_FragColor = vec4(outgoingLight, mix(diffuseColor.a, 1.0, vfres * 0.85));`]],
   if (off > 0.5 && band > 0.5 && band < 6.5 && band != 2.0 && band != 6.0) k = 0.0;
   if (off > 0.5 && band < 0.5) k = 0.0;
   totalEmissiveRadiance *= k;
+  // keep red lamps red through the filmic tone curve (bright reds drift toward orange)
+  if (band > 2.5 && band < 4.5) totalEmissiveRadiance *= vec3(1.0, 0.35, 0.4);
 }`]],
     });
   };

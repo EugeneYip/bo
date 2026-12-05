@@ -124,6 +124,13 @@ export function createVehicles(ctx) {
     },
   };
 
+  /** Switch a car's body mode keeping the collider -> car map in sync (wheel colliders come and go). */
+  function setMode(car, mode) {
+    vs.unregisterBody(car);
+    car.body.setMode(mode);
+    vs.registerBody(car);
+  }
+
   const parked = createParked(ctx, vs);
   const traffic = createTraffic(ctx, vs);
 
@@ -166,7 +173,7 @@ export function createVehicles(ctx) {
     if (!car.body) {
       car.body = new VehicleBody(ctx, car.model, { x: car.x, y: car.y, z: car.z, heading: car.yaw }, 'drive');
       vs.registerBody(car);
-    } else car.body.setMode('drive');
+    } else setMode(car, 'drive');
     car.body.body.wakeUp();
     car.role = 'player';
     car.light[3] = 0;
@@ -236,7 +243,7 @@ export function createVehicles(ctx) {
       vs.releaseCar(car);
     } else {
       car.role = 'loose';
-      car.body?.setMode('parked');
+      if (car.body) setMode(car, 'parked');
       car.light[0] = car.light[1] = car.light[2] = 0;
       car.light[3] = 16;
     }
@@ -274,7 +281,7 @@ export function createVehicles(ctx) {
     entering = car;
     if (car.role === 'traffic') {
       traffic.release(car);
-      if (car.body) car.body.setMode('drive');
+      if (car.body) setMode(car, 'drive');
     } else if (car.role === 'parked') parked.release(car);
     car.role = 'entering';
     try {
@@ -520,7 +527,7 @@ export function createVehicles(ctx) {
     oc.hazard = true;
     if (oc.body) {
       const vx = -Math.sin(oc.yaw) * oc.v, vz = -Math.cos(oc.yaw) * oc.v;
-      oc.body.setMode('parked');
+      setMode(oc, 'parked');
       oc.body.body.setLinvel({ x: vx, y: 0, z: vz }, true);
       vs.registerBody(oc);
     }
