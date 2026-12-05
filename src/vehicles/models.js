@@ -185,8 +185,8 @@ export function buildModel(id, spec, detail = 1) {
   if (gh) {
     const d0 = gh.cowl + 0.02, d1 = gh.deck - 0.02;
     emitPatch(det, surf, { d0, d1, t0: T.side + 0.04, t1: T.gh0, nd: Math.ceil((d1 - d0) / 0.25), offset: -0.035, flip: true, uv: DSW.interiorGray, color: 0.8 });
-    if (cab) emitPatch(det, surf, { d0: cab.wsTop, d1: cab.roofEnd, t0: T.roof, t1: 1, nd: Math.ceil((cab.roofEnd - cab.wsTop) / 0.3), offset: -0.03, flip: true, uv: DSW.tan, color: 0.75 });
-    else emitPatch(det, surf, { d0, d1, t0: T.roof, t1: 1, nd: Math.ceil((d1 - d0) / 0.5), offset: -0.03, flip: true, uv: DSW.white, color: 0.6 });
+    if (cab) emitPatch(det, surf, { d0: cab.wsTop, d1: cab.roofEnd, t0: T.roof, t1: 1, nd: Math.ceil((cab.roofEnd - cab.wsTop) / 0.3), offset: -0.03, flip: true, uv: DSW.interiorGray, color: 0.42 });
+    else emitPatch(det, surf, { d0, d1, t0: T.roof, t1: 1, nd: Math.ceil((d1 - d0) / 0.5), offset: -0.03, flip: true, uv: DSW.interiorGray, color: 0.5 });
   }
   if (gh) {
     const fw = bodyMid.w - 0.1;
@@ -256,15 +256,33 @@ export function buildModel(id, spec, detail = 1) {
     const md = cab.cowl + (isTruck ? 0.25 : 0.2);
     const mp = surf.params(md);
     const big = isTruck ? 1.4 : 1;
-    for (const side of [-1, 1]) {
-      const x = side * (mp.w + 0.1 * big);
-      const y = mp.yBelt + 0.1 * big;
-      addBox(paint, 0.2 * big, 0.12 * big, 0.11 * big, 0.04, [x, y, md - hz + 0.03], SWATCH.primary);
-      addBox(det, 0.1, 0.035, 0.06, 0.012, [side * (mp.w + 0.01), mp.yBelt + 0.05, md - hz + 0.04], DSW.blackMatte);
-      capRect(det, x, y, 0.17 * big, 0.09 * big, md - hz + 0.088 * big, 1, [DSW.mirror[0] - 0.02, DSW.mirror[1] - 0.02, DSW.mirror[0] + 0.02, DSW.mirror[1] + 0.02]);
-      // side indicator repeater on the mirror
-      emitFlat(lights, [[x - side * 0.09, y - 0.01], [x - side * 0.03, y - 0.01], [x - side * 0.03, y - 0.04], [x - side * 0.09, y - 0.04]].map(([a, b]) => [a, b]), md - hz - 0.03, -1, () => [0.5, 1 - (LBAND.indF + 0.5) / 8]);
+    // aerodynamic housing: an ellipsoid whose rear half is flattened to carry the glass
+    const hs = new THREE.SphereGeometry(1, 18, 12);
+    {
+      const P = hs.attributes.position, N = hs.attributes.normal;
+      for (let k = 0; k < P.count; k++) {
+        let x = P.getX(k) * 0.108 * big, y = P.getY(k) * 0.064 * big, z = P.getZ(k) * 0.11 * big;
+        if (z > 0) {
+          z = 0;
+          N.setXYZ(k, 0, 0, 1);
+        }
+        P.setXYZ(k, x, y, z);
+      }
     }
+    for (const side of [-1, 1]) {
+      const x = side * (mp.w + 0.115 * big);
+      const y = mp.yBelt + 0.1 * big;
+      const zc = md - hz + 0.075 * big;
+      _m.makeRotationY(-side * 0.08).setPosition(x, y, zc);
+      paint.add(hs, { matrix: _m, uv: SWATCH.primary });
+      // arm + black base on the door
+      addBox(det, 0.11 * big, 0.04, 0.07, 0.015, [side * (mp.w + 0.04 * big), mp.yBelt + 0.055, zc - 0.01], DSW.blackMatte);
+      // glass inside a thin black bezel
+      const gz = zc + 0.004;
+      capRect(det, x, y, 0.19 * big, 0.105 * big, gz, 1, [DSW.blackGloss[0] - 0.004, DSW.blackGloss[1] - 0.004, DSW.blackGloss[0] + 0.004, DSW.blackGloss[1] + 0.004]);
+      capRect(det, x, y, 0.172 * big, 0.088 * big, gz + 0.002, 1, [DSW.mirror[0] - 0.02, DSW.mirror[1] - 0.02, DSW.mirror[0] + 0.02, DSW.mirror[1] + 0.02]);
+    }
+    hs.dispose();
   }
   if (spec.doors && spec.kind === 'car') {
     for (let i = 1; i < spec.doors.length; i++) {
@@ -300,8 +318,19 @@ export function buildModel(id, spec, detail = 1) {
     const gy0 = _p.y;
     surf.point(0, tAtHeight(surf, 0.12, hy1), 1, _p);
     const gy1 = _p.y;
-    const gH = Math.max(0.08, (gy1 - gy0) * (isTruck || spec.grille === 'bars' ? 1.6 : 0.9));
-    const gY = gy1 - gH / 2 - 0.012;
+    let gH = Math.max(0.08, (gy1 - gy0) * (isTruck || spec.grille === 'bars' ? 1.6 : 0.9));
+    let gY = gy1 - gH / 2 - 0.012;
+    {
+      // the front plate sits in the bumper below: keep the grille clear of it
+      const minB = fBot + 0.235;
+      let gb = gY - gH / 2, gt = gY + gH / 2;
+      if (gb < minB) {
+        gb = minB;
+        gt = Math.max(gt, gb + 0.07);
+      }
+      gH = gt - gb;
+      gY = (gt + gb) / 2;
+    }
     const gW = fcapW * (spec.grille === 'bars' ? 1.15 : 1.0);
     capRect(det, 0, gY, gW, gH, fz - 0.002, -1, grilleR);
     // grille surround
@@ -313,7 +342,7 @@ export function buildModel(id, spec, detail = 1) {
     capRect(det, 0, fBot + iH * 0.8, fcapW * 1.05, iH, fz - 0.001, -1, DETAIL.grille.honey);
     addBox(det, fcapW * 2.0, 0.045, 0.08, 0.02, [0, fBot + 0.03, fz + 0.03], DSW.blackMatte);
     // front plate
-    const fPlateY = Math.max(fBot + 0.17, Math.min(gY - gH / 2 - 0.1, (gY - gH / 2 + fBot) / 2 + 0.03));
+    const fPlateY = fBot + 0.135;
     capRect(det, 0, fPlateY, 0.305, 0.152, fz - 0.012, -1, DETAIL.plate, true);
     addBox(det, 0.325, 0.172, 0.012, 0.004, [0, fPlateY, fz - 0.004], DSW.blackMatte);
     // rear: plate recess, diffuser, exhaust
@@ -322,7 +351,10 @@ export function buildModel(id, spec, detail = 1) {
     addBox(det, 0.34, 0.18, 0.012, 0.004, [0, plateY, rz + 0.004], DSW.blackMatte);
     addBox(det, rcapW * 1.9, 0.07, 0.07, 0.025, [0, rBot + 0.05, rz - 0.02], DSW.blackMatte);
     if (spec.kind === 'car' && spec.livery !== 'police') {
-      for (const x of spec.lightsStyle === 'sleek' ? [-0.55, 0.55] : [-0.55]) addCyl(det, 0.042, 0.042, 0.14, [x, rBot + 0.07, rz + 0.01], new THREE.Euler(Math.PI / 2, 0, 0), DSW.chrome, 12);
+      for (const x of spec.lightsStyle === 'sleek' ? [-0.55, 0.55] : [-0.55]) {
+        addCyl(det, 0.036, 0.04, 0.12, [x, rBot + 0.06, rz - 0.035], new THREE.Euler(Math.PI / 2, 0, 0), DSW.darkChrome, 14);
+        addCyl(det, 0.027, 0.027, 0.01, [x, rBot + 0.06, rz + 0.022], new THREE.Euler(Math.PI / 2, 0, 0), DSW.blackMatte, 12);
+      }
     }
     if (spec.pushbar) {
       for (const x of [-0.32, 0.32]) addTube(det, [[x, fBot + 0.08, fz - 0.02], [x, fBot + 0.12, fz - 0.16], [x, fTop - 0.02, fz - 0.16], [x, fTop + 0.02, fz - 0.02]], 0.022, DSW.blackMatte);
@@ -347,12 +379,12 @@ export function buildModel(id, spec, detail = 1) {
     if (!isBoat) {
       for (const side of [-1, 1]) {
         surf.point(0, tI, side, _p);
-        const yI = _p.y, xe = Math.abs(_p.x);
+        const yI = _p.y, xe = Math.abs(_p.x) - 0.012;
         surf.point(0, tH1, side, _p);
-        const yTopL = _p.y;
+        const yTopL = _p.y, xeT = Math.min(xe, Math.abs(_p.x) - 0.012);
         const xin = xe - (style === 'square' ? 0.2 : 0.17);
         const sx = side;
-        emitFlat(lights, [[sx * xin, yI], [sx * xe, yI], [sx * xe, yTopL], [sx * (xin + 0.02), yTopL]], fz, -1, (x, y) => {
+        emitFlat(lights, [[sx * xin, yI], [sx * xe, yI], [sx * xeT, yTopL], [sx * Math.min(xin + 0.02, xeT - 0.04), yTopL]], fz, -1, (x, y) => {
           const u = (Math.abs(x) - xin) / (xe - xin);
           const r = lightRect(LBAND.head);
           return [lerp(r[0], r[2], u * 0.3), lerp(r[1], r[3], (y - yI) / (yTopL - yI))];

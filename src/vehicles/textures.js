@@ -206,8 +206,29 @@ export function detailAtlas() {
     gr.addColorStop(1, '#0b0b0c');
     g.fillStyle = gr;
     g.fillRect(x, y, w, h);
-    g.fillStyle = 'rgba(70,70,74,0.35)';
-    for (let k = 0; k < 24; k++) g.fillRect(x + (k * w) / 24 + 2, y + h * 0.42, w / 48, h * 0.12);
+    // rim-protector ridge and bead ring (v ~ 0.08 / 0.16), shoulder ring (v ~ 0.9)
+    g.fillStyle = 'rgba(80,80,86,0.55)';
+    g.fillRect(x, y + h * (1 - 0.17), w, h * 0.03);
+    g.fillStyle = 'rgba(55,55,60,0.6)';
+    g.fillRect(x, y + h * (1 - 0.09), w, h * 0.02);
+    g.fillRect(x, y + h * (1 - 0.92), w, h * 0.02);
+    // moulded lettering wraps the circumference (u = angle): invented tyre brand + size, twice
+    g.save();
+    g.font = `800 ${Math.round(h * 0.15)}px "Barlow Condensed", "Arial Narrow", Arial, sans-serif`;
+    g.textBaseline = 'middle';
+    g.textAlign = 'center';
+    for (const [k, str] of [[0.25, 'HARBORLINE'], [0.75, 'HARBORLINE']]) {
+      g.fillStyle = 'rgba(0,0,0,0.6)';
+      g.fillText(str, x + w * k + 0.8, y + h * (1 - 0.58) + 0.8, w * 0.36);
+      g.fillStyle = 'rgba(118,118,124,0.9)';
+      g.fillText(str, x + w * k, y + h * (1 - 0.58), w * 0.36);
+    }
+    g.font = `700 ${Math.round(h * 0.08)}px "Barlow Condensed", "Arial Narrow", Arial, sans-serif`;
+    for (const k of [0.0, 0.5]) {
+      g.fillStyle = 'rgba(100,100,106,0.85)';
+      g.fillText('225/45 R18  94V  ALL SEASON', x + w * (k + 0.25), y + h * (1 - 0.4), w * 0.4);
+    }
+    g.restore();
     orm(DETAIL.sidewall, 0.85, 0);
   }
   {
@@ -365,59 +386,104 @@ export function lightsAtlas() {
     q.fillStyle = '#ffffff';
     q.fillRect(x, y, w, h);
   }
-  // front indicator: amber lens
+  // shared helpers: dark bezel frame, reflector cups (base map) and glowing bulb cores (emissive)
+  const bezel = (y, h) => {
+    g.fillStyle = 'rgba(0,0,0,0.85)';
+    g.fillRect(0, y, W, h * 0.07);
+    g.fillRect(0, y + h * 0.93, W, h * 0.07);
+  };
+  const cups = (y, h, n, lens, rim) => {
+    for (let k = 0; k < n; k++) {
+      const cx = ((k + 0.5) / n) * W, cy = y + h * 0.5, r = Math.min(h * 0.36, (W / n) * 0.42);
+      const rg = g.createRadialGradient(cx, cy, r * 0.1, cx, cy, r);
+      rg.addColorStop(0, rim);
+      rg.addColorStop(0.45, lens);
+      rg.addColorStop(0.8, rim);
+      rg.addColorStop(1, lens);
+      g.fillStyle = rg;
+      g.beginPath();
+      g.arc(cx, cy, r, 0, Math.PI * 2);
+      g.fill();
+    }
+  };
+  const bulbs = (y, h, n, core, rr = 0.26) => {
+    for (let k = 0; k < n; k++) {
+      const cx = ((k + 0.5) / n) * W, cy = y + h * 0.5, r = Math.min(h * rr, (W / n) * 0.3);
+      const rg = q.createRadialGradient(cx, cy, 0, cx, cy, r);
+      rg.addColorStop(0, '#ffffff');
+      rg.addColorStop(0.35, core);
+      rg.addColorStop(1, 'rgba(0,0,0,0)');
+      q.fillStyle = rg;
+      q.beginPath();
+      q.arc(cx, cy, r, 0, Math.PI * 2);
+      q.fill();
+    }
+  };
+  // front indicator: amber lens over a faceted reflector, one bulb
   {
     const [x, y, w, h] = band(2);
-    g.fillStyle = '#d98a1c';
+    g.fillStyle = '#9a5a10';
     g.fillRect(x, y, w, h);
-    q.fillStyle = '#ff9a1a';
-    q.fillRect(x, y, w, h);
+    for (let k = 0; k < 40; k++) {
+      g.fillStyle = k % 2 ? 'rgba(255,190,90,0.25)' : 'rgba(60,30,0,0.25)';
+      g.fillRect((k * w) / 40, y, w / 80, h);
+    }
+    bezel(y, h);
+    bulbs(y, h, 3, '#ff8a10', 0.4);
   }
-  // tail: deep red lens with LED light-guide pattern
+  // tail: deep red lens, chrome reflector cups behind it, LED light guide + bulb cores
   {
     const [x, y, w, h] = band(3);
     const gr = g.createLinearGradient(0, y, 0, y + h);
-    gr.addColorStop(0, '#5a0608');
-    gr.addColorStop(0.5, '#9a0d10');
-    gr.addColorStop(1, '#4a0507');
+    gr.addColorStop(0, '#3a0406');
+    gr.addColorStop(0.5, '#7a0a0d');
+    gr.addColorStop(1, '#320405');
     g.fillStyle = gr;
     g.fillRect(x, y, w, h);
-    q.fillStyle = '#7a0a08';
-    q.fillRect(x, y, w, h);
-    q.fillStyle = '#ff2a1c';
-    q.fillRect(x, y + h * 0.18, w, h * 0.16);
-    q.fillRect(x, y + h * 0.66, w, h * 0.16);
-    for (let k = 0; k < 24; k++) {
-      q.fillStyle = '#ff4030';
-      q.fillRect(x + (k * w) / 24 + 6, y + h * 0.36, w / 48, h * 0.28);
+    cups(y, h, 4, '#5a0709', '#c03a3a');
+    // horizontal optic ribs
+    for (let k = 0; k < 10; k++) {
+      g.fillStyle = 'rgba(255,90,90,0.12)';
+      g.fillRect(x, y + h * (0.1 + k * 0.085), w, h * 0.02);
     }
-    g.fillStyle = 'rgba(255,120,110,0.35)';
-    g.fillRect(x, y + h * 0.18, w, h * 0.16);
-    g.fillRect(x, y + h * 0.66, w, h * 0.16);
+    // LED light guide (thin) across the top third
+    g.fillStyle = 'rgba(255,120,110,0.4)';
+    g.fillRect(x, y + h * 0.2, w, h * 0.06);
+    q.fillStyle = '#ff2a1c';
+    q.fillRect(x, y + h * 0.2, w, h * 0.06);
+    bulbs(y, h, 4, '#ff2016', 0.3);
+    bezel(y, h);
   }
-  // brake (centre high-mount)
+  // brake (centre high-mount): row of LEDs
   {
     const [x, y, w, h] = band(4);
-    g.fillStyle = '#6a0709';
+    g.fillStyle = '#3c0406';
     g.fillRect(x, y, w, h);
-    q.fillStyle = '#ff2216';
-    q.fillRect(x, y, w, h);
+    for (let k = 0; k < 32; k++) {
+      const cx = ((k + 0.5) / 32) * w;
+      g.fillStyle = '#8a1214';
+      g.fillRect(cx - 6, y + h * 0.3, 12, h * 0.4);
+      q.fillStyle = '#ff2216';
+      q.fillRect(cx - 5, y + h * 0.32, 10, h * 0.36);
+    }
   }
-  // reverse: clear lens
+  // reverse: clear lens with a reflector bowl and one bulb
   {
     const [x, y, w, h] = band(5);
-    g.fillStyle = '#d7dbe0';
+    g.fillStyle = '#9aa0a8';
     g.fillRect(x, y, w, h);
-    q.fillStyle = '#f4f6ff';
-    q.fillRect(x, y, w, h);
+    cups(y, h, 2, '#c8ccd2', '#5a6068');
+    bezel(y, h);
+    bulbs(y, h, 2, '#e8eeff', 0.42);
   }
   // rear indicator
   {
     const [x, y, w, h] = band(6);
-    g.fillStyle = '#c4761a';
+    g.fillStyle = '#7a4208';
     g.fillRect(x, y, w, h);
-    q.fillStyle = '#ff9010';
-    q.fillRect(x, y, w, h);
+    cups(y, h, 3, '#8a4a0a', '#e0902a');
+    bezel(y, h);
+    bulbs(y, h, 3, '#ff8a10', 0.4);
   }
   // special: police red | police blue | taxi roof sign | bus destination sign
   {
@@ -505,19 +571,15 @@ export function liveryTexture(spec, id) {
     }
   };
   const line = (d0, t0, d1, t1, color = 'rgba(8,8,10,0.9)', width = 2.2, sides = [-1, 1]) => {
+    // albedo only: the mask stays "paint" so the seam keeps the clearcoat and reads as a dark
+    // hairline instead of a matte (bright at grazing angles) stripe
     for (const s of sides) {
       g.strokeStyle = color;
-      g.lineWidth = width;
+      g.lineWidth = Math.min(width, 1.5);
       g.beginPath();
       g.moveTo(X(d0), Y(t0, s));
       g.lineTo(X(d1), Y(t1, s));
       g.stroke();
-      m.strokeStyle = '#000';
-      m.lineWidth = width;
-      m.beginPath();
-      m.moveTo(X(d0), Y(t0, s));
-      m.lineTo(X(d1), Y(t1, s));
-      m.stroke();
     }
   };
   const bm = monotone(spec.body.belt), bo = monotone(spec.body.bottom);
@@ -575,14 +637,14 @@ export function liveryTexture(spec, id) {
     }
     // chrome window sill trim + roof drip
     for (const w of spec.windows) {
-      band(Math.min(w.d0[0], w.d0[1]) - 0.02, Math.max(w.d1[0], w.d1[1]) + 0.02, T.gh0 - 0.012, T.gh0 + 0.004, 'rgb(205,208,214)', false);
+      band(Math.min(w.d0[0], w.d0[1]) - 0.02, Math.max(w.d1[0], w.d1[1]) + 0.02, T.gh0 - 0.01, T.gh0 + 0.004, '#141518', false);
     }
     // windscreen/backlight black frit frames on the top face
     band(cab.cowl - 0.02, cab.wsTop + 0.02, T.roof - 0.002, 1, '#050506', false);
     if (cab.deck > cab.roofEnd + 0.05) band(cab.roofEnd - 0.02, cab.deck + 0.02, T.roof - 0.002, 1, '#050506', false);
   }
   // panel seams
-  const seam = 'rgba(10,10,12,0.85)';
+  const seam = 'rgba(0,0,0,0.92)';
   if (spec.doors) {
     for (const d of spec.doors) line(d, T.side + 0.01, d, T.gh0 - 0.01, seam, 2.4);
     if (spec.doors.length >= 2) line(spec.doors[0], T.side + 0.03, spec.doors[spec.doors.length - 1], T.side + 0.03, 'rgba(10,10,12,0.5)', 1.6);

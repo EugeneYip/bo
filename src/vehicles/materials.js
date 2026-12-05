@@ -76,11 +76,11 @@ roughnessFactor = mix(0.55, roughnessFactor, pMask) + vPaint.a * 0.08;`],
   };
 
   // ---- tinted glass with a Fresnel-driven opacity (reflective at grazing angles)
-  mats.glass = new THREE.MeshStandardMaterial({ color: 0x0b1015, roughness: 0.02, metalness: 0.0, transparent: true, opacity: 0.42, envMapIntensity: 1.6 });
+  mats.glass = new THREE.MeshStandardMaterial({ color: 0x080b0e, roughness: 0.03, metalness: 0.0, transparent: true, opacity: 0.58, envMapIntensity: 2.2, side: THREE.DoubleSide });
   mats.glass.onBeforeCompile = (sh) => {
     inject(sh, {
       replace: [['fs', '#include <opaque_fragment>', `float vfres = pow(1.0 - clamp(abs(dot(normalize(normal), normalize(vViewPosition))), 0.0, 1.0), 3.0);
-gl_FragColor = vec4(outgoingLight, mix(diffuseColor.a, 1.0, vfres * 0.85));`]],
+gl_FragColor = vec4(outgoingLight, mix(diffuseColor.a, 0.97, vfres));`]],
     });
   };
   mats.glass.customProgramCacheKey = () => 'veh-glass';
@@ -135,8 +135,8 @@ gl_FragColor = vec4(outgoingLight, mix(diffuseColor.a, 1.0, vfres * 0.85));`]],
   if (band < 0.5) k = mix(0.18, 5.0, head);
   else if (band < 1.5) k = 2.6;
   else if (band < 2.5) k = myInd * 6.0;
-  else if (band < 3.5) k = 0.2 + head * 0.6 + brake * 1.2;
-  else if (band < 4.5) k = brake * 1.8;
+  else if (band < 3.5) k = 0.4 + head * 1.3 + brake * 2.8;
+  else if (band < 4.5) k = brake * 2.6;
   else if (band < 5.5) k = rev * 3.5;
   else if (band < 6.5) k = myInd * 6.0;
   else {
@@ -177,128 +177,208 @@ diffuseColor.rgb = mix(diffuseColor.rgb, vPaint.rgb, tintM);`]],
 }
 
 /**
- * Vehicle reflection environment. Uses scene.environment when the atmosphere system provides one,
- * otherwise renders a small HDR equirect (sky gradient, sun, city skyline band, asphalt) into a PMREM
- * and refreshes it as the time of day changes.
+ * Reflection environment for car paint / glass / chrome. Built from the live sky (ctx.sky.envCube,
+ * the same sky atmosphere uses for scene.environment) plus a ring of city silhouettes and an
+ * asphalt ground, rendered into a small cube and prefiltered with PMREM. A pure sky probe leaves
+ * clearcoat with nothing but a highlight; the horizon line, building band and lit windows give the
+ * paint real reflections. Falls back to a procedural sky when atmosphere offers no sky cube.
+ * Rebuilt when the hour / weather changes.
  */
 export function createVehicleEnv(ctx, materials) {
   const renderer = ctx.engine.renderer;
   const pmrem = new THREE.PMREMGenerator(renderer);
-  let rt = null;
-  let lastHour = -99;
-  const W = 256, H = 128;
-  const data = new Uint16Array(W * H * 4);
-  const tex = new THREE.DataTexture(data, W, H, THREE.RGBAFormat, THREE.HalfFloatType);
-  tex.mapping = THREE.EquirectangularReflectionMapping;
-  tex.colorSpace = THREE.LinearSRGBColorSpace;
-  tex.magFilter = THREE.LinearFilter;
-  // deterministic skyline heights
-  const sky = new Float32Array(W);
-  let seed = 1337;
-  const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
-  for (let x = 0; x < W;) {
-    const w = 2 + Math.floor(rnd() * 7), h = 0.02 + rnd() * rnd() * 0.16;
-    for (let k = 0; k < w && x < W; k++, x++) sky[x] = h;
-  }
-  const extra = new Set();
-  const toHalf = THREE.DataUtils.toHalfFloat;
-  const ONE = toHalf(1);
+  const cubeRT = new THREE.WebGLCubeRenderTarget(128, { type: THREE.HalfFloatType, generateMipmaps: false });
+  const cubeCam = new THREE.CubeCamera(0.5, 1500, cubeRT);
+  cubeCam.position.set(0, 1.1, 0);
+  const envScene = new THREE.Scene();
+  let pm = null;
+  const last = { h: -99, cover: -1, src: null };
 
-  function build() {
-    const s = ctx.sky;
-    const day = s ? 1 - s.nightFactor : 1;
-    const sd = s ? s.sunDir : new THREE.Vector3(0.3, 0.6, 0.4);
+  // ---- fallback procedural sky (equirect HDR) used only when ctx.sky.envCube is missing
+  const FW = 128, FH = 64;
+  const fdata = new Uint16Array(FW * FH * 4);
+  const ftex = new THREE.DataTexture(fdata, FW, FH, THREE.RGBAFormat, THREE.HalfFloatType);
+  ftex.mapping = THREE.EquirectangularReflectionMapping;
+  ftex.colorSpace = THREE.LinearSRGBColorSpace;
+  ftex.magFilter = ftex.minFilter = THREE.LinearFilter;
+  const toHalf = THREE.DataUtils.toHalfFloat;
+  function buildFallback(day, sd) {
     const warm = 1 - THREE.MathUtils.smoothstep(sd.y, 0.02, 0.4);
     const zen = [0.05 + 0.13 * day, 0.07 + 0.28 * day, 0.14 + 0.62 * day];
     const hor = [0.06 + (0.75 + 0.25 * warm) * day, 0.07 + (0.74 - 0.08 * warm) * day, 0.1 + (0.78 - 0.3 * warm) * day];
-    const ground = [0.05 + 0.1 * day, 0.05 + 0.095 * day, 0.055 + 0.09 * day];
-    const city = [0.04 + 0.22 * day, 0.04 + 0.21 * day, 0.05 + 0.22 * day];
-    const sunCol = [1, 0.85 - 0.3 * warm, 0.7 - 0.45 * warm];
     const sunI = 30 * THREE.MathUtils.smoothstep(sd.y, -0.03, 0.08);
-    for (let y = 0; y < H; y++) {
-      const v = 1 - (y + 0.5) / H; // 1 top .. 0 bottom
-      const el = (v - 0.5) * Math.PI; // elevation
-      for (let x = 0; x < W; x++) {
-        const az = ((x + 0.5) / W) * Math.PI * 2;
+    for (let y = 0; y < FH; y++) {
+      const el = (0.5 - (y + 0.5) / FH) * Math.PI;
+      for (let x = 0; x < FW; x++) {
+        const az = ((x + 0.5) / FW) * Math.PI * 2;
         const dx = Math.cos(el) * Math.sin(az), dy = Math.sin(el), dz = Math.cos(el) * Math.cos(az);
-        let r, g, b;
-        if (el < 0) {
-          const k = Math.min(1, -el * 3);
-          r = THREE.MathUtils.lerp(hor[0] * 0.5, ground[0], k);
-          g = THREE.MathUtils.lerp(hor[1] * 0.5, ground[1], k);
-          b = THREE.MathUtils.lerp(hor[2] * 0.5, ground[2], k);
-        } else {
-          const k = Math.pow(Math.min(1, el / (Math.PI / 2)), 0.5);
-          r = THREE.MathUtils.lerp(hor[0], zen[0], k);
-          g = THREE.MathUtils.lerp(hor[1], zen[1], k);
-          b = THREE.MathUtils.lerp(hor[2], zen[2], k);
-          if (el < sky[x] * 1.6) {
-            r = city[0];
-            g = city[1];
-            b = city[2];
-            // lit windows at night
-            if (day < 0.6 && ((x * 7 + y * 13) % 11) === 0) {
-              r += 1.2 * (1 - day);
-              g += 0.9 * (1 - day);
-              b += 0.5 * (1 - day);
-            }
-          }
-        }
+        const k = Math.pow(Math.min(1, Math.max(0, el) / (Math.PI / 2)), 0.5);
+        let r = THREE.MathUtils.lerp(hor[0], zen[0], k), g = THREE.MathUtils.lerp(hor[1], zen[1], k), b = THREE.MathUtils.lerp(hor[2], zen[2], k);
         const cs = dx * sd.x + dy * sd.y + dz * sd.z;
         if (cs > 0) {
           const glow = Math.pow(cs, 8) * 0.8 * day + Math.pow(cs, 600) * sunI;
-          r += sunCol[0] * glow;
-          g += sunCol[1] * glow;
-          b += sunCol[2] * glow;
+          r += glow;
+          g += glow * (0.85 - 0.3 * warm);
+          b += glow * (0.7 - 0.45 * warm);
         }
-        const i = (y * W + x) * 4;
-        data[i] = toHalf(r);
-        data[i + 1] = toHalf(g);
-        data[i + 2] = toHalf(b);
-        data[i + 3] = ONE;
+        const i = (y * FW + x) * 4;
+        fdata[i] = toHalf(r);
+        fdata[i + 1] = toHalf(g);
+        fdata[i + 2] = toHalf(b);
+        fdata[i + 3] = toHalf(1);
       }
     }
-    tex.needsUpdate = true;
-    const next = pmrem.fromEquirectangular(tex);
-    if (rt) rt.dispose();
-    rt = next;
+    ftex.needsUpdate = true;
   }
 
+  // ---- city silhouettes: one merged ring of boxes (deterministic), facade + night-window layers
+  let seed = 1337;
+  const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+  const boxes = [];
+  for (let a = 0; a < Math.PI * 2;) {
+    const r = 55 + rnd() * 70;
+    const w = 12 + rnd() * 22;
+    const da = w / r;
+    const h = r * Math.tan((4 + rnd() * rnd() * 34) * (Math.PI / 180));
+    const box = new THREE.BoxGeometry(w, h, 12);
+    // uv.y in metres/3 so the window grid keeps a floor height; uv.x per 3 m bay
+    const uv = box.attributes.uv;
+    for (let k = 0; k < uv.count; k++) uv.setXY(k, uv.getX(k) * (w / 3.2), uv.getY(k) * (h / 3.4));
+    const m = new THREE.Matrix4().makeRotationY(-(a + da / 2)).multiply(new THREE.Matrix4().makeTranslation(0, h / 2, -r));
+    box.applyMatrix4(m);
+    // per-building tone in the colour attribute
+    const tone = 0.55 + rnd() * 0.6;
+    const warmth = rnd();
+    const col = new Float32Array(box.attributes.position.count * 3);
+    for (let k = 0; k < col.length; k += 3) {
+      col[k] = tone * (1 + warmth * 0.25);
+      col[k + 1] = tone * (1 + warmth * 0.05);
+      col[k + 2] = tone * (1 - warmth * 0.12);
+    }
+    box.setAttribute('color', new THREE.BufferAttribute(col, 3));
+    boxes.push(box);
+    a += da + rnd() * 0.05;
+  }
+  const ringGeo = mergeBoxes(boxes);
+  for (const b of boxes) b.dispose();
+  const facadeTex = windowsTexture(false), litTex = windowsTexture(true);
+  const facadeMat = new THREE.MeshBasicMaterial({ map: facadeTex, vertexColors: true, color: 0x808080, fog: false });
+  const litMat = new THREE.MeshBasicMaterial({ map: litTex, color: 0x000000, blending: THREE.AdditiveBlending, transparent: true, depthWrite: false, fog: false });
+  const ring = new THREE.Mesh(ringGeo, facadeMat);
+  const ringLit = new THREE.Mesh(ringGeo, litMat);
+  const groundMat = new THREE.MeshBasicMaterial({ color: 0x202020, fog: false });
+  const ground = new THREE.Mesh(new THREE.CircleGeometry(1400, 48).rotateX(-Math.PI / 2), groundMat);
+  envScene.add(ring, ringLit, ground);
+
+  const _c = new THREE.Color(), _sun = new THREE.Color();
+  function build() {
+    const s = ctx.sky;
+    const day = s ? 1 - s.nightFactor : 1;
+    const sd = s?.sunDir || new THREE.Vector3(0.3, 0.6, 0.4);
+    if (s?.envCube) envScene.background = s.envCube;
+    else {
+      buildFallback(day, sd);
+      envScene.background = ftex;
+    }
+    // facade light: haze colour (what the eye sees at the horizon) dimmed, plus a little sun
+    const fog = ctx.engine.scene.fog;
+    _c.copy(fog ? fog.color : new THREE.Color(0.7, 0.75, 0.82));
+    if (s?.sunColor) _sun.copy(s.sunColor).multiplyScalar(Math.max(0, sd.y) * 0.08);
+    else _sun.setRGB(0, 0, 0);
+    facadeMat.color.copy(_c).multiplyScalar(0.42).add(_sun);
+    groundMat.color.copy(_c).multiplyScalar(0.16).add(_sun.multiplyScalar(0.5));
+    litMat.color.setRGB(0.9, 0.7, 0.45).multiplyScalar(THREE.MathUtils.smoothstep(1 - day, 0.25, 0.8));
+    const prevAuto = renderer.shadowMap.autoUpdate;
+    renderer.shadowMap.autoUpdate = false;
+    cubeCam.update(renderer, envScene);
+    renderer.shadowMap.autoUpdate = prevAuto;
+    pm = pmrem.fromCubemap(cubeRT.texture, pm);
+  }
+
+  const extra = new Set();
   const api = {
     texture: null,
     register(m) {
       extra.add(m);
-      if (api.texture !== undefined) m.envMap = api.texture;
+      if (api.texture) m.envMap = api.texture;
     },
     update(force = false) {
-      const se = ctx.engine.scene.environment;
-      let target;
-      if (se) target = null; // inherit scene.environment
-      else {
-        const h = ctx.sky?.hours ?? 16;
-        if (force || !rt || Math.abs(h - lastHour) > 0.25) {
-          lastHour = h;
-          build();
-        }
-        target = rt.texture;
+      const s = ctx.sky;
+      const h = s?.hours ?? 16, cover = s?.weather?.cover ?? 0;
+      const src = s?.envCube || null;
+      if (force || !pm || Math.abs(h - last.h) > 0.08 || Math.abs(cover - last.cover) > 0.04 || src !== last.src) {
+        last.h = h;
+        last.cover = cover;
+        last.src = src;
+        build();
       }
+      const target = pm.texture;
       if (target !== api.texture || force) {
         api.texture = target;
-        for (const m of materials.envTargets) {
-          m.envMap = target;
-          m.needsUpdate = true;
-        }
-        for (const m of extra) {
+        for (const m of [...materials.envTargets, ...extra]) {
           m.envMap = target;
           m.needsUpdate = true;
         }
       }
     },
     dispose() {
-      rt?.dispose();
-      tex.dispose();
+      pm?.dispose();
+      cubeRT.dispose();
+      ftex.dispose();
+      ringGeo.dispose();
+      ground.geometry.dispose();
+      facadeTex.dispose();
+      litTex.dispose();
+      for (const m of [facadeMat, litMat, groundMat]) m.dispose();
       pmrem.dispose();
     },
   };
   return api;
+}
+
+function mergeBoxes(list) {
+  let nv = 0, ni = 0;
+  for (const g of list) {
+    nv += g.attributes.position.count;
+    ni += g.index.count;
+  }
+  const pos = new Float32Array(nv * 3), uv = new Float32Array(nv * 2), col = new Float32Array(nv * 3), idx = new Uint32Array(ni);
+  let ov = 0, oi = 0;
+  for (const g of list) {
+    pos.set(g.attributes.position.array, ov * 3);
+    uv.set(g.attributes.uv.array, ov * 2);
+    col.set(g.attributes.color.array, ov * 3);
+    const src = g.index.array;
+    for (let k = 0; k < src.length; k++) idx[oi + k] = src[k] + ov;
+    ov += g.attributes.position.count;
+    oi += src.length;
+  }
+  const out = new THREE.BufferGeometry();
+  out.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  out.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+  out.setAttribute('color', new THREE.BufferAttribute(col, 3));
+  out.setIndex(new THREE.BufferAttribute(idx, 1));
+  return out;
+}
+
+/** 64x64 tile: one 3.2 m bay x 3.4 m floor. Facade = light wall + dark glazing; lit = warm windows at night. */
+function windowsTexture(lit) {
+  const c = document.createElement('canvas');
+  c.width = c.height = 64;
+  const g = c.getContext('2d');
+  g.fillStyle = lit ? '#000' : '#d8d4cc';
+  g.fillRect(0, 0, 64, 64);
+  if (lit) {
+    g.fillStyle = '#ffe0a8';
+    g.fillRect(10, 12, 44, 34);
+  } else {
+    g.fillStyle = '#2a3138';
+    g.fillRect(10, 12, 44, 34);
+    g.fillStyle = '#56606a';
+    g.fillRect(10, 12, 44, 8);
+  }
+  const t = new THREE.CanvasTexture(c);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
 }
