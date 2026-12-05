@@ -38,6 +38,10 @@ const lum = (c) => 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
 const smooth = THREE.MathUtils.smoothstep;
 const lerp = THREE.MathUtils.lerp;
 
+const FAR_CASTER_LAYER = 6;
+// debug: ?nocasterpolicy renders every caster into every shadow pass (for before/after numbers)
+const NO_CASTER_POLICY = typeof location !== 'undefined' && new URLSearchParams(location.search).has('nocasterpolicy');
+
 export function createSky(ctx) {
   installShaderChunks();
   const { scene, renderer, camera } = ctx.engine;
@@ -89,6 +93,8 @@ export function createSky(ctx) {
       farSun.shadow.bias = -0.0012;
       farSun.shadow.normalBias = 0.95;
       farSun.shadow.radius = 1.2;
+      // the far map only draws big casters (buildings, landmarks, trees), see casterPolicy()
+      if (!NO_CASTER_POLICY) farSun.shadow.camera.layers.set(FAR_CASTER_LAYER);
       scene.add(farSun, farSun.target);
     } else if (!want && farSun) {
       scene.remove(farSun, farSun.target);
@@ -174,6 +180,20 @@ export function createSky(ctx) {
       dome.matrixWorld.copy(dome.matrix);
       updateFarShadow();
       if (envDirty) regenerateEnv();
+      // publish last frame's shadow-pass cost and keep classifying new casters
+      ctx.engine.stats.shadowCalls = shadowStats.calls;
+      ctx.engine.stats.shadowTris = shadowStats.tris;
+      shadowStats.calls = shadowStats.tris = 0;
+      if (!NO_CASTER_POLICY && (ctx.engine.time - casterScanT > 4 || casterScanT < 0)) casterPolicy();
+    },
+    /**
+     * Shadow caster class for an object tree: 'all' (cascades + far map), 'cascades' (near
+     * cascades only), 'near' (first cascade only, for crowds / small instanced props), 'none'.
+     */
+    setShadowCasting(root, mode) {
+      root.traverse((o) => {
+        if (o.isMesh || o.isInstancedMesh || o.isBatchedMesh) applyCaster(o, mode);
+      });
     },
     dispose() {
       scene.remove(dome, sun);
@@ -188,6 +208,74 @@ export function createSky(ctx) {
       envDome.material.dispose();
     },
   };
+
+  // ------------------------------------------------------------------ shadow casters
+  // Per-pass accounting (ctx.engine.stats.shadowCalls / shadowTris) and a caster policy that
+  // keeps shadow passes cheap: buildings, landmarks and trees cast everywhere (incl. the far
+  // map); other large meshes only in the cascades; instanced crowds / small props and tiny
+  // meshes only in the first cascade. Owners can override with ctx.sky.setShadowCasting().
+  const shadowStats = { calls: 0, tris: 0 };
+  {
+    const sm = renderer.shadowMap;
+    const orig = sm.render.bind(sm);
+    sm.render = (lights, sc, cam) => {
+      const c0 = renderer.info.render.calls, t0 = renderer.info.render.triangles;
+      orig(lights, sc, cam);
+      shadowStats.calls += renderer.info.render.calls - c0;
+      shadowStats.tris += renderer.info.render.triangles - t0;
+    };
+  }
+  let casterScanT = -1;
+  function nearCascadeOnly(renderer_, object, camera_, shadowCamera) {
+    if (shadowCamera !== sun.shadow.getCamera(0)) {
+      object.userData.wfbSavedCount = object.count;
+      object.count = 0;
+    }
+  }
+  function restoreCount(renderer_, object) {
+    if (object.userData.wfbSavedCount !== undefined) {
+      object.count = object.userData.wfbSavedCount;
+      object.userData.wfbSavedCount = undefined;
+    }
+  }
+  function applyCaster(o, mode) {
+    o.userData.wfbCaster = mode;
+    if (mode === 'none') {
+      o.castShadow = false;
+      return;
+    }
+    if (mode === 'all') o.layers.enable(FAR_CASTER_LAYER);
+    else o.layers.disable(FAR_CASTER_LAYER);
+    if (mode === 'near' && o.isInstancedMesh && !o.userData.wfbNearHooked) {
+      o.userData.wfbNearHooked = true;
+      const pb = o.onBeforeShadow, pa = o.onAfterShadow;
+      o.onBeforeShadow = function (...a) {
+        pb.apply(this, a);
+        nearCascadeOnly(...a);
+      };
+      o.onAfterShadow = function (...a) {
+        restoreCount(...a);
+        pa.apply(this, a);
+      };
+    }
+  }
+  const _bs = new THREE.Sphere();
+  function casterPolicy() {
+    casterScanT = ctx.engine.time;
+    for (const top of scene.children) {
+      const big = top.name === 'buildings' || top.name === 'landmarks';
+      top.traverse((o) => {
+        if (!(o.isMesh || o.isInstancedMesh || o.isBatchedMesh) || !o.castShadow || o.userData.wfbCaster) return;
+        if (big || o.userData.shadowClass === 'all') return applyCaster(o, 'all');
+        if (o.userData.shadowClass) return applyCaster(o, o.userData.shadowClass);
+        if (o.isInstancedMesh) return applyCaster(o, 'near');
+        if (o.isBatchedMesh) return applyCaster(o, 'cascades');
+        if (!o.geometry.boundingSphere) o.geometry.computeBoundingSphere();
+        _bs.copy(o.geometry.boundingSphere).applyMatrix4(o.matrixWorld);
+        applyCaster(o, _bs.radius < 1.2 ? 'near' : 'cascades');
+      });
+    }
+  }
 
   // ------------------------------------------------------------------ time of day
   const _v = new THREE.Vector3();

@@ -843,6 +843,7 @@ export function createVegetation(ctx) {
   }
   barkMesh.customDepthMaterial = barkDepth;
   leafMesh.customDepthMaterial = leafDepth;
+  barkMesh.userData.shadowClass = leafMesh.userData.shadowClass = 'all';
   barkMesh.name = 'trees-bark';
   leafMesh.name = 'trees-leaves';
   const gid = {};
