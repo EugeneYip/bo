@@ -9,7 +9,7 @@ import { createSignalController } from './signalctl.js';
 import { buildAcorn, buildGasLamp } from './models/lamps.js';
 import { buildSignalPole, buildSignalArm, buildSignalHead, buildPedHead } from './models/signals.js';
 import {
-  buildHydrant, buildMailbox, buildNewsbox, buildCompactor, buildBench, buildBollard, buildMeter, buildPayStation, buildPlanter, buildCafeTable, buildCafeChair, buildUmbrella, buildBikeHoop, buildFireAlarm,
+  buildHydrant, buildMailbox, buildNewsbox, buildCompactor, buildBench, buildBollard, buildMeter, buildPayStation, buildPlanter, buildCafeTable, buildCafeChair, buildUmbrella, buildBikeHoop, buildFireAlarm, buildAFrame,
 } from './models/furniture.js';
 import { buildHeadhouse, buildPylon, buildEntrance, buildShelterFrame, buildShelterGlass } from './models/transit.js';
 import {
@@ -61,6 +61,7 @@ const SPECS = {
   bike: [buildBike, [20, Infinity], 120],
   bikeHoop: [buildBikeHoop, [16, Infinity], 100],
   fireAlarm: [buildFireAlarm, [20, Infinity], 140],
+  aframe: [() => buildAFrame(), [Infinity], 90],
   dockPost: [buildDockPost, [18, Infinity], 110],
   bikeKiosk: [() => buildBikeKiosk(), [Infinity], 150],
   headhouse: [buildHeadhouse, [45, 160, Infinity], 600],
@@ -94,9 +95,12 @@ const _frustum = new THREE.Frustum();
 const _pm = new THREE.Matrix4();
 const _fwd = new THREE.Vector3();
 
-function compose(x, y, z, rot, s) {
+const _qx = new THREE.Quaternion();
+const _xAxis = new THREE.Vector3(1, 0, 0);
+function compose(x, y, z, rot, s, pitch = 0) {
   _pos.set(x, y, z);
   _q.setFromAxisAngle(_yAxis, rot || 0);
+  if (pitch) _q.multiply(_qx.setFromAxisAngle(_xAxis, pitch));
   if (s) _scl.set(s[0], s[1], s[2]);
   else _scl.set(1, 1, 1);
   return _mat.compose(_pos, _q, _scl);
@@ -154,7 +158,7 @@ export async function createProps(ctx, onProgress = () => {}) {
     if (!list.length) return null;
     const layer = new PropLayer({ name, lods: [{ geometry: signQuadGeometry(), dist: Infinity }], material, maxDist: far, attrs: { iUV: 4, iUVb: 4 }, castShadow: false });
     layer.distScale = lodScale;
-    for (const s of list) layer.add(compose(s.x, s.y, s.z, s.rot, [s.w, s.h, 1]), { iUV: atlas.rect(s.front), iUVb: atlas.rect(s.back) });
+    for (const s of list) layer.add(compose(s.x, s.y, s.z, s.rot, [s.w, s.h, 1], s.pitch), { iUV: atlas.rect(s.front), iUVb: atlas.rect(s.back) });
     layer.build(scene);
     return layer;
   }

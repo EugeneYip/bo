@@ -518,6 +518,37 @@ function drawAll(g, put, streets, stations) {
     lineText(name, r.x + r.w / 2, r.y + r.h / 2 + 2, 40, fg, r.w - 20);
   });
 
+  // --- chalkboard sandwich boards ---
+  const CHALK = [
+    ['ESPRESSO', 'cold brew', 'pumpkin latte'],
+    ['OPEN', 'come on in', 'fall sale 20%'],
+    ['BRUNCH', 'lobster benny', 'mimosas'],
+    ['CHOWDER', 'clam chowda', 'cup  \u2022  bowl'],
+  ];
+  CHALK.forEach((lines, i) => {
+    const r = put(`chalk${i}`, 160, 228);
+    g.fillStyle = '#1d2621';
+    g.fillRect(r.x - 3, r.y - 3, r.w + 6, r.h + 6);
+    g.fillStyle = 'rgba(255,255,255,0.05)';
+    for (let k = 0; k < 40; k++) g.fillRect(r.x + ((k * 37) % r.w), r.y + ((k * 53) % r.h), 18, 3);
+    g.fillStyle = '#f4f1e6';
+    g.textAlign = 'center';
+    g.textBaseline = 'middle';
+    fitFont(g, lines[0], r.w - 24, 40, 700);
+    g.fillText(lines[0], r.x + r.w / 2, r.y + 52);
+    g.fillStyle = ['#f2b33d', '#8fd0c9', '#f28a8a', '#f5e17a'][i];
+    fitFont(g, lines[1], r.w - 24, 28, 600);
+    g.fillText(lines[1], r.x + r.w / 2, r.y + 112);
+    g.fillStyle = '#f4f1e6';
+    fitFont(g, lines[2], r.w - 24, 24, 600);
+    g.fillText(lines[2], r.x + r.w / 2, r.y + 158);
+    g.strokeStyle = '#f4f1e6';
+    g.lineWidth = 2;
+    g.beginPath();
+    g.moveTo(r.x + 30, r.y + 188);
+    g.lineTo(r.x + r.w - 30, r.y + 188);
+    g.stroke();
+  });
   // --- posters (bus shelters, kiosks) ---
   POSTERS.forEach((p, i) => drawPoster(g, put(`ad${i}`, 200, 300), p, 17 + i * 31));
   {

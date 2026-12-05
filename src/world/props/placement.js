@@ -7,6 +7,7 @@ import { ARM_Y } from './models/signals.js';
 import { HEADHOUSE, HEADHOUSE_SIGNS, PYLON, ENTRANCE, SHELTER, SHELTER_AD } from './models/transit.js';
 import { FENCE_PANEL, BARRICADE, KIOSK, NAMEPOST } from './models/misc.js';
 import { ACORN_HEAD_Y, GAS_HEAD_Y } from './models/lamps.js';
+import { AFRAME } from './models/furniture.js';
 
 // Placement planner. Turns world data (slots, roads, intersections, POIs, parks) into a plan:
 //   inst[layer]  -> [{x, y, z, rot, s?:[sx,sy,sz], knock?}]
@@ -73,7 +74,7 @@ export function planProps(ctx, opts = {}) {
     (inst[layer] ||= []).push({ x, y, z, rot, ...extra });
     return inst[layer].length - 1;
   };
-  const sign = (list, x, y, z, rot, w, h, front, back = front) => list.push({ x, y, z, rot, w, h, front, back });
+  const sign = (list, x, y, z, rot, w, h, front, back = front, pitch = 0) => list.push({ x, y, z, rot, w, h, front, back, pitch });
   const cyl = (x, y, z, r, h) => colliders.push({ kind: 'cyl', x, y, z, r, h });
   const box = (x, y, z, hx, hy, hz, rot = 0) => colliders.push({ kind: 'box', x, y, z, hx, hy, hz, rot });
   const onRoad = (x, z, margin = 0.3) => {
@@ -536,12 +537,27 @@ export function planProps(ctx, opts = {}) {
       const shop = /Newbury|Charles Street$|Hanover|Boylston/.test(road.name);
       if (shop) {
         const bOff = road.w / 2 + road.sw - 0.75;
-        walkRoadSide(road, side, 13, bOff, 9 + (side > 0 ? 4 : 0), (p) => {
+        walkRoadSide(road, side, 11, bOff, 9 + (side > 0 ? 4 : 0), (p) => {
           if (nearIntersection(p.x, p.z, 5) || isWater(p.x, p.z) || inPark(p.x, p.z)) return;
           const h = hash2(Math.round(p.x), Math.round(p.z), 17);
           const rot = faceRot(-p.nx, -p.nz);
           const y = walkY(p.x, p.z);
-          if (/Newbury|Hanover|Charles|Boylston/.test(road.name) && h < 0.42 * density) {
+          const h2 = hash2(Math.round(p.x * 3), Math.round(p.z * 3), 37);
+          if (h2 < 0.3 * density) {
+            // sandwich board out front, angled to catch walkers
+            const bx = p.x + p.tx * 2.4 - p.nx * 0.6, bz = p.z + p.tz * 2.4 - p.nz * 0.6;
+            if (occ.free(bx, bz, 0.5)) {
+              const br = alignX(p.nx, p.nz) + (h2 - 0.15) * 1.2;
+              put('aframe', bx, y, bz, br, { knock: true });
+              occ.add(bx, bz, 0.45);
+              const fx = -Math.sin(br), fz = -Math.cos(br);
+              const key = `chalk${Math.floor(h2 * 13) % 4}`;
+              for (const sd of [1, -1]) {
+                sign(signs, bx + fx * AFRAME.faceZ * sd * 0.95, y + AFRAME.faceY, bz + fz * AFRAME.faceZ * sd * 0.95, sd > 0 ? br : br + Math.PI, AFRAME.w, AFRAME.h, key, 'back', AFRAME.tilt);
+              }
+            }
+          }
+          if (/Newbury|Hanover|Charles|Boylston/.test(road.name) && h < 0.5 * density) {
             // café cluster: two tables with chairs, one umbrella
             if (!occ.free(p.x, p.z, 2.0)) return;
             occ.add(p.x, p.z, 2.0);

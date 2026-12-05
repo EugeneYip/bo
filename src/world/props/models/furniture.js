@@ -300,3 +300,15 @@ export function buildFireAlarm(lod = 0) {
   k.cyl(0.02, 0.06, 0.06, S.ironBlack, 8, 0, 2.08);
   return k.build();
 }
+
+/** A-frame sandwich board (chalkboard faces are atlas quads at AFRAME.face). Faces -z / +z. */
+export const AFRAME = { faceY: 0.52, faceZ: 0.16, tilt: 0.3, w: 0.52, h: 0.74 };
+export function buildAFrame() {
+  const k = new Kit();
+  const wood = surf(S.woodRaw, { color: 0x3b2a1e, rough: 0.7 });
+  for (const sz of [-1, 1]) {
+    k.box(0.6, 0.92, 0.03, wood, 0, 0.45, sz * 0.15, [sz * -0.3, 0, 0]);
+  }
+  k.box(0.62, 0.04, 0.06, wood, 0, 0.9, 0);
+  return k.build();
+}
