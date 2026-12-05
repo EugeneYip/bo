@@ -37,6 +37,7 @@ import { createProps } from './world/props/index.js';
 import { createUI } from './ui/hud.js';
 // --- [/ui] ---
 // --- [gameplay] imports ---
+import { createGameplay } from './game/index.js';
 // --- [/gameplay] ---
 
 // Boot sequence. `ctx` is the shared game context passed to every system — see ARCHITECTURE.md.
@@ -130,6 +131,10 @@ async function boot() {
   // --- [/vehicles] ---
 
   // --- [gameplay] missions, economy, collectibles, save, audio ---
+  progress(0.93, 'Hiding medallions along the Freedom Trail');
+  const gameplay = createGameplay(ctx); // sets ctx.missions + ctx.audio
+  ctx.engine.add(gameplay.system, 500);
+  ctx.engine.add(gameplay.audio, 950); // listener follows the camera (after cameraRig @900)
   // --- [/gameplay] ---
 
   // --- [ui] late (HUD, menus, minimap) ---

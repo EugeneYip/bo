@@ -255,27 +255,53 @@ for (const l of LANDMARKS) {
 // [/landmarks]
 
 // --- Points of interest for the minimap / missions -----------------------------
-// kind: 'tstation' | 'coffee' | 'food' | 'shop' | 'hospital' | 'police' | 'garage' | 'landmark'
+// Owned by gameplay. kind: 'tstation' | 'coffee' | 'food' | 'shop' | 'taxi' | 'duck' | 'hospital' | 'police' | 'garage' | 'landmark'
+// Shop/food/coffee POIs sit on the sidewalk in front of the storefront; `facing` = heading (radians,
+// 0 = north) from the sidewalk spot towards the shop door, so facades/signage can be placed there.
+// All shop names are invented (no real brands).
 export const POIS = [
-  { kind: 'tstation', name: 'Park Street', pos: P(200, 130), line: ['red', 'green'] },
-  { kind: 'tstation', name: 'Boylston', pos: P(230, -120), line: ['green'] },
-  { kind: 'tstation', name: 'Arlington', pos: P(-405, -130), line: ['green'] },
-  { kind: 'tstation', name: 'Copley', pos: P(-690, -130), line: ['green'] },
-  { kind: 'tstation', name: 'Hynes Convention Center', pos: P(-1195, 40), line: ['green'] },
-  { kind: 'tstation', name: 'Kenmore', pos: P(-1460, 55), line: ['green'] },
-  { kind: 'tstation', name: 'Charles/MGH', pos: P(-205, 340), line: ['red'] },
-  { kind: 'tstation', name: 'Government Center', pos: P(300, 340), line: ['green', 'blue'] },
-  { kind: 'tstation', name: 'State', pos: P(370, 235), line: ['orange', 'blue'] },
-  { kind: 'tstation', name: 'Downtown Crossing', pos: P(340, -15), line: ['red', 'orange'] },
-  { kind: 'tstation', name: 'Haymarket', pos: P(470, 400), line: ['orange', 'green'] },
-  { kind: 'tstation', name: 'North Station', pos: P(250, 520), line: ['orange', 'green'] },
-  { kind: 'tstation', name: 'Aquarium', pos: P(870, 300), line: ['blue'] },
-  { kind: 'tstation', name: 'South Station', pos: P(740, -200), line: ['red', 'silver'] },
-  { kind: 'tstation', name: 'Chinatown', pos: P(335, -250), line: ['orange'] },
-  { kind: 'tstation', name: 'Kendall/MIT', pos: P(-560, 660), line: ['red'] },
-  { kind: 'hospital', name: 'Mass General Hospital', pos: P(-120, 430) },
-  { kind: 'police', name: 'Police HQ', pos: P(-600, -400) },
+  { id: 'park_street', kind: 'tstation', name: 'Park Street', pos: P(200, 130), line: ['red', 'green'] },
+  { id: 'boylston', kind: 'tstation', name: 'Boylston', pos: P(230, -120), line: ['green'] },
+  { id: 'arlington', kind: 'tstation', name: 'Arlington', pos: P(-405, -130), line: ['green'] },
+  { id: 'copley', kind: 'tstation', name: 'Copley', pos: P(-690, -130), line: ['green'] },
+  { id: 'hynes', kind: 'tstation', name: 'Hynes Convention Center', pos: P(-1195, 40), line: ['green'] },
+  { id: 'kenmore', kind: 'tstation', name: 'Kenmore', pos: P(-1460, 55), line: ['green'] },
+  { id: 'charles_mgh', kind: 'tstation', name: 'Charles/MGH', pos: P(-205, 340), line: ['red'] },
+  { id: 'government_center', kind: 'tstation', name: 'Government Center', pos: P(300, 340), line: ['green', 'blue'] },
+  { id: 'state', kind: 'tstation', name: 'State', pos: P(370, 235), line: ['orange', 'blue'] },
+  { id: 'downtown_crossing', kind: 'tstation', name: 'Downtown Crossing', pos: P(340, -15), line: ['red', 'orange'] },
+  { id: 'haymarket', kind: 'tstation', name: 'Haymarket', pos: P(470, 400), line: ['orange', 'green'] },
+  { id: 'north_station', kind: 'tstation', name: 'North Station', pos: P(250, 520), line: ['orange', 'green'] },
+  { id: 'aquarium', kind: 'tstation', name: 'Aquarium', pos: P(870, 300), line: ['blue'] },
+  { id: 'south_station', kind: 'tstation', name: 'South Station', pos: P(740, -200), line: ['red', 'silver'] },
+  { id: 'chinatown', kind: 'tstation', name: 'Chinatown', pos: P(335, -250), line: ['orange'] },
+  { id: 'kendall', kind: 'tstation', name: 'Kendall/MIT', pos: P(-560, 660), line: ['red'] },
+
+  // Coffee
+  { id: 'tremont_coffee', kind: 'coffee', name: 'Tremont Corner Coffee', pos: P(245.3, -4), facing: -Math.PI / 2 },
+  { id: 'newbury_beans', kind: 'coffee', name: 'Newbury Beans', pos: P(-608, -32.8), facing: 0 },
+  { id: 'harbor_roast', kind: 'coffee', name: 'Harbor Roast', pos: P(869.8, 262.5), facing: Math.PI / 2 },
+  { id: 'kendall_coffee', kind: 'coffee', name: 'Kendall Coffee Lab', pos: P(-596.4, 720.1), facing: -0.71 },
+  { id: 'summer_st_coffee', kind: 'coffee', name: 'Summer Street Perk', pos: P(663.2, -147), facing: -2.07 + Math.PI / 2 },
+  // Food
+  { id: 'sals_pasticceria', kind: 'food', name: "Sal's Pasticceria", pos: P(611.9, 477.4), facing: 0.74 },
+  { id: 'lansdowne_franks', kind: 'food', name: 'Lansdowne Franks', pos: P(-1346.7, -157.3), facing: Math.PI },
+  { id: 'golden_dumpling', kind: 'food', name: 'Golden Dumpling House', pos: P(441.3, -337.3), facing: Math.PI },
+  { id: 'copley_deli', kind: 'food', name: 'Copley Square Deli', pos: P(-581.5, -150.3), facing: Math.PI },
+  { id: 'dock_square_chowder', kind: 'food', name: 'Dock Square Chowder Co.', pos: P(560, 284), facing: Math.PI },
+  { id: 'causeway_slice', kind: 'food', name: 'Causeway Slice', pos: P(236.1, 496.1), facing: Math.PI },
+  { id: 'kenmore_pizza', kind: 'food', name: 'Kenmore Square Pizza', pos: P(-1502.4, 18.2), facing: 2.61 + Math.PI / 2 },
+  // Shops
+  { id: 'charles_st_market', kind: 'shop', name: 'Charles Street Market', pos: P(-172.8, 239.8), facing: Math.PI / 2 },
+  // Taxi stands (repeatable fares) and the duck-tour dock
+  { id: 'taxi_kenmore', kind: 'taxi', name: 'Kenmore Taxi Stand', pos: P(-1473.5, 26.8) },
+  { id: 'taxi_south_station', kind: 'taxi', name: 'South Station Taxi Stand', pos: P(754.6, -259) },
+  { id: 'taxi_copley', kind: 'taxi', name: 'Copley Taxi Stand', pos: P(-660, -129.8) },
+  { id: 'duck_dock', kind: 'duck', name: 'Duck Tour Dock', pos: P(-80, 532) },
+
+  { id: 'mgh', kind: 'hospital', name: 'Mass General Hospital', pos: P(-120, 430) },
+  { id: 'police_hq', kind: 'police', name: 'Police HQ', pos: P(-600, -400) },
 ];
 
-// Player spawn: Tremont St sidewalk by Park Street station, facing the State House.
-export const SPAWN = { pos: P(222, 118), heading: 1.13 }; // heading: 0 = north (-z), +PI/2 = west (three.js rotation.y)
+// Player spawn: stepping out of Park Street station onto the Tremont St sidewalk, facing the State House.
+export const SPAWN = { pos: P(203, 124), heading: 1.13 }; // heading: 0 = north (-z), +PI/2 = west (three.js rotation.y)
