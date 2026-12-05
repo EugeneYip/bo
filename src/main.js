@@ -9,6 +9,11 @@ import { createCameraRig } from './core/camera.js';
 import { SPAWN } from './world/mapdata.js';
 // --- [atmosphere] imports ---
 import { createSky } from './render/sky.js';
+import { createPost } from './render/post.js';
+import { createVegetation } from './world/vegetation.js';
+import { createWater } from './world/water.js';
+import { createLights } from './render/lights.js';
+import { createWeather } from './world/weather.js';
 // --- [/atmosphere] ---
 // --- [layout] imports ---
 import { buildWorld } from './world/world.js';
@@ -68,6 +73,8 @@ async function boot() {
   progress(0.06, 'Raising the sun over the Harbor');
   ctx.sky = createSky(ctx);
   ctx.engine.add(ctx.sky, 10);
+  ctx.post = createPost(ctx);
+  ctx.engine.add(ctx.post, 950);
   // --- [/atmosphere] ---
 
   // --- [layout] roads, sidewalks, blocks, lots, ground, bridges ---
@@ -80,6 +87,18 @@ async function boot() {
 
   // --- [landmarks] ---
   // --- [/landmarks] ---
+
+  // --- [atmosphere] late: vegetation, water, street lights, weather (need ctx.world) ---
+  progress(0.62, 'Turning the maples scarlet');
+  ctx.vegetation = createVegetation(ctx);
+  ctx.engine.add(ctx.vegetation, 25);
+  ctx.water = createWater(ctx);
+  ctx.engine.add(ctx.water, 26);
+  ctx.lights = createLights(ctx);
+  ctx.engine.add(ctx.lights, 27);
+  ctx.weather = createWeather(ctx);
+  ctx.engine.add(ctx.weather, 12);
+  // --- [/atmosphere] ---
 
   // --- [streetprops] lamps, signals, hydrants, benches, signage ---
   ctx.props = await createProps(ctx, (p) => progress(0.6 + p * 0.06, 'Lighting the gas lamps'));
