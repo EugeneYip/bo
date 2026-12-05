@@ -16,6 +16,7 @@ import { buildWorld } from './world/world.js';
 // --- [buildings] imports ---
 // --- [/buildings] ---
 // --- [landmarks] imports ---
+import { buildLandmarks } from './world/landmarks/index.js';
 // --- [/landmarks] ---
 // --- [characters] imports ---
 import { createPlayer } from './actors/player.js';
@@ -78,6 +79,8 @@ async function boot() {
   // --- [/buildings] ---
 
   // --- [landmarks] ---
+  ctx.landmarkSystem = await buildLandmarks(ctx, (p) => progress(0.6 + p * 0.08, 'Gilding the State House dome'));
+  ctx.engine.add(ctx.landmarkSystem, 25);
   // --- [/landmarks] ---
 
   // --- [streetprops] lamps, signals, hydrants, benches, signage ---

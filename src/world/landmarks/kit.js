@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { RNG } from '../../core/rng.js';
 
 // Landmark construction kit.
 //
@@ -72,6 +73,10 @@ export class LandmarkBuilder {
     this.colliders = [];
     this.animated = []; // { update(t, night) }
     this.extra = []; // objects added as-is (not merged): { object, tier }
+    this.rng = new RNG(`landmark:${def.id}`);
+  }
+  rand() {
+    return this.rng.next();
   }
 
   get m() {
@@ -246,15 +251,16 @@ export class LandmarkBuilder {
   glaze(holes, winMat, o = {}) {
     const recess = o.recess ?? 0.22;
     for (const hl of holes) {
-      if (hl.open) continue;
-      const lit = hl.lit ?? (this.lib.rand() < (o.litRatio ?? 0.6));
-      const half = lit ? [0, 0, 0.5, 1] : [0.5, 0, 1, 1];
-      const sh = openingPath(hl, true);
-      this.pane(sh, winMat, { ...o.xf, z: -recess, tier: o.tier || 'mid', uvRect: half, ao: false });
+      if (!hl.open) {
+        const lit = hl.lit ?? (this.rand() < (o.litRatio ?? 0.6));
+        const half = lit ? [0, 0, 0.5, 1] : [0.5, 0, 1, 1];
+        const sh = openingPath(hl, true);
+        this.pane(sh, winMat, { ...o.xf, z: -recess, tier: o.paneTier || 'base', uvRect: half, ao: false });
+      }
       if (o.trim) {
         const tr = o.trim;
         // sill
-        this.box(hl.w + 0.24, 0.12, 0.22, tr, { x: hl.x, y: hl.y - 0.06, z: 0.06, tier: o.tier || 'mid' });
+        if (!hl.open) this.box(hl.w + 0.24, 0.12, 0.22, tr, { x: hl.x, y: hl.y - 0.06, z: 0.06, tier: o.tier || 'mid' });
         if (o.lintel !== false) {
           const top = hl.y + hl.h;
           if (hl.arch === true) {
@@ -600,7 +606,7 @@ export function column(h, r, order = 'doric', fluted = true) {
     parts.push(new THREE.BoxGeometry(r * 2.7, baseH * 0.35, r * 2.7).translate(0, baseH * 0.175, 0));
     parts.push(lathe([[r * 1.3, baseH * 0.35], [r * 1.32, baseH * 0.55], [r * 1.18, baseH * 0.7], [r * 1.12, baseH * 0.82], [r * 1.05, baseH]], 20, 1));
   }
-  parts.push(fluted ? flutedShaft(r, r * 0.84, shaftH, 20).translate(0, baseH, 0) : lathe([[r, 0], [r * 0.97, shaftH * 0.4], [r * 0.84, shaftH]], 16, 1).translate(0, baseH, 0));
+  parts.push(fluted ? flutedShaft(r, r * 0.84, shaftH, 16).translate(0, baseH, 0) : lathe([[r, 0], [r * 0.97, shaftH * 0.4], [r * 0.84, shaftH]], 16, 1).translate(0, baseH, 0));
   const y = baseH + shaftH;
   if (order === 'doric') {
     parts.push(lathe([[r * 0.86, 0], [r * 0.92, capH * 0.15], [r * 1.25, capH * 0.6], [r * 1.25, capH * 0.62]], 20, 1).translate(0, y, 0));
@@ -646,7 +652,7 @@ function proxyColumn(h, r) {
 }
 
 /** Shaft with semicircular flutes. */
-export function flutedShaft(r0, r1, h, flutes = 20, rows = 6) {
+export function flutedShaft(r0, r1, h, flutes = 16, rows = 3) {
   const seg = flutes * 4;
   const pos = [], idx = [];
   for (let j = 0; j <= rows; j++) {

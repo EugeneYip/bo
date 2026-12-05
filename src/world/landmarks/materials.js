@@ -1,0 +1,258 @@
+import * as THREE from 'three';
+import { loadPBR } from '../../core/assets.js';
+import { windowAtlas, noiseNormal, patinaMap, fallbackSkyEquirect } from './textures.js';
+
+// Landmark material library. One shared instance per material name; builders refer to materials by
+// name and may register landmark-specific variants with lib.define(name, def).
+//
+// All materials get a small shader patch (see patch()) that adds:
+//   * macro albedo variation from world-space noise (breaks texture tiling at distance)
+//   * night floodlighting: emissive = albedo * flood colour * night * height falloff, which reads as
+//     uplighting on facades and domes without any real light sources (zero extra lights)
+//   * day/night emissive scaling (windows, clocks, neon only glow when the sky is dark)
+// Shared uniforms NIGHT / TIME are driven by the landmarks system every frame.
+
+export const NIGHT = { value: 0 };
+export const TIME = { value: 0 };
+
+// def fields: pbr (Poly Haven id), arm (has ARM map), scale (metres per texture repeat), color,
+// rough, metal, macro (albedo variation), flood {color, intensity, y0, y1, top}, emissive, emDay,
+// win (window atlas style), uv ('box'|'keep'), ao (vertex AO), envBoost, side, transparent...
+const DEFS = {
+  brick: { pbr: 'red_brick_03', arm: true, scale: 1.15, rgb: [1.42, 1.06, 0.95], macro: 0.16, normalScale: 1.2 },
+  brickOld: { pbr: 'red_brick_03', arm: true, scale: 1.15, rgb: [1.15, 0.9, 0.82], macro: 0.2, normalScale: 1.2 },
+  brickPale: { pbr: 'red_brick_03', arm: true, scale: 1.15, rgb: [1.55, 1.25, 1.1], macro: 0.14 },
+  granite: { pbr: 'medieval_blocks_03', arm: true, scale: 3.4, color: 0xe9e5dc, macro: 0.1 },
+  graniteDark: { pbr: 'medieval_blocks_03', arm: true, scale: 3.4, color: 0xb9b5ad, macro: 0.12 },
+  graniteWarm: { pbr: 'medieval_blocks_03', arm: true, scale: 3.4, color: 0xf3dfcf, macro: 0.1 },
+  limestone: { pbr: 'beige_wall_001', noDiff: true, scale: 4, color: 0xf1ebdf, rough: 0.82, macro: 0.07 },
+  marble: { pbr: 'beige_wall_001', noDiff: true, scale: 4, color: 0xf8f6f1, rough: 0.55, macro: 0.05 },
+  whitePaint: { pbr: 'beige_wall_001', noDiff: true, scale: 3, color: 0xfdfcf8, rough: 0.5, macro: 0.03 },
+  creamPaint: { pbr: 'beige_wall_001', noDiff: true, scale: 3, color: 0xf2e6cf, rough: 0.55, macro: 0.04 },
+  concrete: { pbr: 'concrete_wall_008', arm: true, scale: 5, color: 0xeeebe4, macro: 0.1 },
+  concreteWarm: { pbr: 'concrete_wall_008', arm: true, scale: 5, color: 0xd9cfc0, macro: 0.12 },
+  slate: { pbr: 'roof_slates_02', scale: 2.6, color: 0x8d939b, rough: 0.72, macro: 0.08 },
+  clayTile: { pbr: 'clay_roof_tiles_02', scale: 2.4, color: 0xd09078, rough: 0.78, macro: 0.12 },
+  wood: { pbr: 'wood_planks', scale: 3, color: 0xcdb89c, rough: 0.8 },
+  woodDark: { pbr: 'wood_planks', scale: 3, color: 0x6f5a48, rough: 0.8 },
+  cobble: { pbr: 'cobblestone_floor_04', scale: 2.4, color: 0xd8d2c8, rough: 0.9 },
+  sandstone: { pbr: 'red_sandstone_wall', scale: 3.2, color: 0xe8c9b0, rough: 0.92, macro: 0.12 },
+  brownstone: { pbr: 'red_sandstone_wall', scale: 2.4, color: 0xa86650, rough: 0.9, macro: 0.12 },
+  gold: { color: 0xf2ad3e, metal: 1, rough: 0.22, noise: 0.9, envBoost: 1.4, macro: 0.05 },
+  goldLeaf: { color: 0xf6b440, metal: 1, rough: 0.26, noise: 1.6, envBoost: 1.5, macro: 0.06 },
+  copper: { color: 0xffffff, map: 'patina', rough: 0.62, metal: 0.15, scale: 3, macro: 0.08 },
+  bronze: { color: 0x6a6448, metal: 0.85, rough: 0.42, noise: 1.2, macro: 0.1 },
+  iron: { color: 0x1d1e20, metal: 0.65, rough: 0.48 },
+  steel: { color: 0x9aa2a9, metal: 0.85, rough: 0.32 },
+  steelDark: { color: 0x3c4146, metal: 0.8, rough: 0.4 },
+  greenSteel: { color: 0x1f4a35, metal: 0.35, rough: 0.5 },
+  monsterGreen: { color: 0x2a5e3c, rough: 0.72, macro: 0.05 },
+  cable: { color: 0xf7f7f4, metal: 0.3, rough: 0.28, emissive: 0xcfe2ff, emDay: 0, emIntensity: 1.6 },
+  glassBlue: { color: 0x6f8aa3, metal: 0.9, rough: 0.08, envBoost: 1.2 },
+  glassDark: { color: 0x2a3540, metal: 0.6, rough: 0.12 },
+  black: { color: 0x141414, rough: 0.6 },
+  hullBlack: { color: 0x121314, rough: 0.55, metal: 0.05 },
+  white: { color: 0xf3f2ee, rough: 0.5 },
+  red: { color: 0xa8231c, rough: 0.55 },
+  yellow: { color: 0xf0c419, rough: 0.5 },
+  sail: { color: 0xf1ebdf, rough: 0.85 },
+  rope: { color: 0x3a2d22, rough: 0.9 },
+  water: { color: 0x2c4c5e, rough: 0.08, metal: 0.2 },
+  lamp: { color: 0xfff3d6, emissive: 0xffd9a0, emDay: 0.15, emIntensity: 2.6, rough: 0.3 },
+  lampCool: { color: 0xf6f8ff, emissive: 0xeaf2ff, emDay: 0.0, emIntensity: 3.2, rough: 0.3 },
+  winSash: { win: 'sash' },
+  winSashDark: { win: 'sashDark' },
+  winFan: { win: 'fan' },
+  winModern: { win: 'modern' },
+  winOffice: { win: 'office' },
+  winChurch: { win: 'church' },
+  door: { win: 'door' },
+};
+
+export function createMaterialLibrary(ctx) {
+  const defs = { ...DEFS };
+  const mats = new Map();
+  const glossy = []; // materials that need an environment map
+  let fallbackEnv = null;
+  const scene = ctx.engine.scene;
+
+  function envFor(def) {
+    if (scene.environment) return null;
+    if (!fallbackEnv) {
+      const pm = new THREE.PMREMGenerator(ctx.engine.renderer);
+      const eq = fallbackSkyEquirect();
+      eq.mapping = THREE.EquirectangularReflectionMapping;
+      fallbackEnv = pm.fromEquirectangular(eq).texture;
+      eq.dispose();
+      pm.dispose();
+    }
+    return fallbackEnv;
+  }
+
+  function create(name) {
+    const d = defs[name];
+    if (!d) throw new Error(`[landmarks] unknown material ${name}`);
+    let m;
+    if (d.custom) {
+      m = d.custom();
+    } else {
+      const p = { color: d.color ?? 0xffffff, roughness: d.rough ?? 1, metalness: d.metal ?? 0, vertexColors: d.vertexColors !== false };
+      if (d.pbr) {
+        const set = loadPBR(d.pbr, { maps: d.arm ? ['diff', 'nor_gl', 'arm'] : d.noDiff ? ['nor_gl'] : ['diff', 'nor_gl'] });
+        Object.assign(p, set);
+        if (d.arm) {
+          p.roughness = d.rough ?? 1;
+          p.metalness = 0;
+          delete p.metalnessMap;
+          p.aoMapIntensity = 0.8;
+        }
+        p.normalScale = new THREE.Vector2(d.normalScale ?? 1, d.normalScale ?? 1);
+      }
+      if (d.map === 'patina') p.map = patinaMap();
+      if (d.noise) {
+        p.normalMap = noiseNormal(d.noise);
+        p.normalScale = new THREE.Vector2(0.35, 0.35);
+      }
+      if (d.win) {
+        const atlas = windowAtlas(d.win);
+        p.map = atlas.map;
+        p.emissiveMap = atlas.emissiveMap;
+        p.roughnessMap = atlas.roughnessMap;
+        p.roughness = 1;
+        p.metalness = 0.0;
+        p.emissive = new THREE.Color(0xffffff);
+        p.emissiveIntensity = 1.5;
+        p.vertexColors = false;
+      }
+      if (d.emissive != null) {
+        p.emissive = new THREE.Color(d.emissive);
+        p.emissiveIntensity = d.emIntensity ?? 1;
+      }
+      if (d.emissiveMap) p.emissiveMap = d.emissiveMap;
+      if (d.mapTex) p.map = d.mapTex;
+      if (d.roughMap) p.roughnessMap = d.roughMap;
+      if (d.normalTex) p.normalMap = d.normalTex;
+      if (d.alphaTest) {
+        p.alphaTest = d.alphaTest;
+        p.side = THREE.DoubleSide;
+      }
+      if (d.side === 'double') p.side = THREE.DoubleSide;
+      if (d.transparent) {
+        p.transparent = true;
+        p.opacity = d.opacity ?? 1;
+        p.depthWrite = false;
+      }
+      m = new THREE.MeshStandardMaterial(p);
+      if (d.rgb) m.color.setRGB(d.rgb[0], d.rgb[1], d.rgb[2]);
+    }
+    m.name = `lm:${name}`;
+    if ((d.metal ?? 0) > 0.4 || d.win || d.envBoost) {
+      m.envMapIntensity = d.envBoost ?? 1;
+      const env = envFor(d);
+      if (env) m.envMap = env;
+      glossy.push(m);
+    }
+    if (d.toneMapped === false) m.toneMapped = false;
+    patch(m, d);
+    return m;
+  }
+
+  return {
+    defs,
+    def(name) {
+      return defs[name] || DEFS.white;
+    },
+    define(name, def) {
+      if (!defs[name]) defs[name] = def;
+      return name;
+    },
+    /** Variant of an existing material with overrides (e.g. a floodlit copy for one landmark). */
+    variant(base, name, over) {
+      if (!defs[name]) defs[name] = { ...defs[base], ...over };
+      return name;
+    },
+    get(name) {
+      if (!mats.has(name)) mats.set(name, create(name));
+      return mats.get(name);
+    },
+    update(night) {
+      // drop the fallback environment once atmosphere provides a real one; dim it at night
+      for (const m of glossy) {
+        if (scene.environment && m.envMap === fallbackEnv && fallbackEnv) {
+          m.envMap = null;
+          m.needsUpdate = true;
+        }
+        if (m.envMap === fallbackEnv && fallbackEnv) m.envMapIntensity = (m.userData.envBase ?? 1) * (1 - 0.85 * night);
+      }
+    },
+    dispose() {
+      for (const m of mats.values()) m.dispose();
+      mats.clear();
+      fallbackEnv?.dispose();
+    },
+  };
+}
+
+// ------------------------------------------------------------------ shader patch
+const VERT_HEAD = /* glsl */ `
+varying vec3 vLmW;
+`;
+const FRAG_HEAD = /* glsl */ `
+varying vec3 vLmW;
+uniform float uLmNight;
+uniform float uLmMacro;
+uniform vec3 uLmFlood;
+uniform vec3 uLmFloodY;
+uniform float uLmEmDay;
+float lmHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+float lmNoise(vec2 p) {
+  vec2 i = floor(p), f = fract(p);
+  f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(lmHash(i), lmHash(i + vec2(1.0, 0.0)), f.x), mix(lmHash(i + vec2(0.0, 1.0)), lmHash(i + vec2(1.0)), f.x), f.y);
+}
+`;
+
+function patch(m, d) {
+  const macro = d.macro ?? 0;
+  const fl = d.flood;
+  const floodColor = new THREE.Color(fl ? fl.color ?? 0xffe2b0 : 0x000000).multiplyScalar(fl ? fl.intensity ?? 1 : 0);
+  const uniforms = {
+    uLmNight: NIGHT,
+    uLmMacro: { value: macro },
+    uLmFlood: { value: floodColor },
+    uLmFloodY: { value: new THREE.Vector3(fl?.y0 ?? 0, fl?.y1 ?? 30, fl?.top ?? 0.25) },
+    uLmEmDay: { value: d.emDay ?? (d.win ? 0 : 1) },
+  };
+  m.userData.lmUniforms = uniforms;
+  m.userData.envBase = d.envBoost ?? 1;
+  m.onBeforeCompile = (shader) => {
+    Object.assign(shader.uniforms, uniforms);
+    shader.vertexShader = VERT_HEAD + shader.vertexShader.replace(
+      '#include <project_vertex>',
+      '#include <project_vertex>\n vLmW = (modelMatrix * vec4(transformed, 1.0)).xyz;',
+    );
+    shader.fragmentShader = FRAG_HEAD + shader.fragmentShader
+      .replace(
+        '#include <color_fragment>',
+        `#include <color_fragment>
+        {
+          float n1 = lmNoise(vLmW.xz * 0.045 + vLmW.y * 0.06);
+          float n2 = lmNoise(vLmW.xy * 0.23 + vLmW.zx * 0.17);
+          diffuseColor.rgb *= 1.0 + uLmMacro * ((n1 - 0.5) * 1.6 + (n2 - 0.5) * 0.8);
+        }`,
+      )
+      .replace(
+        '#include <emissivemap_fragment>',
+        `#include <emissivemap_fragment>
+        totalEmissiveRadiance *= mix(uLmEmDay, 1.0, uLmNight);
+        {
+          vec3 nW = inverseTransformDirection(normal, viewMatrix);
+          float hh = clamp((vLmW.y - uLmFloodY.x) / max(uLmFloodY.y - uLmFloodY.x, 0.001), 0.0, 1.0);
+          float fall = mix(1.0, uLmFloodY.z, hh) * (vLmW.y > uLmFloodY.y + 2.0 ? 0.0 : 1.0);
+          float facing = 0.55 + 0.45 * (1.0 - abs(nW.y));
+          totalEmissiveRadiance += diffuseColor.rgb * uLmFlood * uLmNight * fall * facing;
+        }`,
+      );
+  };
+  m.customProgramCacheKey = () => 'lm-v1';
+}
