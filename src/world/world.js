@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { ROADS, ROAD_TYPES, DISTRICTS, PARKS, WATER, LANDMARKS, FREEDOM_TRAIL } from './mapdata.js';
+import { ROADS, ROAD_TYPES, DISTRICTS, PARKS, WATER, LANDMARKS, FREEDOM_TRAIL, RAMPS } from './mapdata.js';
 import { pointInPoly, polyBounds, closestOnPolyline } from './geom.js';
 import { addStaticBox, addStaticTrimesh } from '../core/physics.js';
 import { buildRoadGraph, computeJunctions, assignSignals, buildLanes, signalState } from './roads.js';
@@ -68,6 +68,9 @@ export async function buildWorld(ctx, onProgress = () => {}) {
   mats.grassLow = low(mats.grass);
   mats.plazaLow = low(mats.plaza);
   mats.parkingLow = low(mats.parking);
+  mats.wood.polygonOffset = true;
+  mats.wood.polygonOffsetFactor = -1;
+  mats.wood.polygonOffsetUnits = -3;
 
   // raised-block lookup (for ground / path heights)
   const raisedBlocks = blocks.filter((b) => b.kind !== 'outer' && b.kind !== 'water').map((b) => ({ b, bb: polyBounds(b.prop) }));
@@ -79,7 +82,7 @@ export async function buildWorld(ctx, onProgress = () => {}) {
   onProgress(0.35);
   await tick();
   const bridgeInfo = buildBridges(g, bat);
-  const groundInfo = buildGround({ bat, blocks, parks: PARKS, water: WATER, raisedAt, quality: q });
+  const groundInfo = buildGround({ bat, blocks, parks: PARKS, water: WATER, raisedAt, quality: q, ramps: RAMPS });
   onProgress(0.5);
   await tick();
   const ped = buildPedGraph(g, streetInfo, bridgeInfo, groundInfo);
@@ -90,6 +93,10 @@ export async function buildWorld(ctx, onProgress = () => {}) {
 
   // --- classification raster (0.5 m) for groundHeight / isWalkable / surfaceAt ---
   const raster = buildRaster(g, bat, lots);
+  for (const R of groundInfo.ramps) {
+    const P = (o, u) => ({ x: R.bank.x + R.d.x * u + R.nrm.x * o, z: R.bank.z + R.d.z * u + R.nrm.z * o });
+    raster.orPoly([P(-R.w / 2, 0), P(R.w / 2, 0), P(R.w / 2, R.len), P(-R.w / 2, R.len)], F_BRIDGE);
+  }
   onProgress(0.7);
   await tick();
 
@@ -154,7 +161,11 @@ export async function buildWorld(ctx, onProgress = () => {}) {
   onProgress(1);
 
   // --- queries ---
-  const decks = bridgeInfo.decks;
+  const decks = [
+    ...bridgeInfo.decks,
+    ...groundInfo.footbridges.map((f) => ({ pts: f.pts, ys: f.ys, hw: f.hw, swL: 0, swR: 0, surface: 'wood', footbridge: true })),
+    ...groundInfo.ramps.map((R) => ({ pts: [R.bank, R.end], ys: [0, -R.drop], hw: R.w / 2, swL: 0, swR: 0, surface: 'granite', ramp: R.id })),
+  ];
   const deckAt = (x, z) => {
     let best = null;
     for (const d of decks) {
@@ -162,7 +173,7 @@ export async function buildWorld(ctx, onProgress = () => {}) {
       const lim = d.hw + Math.max(d.swL, d.swR) + 0.6;
       if (c.d > lim || (best && c.d > best.dist)) continue;
       const y = d.ys[c.i] + (d.ys[Math.min(d.ys.length - 1, c.i + 1)] - d.ys[c.i]) * c.t;
-      best = { y: c.d > d.hw ? y + CURB : y, walk: c.d > d.hw, dist: c.d, edge: d.edge };
+      best = { y: c.d > d.hw ? y + CURB : y, walk: c.d > d.hw, dist: c.d, edge: d.edge, surface: d.surface };
     }
     return best;
   };
@@ -188,7 +199,7 @@ export async function buildWorld(ctx, onProgress = () => {}) {
     const c = raster.at(x, z);
     if (c & F_BRIDGE) {
       const d = deckAt(x, z);
-      if (d && (yHint === undefined || yHint > d.y - 2.5)) return d.walk ? 'granite' : 'asphalt';
+      if (d && (yHint === undefined || yHint > d.y - 2.5)) return d.walk ? 'granite' : d.surface || 'asphalt';
     }
     const k = c & 7;
     if (k === C_WATER || k === C_POND) return 'water';
@@ -258,6 +269,7 @@ export async function buildWorld(ctx, onProgress = () => {}) {
     surfaceAt,
     groundClassAt,
     riverbedLevel: BED_Y,
+    ramps: groundInfo.ramps,
     placeholderBuildings: placeholderGroup,
     removePlaceholderBuildings() {
       scene.remove(placeholderGroup);
