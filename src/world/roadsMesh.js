@@ -119,12 +119,9 @@ export function addWall(b, pts, yTop, yBot, facing = 1, uScale = 1, vScale = 1) 
     const i2 = vtx(b, c.x, tc, c.z, nx, 0, nz, (s + L) * uScale, tc * vScale);
     const i3 = vtx(b, a.x, ta, a.z, nx, 0, nz, s * uScale, ta * vScale);
     if (b.col) for (let k = 0; k < 4; k++) b.col.push(1, 1, 1, 1);
-    // winding so the face normal points along (nx, nz)
-    const ex = c.x - a.x, ez = c.z - a.z;
-    const crossY = ez * 0 - ex * 0; // placeholder (vertical faces): decide by facing
-    void crossY;
-    if (facing > 0) b.idx.push(i0, i2, i1, i0, i3, i2);
-    else b.idx.push(i0, i1, i2, i0, i2, i3);
+    // winding so the front face normal points along (nx, nz)
+    if (facing > 0) b.idx.push(i0, i1, i2, i0, i2, i3);
+    else b.idx.push(i0, i2, i1, i0, i3, i2);
   }
 }
 
@@ -375,12 +372,7 @@ export function buildStreets(g, blocksData, bat, { districtAt, mats, quality }) 
       // jersey barrier
       const prof = [[-0.32, 0], [-0.18, 0.25], [-0.08, 0.81], [0.08, 0.81], [0.18, 0.25], [0.32, 0]];
       const bb = bat.get('barrier', mid.x, mid.z);
-      const offs = prof.map(([o]) => offsetPolylineMiter(c, o, 2));
-      for (let k = 1; k < prof.length; k++) {
-        const r0 = offs[k - 1].map((p, i) => ({ x: p.x, y: prof[k - 1][1], z: p.z, u: cc[i] / 2, v: prof[k - 1][1] }));
-        const r1 = offs[k].map((p, i) => ({ x: p.x, y: prof[k][1], z: p.z, u: cc[i] / 2, v: prof[k][1] }));
-        addSlopedRows(bb, r0, r1);
-      }
+      for (let k = 1; k < prof.length; k++) addProfileFace(bb, c, cc, prof[k - 1][0], prof[k - 1][1], prof[k][0], prof[k][1]);
       continue;
     }
     // raised grass mall with a central path and granite curbs, rounded noses at the ends
@@ -567,45 +559,31 @@ export function buildStreets(g, blocksData, bat, { districtAt, mats, quality }) 
   return info;
 }
 
-function addSlopedRows(b, r0, r1) {
-  // rows along the barrier; compute face normal from cross product
+/** One sloped face of an extruded profile along centreline c: from lateral/height (o0,h0) to (o1,h1). */
+function addProfileFace(b, c, cc, o0, h0, o1, h1) {
+  const P0 = offsetPolylineMiter(c, o0, 2), P1 = offsetPolylineMiter(c, o1, 2);
+  const dO = o1 - o0, dH = h1 - h0, l = Math.hypot(dO, dH) || 1;
+  const nl = -dH / l, nu = dO / l; // outward normal in (lateral, up)
   const base = b.pos.length / 3;
-  const n = r0.length;
-  for (let i = 0; i < n; i++) {
-    const p = r0[i], q = r1[i];
-    const nx = q.z - p.z, ny = 0, nz = -(q.x - p.x);
-    void nx;
-    void ny;
-    void nz;
-  }
-  for (const row of [r0, r1]) for (const p of row) {
-    vtx(b, p.x, p.y, p.z, 0, 1, 0, p.u, p.v);
-    if (b.col) b.col.push(1, 1, 1, 1);
-  }
-  for (let i = 1; i < n; i++) {
-    const a = base + i - 1, c = base + i, d = base + n + i - 1, e = base + n + i;
-    b.idx.push(a, d, c, c, d, e);
-    b.idx.push(a, c, d, c, e, d); // double-sided (thin barrier faces, small cost)
-  }
-  // fix normals: compute per-vertex from adjacent geometry
-  const pos = b.pos;
-  for (let i = 0; i < n; i++) {
-    const ia = base + i, ib = base + n + i;
-    const dx = pos[ib * 3] - pos[ia * 3], dy = pos[ib * 3 + 1] - pos[ia * 3 + 1], dz = pos[ib * 3 + 2] - pos[ia * 3 + 2];
-    const j = Math.min(n - 1, i + 1), k = Math.max(0, i - 1);
-    const tx = pos[(base + j) * 3] - pos[(base + k) * 3], tz = pos[(base + j) * 3 + 2] - pos[(base + k) * 3 + 2];
-    // normal = along x up-profile
-    let nx = tz * dy - 0 * dz, ny = 0 * dz - tz * dx + (tx * dz - tz * dx) * 0, nz = 0 * dx - tx * dy;
-    ny = tx * dz - tz * dx === 0 ? 0.5 : Math.abs(dx) + Math.abs(dz) > 1e-3 ? Math.abs(dy) < 0.3 ? 0.9 : 0.3 : 0.5;
-    const l = Math.hypot(nx, ny, nz) || 1;
-    nx /= l;
-    ny /= l;
-    nz /= l;
-    for (const iv of [ia, ib]) {
-      b.nor[iv * 3] = nx;
-      b.nor[iv * 3 + 1] = ny;
-      b.nor[iv * 3 + 2] = nz;
+  for (let i = 0; i < c.length; i++) {
+    const a = c[Math.max(0, i - 1)], d = c[Math.min(c.length - 1, i + 1)];
+    const tx = d.x - a.x, tz = d.z - a.z, tl = Math.hypot(tx, tz) || 1;
+    const rx = -tz / tl, rz = tx / tl;
+    for (const [p, h] of [[P0[i], h0], [P1[i], h1]]) {
+      vtx(b, p.x, h, p.z, rx * nl, nu, rz * nl, cc[i] / 2, h);
+      if (b.col) b.col.push(1, 1, 1, 1);
     }
+  }
+  for (let i = 1; i < c.length; i++) {
+    const i0 = base + (i - 1) * 2, i1 = i0 + 1, i2 = base + i * 2, i3 = i2 + 1;
+    // pick winding from the geometric normal vs the intended one
+    const p = b.pos;
+    const ax = p[i2 * 3] - p[i0 * 3], ay = p[i2 * 3 + 1] - p[i0 * 3 + 1], az = p[i2 * 3 + 2] - p[i0 * 3 + 2];
+    const bx = p[i1 * 3] - p[i0 * 3], by = p[i1 * 3 + 1] - p[i0 * 3 + 1], bz = p[i1 * 3 + 2] - p[i0 * 3 + 2];
+    const gx = ay * bz - az * by, gy = az * bx - ax * bz, gz = ax * by - ay * bx;
+    const dot = gx * b.nor[i0 * 3] + gy * b.nor[i0 * 3 + 1] + gz * b.nor[i0 * 3 + 2];
+    if (dot >= 0) b.idx.push(i0, i2, i1, i1, i2, i3);
+    else b.idx.push(i0, i1, i2, i1, i3, i2);
   }
 }
 
@@ -711,7 +689,7 @@ export function decalQuadPts(b, pts, cellId, col, tiling) {
   triUp(b, base, base + 2, base + 3);
 }
 
-export { addRows, vtx, triUp, emitCurb };
+export { addRows, vtx, triUp, emitCurb, addProfileFace };
 export function inAnyPoly(polys, x, z) {
   return polys.some((p) => pointInPoly(x, z, p));
 }
