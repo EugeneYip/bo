@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { loadPBR } from '../../core/assets.js';
-import { windowAtlas, noiseNormal, patinaMap, fallbackSkyEquirect } from './textures.js';
+import { windowAtlas, noiseNormal, patinaMap, fallbackSkyEquirect, louverTexture } from './textures.js';
 
 // Landmark material library. One shared instance per material name; builders refer to materials by
 // name and may register landmark-specific variants with lib.define(name, def).
@@ -22,15 +22,15 @@ const DEFS = {
   brick: { pbr: 'red_brick_03', arm: true, scale: 1.15, rgb: [1.42, 1.06, 0.95], macro: 0.16, normalScale: 1.2 },
   brickOld: { pbr: 'red_brick_03', arm: true, scale: 1.15, rgb: [1.15, 0.9, 0.82], macro: 0.2, normalScale: 1.2 },
   brickPale: { pbr: 'red_brick_03', arm: true, scale: 1.15, rgb: [1.55, 1.25, 1.1], macro: 0.14 },
-  granite: { pbr: 'medieval_blocks_03', arm: true, scale: 3.4, color: 0xe9e5dc, macro: 0.1 },
-  graniteDark: { pbr: 'medieval_blocks_03', arm: true, scale: 3.4, color: 0xb9b5ad, macro: 0.12 },
-  graniteWarm: { pbr: 'medieval_blocks_03', arm: true, scale: 3.4, color: 0xf3dfcf, macro: 0.1 },
+  granite: { pbr: 'medieval_blocks_03', arm: true, scale: 3.4, rgb: [1.75, 1.72, 1.66], macro: 0.1 },
+  graniteDark: { pbr: 'medieval_blocks_03', arm: true, scale: 3.4, rgb: [1.25, 1.23, 1.2], macro: 0.12 },
+  graniteWarm: { pbr: 'medieval_blocks_03', arm: true, scale: 3.4, rgb: [1.85, 1.62, 1.45], macro: 0.1 },
   limestone: { pbr: 'beige_wall_001', noDiff: true, scale: 4, color: 0xf1ebdf, rough: 0.82, macro: 0.07 },
   marble: { pbr: 'beige_wall_001', noDiff: true, scale: 4, color: 0xf8f6f1, rough: 0.55, macro: 0.05 },
   whitePaint: { pbr: 'beige_wall_001', noDiff: true, scale: 3, color: 0xfdfcf8, rough: 0.5, macro: 0.03 },
   creamPaint: { pbr: 'beige_wall_001', noDiff: true, scale: 3, color: 0xf2e6cf, rough: 0.55, macro: 0.04 },
-  concrete: { pbr: 'concrete_wall_008', arm: true, scale: 5, color: 0xeeebe4, macro: 0.1 },
-  concreteWarm: { pbr: 'concrete_wall_008', arm: true, scale: 5, color: 0xd9cfc0, macro: 0.12 },
+  concrete: { pbr: 'concrete_wall_008', arm: true, scale: 5, rgb: [1.32, 1.4, 1.72], macro: 0.1 },
+  concreteWarm: { pbr: 'concrete_wall_008', arm: true, scale: 5, rgb: [1.3, 1.3, 1.4], macro: 0.12 },
   slate: { pbr: 'roof_slates_02', scale: 2.6, color: 0x8d939b, rough: 0.72, macro: 0.08 },
   clayTile: { pbr: 'clay_roof_tiles_02', scale: 2.4, color: 0xd09078, rough: 0.78, macro: 0.12 },
   wood: { pbr: 'wood_planks', scale: 3, color: 0xcdb89c, rough: 0.8 },
@@ -59,6 +59,10 @@ const DEFS = {
   rope: { color: 0x3a2d22, rough: 0.9 },
   water: { color: 0x2c4c5e, rough: 0.08, metal: 0.2 },
   lamp: { color: 0xfff3d6, emissive: 0xffd9a0, emDay: 0.15, emIntensity: 2.6, rough: 0.3 },
+  lampRed: { color: 0xff3020, emissive: 0xff2010, emDay: 0.3, emIntensity: 4, rough: 0.4 },
+  neonRed: { color: 0xc81e1e, emissive: 0xff1a12, emDay: 0.25, emIntensity: 3.2, rough: 0.35 },
+  neonWhite: { color: 0xf4f4f4, emissive: 0xffffff, emDay: 0.15, emIntensity: 2.2, rough: 0.35 },
+  neonBlue: { color: 0x1e3c9c, emissive: 0x2a5cff, emDay: 0.2, emIntensity: 2.6, rough: 0.35 },
   lampCool: { color: 0xf6f8ff, emissive: 0xeaf2ff, emDay: 0.0, emIntensity: 3.2, rough: 0.3 },
   winSash: { win: 'sash' },
   winSashDark: { win: 'sashDark' },
@@ -67,6 +71,7 @@ const DEFS = {
   winOffice: { win: 'office' },
   winChurch: { win: 'church' },
   door: { win: 'door' },
+  louver: { tex: 'louver', rough: 0.8, uv: 'keep', vertexColors: false },
 };
 
 export function createMaterialLibrary(ctx) {
@@ -109,6 +114,7 @@ export function createMaterialLibrary(ctx) {
         p.normalScale = new THREE.Vector2(d.normalScale ?? 1, d.normalScale ?? 1);
       }
       if (d.map === 'patina') p.map = patinaMap();
+      if (d.tex === 'louver') p.map = louverTexture();
       if (d.noise) {
         p.normalMap = noiseNormal(d.noise);
         p.normalScale = new THREE.Vector2(0.35, 0.35);

@@ -393,3 +393,21 @@ export function fallbackSkyEquirect() {
     { mips: false },
   );
 }
+
+/** Dark wooden louvres for belfry openings (tileable vertically). */
+export function louverTexture() {
+  return cached('louver', () =>
+    canvasTex(128, 256, (g, w, h) => {
+      g.fillStyle = '#1b1c1e';
+      g.fillRect(0, 0, w, h);
+      for (let y = 0; y < h; y += 16) {
+        const gr = g.createLinearGradient(0, y, 0, y + 16);
+        gr.addColorStop(0, '#5a5c60');
+        gr.addColorStop(0.7, '#2c2d30');
+        gr.addColorStop(1, '#141416');
+        g.fillStyle = gr;
+        g.fillRect(4, y + 2, w - 8, 12);
+      }
+    }),
+  );
+}

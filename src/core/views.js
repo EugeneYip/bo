@@ -38,6 +38,23 @@ export const VIEWS = {
   // [buildings] views
   // [/buildings]
   // [landmarks] views
+  lm_statehouse_close: { camera: { pos: [52, 3, -146], target: [75, 21, -196], fov: 58 }, time: 16.6 },
+  lm_statehouse_night: { camera: { pos: [40, 6, -120], target: [75, 24, -200], fov: 55 }, time: 21.2 },
+  lm_zakim_close: { camera: { pos: [140, 4, -585], target: [200, 46, -690], fov: 60 }, time: 17.4 },
+  lm_zakim_night: { camera: { pos: [-60, 8, -520], target: [200, 50, -700] }, time: 21.0 },
+  lm_fenway_inside: { camera: { pos: [-1550, 14, 262], target: [-1481, 8, 165], fov: 62 }, time: 19.1 },
+  lm_fenway_aerial: { camera: { pos: [-1360, 95, 360], target: [-1495, 0, 228], fov: 55 }, time: 17.0 },
+  lm_kenmore: { camera: { pos: [-1470, 3, -62], target: [-1405, 34, -122], fov: 55 }, time: 19.4 },
+  lm_customhouse: { camera: { pos: [678, 3, -152], target: [735, 85, -212], fov: 62 }, time: 16.8 },
+  lm_oldnorth: { camera: { pos: [712, 3, -598], target: [746, 30, -633], fov: 60 }, time: 16.5 },
+  lm_hancock: { camera: { pos: [-612, 2, 232], target: [-550, 140, 292], fov: 62 }, time: 16.0 },
+  lm_pru: { camera: { pos: [-850, 4, 112], target: [-930, 120, 197], fov: 60 }, time: 16.4 },
+  lm_bpl: { camera: { pos: [-668, 3, 168], target: [-750, 13, 196], fov: 58 }, time: 16.2 },
+  lm_faneuil: { camera: { pos: [488, 3, -318], target: [560, 14, -293], fov: 60 }, time: 16.6 },
+  lm_longfellow: { camera: { pos: [-292, 5, -432], target: [-356, 13, -494], fov: 58 }, time: 17.0 },
+  lm_bunkerhill: { camera: { pos: [252, 3, -948], target: [300, 42, -1010], fov: 60 }, time: 16.8 },
+  lm_constitution: { camera: { pos: [748, 4, -728], target: [720, 18, -790], fov: 60 }, time: 17.2 },
+  lm_mitdome: { camera: { pos: [-950, 4, -598], target: [-950, 26, -722], fov: 58 }, time: 16.5 },
   // [/landmarks]
   // [atmosphere] views
   // [/atmosphere]

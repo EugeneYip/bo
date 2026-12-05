@@ -214,6 +214,10 @@ export class LandmarkBuilder {
   hip(w, d, h, mat, o = {}) {
     return this.add(hipRoof(w, d, h, o.ridge), mat, { ...o, y: o.y0 ?? o.y ?? 0 });
   }
+  /** Skewed/tapered box between two horizontal rectangles {x, y, z, w, d}. */
+  frustum(r0, r1, mat, o = {}) {
+    return this.add(frustumGeo(r0, r1), mat, o);
+  }
   /** Tube along a list of Vector3 (cables, rails). */
   tube(points, r, mat, o = {}) {
     const curve = points.length === 2 ? new THREE.LineCurve3(points[0], points[1]) : new THREE.CatmullRomCurve3(points);
@@ -543,6 +547,20 @@ export function openingPath(h, asShape = false) {
     p.moveTo(x0, y0).lineTo(x1, y0).lineTo(x1, y1).lineTo(x0, y1).lineTo(x0, y0);
   }
   return p;
+}
+
+export function frustumGeo(r0, r1) {
+  const c = (r, sx, sz) => [r.x + (sx * r.w) / 2, r.y, r.z + (sz * r.d) / 2];
+  const b = [c(r0, -1, 1), c(r0, 1, 1), c(r0, 1, -1), c(r0, -1, -1)];
+  const t = [c(r1, -1, 1), c(r1, 1, 1), c(r1, 1, -1), c(r1, -1, -1)];
+  const v = [];
+  for (let i = 0; i < 4; i++) {
+    const j = (i + 1) % 4;
+    v.push(b[i], b[j], t[j], b[i], t[j], t[i]);
+  }
+  v.push(t[0], t[1], t[2], t[0], t[2], t[3]);
+  v.push(b[0], b[2], b[1], b[0], b[3], b[2]);
+  return flatGeo(v);
 }
 
 export function gableRoof(w, d, h) {
