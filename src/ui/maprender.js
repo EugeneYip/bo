@@ -338,7 +338,7 @@ export function drawTracked(g, text, x, y, tracking, align = 'center') {
   return total;
 }
 
-const DISTRICT_NUDGE = [[0, 0], [0, -1.4], [0, 1.4], [-0.35, 0], [0.35, 0], [-0.35, -1.4], [0.35, 1.4], [0, -2.8], [0, 2.8]];
+const DISTRICT_NUDGE = [[0, 0], [0, -1.4], [0, 1.4], [-0.35, 0], [0.35, 0], [-0.35, -1.4], [0.35, 1.4], [0.35, -1.4], [-0.35, 1.4], [0, -2.1], [0, 2.1], [-0.5, 0], [0.5, 0], [0, -2.8], [0, 2.8], [-0.5, -2.1], [0.5, 2.1], [0.5, -2.1], [-0.5, 2.1]];
 
 export function drawLabels(g, data, v, pal, opt = {}) {
   const s = v.scale;
@@ -388,20 +388,25 @@ export function drawLabels(g, data, v, pal, opt = {}) {
       project(v, d.x, d.z, _p);
       if (!onScreen(_p.x, _p.y, 120)) continue;
       const name = d.name.toUpperCase();
-      const w = g.measureText(name).width + fs * 0.28 * (name.length - 1) + 6;
-      // try the centroid, then nudge inward / around UI panels rather than dropping it
+      // try the centroid, then nudge inward / around UI panels and icons, then a smaller size
       if (m && (_p.x < 0 || _p.x > v.w || _p.y < 0 || _p.y > v.h)) continue; // centroid off-screen: don't drag the name somewhere wrong
-      const lo = m + w / 2, hi = v.w - m - w / 2;
       let placed = false;
-      for (const [ox, oy] of DISTRICT_NUDGE) {
-        let x = _p.x + ox * w, y = _p.y + oy * fs;
-        if (m && lo < hi) x = Math.min(hi, Math.max(lo, x));
-        if (!free(x - w / 2, y - fs / 2, w, fs)) continue;
-        drawTracked(g, name, x, y, fs * 0.28);
-        placed = true;
-        break;
+      for (const k of [1, 0.78]) {
+        const f = Math.round(fs * k);
+        g.font = `600 ${f}px "Barlow Condensed", "Arial Narrow", sans-serif`;
+        const w = g.measureText(name).width + f * 0.28 * (name.length - 1) + 6;
+        const lo = m + w / 2, hi = v.w - m - w / 2;
+        for (const [ox, oy] of DISTRICT_NUDGE) {
+          let x = _p.x + ox * w, y = _p.y + oy * f;
+          if (m && lo < hi) x = Math.min(hi, Math.max(lo, x));
+          if (!free(x - w / 2, y - f / 2, w, f)) continue;
+          drawTracked(g, name, x, y, f * 0.28);
+          placed = true;
+          break;
+        }
+        if (placed) break;
       }
-      if (!placed) continue;
+      g.font = `600 ${fs}px "Barlow Condensed", "Arial Narrow", sans-serif`;
     }
     g.globalAlpha = 1;
   }

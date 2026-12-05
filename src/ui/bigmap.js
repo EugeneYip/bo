@@ -187,7 +187,7 @@ export function createBigMap(ui, ctx) {
       if (P.x < edge || P.y < edge || P.x > view.w - edge || P.y > view.h - edge) continue;
       if (covered(P.x, P.y, size / 2)) continue;
       placed.push({ p, x: P.x, y: P.y, size });
-      reserve.push({ x: P.x - size / 2 - 1, y: P.y - size / 2 - 1, w: size + 2, h: size + 2 });
+      reserve.push({ x: P.x - size / 2 - 2, y: P.y - size / 2 - 2, w: size + 4, h: size + 4 });
     }
     placed.sort((a, b) => (a.p.type === 'landmark') - (b.p.type === 'landmark'));
     const boxes = drawLabels(g, data, view, PAL_CREAM, { districts: layers.districts, waterLabel: 'rgba(243,234,215,0.7)', exclude: exclude.concat(reserve), margin: 18 });
