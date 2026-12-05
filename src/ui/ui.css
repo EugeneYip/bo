@@ -191,7 +191,7 @@
 .wf-prompt.on { opacity: 1; transform: translate(-50%, 0); }
 .wf-prompt .wf-key { font-size: 0.9em; margin: 0; }
 .wf-sub {
-  position: absolute; left: 50%; bottom: 13%; width: max-content; max-width: min(44em, 64vw); transform: translateX(-50%); text-align: center; opacity: 0; transition: opacity 0.25s;
+  position: absolute; left: 50%; bottom: 13%; width: max-content; max-width: min(52em, 70vw); transform: translateX(-50%); text-align: center; opacity: 0; transition: opacity 0.25s;
   padding: 0.42em 1.1em 0.48em; border-radius: 0.25em; font: 500 1.14em/1.45 var(--text); color: #fff;
   text-shadow: 0 1px 2px rgba(0, 0, 0, 0.9);
   background: rgba(8, 15, 28, 0.7); box-shadow: 0 0.3em 1.2em rgba(0, 0, 0, 0.25);

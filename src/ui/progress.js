@@ -16,7 +16,7 @@ export function createProgress(ctx) {
     /* fresh profile */
   }
   const sets = { districts: new Set(s.districts), landmarks: new Set(s.landmarks), missions: new Set(s.missions) };
-  let dirty = false, saveT = 0, scanI = 0;
+  let dirty = false, saveT = 0;
   const save = () => {
     if (!dirty) return;
     dirty = false;
@@ -40,12 +40,9 @@ export function createProgress(ctx) {
       s.found++;
       dirty = true;
     },
-    /** Call every frame with the player position; checks a few landmarks per call. */
+    /** Call a few times per second with the player position. */
     update(dt, x, z) {
-      for (let k = 0; k < 4 && LANDMARKS.length; k++) {
-        const l = LANDMARKS[scanI++ % LANDMARKS.length];
-        if (Math.hypot(l.pos.x - x, l.pos.z - z) < SEE_RADIUS) add('landmarks', l.id);
-      }
+      for (const l of LANDMARKS) if (Math.hypot(l.pos.x - x, l.pos.z - z) < SEE_RADIUS) add('landmarks', l.id);
       saveT += dt;
       if (saveT > 3) {
         saveT = 0;

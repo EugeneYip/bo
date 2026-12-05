@@ -170,6 +170,23 @@ export function createBigMap(ui, ctx) {
     };
     if (layers.you) pushRes(pl.x, pl.z, 20);
     if (layers.objective && ui.objectiveTarget) pushRes(ui.objectiveTarget.x, ui.objectiveTarget.z, 14);
+    // icons are placed first (services and stations under landmarks) and reserve their spots,
+    // so street and neighborhood labels flow around them instead of over them
+    hits = [];
+    const s = view.scale;
+    const icon = Math.round(clamp(14 + s * 5, 17, 26));
+    const placed = [];
+    for (const p of data.pois) {
+      const lay = p.type === 'tstation' ? 'tstation' : p.type === 'landmark' ? 'landmark' : 'services';
+      if (!layers[lay]) continue;
+      project(view, p.x, p.z, P);
+      if (P.x < -20 || P.y < -20 || P.x > view.w + 20 || P.y > view.h + 20) continue;
+      const size = p.type === 'landmark' ? Math.round(Math.max(24, icon * 1.3)) : icon;
+      if (covered(P.x, P.y, size / 2)) continue;
+      placed.push({ p, x: P.x, y: P.y, size });
+      reserve.push({ x: P.x - size / 2 - 1, y: P.y - size / 2 - 1, w: size + 2, h: size + 2 });
+    }
+    placed.sort((a, b) => (a.p.type === 'landmark') - (b.p.type === 'landmark'));
     const boxes = drawLabels(g, data, view, PAL_CREAM, { districts: layers.districts, waterLabel: 'rgba(243,234,215,0.7)', exclude: exclude.concat(reserve), margin: 18 });
     const freeBox = (x, y, w, h) => {
       if (x < 18 || y < 18 || x + w > view.w - 18 || y + h > view.h - 18) return false;
@@ -177,36 +194,27 @@ export function createBigMap(ui, ctx) {
       boxes.push({ x, y, w, h });
       return true;
     };
-
-    // icons: services and stations first, landmarks on top
-    hits = [];
-    const s = view.scale;
-    const icon = Math.round(clamp(14 + s * 5, 17, 26));
-    const ordered = data.pois.slice().sort((a, b) => (a.type === 'landmark') - (b.type === 'landmark'));
-    for (const p of ordered) {
-      const lay = p.type === 'tstation' ? 'tstation' : p.type === 'landmark' ? 'landmark' : 'services';
-      if (!layers[lay]) continue;
-      project(view, p.x, p.z, P);
-      if (P.x < -20 || P.y < -20 || P.x > view.w + 20 || P.y > view.h + 20) continue;
-      const size = p.type === 'landmark' ? Math.round(icon * 1.22) : icon;
-      if (covered(P.x, P.y, size / 2)) continue;
+    for (const { p, x, y, size } of placed) {
       const spr = poiSprite(p, size, view.dpr);
       const w = spr.width / view.dpr;
-      g.drawImage(spr, P.x - w / 2, P.y - w / 2, w, w);
-      hits.push({ x: P.x, y: P.y, r: w / 2 + 3, p });
-      if ((p.type === 'landmark' && s > 0.95) || (p.type === 'tstation' && s > 1.6)) {
+      g.drawImage(spr, x - w / 2, y - w / 2, w, w);
+      hits.push({ x, y, r: w / 2 + 3, p });
+      if ((p.type === 'landmark' && s > 0.7) || (p.type === 'tstation' && s > 1.6)) {
         const fs = Math.round(clamp(9 + s, 10.5, 13));
         g.font = `700 ${fs}px Inter, system-ui, sans-serif`;
         const tw = g.measureText(p.name).width;
-        const lx = P.x + w / 2 + 2;
-        if (!freeBox(lx, P.y - fs / 2 - 1, tw + 4, fs + 2)) continue;
+        let lx = x + size / 2 + 3;
+        if (!freeBox(lx, y - fs / 2 - 1, tw + 4, fs + 2)) {
+          lx = x - size / 2 - 3 - tw; // try the left side
+          if (!freeBox(lx - 4, y - fs / 2 - 1, tw + 4, fs + 2)) continue;
+        }
         g.textBaseline = 'middle';
         g.lineJoin = 'round';
         g.strokeStyle = 'rgba(251,246,234,0.92)';
         g.lineWidth = 3;
-        g.strokeText(p.name, lx, P.y);
+        g.strokeText(p.name, lx, y);
         g.fillStyle = p.type === 'landmark' ? '#6b4a12' : '#14233a';
-        g.fillText(p.name, lx, P.y);
+        g.fillText(p.name, lx, y);
       }
     }
     for (const m of ui.markers.values()) {

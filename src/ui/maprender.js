@@ -390,6 +390,7 @@ export function drawLabels(g, data, v, pal, opt = {}) {
       const name = d.name.toUpperCase();
       const w = g.measureText(name).width + fs * 0.28 * (name.length - 1) + 6;
       // try the centroid, then nudge inward / around UI panels rather than dropping it
+      if (m && (_p.x < 0 || _p.x > v.w || _p.y < 0 || _p.y > v.h)) continue; // centroid off-screen: don't drag the name somewhere wrong
       const lo = m + w / 2, hi = v.w - m - w / 2;
       let placed = false;
       for (const [ox, oy] of DISTRICT_NUDGE) {
