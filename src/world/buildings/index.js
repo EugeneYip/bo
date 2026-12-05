@@ -4,7 +4,7 @@ import { GROUP, groups } from '../../core/physics.js';
 import { makeFootprints } from './lots.js';
 import { planBuilding, linkNeighbors, emitBuilding, colliders } from './generate.js';
 import { FacadeBuffer, WindowBuffer, SignBuffer, mat } from './geo.js';
-import { loadPhotoArrays, makeProcArrays, LAYER as L } from './textures.js';
+import { loadPhotoArrays, makeProcArrays, LAYER as L, isBrick } from './textures.js';
 import { createSignAtlas } from './signs.js';
 import { createShared, createFacadeMaterial, createLod1DepthMaterial, createWindowMaterial, createSignMaterial } from './materials.js';
 
@@ -121,7 +121,7 @@ export async function createBuildings(ctx, onProgress = () => {}) {
     copper: mat(L.PAINT, [0.36, 0.64, 0.54], { grime: 0.45 }),
   };
   const defaultChimney = mat(L.BRICK, [0.9, 0.85, 0.82], { grime: 0.6 });
-  S.chimneyBrick = (p) => (p.wall.layer === L.BRICK ? p.wall : defaultChimney);
+  S.chimneyBrick = (p) => (isBrick(p.wall.layer) ? p.wall : defaultChimney);
 
   const stats = { failed: 0, lod0Built: 0, lod0Tris: 0, lod1Tris: 0 };
   const makeE = (lod0) => ({ f: new FacadeBuffer(lod0 ? 32768 : 8192), w: new WindowBuffer(lod0 ? 4096 : 2048), s: new SignBuffer(1024), atlas, lod0, ...S });

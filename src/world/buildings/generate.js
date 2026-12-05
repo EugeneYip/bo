@@ -100,12 +100,17 @@ export function planBuilding(fp, index) {
   return p;
 }
 
-function pickBrick(rng, recolorP = 0.12) {
+// Brick sets: scanned red (default), dark plum/manganese, buff and bright common red, each with a
+// per-building hue/value jitter so neighbors never match exactly.
+function pickBrick(rng, recolorP = 0.08, weights = [3, 2.4, 1, 2]) {
   if (rng.bool(recolorP)) {
     const [t, rec] = rng.pick(BRICK_RECOLOR);
     return mat(L.BRICK, t, { rec, grime: rng.float(0.35, 0.7) });
   }
-  return mat(L.BRICK, rng.pick(BRICK_TINTS), { grime: rng.float(0.3, 0.65) });
+  const layer = rng.weighted([[L.BRICK, weights[0]], [L.BRICK_DARK, weights[1]], [L.BRICK_BUFF, weights[2]], [L.BRICK_RED, weights[3]]]);
+  const v = rng.float(0.86, 1.1), h = rng.float(-0.06, 0.06);
+  const base = layer === L.BRICK_DARK ? 1.05 : layer === L.BRICK_BUFF ? 1.0 : 0.97;
+  return mat(layer, T(base * v * (1 + h), base * v, base * v * (1 - h * 1.2)), { grime: rng.float(0.3, 0.65) });
 }
 
 function bays(W, minCell, maxCell, margin) {
@@ -362,7 +367,7 @@ function planTower(p, rng, d) {
   p.glassTint = glassTint;
   const cladding = {
     grid: rng.pick([mat(L.ASHLAR, T(1.15, 1.08, 0.95), { grime: 0.35 }), mat(L.CONCRETE, T(1.3, 1.25, 1.15), { grime: 0.3 }), mat(L.GRANITE, rng.pick(GRANITE), { grime: 0.3 }), mat(L.PANEL, T(1.3, 1.3, 1.32), { grime: 0.15 })]),
-    ribbon: rng.pick([mat(L.CONCRETE, T(1.25, 1.2, 1.1), { grime: 0.4 }), mat(L.PANEL, T(1.2, 1.2, 1.25), { grime: 0.15 }), mat(L.BRICK, rng.pick(BRICK_TINTS), { grime: 0.3 }), mat(L.GRANITE, T(0.6, 0.58, 0.58), { grime: 0.2 })]),
+    ribbon: rng.pick([mat(L.CONCRETE, T(1.25, 1.2, 1.1), { grime: 0.4 }), mat(L.PANEL, T(1.2, 1.2, 1.25), { grime: 0.15 }), pickBrick(rng, 0), mat(L.GRANITE, T(0.6, 0.58, 0.58), { grime: 0.2 })]),
     punched: rng.pick([pickBrick(rng, 0.3), mat(L.CONCRETE, T(1.2, 1.15, 1.05), { grime: 0.45 }), mat(L.STUCCO, T(1.1, 1.05, 0.95), { grime: 0.35 })]),
     curtain: mat(L.PANEL, rng.pick([T(0.25, 0.27, 0.3), T(1.2, 1.2, 1.22), T(0.35, 0.28, 0.2)]), { grime: 0.1 }),
   };
@@ -542,20 +547,27 @@ function facadeGrid(E, p, F, s) {
     // hidden bays (behind a bow) leave the wall out entirely
     const hidden = [];
     if (s.skip) for (let i = 0; i < s.n; i++) if (s.skip(fi, i) === 'hide') hidden.push([s.x0 + i * s.cell, s.x0 + (i + 1) * s.cell]);
-    const segs = (a, b, ya, yb, list) => {
+    const segs = (a, b, ya, yb, list, drip = 0) => {
       // emit [a,b] minus hidden & given ranges
       const cuts = [...hidden, ...(list || [])].sort((u, v) => u[0] - v[0]);
       let x = a;
+      const put = (x0, x1) => (drip ? f.rectDrip(F, x0, x1, ya, yb, 0, s.wall, s.uo, drip) : f.rect(F, x0, x1, ya, yb, 0, s.wall, s.uo));
       for (const [ca, cb] of cuts) {
         if (cb <= x || ca >= b) continue;
-        if (ca > x) f.rect(F, x, ca, ya, yb, 0, s.wall, s.uo);
+        if (ca > x) put(x, ca);
         x = Math.max(x, cb);
       }
-      if (x < b) f.rect(F, x, b, ya, yb, 0, s.wall, s.uo);
+      if (x < b) put(x, b);
     };
     const custRanges = cust.map((c) => [c.xa, c.xb]);
-    segs(0, s.W, y0, wy0, custRanges);
-    segs(0, s.W, wy1, y1, custRanges);
+    if (lod0 && s.wall.grime > 0.15) {
+      // rain-drip streaks below each sill
+      const under = opens.filter((o) => o.win).map((o) => [o.xa - 0.08, o.xb + 0.08]);
+      segs(0, s.W, y0, wy0, [...custRanges, ...under]);
+      for (const [a, b] of under) segs(a, b, y0, wy0, custRanges, 0.85 + 0.15 * hash2(p.index, fi, a));
+    } else segs(0, s.W, y0, wy0, custRanges);
+    const topFloor = fi === s.floors[s.floors.length - 1].fi;
+    segs(0, s.W, wy1, y1, custRanges, lod0 && topFloor && s.wall.grime > 0.15 ? 0.9 : 0);
     // piers
     let prev = 0;
     for (const o of opens) {
@@ -631,7 +643,36 @@ function windowUnit(E, p, F, s, row, fi, bayI, xa, xb, wy0, wy1, y0, y1, wallR) 
   if (s.boxes && row.box) {
     const bm = s.boxMat;
     f.box(F, xa - 0.02, xb + 0.02, wy0 - 0.36, wy0 - 0.1, 0.08, 0.32, bm, 1 | 2 | 4 | 8 | 16);
-    f.box(F, xa + 0.02, xb - 0.02, wy0 - 0.1, wy0 + 0.16, 0.1, 0.3, E.foliage, 1 | 2 | 4 | 16);
+    windowBoxPlants(E, p, F, xa, xb, wy0, fi * 31 + bayI);
+  }
+}
+
+const FLOWERS = [T(1.7, 0.22, 0.22), T(1.85, 0.95, 1.25), T(1.9, 1.9, 1.8), T(1.05, 0.55, 1.6), T(1.95, 1.55, 0.35), T(1.9, 0.6, 0.2)];
+/** Low foliage mound, flower clumps with ragged tops and trailing ivy over the box front. */
+function windowBoxPlants(E, p, F, xa, xb, wy0, salt) {
+  const f = E.f;
+  const h = (k) => hash2(p.index * 7 + salt, k, 91);
+  f.box(F, xa + 0.03, xb - 0.03, wy0 - 0.1, wy0 + 0.04, 0.1, 0.3, E.foliage, 1 | 2 | 4 | 16);
+  const pal = [FLOWERS[Math.floor(h(1) * FLOWERS.length)], FLOWERS[Math.floor(h(2) * FLOWERS.length)]];
+  const leafDark = mat(L.FOLIAGE, T(0.7, 0.8, 0.7), { grime: 0 });
+  const n = Math.max(3, Math.round((xb - xa) / 0.16));
+  for (let k = 0; k < n; k++) {
+    const cx = xa + 0.06 + ((k + 0.5) / n) * (xb - xa - 0.12) + (h(10 + k) - 0.5) * 0.05;
+    const w = 0.05 + h(30 + k) * 0.05;
+    const top = wy0 + 0.1 + h(50 + k) * 0.18;
+    const cz = 0.13 + h(70 + k) * 0.14;
+    // leafy stem clump with a flower head on top
+    f.box(F, cx - w * 0.7, cx + w * 0.7, wy0 + 0.02, top - 0.05, cz - w * 0.6, cz + w * 0.6, E.foliage, 1 | 2 | 16 | 32);
+    const fm = mat(L.PAINT, pal[k % 2], { grime: 0 });
+    f.box(F, cx - w, cx + w, top - 0.06, top, cz - w * 0.8, cz + w * 0.8, fm, 1 | 2 | 4 | 16 | 32);
+  }
+  // trailing ivy / geranium strands
+  const strands = Math.floor(h(3) * 4) + (h(4) < 0.5 ? 1 : 2);
+  for (let k = 0; k < strands; k++) {
+    const sx = xa + 0.08 + h(90 + k) * (xb - xa - 0.16);
+    const sw = 0.05 + h(110 + k) * 0.08;
+    const len = 0.25 + h(130 + k) * 0.5;
+    f.quadL(F, [[sx - sw, wy0 - 0.08 - len, 0.335], [sx + sw, wy0 - 0.08 - len * 0.8, 0.335], [sx + sw * 0.8, wy0 - 0.02, 0.335], [sx - sw * 0.8, wy0 - 0.02, 0.335]], [0, 0, 1], leafDark, [0, 0, 1, 0, 1, 1, 0, 1]);
   }
 }
 
@@ -1002,6 +1043,8 @@ function emitBow(E, p, F, bx0, bx1, spec, floors) {
   const c = bx1 - bx0;
   // plan polyline from (bx0,0) to (bx1,0)
   let pts;
+  let ccx = 0, ccz = 0;
+  const v0 = f.vcount;
   if (bow.type === 'bay') {
     const side = proj;
     pts = [[bx0, 0], [bx0 + side, proj], [bx1 - side, proj], [bx1, 0]];
@@ -1009,6 +1052,8 @@ function emitBow(E, p, F, bx0, bx1, spec, floors) {
     const r = (c * c) / 4 / (2 * proj) + proj / 2;
     const th = Math.asin(Math.min(1, c / 2 / r));
     const cx = (bx0 + bx1) / 2, cz = proj - r;
+    ccx = cx;
+    ccz = cz;
     const n = 5;
     pts = [];
     for (let i = 0; i <= n; i++) {
@@ -1043,11 +1088,29 @@ function emitBow(E, p, F, bx0, bx1, spec, floors) {
     else facadeFlat(E, p, Fk, fs);
     if (E.lod0) f.profile(Fk, -0.02, len + 0.02, PROFILES.course.map(([z, y]) => [z, y + top - 0.22]), p.trim, 3);
   }
+  if (bow.type !== 'bay') smoothBow(f, v0, F, ccx, ccz);
   // bow lid
   const cx = (bx0 + bx1) / 2;
   for (let k = 0; k < pts.length - 1; k++) {
     const [ax, az] = pts[k], [bx, bz] = pts[k + 1];
     f.triL(F, [[cx, top, 0], [bx, top, bz], [ax, top, az]], [0, 1, 0], p.trim, [cx, 0, bx, -bz, ax, -az]);
+  }
+}
+
+/** Round-bow shading: outward-facing facet vertices get radial normals so the bow reads as a curve. */
+function smoothBow(f, v0, F, ccx, ccz) {
+  const Cx = F.px(ccx, ccz), Cz = F.pz(ccx, ccz);
+  const P = f.pos.a, Nn = f.nrm.a;
+  for (let v = v0; v < f.vcount; v++) {
+    if (Math.abs(Nn[v * 3 + 1]) > 38) continue;
+    let rx = P[v * 3] - Cx, rz = P[v * 3 + 2] - Cz;
+    const l = Math.hypot(rx, rz);
+    if (l < 1e-3) continue;
+    rx /= l;
+    rz /= l;
+    if ((Nn[v * 3] * rx + Nn[v * 3 + 2] * rz) / 127 < 0.75) continue;
+    Nn[v * 3] = Math.round(rx * 127);
+    Nn[v * 3 + 2] = Math.round(rz * 127);
   }
 }
 

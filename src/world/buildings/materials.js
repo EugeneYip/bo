@@ -68,7 +68,7 @@ export function createFacadeMaterial(arrays, shared, { lod1 = false } = {}) {
         '#include <common>',
         `#include <common>
 attribute vec4 aMat;
-uniform float uScale[16];
+uniform float uScale[19];
 varying vec2 vTexUv;
 varying vec2 vUvM;
 flat varying float vLayer;
@@ -126,11 +126,14 @@ mat3 bTangentFrame(vec3 eye_pos, vec3 surf_norm, vec2 uv) {
       )
       .replace(
         '#include <map_fragment>',
-        `vec2 bdx = dFdx(vTexUv), bdy = dFdy(vTexUv);
+        `// slight negative LOD bias keeps brick and stone crisp at street level
+vec2 bdx = dFdx(vTexUv) * 0.7, bdy = dFdy(vTexUv) * 0.7;
 vec4 texA, texB;
-if (vLayer < 3.5) {
-  texA = textureGrad(uPhotoA, vec3(vTexUv, vLayer), bdx, bdy);
-  texB = textureGrad(uPhotoB, vec3(vTexUv, vLayer), bdx, bdy);
+bool photoL = vLayer < 3.5 || vLayer > 15.5;
+float pl = vLayer > 15.5 ? vLayer - 12.0 : vLayer;
+if (photoL) {
+  texA = textureGrad(uPhotoA, vec3(vTexUv, pl), bdx, bdy);
+  texB = textureGrad(uPhotoB, vec3(vTexUv, pl), bdx, bdy);
 } else {
   texA = textureGrad(uProcA, vec3(vTexUv, vLayer - 4.0), bdx, bdy);
   texB = textureGrad(uProcB, vec3(vTexUv, vLayer - 4.0), bdx, bdy);
@@ -138,12 +141,32 @@ if (vLayer < 3.5) {
 vec3 alb = texA.rgb;
 float bLum = dot(alb, vec3(0.299, 0.587, 0.114));
 alb = mix(alb, vec3(bLum) * 1.35, vMatP.y);
+// per-building identity from the vertex tint (drives mortar tone and weathering character)
+float bId = fract(sin(dot(vColor.rgb, vec3(12.9898, 78.233, 37.719))) * 43758.5453);
+bool brickL = vLayer < 0.5 || vLayer > 15.5;
+if (brickL) {
+  // mortar: AO grooves pick up a per-building mortar colour (light lime, grey cement or dark tuck)
+  float mortar = 1.0 - smoothstep(0.42, 0.8, texA.a);
+  vec3 mortC = bId < 0.45 ? vec3(0.62, 0.58, 0.52) : (bId < 0.8 ? vec3(0.42, 0.41, 0.4) : vec3(0.2, 0.17, 0.15));
+  alb = mix(alb, mortC * 0.5, mortar * 0.55);
+}
+// macro variation: breaks texture repetition over several metres (fading, patch repairs, soot)
+float macroA = bNoise(vUvM * vec2(0.23, 0.31) + bId * 17.0);
+float macroB = bNoise(vUvM * vec2(0.9, 1.3) + 5.3);
+alb *= 0.84 + 0.24 * macroA + 0.1 * (macroB - 0.5);
+alb.r *= 1.0 + (bNoise(vUvM * 0.17 + 9.1) - 0.5) * 0.12;
 float gA = vMatP.w;
 float streak = bNoise(vec2(vUvM.x * 2.7, vWPos.y * 0.11)) * bNoise(vec2(vUvM.x * 0.61 + 3.1, vWPos.y * 0.045 + 1.7));
 float blot = bNoise(vec2(vUvM.x * 0.13, vWPos.y * 0.09) + vWPos.xz * 0.02);
 float splash = 1.0 - smoothstep(0.0, 1.3, vWPos.y);
-float dirt = gA * (smoothstep(0.25, 0.75, streak) * 0.32 + blot * 0.16 + splash * 0.22);
-alb *= 1.0 - dirt;
+float dirt = min(gA, 0.75) * (smoothstep(0.25, 0.75, streak) * 0.32 + blot * 0.16 + splash * 0.22);
+// rain drips: zones under sills and cornices carry grime > 0.75 at their top edge (per-vertex)
+float dripZ = smoothstep(0.62, 1.0, gA);
+if (dripZ > 0.0) {
+  float dn = bNoise(vec2(vUvM.x * 13.0, vWPos.y * 0.6)) * 0.7 + bNoise(vec2(vUvM.x * 31.0, vWPos.y * 1.7)) * 0.3;
+  dirt += dripZ * smoothstep(0.38, 0.72, dn) * 0.55;
+}
+alb *= 1.0 - min(dirt, 0.8);
 alb *= 1.0 - uWet * 0.3;
 diffuseColor.rgb *= alb;`,
       )
@@ -167,6 +190,10 @@ roughnessFactor = mix(roughnessFactor, 0.14, uWet * 0.85);`,
         '#include <aomap_fragment>',
         `{
   float bAO = texA.a * vMatP.z;
+  // contact occlusion where facades meet the sidewalk
+  float contact = mix(0.42, 1.0, smoothstep(0.08, 1.25, vWPos.y));
+  bAO *= contact;
+  reflectedLight.directDiffuse *= mix(1.0, contact, 0.5);
   // street-canyon bounce light (facades in shade are lit by the sunlit street and opposite walls)
   reflectedLight.indirectDiffuse += diffuseColor.rgb * uBounce;
   // night: warm wash from street lighting and shop windows, fading with height
@@ -198,6 +225,7 @@ export function createLod1DepthMaterial(shared) {
 
 // ------------------------------------------------------------------------------------------------
 const WINDOW_FRAG_PARS = /* glsl */ `
+float bldEnvMul = 1.0;
 varying vec2 vGUv;
 flat varying vec4 vGrid;
 flat varying vec4 vWin;
@@ -323,7 +351,7 @@ const WINDOW_FRAG_MAIN = /* glsl */ `
   vec2 rid = vec2(roomIdx, cid.y);
   float q0 = wh(rid + sd + 1.3), q1 = wh(rid + sd + 2.9), q2 = wh(rid + sd + 4.1), q3 = wh(rid + sd + 6.7), q4 = wh(rid + sd + 9.9);
   float RH = max(2.4, cs.y - 0.25);
-  float D = vWin2.z * (0.75 + 0.5 * q1);
+  float D = vWin2.z * (0.95 + 0.6 * q1);
   vec3 P = vec3(rx, lp.y, 0.0);
   vec3 inv = 1.0 / (d + vec3(sign(d.x) * 1e-4 + 1e-6, sign(d.y) * 1e-4 + 1e-6, 0.0));
   float tx = d.x > 0.0 ? (RW - P.x) * inv.x : -P.x * inv.x;
@@ -336,7 +364,8 @@ const WINDOW_FRAG_MAIN = /* glsl */ `
   float litP = vWin2.y;
   float lr = office ? mix(r0, rf, 0.75) : r0;
   bool lit = lr < uNight * litP;
-  if (office && rf < 0.22) lit = true;          // some office floors keep lights on all day
+  if (office && q4 < 0.22 && rf < 0.7) lit = true; // scattered offices keep lights on all day
+  if (!office && !shop && r3 > 0.86) lit = true;   // a few homes have a lamp on even by day
   if (shop || resto) lit = uNight > 0.02 || q4 < 0.85;
   if (hall) lit = uNight > 0.15 || q4 < 0.5;
   vec3 lampC = office ? vec3(0.85, 0.93, 1.0) : (q2 < 0.7 ? vec3(1.0, 0.72, 0.42) : vec3(1.0, 0.86, 0.66));
@@ -386,8 +415,10 @@ const WINDOW_FRAG_MAIN = /* glsl */ `
       if (q1 < 0.5 && abs(fl.x - RW * 0.5) < RW * 0.3 && fl.y > D * 0.25 && fl.y < D * 0.8) col = wallPalette(fract(q2 * 5.7)) * 0.6;
     }
   } else {
-    col = vec3(0.86, 0.85, 0.82);
+    col = vec3(0.6, 0.58, 0.55);
     isCeil = 1.0;
+    // crown molding line where the ceiling meets the back wall
+    if (H.z > D - 0.12) col *= 0.7;
     if (office && (fract(H.x / 1.2) < 0.08 || fract(H.z / 1.2) < 0.08)) col *= 0.8;
   }
 
@@ -420,12 +451,12 @@ const WINDOW_FRAG_MAIN = /* glsl */ `
 
   // light: daylight falling off with depth + lamps
   float depthF = clamp(H.z / D, 0.0, 1.0);
-  vec3 dayL = vec3(1.0, 0.97, 0.93) * uDayLight * (shop ? 0.4 : (office ? 0.2 : 0.14)) * (1.0 - 0.7 * depthF);
+  vec3 dayL = vec3(1.0, 0.97, 0.93) * uDayLight * (shop ? 0.45 : (office ? 0.26 : 0.22)) * (1.0 - 0.65 * depthF);
   vec3 dl = lampP - H;
   float dist2 = dot(dl, dl);
   vec3 lampL = lampC * lampI * (0.25 + 1.6 / (1.0 + 0.45 * dist2));
   if (office && lit) lampL = lampC * lampI * 0.85;
-  vec3 room = col * (dayL + lampL + vec3(0.004, 0.005, 0.008));
+  vec3 room = col * (dayL * (isCeil > 0.5 ? 0.55 : 1.0) + lampL + vec3(0.004, 0.005, 0.008));
   // ceiling fixtures
   if (lit && isCeil > 0.5) {
     if (office) {
@@ -464,25 +495,38 @@ const WINDOW_FRAG_MAIN = /* glsl */ `
   vec3 interior = mix(room, curL, cover);
 
   // ---- glass reflection ----
-  vec3 Np = normalize(N + T * (r1 - 0.5) * 0.035 + vec3(0.0, (r2 - 0.5) * 0.03, 0.0));
-  if (office) Np = N;
+  // per-pane normal jitter (old crown glass is wavy, curtain-wall panels are slightly out of plane)
+  float paneId = office ? 0.0 : step(0.5, wuv.y);
+  float j1 = wh(cid + sd + paneId * 13.1 + 21.7), j2 = wh(cid + sd + paneId * 7.3 + 33.1);
+  float jitter = office ? 0.018 : 0.045;
+  vec3 Np = normalize(N + T * (j1 - 0.5) * jitter + vec3(0.0, (j2 - 0.5) * jitter, 0.0));
+  if (!office) Np = normalize(Np + T * sin(wp.y * 9.0 + wp.x * 3.0 + seed) * 0.006);
   vec3 R = reflect(V, Np);
   float hl = length(R.xz) + 1e-4;
   float tanUp = R.y / hl;
-  vec3 sky = mix(uSkyHorizon, uSkyZenith, smoothstep(0.02, 0.7, R.y));
+  vec3 envC = mix(uSkyHorizon, uSkyZenith, smoothstep(0.02, 0.7, R.y));
+#if defined( USE_ENVMAP ) && defined( ENVMAP_TYPE_PMREM )
+  envC = textureLod(envMap, envMapRotation * R, roughnessToMip(office ? 0.02 : 0.05)).rgb * envMapIntensity;
+#endif
+  vec3 refl = envC;
+  // the street canyon: buildings across the street fill the lower part of the reflection
   float az = atan(R.x, R.z);
   float elev = (vWin2.x - vWPos.y) / 24.0;
-  float sk = wh(vec2(floor(az * 9.0 + seed * 0.1), 3.1));
-  float skyline = elev * (0.7 + 0.6 * sk);
-  vec3 refl = sky;
+  float colId = floor(az * 7.0 + seed * 0.13);
+  float ch = wh(vec2(colId, 3.1));
+  float skyline = elev * (0.55 + 0.9 * ch);
   if (tanUp < skyline) {
-    vec2 fu = vec2(az * 26.0, tanUp * 30.0);
-    float wpat = step(0.45, fract(fu.x)) * step(0.35, fract(fu.y));
-    refl = uOppColor * (0.25 + 0.75 * uDayLight) * (1.0 - 0.55 * wpat) + wpat * uNight * vec3(0.5, 0.35, 0.18) * step(0.6, wh(floor(fu) + 1.7));
+    vec3 fac = ch < 0.4 ? vec3(0.3, 0.16, 0.11) : (ch < 0.72 ? vec3(0.52, 0.47, 0.41) : vec3(0.22, 0.27, 0.32));
+    float sc = 16.0 + 20.0 * wh(vec2(colId, 7.7));
+    vec2 fu = vec2(az * sc, tanUp * sc * 1.25);
+    float wpat = step(0.42, fract(fu.x)) * step(0.32, fract(fu.y));
+    vec3 b = fac * (0.12 + 0.6 * uDayLight) * mix(vec3(1.0), vec3(0.4, 0.45, 0.55), wpat);
+    b += wpat * uNight * vec3(1.0, 0.7, 0.4) * 0.5 * step(0.62, wh(floor(fu) + colId));
+    refl = mix(envC, b, smoothstep(skyline, skyline - 0.05, tanUp) * 0.9);
   }
   if (R.y < 0.0) refl = mix(refl, uGroundRefl, smoothstep(0.0, -0.25, R.y));
   float cosT = clamp(-dot(V, Np), 0.0, 1.0);
-  float F0 = office ? 0.12 : 0.045;
+  float F0 = office ? 0.09 : 0.055;
   vec3 gtint = vec3(1.0);
   if (office) {
     if (tintIdx < 0.5) gtint = vec3(0.55, 0.68, 0.72);
@@ -492,10 +536,13 @@ const WINDOW_FRAG_MAIN = /* glsl */ `
     else gtint = vec3(0.6, 0.66, 0.66);
   }
   float Fr = F0 + (1.0 - F0) * pow(1.0 - cosT, 5.0);
-  vec3 glass = interior * gtint * 0.85 * (1.0 - Fr) + refl * Fr * mix(vec3(1.0), gtint * 1.4, office ? 0.6 : 0.0);
+  // the window reveal and lintel shade the top of the pane from the sky
+  float revealOcc = mix(0.55, 1.0, smoothstep(1.0, 0.82, wuv.y));
+  Fr = min(1.0, Fr * 1.35);
+  vec3 glass = interior * gtint * 0.9 * (1.0 - Fr) + refl * revealOcc * Fr * mix(vec3(1.0), gtint * 1.35, office ? 0.6 : 0.0);
   if (!inWin) {
     // opaque spandrel panel behind glass
-    glass = vec3(0.012) * gtint + refl * (F0 + (1.0 - F0) * pow(1.0 - cosT, 5.0)) * gtint * 1.3;
+    glass = vec3(0.012) * gtint + refl * Fr * gtint * 1.3;
   }
   // grime on lower panes
   float grime = smoothstep(0.25, 0.0, wuv.y) * 0.25 * (1.0 - float(office));
@@ -508,9 +555,10 @@ const WINDOW_FRAG_MAIN = /* glsl */ `
     totalEmissiveRadiance = lampC * lampI * 0.015;
   } else {
     diffuseColor.rgb = vec3(0.0);
-    roughnessFactor = office ? 0.05 : 0.08;
+    roughnessFactor = office ? 0.04 : 0.06;
     metalnessFactor = 0.0;
     totalEmissiveRadiance = glass;
+    bldEnvMul = 0.0; // reflection already composed above (keeps the canyon band from being washed out)
   }
 }
 `;
@@ -551,25 +599,33 @@ ${CELL_HIDE}`,
       );
     s.fragmentShader = s.fragmentShader
       .replace('#include <common>', `#include <common>\n${WINDOW_FRAG_PARS}`)
-      .replace('#include <emissivemap_fragment>', WINDOW_FRAG_MAIN);
+      .replace('#include <emissivemap_fragment>', WINDOW_FRAG_MAIN)
+      .replace(
+        '#include <envmap_physical_pars_fragment>',
+        THREE.ShaderChunk.envmap_physical_pars_fragment.replace('return envMapColor.rgb * envMapIntensity;', 'return envMapColor.rgb * envMapIntensity * bldEnvMul;'),
+      );
   };
   m.customProgramCacheKey = () => (lod1 ? 'bld-win-1' : 'bld-win-0') + (interiors ? 'i' : 'f');
   return m;
 }
 
 // ------------------------------------------------------------------------------------------------
-export function createSignMaterial(atlas, shared) {
+export function createSignMaterial(atlas, shared, { lod1 = false } = {}) {
   const m = new THREE.MeshStandardMaterial({ map: atlas.texture, roughness: 0.6, metalness: 0, side: THREE.DoubleSide });
-  m.name = 'bld-sign';
+  m.name = lod1 ? 'bld-sign-lod1' : 'bld-sign';
+  if (lod1) m.defines = { BLD_LOD1: '' };
   m.onBeforeCompile = (s) => {
     s.uniforms.uSignGlow = shared.uSignGlow;
+    s.uniforms.uCellMask = shared.uCellMask;
+    s.uniforms.uCellGrid = shared.uCellGrid;
     s.vertexShader = s.vertexShader
-      .replace('#include <common>', '#include <common>\nattribute float aGlow;\nattribute float aCell;\nvarying float vGlow;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvGlow = aGlow;');
+      .replace('#include <common>', `#include <common>\nattribute float aGlow;\nvarying float vGlow;\n${CELL_HIDE_PARS}`)
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvGlow = aGlow;')
+      .replace('#include <project_vertex>', `#include <project_vertex>\n${CELL_HIDE}`);
     s.fragmentShader = s.fragmentShader
       .replace('#include <common>', '#include <common>\nuniform float uSignGlow;\nvarying float vGlow;')
       .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += diffuseColor.rgb * vGlow * uSignGlow;');
   };
-  m.customProgramCacheKey = () => 'bld-sign';
+  m.customProgramCacheKey = () => (lod1 ? 'bld-sign-1' : 'bld-sign-0');
   return m;
 }
