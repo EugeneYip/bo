@@ -191,40 +191,68 @@ export const WATER = [
 ];
 
 // --- Landmarks ----------------------------------------------------------------
-// Builders live in world/landmarks/<id>.js and receive (ctx, def). rot = yaw in radians,
-// facing = direction the main facade faces (0 = facing south/+z, PI = facing north).
+// [landmarks] section — owned by the landmarks agent.
+// Builders live in world/landmarks/<id>.js and receive (b, def, ctx). rot = yaw in radians (three.js
+// rotation.y); in landmark-local space the main facade faces +z, so rot 0 = facade faces south,
+// PI = north, -PI/2 = west, PI/2 = east.
+// footprint {w, d}: metres along the landmark's LOCAL x / z axes (before rot), centred on pos. Every
+// entry also gets `footprintPoly` (4 world-space corners) and `bounds` (world AABB) computed below so
+// layout/buildings can keep these lots clear without re-deriving the rotation.
+// Bridge landmarks (Zakim, Longfellow) derive pos/rot from their road so towers meet the deck.
+const roadPts = (name) => ROADS.find((r) => r.name === name).pts;
+function alongRoad(name, n) {
+  // point on a mostly north-running road polyline at northing n (z = -n), plus its heading
+  const pts = roadPts(name);
+  for (let i = 1; i < pts.length; i++) {
+    const a = pts[i - 1], b = pts[i];
+    const t = (-n - a.z) / (b.z - a.z);
+    if (t >= 0 && t <= 1) return { x: a.x + (b.x - a.x) * t, z: -n, rot: Math.atan2(-(b.x - a.x), -(b.z - a.z)) };
+  }
+  return { x: pts[0].x, z: pts[0].z, rot: 0 };
+}
+const ZAKIM_MID = alongRoad('Leonard P. Zakim Bridge', 700);
+const LONGFELLOW_MID = alongRoad('Longfellow Bridge', 494);
+
 export const LANDMARKS = [
-  { id: 'statehouse', name: 'Massachusetts State House', pos: P(60, 195), rot: 0, district: 'beaconhill' },
-  { id: 'parkstreetchurch', name: 'Park Street Church', pos: P(215, 152), rot: -0.4 },
-  { id: 'soldiersmonument', name: "Soldiers and Sailors Monument", pos: P(110, -60), rot: 0 },
-  { id: 'swanboats', name: 'Swan Boats', pos: P(-275, -10), rot: 0 },
-  { id: 'washingtonstatue', name: 'George Washington Statue', pos: P(-390, 60), rot: Math.PI / 2 },
-  { id: 'trinitychurch', name: 'Trinity Church', pos: P(-630, -200), rot: Math.PI / 2 },
-  { id: 'bpl', name: 'Boston Public Library', pos: P(-760, -195), rot: -Math.PI / 2 },
-  { id: 'hancock', name: '200 Clarendon (Hancock Tower)', pos: P(-570, -290), rot: 0.5 },
-  { id: 'prudential', name: 'Prudential Tower', pos: P(-920, -210), rot: 0 },
-  { id: 'christianscience', name: 'Christian Science Mother Church', pos: P(-960, -350), rot: 0.3 },
-  { id: 'kenmoresign', name: 'Kenmore Square Sign', pos: P(-1430, 30), rot: 0.5 },
-  { id: 'fenwaypark', name: 'Fenway Park', pos: P(-1470, -240), rot: 0.2 },
-  { id: 'oldstatehouse', name: 'Old State House', pos: P(372, 255), rot: Math.PI / 2 },
-  { id: 'faneuilhall', name: 'Faneuil Hall', pos: P(505, 300), rot: Math.PI / 2 },
-  { id: 'quincymarket', name: 'Quincy Market', pos: P(615, 305), rot: Math.PI / 2 },
-  { id: 'cityhall', name: 'Boston City Hall', pos: P(395, 420), rot: 0 },
-  { id: 'customhouse', name: 'Custom House Tower', pos: P(735, 215), rot: 0 },
-  { id: 'oldnorthchurch', name: 'Old North Church', pos: P(735, 615), rot: 0.6 },
-  { id: 'tdgarden', name: 'Arena at North Station', pos: P(330, 545), rot: 0 },
-  { id: 'zakim', name: 'Leonard P. Zakim Bunker Hill Memorial Bridge', pos: P(195, 670), rot: 0 },
-  { id: 'longfellow', name: 'Longfellow Bridge', pos: P(-330, 470), rot: 0 },
-  { id: 'bunkerhill', name: 'Bunker Hill Monument', pos: P(290, 1000), rot: 0 },
-  { id: 'ussconstitution', name: 'USS Constitution', pos: P(700, 860), rot: Math.PI / 2 },
-  { id: 'mitdome', name: 'MIT Great Dome', pos: P(-950, 720), rot: Math.PI },
-  { id: 'chinatowngate', name: 'Chinatown Gate', pos: P(520, -255), rot: 0 },
-  { id: 'southstation', name: 'South Station', pos: P(760, -215), rot: -0.8 },
-  { id: 'longwharf', name: 'Long Wharf', pos: P(960, 250), rot: Math.PI / 2 },
-  { id: 'aquarium', name: 'New England Aquarium', pos: P(940, 330), rot: Math.PI / 2 },
-  { id: 'ica', name: 'Institute of Contemporary Art', pos: P(1080, -60), rot: 0 },
-  { id: 'acornstreet', name: 'Acorn Street', pos: P(-100, 210), rot: 0 },
+  { id: 'statehouse', name: 'Massachusetts State House', pos: P(75, 203), rot: 0, district: 'beaconhill', footprint: { w: 96, d: 42 } },
+  { id: 'parkstreetchurch', name: 'Park Street Church', pos: P(241, 150), rot: -Math.PI / 2, footprint: { w: 23, d: 34 } },
+  { id: 'soldiersmonument', name: 'Soldiers and Sailors Monument', pos: P(110, -60), rot: 0, footprint: { w: 16, d: 16 } },
+  { id: 'swanboats', name: 'Swan Boats', pos: P(-262, -42), rot: 0.35, footprint: { w: 30, d: 22 } },
+  { id: 'washingtonstatue', name: 'George Washington Statue', pos: P(-372, 60), rot: -Math.PI / 2, footprint: { w: 9, d: 12 } },
+  { id: 'trinitychurch', name: 'Trinity Church', pos: P(-634, -200), rot: -Math.PI / 2, footprint: { w: 52, d: 48 } },
+  { id: 'bpl', name: 'Boston Public Library', pos: P(-750, -196), rot: Math.PI / 2, footprint: { w: 74, d: 70 } },
+  { id: 'hancock', name: '200 Clarendon (Hancock Tower)', pos: P(-550, -291.5), rot: 0.5, footprint: { w: 76, d: 30 } },
+  { id: 'prudential', name: 'Prudential Tower', pos: P(-930, -197), rot: 0, footprint: { w: 120, d: 84 } },
+  { id: 'christianscience', name: 'Christian Science Mother Church', pos: P(-975, -294), rot: 0, footprint: { w: 100, d: 64 } },
+  { id: 'kenmoresign', name: 'Kenmore Square Sign', pos: P(-1405, 122), rot: 0.35, footprint: { w: 34, d: 24 } },
+  { id: 'fenwaypark', name: 'Fenway Park', pos: P(-1492, -231), rot: -0.27, footprint: { w: 172, d: 137 } },
+  { id: 'oldstatehouse', name: 'Old State House', pos: P(314, 240), rot: Math.PI / 2, footprint: { w: 17, d: 34 } },
+  { id: 'faneuilhall', name: 'Faneuil Hall', pos: P(536, 293), rot: -Math.PI / 2, footprint: { w: 25, d: 44 } },
+  { id: 'quincymarket', name: 'Quincy Market', pos: P(645, 296), rot: 0, footprint: { w: 150, d: 64 } },
+  { id: 'cityhall', name: 'Boston City Hall', pos: P(390, 418), rot: 0, footprint: { w: 66, d: 58 } },
+  { id: 'customhouse', name: 'Custom House Tower', pos: P(735, 212), rot: 0, footprint: { w: 46, d: 46 } },
+  { id: 'oldnorthchurch', name: 'Old North Church', pos: P(745.7, 633.2), rot: -2.356, footprint: { w: 21, d: 34 } },
+  { id: 'tdgarden', name: 'Arena at North Station', pos: P(335, 556), rot: 0, footprint: { w: 132, d: 76 } },
+  { id: 'zakim', name: 'Leonard P. Zakim Bunker Hill Memorial Bridge', pos: { x: ZAKIM_MID.x, z: ZAKIM_MID.z }, rot: ZAKIM_MID.rot, footprint: { w: 44, d: 170 }, deck: 14 },
+  { id: 'longfellow', name: 'Longfellow Bridge', pos: { x: LONGFELLOW_MID.x, z: LONGFELLOW_MID.z }, rot: LONGFELLOW_MID.rot, footprint: { w: 40, d: 40 }, deck: 9 },
+  { id: 'bunkerhill', name: 'Bunker Hill Monument', pos: P(300, 1010), rot: 0, footprint: { w: 36, d: 36 } },
+  { id: 'ussconstitution', name: 'USS Constitution', pos: P(722, 788), rot: -Math.PI / 2, footprint: { w: 18, d: 84 } },
+  { id: 'mitdome', name: 'MIT Great Dome', pos: P(-950, 682), rot: 0, footprint: { w: 196, d: 124 } },
+  { id: 'chinatowngate', name: 'Chinatown Gate', pos: P(670, -346.7), rot: 1.46, footprint: { w: 18, d: 5 } },
+  { id: 'southstation', name: 'South Station', pos: P(832, -287), rot: Math.PI, footprint: { w: 86, d: 100 } },
+  { id: 'longwharf', name: 'Long Wharf', pos: P(980, 250), rot: -Math.PI / 2, footprint: { w: 36, d: 150 } },
+  { id: 'aquarium', name: 'New England Aquarium', pos: P(950, 336), rot: -Math.PI / 2, footprint: { w: 46, d: 66 } },
+  { id: 'ica', name: 'Institute of Contemporary Art', pos: P(1080, -60), rot: Math.PI, footprint: { w: 62, d: 44 } },
+  { id: 'acornstreet', name: 'Acorn Street', pos: P(-111, 199), rot: 0, footprint: { w: 76, d: 44 } },
 ];
+for (const l of LANDMARKS) {
+  const c = Math.cos(l.rot || 0), s = Math.sin(l.rot || 0);
+  const { w, d } = l.footprint;
+  l.footprintPoly = [[-w / 2, -d / 2], [w / 2, -d / 2], [w / 2, d / 2], [-w / 2, d / 2]].map(([x, z]) => ({ x: l.pos.x + x * c + z * s, z: l.pos.z - x * s + z * c }));
+  const xs = l.footprintPoly.map((p) => p.x), zs = l.footprintPoly.map((p) => p.z);
+  l.bounds = { minX: Math.min(...xs), maxX: Math.max(...xs), minZ: Math.min(...zs), maxZ: Math.max(...zs) };
+}
+// [/landmarks]
 
 // --- Points of interest for the minimap / missions -----------------------------
 // kind: 'tstation' | 'coffee' | 'food' | 'shop' | 'hospital' | 'police' | 'garage' | 'landmark'
