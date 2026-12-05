@@ -159,8 +159,8 @@ export function missionsPanel(ui, ctx, onStart) {
   const pct = items.length ? Math.round((done / items.length) * 100) : 0;
   const diffLabel = ['', 'Easy', 'Medium', 'Hard'];
   const el = frag(`<section class="wf-panel wf-missions">
-    <header class="wf-panel-h"><span class="wf-eyebrow">Story</span><h2>Missions</h2>
-      <div class="wf-mprog"><span><b>${pct}%</b> complete · ${done} of ${items.length} chapters</span><i class="bar"><i style="width:${pct}%"></i></i></div>
+    <header class="wf-panel-h"><span class="wf-eyebrow">Story &amp; side jobs</span><h2>Missions</h2>
+      <div class="wf-mprog"><span><b>${pct}%</b> complete · ${done} of ${items.length} missions</span><i class="bar"><i style="width:${pct}%"></i></i></div>
     </header>
     <div class="wf-panel-body"><ol class="wf-mlist">${items
       .map((m, i) => {
@@ -184,7 +184,15 @@ export function missionsPanel(ui, ctx, onStart) {
     </div>
   </section>`);
   const dpr = Math.min(2, devicePixelRatio || 1);
-  for (const t of el.querySelectorAll('.thumb')) t.prepend(postcard(t.dataset.scene, 176, 120, dpr));
+  for (const t of el.querySelectorAll('.thumb')) {
+    // postcards are cached and shared, so each card gets its own copy
+    const src = postcard(t.dataset.scene, 176, 120, dpr);
+    const c = document.createElement('canvas');
+    c.width = src.width;
+    c.height = src.height;
+    c.getContext('2d').drawImage(src, 0, 0);
+    t.prepend(c);
+  }
   el.addEventListener('click', (e) => {
     const b = e.target.closest('[data-mission]');
     if (!b) return;
