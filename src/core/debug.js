@@ -67,13 +67,14 @@ export function installDebug(ctx) {
 
 export function applyView(ctx, v) {
   if (v.time != null) ctx.sky?.setTime?.(v.time);
-  if (v.weather) ctx.weather?.set?.(v.weather);
+  // Views are self-contained: weather and vehicle state never leak from the previous view.
+  ctx.weather?.set?.(v.weather || 'clear');
   ctx.cameraOverride = null;
   if (v.vehicle && ctx.vehicles?.spawnPlayerVehicle) {
     ctx.vehicles.spawnPlayerVehicle(v.vehicle);
-  } else if (v.player) {
-    if (ctx.vehicles?.exitPlayerVehicle) ctx.vehicles.exitPlayerVehicle(true);
-    ctx.player?.teleport?.(v.player.x, v.player.z, v.player.heading ?? 0);
+  } else {
+    if (ctx.vehicles?.current && ctx.vehicles?.exitPlayerVehicle) ctx.vehicles.exitPlayerVehicle(true);
+    if (v.player) ctx.player?.teleport?.(v.player.x, v.player.z, v.player.heading ?? 0);
   }
   if (v.camera) {
     ctx.cameraOverride = { pos: v.camera.pos, target: v.camera.target, fov: v.camera.fov };
