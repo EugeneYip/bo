@@ -1,5 +1,5 @@
 import { offsetPolylineMiter, cumLengths, pointInPoly, polyArea, polyBounds } from './geom.js';
-import { addPoly, addWall, addRows, edging, CURB } from './roadsMesh.js';
+import { addPoly, addWall, addRows, edging, bleedStrip, CURB } from './roadsMesh.js';
 import { TILE } from './roadsConst.js';
 import { fbm2 } from '../core/rng.js';
 
@@ -258,6 +258,13 @@ export function buildGround({ bat, blocks, parks, water, raisedAt, quality, ramp
     const c = blk.center || blk.prop[0];
     const tile = TILE[mat === 'yard' ? 'concrete' : mat] || 4;
     addPoly(bat.get(mat, c.x, c.z), blk.prop, blk.holes, CURB, (x, z) => [x / tile, z / tile]);
+    if (blk.kind === 'park' || blk.kind === 'garden') {
+      // granite border where the walk meets the lawn, with worn soil just inside it
+      const ring = [...blk.prop, blk.prop[0]];
+      const inw = polyArea(blk.prop) < 0 ? 1 : -1;
+      edging(bat.get('curb', c.x, c.z), ring, ring.map(() => CURB), inw);
+      bleedStrip(bat, offsetPolylineMiter(ring, inw * 0.18, 2), ring.map(() => CURB), inw, 0.45, 0.5);
+    }
   }
   // parks that are not a whole block (e.g. the Esplanade between Storrow Drive and the river)
   for (const p of parks) {
@@ -312,6 +319,8 @@ export function buildGround({ bat, blocks, parks, water, raisedAt, quality, ramp
             const eb = bat.get('curb', mid.x, mid.z);
             edging(eb, run(L), idx.map((k) => ys[k]), -1);
             edging(eb, run(R), idx.map((k) => ys[k]), 1);
+            bleedStrip(bat, offsetPolylineMiter(run(L), -0.18, 2), idx.map((k) => ys[k]), -1);
+            bleedStrip(bat, offsetPolylineMiter(run(R), 0.18, 2), idx.map((k) => ys[k]), 1);
           }
         }
         i0 = i;

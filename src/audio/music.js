@@ -211,17 +211,39 @@ export function createMusic(ac, dest, noiseBuffer) {
       const t = ac.currentTime + 0.02;
       bus.gain.cancelScheduledValues(t);
       bus.gain.setValueAtTime(Math.max(bus.gain.value, cur ? bus.gain.value : 1), t);
-      if (kind === 'complete') {
-        [62, 66, 69, 74].forEach((m, i) => I.ep(t + i * 0.09, m, 0.6, 0.9));
-        I.pad(t + 0.3, [62, 66, 69, 74], 1.6, 1);
-        I.bass(t + 0.3, 50, 1.5, 0.8);
+      if (kind === 'intro') {
+        // mission start: plucked pickup into a held IV-V lift, kick + clap on the downbeat
+        [57, 62, 66, 69, 74].forEach((m, i) => I.pluck(t + i * 0.075, m, 0.55));
+        I.kick(t + 0.42, 0.9);
+        I.clap(t + 0.42, 0.45);
+        I.pad(t + 0.42, [55, 62, 67, 71], 0.9, 0.7);
+        I.pad(t + 1.1, [57, 64, 69, 73], 1.3, 0.8);
+        I.bass(t + 0.42, 43, 0.6, 0.7);
+        I.bass(t + 1.1, 45, 1.1, 0.7);
+        I.hat(t + 0.8, 0.25);
+        I.hat(t + 0.95, 0.2);
+      } else if (kind === 'complete' || kind === 'job') {
+        // mission complete: snare-ish roll into a bright resolving cadence (shorter for side jobs)
+        const big = kind === 'complete';
+        if (big) for (let k = 0; k < 6; k++) I.clap(t + k * 0.06, 0.12 + k * 0.05);
+        const t1 = t + (big ? 0.38 : 0.05);
+        [62, 66, 69, 74, 78].slice(0, big ? 5 : 4).forEach((m, i) => I.ep(t1 + i * 0.085, m, 0.7, 0.9));
+        I.kick(t1, 1);
+        I.pad(t1 + 0.3, [62, 66, 69, 74], big ? 2.2 : 1.4, 1);
+        I.bass(t1 + 0.3, 50, big ? 2 : 1.3, 0.8);
+        if (big) {
+          I.pluck(t1 + 0.75, 81, 0.4);
+          I.pluck(t1 + 0.9, 78, 0.35);
+          I.pluck(t1 + 1.05, 86, 0.4);
+          I.hat(t1 + 0.3, 0.3, true);
+        }
       } else if (kind === 'fail') {
         [64, 60, 57].forEach((m, i) => I.ep(t + i * 0.16, m, 0.5, 0.8));
         I.bass(t + 0.32, 45, 1.2, 0.8);
       }
       if (!cur) {
         bus.gain.setValueAtTime(1, t);
-        bus.gain.setTargetAtTime(0, t + 2.6, 0.5);
+        bus.gain.setTargetAtTime(0, t + (kind === 'complete' ? 3.4 : 2.6), 0.5);
       }
     },
     /** Offline rendering / tests: schedule a song synchronously up to `seconds`. */

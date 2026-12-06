@@ -12,12 +12,17 @@ export class RoadIndex {
     const src = world?.roadGraph?.edges?.length ? edgesToRoads(world.roadGraph.edges) : ROADS;
     this.roads = src.map((r, i) => {
       const t = ROAD_TYPES[r.type] || ROAD_TYPES.street;
+      const swL = r.swL ?? t.sidewalk ?? 0, swR = r.swR ?? t.sidewalk ?? 0;
       return {
         id: i,
         name: r.name,
         type: r.type,
         w: r.width ?? t.width,
-        sw: t.sidewalk ?? 0,
+        sw: Math.max(swL, swR),
+        swL,
+        swR,
+        /** sidewalk width on side +1 (right of the polyline direction) or -1 */
+        swAt: (side) => (side > 0 ? swR : swL),
         lanes: r.lanes ?? t.lanes,
         median: t.median || 0,
         oneway: !!r.oneway,
@@ -167,7 +172,7 @@ function isEnd(R, segIdx, t) {
 
 function edgesToRoads(edges) {
   // Merge graph edges back into named roads (good enough for prop placement).
-  return edges.map((e) => ({ name: e.name, type: e.type, pts: e.pts, width: e.width, lanes: e.lanes, oneway: e.oneway, bridge: e.bridge }));
+  return edges.map((e) => ({ name: e.name, type: e.type, pts: e.pts, width: e.width, lanes: e.lanes, oneway: e.oneway, bridge: e.bridge, swL: e.verge && !e.swL && !e.swR ? e.verge : e.swL, swR: e.verge && !e.swL && !e.swR ? e.verge : e.swR }));
 }
 
 /** Corners of an intersection: points on the sidewalk between consecutive arms. */

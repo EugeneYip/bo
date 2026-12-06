@@ -63,6 +63,8 @@ export const S = {
   // stone presets store grime + 2: the shader adds granite grain (mica, feldspar, quartz) + relief
   granite: { color: 0xa3a19d, rough: 0.72, metal: 0, grime: 2.4 },
   graniteDark: { color: 0x7a7976, rough: 0.76, metal: 0, grime: 2.45 },
+  // ashlar (grime + 4): granite grain plus staggered block courses with recessed joints
+  graniteBlock: { color: 0xaeaba5, rough: 0.74, metal: 0, grime: 4.4 },
   concrete: { color: 0xa39e95, rough: 0.92, metal: 0, grime: 1 },
   rubber: { color: 0x1a1a1a, rough: 0.85, metal: 0, grime: 0.3 },
   plasticBlack: { color: 0x202224, rough: 0.55, metal: 0, grime: 0.5 },

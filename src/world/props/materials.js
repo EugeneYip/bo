@@ -16,6 +16,10 @@ export const PROP_UNIFORMS = {
   uLampGain: { value: 4.2 },
   uSignalGain: { value: 3.4 },
   uSkyColor: { value: new THREE.Color(0.55, 0.68, 0.85) },
+  // occluder fade: props between the camera and the player, close to the lens, dither out
+  uFadeCam: { value: new THREE.Vector3() },
+  uFadeTgt: { value: new THREE.Vector3() },
+  uFadeOn: { value: 0 },
 };
 
 const NOISE_GLSL = /* glsl */ `
@@ -63,6 +67,7 @@ export function createPropMaterial({ state = false, transparent = false, name = 
 attribute vec4 surf;
 varying vec4 vSurf;
 varying vec3 vObj;
+varying vec3 vPropW;
 varying float vSeed;
 #ifdef PROP_STATE
 attribute float iState;
@@ -75,8 +80,10 @@ varying float vState;
 vSurf = surf;
 vObj = position;
 #ifdef USE_INSTANCING
+vPropW = (modelMatrix * instanceMatrix * vec4(transformed, 1.0)).xyz;
 vSeed = fract(sin(dot(instanceMatrix[3].xz, vec2(12.9898, 78.233))) * 43758.5453);
 #else
+vPropW = (modelMatrix * vec4(transformed, 1.0)).xyz;
 vSeed = 0.5;
 #endif
 #ifdef PROP_STATE
@@ -93,9 +100,15 @@ uniform vec3 uLampColor;
 uniform float uLampGain;
 uniform float uSignalGain;
 uniform vec3 uSkyColor;
+uniform vec3 uFadeCam;
+uniform vec3 uFadeTgt;
+uniform float uFadeOn;
 varying vec4 vSurf;
 varying vec3 vObj;
+varying vec3 vPropW;
 varying float vSeed;
+float pBayer2(vec2 a) { a = floor(a); return fract(dot(a, vec2(0.5, a.y * 0.75))); }
+float pBayer4(vec2 a) { return pBayer2(0.5 * a) * 0.25 + pBayer2(a); }
 #ifdef PROP_STATE
 varying float vState;
 #endif
@@ -104,8 +117,19 @@ ${NOISE_GLSL}`,
       .replace(
         '#include <color_fragment>',
         /* glsl */ `#include <color_fragment>
+if (uFadeOn > 0.5) {
+  vec2 fSeg = uFadeTgt.xz - uFadeCam.xz;
+  float fL2 = max(dot(fSeg, fSeg), 1e-4);
+  vec2 fD = vPropW.xz - uFadeCam.xz;
+  float fT = dot(fD, fSeg) / fL2;
+  float fLat = length(fD - fSeg * clamp(fT, 0.0, 1.0));
+  float fade = (1.0 - smoothstep(0.75, 1.5, fLat)) * (1.0 - smoothstep(2.6, 3.8, length(fD)))
+             * step(-0.35, fT * sqrt(fL2)) * step(fT, 0.9);
+  if (fade * 0.9 > pBayer4(gl_FragCoord.xy) + 0.02) discard;
+}
 float pStone = step(1.5, vSurf.w);
-float grime = vSurf.w - 2.0 * pStone;
+float pMason = step(3.5, vSurf.w);
+float grime = vSurf.w - 2.0 * pStone - 2.0 * pMason;
 float pn1 = pNoise3(vObj * 7.0 + vSeed * 37.0);
 float pn2 = pNoise3(vObj * 31.0 + 3.7);
 float pLow = 1.0 - smoothstep(0.0, 0.55, vObj.y);
@@ -137,8 +161,27 @@ if (pStone > 0.5) {
   float gB = clamp(1.6 - length(fwidth(gq)) * 0.9, 0.0, 1.0);
   float m2 = smoothstep(0.64, 0.7, pNoise3(gq + 3.1)) * gB * (1.0 - gA * 0.6);
   c = mix(c, c * 0.55, m2 * 0.3);
-  diffuseColor.rgb = c;
   pGrain = (pMica - spar * 0.5) * 0.5 + g2 * 0.25 + cloud * 0.25;
+  if (pMason > 0.5) {
+    // ashlar courses on vertical faces: staggered blocks, tinted per block, recessed joints
+    vec3 on = cross(dFdx(vObj), dFdy(vObj));
+    on /= max(length(on), 1e-6);
+    if (abs(on.y) < 0.7) {
+      float u = abs(on.x) > abs(on.z) ? vObj.z : vObj.x;
+      float row = floor(vObj.y / 0.38);
+      float uu = u / 0.76 + row * 0.5;
+      float col = floor(uu);
+      vec2 f = vec2(fract(uu) * 0.76, fract(vObj.y / 0.38) * 0.38);
+      float jd = min(min(f.x, 0.76 - f.x), min(f.y, 0.38 - f.y));
+      float jw = 0.011 + length(fwidth(vObj)) * 0.6;
+      float joint = (1.0 - smoothstep(jw * 0.5, jw, jd)) * clamp(1.4 - length(fwidth(vObj)) * 14.0, 0.0, 1.0);
+      float tint = fract(sin(dot(vec2(row, col), vec2(12.9898, 78.233))) * 43758.5453);
+      c *= 0.9 + tint * 0.17;
+      c = mix(c, c * 0.5, joint * 0.8);
+      pGrain = pGrain * 0.6 - joint * 0.8 + smoothstep(0.0, 0.06, jd) * 0.15;
+    }
+  }
+  diffuseColor.rgb = c;
 }
 float pCh = vSurf.z;`,
       )

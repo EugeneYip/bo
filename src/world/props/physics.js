@@ -19,7 +19,7 @@ const _e = new THREE.Euler();
 // mass (kg) per knockable layer; light props are also pushed by the player on foot
 const MASS = {
   hydrant: 160, cone: 4, drum: 14, barricade: 18, compactor: 90, compactorBlue: 90, bench: 55, newsrowA: 45, newsrowB: 45, mailbox: 70,
-  meter: 25, paystation: 110, cafeTable: 12, cafeChair: 5, bike: 18, signStand: 9, aframe: 6,
+  meter: 25, paystation: 110, cafeTable: 12, cafeChair: 5, bike: 18, signStand: 9, aframe: 6, trashBags: 9,
 };
 
 export function createPropPhysics(ctx, layers, knockables, opts = {}) {
@@ -54,7 +54,7 @@ export function createPropPhysics(ctx, layers, knockables, opts = {}) {
     if (!shapes[k.layer]) continue;
     const L = layers[k.layer];
     const e = L.mats.subarray(k.id * 16, k.id * 16 + 16);
-    const item = { layer: k.layer, id: k.id, x: e[12], y: e[13], z: e[14], rot: Math.atan2(e[8], e[10]), body: null, since: 0, moved: false };
+    const item = { layer: k.layer, id: k.id, x: e[12], y: e[13], z: e[14], rot: Math.atan2(e[8], e[10]), body: null, since: 0, moved: false, slot: k.slot || null };
     items.push(item);
     const key = Math.floor(item.x / CELL) * 92821 + Math.floor(item.z / CELL);
     let c = grid.get(key);
@@ -124,6 +124,7 @@ export function createPropPhysics(ctx, layers, knockables, opts = {}) {
     }
     item.body = null;
     item.moved = false;
+    if (item.slot) item.slot.placed = true;
     layers[item.layer].hidden[item.id] = 0;
     layers[item.layer].needsRefresh = true;
     const i = active.indexOf(item);
@@ -202,6 +203,7 @@ export function createPropPhysics(ctx, layers, knockables, opts = {}) {
         if (!it.moved) {
           const d = Math.hypot(_p.x - it.x, _p.y - it.y, _p.z - it.z);
           if (d > 0.05 || !b.isSleeping()) it.moved = d > 0.05 || it.moved;
+          if (it.moved && it.slot) it.slot.placed = false; // nobody sits on a toppled bench
         }
         const far = Math.hypot(t.x - focus.x, t.z - focus.z);
         if (b.isSleeping() && !it.moved && time - it.since > 1.5) {
