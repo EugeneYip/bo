@@ -55,25 +55,44 @@ export function createCrowdRenderer(scene, lib, maxRows, opts = {}) {
   const farHeads = lib.farHeads.map((g, i) => makeMesh(g, headMat, 2, `crowd_farhead${i}`));
   const all = [...bodyMeshes.flat(), ...headMeshes.flat(), ...farHeads];
 
-  // contact shadows: one soft blob per character, a single instanced draw
-  const blobTex = (() => {
-    const N = 64, d = new Uint8Array(N * N * 4);
-    for (let y = 0; y < N; y++) {
-      for (let x = 0; x < N; x++) {
-        const u = (x + 0.5) / N * 2 - 1, v = (y + 0.5) / N * 2 - 1;
-        const r = Math.sqrt(u * u + v * v);
-        const a = Math.max(0, 1 - r);
-        d[(y * N + x) * 4 + 3] = Math.round(255 * a * a * (3 - 2 * a));
-      }
-    }
-    const t = new THREE.DataTexture(d, N, N, THREE.RGBAFormat);
-    t.magFilter = t.minFilter = THREE.LinearFilter;
-    t.needsUpdate = true;
-    return t;
-  })();
+  // contact shadows, a single instanced draw: a broad soft occlusion blob under each character and a
+  // small dark pad under each foot that fades as the foot lifts. They only darken what is beneath
+  // them (no lighting), so they read in the shade as well as in the sun.
+  const MAXB = (maxRows + 2) * 3;
   const blobGeo = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
-  const blobMat = new THREE.MeshBasicMaterial({ color: 0x000000, map: blobTex, transparent: true, opacity: 0.5, depthWrite: false, toneMapped: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
-  const blobs = new THREE.InstancedMesh(blobGeo, blobMat, maxRows + 2);
+  const blobA = new THREE.InstancedBufferAttribute(new Float32Array(MAXB), 1);
+  blobA.setUsage(THREE.DynamicDrawUsage);
+  blobGeo.setAttribute('aAlpha', blobA);
+  const blobMat = new THREE.ShaderMaterial({
+    vertexShader: /* glsl */ `
+      attribute float aAlpha;
+      varying vec2 vUv;
+      varying float vA;
+      varying float vD;
+      void main() {
+        vUv = uv * 2.0 - 1.0;
+        vA = aAlpha;
+        vec4 mv = modelViewMatrix * instanceMatrix * vec4(position, 1.0);
+        vD = -mv.z;
+        gl_Position = projectionMatrix * mv;
+      }`,
+    fragmentShader: /* glsl */ `
+      varying vec2 vUv;
+      varying float vA;
+      varying float vD;
+      void main() {
+        float q = max(0.0, 1.0 - dot(vUv, vUv));
+        float a = q * sqrt(q) * vA * (1.0 - smoothstep(32.0, 60.0, vD));
+        if (a < 0.004) discard;
+        gl_FragColor = vec4(0.0, 0.0, 0.0, a);
+      }`,
+    transparent: true,
+    depthWrite: false,
+    polygonOffset: true,
+    polygonOffsetFactor: -2,
+    polygonOffsetUnits: -2,
+  });
+  const blobs = new THREE.InstancedMesh(blobGeo, blobMat, MAXB);
   blobs.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
   blobs.frustumCulled = false;
   blobs.count = 0;
@@ -100,12 +119,18 @@ export function createCrowdRenderer(scene, lib, maxRows, opts = {}) {
       const h = lod < 2 ? headMeshes[head][lod] : farHeads[lib.heads[head].far];
       h.rows[h.n++] = row;
     },
-    /** Contact shadow at the feet: elliptical blob (sx across, sz along the heading). */
-    blob(x, y, z, heading, sx, sz) {
-      if (nb >= maxRows + 2) return;
+    /** Contact shadow: elliptical blob (sx across, sz along the heading) of peak darkness `alpha`. */
+    blob(x, y, z, heading, sx, sz, alpha = 0.45) {
+      if (nb >= MAXB) return;
       const c = Math.cos(heading), s = Math.sin(heading);
       _bm.set(c * sx, 0, s * sz, x, 0, 1, 0, y + 0.012, -s * sx, 0, c * sz, z, 0, 0, 0, 1);
+      blobA.array[nb] = alpha;
       blobs.setMatrixAt(nb++, _bm);
+    },
+    /** Pad under one foot (ground position x/z, foot `lift` in meters above its resting height). */
+    foot(x, y, z, heading, lift, scale = 1) {
+      const a = 0.5 * (1 - Math.min(1, Math.max(0, lift) / 0.13));
+      if (a > 0.03) this.blob(x, y, z, heading, 0.16 * scale, 0.32 * scale, a);
     },
     end(rowsUsed) {
       let tris = 0, calls = 0;
@@ -122,7 +147,12 @@ export function createCrowdRenderer(scene, lib, maxRows, opts = {}) {
         }
       }
       blobs.count = nb;
-      if (nb) blobs.instanceMatrix.needsUpdate = true;
+      if (nb) {
+        blobs.instanceMatrix.needsUpdate = true;
+        blobA.clearUpdateRanges();
+        blobA.addUpdateRange(0, nb);
+        blobA.needsUpdate = true;
+      }
       if (rowsUsed > 0) {
         // upload only the rows in use
         tex.needsUpdate = true;
@@ -142,7 +172,6 @@ export function createCrowdRenderer(scene, lib, maxRows, opts = {}) {
       tex.dispose();
       blobGeo.dispose();
       blobMat.dispose();
-      blobTex.dispose();
     },
   };
 }
