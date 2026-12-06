@@ -599,7 +599,7 @@ export function createUI(ctx) {
       { seconds: 11 },
     );
     st.tutorial = [
-      [16, 'map', 'Your city map', touchy ? 'Tap the map button to open the city map, then tap anywhere to drop a waypoint.' : `Press ${key('M')} for the city map. Click anywhere to drop a waypoint — the gold route will guide you.`],
+      [16, 'map', 'Your city map', touchy ? 'Tap the map button to open the city map, then tap anywhere to drop a waypoint.' : `Press ${key('M')} for the city map. Click anywhere to drop a waypoint — the blue route will guide you.`],
       [34, 'car', 'Need a ride?', touchy ? 'Walk up to a car and tap the car button to get in.' : `Walk up to a car and press ${key('F')} to get in. ${key('H')} sounds the horn.`],
       [56, 'pause', 'Make it yours', touchy ? 'Tap pause for graphics, audio and control settings.' : `${key('Esc', 'wide')} pauses the game. Graphics, audio and controls live in Settings.`],
     ];
