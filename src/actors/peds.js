@@ -15,6 +15,10 @@
 //       bottom, shoes, acc } }). Named characters never despawn or flee. handle: { id, position,
 //       heading, setPosition(x, z, heading), setAction('talk'|'listen'|'wave'|'phone'|'coffee'|'none'),
 //       walkTo(x, z) -> Promise, lookAt(x, y, z) | lookAt(null), remove() }
+//   spawnSeated({ x, z, y?, heading? | rot?, seatH?, outfit?: { role, sex, colors }, act?, seed? })
+//       -> ticket id | null (null when an ambient patron already holds that seat; ambient café and
+//       bench patrons are seated by this module itself). act: 'talk'|'listen'|'phone'|'coffee'|'feed'|'none'
+//   despawn(id)                remove a spawnSeated sitter (no-op once it has gone)
 // Events emitted: 'peds:knockdown' { ped, position }
 import * as THREE from 'three';
 import { RNG, hashString, hash2 } from '../core/rng.js';
@@ -441,6 +445,7 @@ export async function createPeds(ctx) {
     p.vx = p.vz = 0;
     p.animated = false;
     p.named = null;
+    p.ticket = 0;
     p.lookTarget = null;
     p.onArrive = null;
     p.slot = null;
@@ -681,10 +686,11 @@ export async function createPeds(ctx) {
     }
     return p;
   }
-  function spawnSitter(slot) {
+  function spawnSitter(slot, caster = null) {
     const p = freePed();
     if (!p) return null;
-    cast(p, rng.pick(slot.cafe ? ['casual', 'casual', 'student', 'tourist', 'business', 'elder'] : ['elder', 'casual', 'student', 'tourist', 'business']));
+    if (caster) caster(p);
+    else cast(p, rng.pick(slot.cafe ? ['casual', 'casual', 'student', 'tourist', 'business', 'elder'] : ['elder', 'casual', 'student', 'tourist', 'business']));
     const b = slot.bench || slot;
     const rot = b.rot ?? 0;
     const fx = -Math.sin(rot), fz = -Math.cos(rot); // the way the seat faces (model local -z)
@@ -823,7 +829,11 @@ export async function createPeds(ctx) {
     let s = benchSeats.get(b);
     if (!s) {
       const hs = hash2(Math.round(b.x * 4), Math.round(b.z * 4), 53);
-      s = [-0.42, 0.42].map((along) => ({ bench: b, along, seatH: 0.49, depth: 0.08, reach: 0.36, taken: null, partner: null, busy: false }));
+      const rot = b.rot ?? 0;
+      s = [-0.42, 0.42].map((along) => ({
+        bench: b, along, seatH: 0.49, depth: 0.08, reach: 0.36, taken: null, partner: null, busy: false,
+        x: b.x + Math.cos(rot) * along, z: b.z - Math.sin(rot) * along,
+      }));
       s[0].busy = hs < 0.6;
       s[1].busy = hs < 0.22 || (hs > 0.6 && hs < 0.74);
       s[0].partner = s[1];
@@ -832,6 +842,13 @@ export async function createPeds(ctx) {
     }
     return s;
   }
+  // gameplay-requested sitters (mission patrons), by ticket id
+  const ticketed = new Map();
+  let nextTicket = 1;
+  function seatHeld(x, z, r) {
+    for (const p of active) if (p.state === 'sit' && (p.x - x) ** 2 + (p.z - z) ** 2 < r * r) return true;
+    return false;
+  }
   const seatKnocked = (s) => (s.cafe ? !!s.cafe.hidden[s.id] : s.bench ? !s.bench.placed : false);
   const seated = (s) => s.taken && s.taken.active && s.taken.slot === s;
   /** Seat patrons on the busy chairs near the focus. viewSafe: skip chairs the camera can see up close. */
@@ -839,6 +856,7 @@ export async function createPeds(ctx) {
     if (!cand?.chairs) return;
     for (const s of cand.chairs) {
       if (!s.busy || seated(s) || seatKnocked(s) || active.length >= POOL - 4) continue;
+      if (ticketed.size && seatHeld(s.x, s.z, 0.4)) continue;
       const d = Math.hypot(s.x - fx, s.z - fz);
       if (d > 44) continue;
       if (viewSafe && d < 32 && inView(s.x, s.z, 80)) continue;
@@ -1310,7 +1328,7 @@ export async function createPeds(ctx) {
     p.z += oz;
     if (p.mode === 'path' && p.path) {
       pathPoint(p.path, p.s, PP2);
-      const hw = p.path.width / 2;
+      const hw = Math.max(0.3, p.path.width / 2 - 0.3) + 0.08;
       p.lat = clamp(p.lat + ox * -PP2.tz + oz * PP2.tx, -hw, hw);
       p.s = clamp(p.s + ox * PP2.tx + oz * PP2.tz, 0.01, p.path.len - 0.01);
     }
@@ -1337,7 +1355,9 @@ export async function createPeds(ctx) {
         const dx = p.x - pl.position.x, dz = p.z - pl.position.z, d = Math.hypot(dx, dz), m = rp + 0.36;
         if (d < m && d > 1e-4) shove(p, (dx / d) * (m - d), (dz / d) * (m - d));
       }
-      if (camNear(p)) {
+      // only walkers on a sidewalk band get pushed off the camera (the band keeps them out of the
+      // road); anyone else simply dissolves in the near-camera fade
+      if (p.mode === 'path' && camNear(p)) {
         const pts = CAM.seg ? [[CAM.x, CAM.z, 0.95], [CAM.qx, CAM.qz, 0.6]] : [[CAM.x, CAM.z, 0.95]];
         for (const [qx, qz, r] of pts) {
           const dx = p.x - qx, dz = p.z - qz, d = Math.hypot(dx, dz);
@@ -1861,6 +1881,46 @@ export async function createPeds(ctx) {
       return out;
     },
     spawnNamed,
+    /**
+     * Seat a gameplay-requested NPC: { x, z, y?, heading? (or rot), seatH?, outfit?, act?, seed? }.
+     * The seat faces local -z rotated by heading (the bench/chair convention). Returns a ticket id, or
+     * null when an ambient patron already holds that seat (ambient café and bench patrons stay owned
+     * here). The sitter stands and flees like any other when the seat is knocked over.
+     */
+    spawnSeated(o = {}) {
+      const x = +o.x, z = +o.z;
+      if (!Number.isFinite(x) || !Number.isFinite(z) || seatHeld(x, z, 0.4)) return null;
+      const slot = {
+        x, z, y: o.y ?? groundAt(x, z), rot: o.heading ?? o.rot ?? 0, seatH: o.seatH ?? 0.47,
+        depth: o.depth ?? 0.08, along: 0, reach: 0.32, taken: null, partner: null, busy: false, mission: true,
+      };
+      const preset = o.outfit || {};
+      const p = spawnSitter(slot, (q) => {
+        const keep = rng;
+        rng = new RNG(hashString('seat:' + (o.seed ?? x * 31 + z)));
+        cast(q, preset.role || rng.pick(['casual', 'student', 'tourist', 'business', 'elder']), { sex: preset.sex });
+        rng = keep;
+        for (const [k, hex] of Object.entries(preset.colors || {})) if (PAL_SLOT[k] != null) color(hex, q.pal, PAL_SLOT[k] * 4, k === 'hair' ? q.pal[7] : 1);
+      });
+      if (!p) return null;
+      if (o.act) {
+        p.act = p.actNext = o.act;
+        writeMask(p);
+      }
+      p.ticket = nextTicket++;
+      ticketed.set(p.ticket, p);
+      return p.ticket;
+    },
+    /** Remove a sitter spawned by spawnSeated (accepts the ticket id; a no-op once it has gone). */
+    despawn(id) {
+      const t = typeof id === 'object' && id ? id.ticket ?? id.id : id;
+      const p = ticketed.get(t);
+      ticketed.delete(t);
+      if (p && p.active && p.ticket === t) {
+        if (p.slot) p.slot.taken = null;
+        deactivate(p);
+      }
+    },
     knockdown,
     respawn,
     stats: () => ({ active: active.length, ...renderer.stats }),

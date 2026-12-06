@@ -528,7 +528,7 @@ export function clipPockets(pose, t, jacket = 0, only = 0) {
   for (const side of [-1, 1]) {
     if (only && side !== only) continue;
     if (jacket) setArm(pose, side, -0.3 + b * side, 0.4, 1.36, 0.22, 0.1, 0.55, 0.02, 0.7);
-    else setArm(pose, side, -0.21 + b * side, 0.3, 1.25, 0.07, 0.25, 0.55, 0.03, 0.76);
+    else setArm(pose, side, -0.292 + b * side, 0.306, 1.204, -0.196, 0.25, 0.6, 0.03, 0.669);
   }
 }
 /** Arms folded across the chest. */
