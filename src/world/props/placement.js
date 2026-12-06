@@ -698,6 +698,7 @@ export function planProps(ctx, opts = {}) {
       const fx = -Math.sin(rot), fz = -Math.cos(rot);
       const S = HEADHOUSE_SIGNS;
       sign(panels, x + fx * -S.panel.z, y + S.panel.y, z + fz * -S.panel.z, rot, S.panel.w, S.panel.h, `station:${st.name}`, 'back');
+      sign(panels, x - fx * S.back.z, y + S.back.y, z - fz * S.back.z, rot + Math.PI, S.back.w, S.back.h, `station:${st.name}`, 'back');
       for (const sx of [-1, 1]) {
         const rx = Math.cos(rot) * sx, rz = -Math.sin(rot) * sx;
         const xx = x + rx * (HEADHOUSE.w / 2 + 0.03), zz = z + rz * (HEADHOUSE.w / 2 + 0.03);
