@@ -254,6 +254,7 @@ export function createSky(ctx) {
       orig(lights, sc, cam);
       shadowStats.inPass = false;
       if (profile) ctx.engine.stats.shadowProfile = Object.entries(profile).sort((x, y) => y[1] - x[1]).slice(0, 14);
+      if (profile) ctx.engine.stats.shadowCascades = { data: sun.shadow._cascadeData.map((v) => v.toArray().map((x) => +x.toFixed(2))), half: [0, 1].map((i) => +sun.shadow.getCamera(i).right.toFixed(2)), map: sun.shadow.mapSize.toArray(), near: cam.near, far: cam.far, fov: cam.fov };
       if (shadowStats.frame !== ctx.engine.frame) {
         shadowStats.frame = ctx.engine.frame;
         shadowStats.calls = shadowStats.tris = 0;
@@ -450,7 +451,9 @@ export function createSky(ctx) {
     scene.fog.density = 0.00042 * fogScale * W.fogDensity * (1 + night * 0.4);
     FOG_UNIFORMS.wfbFogParams.x = (1 / 300) * W.fogFalloff;
     // sky fill in shadows: IBL is the only ambient term, keep it generous (shadows never crush)
-    scene.environmentIntensity = 2.35 - night * 0.8;
+    // low golden sun: less sky fill so backlit skylines read as silhouettes with contrast
+    const lowSun = (1 - smooth(elDeg, 5, 14)) * smooth(elDeg, -3, 1);
+    scene.environmentIntensity = (2.6 - night * 1.05) * (1 - 0.28 * lowSun);
     FOG_UNIFORMS.wfbFogParams.y = 0;
     FOG_UNIFORMS.wfbFogParams.z = 1;
     FOG_UNIFORMS.wfbFogParams.w = W.fogDensity > 3 ? 1 : 0.92;

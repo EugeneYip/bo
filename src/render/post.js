@@ -84,8 +84,9 @@ float gHash(vec2 p) {
 }
 void mainImage(const in vec4 inputColor, const in vec2 uv, out vec4 outputColor) {
 	vec3 c = max(inputColor.rgb, 0.0) * uExposure;
-	// white balance toward a warm afternoon
-	c *= mix(vec3(1.0), vec3(1.07, 1.0, 0.9), uWarmth);
+	// white balance toward a warm afternoon on sunlit surfaces; shade stays neutral (not brown)
+	float l0 = dot(c, vec3(0.2126, 0.7152, 0.0722));
+	c *= mix(vec3(1.0), vec3(1.07, 1.0, 0.9), uWarmth * smoothstep(0.03, 0.3, l0));
 	c = agx(c);
 	// gentle filmic S-curve around mid grey (AgX already has a soft toe and shoulder)
 	c = mix(c, c * c * (3.0 - 2.0 * c), uCurve);
@@ -94,7 +95,7 @@ void mainImage(const in vec4 inputColor, const in vec2 uv, out vec4 outputColor)
 	c *= mix(vec3(1.0), uShadowTint, 1.0 - smoothstep(0.0, 0.42, l));
 	c *= mix(vec3(1.0), uHighTint, smoothstep(0.3, 0.95, l));
 	// lifted, slightly blue blacks: shadows keep detail instead of crushing
-	c += uBlackLift * (1.0 - c) * vec3(1.0, 0.97, 0.92);
+	c += uBlackLift * (1.0 - c) * vec3(0.97, 0.99, 1.03);
 	// vibrance: lift muted colours more than already-saturated ones (controlled saturation)
 	float mx = max(c.r, max(c.g, c.b)), mn = min(c.r, min(c.g, c.b));
 	l = dot(c, vec3(0.2126, 0.7152, 0.0722));
@@ -115,8 +116,8 @@ class GradeEffect extends Effect {
         ['uShadowTint', new THREE.Uniform(new THREE.Vector3(0.95, 1.0, 1.06))],
         ['uHighTint', new THREE.Uniform(new THREE.Vector3(1.04, 1.0, 0.94))],
         ['uWarmth', new THREE.Uniform(0.5)],
-        ['uBlackLift', new THREE.Uniform(0.018)],
-        ['uCurve', new THREE.Uniform(0.36)],
+        ['uBlackLift', new THREE.Uniform(0.024)],
+        ['uCurve', new THREE.Uniform(0.28)],
         ['uVibrance', new THREE.Uniform(0.22)],
       ]),
     });
@@ -306,7 +307,7 @@ export function createPost(ctx) {
       const golden = THREE.MathUtils.smoothstep(el, -2, 4) * (1 - THREE.MathUtils.smoothstep(el, 14, 30));
       gradeU.get('uWarmth').value = 0.35 + golden * 0.45 - n * 0.35;
       api.grade.highTint.set(1.04 + golden * 0.04, 1.0, 0.94 - golden * 0.05).lerp(new THREE.Vector3(1.02, 1.0, 0.97), n);
-      api.grade.shadowTint.set(1.0, 1.0, 1.0).lerp(new THREE.Vector3(0.94, 0.98, 1.07), n);
+      api.grade.shadowTint.set(0.98, 1.0, 1.03).lerp(new THREE.Vector3(0.94, 0.98, 1.07), n);
       gradeU.get('uSaturation').value = 1.04 + golden * 0.04 - n * 0.06;
       // daytime: only the sun disc and true hot spots bloom (no halos on sunlit clear-coat)
       bloom.intensity = 0.24 + n * 0.76;

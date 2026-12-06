@@ -197,14 +197,24 @@ function makeGroundAtlas() {
   // 0: single fallen maple leaf
   g.save();
   g.translate(64, 64);
-  g.fillStyle = '#fff';
+  const lg = g.createRadialGradient(0, 4, 4, 0, 0, 58);
+  lg.addColorStop(0, '#fff');
+  lg.addColorStop(0.7, '#e8e0d6');
+  lg.addColorStop(1, '#b9ab9c');
+  g.fillStyle = lg;
   leafPath(g, 0, 54);
   g.fill();
-  g.strokeStyle = 'rgba(150,120,100,0.8)';
+  g.strokeStyle = 'rgba(120,90,70,0.75)';
   g.lineWidth = 2;
   g.beginPath();
   g.moveTo(0, 56);
   g.lineTo(0, -50);
+  // palmate side veins
+  for (const [ex, ey] of [[-34, -26], [34, -26], [-42, 6], [42, 6], [-22, 30], [22, 30]]) {
+    g.moveTo(0, 10);
+    g.quadraticCurveTo(ex * 0.4, ey * 0.4 + 6, ex, ey);
+  }
+  g.lineWidth = 1.4;
   g.stroke();
   g.restore();
   // 1: grass blades tuft
@@ -316,11 +326,14 @@ function buildTrunk(sp, rng, lod) {
   const top = sp.shape === 'cone' ? sp.cy + sp.ry * 0.8 : sp.cy + sp.ry * 0.25;
   const path = [];
   const segs = lod ? 3 : 6;
+  const wob = rng.float(0, TAU);
   for (let i = 0; i <= segs; i++) {
     const t = i / segs;
     const y = t * top;
     const flare = 1 + Math.pow(1 - Math.min(1, y / 1.1), 3) * 0.95;
-    path.push({ p: new THREE.Vector3(lean.x * t * t * 2, y, lean.z * t * t * 2), r: sp.trunkR * (1 - t * 0.78) * flare });
+    // gentle sinuous wander so the bole is never a straight cylinder
+    const wx = Math.sin(t * 4.1 + wob) * 0.05 * t, wz = Math.cos(t * 3.3 + wob) * 0.05 * t;
+    path.push({ p: new THREE.Vector3(lean.x * t * t * 2 + wx, y, lean.z * t * t * 2 + wz), r: sp.trunkR * (1 - t * 0.78) * flare });
   }
   // roots dip slightly below ground to avoid a floating look
   path[0].p.y = -0.15;
@@ -339,16 +352,19 @@ function buildTrunk(sp, rng, lod) {
   }
   if (!lod) {
     const nb = sp.branches;
+    // the first two limbs are thick scaffold leaders forking from the bole below the canopy
+    const forkA = rng.float(0, TAU);
     for (let b = 0; b < nb; b++) {
-      const a = (b / nb) * TAU + rng.float(-0.4, 0.4);
-      const h0 = sp.trunkH + rng.float(0, 1.2) + (sp.shape === 'vase' ? -0.6 : 0);
+      const major = b < 2 && sp.shape !== 'cone' && sp.shape !== 'willow';
+      const a = major ? forkA + b * Math.PI + rng.float(-0.4, 0.4) : (b / nb) * TAU + rng.float(-0.4, 0.4);
+      const h0 = major ? sp.trunkH * rng.float(0.8, 0.92) : sp.trunkH + rng.float(0, 1.2) + (sp.shape === 'vase' ? -0.6 : 0);
       const startT = h0 / top;
       const start = new THREE.Vector3(lean.x * startT * startT * 2, h0, lean.z * startT * startT * 2);
-      const elev = sp.shape === 'vase' ? rng.float(0.75, 1.0) : sp.shape === 'willow' ? rng.float(0.5, 0.8) : rng.float(0.45, 0.85);
+      const elev = major ? rng.float(0.95, 1.2) : sp.shape === 'vase' ? rng.float(0.75, 1.0) : sp.shape === 'willow' ? rng.float(0.5, 0.8) : rng.float(0.45, 0.85);
       const len = Math.max(sp.rx, sp.ry) * rng.float(0.65, 0.95);
       const dir = new THREE.Vector3(Math.cos(a) * Math.cos(elev), Math.sin(elev), Math.sin(a) * Math.cos(elev));
       const bp = [];
-      const r0 = sp.trunkR * rng.float(0.32, 0.45);
+      const r0 = sp.trunkR * (major ? rng.float(0.56, 0.68) : rng.float(0.32, 0.45));
       for (let i = 0; i <= 4; i++) {
         const t = i / 4;
         const p = start.clone().addScaledVector(dir, len * t);
@@ -741,6 +757,22 @@ export function createVegetation(ctx) {
     }
   }
 
+  // --- MIT Killian Court: a mature row along each long side of the lawn (inside the wings),
+  // the central axis to the dome left open. Court frame from the landmark: local +z = south.
+  const mit = LANDMARKS.find((l) => l.id === 'mitdome');
+  if (mit) {
+    const cr = Math.cos(mit.rot || 0), sr = Math.sin(mit.rot || 0);
+    for (const side of [-1, 1]) {
+      for (let i = 0; i < 8; i++) {
+        const lx = side * (35.5 + rng.float(-0.5, 0.5)), lz = -14 + i * 9.2 + rng.float(-0.6, 0.6);
+        const x = mit.pos.x + lx * cr + lz * sr, z = mit.pos.z - lx * sr + lz * cr;
+        const sp = pickWeighted([['elm', 3], ['oak', 2], ['redMaple', 1.4], ['sugarMaple', 1.6]]);
+        addTree(x, z, sp, rng.float(1.0, 1.2), 4.5);
+        trees[trees.length - 1].baseY = 0.24; // on the court's raised lawn
+      }
+    }
+  }
+
   // --- parks: Poisson-like dart throwing with paths and clearings
   const parkMix = {
     common: [['oak', 4], ['elm', 3], ['redMaple', 3], ['sugarMaple', 2.5], ['green', 2.5], ['pine', 1], ['ginkgo', 0.6]],
@@ -798,7 +830,8 @@ export function createVegetation(ctx) {
     if (hash2(i, 3, 77) > density) continue;
     const sl = slots[i];
     if (hash2(i, 9, 31) < 0.1) continue; // missing trees / empty pits
-    const jx = (hash2(i, 6, 2) - 0.5) * 0.8, jz = (hash2(i, 7, 3) - 0.5) * 0.8;
+    // trunks sit centred in the layout's tree grates (no jitter)
+    const jx = 0, jz = 0;
     if (!okSpacing(sl.x + jx, sl.z + jz, 3.5)) continue;
     const sp = new RNG(1000 + i).weighted(streetMix);
     addTree(sl.x + jx, sl.z + jz, sp, 0.6 + hash2(i, 5, 1) * 0.42, 3.5, true);
@@ -821,6 +854,7 @@ export function createVegetation(ctx) {
     barkMat.map = load('diff', true);
     barkMat.normalMap = load('nor_gl', false);
     barkMat.roughnessMap = load('arm', false);
+    barkMat.normalScale.set(1.7, 1.7);
   }
   patchWind(barkMat, uniforms, false);
   const leafTex = makeLeafAtlas();
@@ -891,7 +925,7 @@ export function createVegetation(ctx) {
     _q.setFromEuler(_e.set(Math.cos(leanA) * leanAmt, tr.float(0, TAU), Math.sin(leanA) * leanAmt, 'YXZ'));
     const sc = t.scale;
     const wide = tr.float(0.82, 1.2);
-    _m.compose(_v1.set(t.x, 0, t.z), _q, _v2.set(sc * wide * tr.float(0.9, 1.1), sc * tr.float(0.86, 1.18), sc * wide * tr.float(0.9, 1.1)));
+    _m.compose(_v1.set(t.x, t.baseY ?? 0, t.z), _q, _v2.set(sc * wide * tr.float(0.9, 1.1), sc * tr.float(0.86, 1.18), sc * wide * tr.float(0.9, 1.1)));
     barkMesh.setMatrixAt(t.bi, _m);
     leafMesh.setMatrixAt(t.li, _m);
     col.set(sp.palette[tr.int(0, sp.palette.length - 1)]);
@@ -965,7 +999,7 @@ export function createVegetation(ctx) {
   // (kept faint: a black decal also dims direct sun, so a strong one reads as a mushy fake shadow)
   const crownAO = new THREE.InstancedMesh(aoGeo, mkAO(0.09), N);
   trees.forEach((t, i) => {
-    const y = groundY(t.x, t.z) + 0.03;
+    const y = (t.baseY ?? groundY(t.x, t.z)) + 0.03;
     const rb = SPECIES[t.species].trunkR * t.scale * 8;
     _m.compose(_v1.set(t.x, y, t.z), _q.identity(), _v2.set(rb, 1, rb));
     baseAO.setMatrixAt(i, _m);
@@ -1129,6 +1163,7 @@ void main() {`)
   }
   const lastCover = new THREE.Vector3(1e9, 0, 0);
   const R_GRASS = 25, R_LEAF = 48;
+const LITTER = ['#c8641e', '#9c3b1a', '#d9a52a', '#7a4a26', '#b8481f', '#a8561c'].map((h) => new THREE.Color(h));
   const isStreetTree = new Set(trees.filter((t) => t.street));
 
   function rebuildCover(focus) {
@@ -1182,7 +1217,7 @@ void main() {`)
         for (const [, t] of near) {
           const street = isStreetTree.has(t);
           const radius = street ? 2.6 : t.crownR * 1.2;
-          const y = groundY(t.x, t.z) + 0.02;
+          const y = (t.baseY ?? groundY(t.x, t.z)) + 0.02;
           // leaves gather in drifts: a few cluster centres per tree, most leaves near them
           const nClusters = street ? 4 : 7;
           const perCluster = street ? 22 : 26;
@@ -1210,14 +1245,18 @@ void main() {`)
               const x = ccx + Math.cos(h2 * TAU) * rr, z = ccz + Math.sin(h2 * TAU) * rr;
               if (!street && (inWater(x, z) || roads.clearance(x, z) < 0.2)) continue;
               if (street && Math.abs(groundY(x, z) + 0.02 - cy) > 0.05) continue; // stay on the same surface
-              const sc = 0.7 + hash2(t.seed, k, 23) * 0.7;
-              _q.setFromEuler(_e.set(hash2(t.seed, k, 24) * 0.35, hash2(t.seed, k, 25) * TAU, hash2(t.seed, k, 26) * 0.35));
-              _m.compose(_v1.set(x, cy + hash2(t.seed, k, 27) * 0.012, z), _q, _v2.set(sc, sc, sc));
+              const sc = 0.6 + hash2(t.seed, k, 23) * 0.9;
+              // lying flat (only a slight tilt), any heading
+              _q.setFromEuler(_e.set((hash2(t.seed, k, 24) - 0.5) * 0.12, hash2(t.seed, k, 25) * TAU, (hash2(t.seed, k, 26) - 0.5) * 0.12));
+              _m.compose(_v1.set(x, cy + hash2(t.seed, k, 27) * 0.006, z), _q, _v2.set(sc, sc, sc));
               litterIM.setMatrixAt(li, _m);
-              const v = 0.42 + hash2(t.seed, k, 28) * 0.45;
-              col.copy(t.color).multiplyScalar(v);
+              // October litter: orange, rust, yellow, brown (never green), nudged toward a warm parent crown
+              const v = 0.55 + hash2(t.seed, k, 28) * 0.45;
+              col.copy(LITTER[Math.floor(hash2(t.seed, k, 30) * LITTER.length)]);
+              if (t.color.r > t.color.g) col.lerp(t.color, 0.35);
+              col.multiplyScalar(v);
               const age = hash2(t.seed, k, 29);
-              col.lerp(C('#5e4128'), age < 0.45 ? 0.6 : age * 0.25); // older, browned leaves
+              col.lerp(C('#5e4128'), age < 0.4 ? 0.55 : age * 0.2); // older, browned leaves
               litterIM.setColorAt(li, col);
               li++;
             }

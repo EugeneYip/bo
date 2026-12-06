@@ -104,7 +104,7 @@ float cloudField(vec2 p) {
 	float cell = texture2D(tNoise, p * 0.83).b;
 	float det = texture2D(tNoise, CR1 * p * 2.1 + 0.31).g;
 	float fine = texture2D(tNoise, p * 5.7 - 0.17).a;
-	float base = mask * 0.5 + cell * 0.3 + (field - 0.5) * 0.42 - 0.06;
+	float base = mask * 0.5 + cell * 0.3 + (field - 0.5) * 0.42 + 0.02;
 	// billowy erosion: detail eats into thin margins more than into the cores
 	return base + (det * 0.17 + fine * 0.08 - 0.12) * (1.25 - base);
 }
