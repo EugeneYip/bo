@@ -96,6 +96,18 @@ void mainImage(const in vec4 inputColor, const in vec2 uv, out vec4 outputColor)
 	c = agx(c);
 	// gentle filmic S-curve around mid grey (AgX already has a soft toe and shoulder)
 	c = mix(c, c * c * (3.0 - 2.0 * c), uCurve);
+	// toe lift: shadow detail opens up (deep shade under trees) while true black stays black
+	c += 0.3 * c * pow(1.0 - c, vec3(5.0));
+	// highlight shoulder: sunlit pale surfaces roll off instead of clipping to flat tan
+	c = c - 0.18 * max(c - 0.78, 0.0) * max(c - 0.78, 0.0) / 0.22;
+	// hue care: sickly yellow-greens toward a deeper olive, autumn reds less neon
+	{
+		float yg = smoothstep(0.02, 0.12, c.g - c.b) * smoothstep(0.1, 0.0, abs(c.r - c.g * 0.92));
+		c = mix(c, vec3(c.r * 0.97, c.g * 0.92, c.b * 0.98), yg * 0.6);
+		float rd = smoothstep(0.12, 0.35, c.r - max(c.g, c.b));
+		float lr = dot(c, vec3(0.2126, 0.7152, 0.0722));
+		c = mix(c, lr + (c - lr) * 0.82, rd);
+	}
 	// split toning: cool shadows, amber highlights (weights fade to neutral in the mids)
 	float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
 	c *= mix(vec3(1.0), uShadowTint, 1.0 - smoothstep(0.0, 0.42, l));
@@ -123,8 +135,8 @@ class GradeEffect extends Effect {
         ['uHighTint', new THREE.Uniform(new THREE.Vector3(1.04, 1.0, 0.94))],
         ['uWarmth', new THREE.Uniform(0.5)],
         ['uBlackLift', new THREE.Uniform(0.005)],
-        ['uCurve', new THREE.Uniform(0.28)],
-        ['uVibrance', new THREE.Uniform(0.22)],
+        ['uCurve', new THREE.Uniform(0.2)],
+        ['uVibrance', new THREE.Uniform(0.12)],
         ['tMeter', new THREE.Uniform(null)],
         // key = metered log2 luminance of a sunlit street frame (gain 1); shade frames open up
         ['uMeter', new THREE.Uniform(new THREE.Vector4(-3.85, 0.8, 0.95, 2.0))],
@@ -468,9 +480,9 @@ export function createPost(ctx) {
       const el = ctx.sky?.sunElevation ?? 30;
       const golden = THREE.MathUtils.smoothstep(el, -2, 4) * (1 - THREE.MathUtils.smoothstep(el, 14, 30));
       gradeU.get('uWarmth').value = 0.35 + golden * 0.45 - n * 0.35;
-      api.grade.highTint.set(1.04 + golden * 0.04, 1.0, 0.94 - golden * 0.05).lerp(new THREE.Vector3(1.02, 1.0, 0.97), n);
+      api.grade.highTint.set(1.025 + golden * 0.035, 1.0, 0.965 - golden * 0.045).lerp(new THREE.Vector3(1.02, 1.0, 0.97), n);
       api.grade.shadowTint.set(0.98, 1.0, 1.03).lerp(new THREE.Vector3(0.94, 0.98, 1.07), n);
-      gradeU.get('uSaturation').value = 1.04 + golden * 0.04 - n * 0.06;
+      gradeU.get('uSaturation').value = 1.0 + golden * 0.03 - n * 0.06;
       // daytime: only the sun disc and true hot spots bloom (no halos on sunlit clear-coat)
       // low golden sun: higher threshold and less spread, so the disc doesn't wash a third of the frame
       bloom.intensity = (0.24 - golden * 0.08) * (1 - n) + n;
@@ -483,7 +495,8 @@ export function createPost(ctx) {
         const facing = -_cf.dot(ctx.sky.sunDir);
         const k = THREE.MathUtils.smoothstep(facing, 0.25, 0.85) * (1 - THREE.MathUtils.smoothstep(el, 6, 16)) * THREE.MathUtils.smoothstep(el, -3, 0.5) * (1 - n);
         gradeU.get('uExposure').value = 1 - 0.3 * k;
-        if (ctx.sky.envIntensity != null) scene.environmentIntensity = ctx.sky.envIntensity * (1 - 0.28 * k);
+        // backlit: facades facing the camera go toward silhouette instead of evenly lit tan
+        if (ctx.sky.envIntensity != null) scene.environmentIntensity = ctx.sky.envIntensity * (1 - 0.45 * k);
       }
     },
     render(dt) {

@@ -800,8 +800,8 @@ export function createVegetation(ctx) {
 
   // --- parks: Poisson-like dart throwing with paths and clearings
   const parkMix = {
-    common: [['oak', 4], ['elm', 3], ['redMaple', 3], ['sugarMaple', 2.5], ['green', 2.5], ['pine', 1], ['ginkgo', 0.6]],
-    publicgarden: [['redMaple', 3], ['sugarMaple', 2], ['ginkgo', 1.2], ['oak', 1.2], ['green', 2], ['pine', 0.8], ['elm', 1]],
+    common: [['oak', 4], ['elm', 3], ['redMaple', 3], ['sugarMaple', 2.5], ['green', 2.5], ['ginkgo', 0.6]],
+    publicgarden: [['redMaple', 3], ['sugarMaple', 2], ['ginkgo', 1.2], ['oak', 1.2], ['green', 2], ['elm', 1]],
     esplanade: [['redMaple', 3], ['sugarMaple', 3], ['oak', 2], ['green', 2], ['elm', 1]],
     greenway: [['ginkgo', 2], ['redMaple', 2], ['sugarMaple', 2], ['green', 1.5]],
     bunkerhill: [['oak', 2], ['redMaple', 2], ['sugarMaple', 1], ['green', 1]],
@@ -853,7 +853,7 @@ export function createVegetation(ctx) {
 
   // --- street trees from the layout slots
   const slots = ctx.world?.slots?.tree || [];
-  const streetMix = [['redMaple', 3], ['sugarMaple', 2], ['ginkgo', 2], ['elm', 2], ['oak', 1.4], ['green', 2.2], ['pine', 0.3]];
+  const streetMix = [['redMaple', 3], ['sugarMaple', 2], ['ginkgo', 2], ['elm', 2], ['oak', 1.4], ['green', 2.2]];
   for (let i = 0; i < slots.length; i++) {
     if (hash2(i, 3, 77) > density) continue;
     const sl = slots[i];
@@ -1023,12 +1023,12 @@ export function createVegetation(ctx) {
   })();
   const aoGeo = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
   const mkAO = (opacity) => new THREE.MeshBasicMaterial({ map: aoTex, color: 0x000000, transparent: true, opacity, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -4 });
-  const baseAO = new THREE.InstancedMesh(aoGeo, mkAO(0.55), N);
+  const baseAO = new THREE.InstancedMesh(aoGeo, mkAO(0.68), N);
   // (kept faint: a black decal also dims direct sun, so a strong one reads as a mushy fake shadow)
   const crownAO = new THREE.InstancedMesh(aoGeo, mkAO(0.09), N);
   trees.forEach((t, i) => {
     const y = (t.baseY ?? groundY(t.x, t.z)) + 0.03;
-    const rb = SPECIES[t.species].trunkR * t.scale * 8;
+    const rb = SPECIES[t.species].trunkR * t.scale * 11;
     _m.compose(_v1.set(t.x, y, t.z), _q.identity(), _v2.set(rb, 1, rb));
     baseAO.setMatrixAt(i, _m);
     const rc = t.crownR * 2.0;
@@ -1194,6 +1194,7 @@ void main() {`)
   }
   const lastCover = new THREE.Vector3(1e9, 0, 0);
   const R_GRASS = 25, R_LEAF = 48;
+  const EDGE_TAPS = [[0.9, 0], [-0.9, 0], [0, 0.9], [0, -0.9]];
 const LITTER = ['#c8641e', '#9c3b1a', '#d9a52a', '#7a4a26', '#b8481f', '#a8561c'].map((h) => new THREE.Color(h));
   const isStreetTree = new Set(trees.filter((t) => t.street));
 
@@ -1217,12 +1218,18 @@ const LITTER = ['#c8641e', '#9c3b1a', '#d9a52a', '#7a4a26', '#b8481f', '#a8561c'
           const x = (cx + hash2(cx * 31 + i, cz, 11)) * CELL, z = (cz + hash2(cx, cz * 31 + i, 12)) * CELL;
           if (surfaceAt ? surfaceAt(x, z) !== 'grass' : inWater(x, z) || roads.clearance(x, z) < 0.3 || PATHS.some((p) => distToSegment(x, z, p[0], p[1]) < 1.6)) continue;
           const fadeOut = THREE.MathUtils.smoothstep(R_GRASS - Math.hypot(x - focus.x, z - focus.z), 0, 6);
-          const sc = (0.75 + hash2(cx + i, cz - i, 13) * 0.6) * (dc < 10 ? 1 : 1.12) * (0.35 + 0.65 * fadeOut);
+          // thin out toward paths and paving: the turf edge frays instead of stopping on a line
+          let edge = 1;
+          if (surfaceAt) for (const [ox, oz] of EDGE_TAPS) if (surfaceAt(x + ox, z + oz) !== 'grass') edge -= 0.3;
+          if (edge < 1 && hash2(cx + 5 * i, cz - 2 * i, 22) > edge + 0.15) continue;
+          const sc = (0.75 + hash2(cx + i, cz - i, 13) * 0.6) * (dc < 10 ? 1 : 1.12) * (0.35 + 0.65 * fadeOut) * (0.55 + 0.45 * Math.max(edge, 0));
           // no two clumps alike: random heading, tilt, mirroring and footprint stretch
           _e.set((hash2(i, cz, 17) - 0.5) * 0.4, hash2(cx - i, cz + i, 14) * TAU, (hash2(cx, i, 18) - 0.5) * 0.4, 'YXZ');
           _q.setFromEuler(_e);
           const mir = hash2(cx + 3 * i, cz, 19) < 0.5 ? -1 : 1, st = 0.7 + hash2(cz, cx + i, 20) * 0.7;
-          _m.compose(_v1.set(x, groundY(x, z) + 0.01, z), _q, _v2.set(sc * st * mir, sc * (0.6 + hash2(i, cx, 15) * 0.8), sc / st));
+          // farther clumps get broader, softer blades (thin sub-pixel blades alias into spikes)
+          const wb = 1 + THREE.MathUtils.smoothstep(dc, 8, 22) * 0.8;
+          _m.compose(_v1.set(x, groundY(x, z) + 0.01, z), _q, _v2.set(sc * st * mir * wb, sc * (0.55 + hash2(i, cx, 15) * 0.6), (sc / st) * wb));
           grassIM.setMatrixAt(gi, _m);
           // patchy turf: drier straw clumps in sunny patches, lush deep green in others
           const dry = hash2(cx * 7 + i, cz * 3, 16), patch = hash2(Math.floor(x / 5), Math.floor(z / 5), 21);
@@ -1489,7 +1496,7 @@ function makeBladeClump(rng) {
       if (wk > 0) {
         pos.push(cx - fx * ww, cy, cz - fz * ww, cx + fx * ww, cy, cz + fz * ww);
         nor.push(0, 1, 0, 0, 1, 0);
-        shade.push(0.3 + t * 0.7, 0.3 + t * 0.7);
+        shade.push(0.5 + t * 0.5, 0.5 + t * 0.5);
       } else {
         pos.push(cx, cy, cz);
         nor.push(0, 1, 0);

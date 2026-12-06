@@ -533,7 +533,7 @@ export function createSky(ctx) {
 
     const fogScale = q().fogDensityScale;
     // light haze: the skyline at 0.5-1.5 km keeps its contrast and silhouette
-    scene.fog.density = 0.00042 * fogScale * W.fogDensity * (1 + night * 0.4);
+    scene.fog.density = 0.00032 * fogScale * W.fogDensity * (1 + night * 0.4);
     FOG_UNIFORMS.wfbFogParams.x = (1 / 300) * W.fogFalloff;
     // sky fill in shadows: IBL is the only ambient term, keep it generous (shadows never crush)
     // (post.js trims it only while the camera looks into a low sun, so backlit skylines read as
@@ -569,7 +569,8 @@ export function createSky(ctx) {
     uniforms.uCloudSun.value.copy(cloudSun);
     // cirrus is still sunlit after ground sunset (high altitude)
     const Tc = transmittanceJS(_v.set(sd.x, Math.max(sd.y, 0) + 0.03, sd.z).normalize());
-    const cirrusI = SUN_E * exposure * 0.28 * smooth(elDeg, -6, 0.5) * (1 - W.overcast);
+    // (no streak layer at all once the sun is low: it read as white smears against a dusk sky)
+    const cirrusI = SUN_E * exposure * 0.28 * smooth(elDeg, 8, 20) * (1 - W.overcast);
     uniforms.uCirrusColor.value.setRGB(Tc[0], Tc[1] * 0.92, Tc[2] * 0.85).multiplyScalar(cirrusI / Math.max(lum(Tc), 0.05) * Math.min(1, lum(Tc) * 4 + 0.15));
     uniforms.uCloudCover.value = W.cover;
     uniforms.uCirrus.value = W.cirrus;
@@ -585,7 +586,7 @@ export function createSky(ctx) {
     // (half desaturated: a golden sun still leaves the shade fill close to neutral)
     const sl = api.sunColor.r * 0.2126 + api.sunColor.g * 0.7152 + api.sunColor.b * 0.0722;
     const facadeIrr = api.sunColor.clone().lerp(new THREE.Color(sl, sl, sl), 0.5).multiplyScalar(Math.cos(el) * smooth(elDeg, -1, 4) * (1 - W.overcast * 0.85));
-    uniforms.uBounce.value.setRGB(0.33, 0.3, 0.26).multiply(facadeIrr).multiplyScalar(0.5 / Math.PI);
+    uniforms.uBounce.value.setRGB(0.33, 0.3, 0.26).multiply(facadeIrr).multiplyScalar(0.28 / Math.PI);
 
     // environment regeneration thresholds
     if (force || lastEnv.dir.angleTo(sd) > 0.8 * DEG || Math.abs(lastEnv.night - night) > 0.04 || Math.abs(lastEnv.cover - W.cover) > 0.03 || Math.abs(lastEnv.overcast - W.overcast) > 0.03) {
