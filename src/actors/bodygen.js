@@ -347,7 +347,7 @@ export function buildBody(spec, lod = 0) {
   const parts = [];
   parts.push(buildPart({ layers, sources, bounds: { min: [-xr, -0.005, -0.3 * A.K.x], max: [xr, topY, 0.24 * A.K.x] }, h, aoSDF, falloff: 0.02 * A.K.x }));
   // hands
-  for (const side of [-1, 1]) parts.push(buildHand(rig, side, type, hero ? 'fingers' : 'mitten', hero ? 0.005 : [0.0125, 0.02, 0.032][lod]));
+  for (const side of [-1, 1]) parts.push(buildHand(rig, side, type, hero ? 'fingers' : 'mitten', hero ? 0.0042 : [0.0085, 0.016, 0.032][lod]));
   // optional accessories
   const opts = new Set(spec.opts || []);
   const accH = hero ? 0.009 : [0.02, 0.04, 0.06][lod];
@@ -508,20 +508,37 @@ export function buildHand(rig, side, type, style, h) {
   const fingers = [];
   const rot = (a, b, ang) => norm(add(a.map((v) => v * Math.cos(ang)), b, Math.sin(ang)));
   if (style === 'fingers') {
-    const offs = [0.025, 0.0085, -0.008, -0.0235], l1 = [0.042, 0.046, 0.043, 0.034], l2 = [0.038, 0.041, 0.039, 0.031], rr = [0.0086, 0.0089, 0.0084, 0.0074];
+    // relaxed cascade: three phalanges per finger, each joint a little more bent from index to pinky,
+    // so the hand at rest is softly curled (the fingers bone only adds to this)
+    const offs = [0.0245, 0.0083, -0.0079, -0.0232], len = [[0.04, 0.025, 0.02], [0.044, 0.028, 0.021], [0.041, 0.027, 0.02], [0.033, 0.021, 0.018]];
+    const rr = [0.0086, 0.0089, 0.0084, 0.0074];
+    const bend = [[0.22, 0.42, 0.24], [0.28, 0.5, 0.28], [0.33, 0.58, 0.31], [0.38, 0.66, 0.34]];
+    const fan = [0.06, 0.0, -0.05, -0.11];
     for (let i = 0; i < 4; i++) {
-      const k0 = add(add(W, d, (0.088 - (i === 3 ? 0.006 : 0)) * hs), t, offs[i] * hs);
-      const k1 = add(k0, rot(d, n, 0.3), l1[i] * hs);
-      const k2 = add(k1, rot(d, n, 0.85), l2[i] * hs);
-      fingers.push(rcone(k0, k1, rr[i] * hs, rr[i] * 0.92 * hs), rcone(k1, k2, rr[i] * 0.92 * hs, rr[i] * 0.78 * hs));
+      const df = rot(d, t, fan[i]);
+      let k = add(add(W, d, (0.088 - (i === 3 ? 0.006 : 0)) * hs), t, offs[i] * hs);
+      let ang = 0;
+      for (let j = 0; j < 3; j++) {
+        ang += bend[i][j];
+        const k2 = add(k, rot(df, n, ang), len[i][j] * hs);
+        const r0 = rr[i] * (1 - j * 0.09) * hs, r1 = rr[i] * (0.91 - j * 0.09) * hs;
+        fingers.push(rcone(k, k2, r0, r1));
+        k = k2;
+      }
     }
   } else {
-    const d2 = rot(d, n, 0.32), n2 = rot(n, d, -0.32);
-    fingers.push(obox(add(add(W, d, 0.112 * hs), n, 0.008 * hs), d2, t, n2, [0.034 * hs, 0.038 * hs, 0.0105 * hs], 0.0098 * hs));
+    // curled mitten: proximal and distal blocks bent toward the palm, thumb kept apart
+    const dA = rot(d, n, 0.38), nA = rot(n, d, -0.38);
+    const dB = rot(d, n, 1.05), nB = rot(n, d, -1.05);
+    const k0 = add(add(W, d, 0.084 * hs), t, -0.002 * hs);
+    const kA = add(k0, dA, 0.046 * hs);
+    fingers.push(obox(add(k0, dA, 0.023 * hs), dA, t, nA, [0.024 * hs, 0.037 * hs, 0.0105 * hs], 0.0095 * hs));
+    fingers.push(obox(add(kA, dB, 0.019 * hs), dB, t, nB, [0.02 * hs, 0.034 * hs, 0.009 * hs], 0.0085 * hs));
   }
-  const tb = add(add(add(W, d, 0.024 * hs), t, 0.024 * hs), n, 0.009 * hs);
-  const tm = add(tb, norm([d[0] * 0.55 + t[0] * 0.6 + n[0] * 0.45, d[1] * 0.55 + t[1] * 0.6 + n[1] * 0.45, d[2] * 0.55 + t[2] * 0.6 + n[2] * 0.45]), 0.042 * hs);
-  const tt = add(tm, norm([d[0] * 0.7 + t[0] * 0.2 + n[0] * 0.65, d[1] * 0.7 + t[1] * 0.2 + n[1] * 0.65, d[2] * 0.7 + t[2] * 0.2 + n[2] * 0.65]), 0.032 * hs);
+  const mit = style !== 'fingers';
+  const tb = add(add(add(W, d, 0.024 * hs), t, 0.026 * hs), n, 0.009 * hs);
+  const tm = add(tb, norm([d[0] * 0.5 + t[0] * 0.72 + n[0] * 0.38, d[1] * 0.5 + t[1] * 0.72 + n[1] * 0.38, d[2] * 0.5 + t[2] * 0.72 + n[2] * 0.38]), (mit ? 0.046 : 0.042) * hs);
+  const tt = add(tm, norm([d[0] * 0.78 + t[0] * 0.28 + n[0] * 0.52, d[1] * 0.78 + t[1] * 0.28 + n[1] * 0.52, d[2] * 0.78 + t[2] * 0.28 + n[2] * 0.52]), 0.032 * hs);
   const thumb = [rcone(tb, tm, 0.0125 * hs, 0.0105 * hs), rcone(tm, tt, 0.0105 * hs, 0.0088 * hs)];
   const fd = (x, y, z) => {
     let m = Infinity;
@@ -573,39 +590,65 @@ function buildScarf(A, sdf, h, rig) {
 }
 
 function buildBackpack(A, sdf, h, rig) {
+  // Daypack: rounded body with a domed top, padded bulge, zippered front pocket, webbing straps over
+  // the shoulders, a top grab handle and a dark base panel. Seams and zippers are painted per vertex.
   const k = A.K.x;
-  const y = rig.pos[B.chest * 3 + 1] + 0.02 * k;
+  const X = [1, 0, 0], Y = [0, 1, 0], Z = [0, 0, 1];
+  const y = rig.pos[B.chest * 3 + 1] + 0.0 * k;
   const bz = surfacePoint(sdf, 0, y, -1, 0.0);
-  const pack = (() => {
-    const main = obox([0, y, bz + 0.075 * k], [1, 0, 0], [0, 1, 0], [0, 0, 1], [0.14 * k, 0.21 * k, 0.07 * k], 0.05 * k);
-    const pocket = obox([0, y - 0.09 * k, bz + 0.15 * k], [1, 0, 0], [0, 1, 0], [0, 0, 1], [0.1 * k, 0.08 * k, 0.03 * k], 0.025 * k);
-    return (x, yy, z) => smin(main(x, yy, z), pocket(x, yy, z), 0.01);
-  })();
+  const zc = bz + 0.068 * k;
+  const yb = y - 0.2 * k, yt = y + 0.205 * k; // base and crown
+  const body = obox([0, y - 0.055 * k, zc], X, Y, Z, [0.135 * k, 0.15 * k, 0.058 * k], 0.05 * k);
+  const dome = ellipsoid(0, y + 0.07 * k, zc, 0.128 * k, 0.135 * k, 0.056 * k);
+  const bulge = ellipsoid(0, y - 0.03 * k, zc + 0.026 * k, 0.11 * k, 0.16 * k, 0.05 * k);
+  const pocket = obox([0, y - 0.105 * k, zc + 0.066 * k], X, Y, Z, [0.098 * k, 0.07 * k, 0.026 * k], 0.022 * k);
+  const handle = torus([0, yt - 0.006 * k, zc - 0.012 * k], 0.024 * k, 0.0065, Math.PI / 2);
+  const main = (x, yy, z) => smin(smin(body(x, yy, z), dome(x, yy, z), 0.05 * k), bulge(x, yy, z), 0.03 * k);
   const straps = [];
-  for (const s of [-1, 1]) {
-    const x = s * 0.085 * k;
-    const p0 = [x, y + 0.17 * k, bz + 0.02];
+  for (const sd of [-1, 1]) {
+    const x = sd * 0.075 * k;
+    const p0 = [x, y + 0.15 * k, bz + 0.03];
     const topY = A.N[1] - 0.005;
-    const p1 = [s * 0.1 * k, topY + 0.012, 0.0];
-    const fy = y + 0.1 * k;
-    const p2 = [s * 0.11 * k, fy, surfacePoint(sdf, s * 0.11 * k, fy, 1, 0.006)];
-    const p3 = [s * 0.13 * k, y - 0.12 * k, surfacePoint(sdf, s * 0.165 * k, y - 0.12 * k, 1, 0.0) + 0.04 * k];
-    const sh = [s * 0.11 * k, A.N[1] - 0.03, surfacePoint(sdf, s * 0.11 * k, A.N[1] - 0.03, 1, 0.006)];
-    straps.push(rcone(p0, p1, 0.012, 0.012, 0.35, [0, 1, 0]), rcone(p1, sh, 0.012, 0.012, 0.35, [0, 1, 0]), rcone(sh, p2, 0.012, 0.012, 0.35, [0, 0, 1]), rcone(p2, p3, 0.01, 0.01, 0.4, [0, 0, 1]), rcone(p3, [s * 0.12 * k, y - 0.17 * k, bz + 0.03], 0.01, 0.01));
+    const p1 = [sd * 0.095 * k, topY + 0.014, 0.0];
+    const fy = y + 0.08 * k;
+    const p2 = [sd * 0.105 * k, fy, surfacePoint(sdf, sd * 0.105 * k, fy, 1, 0.006)];
+    const p3 = [sd * 0.125 * k, y - 0.13 * k, surfacePoint(sdf, sd * 0.16 * k, y - 0.13 * k, 1, 0.0) + 0.035 * k];
+    const sh = [sd * 0.105 * k, A.N[1] - 0.03, surfacePoint(sdf, sd * 0.105 * k, A.N[1] - 0.03, 1, 0.007)];
+    straps.push(
+      rcone(p0, p1, 0.013, 0.013, 0.3, [0, 1, 0]), rcone(p1, sh, 0.013, 0.013, 0.3, [0, 1, 0]),
+      rcone(sh, p2, 0.013, 0.012, 0.3, [0, 0, 1]), rcone(p2, p3, 0.009, 0.009, 0.35, [0, 0, 1]),
+      rcone(p3, [sd * 0.12 * k, yb + 0.03 * k, bz + 0.03], 0.008, 0.008),
+    );
   }
-  const sd = (x, yy, z) => {
-    let m = Infinity;
-    for (const s of straps) m = Math.min(m, s(x, yy, z));
+  const strapD = (x, yy, z) => {
+    let m = handle(x, yy, z);
+    for (const st of straps) m = Math.min(m, st(x, yy, z));
     return m;
   };
+  const zipZ = zc + 0.03 * k; // main zipper runs over the crown and down the sides
   return buildPart({
     layers: [
-      { d: pack, region: REGION.ACC, mat: MAT.CANVAS, paint: (x, yy, z, res) => (res.shade = Math.abs(yy - (y + 0.05 * k)) < 0.006 ? 0.55 : 1) },
-      { d: sd, region: REGION.ACC, mat: MAT.CANVAS, shade: 0.45 },
+      { d: strapD, region: REGION.BLACK, mat: MAT.CANVAS },
+      {
+        d: pocket, region: REGION.ACC, mat: MAT.CANVAS, shade: 0.9,
+        paint: (x, yy, z, res) => {
+          const top = y - 0.105 * k + 0.07 * k;
+          if (Math.abs(yy - (top - 0.012 * k)) < 0.0055 && z > zc + 0.07 * k) res.shade = 0.4; // pocket zipper
+          else if (Math.abs(Math.abs(x) - 0.094 * k) < 0.005) res.shade = 0.72; // side seams
+        },
+      },
+      {
+        d: main, region: REGION.ACC, mat: MAT.CANVAS,
+        paint: (x, yy, z, res) => {
+          if (yy < yb + 0.035 * k) { res.region = REGION.BLACK; return; } // base panel
+          if (yy > y - 0.08 * k && Math.abs(z - zipZ) < 0.0055) res.shade = 0.42; // main zipper
+          else if (Math.abs(z - (zc - 0.04 * k)) < 0.0045) res.shade = 0.7; // back-panel piping
+        },
+      },
     ],
     sources: [],
-    bounds: { min: [-0.2 * k, y - 0.27 * k, -0.2 * k], max: [0.2 * k, A.N[1] + 0.06, bz + 0.22 * k] },
-    h,
+    bounds: { min: [-0.2 * k, yb - 0.08 * k, -0.2 * k], max: [0.2 * k, A.N[1] + 0.06, bz + 0.2 * k] },
+    h: h <= 0.02 ? Math.min(h, 0.011) : h,
     opt: OPT.BACKPACK,
     rigid: B.chest,
   });
