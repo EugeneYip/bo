@@ -1,7 +1,7 @@
 // Shared constants for the street builders (no three.js / browser dependencies).
 
 /** Texture tile sizes in metres. */
-export const TILE = { asphalt: 5, brick: 1.6, concrete: 3, cobble: 2.4, grass: 3.5, granite: 1.2, path: 4 };
+export const TILE = { asphalt: 5, brick: 1.6, concrete: 3, cobble: 2.4, grass: 3.5, granite: 1.2, path: 3, plaza: 1.6, curb: 2.2 };
 
 /** Decal atlas (4x4 cells of 256 px): manhole, drain, patch, arrows, tree pit, tactile, medallion... */
 export const DECAL = {

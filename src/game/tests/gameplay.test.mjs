@@ -107,14 +107,14 @@ await withGame('paused=1&save=1&newgame=1&quality=low&autostart=1', async ({ pag
     const M = __game.ctx.missions, G = M.game, r = () => M.active;
     const at = r().data.at;
     G.teleport(at.x, at.z, 0);
-    __game.advance(0.25); // reach the bandstand: the hug conversation is next
+    __game.advance(0.25); // reach Dot by the Frog Pond: the hug conversation is next
     const st0 = { type: r().step.type, npc: !!r().data.npc };
     G.teleport(at.x + 15, at.z, 0); // walk off before it starts
     __game.advance(4);
     const far = { talking: r().data.talking, conv: r().data.conv, inRange: M.talkTarget?.inRange };
     let car = null;
     if (__game.ctx.vehicles?.spawnPlayerVehicle) {
-      __game.ctx.vehicles.spawnPlayerVehicle({ x: at.x + 2, z: at.z, heading: 0, model: 'sedan' });
+      __game.ctx.vehicles.spawnPlayerVehicle({ x: at.x + 7, z: at.z, heading: 0, model: 'sedan' });
       __game.advance(4);
       car = { talking: r().data.talking, conv: r().data.conv };
       __game.ctx.vehicles.exitPlayerVehicle(false);
