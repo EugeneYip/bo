@@ -107,6 +107,35 @@ const FAR_SHADOW_FN = /* glsl */ `
 	#endif
 `;
 
+const SUN_SMOOTH_FN = /* glsl */ `
+		#if defined( SHADOWMAP_TYPE_PCF )
+		float getSunShadowSmooth( sampler2DShadow shadowMap, vec2 shadowMapSize, float shadowIntensity, float shadowBias, float shadowRadius, vec4 shadowCoord ) {
+			float shadow = 1.0;
+			shadowCoord.xyz /= shadowCoord.w;
+			#ifdef USE_REVERSED_DEPTH_BUFFER
+				shadowCoord.z -= shadowBias;
+			#else
+				shadowCoord.z += shadowBias;
+			#endif
+			bool inFrustum = shadowCoord.x >= 0.0 && shadowCoord.x <= 1.0 && shadowCoord.y >= 0.0 && shadowCoord.y <= 1.0;
+			if ( inFrustum && shadowCoord.z <= 1.0 ) {
+				vec2 d = ( shadowRadius * 0.62 ) / shadowMapSize;
+				vec3 c = shadowCoord.xyz;
+				shadow = (
+					texture( shadowMap, vec3( c.xy + vec2( -d.x, -d.y ), c.z ) ) + texture( shadowMap, vec3( c.xy + vec2( d.x, -d.y ), c.z ) ) +
+					texture( shadowMap, vec3( c.xy + vec2( -d.x, d.y ), c.z ) ) + texture( shadowMap, vec3( c.xy + vec2( d.x, d.y ), c.z ) ) +
+					2.0 * ( texture( shadowMap, vec3( c.xy + vec2( 0.0, -d.y ), c.z ) ) + texture( shadowMap, vec3( c.xy + vec2( 0.0, d.y ), c.z ) ) +
+					texture( shadowMap, vec3( c.xy + vec2( -d.x, 0.0 ), c.z ) ) + texture( shadowMap, vec3( c.xy + vec2( d.x, 0.0 ), c.z ) ) ) +
+					4.0 * texture( shadowMap, vec3( c.xy, c.z ) )
+				) * ( 1.0 / 16.0 );
+			}
+			return mix( 1.0, shadow, shadowIntensity );
+		}
+		#else
+		#define getSunShadowSmooth getShadow
+		#endif
+`;
+
 let installed = false;
 
 export function installShaderChunks() {
@@ -121,7 +150,10 @@ export function installShaderChunks() {
   // far shadow blend: rename the CSM lookup and wrap it
   let sp = C.shadowmap_pars_fragment;
   if (sp.includes('float getSunShadow(')) {
-    sp = sp.replace('float getSunShadow(', 'float getSunShadowCSM(');
+    // smooth sun filter: a 3x3 tent of hardware-bilinear taps (no rotated-disk noise, no
+    // stair-steps on railings and awning edges)
+    sp = sp.replace('float getSunShadow(', SUN_SMOOTH_FN + '\n\t\tfloat getSunShadowCSM(');
+    sp = sp.replace('float cascadeShadow = getShadow(', 'float cascadeShadow = getSunShadowSmooth(');
     // per-cascade bias: outer cascades have larger texels, so scale normal/depth bias with the
     // cascade index (kills acne on pilasters, domes and other surfaces grazing the sun)
     sp = sp

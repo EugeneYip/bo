@@ -39,6 +39,88 @@ const smooth = THREE.MathUtils.smoothstep;
 const lerp = THREE.MathUtils.lerp;
 
 const FAR_CASTER_LAYER = 6;
+const DBG = new Set(typeof location !== 'undefined' ? (new URLSearchParams(location.search).get('skydbg') || '').split(',') : []);
+
+// Cascade fit for the sun (a copy of SunLightShadow.updateMatrices with a tunable split): the
+// stock split averages uniform and logarithmic (lambda 0.5); leaning logarithmic gives the near
+// cascade, where railings, awnings and leaves cast at street level, ~1.6x the texel density.
+const _lo = new THREE.Matrix4(), _vl = new THREE.Matrix4(), _ld = new THREE.Vector3(), _up = new THREE.Vector3(), _ce = new THREE.Vector3();
+const _nc = [0, 1, 2, 3].map(() => new THREE.Vector3()), _fc = [0, 1, 2, 3].map(() => new THREE.Vector3()), _cc = [...Array(8)].map(() => new THREE.Vector3());
+function fitSunCascades(sh, light, viewCamera, lambda) {
+  if (viewCamera === undefined) return;
+  const N = sh._cameras.length, fade = 0.1;
+  const insetX = Math.min(0.25, (Math.ceil(sh.radius) + 1) / sh.mapSize.x), insetY = Math.min(0.25, (Math.ceil(sh.radius) + 1) / sh.mapSize.y);
+  for (let i = 0; i < N; i++) sh._viewports[i].set(i + insetX, insetY, 1 - 2 * insetX, 1 - 2 * insetY);
+  const resX = sh.mapSize.x * (1 - 2 * insetX), resY = sh.mapSize.y * (1 - 2 * insetY), res = Math.min(resX, resY);
+  const cam = sh.camera, near = viewCamera.near, far = Math.max(near + 1e-6, Math.min(cam.far, viewCamera.far));
+  const splits = sh._cascadeSplits;
+  splits[0] = near;
+  for (let i = 1; i < N; i++) {
+    const a = i / N;
+    splits[i] = (near + (far - near) * a) * (1 - lambda) + (near > 0 ? near * Math.pow(far / near, a) : near + (far - near) * a) * lambda;
+  }
+  splits[N] = far;
+  _ld.setFromMatrixPosition(light.matrixWorld).negate().normalize();
+  _up.set(0, 1, 0);
+  if (Math.abs(_up.dot(_ld)) > 0.99) _up.set(0, 0, 1);
+  _lo.lookAt(_ce.set(0, 0, 0), _ld, _up);
+  _vl.copy(_lo).transpose().multiply(viewCamera.matrixWorld);
+  const zNear = viewCamera.reversedDepth ? 1 : viewCamera.coordinateSystem === THREE.WebGPUCoordinateSystem ? 0 : -1;
+  let maxZ = -Infinity;
+  for (let i = 0; i < 4; i++) {
+    const x = i === 0 || i === 1 ? 1 : -1, y = i === 0 || i === 3 ? 1 : -1;
+    const nc = _nc[i].set(x, y, zNear).applyMatrix4(viewCamera.projectionMatrixInverse);
+    const fc = _fc[i];
+    if (viewCamera.isPerspectiveCamera) fc.copy(nc).multiplyScalar(far / near);
+    else fc.set(nc.x, nc.y, -far);
+    nc.applyMatrix4(_vl);
+    fc.applyMatrix4(_vl);
+    maxZ = Math.max(maxZ, nc.z, fc.z);
+  }
+  maxZ += far;
+  const sNear = cam.near;
+  for (let i = 0; i < N; i++) {
+    const cNear = i === 0 ? splits[0] : sh._cascadeData[i - 1].z, cFar = splits[i + 1];
+    const fadeStart = cFar - fade * (cFar - splits[i]);
+    sh._cascadeData[i].set(i === 0 ? -1e10 : cNear, cFar, fadeStart, 0);
+    const na = (cNear - near) / (far - near), fa = (cFar - near) / (far - near);
+    _ce.set(0, 0, 0);
+    for (let j = 0; j < 4; j++) {
+      _cc[j * 2].lerpVectors(_nc[j], _fc[j], na);
+      _cc[j * 2 + 1].lerpVectors(_nc[j], _fc[j], fa);
+      _ce.add(_cc[j * 2]).add(_cc[j * 2 + 1]);
+    }
+    _ce.multiplyScalar(1 / 8);
+    let r2 = 0, minZ = Infinity;
+    for (let j = 0; j < 8; j++) {
+      r2 = Math.max(r2, _cc[j].distanceToSquared(_ce));
+      minZ = Math.min(minZ, _cc[j].z);
+    }
+    let radius = Math.sqrt(r2);
+    if (res > 1) {
+      radius /= 1 - 1 / res;
+      const tx = (2 * radius) / resX, ty = (2 * radius) / resY;
+      _ce.x = Math.round(_ce.x / tx) * tx;
+      _ce.y = Math.round(_ce.y / ty) * ty;
+    }
+    _ce.z = maxZ + sNear;
+    _ce.applyMatrix4(_lo);
+    const cc = sh._cameras[i];
+    cc.position.copy(_ce);
+    cc.quaternion.setFromRotationMatrix(_lo);
+    cc.left = -radius;
+    cc.right = radius;
+    cc.top = radius;
+    cc.bottom = -radius;
+    cc.near = sNear;
+    cc.far = maxZ - minZ + 2 * sNear;
+    cc.coordinateSystem = cam.coordinateSystem;
+    cc._reversedDepth = cam.reversedDepth;
+    cc.updateProjectionMatrix();
+    cc.updateMatrixWorld();
+    sh._updateMatrix(cc, sh._matrices[i], sh._frustums[i], sh._viewports[i]);
+  }
+}
 // debug: ?nocasterpolicy renders every caster into every shadow pass (for before/after numbers)
 const NO_CASTER_POLICY = typeof location !== 'undefined' && new URLSearchParams(location.search).has('nocasterpolicy');
 
@@ -78,6 +160,7 @@ export function createSky(ctx) {
   sun.shadow.bias = -0.00012;
   sun.shadow.normalBias = 0.07;
   sun.shadow.radius = 1.6;
+  if (typeof sun.shadow._updateMatrix === 'function' && sun.shadow._cascadeSplits) sun.shadow.updateMatrices = (light, vc) => fitSunCascades(sun.shadow, light, vc, 0.68);
   // cascades render layer 0 (default) + layer 5 (shadow-only proxies, e.g. simplified tree crowns)
   sun.shadow.camera.layers.set(0);
   sun.shadow.camera.layers.enable(5);
@@ -128,7 +211,7 @@ export function createSky(ctx) {
       sun.shadow.map = null;
     }
     sun.shadow.camera.far = s.shadowDistance;
-    sun.castShadow = s.shadows;
+    sun.castShadow = s.shadows && !DBG.has('noshadow');
     setupFarShadow();
   }
   applyQuality();
@@ -454,6 +537,7 @@ export function createSky(ctx) {
     // low golden sun: less sky fill so backlit skylines read as silhouettes with contrast
     const lowSun = (1 - smooth(elDeg, 5, 14)) * smooth(elDeg, -3, 1);
     scene.environmentIntensity = (2.6 - night * 1.05) * (1 - 0.28 * lowSun);
+    if (DBG.has('noenv')) scene.environmentIntensity = 0;
     FOG_UNIFORMS.wfbFogParams.y = 0;
     FOG_UNIFORMS.wfbFogParams.z = 1;
     FOG_UNIFORMS.wfbFogParams.w = W.fogDensity > 3 ? 1 : 0.92;

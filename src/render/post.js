@@ -20,7 +20,7 @@ import { N8AOPostPass } from 'n8ao';
 //   EffectPass(bloom, grade: AgX tone map + warm autumn grade + dither, vignette) -> SMAA/FXAA
 // Replaces ctx.engine.renderFn. Contract:
 //   ctx.post.composer               the EffectComposer
-//   ctx.post.setEnabled(name, bool) name in 'ao' | 'bloom' | 'vignette' | 'smaa' | 'grade'
+//   ctx.post.setEnabled(name, bool) name in 'ao' | 'bloom' | 'vignette' | 'smaa' | 'grade' | 'sharpen'
 //   ctx.post.grade                  grade uniforms (exposure, saturation, contrast, warmth, ...)
 //   ctx.post.addPass(pass, slot)    slot 'afterAO' (default) — passes that need scene colour/depth
 //   ctx.post.ao / bloom             the underlying effect objects (tuning)
@@ -152,6 +152,33 @@ void mainImage(const in vec4 inputColor, const in vec2 uv, const in float depth,
 	outputColor = vec4(uShaftColor * (acc / float(N)) * fall * uStrength, 0.0);
 }`;
 
+// Contrast-adaptive sharpening (after AA): restores the crispness MSAA/SMAA soften, strongest on
+// low-contrast detail (far signs, cars), backing off on edges that are already hard.
+const SHARPEN_FRAG = /* glsl */ `
+uniform float uSharp;
+void mainImage(const in vec4 inputColor, const in vec2 uv, out vec4 outputColor) {
+	vec3 a = texture2D(inputBuffer, uv + vec2(0.0, -texelSize.y)).rgb;
+	vec3 b = texture2D(inputBuffer, uv + vec2(-texelSize.x, 0.0)).rgb;
+	vec3 c = inputColor.rgb;
+	vec3 d = texture2D(inputBuffer, uv + vec2(texelSize.x, 0.0)).rgb;
+	vec3 e = texture2D(inputBuffer, uv + vec2(0.0, texelSize.y)).rgb;
+	vec3 mn = min(min(min(a, b), min(d, e)), c);
+	vec3 mx = max(max(max(a, b), max(d, e)), c);
+	vec3 amp = sqrt(clamp(min(mn, 1.0 - mx) / max(mx, 1e-4), 0.0, 1.0));
+	vec3 w = -amp * mix(0.125, 0.2, uSharp);
+	outputColor = vec4(clamp((c + (a + b + d + e) * w) / (1.0 + 4.0 * w), 0.0, 1.0), inputColor.a);
+}`;
+
+class SharpenEffect extends Effect {
+  constructor() {
+    super('SharpenEffect', SHARPEN_FRAG, {
+      blendFunction: BlendFunction.SRC,
+      attributes: EffectAttribute.CONVOLUTION,
+      uniforms: new Map([['uSharp', new THREE.Uniform(0.45)]]),
+    });
+  }
+}
+
 class SunShaftsEffect extends Effect {
   constructor() {
     super('SunShaftsEffect', SHAFT_FRAG, {
@@ -198,6 +225,8 @@ export function createPost(ctx) {
   });
   const grade = new GradeEffect();
   const shafts = new SunShaftsEffect();
+  const sharpen = new SharpenEffect();
+  let sharpPass = null;
   const shaftU = shafts.uniforms;
   let shaftsOn = false;
   const vignette = new VignetteEffect({ offset: 0.35, darkness: 0.3 });
@@ -205,7 +234,7 @@ export function createPost(ctx) {
   const fxaa = new FXAAEffect();
 
   const extra = { afterAO: [] };
-  const enabled = { ao: true, bloom: true, vignette: true, smaa: true, grade: true };
+  const enabled = { ao: true, bloom: true, vignette: true, smaa: true, grade: true, sharpen: true };
   // debug: ?postoff=ao,bloom disables passes for A/B captures
   if (typeof location !== 'undefined') for (const k of (new URLSearchParams(location.search).get('postoff') || '').split(',')) if (k in enabled) enabled[k] = false;
   let mainPass = null, aaPass = null;
@@ -224,6 +253,8 @@ export function createPost(ctx) {
     composer.removeAllPasses();
     releasePass(mainPass);
     releasePass(aaPass);
+    releasePass(sharpPass);
+    sharpPass = null;
     composer.addPass(renderPass);
     if (s.ao && enabled.ao) {
       const hi = s.name === 'high' || s.name === 'ultra';
@@ -244,6 +275,11 @@ export function createPost(ctx) {
       aaPass = new EffectPass(camera, s.smaa ? smaa : fxaa);
       composer.addPass(aaPass);
     } else aaPass = null;
+    if (s.name !== 'low' && enabled.sharpen) {
+      sharpen.uniforms.get('uSharp').value = s.name === 'medium' ? 0.3 : 0.45;
+      sharpPass = new EffectPass(camera, sharpen);
+      composer.addPass(sharpPass);
+    }
     composer.setSize(undefined, undefined, false);
   }
 

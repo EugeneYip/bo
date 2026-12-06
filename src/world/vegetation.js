@@ -1362,7 +1362,7 @@ const LITTER = ['#c8641e', '#9c3b1a', '#d9a52a', '#7a4a26', '#b8481f', '#a8561c'
     lastLod.copy(cp);
     const s2 = ctx.quality.settings;
     const tier = s2.name;
-    const near = tier === 'low' ? 35 : tier === 'medium' ? 50 : tier === 'ultra' ? 95 : 70;
+    const near = tier === 'low' ? 32 : tier === 'medium' ? 45 : tier === 'ultra' ? 85 : 58;
     const mid = tier === 'low' ? 90 : tier === 'medium' ? 130 : tier === 'ultra' ? 240 : 170;
     const far = s2.drawDistance;
     for (const t of trees) {
