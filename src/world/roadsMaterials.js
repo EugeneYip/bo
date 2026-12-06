@@ -1101,6 +1101,7 @@ export function createMaterials(ctx) {
   overlay(brick);
   overlay(concrete);
   overlay(plaza, -0.5, -1.5);
+  overlay(yard, 1, 4); // block fill yields to parks / plazas drawn on top of it
   overlay(parking, -0.5, -1.5);
   overlay(curb, -1.5, -4);
   overlay(gutter, -1, -3);

@@ -97,7 +97,7 @@ export const ROADS = [
   { name: 'Causeway Street', type: 'avenue', pts: line([-60, 548], [60, 530], [190, 512], [330, 505], [480, 498]) },
   { name: 'New Sudbury Street', type: 'street', pts: line([300, 335], [318, 440], [375, 470], [430, 465], [472, 411]) },
   { name: 'Court Street', type: 'street', pts: line([300, 335], [350, 232]) },
-  { name: 'Leonard P. Zakim Bridge', type: 'bridge', pts: line([190, 512], [195, 600], [205, 700], [215, 840]), bridge: { deck: 14, structure: 'landmark' }, width: 24, lanes: 6, sidewalk: [0, 0] }, // deck structure built by landmarks/zakim.js
+  { name: 'Leonard P. Zakim Bridge', type: 'bridge', pts: line([190, 512], [195, 600], [205, 700], [215, 840]), bridge: { deck: 9, mainSpan: [610, 780] }, width: 24, lanes: 6, sidewalk: [0, 0] }, // level cable-stayed span between the towers; towers, stays and girders by landmarks/zakim.js
   { name: 'North Washington Street', type: 'avenue', pts: line([472, 411], [480, 498]) },
   { name: 'Charlestown Bridge', type: 'bridge', pts: line([480, 498], [497, 640], [518, 840]), bridge: { deck: 8 } },
 

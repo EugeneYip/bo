@@ -1,4 +1,4 @@
-import { offsetPolylineMiter, cumLengths, pointInPoly, polyArea, polyBounds } from './geom.js';
+import { offsetPolylineMiter, cumLengths, pointInPoly, polyArea, polyBounds, closestOnPolyline } from './geom.js';
 import { addPoly, addWall, addRows, edging, bleedStrip, CURB } from './roadsMesh.js';
 import { TILE } from './roadsConst.js';
 import { fbm2 } from '../core/rng.js';
@@ -266,13 +266,36 @@ export function buildGround({ bat, blocks, parks, water, raisedAt, quality, ramp
       bleedStrip(bat, offsetPolylineMiter(ring, inw * 0.18, 2), ring.map(() => CURB), inw, 0.45, 0.5);
     }
   }
-  // parks that are not a whole block (e.g. the Esplanade between Storrow Drive and the river)
+  // parks that are not a whole block: inside a raised block (Killian Court, City Hall Plaza) they sit
+  // on the block top over the yard fill; elsewhere (the Esplanade) at street level
   for (const p of parks) {
     if (parkBlock.has(p.id)) continue;
-    const mat = p.kind === 'plaza' ? 'plazaLow' : p.kind === 'parking' ? 'parkingLow' : 'grassLow';
-    const c = p.poly[0];
+    const cx = p.poly.reduce((a, q) => a + q.x, 0) / p.poly.length, cz = p.poly.reduce((a, q) => a + q.z, 0) / p.poly.length;
+    const top = raisedAt(cx, cz);
+    const kind = p.kind === 'plaza' ? 'plaza' : p.kind === 'parking' ? 'parking' : 'grass';
+    const mat = top ? kind : `${kind}Low`;
+    // keep a raised park inside its host block (never over the sidewalk or the street)
+    let poly = p.poly;
+    const host = top ? blocks.find((b) => b.kind !== 'outer' && b.kind !== 'water' && pointInPoly(cx, cz, b.prop)) : null;
+    if (host) {
+      const hring = [...host.prop, host.prop[0]];
+      poly = p.poly.map((q) => {
+        if (pointInPoly(q.x, q.z, host.prop)) return q;
+        const h = closestOnPolyline(hring, q.x, q.z);
+        const dx = cx - h.x, dz = cz - h.z, l = Math.hypot(dx, dz) || 1;
+        return { x: h.x + (dx / l) * 0.05, z: h.z + (dz / l) * 0.05 };
+      });
+    }
+    const c = poly[0];
     const holes = water.filter((w) => w.poly.every((q) => pointInPoly(q.x, q.z, p.poly))).map((w) => w.poly);
-    addPoly(bat.get(mat, c.x, c.z), p.poly, holes, 0, (x, z) => [x / TILE.grass, z / TILE.grass]);
+    const tile = kind === 'grass' ? TILE.grass : 4;
+    addPoly(bat.get(mat, c.x, c.z), poly, holes, top ? CURB : 0, (x, z) => [x / tile, z / tile]);
+    if (top && kind === 'grass') {
+      const ring = [...poly, poly[0]];
+      const inw = polyArea(poly) < 0 ? 1 : -1;
+      edging(bat.get('curb', c.x, c.z), ring, ring.map(() => CURB), inw);
+      bleedStrip(bat, offsetPolylineMiter(ring, inw * 0.18, 2), ring.map(() => CURB), inw, 0.45, 0.5);
+    }
   }
 
   // --- park footpaths (footbridges where they cross a pond) ---
