@@ -218,7 +218,39 @@ await page.evaluate(() => {
   wrapAll();
   setInterval(wrapAll, 1000);
   const ps = eng.physicsStep;
-  if (ps) eng.physicsStep = (dt) => { const t = performance.now(); ps(dt); add('physics.step', performance.now() - t); };
+  // Rapier's internal profiler: where the step time goes (broad/narrow phase, solver, islands...)
+  P.rapier = { n: 0, wall: 0, step: 0, collision: 0, broad: 0, narrow: 0, solver: 0, islands: 0, user: 0, ccd: 0, max: 0, maxAt: 0 };
+  const W = ctx.physics?.world;
+  try {
+    if (W) W.profilerEnabled = true;
+  } catch {
+    /* older rapier */
+  }
+  if (ps) eng.physicsStep = (dt) => {
+    const t = performance.now();
+    ps(dt);
+    const ms = performance.now() - t;
+    add('physics.step', ms);
+    const R = P.rapier;
+    R.n++;
+    R.wall += ms;
+    if (ms > R.max) {
+      R.max = ms;
+      R.maxAt = t;
+    }
+    try {
+      R.step += W.timingStep();
+      R.collision += W.timingCollisionDetection();
+      R.broad += W.timingBroadPhase();
+      R.narrow += W.timingNarrowPhase();
+      R.solver += W.timingSolver();
+      R.islands += W.timingIslandConstruction();
+      R.user += W.timingUserChanges();
+      R.ccd += W.timingCcd();
+    } catch {
+      /* profiler unavailable */
+    }
+  };
   let renderFnRef = null, wrappedRender = null;
   const wrapRender = () => {
     if (eng.renderFn === wrappedRender) return;
@@ -314,6 +346,15 @@ await page.evaluate(() => {
       quality: ctx.quality?.tier,
       pixelRatio: eng.renderer.getPixelRatio(),
       simTime: +eng.time.toFixed(1),
+      phys: (() => {
+        try {
+          let active = 0;
+          W.forEachActiveRigidBody(() => active++);
+          return { bodies: W.bodies.len(), colliders: W.colliders.len(), active };
+        } catch {
+          return null;
+        }
+      })(),
     });
   }, 1000);
 
@@ -621,7 +662,7 @@ const allocSeconds = (Date.now() - allocT0) / 1000;
 // ------------------------------------------------------------------ collect
 const data = await page.evaluate(() => {
   const P = window.__perf;
-  return { pending: P.pending, newPrograms: P.newPrograms, raf: P.raf, longtasks: P.longtasks, frames: P.frames, slow: P.slow, sysTotals: P.sysTotals, samples: P.samples, events: P.events, resets: P.driver.resets, gameErrors: window.__game.errors };
+  return { rapier: P.rapier, pending: P.pending, newPrograms: P.newPrograms, raf: P.raf, longtasks: P.longtasks, frames: P.frames, slow: P.slow, sysTotals: P.sysTotals, samples: P.samples, events: P.events, resets: P.driver.resets, gameErrors: window.__game.errors };
 });
 await browser.close();
 release();
@@ -914,6 +955,14 @@ const report = {
   topCausesApp: topAgg(aggApp),
   topCausesSelf: topAgg(aggSelf),
   systemCostMsPerFrame: sysCost,
+  rapier: data.rapier && data.rapier.n ? Object.fromEntries(Object.entries(data.rapier).map(([k, v]) => [k, k === 'n' ? v : k === 'maxAt' ? r1((v - tStart) / 1000) : r1(k === 'max' ? v : v / data.rapier.n)])) : null,
+  physicsSamples: (() => {
+    const ph = data.samples.map((x) => x.phys).filter(Boolean);
+    if (!ph.length) return null;
+    const mx = (k) => Math.max(...ph.map((x) => x[k]));
+    const mn = (k) => Math.min(...ph.map((x) => x[k]));
+    return { bodies: [mn('bodies'), mx('bodies')], colliders: [mn('colliders'), mx('colliders')], active: [mn('active'), mx('active')] };
+  })(),
   pendingAfterLoad: data.pending,
   newProgramsAfterStart: data.newPrograms.filter((p) => p.t >= tStart).map((p) => ({ at: r1((p.t - tStart) / 1000), phase: phaseAt(p.t), name: p.name, key: p.key })),
   runtime: {
@@ -971,6 +1020,11 @@ if (allocTop) {
 L.push('');
 L.push('main-thread cost per frame (ms, mean):');
 L.push('  ' + sysCost.slice(0, 16).map(([k, v]) => `${k} ${v}`).join(' | '));
+if (report.rapier) {
+  const R = report.rapier;
+  L.push(`rapier per step (ms, mean of ${R.n}): wall ${R.wall}  internal ${R.step} = collision ${R.collision} (broad ${R.broad}, narrow ${R.narrow}) + solver ${R.solver} + islands ${R.islands} + user changes ${R.user} + ccd ${R.ccd}; worst step ${R.max} ms at ${R.maxAt}s`);
+}
+if (report.physicsSamples) L.push(`physics bodies ${report.physicsSamples.bodies.join('-')}, colliders ${report.physicsSamples.colliders.join('-')}, active (awake non-fixed) ${report.physicsSamples.active.join('-')}`);
 L.push('');
 L.push(`hitches (rAF dt >= ${r1(hitchThresh)} ms; median ${r1(medDt)}): ${hitches.length} total, ${report.hitchCount.steady} steady-state`);
 L.push('top steady-state causes (deepest game function on stack, ms sampled):');
