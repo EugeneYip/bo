@@ -239,6 +239,9 @@ export async function createBuildings(ctx, onProgress = () => {}) {
   const { RAPIER, world } = ctx.physics;
   const bodies = [];
   const cg = groups(GROUP.STATIC, 0xffff);
+  // Tilted stoop/ramp plates stay walkable (the player filter includes PROP) but must not block the
+  // third-person camera ray, which only hits GROUP.STATIC; a 3 m stoop plate pulled the boom in on Newbury.
+  const cgRamp = groups(GROUP.PROP, 0xffff);
   for (const c of cells.values()) {
     const body = world.createRigidBody(RAPIER.RigidBodyDesc.fixed());
     bodies.push(body);
@@ -248,7 +251,7 @@ export async function createBuildings(ctx, onProgress = () => {}) {
         const desc = RAPIER.ColliderDesc.cuboid(b.hx, b.hy, b.hz)
           .setTranslation(b.x, b.y, b.z)
           .setRotation({ x: cy * sp, y: sy * cp, z: -sy * sp, w: cy * cp })
-          .setCollisionGroups(cg)
+          .setCollisionGroups(b.pitch ? cgRamp : cg)
           .setFriction(0.8);
         world.createCollider(desc, body);
       }
