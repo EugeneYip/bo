@@ -236,7 +236,7 @@ function planTenement(p, rng, d) {
   // pressed-metal cornices: painted in stone colors, cream, slate grey or black
   p.trim = mat(L.PAINT, rng.pick([PAINT.cream, PAINT.grey, T(0.2, 0.2, 0.21), PAINT.oxblood, PAINT.tan, T(0.62, 0.58, 0.5), PAINT.white]), { grime: 0.45 });
   p.iron = mat(L.IRON, T(0.13, 0.13, 0.13), { grime: 0.3 });
-  p.frame = rng.weighted([[FRAME.white, 3], [FRAME.brown, 2], [FRAME.black, 1], [FRAME.green, 1]]);
+  p.frame = rng.weighted([[FRAME.white, 2], [FRAME.brown, 2], [FRAME.black, 2], [FRAME.green, 1], [FRAME.cream, 1.5]]);
   p.cornice = 'bracket';
   p.fireEscape = rng.bool(0.6) && floorsN >= 4 && p.bay.n >= 2 ? { b0: 0, b1: Math.min(p.bay.n - 1, 1 + rng.int(0, 1)) } : null;
   p.shop = { sign: -1, awning: rng.bool(0.7) ? rng.int(0, 6) : -1, blade: rng.bool(0.45) ? rng.int(0, 15) : -1 };
@@ -245,7 +245,8 @@ function planTenement(p, rng, d) {
   p.parapet = 0.6;
   p.parapetPanel = W > 7 && rng.bool(0.5) ? (rng.bool(0.5) ? 'pediment' : 'stepped') : null;
   p.chimneys = rng.bool(0.6) ? [{ x: rng.float(0.5, W - 0.5), z: -1.5, h: 1.6 }] : [];
-  p.roofStuff = { hatch: true, skylight: rng.bool(0.3), hvac: rng.bool(0.3), tank: rng.bool(0.22), antenna: rng.bool(0.35) };
+  p.roofStuff = { hatch: true, skylight: rng.bool(0.3), hvac: rng.bool(0.25), tank: false, antenna: rng.bool(0.3), deck: rng.bool(0.55), stair: rng.bool(0.6), dish: rng.bool(0.35) };
+  if (!p.chimneys.length && rng.bool(0.5)) p.chimneys = [{ x: rng.float(0.5, W - 0.5), z: -rng.float(1.2, 4), h: rng.float(1.0, 1.8) }];
   p.curtainP = 0.7;
   p.litP = 0.6;
   p.groundKind = KIND.shop;
@@ -308,7 +309,9 @@ function planBlock(p, rng, d) {
   p.groundKind = retail ? KIND.shop : KIND.hall;
   p.portico = st === 'campus' && classic && W > 22 && rng.bool(0.6);
   p.chimneys = [];
-  p.roofStuff = { hatch: true, skylight: false, hvac: true, tank: st === 'brick_commercial' && rng.bool(0.3), antenna: rng.bool(0.3), bulkhead: floorsN > 6 };
+  // wooden water tanks only on a few warehouse blocks, never in the North End or on Beacon Hill
+  const tankOk = st === 'brick_commercial' && p.district !== 'northend' && p.district !== 'beaconhill';
+  p.roofStuff = { hatch: true, skylight: false, hvac: true, tank: tankOk && rng.bool(0.12), antenna: rng.bool(0.3), bulkhead: floorsN > 6, stair: floorsN <= 6 && rng.bool(0.5) };
   p.curtainP = st === 'campus' || st === 'civic' ? 0.4 : 0.5;
   p.litP = st === 'brick_commercial' ? 0.55 : 0.45;
   p.officeRows = st !== 'brick_commercial';
@@ -787,7 +790,7 @@ function facadeFlat(E, p, F, s) {
     if (!row) continue;
     const ww = row.ww || s.ww;
     const kind = row.kind ?? s.kind ?? KIND.res;
-    const { W, W2 } = winData(p, kind, row.pattern ?? 1, s.frame, fi, 0.1, { arch: row.arch ? 1 : 0 });
+    const { W, W2 } = winData(p, kind, row.pattern ?? 1, s.frame, fi, 0.2, { arch: row.arch ? 1 : 0 });
     W[0] = row.sill;
     const wy0 = y0 + row.sill, wy1 = Math.min(y1 - 0.12, wy0 + row.h);
     // runs of visible bays
@@ -840,9 +843,10 @@ function storefront(E, p, F, xa, xb, y0, y1, opt) {
   const pw = Math.min(0.4, w * 0.08);
   {
     const rr = withAO(trim, 0.75);
-    f.quadL(F, [[xa + pw, y0, 0], [xa + pw, y0, -recess], [xa + pw, fasciaB, -recess], [xa + pw, fasciaB, 0]], [1, 0, 0], rr, [0, 0, recess, 0, recess, 1, 0, 1]);
-    f.quadL(F, [[xb - pw, y0, -recess], [xb - pw, y0, 0], [xb - pw, fasciaB, 0], [xb - pw, fasciaB, -recess]], [-1, 0, 0], rr, [0, 0, recess, 0, recess, 1, 0, 1]);
-    f.quadL(F, [[xa + pw, fasciaB, -recess], [xb - pw, fasciaB, -recess], [xb - pw, fasciaB, 0], [xa + pw, fasciaB, 0]], [0, -1, 0], rr, [0, 0, 1, 0, 1, recess, 0, recess]);
+    // metric UVs so stone and paint keep their scale on the reveals
+    f.quadL(F, [[xa + pw, y0, 0], [xa + pw, y0, -recess], [xa + pw, fasciaB, -recess], [xa + pw, fasciaB, 0]], [1, 0, 0], rr, [0, y0, recess, y0, recess, fasciaB, 0, fasciaB]);
+    f.quadL(F, [[xb - pw, y0, -recess], [xb - pw, y0, 0], [xb - pw, fasciaB, 0], [xb - pw, fasciaB, -recess]], [-1, 0, 0], rr, [0, y0, recess, y0, recess, fasciaB, 0, fasciaB]);
+    f.quadL(F, [[xa + pw, fasciaB, -recess], [xb - pw, fasciaB, -recess], [xb - pw, fasciaB, 0], [xa + pw, fasciaB, 0]], [0, -1, 0], rr, [xa + pw, 0, xb - pw, 0, xb - pw, recess, xa + pw, recess]);
   }
   f.box(F, xa, xa + pw, y0, fasciaT, 0, 0.14, trim, 1 | 2 | 16);
   f.box(F, xb - pw, xb, y0, fasciaT, 0, 0.14, trim, 1 | 2 | 16);
@@ -1326,7 +1330,7 @@ function windowsFlush(E, p, F, s) {
     if (!fl.row) continue;
     const { y0, y1, row, fi } = fl;
     const kind = row.kind ?? s.kind;
-    const { W, W2 } = winData(p, kind, row.pattern ?? 1, s.frame, fi + 20, 0.1, { seedOff: 3.3 });
+    const { W, W2 } = winData(p, kind, row.pattern ?? 1, s.frame, fi + 20, 0.2, { seedOff: 3.3 });
     W[0] = row.sill;
     const wy0 = y0 + row.sill, wy1 = Math.min(y1 - 0.15, wy0 + row.h);
     const ww = row.ww || s.ww;
@@ -1634,6 +1638,38 @@ function roofItems(E, p, F, W, D, H) {
     }
   }
   if (rs.tank) waterTank(E, F, r.float(2, Math.max(2.2, W - 2)), -r.float(3, Math.max(3.2, D - 3)), roofY, true);
+  if (rs.stair && p.fam !== 'tower') {
+    // stair head house with a door and a little cap
+    const sx = r.float(0.4, Math.max(0.5, W - 2.8)), sz = -r.float(2.5, Math.max(2.6, D * 0.6));
+    f.box(F, sx, sx + 2.2, roofY, roofY + 2.4, sz - 2.6, sz, p.wall, 63);
+    f.box(F, sx - 0.05, sx + 2.25, roofY + 2.4, roofY + 2.52, sz - 2.65, sz + 0.05, E.capStone, 63);
+    f.box(F, sx + 0.6, sx + 1.5, roofY, roofY + 2.0, sz, sz + 0.03, E.metal, 16);
+  }
+  if (rs.deck && p.fam !== 'tower' && W > 4) {
+    // timber roof deck on short posts, with a railing (a North End signature)
+    const dx0 = 0.4, dx1 = Math.min(W - 0.4, dx0 + r.float(3.5, 6)), dz1 = -0.8, dz0 = dz1 - Math.min(D * 0.5, r.float(3, 5));
+    const wood = mat(L.PAINT, T(0.42, 0.32, 0.22), { grime: 0.4 });
+    f.box(F, dx0, dx1, roofY + 0.35, roofY + 0.45, dz0, dz1, wood, 63);
+    for (const [x, z] of [[dx0 + 0.1, dz0 + 0.1], [dx1 - 0.1, dz0 + 0.1], [dx0 + 0.1, dz1 - 0.1], [dx1 - 0.1, dz1 - 0.1]]) f.box(F, x - 0.05, x + 0.05, roofY, roofY + 1.45, z - 0.05, z + 0.05, wood, 1 | 2 | 16 | 32);
+    f.box(F, dx0, dx1, roofY + 1.4, roofY + 1.47, dz1 - 0.08, dz1, wood, 63);
+    f.box(F, dx0, dx1, roofY + 1.4, roofY + 1.47, dz0, dz0 + 0.08, wood, 63);
+    f.box(F, dx0, dx0 + 0.08, roofY + 1.4, roofY + 1.47, dz0, dz1, wood, 63);
+    f.box(F, dx1 - 0.08, dx1, roofY + 1.4, roofY + 1.47, dz0, dz1, wood, 63);
+    if (FINE) {
+      for (let x = dx0 + 0.25; x < dx1 - 0.1; x += 0.25) f.box(F, x - 0.02, x + 0.02, roofY + 0.45, roofY + 1.4, dz1 - 0.06, dz1 - 0.02, wood, 1 | 2 | 16 | 32);
+    } else f.box(F, dx0, dx1, roofY + 0.45, roofY + 1.4, dz1 - 0.05, dz1 - 0.03, mat(L.GRILLE, T(0.42, 0.32, 0.22), { grime: 0.4 }), 16 | 32);
+    // a patio umbrella or a pair of chairs
+    if (r.bool(0.5)) {
+      const ux = (dx0 + dx1) / 2, uz = (dz0 + dz1) / 2;
+      f.box(F, ux - 0.025, ux + 0.025, roofY + 0.45, roofY + 2.3, uz - 0.025, uz + 0.025, E.metal, 1 | 2 | 16 | 32);
+      f.cone(F, ux, uz, 1.1, roofY + 2.0, roofY + 2.45, mat(L.PAINT, r.pick([T(0.75, 0.2, 0.15), T(0.15, 0.35, 0.25), T(0.85, 0.82, 0.7)]), { grime: 0.2 }), 8);
+    }
+  }
+  if (rs.dish) {
+    const ax = r.float(0.6, Math.max(0.7, W - 0.6)), az = -r.float(0.6, 1.4);
+    f.box(F, ax - 0.03, ax + 0.03, roofY, roofY + 0.9, az - 0.03, az + 0.03, E.metal, 1 | 2 | 16 | 32);
+    f.cylinder(F, ax, az + 0.12, 0.3, roofY + 0.75, roofY + 0.8, mat(L.PAINT, T(0.8, 0.8, 0.78), { grime: 0.3 }), 8, true);
+  }
   if (rs.antenna) {
     const ax = r.float(1, Math.max(1.2, W - 1)), az = -r.float(1, Math.max(1.2, D - 1));
     const ah = r.float(2.5, 6);
@@ -2291,6 +2327,30 @@ export function shadowProxy(p, P) {
 }
 
 /** Static collider boxes in world space: { x, y, z, hx, hy, hz, yaw, pitch }. */
+/**
+ * Lower a planned row or block building so its roof stays under maxTop, by removing upper floors
+ * below the top one (which keeps its attic treatment). Returns false when it cannot fit
+ * (towers, or fewer than three floors would remain).
+ */
+export function capHeight(p, maxTop) {
+  if (p.fam === 'tower' || !p.floors) return false;
+  const fl = p.floors;
+  while ((p.top || p.H) > maxTop && fl.length > 3) {
+    const k = fl.length - 2;
+    const dh = fl[k].y1 - fl[k].y0;
+    fl.splice(k, 1);
+    for (let i = k; i < fl.length; i++) {
+      fl[i].y0 -= dh;
+      fl[i].y1 -= dh;
+    }
+    p.H -= dh;
+    if (p.top) p.top -= dh;
+  }
+  if (p.bow && p.bow.top > fl.length - 1) p.bow.top = fl.length - 1;
+  if (p.fireEscape && fl.length < 4) p.fireEscape = null;
+  return (p.top || p.H) <= maxTop;
+}
+
 export function colliders(p) {
   const F = p.F;
   const out = [];

@@ -1,8 +1,8 @@
 import * as THREE from 'three';
 import { WORLD_BOUNDS, SPAWN } from '../mapdata.js';
 import { GROUP, groups } from '../../core/physics.js';
-import { makeFootprints, blocksSightline } from './lots.js';
-import { planBuilding, linkNeighbors, emitBuilding, colliders } from './generate.js';
+import { makeFootprints, sightlineCap } from './lots.js';
+import { planBuilding, linkNeighbors, emitBuilding, colliders, capHeight } from './generate.js';
 import { FacadeBuffer, WindowBuffer, SignBuffer, ProxyBuffer, mat } from './geo.js';
 import { loadPhotoArrays, makeProcArrays, LAYER as L, isBrick } from './textures.js';
 import { createSignAtlas } from './signs.js';
@@ -47,7 +47,9 @@ export async function createBuildings(ctx, onProgress = () => {}) {
   for (let i = 0; i < fps.length; i++) {
     try {
       const pl = planBuilding(fps[i], plans.length);
-      if (blocksSightline(fps[i], (pl.top || pl.H) + 1)) continue; // keep landmark skylines clear
+      // keep landmark skylines clear: lower buildings that rise into a landmark view, drop the rest
+      const cap = sightlineCap(fps[i]) - 1;
+      if ((pl.top || pl.H) > cap && !capHeight(pl, cap)) continue;
       plans.push(pl);
     } catch (e) {
       /* skip degenerate footprint */

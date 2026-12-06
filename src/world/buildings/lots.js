@@ -63,9 +63,10 @@ function makeClearTest() {
       }
     }
   }
-  return (x, z) => {
+  return (x, z, roadsOnly = false) => {
     const list = segs.get(Math.floor(x / C) * 4096 + Math.floor(z / C));
-    if (list) for (const g of list) if (distToSegment(x, z, g[0], g[1], g[2], g[3]) < g[4]) return false;
+    if (list) for (const g of list) if (distToSegment(x, z, g[0], g[1], g[2], g[3]).d < g[4]) return false;
+    if (roadsOnly) return true;
     for (const w of WATER) if (pointInPoly(x, z, w.poly)) return false;
     for (const p of PARKS) if (pointInPoly(x, z, p.poly)) return false;
     for (const l of LANDMARKS) {
@@ -174,7 +175,18 @@ export function makeFootprints(lots) {
   for (let i = 0; i < L.length; i++) if (!seen[i]) subdivide([L[i]], runId++, out);
   // keep generic buildings out of landmark settings that are wider than the landmark footprint
   const inEnvelope = (x, z) => ENVELOPES.some((e) => x > e.x0 && x < e.x1 && z > e.z0 && z < e.z1);
+  // clamp each footprint to its lot: the mass may not reach into a road or sidewalk behind or beside it
+  const at = (f, u, v) => [f.ox + f.rx * f.width * u - f.nx * v, f.oz + f.rz * f.width * u - f.nz * v];
+  for (const f of out) {
+    for (let v = 2; v <= f.depth; v += 1) {
+      if ([0.1, 0.5, 0.9].some((u) => !clear(...at(f, u, v), true))) {
+        f.depth = v - 1;
+        break;
+      }
+    }
+  }
   return out.filter((f) => {
+    if (f.depth < 6) return false;
     for (const [u, v] of SAMPLE_UV) {
       const x = f.ox + f.rx * f.width * u - f.nx * f.depth * v, z = f.oz + f.rz * f.width * u - f.nz * f.depth * v;
       if (inEnvelope(x, z)) return false;
@@ -187,30 +199,50 @@ export function makeFootprints(lots) {
 const SAMPLE_UV = [[0, 0], [1, 0], [0, 1], [1, 1], [0.5, 0.5], [0.5, 0], [0, 0.5], [1, 0.5], [0.5, 1]];
 
 /**
- * True when a planned building (footprint + roof height) would rise above a landmark's roofline as
- * seen from that landmark's main viewpoint (tested over the whole footprint).
+ * Tallest roof a building on this footprint may have so it stays under every landmark sightline
+ * (tested over the whole footprint). Infinity when no sightline covers it.
+ *  - behind a landmark (fwd > dist): below the landmark roofline h seen from the eye
+ *  - in front of it (fwd < dist): below the line from the eye to the landmark's eaves (hFront)
  */
-export function blocksSightline(f, top) {
+export function sightlineCap(f) {
+  let cap = Infinity;
   for (const sl of SIGHTLINES) {
+    const dl = Math.hypot(sl.dir[0], sl.dir[1]), ux = sl.dir[0] / dl, uz = sl.dir[1] / dl;
     for (const [u, v] of SAMPLE_UV) {
       const x = f.ox + f.rx * f.width * u - f.nx * f.depth * v, z = f.oz + f.rz * f.width * u - f.nz * f.depth * v;
       const dx = x - sl.eye[0], dz = z - sl.eye[2];
-      const fwd = dx * sl.dir[0] + dz * sl.dir[1], side = dx * sl.dir[1] - dz * sl.dir[0];
+      const fwd = dx * ux + dz * uz, side = dx * uz - dz * ux;
       if (fwd < 1 || Math.abs(side) > fwd * sl.halfTan || fwd > sl.range) continue;
       const d = Math.hypot(dx, dz);
-      // landmark roofline: a wall of height sl.h at sl.dist straight ahead
-      const sky = Math.atan2((sl.h - sl.eye[1]) * (fwd / d), sl.dist) - sl.margin;
-      if (Math.atan2(top - sl.eye[1], d) > sky) return true;
+      let lim;
+      if (fwd < sl.dist - (sl.depth || 0)) {
+        if (sl.hFront == null) continue;
+        lim = sl.eye[1] + ((sl.hFront - sl.eye[1]) * d) / sl.dist;
+      } else {
+        const sky = Math.atan2((sl.h - sl.eye[1]) * (fwd / d), sl.dist) - sl.margin;
+        lim = sl.eye[1] + Math.tan(sky) * d;
+      }
+      cap = Math.min(cap, lim);
     }
   }
-  return false;
+  return cap;
 }
 
 // open settings around landmarks (world x/z rectangles): Killian Court in front of the MIT dome
 const ENVELOPES = [{ x0: -1048, x1: -852, z0: -745, z1: -600 }];
-// views across landmark courts: nothing generic may rise above the landmark's roofline behind it.
-// eye, view direction (x/z), half-angle tangent, landmark roof height and its distance ahead
-const SIGHTLINES = [{ eye: [-950, 3.6, -626], dir: [0, -1], halfTan: 1.2, range: 600, h: 24, dist: 90, margin: 0.03 }];
+// views across landmark courts: nothing generic may rise above the landmark's roofline behind it,
+// or block the landmark's body from in front. eye, view direction (x/z), half-angle tangent, range,
+// landmark roofline height h at distance dist ahead (depth: how far the landmark itself runs back),
+// optional hFront: eave height the foreground must stay under.
+const SIGHTLINES = [
+  // Killian Court toward the MIT portico
+  { eye: [-950, 3.6, -626], dir: [0, -1], halfTan: 1.2, range: 600, h: 24, dist: 90, depth: 30, margin: 0.03 },
+  // the Common (bandstand) toward the State House dome, and the close view up Park Street's axis
+  { eye: [155, 1.7, -95], dir: [-80, -108], halfTan: 0.45, range: 800, h: 20, dist: 122, depth: 40, margin: 0.03 },
+  { eye: [75, 22, -102], dir: [0, -1], halfTan: 0.5, range: 800, h: 30, dist: 94, depth: 40, margin: 0.03 },
+  // up the street to the Old North steeple: the church body must stay visible
+  { eye: [788, 7, -712], dir: [-42.3, 78.8], halfTan: 0.22, range: 500, h: 22, dist: 82, depth: 30, margin: 0.03, hFront: 12 },
+];
 
 function subdivide(chain, runId, out) {
   const f = chain[0];

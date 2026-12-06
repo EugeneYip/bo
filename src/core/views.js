@@ -40,9 +40,12 @@ export const VIEWS = {
   layout_aerial_backbay: { camera: { pos: [-520, 140, 300], target: [-420, 0, 40] }, time: 15.0 },
   // [/layout]
   // [buildings] views
-  bld_beaconhill_facade: { camera: { pos: [113, 1.8, -278.4], target: [122, 7, -268] }, time: 15.5 },
-  bld_fidi_canyon: { camera: { pos: [620, 2.2, -62], target: [621, 62, 40] }, time: 16.0 },
-  bld_newbury_storefronts: { camera: { pos: [-671, 1.7, 33.4], target: [-648, 2.7, 29.6] }, time: 16.5 },
+  // level, street-height cameras with a natural focal length
+  bld_beaconhill_facade: { camera: { pos: [108, 1.7, -284], target: [122, 4.5, -268], fov: 50 }, time: 15.5 },
+  bld_fidi_canyon: { camera: { pos: [620, 1.8, -62], target: [621, 10, 40], fov: 52 }, time: 16.0 },
+  bld_newbury_storefronts: { camera: { pos: [-671, 1.7, 33.4], target: [-648, 3.2, 29.6], fov: 50 }, time: 16.5 },
+  bld_newbury_clarendon: { camera: { pos: [-555, 1.7, 41], target: [-595, 5, 33], fov: 50 }, time: 16.0 },
+  bld_common_statehouse: { camera: { pos: [155, 1.7, -95], target: [75, 22, -203], fov: 50 }, time: 16.6 },
   // [/buildings]
   // [landmarks] views
   lm_statehouse_close: { camera: { pos: [75, 22, -102], target: [75, 25, -196], fov: 42 }, time: 16.6 },

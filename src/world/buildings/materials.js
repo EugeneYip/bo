@@ -186,9 +186,11 @@ float splash = 1.0 - smoothstep(0.0, 1.3, vWPos.y);
 float baseD = 1.0 - smoothstep(0.0, 3.8, vWPos.y);
 // some walls were cleaned recently, others carry decades of soot
 float dirtK = 0.65 + 0.8 * fract(bId * 5.31);
-float dirt = min(gA, 0.75) * dirtK * (smoothstep(0.25, 0.75, streak) * 0.36 + blot * 0.16 + splash * 0.3 + baseD * 0.14);
+vec3 gNf = normalize(cross(dFdx(vWPos), dFdy(vWPos)));
+float vertF = 1.0 - smoothstep(0.45, 0.8, abs(gNf.y));
+float dirt = min(gA, 0.75) * dirtK * (smoothstep(0.25, 0.75, streak) * 0.36 * vertF + blot * 0.16 + splash * 0.3 + baseD * 0.14);
 // rain drips: zones under sills and cornices carry grime > 0.75 at their top edge (per-vertex)
-float dripZ = smoothstep(0.62, 1.0, gA);
+float dripZ = smoothstep(0.62, 1.0, gA) * vertF;
 if (dripZ > 0.0) {
   float dn = bNoise(vec2(vUvM.x * 13.0, vWPos.y * 0.6)) * 0.7 + bNoise(vec2(vUvM.x * 31.0, vWPos.y * 1.7)) * 0.3;
   dirt += dripZ * (smoothstep(0.38, 0.72, dn) * 0.7 + 0.22) * dirtK; // streaks plus a soot band under cornices and sills
@@ -501,6 +503,7 @@ const WINDOW_FRAG_MAIN = /* glsl */ `
     }
   }
   bool crisp = pxw < fw * 0.45;
+  float farN = smoothstep(0.05, 0.2, pxw / max(min(winW, winH), 0.3));
 #ifdef BLD_LOD1
   // distant punched windows hand off to the facade's filtered window grid (see the facade shader)
   if (solidSp < 0.5 && pxw > 0.6) discard;
@@ -548,7 +551,7 @@ const WINDOW_FRAG_MAIN = /* glsl */ `
   if (office) lampC = q2 < 0.7 ? vec3(0.85, 0.93, 1.0) : vec3(1.0, 0.93, 0.82);
   if (shop) lampC = (sv > 3.5 && sv < 5.5) || sv > 9.5 ? vec3(0.95, 0.97, 1.0) : (sv == 1.0 || sv == 3.0 || sv == 8.0 ? vec3(1.0, 0.76, 0.5) : vec3(1.0, 0.88, 0.72));
   float lampI = lit ? (office ? 0.95 : (shop ? 1.1 : (resto ? 1.0 : 0.9))) * (0.7 + 0.45 * q3) : 0.0;
-  if (shop || hall) lampI *= mix(0.45, 1.0, uNight); // shop lighting reads modest against daylight
+  if (shop || hall) lampI *= mix(0.7, 1.0, uNight); // shop lighting reads modest against daylight
   if (shop && sv > 8.5 && sv < 9.5) lampI = 0.0; // empty unit, lights off
   if (shop && sv > 9.5) lampI = max(lampI, 0.8); // opticians keep the shop brightly lit
   vec3 lampP = vec3(RW * (0.35 + 0.3 * q3), RH - 0.15, D * 0.45);
@@ -669,6 +672,18 @@ const WINDOW_FRAG_MAIN = /* glsl */ `
     }
   }
 
+  if (shop && sv != 9.0) {
+    float tc = D * 0.8 * inv.z;
+    if (tc < t) {
+      vec3 Cp = P + d * tc;
+      float cx0 = q2 < 0.5 ? RW * 0.08 : RW * 0.52, cx1 = cx0 + RW * 0.4;
+      if (Cp.x > cx0 && Cp.x < cx1 && Cp.y < 1.25) {
+        if (Cp.y < 0.96) { col = mix(vec3(0.16, 0.1, 0.06), wallC * 0.6, step(0.5, q3)) * (0.85 + 0.15 * step(0.5, fract(Cp.x / 0.6))); H = Cp; t = tc; }
+        else if (Cp.y < 1.02) { col = vec3(0.7, 0.68, 0.64); H = Cp; t = tc; }
+        else if (abs(Cp.x - cx0 - 0.5) < 0.18) { col = vec3(0.08); H = Cp; t = tc; if (lit) col += lampC * 0.15; }
+      }
+    }
+  }
   // shop display window: mannequins / display stands just behind the glass
   if (shop) {
     float tz2 = 0.75 * inv.z;
@@ -722,6 +737,7 @@ const WINDOW_FRAG_MAIN = /* glsl */ `
   float dist2 = dot(dl, dl);
   vec3 lampL = lampC * lampI * (0.2 + 1.1 / (1.0 + 0.35 * dist2));
   if (office && lit) lampL = lampC * lampI * 0.85;
+  if (shop && lit) lampL = lampC * lampI * (0.5 + 0.6 / (1.0 + 0.2 * dist2)); // rows of downlights, not one bulb
   vec3 room = col * (dayL * (isCeil > 0.5 ? 0.55 : 1.0) + lampL + vec3(0.004, 0.005, 0.008));
   // ceiling fixtures
   if (lit && isCeil > 0.5) {
@@ -777,12 +793,14 @@ const WINDOW_FRAG_MAIN = /* glsl */ `
     interior = mix(interior, mix(vec3(0.08, 0.15, 0.06), vec3(0.18, 0.26, 0.1), wh(floor(q * 30.0) + sd)) * plL, leaf * (1.0 - pot));
   }
   interior /= 1.0 + 0.35 * max(interior.r, max(interior.g, interior.b)); // keep lit rooms from clipping to white
+  // far windows (a few pixels wide) settle to one even tone by day so rooms never read as colored noise
+  if (!(lit && uNight > 0.3)) interior = mix(interior, vec3(0.012, 0.013, 0.015) + vec3(0.025, 0.024, 0.022) * uDayLight, farN);
 
   // ---- glass reflection ----
   // per-pane normal jitter (old crown glass is wavy, curtain-wall panels are slightly out of plane)
   float paneId = office ? 0.0 : step(0.5, wuv.y);
   float j1 = wh(cid + sd + paneId * 13.1 + 21.7), j2 = wh(cid + sd + paneId * 7.3 + 33.1);
-  float jitter = office ? 0.018 : 0.045;
+  float jitter = (office ? 0.018 : 0.045) * (1.0 - farN);
   vec3 Np = normalize(N + T * (j1 - 0.5) * jitter + vec3(0.0, (j2 - 0.5) * jitter, 0.0));
   if (!office) Np = normalize(Np + T * sin(wp.y * 7.0 + j1 * 6.283) * 0.003);
   vec3 R = reflect(V, Np);
@@ -804,8 +822,10 @@ const WINDOW_FRAG_MAIN = /* glsl */ `
     float sc = 16.0 + 20.0 * wh(vec2(colId, 7.7));
     vec2 fu = vec2(az * sc, tanUp * sc * 1.25);
     float wpat = step(0.42, fract(fu.x)) * step(0.32, fract(fu.y));
-    vec3 b = fac * (0.12 + 0.6 * uDayLight) * mix(vec3(1.0), vec3(0.2, 0.23, 0.3), wpat);
-    b += wpat * uNight * vec3(1.0, 0.7, 0.4) * 0.5 * step(0.62, wh(floor(fu) + colId));
+    vec3 facN = mix(vec3(dot(fac, vec3(0.333))), fac, 0.45);
+    float wk = (shop ? 0.0 : 0.55) * (1.0 - farN);
+    vec3 b = facN * (0.1 + 0.5 * uDayLight) * mix(1.0, 0.45, wpat * wk);
+    b += wpat * wk * uNight * vec3(1.0, 0.7, 0.4) * 0.6 * step(0.62, wh(floor(fu) + colId));
     refl = mix(envC, b, smoothstep(skyline, skyline - 0.05, tanUp) * 0.9);
   }
   if (R.y < 0.0) refl = mix(refl, uGroundRefl, smoothstep(0.0, -0.25, R.y));
@@ -823,6 +843,15 @@ const WINDOW_FRAG_MAIN = /* glsl */ `
   // the window reveal and lintel shade the top of the pane from the sky
   float revealOcc = mix(0.55, 1.0, smoothstep(1.0, 0.82, wuv.y));
   Fr = min(1.0, Fr * 1.15);
+  if (!office) {
+    Fr = min(Fr, shop ? 0.7 : 0.6);
+    float gv = wh(cid + sd + 63.1);
+    gtint = gv < 0.25 ? vec3(0.9, 1.0, 0.95) : gv < 0.5 ? vec3(0.93, 0.97, 1.05) : gv < 0.62 ? vec3(1.05, 0.98, 0.88) : vec3(1.0);
+    refl *= 0.78 + 0.44 * wh(cid + sd + 67.7) * (1.0 - farN);
+  } else if (solidSp > 0.5) {
+    // curtain walls catch a brighter sky higher up and the darker city lower down
+    refl *= mix(0.78, 1.15, smoothstep(8.0, 140.0, vWPos.y));
+  }
   // curtain-wall panels sit slightly out of plane: reflections vary panel to panel
   if (office) refl *= 0.8 + 0.4 * j1;
   vec3 glass = interior * gtint * 0.85 * (1.0 - Fr) + refl * revealOcc * Fr * mix(vec3(1.0), gtint * 1.35, office ? 0.6 : 0.0);
@@ -859,7 +888,7 @@ const WINDOW_FRAG_MAIN = /* glsl */ `
   glass *= mix(1.0, 0.72, smoothstep(fw + 0.05, fw, edge) * float(inWin));
   glass *= 1.0 - 0.25 * revSh * uDayLight;
   if (bar > 0.5) {
-    diffuseColor.rgb = frameC * mix(1.0, 0.3, revSh);
+    diffuseColor.rgb = frameC * mix(1.0, 0.3, revSh) * (edge < fw ? mix(0.7, 1.06, smoothstep(fw, fw * 0.3, edge)) : 0.92);
     roughnessFactor = 0.55;
     metalnessFactor = frameIdx > 5.5 && frameIdx < 6.5 ? 0.6 : 0.0;
     // light leaking onto the bars at night
