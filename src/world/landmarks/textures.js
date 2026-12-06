@@ -114,9 +114,9 @@ export function windowAtlas(style) {
             gr.addColorStop(0, '#4b4a48');
             gr.addColorStop(1, '#2a2622');
           } else {
-            gr.addColorStop(0, '#7f93a8');
-            gr.addColorStop(0.45, '#4a5a6c');
-            gr.addColorStop(1, '#1f2832');
+            gr.addColorStop(0, '#5d6d7e');
+            gr.addColorStop(0.45, '#2c3742');
+            gr.addColorStop(1, '#12181e');
           }
           g.fillStyle = gr;
           g.fillRect(gx, gy, gw, gh);
@@ -145,7 +145,7 @@ export function windowAtlas(style) {
           } else g.fillStyle = '#0a0806';
           g.fillRect(gx, gy, gw, gh);
         } else {
-          g.fillStyle = '#1c1c1c';
+          g.fillStyle = '#383838';
           g.fillRect(gx, gy, gw, gh);
         }
       }
@@ -472,7 +472,7 @@ export function brickMaps() {
       }
     }
     const map = canvasTex(S, S, (g) => {
-      g.fillStyle = '#b3aa9d';
+      g.fillStyle = '#9a9286';
       g.fillRect(0, 0, S, S);
       for (const b of bricks) {
         const burnt = b.header && rnd() < 0.45;
@@ -510,7 +510,7 @@ export function brickMaps() {
       hg.fillStyle = `rgb(${v},${v},${v})`;
       for (const xx of [b.x, b.x + S, b.x - S]) hg.fillRect(xx * k + 1, y + 1, b.w * k - 2, ch * k - 2);
     }
-    return { map, normalMap: heightToNormal(hc, 2.2) };
+    return { map, normalMap: heightToNormal(hc, 3.4) };
   });
 }
 
@@ -518,13 +518,13 @@ export function brickMaps() {
  * Recessed mortar joints with arris highlights, per-block tone, soft weathering blotches. {map, normalMap} */
 export function ashlarMap() {
   return cached('ashlar', () => {
-    const S = 1024, N = 512, rnd = mulberry32(5501);
-    const courses = 8, ch = S / courses, J = 5;
+    const S = 2048, N = 1024, rnd = mulberry32(5501);
+    const courses = 16, ch = S / courses, J = 5;
     const blocks = [];
     for (let r = 0; r < courses; r++) {
       let x = -rnd() * 200;
       while (x < S) {
-        const w = 260 + rnd() * 320;
+        const w = 240 + rnd() * 380;
         blocks.push({ x, w, r, v: rnd(), t: rnd(), h: rnd() });
         x += w;
       }
@@ -538,7 +538,7 @@ export function ashlarMap() {
       g.fillStyle = '#9d968b';
       g.fillRect(0, 0, S, S);
       for (const b of blocks) {
-        const v = 220 + b.v * 32;
+        const v = 214 + b.v * 38;
         const warm = (b.t - 0.5) * 9;
         const y = b.r * ch;
         wrap(b.x, b.w, (xx) => {
@@ -553,8 +553,8 @@ export function ashlarMap() {
           g.fillRect(xx + J / 2, y + ch - J / 2 - 3, b.w - J, 3);
         });
       }
-      for (let i = 0; i < 60; i++) {
-        const x = rnd() * S, y = rnd() * S, r = 30 + rnd() * 110, a = 0.05 + rnd() * 0.07;
+      for (let i = 0; i < 110; i++) {
+        const x = rnd() * S, y = rnd() * S, r = 40 + rnd() * 220, a = 0.04 + rnd() * 0.07;
         for (const ox of [-S, 0, S]) for (const oy of [-S, 0, S]) {
           const gr = g.createRadialGradient(x + ox, y + oy, 0, x + ox, y + oy, r);
           gr.addColorStop(0, `rgba(85,75,62,${a})`);
@@ -563,7 +563,7 @@ export function ashlarMap() {
           g.fillRect(x + ox - r, y + oy - r, r * 2, r * 2);
         }
       }
-      for (let i = 0; i < 12000; i++) {
+      for (let i = 0; i < 30000; i++) {
         g.fillStyle = rnd() < 0.5 ? 'rgba(90,80,70,0.07)' : 'rgba(255,255,255,0.08)';
         g.fillRect(rnd() * S, rnd() * S, 1 + rnd() * 3, 1 + rnd() * 2);
       }
@@ -626,7 +626,7 @@ export function formConcreteMaps() {
   return cached('formconc', () => {
     const S = 1024, rnd = mulberry32(4242);
     const streaks = [];
-    for (let i = 0; i < 70; i++) streaks.push({ x: rnd() * S, w: 3 + rnd() * 14, h: 60 + rnd() * 500, y: rnd() * S, a: 0.05 + rnd() * 0.12 });
+    for (let i = 0; i < 60; i++) streaks.push({ x: rnd() * S, w: 2 + rnd() * 10, h: 80 + rnd() * 520, y: rnd() * S, a: 0.03 + rnd() * 0.07 });
     const streak = (g, s, col) => {
       const grd = g.createLinearGradient(0, s.y, 0, s.y + s.h);
       grd.addColorStop(0, col(1));
@@ -642,15 +642,28 @@ export function formConcreteMaps() {
       }
     };
     const map = canvasTex(S, S, (g) => {
-      g.fillStyle = '#c8cacd';
+      g.fillStyle = '#e4e6e8';
       g.fillRect(0, 0, S, S);
-      const pw = S / 5, ph = S / 2.5;
-      for (let j = 0; j < 3; j++) for (let i = 0; i < 5; i++) {
-        const v = 222 + rnd() * 18;
-        g.fillStyle = `rgb(${v | 0},${(v + 1) | 0},${(v + 3) | 0})`;
-        g.fillRect(i * pw + 1, j * ph + 1, pw - 2, ph - 2);
-        g.fillStyle = 'rgba(70,70,75,0.35)';
-        for (const fx of [0.25, 0.75]) for (const fy of [0.2, 0.5, 0.8]) g.fillRect(i * pw + fx * pw - 2, j * ph + fy * ph - 2, 4, 4);
+      for (let i = 0; i < 90; i++) {
+        const x = rnd() * S, y = rnd() * S, r = 60 + rnd() * 260, dark = rnd() < 0.6;
+        for (const ox of [-S, 0, S]) for (const oy of [-S, 0, S]) {
+          const gr = g.createRadialGradient(x + ox, y + oy, 0, x + ox, y + oy, r);
+          gr.addColorStop(0, dark ? 'rgba(120,124,130,0.07)' : 'rgba(255,255,255,0.07)');
+          gr.addColorStop(1, 'rgba(128,128,128,0)');
+          g.fillStyle = gr;
+          g.fillRect(x + ox - r, y + oy - r, r * 2, r * 2);
+        }
+      }
+      // horizontal lift lines (one every 1.2 m at 6 m per tile) and faint board grain
+      for (let j = 0; j < 5; j++) {
+        g.fillStyle = 'rgba(90,94,100,0.13)';
+        g.fillRect(0, (j * S) / 5, S, 2);
+        g.fillStyle = 'rgba(255,255,255,0.10)';
+        g.fillRect(0, (j * S) / 5 + 2, S, 1);
+      }
+      for (let y = 0; y < S; y += 9 + rnd() * 8) {
+        g.fillStyle = `rgba(110,112,118,${0.015 + rnd() * 0.025})`;
+        g.fillRect(0, y, S, 1 + rnd() * 2);
       }
       for (const s of streaks) streak(g, s, (k) => `rgba(60,64,70,${s.a * k})`);
       for (let i = 0; i < 12000; i++) {
@@ -695,5 +708,48 @@ export function fluteMaps(n) {
       hg.fillRect(x, 0, 1, H);
     }
     return { map, normalMap: heightToNormal(hc, 7) };
+  });
+}
+
+/** Carved inscription band: names spaced across n equal bays, engraved (V-cut) via a blurred
+ * height map -> normal map, letters slightly darker in the albedo (shadowed cut). {map, normalMap} */
+export function carvedTextMaps(names, { w = 4096, h = 160, base = '#ece6da', ink = '#a39a8a', fill = 0.8 } = {}) {
+  return cached(`carved:${names.join(',')}:${w}x${h}`, () => {
+    const n = names.length, bw = w / n;
+    const rnd = mulberry32(names.length * 131 + w);
+    const drawText = (g, color, dy = 0) => {
+      g.font = font(Math.round(h * 0.64));
+      g.textAlign = 'center';
+      g.textBaseline = 'middle';
+      g.fillStyle = color;
+      for (let i = 0; i < n; i++) {
+        const tw = g.measureText(names[i]).width;
+        const sx = Math.min(1.25, (bw * fill) / tw);
+        g.save();
+        g.translate((i + 0.5) * bw, h * 0.54 + dy);
+        g.scale(sx, 1);
+        g.fillText(names[i], 0, 0);
+        g.restore();
+      }
+    };
+    const map = canvasTex(w, h, (g) => {
+      g.fillStyle = base;
+      g.fillRect(0, 0, w, h);
+      for (let i = 0; i < 9000; i++) {
+        g.fillStyle = rnd() < 0.5 ? 'rgba(90,80,70,0.07)' : 'rgba(255,255,255,0.08)';
+        g.fillRect(rnd() * w, rnd() * h, 1 + rnd() * 3, 1 + rnd() * 2);
+      }
+      drawText(g, ink);
+      drawText(g, 'rgba(60,52,44,0.3)', -2);
+    });
+    const hc = document.createElement('canvas');
+    hc.width = w;
+    hc.height = h;
+    const hg = hc.getContext('2d');
+    hg.fillStyle = '#fff';
+    hg.fillRect(0, 0, w, h);
+    hg.filter = 'blur(2.5px)';
+    drawText(hg, '#000');
+    return { map, normalMap: heightToNormal(hc, 2.6) };
   });
 }

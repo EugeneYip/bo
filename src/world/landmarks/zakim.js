@@ -1,18 +1,20 @@
 import * as THREE from 'three';
 import { ROADS } from '../mapdata.js';
+import { flatGeo } from './kit.js';
+import { canvasTex } from './textures.js';
 
 // Leonard P. Zakim Bunker Hill Memorial Bridge: two inverted-Y board-formed concrete towers (~82 m)
-// with stainless pylon caps, fanned stay cables anchored on steel outriggers outside the deck fascia,
-// and the blue LED uplighting the bridge is known for. The deck itself (carriageway, parapets,
-// railings, lamps, soffit, approach piers) comes from the road layer (world/roadsBridges.js); this
-// module adds the structure around it: steel edge girders and floor beams under the soffit, the
-// fascia LED strip, cable anchorages, tower crossbeams and footings. Every height on the deck is
-// sampled from the world's actual (ramped) deck profile so cables and beams meet it exactly.
+// with chamfered, tapering legs and stainless pylon caps, fanned stay cables socketed into the tower
+// and anchored on steel outriggers outside the deck fascia, and the blue LED uplighting.
+// The road layer lays only the running surface (road def bridge.structure = 'landmark'); this module
+// builds the rest: concrete barriers with steel railings, fascia, soffit, edge girders, floor beams,
+// light poles, approach piers (none in the main span), rounded pile caps with waterline stain and foam.
+// Every height on the deck is sampled from the world's actual (ramped) deck profile.
 // Local frame: origin at the road point at northing 700, local -z = along the road to the north.
 
 const ROAD = 'Leonard P. Zakim Bridge';
 const WATER = -1.2;
-const DECK_T = 1.3; // road-layer deck thickness (soffit below the running surface)
+const SOFFIT = 1.9; // soffit depth below the running surface
 
 function roadDef() {
   return ROADS.find((r) => r.name === ROAD);
@@ -53,12 +55,93 @@ function profileFallback(D) {
   };
 }
 
+/** Tapering prism with chamfered vertical edges between two rectangles {x, y, z, w, d}. */
+function chamferLoft(r0, r1, c0, c1) {
+  const ring = (r, ch) => {
+    const hw = r.w / 2, hd = r.d / 2, c = Math.min(ch, hw * 0.45, hd * 0.45);
+    return [[hw - c, hd], [hw, hd - c], [hw, -hd + c], [hw - c, -hd], [-hw + c, -hd], [-hw, -hd + c], [-hw, hd - c], [-hw + c, hd]].map(([x, z]) => [r.x + x, r.y, r.z + z]);
+  };
+  const A = ring(r0, c0), B = ring(r1, c1);
+  const v = [];
+  for (let i = 0; i < 8; i++) {
+    const j = (i + 1) % 8;
+    v.push(A[i], B[j], B[i], A[i], A[j], B[j]);
+  }
+  for (let i = 1; i < 7; i++) {
+    v.push(A[0], A[i + 1], A[i]);
+    v.push(B[0], B[i], B[i + 1]);
+  }
+  return flatGeo(v);
+}
+
+function roundedRect(w, d, r) {
+  const s = new THREE.Shape();
+  const hw = w / 2, hd = d / 2;
+  s.moveTo(-hw + r, -hd);
+  s.lineTo(hw - r, -hd);
+  s.absarc(hw - r, -hd + r, r, -Math.PI / 2, 0, false);
+  s.lineTo(hw, hd - r);
+  s.absarc(hw - r, hd - r, r, 0, Math.PI / 2, false);
+  s.lineTo(-hw + r, hd);
+  s.absarc(-hw + r, hd - r, r, Math.PI / 2, Math.PI, false);
+  s.lineTo(-hw, -hd + r);
+  s.absarc(-hw + r, -hd + r, r, Math.PI, Math.PI * 1.5, false);
+  return s;
+}
+
+/** Vertical extrusion of a rounded-rectangle plan from y0 to y1 (optionally chamfered top edge). */
+function capGeo(w, d, r, y0, y1, bevel = 0) {
+  const g = new THREE.ExtrudeGeometry(roundedRect(w - bevel * 2, d - bevel * 2, Math.max(0.2, r - bevel)), {
+    depth: y1 - y0 - bevel * 2,
+    bevelEnabled: bevel > 0,
+    bevelThickness: bevel,
+    bevelSize: bevel,
+    bevelSegments: 1,
+    curveSegments: 6,
+  });
+  g.rotateX(-Math.PI / 2).translate(0, y0 + bevel, 0);
+  return g;
+}
+
+/** Foam ring around a rounded pile cap: white, noisy, fading out over ~2 m. Plane size S metres. */
+function foamTexture(S, w, d, r) {
+  return canvasTex(256, 256, (g) => {
+    const img = g.createImageData(256, 256);
+    const hash = (x, y) => {
+      const s = Math.sin(x * 127.1 + y * 311.7) * 43758.5453;
+      return s - Math.floor(s);
+    };
+    const noise = (x, y) => {
+      const ix = Math.floor(x), iy = Math.floor(y), fx = x - ix, fy = y - iy;
+      const a = hash(ix, iy), b = hash(ix + 1, iy), c = hash(ix, iy + 1), e = hash(ix + 1, iy + 1);
+      const ux = fx * fx * (3 - 2 * fx), uy = fy * fy * (3 - 2 * fy);
+      return a + (b - a) * ux + (c - a) * uy + (a - b - c + e) * ux * uy;
+    };
+    for (let j = 0; j < 256; j++) {
+      for (let i = 0; i < 256; i++) {
+        const x = ((i + 0.5) / 256 - 0.5) * S, z = ((j + 0.5) / 256 - 0.5) * S;
+        const qx = Math.abs(x) - (w / 2 - r), qz = Math.abs(z) - (d / 2 - r);
+        const dist = Math.hypot(Math.max(qx, 0), Math.max(qz, 0)) + Math.min(Math.max(qx, qz), 0) - r;
+        const n = 0.5 * noise(i / 9, j / 9) + 0.3 * noise(i / 3.5, j / 3.5) + 0.2 * noise(i / 1.6, j / 1.6);
+        let a = dist < -0.05 ? 0 : Math.exp(-dist / 0.8) * Math.min(1, Math.max(0, (n - 0.28) * 2.2));
+        a = Math.min(1, a * 1.3);
+        const k = (j * 256 + i) * 4;
+        img.data[k] = img.data[k + 1] = img.data[k + 2] = 250;
+        img.data[k + 3] = Math.round(a * 235);
+      }
+    }
+    g.putImageData(img, 0, 0);
+  });
+}
+
 export default function build(b, def, ctx) {
   const L = b.lib;
   const R = roadDef();
   const deck = def.deck ?? R.bridge?.deck ?? 14;
   const sw = Array.isArray(R.sidewalk) ? Math.max(...R.sidewalk) : R.sidewalk ?? 3;
-  const OUT = (R.width ?? 18) / 2 + sw + 0.42; // outer face of the road layer's parapet/fascia
+  const HW = (R.width ?? 18) / 2 + sw; // running-surface half width (barrier inner face)
+  const BAR = 0.55; // barrier width
+  const OUT = HW + BAR + 0.3; // outer face of the fascia
   const N0 = -R.pts[0].z, N1 = -R.pts[R.pts.length - 1].z;
   const fallback = profileFallback(deck);
   const world = ctx?.world;
@@ -85,42 +168,90 @@ export default function build(b, def, ctx) {
     return { x: p.x, z: p.z, dx, dz, qx: dz, qz: -dx };
   };
 
-  // Materials. Uplighting: bright at the fixtures, decaying up the concrete (pow falloff) so night
-  // reads as lit structure instead of a uniform blue wash. LEDs glow a little before full dark.
-  L.variant('formConcrete', 'zk_concrete', { color: 0xe4e6e8, flood: { color: 0x6f9dff, intensity: 3.2, y0: 1, y1: 58, top: 0.05, pow: 2.2 } });
-  L.variant('formConcrete', 'zk_shaft', { color: 0xe4e6e8, flood: { color: 0x7aa6ff, intensity: 2.4, y0: 50, y1: 78, top: 0.12, pow: 1.6 } });
+  // Materials. Smooth board-formed concrete (lift lines + rain streaks, no panel checker); uplighting
+  // bright at the fixtures and decaying up the concrete. LEDs glow only faintly before full dark.
+  L.variant('formConcrete', 'zk_concrete', { color: 0xe6e8ea, flood: { color: 0x6f9dff, intensity: 3.2, y0: 1, y1: 58, top: 0.05, pow: 2.2 } });
+  L.variant('formConcrete', 'zk_shaft', { color: 0xe6e8ea, flood: { color: 0x7aa6ff, intensity: 2.4, y0: 50, y1: 78, top: 0.12, pow: 1.6 } });
+  L.variant('formConcrete', 'zk_deckconc', { color: 0xeceef0, grime: 0.08, flood: { color: 0x9cc4ff, intensity: 0.8, y0: 0, y1: 18, top: 0.6 } });
+  L.variant('formConcrete', 'zk_soffit', { color: 0xb7bcc2, grime: 0.04 });
   L.define('zk_steel', { color: 0xb4bcc5, metal: 0.4, rough: 0.42, macro: 0.05, flood: { color: 0x7fa8ff, intensity: 1.4, y0: 0, y1: 18, top: 0.4 } });
+  L.define('zk_rail', { color: 0xd6dade, metal: 0.6, rough: 0.35 });
   L.define('zk_cap', { color: 0xe3e7ec, metal: 0.92, rough: 0.2, envBoost: 1.5, flood: { color: 0x9cc2ff, intensity: 2.2, y0: 72, y1: 86, top: 0.8 } });
-  L.define('zk_led', { color: 0xa8ccff, emissive: 0x3a78ff, emDay: 0.45, emIntensity: 6.0, rough: 0.3, ao: false });
+  L.define('zk_led', { color: 0x9fb2c8, emissive: 0x3a78ff, emDay: 0.1, emIntensity: 6.0, rough: 0.3, ao: false });
   L.define('zk_fixture', { color: 0x2a2d31, metal: 0.6, rough: 0.5 });
-  L.define('zk_lens', { color: 0xbcd6ff, emissive: 0x5a8dff, emDay: 0.3, emIntensity: 8.0, ao: false });
-  L.define('zk_cable', { ...L.def('cable'), color: 0xe9edf2, emissive: 0x2f63e0, emDay: 0.06, emIntensity: 1.1, baseR: 0.16, flood: { color: 0x76a4ff, intensity: 2.6, y0: 4, y1: 84, top: 0.3, pow: 1.4 } });
+  L.define('zk_lens', { color: 0xbcd6ff, emissive: 0x5a8dff, emDay: 0.15, emIntensity: 8.0, ao: false });
+  L.define('zk_cable', { ...L.def('cable'), color: 0xdcdfe2, metal: 0.55, rough: 0.34, emissive: 0x2f63e0, emDay: 0, emIntensity: 1.1, minPx: 0.0005, baseR: 0.15, flood: { color: 0x76a4ff, intensity: 2.6, y0: 4, y1: 84, top: 0.3, pow: 1.4 } });
+  L.define('zk_foam', { mapTex: foamTexture(19, 13, 13, 3.2), transparent: true, opacity: 0.95, uv: 'keep', color: 0xffffff, rough: 0.85, ao: false, vertexColors: false });
 
-  // ---------------------------------------------------------------- under-deck steel + fascia LEDs
+  // ---------------------------------------------------------------- deck structure (pitched 5 m segments)
+  const TN = [625, 770];
   const STEP = 5;
-  const n0 = Math.ceil(N0 + 4), n1 = Math.floor(N1 - 4);
+  const n0 = Math.ceil(N0 + 8), n1 = Math.floor(N1 - 8);
   for (let n = n0; n < n1 - 0.01; n += STEP) {
     const n2 = Math.min(n1, n + STEP);
     const ya = deckY(n), yc = deckY(n2);
-    if (Math.min(ya, yc) < 4.2) continue;
     const a = road(n), c = road(n2);
     const len = Math.hypot(c.x - a.x, c.z - a.z);
     const ry = Math.atan2(c.x - a.x, c.z - a.z);
     const rx = -Math.atan2(yc - ya, len);
     const L2 = Math.hypot(len, yc - ya) + 0.08;
+    const high = Math.min(ya, yc) > 4.2;
     b.at({ x: (a.x + c.x) / 2, y: (ya + yc) / 2, z: (a.z + c.z) / 2, ry, rx }, () => {
       for (const s of [-1, 1]) {
-        // box edge girder under the soffit, with a drip lip and the blue LED strip on the fascia
-        b.box(1.5, 1.9, L2, 'zk_steel', { x: s * (OUT - 1.25), y0: -DECK_T - 1.88 });
-        b.box(0.1, 0.18, L2, 'zk_led', { x: s * (OUT + 0.05), y0: -0.92 });
-        b.box(0.32, 0.12, L2, 'zk_steel', { x: s * (OUT + 0.06), y0: -DECK_T - 0.1 });
+        // concrete barrier (sloped toe), steel railing on top, outer fascia with drip lip
+        b.box(BAR, 1.07, L2, 'zk_deckconc', { x: s * (HW + BAR / 2), y0: -0.02 });
+        b.box(0.16, 0.32, L2, 'zk_deckconc', { x: s * (HW + 0.05), y0: -0.02, tint: 0xe2e2e2 });
+        b.box(0.08, 0.08, L2, 'zk_rail', { x: s * (HW + BAR / 2), y0: 1.5 });
+        b.box(0.05, 0.05, L2, 'zk_rail', { x: s * (HW + BAR / 2), y0: 1.25, tier: 'mid' });
+        b.box(0.3, high ? SOFFIT + 1.1 : 2.2, L2, 'zk_deckconc', { x: s * (OUT - 0.15), y0: high ? -SOFFIT : -1.1 });
+        if (high) {
+          b.box(0.4, 0.12, L2, 'zk_deckconc', { x: s * (OUT - 0.1), y0: -SOFFIT - 0.06, tint: 0xd0d0d0 });
+          b.box(0.06, 0.12, L2, 'zk_led', { x: s * (OUT + 0.03), y0: -1.25 });
+          // box edge girder under the soffit
+          b.box(1.5, 1.9, L2, 'zk_steel', { x: s * (OUT - 1.4), y0: -SOFFIT - 1.88 });
+        }
       }
-      b.box(2 * OUT - 4.2, 0.9, 0.36, 'zk_fixture', { y0: -DECK_T - 0.92, tier: 'mid' });
+      if (high) {
+        b.box(2 * OUT - 0.5, 0.3, L2, 'zk_soffit', { y0: -SOFFIT });
+        b.box(2 * OUT - 4.4, 0.9, 0.36, 'zk_fixture', { y0: -SOFFIT - 0.9, tier: 'mid' });
+      } else {
+        b.box(2 * HW, 0.3, L2, 'zk_soffit', { y0: -1.1 });
+      }
+      b.inTier('near', () => {
+        for (const s of [-1, 1]) for (let z = -len / 2; z < len / 2; z += 2.0) b.box(0.07, 0.48, 0.07, 'zk_rail', { x: s * (HW + BAR / 2), y0: 1.05, z });
+      });
+    });
+  }
+  // light poles every 36 m on both barriers (staggered), arms over the carriageway
+  b.inTier('mid', () => {
+    for (let n = n0 + 14; n < n1 - 6; n += 36) {
+      for (const s of [-1, 1]) {
+        const nn = n + (s > 0 ? 18 : 0);
+        if (nn > n1 - 6 || TN.some((t) => Math.abs(nn - t) < 9)) continue;
+        const r = road(nn), y = deckY(nn);
+        b.at({ x: r.x + r.qx * s * (HW + BAR / 2), y, z: r.z + r.qz * s * (HW + BAR / 2), ry: Math.atan2(r.dx, r.dz) }, () => {
+          b.cyl(0.15, 10, 'zk_rail', { y0: 1.07, r2: 0.09, seg: 8 });
+          b.box(2.8, 0.12, 0.14, 'zk_rail', { x: -s * 1.35, y: 10.9 });
+          b.box(1.0, 0.2, 0.45, 'lampCool', { x: -s * 2.6, y: 10.8 });
+        });
+      }
+    }
+  });
+  // approach piers: tapered twin columns + cap beam, only outside the cable-stayed main span
+  for (let n = n0 + 24; n < n1 - 10; n += 38) {
+    if (n > TN[0] - 14 && n < TN[1] + 14) continue;
+    const y = deckY(n);
+    if (y < 4.5) continue;
+    const r = road(n);
+    const base = n > 601 && n < 804 ? WATER - 1 : -0.5;
+    b.at({ x: r.x, z: r.z, ry: Math.atan2(r.dx, r.dz) }, () => {
+      const top = y - SOFFIT - 1.9;
+      b.add(chamferLoft({ x: 0, y: top - 1.6, z: 0, w: 2 * OUT - 4, d: 2.2 }, { x: 0, y: top, z: 0, w: 2 * OUT - 2.4, d: 2.6 }, 0.4, 0.4), 'zk_concrete');
+      for (const s of [-1, 1]) b.add(chamferLoft({ x: s * 7.5, y: base, z: 0, w: 2.6, d: 2.2 }, { x: s * 7.5, y: top - 1.6, z: 0, w: 2.0, d: 1.8 }, 0.45, 0.35), 'zk_concrete');
     });
   }
 
   // ---------------------------------------------------------------- towers
-  const TN = [625, 770];
   const TOP = 82;
   const JY = 54; // leg junction height
   const legX = (y) => 20 - 17.6 * ((y - (WATER + 1)) / (JY - (WATER + 1)));
@@ -137,15 +268,17 @@ export default function build(b, def, ctx) {
     b.tube([E, E.clone().addScaledVector(u, 1.9)], 0.24, 'zk_steel', { radial: 8, tier: 'mid' });
     return E;
   };
+  const foamGeo = new THREE.PlaneGeometry(19, 19).rotateX(-Math.PI / 2);
   for (const [ti, tn] of TN.entries()) {
     const r = road(tn);
     const yd = deckY(tn);
     b.at({ x: r.x, z: r.z, ry: Math.atan2(r.dx, r.dz) }, () => {
-      // pile caps: chamfered, with a darker tide band at the waterline (no fender skirt)
+      // rounded pile caps with a chamfered top, tide stain + algae band, foam ring on the water
       for (const s of [-1, 1]) {
-        b.box(13, 5.4, 13, 'zk_concrete', { x: s * 20, y0: -4.2 });
-        b.box(13.08, 0.9, 13.08, 'zk_concrete', { x: s * 20, y0: WATER - 0.35, tint: 0x9a9690 });
-        b.frustum({ x: s * 20, y: 1.2, z: 0, w: 13, d: 13 }, { x: s * 20, y: 1.9, z: 0, w: 10.6, d: 11.4 }, 'zk_concrete');
+        b.add(capGeo(13, 13, 3.2, -4.2, 1.9, 0.45), 'zk_concrete', { x: s * 20 });
+        b.add(capGeo(13.08, 13.08, 3.24, WATER - 0.35, WATER + 0.85), 'zk_concrete', { x: s * 20, tint: 0x9d9890 });
+        b.add(capGeo(13.12, 13.12, 3.26, WATER - 0.3, WATER + 0.22), 'zk_concrete', { x: s * 20, tint: 0x6f7462 });
+        b.add(foamGeo, 'zk_foam', { x: s * 20, y: WATER + 0.06, uv: 'keep' });
         b.solid(13, 6.1, 13, { x: s * 20, y0: -4.2 });
         // LED floodlight fixtures aimed up each leg
         b.inTier('mid', () => {
@@ -155,30 +288,26 @@ export default function build(b, def, ctx) {
           }
         });
       }
-      // splayed legs (inverted Y) with a slender outer fin for the faceted look
+      // splayed legs (inverted Y): tapering, chamfered edges
       for (const s of [-1, 1]) {
-        b.frustum({ x: s * 20, y: 1.8, z: 0, w: 3.8, d: 4.8 }, { x: s * 2.4, y: JY, z: 0, w: 2.6, d: 3.6 }, 'zk_concrete');
-        b.frustum({ x: s * 20.3, y: 1.8, z: 0, w: 1.2, d: 5.6 }, { x: s * 2.5, y: JY, z: 0, w: 0.8, d: 4.3 }, 'zk_concrete', { tier: 'mid' });
+        b.add(chamferLoft({ x: s * 20, y: 1.6, z: 0, w: 4.0, d: 5.0 }, { x: s * 2.4, y: JY, z: 0, w: 2.6, d: 3.6 }, 0.75, 0.45), 'zk_concrete');
         b.collider(s * 18.2, 5, 0, 2, 4, 2.4, 0);
         b.collider(s * (legX(yd + 5) + 0.2), yd + 5, 0, 1.4, 5, 2.2, 0);
       }
       // tapered crossbeam under the edge girders, with bearings
-      const yb = yd - DECK_T - 1.9;
-      b.frustum({ x: 0, y: yb - 3.2, z: 0, w: 2 * legX(yb - 3.2) - 1.0, d: 3.0 }, { x: 0, y: yb - 0.4, z: 0, w: 2 * legX(yb - 0.4) + 0.6, d: 4.6 }, 'zk_concrete');
-      b.box(2 * legX(yb) + 0.6, 0.4, 4.8, 'zk_concrete', { y0: yb - 0.4 });
-      for (const s of [-1, 1]) b.box(2.0, 0.3, 2.4, 'zk_fixture', { x: s * (OUT - 1.25), y0: yb - 0.02, tier: 'mid' });
-      // fixtures on the crossbeam washing the upper legs
+      const yb = yd - SOFFIT - 1.9;
+      b.add(chamferLoft({ x: 0, y: yb - 3.2, z: 0, w: 2 * legX(yb - 3.2) - 1.0, d: 3.0 }, { x: 0, y: yb, z: 0, w: 2 * legX(yb) + 0.6, d: 4.6 }, 0.5, 0.6), 'zk_concrete');
+      for (const s of [-1, 1]) b.box(2.0, 0.3, 2.4, 'zk_fixture', { x: s * (OUT - 1.4), y0: yb - 0.02, tier: 'mid' });
       b.inTier('mid', () => {
         for (const s of [-1, 1]) {
           b.box(0.8, 0.45, 0.8, 'zk_fixture', { x: s * (legX(yb) - 1.6), y0: yb, z: 1.6 });
           b.box(0.6, 0.05, 0.6, 'zk_lens', { x: s * (legX(yb) - 1.6), y0: yb + 0.45, z: 1.6 });
         }
       });
-      // upper shaft: tapering, recessed anchorage slot on both faces, stainless cap and spire
-      b.frustum({ x: 0, y: JY - 2, z: 0, w: 6.4, d: 4.2 }, { x: 0, y: TOP - 7, z: 0, w: 3.8, d: 3.1 }, 'zk_shaft');
+      // upper shaft: chamfered taper, recessed anchorage slot on both faces, stainless cap and spire
+      b.add(chamferLoft({ x: 0, y: JY - 2, z: 0, w: 6.4, d: 4.2 }, { x: 0, y: TOP - 7, z: 0, w: 3.8, d: 3.1 }, 0.8, 0.5), 'zk_shaft');
       b.inTier('mid', () => {
-        for (const fz of [-1, 1]) b.frustum({ x: 0, y: JY + 2, z: fz * 2.02, w: 2.6, d: 0.2 }, { x: 0, y: TOP - 8, z: fz * 1.5, w: 1.6, d: 0.2 }, 'steelDark');
-        for (const fz of [-1, 1]) for (let k = 0; k < 6; k++) b.box(3.1 - k * 0.2, 0.08, 0.08, 'zk_shaft', { y: JY + 6 + k * 3.6, z: fz * (2.12 - k * 0.07) });
+        for (const fz of [-1, 1]) b.frustum({ x: 0, y: JY + 2, z: fz * 2.02, w: 2.4, d: 0.2 }, { x: 0, y: TOP - 8, z: fz * 1.5, w: 1.4, d: 0.2 }, 'steelDark');
       });
       b.frustum({ x: 0, y: TOP - 7, z: 0, w: 3.8, d: 3.1 }, { x: 0, y: TOP - 2.5, z: 0, w: 3.2, d: 2.6 }, 'zk_cap');
       b.frustum({ x: 0, y: TOP - 2.5, z: 0, w: 3.2, d: 2.6 }, { x: 0, y: TOP + 2.5, z: 0, w: 0.25, d: 0.25 }, 'zk_cap');
@@ -187,7 +316,7 @@ export default function build(b, def, ctx) {
       for (const s of [-1, 1]) b.sphere(0.25, 'lampRed', { x: s * 1.9, y: JY + 1, tier: 'mid' });
     });
 
-    // ---------------------------------------------------------------- stay cables (two planes, deck-edge anchorages)
+    // ---------------------------------------------------------------- stay cables (two planes, socketed at both ends)
     const mainDir = ti === 0 ? 1 : -1; // +n toward the other tower from the south tower
     const half = (TN[1] - TN[0]) / 2;
     for (const dir of [mainDir, -mainDir]) {
@@ -207,7 +336,10 @@ export default function build(b, def, ctx) {
           const az = r.z + r.qz * s * (0.9 + (1 - t) * 0.4) + r.dz * dir * 1.6;
           const A = new THREE.Vector3(ax, yA, az);
           const E = anchorage(e, s, ye, A);
-          b.tube([A, E], isMain ? 0.16 : 0.19, 'zk_cable', { tier: 'base', radial: 6 });
+          b.tube([A, E], isMain ? 0.15 : 0.18, 'zk_cable', { tier: 'base', radial: 6 });
+          // socket (guide pipe + anchor head) where the cable enters the tower
+          const u = new THREE.Vector3().subVectors(E, A).normalize();
+          b.tube([A.clone().addScaledVector(u, -0.2), A.clone().addScaledVector(u, 1.7)], 0.3, 'zk_steel', { radial: 8, tier: 'mid' });
         }
       }
     }
