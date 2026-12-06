@@ -38,6 +38,7 @@ import { createTouch } from './touch.js';
 import { createRouter } from './route.js';
 import { buildMapData } from './maprender.js';
 import { createProgress } from './progress.js';
+import { pumpStills } from './stills.js';
 
 const SPEEDO_MAX = 120;
 const OCC_RAYS = groups(GROUP.CAMERA, GROUP.STATIC | GROUP.VEHICLE);
@@ -202,7 +203,8 @@ export function createUI(ctx) {
     return { kind, night, label, temp, f };
   };
 
-  const LIMITS = { lane: 25, street: 25, avenue: 25, boulevard: 30, highway: 45, bridge: 30 };
+  // matches the posted signs (streetprops places 25 mph signs citywide); parkways like Storrow are 40
+  const LIMITS = { lane: 25, street: 25, avenue: 25, boulevard: 25, highway: 40, bridge: 25 };
   function locate(x, z) {
     let area = null, areaId = null, district = null;
     for (const p of PARKS) {
@@ -872,6 +874,7 @@ export function createUI(ctx) {
   }
 
   ui.update = (dt) => {
+    pumpStills();
     if (title.active) title.update(dt);
     if (ui.state === 'play' && ui.touchMode) touch.update(!!ctx.vehicles?.current);
   };

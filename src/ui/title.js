@@ -184,7 +184,7 @@ export function createTitle(ui, ctx) {
     else if (kind === 'credits') panel = creditsPanel();
     else if (kind === 'missions') panel = missionsPanel(ui, ctx, (id) => start('mission', id));
     sheetBody.replaceChildren(panel);
-    sheet.classList.toggle('wide', kind === 'missions');
+    sheet.classList.toggle('full', kind === 'missions');
     sheet.classList.add('open');
     el.classList.add('sheet-open');
     if (sheetScope) ui.nav.pop(sheetScope);
