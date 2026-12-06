@@ -18,15 +18,18 @@ export function createTraffic(ctx, vs) {
   const rng = new RNG('traffic-v1');
   const cars = [];
   const S = ctx.quality.settings;
-  let target = S.trafficCount ?? 30;
-  const R_SPAWN = Math.min(210, (S.drawDistance ?? 750) * 0.2 + 40);
+  // instanced LOD1 cars are cheap: run denser than the tier's nominal count, concentrated near the focus
+  const DENSITY = 1.6;
+  let target = Math.round((S.trafficCount ?? 30) * DENSITY);
+  const R_SPAWN = Math.min(160, (S.drawDistance ?? 750) * 0.13 + 40);
   const R_DESPAWN = R_SPAWN * 1.3;
   const R_PHYS = 70;
+  const sigTime = () => ctx.engine.time ?? time; // same clock as the street-props signal heads
   let lastFocus = null;
   let time = 0;
   let uid = 1;
 
-  const usable = new Set(net.lanes.filter((l) => l.parking !== 'dedicated' && l.len > 25 && l.type !== 'lane'));
+  const usable = new Set(net.lanes.filter((l) => l.parking !== 'dedicated' && l.junction == null && l.len > 25 && l.type !== 'lane'));
 
   function pickType(lane) {
     let t = rng.weighted(TRAFFIC_MIX);
@@ -72,6 +75,10 @@ export function createTraffic(ctx, vs) {
     car.s = s;
     car.v = lane.speed * r.float(0.55, 0.9);
     car.vMul = r.float(0.82, 1.06) * (type === 'bus' || type === 'van' ? 0.85 : 1);
+    // per-driver temperament: following distance, headway and launch vary so queues never look cloned
+    car.idmA = car.spec.kind === 'car' ? r.float(1.6, 2.7) : r.float(1.0, 1.5);
+    car.idmS0 = r.float(1.5, 3.6);
+    car.idmT = r.float(0.85, 1.9);
     car.acc = 0;
     car.wait = 0;
     car.honk = 0;
@@ -180,12 +187,12 @@ export function createTraffic(ctx, vs) {
   function trySpawn(near) {
     const f = ctx.focus || ctx.engine.camera.position;
     // pick a random lane segment from the grid around the focus
-    const rMin = near ? 8 : R_SPAWN * 0.55, rMax = near ? R_SPAWN * 0.9 : R_SPAWN;
+    const rMin = near ? 8 : R_SPAWN * 0.55, rMax = near ? Math.min(R_SPAWN * 0.9, 140) : R_SPAWN;
     // favour the camera's view direction so the street ahead of the player looks busy
     const me = ctx.engine.camera.matrixWorld.elements;
     const camAng = Math.atan2(-me[10], -me[8]);
     for (let attempt = 0; attempt < 12; attempt++) {
-      const ang = rng.bool(0.6) ? camAng + rng.float(-0.65, 0.65) : rng.float(0, Math.PI * 2);
+      const ang = rng.bool(0.7) ? camAng + rng.float(-0.6, 0.6) : rng.float(0, Math.PI * 2);
       const u = rng.next();
       const rad = rMin + (rMax - rMin) * (near ? u * u : u);
       const px = f.x + Math.cos(ang) * rad, pz = f.z + Math.sin(ang) * rad;
@@ -196,7 +203,12 @@ export function createTraffic(ctx, vs) {
       net.sample(lane, s, _p);
       // keep clear of the player and other cars
       const pv = vs.current;
-      if (pv && Math.hypot(_p.x - pv.x, _p.z - pv.z) < 12) continue;
+      if (pv) {
+        const dx = pv.x - _p.x, dz = pv.z - _p.z, d = Math.hypot(dx, dz);
+        if (d < 12) continue;
+        // never spawn up the lane behind the player's car: it could not stop in time
+        if (d < 45 && dx * _p.tx + dz * _p.tz > 0.8 * d) continue;
+      }
       if (ctx.player?.active && Math.hypot(_p.x - ctx.player.position.x, _p.z - ctx.player.position.z) < 6) continue;
       let clash = false;
       for (const c of cars) if (Math.abs(c.x - _p.x) < 14 && Math.abs(c.z - _p.z) < 14 && Math.hypot(c.x - _p.x, c.z - _p.z) < 13) {
@@ -275,7 +287,7 @@ export function createTraffic(ctx, vs) {
       }
     } else if (node && node.signal) {
       samplePath(car, seg.len - car.s, _p);
-      const st = signalState(node, Math.atan2(-_p.tx, -_p.tz), time, seg.lane.edge);
+      const st = signalState(node, Math.atan2(-_p.tx, -_p.tz), sigTime(), seg.lane.edge, net.signalStateFn);
       const toLine = seg.len - car.s - half - 1.5;
       const canStop = toLine > (car.v * car.v) / (2 * 4.5);
       if ((st === 'red' || (st === 'yellow' && canStop)) && toLine > -1 && toLine < gap) {
@@ -332,7 +344,7 @@ export function createTraffic(ctx, vs) {
       }
     }
     // IDM
-    const a = car.spec.kind === 'car' ? 2.2 : 1.3, b = 3.2, s0 = 2.2, Th = 1.25;
+    const a = car.idmA ?? 2.2, b = 3.2, s0 = car.idmS0 ?? 2.2, Th = car.idmT ?? 1.25;
     const v = car.v;
     const sStar = s0 + Math.max(0, v * Th + (v * (v - vLead)) / (2 * Math.sqrt(a * b)));
     let acc = a * (1 - Math.pow(v / Math.max(0.5, vMax), 4) - (gap < 1e8 ? Math.pow(sStar / Math.max(0.1, gap), 2) : 0));
@@ -370,7 +382,7 @@ export function createTraffic(ctx, vs) {
 
   function lights(car) {
     const night = ctx.sky ? ctx.sky.nightFactor : 0;
-    const head = night > 0.35 || (ctx.weather?.wetness || 0) > 0.5 ? 1 : 0;
+    const head = night > 0.45 || (ctx.weather?.wetness || 0) > 0.6 ? 1 : 0;
     const brake = car.acc < -0.8 || car.v < 0.25 ? 1 : 0;
     const blinkOn = (time * 1.6 + car.blink) % 1 < 0.5;
     const ind = car.indicator && blinkOn ? car.indicator : 0;
@@ -393,7 +405,7 @@ export function createTraffic(ctx, vs) {
     get count() {
       return cars.length;
     },
-    signalState: (node, heading, edgeId) => signalState(node, heading, time, edgeId),
+    signalState: (node, heading, edgeId) => signalState(node, heading, sigTime(), edgeId, net.signalStateFn),
     setDensity(n) {
       target = n;
     },
@@ -429,6 +441,11 @@ export function createTraffic(ctx, vs) {
       for (const car of [...cars]) {
         const d = Math.hypot(car.x - f.x, car.z - f.z);
         if (d > R_DESPAWN || (!car.nextSeg && car.s >= car.seg.len - 0.5 && d > 40) || (car.wait > 40 && d > 50)) despawn(car);
+        // recycle cars well behind the camera so the budget stays in front of the player
+        else if (d > R_SPAWN * 0.6 && cars.length >= target) {
+          const me = ctx.engine.camera.matrixWorld.elements;
+          if ((car.x - f.x) * -me[8] + (car.z - f.z) * -me[10] < -0.5 * d) despawn(car);
+        }
       }
       let budget = 3;
       while (cars.length < target && budget-- > 0) trySpawn(false);
@@ -459,7 +476,7 @@ export function createTraffic(ctx, vs) {
         const pv = vs.current || ctx.player?.position;
         const dp = pv ? Math.hypot(car.x - pv.x, car.z - pv.z) : 1e9;
         if (dp < R_PHYS && !car.body) {
-          car.body = new VehicleBody(ctx, car.model, { x: car.x, y: car.y, z: car.z, heading: car.yaw }, 'kinematic');
+          car.body = new VehicleBody(ctx, car.def, { x: car.x, y: car.y, z: car.z, heading: car.yaw }, 'kinematic');
           car.body.teleport(car.x, car.y, car.z, car.yaw);
           car.body.body.setRotation(car.quat, true);
           vs.registerBody(car);
