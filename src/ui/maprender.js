@@ -697,15 +697,42 @@ export function poiSprite(poi, size, dpr) {
 }
 
 // Amenity and gameplay badges: one round medallion family (ring, colored disc, cream pictogram).
+// shape = family (circle: places, square: food and shops, pill: rides, diamond: missions, hex: medallions)
 const TILE = {
-  coffee: { fill: '#6b4226', glyph: 'cup' },
-  food: { fill: '#c9632a', glyph: 'fork' },
-  shop: { fill: '#2f7a72', glyph: 'bag' },
-  taxi: { fill: '#e2b23a', glyph: 'car', ink: '#16294a' },
-  duck: { fill: '#2f6db5', glyph: 'duck' },
-  mission: { fill: '#b5382a', glyph: 'flag', round: true, rim: '#f0c766' },
-  collectible: { fill: '#9c6b2f', glyph: 'medal', round: true, rim: '#f3d9a4' },
+  coffee: { fill: '#6e3f22', glyph: 'cup', shape: 'square' },
+  food: { fill: '#d4572a', glyph: 'fork', shape: 'square' },
+  shop: { fill: '#287a8c', glyph: 'bag', shape: 'square' },
+  taxi: { fill: '#f0bf3c', glyph: 'car', ink: '#16294a', shape: 'pill' },
+  duck: { fill: '#3b8fd0', glyph: 'duck', shape: 'pill' },
+  mission: { fill: '#c23a2b', glyph: 'flag', rim: '#fff4df', shape: 'diamond', grow: 1.18 },
+  collectible: { fill: '#c08a2a', glyph: 'medal', rim: '#fff4df', shape: 'hex', ink: '#3a2408' },
 };
+
+function shapePath(g, shape, r) {
+  g.beginPath();
+  if (shape === 'square') roundRect(g, -r * 0.9, -r * 0.9, r * 1.8, r * 1.8, r * 0.36);
+  else if (shape === 'pill') roundRect(g, -r * 1.05, -r * 0.74, r * 2.1, r * 1.48, r * 0.5);
+  else if (shape === 'diamond') {
+    g.moveTo(0, -r);
+    g.lineTo(r, 0);
+    g.lineTo(0, r);
+    g.lineTo(-r, 0);
+    g.closePath();
+  } else if (shape === 'hex') {
+    for (let i = 0; i < 6; i++) {
+      const a = Math.PI / 6 + (i * Math.PI) / 3;
+      g.lineTo(Math.cos(a) * r, Math.sin(a) * r);
+    }
+    g.closePath();
+  } else if (shape === 'shield') {
+    g.moveTo(-r * 0.86, -r * 0.84);
+    g.lineTo(r * 0.86, -r * 0.84);
+    g.lineTo(r * 0.86, -r * 0.08);
+    g.quadraticCurveTo(r * 0.8, r * 0.66, 0, r);
+    g.quadraticCurveTo(-r * 0.8, r * 0.66, -r * 0.86, -r * 0.08);
+    g.closePath();
+  } else g.arc(0, 0, r, 0, Math.PI * 2);
+}
 
 const LINE_COLORS = { red: '#d0402f', green: '#2f8f5b', orange: '#e58a2b', blue: '#2f6db5', silver: '#9aa3ad' };
 
@@ -733,29 +760,28 @@ function drawBadge(g, poi, size) {
     g.restore();
     trainGlyph(g, inner * 0.78);
   } else if (poi.type === 'hospital') {
-    disc(g, r);
+    shapePath(g, 'square', r);
     g.fillStyle = '#fbf6ea';
     g.fill();
     g.shadowColor = 'transparent';
     const i = r - Math.max(1.4, size * 0.09);
-    disc(g, i);
-    g.fillStyle = '#2f6db5';
+    shapePath(g, 'square', i);
+    g.fillStyle = '#2a6fc9';
     g.fill();
     g.fillStyle = '#fff';
-    const t = i * 0.3;
-    g.fillRect(-i * 0.55, -i * 0.6, t, i * 1.2);
-    g.fillRect(i * 0.55 - t, -i * 0.6, t, i * 1.2);
-    g.fillRect(-i * 0.55, -t / 2, i * 1.1, t);
+    const t = i * 0.36;
+    g.fillRect(-t / 2, -i * 0.6, t, i * 1.2);
+    g.fillRect(-i * 0.6, -t / 2, i * 1.2, t);
   } else if (poi.type === 'police') {
-    disc(g, r);
+    shapePath(g, 'shield', r);
     g.fillStyle = '#fbf6ea';
     g.fill();
     g.shadowColor = 'transparent';
     const i = r - Math.max(1.4, size * 0.09);
-    disc(g, i);
+    shapePath(g, 'shield', i);
     g.fillStyle = '#16294a';
     g.fill();
-    star(g, 0, i * 0.05, i * 0.72, i * 0.3, '#d9a845');
+    star(g, 0, -i * 0.04, i * 0.6, i * 0.25, '#e9b949');
   } else if (poi.type === 'landmark') {
     // gold-rimmed navy medallion, cream pictogram filling most of it
     g.beginPath();
@@ -772,12 +798,13 @@ function drawBadge(g, poi, size) {
     glyph(g, poi.glyph, r * 0.66);
   } else if (TILE[poi.type]) {
     const t = TILE[poi.type];
-    disc(g, r);
+    const ro = t.shape === 'diamond' || t.shape === 'hex' ? r : r * 0.96;
+    shapePath(g, t.shape, ro);
     g.fillStyle = t.rim || '#fbf6ea';
     g.fill();
     g.shadowColor = 'transparent';
-    const i = r - Math.max(1.4, size * 0.09);
-    disc(g, i);
+    const i = ro - Math.max(1.4, size * 0.09) * (t.shape === 'diamond' ? 1.4 : 1);
+    shapePath(g, t.shape, i);
     g.fillStyle = t.fill;
     g.fill();
     g.fillStyle = t.ink || '#fbf6ea';
