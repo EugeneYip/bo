@@ -135,10 +135,10 @@ export const VIEWS = {
     gameplay: { mission: 'duck_tour', step: 1, rideAt: 0.36, clearDialogue: true, say: [['Dot', 'Coming up on the Longfellow Bridge. See the towers? Everybody calls them the salt and pepper shakers.']] },
   },
   gp_medallion: {
-    // a bronze trail plaque (medal_29) in the brick sidewalk of a sunny Beacon Hill street, the
+    // a bronze trail plaque (medal_30) in the brick sidewalk of a sunny Beacon Hill street, the
     // player strolling toward it past gas lamps and rowhouse stoops
-    player: { x: -111.6, z: -234.3, heading: -1.5708 }, time: 15.0,
-    camera: { pos: [-105.2, 0.9, -233.2], target: [-112.5, 0.35, -235.3], fov: 48 },
+    player: { x: -111.4, z: -233.8, heading: -1.5708 }, time: 15.0,
+    camera: { pos: [-105.0, 0.95, -232.5], target: [-112.5, 0.4, -234.6], fov: 48 },
     gameplay: {},
   },
   // [/gameplay]

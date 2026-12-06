@@ -84,7 +84,7 @@ export const MISSIONS = [
     tag: 'Story',
     color: AMBER,
     giver: 'Dot',
-    summary: 'Ten years away. Dot is waiting for you on the Common.',
+    summary: 'Ten years away. Dot is waiting for you by the Frog Pond on the Common.',
     reward: 50,
     autoStart: true,
     next: 'coffee_run',

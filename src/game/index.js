@@ -26,6 +26,7 @@ import { createRide } from './duckboat.js';
 import { createAudio } from '../audio/audio.js';
 import { fmtMoney } from './geo.js';
 import { GROUP, groups } from '../core/physics.js';
+import { DISTRICTS } from '../world/mapdata.js';
 
 const LOS_GROUPS = groups(GROUP.CAMERA, GROUP.STATIC); // solid architecture blocks line of sight
 
@@ -309,19 +310,29 @@ export function createGameplay(ctx) {
     },
     get activeInfo() {
       const r = game.director.active;
-      return r && { id: r.def.id, title: r.def.title, step: r.stepIndex, type: r.step?.type, objective: r.lastObj, timeLeft: r.timer?.left ?? null };
+      return r && { id: r.def.id, title: r.def.title, step: r.stepIndex, type: r.step?.type, objective: r.lastObj,
+        // races report the time left before the fail-after cutoff, so the UI keeps title cards off the race HUD
+        timeLeft: r.timer?.left ?? (r.raceClock != null && r.step?.failAfter ? Math.max(0, r.step.failAfter - r.raceClock) : null) };
     },
     list: MISSIONS,
     /** Mission list for the UI layer's Missions panel. */
+    // Canonical copy for mission cards: every string comes from the mission definitions in story.js.
     get catalog() {
       return MISSIONS.map((m) => {
         const st = game.director.state(m.id);
+        const first = m.steps.find((s) => typeof s.objective === 'string');
         return {
-          id: m.id, title: m.title, district: m.tag || 'Story', desc: m.summary || '',
+          id: m.id, title: m.title, district: m.tag || 'Story', kind: m.repeatable || m.tag === 'Side job' ? 'job' : 'story',
+          desc: m.summary || '', description: m.summary || '', giver: m.giver || null, objective: first?.objective || '',
           reward: typeof m.reward === 'number' ? m.reward : undefined,
           status: st === 'complete' ? 'complete' : st === 'locked' ? 'locked' : 'available',
         };
       });
+    },
+    /** Canonical totals so the UI never hard-codes them. */
+    get counts() {
+      const story = MISSIONS.filter((m) => !(m.repeatable || m.tag === 'Side job')).length;
+      return { story, sideJobs: MISSIONS.length - story, missions: MISSIONS.length, districts: DISTRICTS.length, medallions: game.collectibles.total };
     },
     hasSave: () => store.loadedFromDisk && (store.data.story.completed.length > 0 || !!store.data.story.active || store.data.collectibles.length > 0),
     waypoint: null,

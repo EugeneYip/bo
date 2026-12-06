@@ -36,7 +36,8 @@ export function placeMedallions() {
     if (r.bridge || r.type === 'highway') continue;
     const t = ROAD_TYPES[r.type];
     const L = polylineLength(r.pts);
-    const off = t.width / 2 + (t.sidewalk || 2) * 0.62;
+    // a third of the way in from the curb: clear of stoops, area railings and café tables
+    const off = t.width / 2 + Math.min(1.1, (t.sidewalk || 2) * 0.35);
     for (let s = 6; s < L - 6; s += 8) {
       for (const side of [-1, 1]) {
         const p = alongPolyline(r.pts, s / L, side * off);
