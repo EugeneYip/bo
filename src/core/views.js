@@ -111,9 +111,10 @@ export const VIEWS = {
     player: { x: 203, z: -124, heading: 2.71 }, time: 16.2,
     gameplay: { mission: 'welcome_home', step: 0, say: [['Dot (on the phone)', "Hon? It's Dot. You out of Park Street yet? Ten years — I can't believe it."]] },
   },
-  gp_marker: { player: { x: 163, z: -14, heading: 0.15 }, time: 17.2, gameplay: { mission: 'welcome_home', step: 0 } },
+  // walking up to Dot (on the phone) on the Frog Pond path; the objective ring sits at her feet
+  gp_marker: { player: { x: 89.5, z: 13.5, heading: 0.35 }, time: 16.4, gameplay: { mission: 'welcome_home', step: 0 } },
   gp_drive: {
-    vehicle: { x: 241, z: -12, heading: 0, model: 'sedan' }, player: { x: 241, z: -12, heading: 0 }, time: 16.8,
+    vehicle: { x: 241, z: -12, heading: 0, model: 'sedan', speed: 12 }, player: { x: 241, z: -12, heading: 0 }, time: 16.8,
     gameplay: { mission: 'back_bay', step: 1, say: [['Dot', "Left on Boylston. And use your blinker, this isn't a demolition derby."]] },
   },
   gp_trail: {
@@ -123,7 +124,7 @@ export const VIEWS = {
   gp_coffee: { player: { x: 242.5, z: 2, heading: -1.57 }, time: 16.4, gameplay: { mission: 'coffee_run', step: 0, shopMenu: 'tremont_coffee' } },
   gp_transit: { player: { x: 202, z: -127, heading: 2.4 }, time: 16.4, gameplay: { transitMenu: 'park_street' } },
   gp_race: {
-    vehicle: { x: -275, z: -370, heading: 2.75, model: 'hatch' }, player: { x: -275, z: -370, heading: 2.75 }, time: 17.4,
+    vehicle: { x: -217.6, z: -363.1, heading: 2.726, model: 'hatch', speed: 22 }, player: { x: -217.6, z: -363.1, heading: 2.726 }, time: 17.4,
     gameplay: { mission: 'storrow_sprint', step: 3, raceClock: 7.4, clearDialogue: true },
   },
   gp_duck: {
@@ -131,10 +132,11 @@ export const VIEWS = {
     gameplay: { mission: 'duck_tour', step: 1, rideAt: 0.36, clearDialogue: true, say: [['Dot', 'Coming up on the Longfellow Bridge. See the towers? Everybody calls them the salt and pepper shakers.']] },
   },
   gp_medallion: {
-    // close on the bronze plaque set into the sidewalk across from the State House (medal_01)
-    player: { x: 81.6, z: -231.0, heading: 0.6 }, time: 16.3,
-    camera: { pos: [80.4, 1.45, -231.6], target: [77.9, 0.1, -235.0], fov: 48 },
-    gameplay: { feed: [{ text: 'Bronze medallion 2/50', sub: 'Near the State House', amount: 25, icon: 'medallion', color: '#c98a4b' }] },
+    // a bronze trail plaque (medal_29) in the brick sidewalk of a sunny Beacon Hill street, the
+    // player strolling toward it past gas lamps and rowhouse stoops
+    player: { x: -111.6, z: -234.3, heading: -1.5708 }, time: 15.0,
+    camera: { pos: [-105.2, 0.9, -233.2], target: [-112.5, 0.35, -235.3], fov: 48 },
+    gameplay: {},
   },
   // [/gameplay]
 };

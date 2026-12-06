@@ -84,40 +84,98 @@ export function placeMedallions() {
   return out.slice(0, MEDALLION_COUNT).map((m, i) => ({ ...m, id: `medal_${String(i + 1).padStart(2, '0')}`, x: +m.x.toFixed(2), z: +m.z.toFixed(2) }));
 }
 
-function faceTexture() {
-  const c = document.createElement('canvas');
-  c.width = c.height = 128;
-  const g = c.getContext('2d');
-  const grd = g.createRadialGradient(54, 50, 6, 64, 64, 64);
-  grd.addColorStop(0, '#e9b27a');
-  grd.addColorStop(0.6, '#b8783f');
-  grd.addColorStop(1, '#6e4220');
+// Plaque face: cast-bronze look with a faceted five-point star, a beaded inner ring and a raised
+// rim. Returns { map, bump }: the bump (height) map gives the star and rim real relief in the light.
+function faceTextures() {
+  const N = 256, C = N / 2;
+  const mk = () => {
+    const c = document.createElement('canvas');
+    c.width = c.height = N;
+    return [c, c.getContext('2d')];
+  };
+  const [cm, g] = mk();
+  const [ch, h] = mk();
+  // base bronze with a soft patina toward the edge
+  const grd = g.createRadialGradient(C - 18, C - 22, 10, C, C, C);
+  grd.addColorStop(0, '#d9a066');
+  grd.addColorStop(0.55, '#a8682f');
+  grd.addColorStop(0.9, '#6f4320');
+  grd.addColorStop(1, '#4e2e14');
   g.fillStyle = grd;
-  g.fillRect(0, 0, 128, 128);
-  g.strokeStyle = '#5a3416';
-  g.lineWidth = 5;
-  g.beginPath();
-  g.arc(64, 64, 52, 0, Math.PI * 2);
-  g.stroke();
-  g.lineWidth = 2;
-  g.beginPath();
-  g.arc(64, 64, 44, 0, Math.PI * 2);
-  g.stroke();
-  // star relief
-  g.beginPath();
-  for (let i = 0; i < 10; i++) {
-    const r = i % 2 ? 13 : 30, a = -Math.PI / 2 + (i * Math.PI) / 5;
-    g.lineTo(64 + Math.cos(a) * r, 64 + Math.sin(a) * r);
+  g.fillRect(0, 0, N, N);
+  h.fillStyle = '#404040';
+  h.fillRect(0, 0, N, N);
+  // raised outer rim and a recessed channel inside it
+  const ring = (ctx2, r, w, style) => {
+    ctx2.strokeStyle = style;
+    ctx2.lineWidth = w;
+    ctx2.beginPath();
+    ctx2.arc(C, C, r, 0, Math.PI * 2);
+    ctx2.stroke();
+  };
+  ring(g, C - 9, 14, '#c58a50');
+  ring(g, C - 3, 4, '#5a3416');
+  ring(g, C - 18, 3, '#4a2a10');
+  ring(h, C - 9, 14, '#e0e0e0');
+  ring(h, C - 18, 4, '#202020');
+  // beaded inner ring
+  for (let i = 0; i < 40; i++) {
+    const a = (i / 40) * Math.PI * 2, x = C + Math.cos(a) * (C - 30), y = C + Math.sin(a) * (C - 30);
+    g.fillStyle = '#e2ad74';
+    g.beginPath();
+    g.arc(x, y, 3.2, 0, Math.PI * 2);
+    g.fill();
+    h.fillStyle = '#b8b8b8';
+    h.beginPath();
+    h.arc(x, y, 3.2, 0, Math.PI * 2);
+    h.fill();
   }
-  g.closePath();
-  g.fillStyle = '#f3c58d';
-  g.fill();
-  g.strokeStyle = '#6a3d1a';
+  // faceted star: each point split along its ridge into a lit and a shaded half
+  const R = 72, r = 29;
+  const pt = (k, rad) => {
+    const a = -Math.PI / 2 + (k * Math.PI) / 5;
+    return [C + Math.cos(a) * rad, C + Math.sin(a) * rad];
+  };
+  for (let k = 0; k < 10; k++) {
+    const tip = k % 2 === 0;
+    const [x1, y1] = pt(k, tip ? R : r), [x2, y2] = pt(k + 1, tip ? r : R);
+    const mid = ((k + 0.5) * Math.PI) / 5 - Math.PI / 2;
+    const lit = Math.cos(mid + Math.PI * 0.75) * 0.5 + 0.5; // light from the upper left
+    const tone = Math.round(150 + lit * 95);
+    g.fillStyle = `rgb(${tone}, ${Math.round(tone * 0.72)}, ${Math.round(tone * 0.45)})`;
+    g.beginPath();
+    g.moveTo(C, C);
+    g.lineTo(x1, y1);
+    g.lineTo(x2, y2);
+    g.closePath();
+    g.fill();
+    // height: ridges high, valleys lower, center highest
+    const hg = h.createLinearGradient(C, C, (x1 + x2) / 2, (y1 + y2) / 2);
+    hg.addColorStop(0, '#ffffff');
+    hg.addColorStop(1, '#a0a0a0');
+    h.fillStyle = hg;
+    h.beginPath();
+    h.moveTo(C, C);
+    h.lineTo(x1, y1);
+    h.lineTo(x2, y2);
+    h.closePath();
+    h.fill();
+  }
+  g.strokeStyle = 'rgba(70,40,15,0.8)';
+  g.lineWidth = 1.5;
+  g.beginPath();
+  for (let k = 0; k <= 10; k++) {
+    const [x, y] = pt(k, k % 2 ? r : R);
+    if (k) g.lineTo(x, y);
+    else g.moveTo(x, y);
+  }
   g.stroke();
-  const t = new THREE.CanvasTexture(c);
-  t.colorSpace = THREE.SRGBColorSpace;
-  t.anisotropy = 4;
-  return t;
+  const map = new THREE.CanvasTexture(cm);
+  map.colorSpace = THREE.SRGBColorSpace;
+  map.anisotropy = 8;
+  const bump = new THREE.CanvasTexture(ch);
+  bump.anisotropy = 8;
+  return { map, bump };
 }
 
 // a four-point glint (thin rays + pin-point core), not a glowing ball
@@ -153,9 +211,10 @@ function poolTexture() {
   c.width = c.height = 64;
   const g = c.getContext('2d');
   const grd = g.createRadialGradient(32, 32, 0, 32, 32, 32);
-  grd.addColorStop(0, 'rgba(255,255,255,1)');
-  grd.addColorStop(0.45, 'rgba(255,255,255,0.45)');
-  grd.addColorStop(1, 'rgba(255,255,255,0)');
+  for (let i = 0; i <= 10; i++) {
+    const t = i / 10;
+    grd.addColorStop(t, `rgba(255,255,255,${(Math.exp(-t * t * 4.5) * (1 - t * t)).toFixed(3)})`);
+  }
   g.fillStyle = grd;
   g.fillRect(0, 0, 64, 64);
   return new THREE.CanvasTexture(c);
@@ -167,10 +226,10 @@ export function createCollectibles(game) {
   const found = new Set(game.store.data.collectibles);
   const scene = ctx.engine.scene;
   // like the real trail markers: a bronze plaque set flush into the sidewalk (cap faces up)
-  const geo = new THREE.CylinderGeometry(0.34, 0.36, 0.035, 32, 1);
-  const face = faceTexture();
+  const geo = new THREE.CylinderGeometry(0.35, 0.37, 0.045, 48, 1);
+  const { map: face, bump: faceBump } = faceTextures();
   const side = new THREE.MeshStandardMaterial({ color: 0xa8692f, metalness: 0.95, roughness: 0.3, emissive: 0x2a1204 });
-  const cap = new THREE.MeshStandardMaterial({ map: face, metalness: 0.9, roughness: 0.34, emissive: 0x2a1204, emissiveMap: face, emissiveIntensity: 0.35 });
+  const cap = new THREE.MeshStandardMaterial({ map: face, bumpMap: faceBump, bumpScale: 4, metalness: 0.85, roughness: 0.36, emissive: 0x2a1204, emissiveMap: face, emissiveIntensity: 0.28 });
   const mesh = new THREE.InstancedMesh(geo, [side, cap, cap], items.length);
   mesh.name = 'medallions';
   mesh.castShadow = true;
@@ -187,7 +246,7 @@ export function createCollectibles(game) {
   glow.name = 'medallion-glint';
   scene.add(glow);
   const poolTex = poolTexture();
-  const poolGeo = new THREE.PlaneGeometry(1.9, 1.9).rotateX(-Math.PI / 2);
+  const poolGeo = new THREE.PlaneGeometry(2.6, 2.6).rotateX(-Math.PI / 2);
   const poolMat = new THREE.MeshBasicMaterial({ map: poolTex, color: 0xffb56e, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false, polygonOffset: true, polygonOffsetFactor: -2 });
   const pool = new THREE.InstancedMesh(poolGeo, poolMat, items.length);
   pool.name = 'medallion-pool';
@@ -332,7 +391,7 @@ export function createCollectibles(game) {
         const d = Math.hypot(it.x - p.x, it.z - p.z);
         // warm pool fades out between 12 and 40 m; a brief four-point glint now and then up close
         const f = Math.min(1, Math.max(0, 1 - (d - 12) / 28));
-        const pv = (0.08 + 0.13 * f) * breathe * (d < SHOW ? f + 0.25 * (1 - f) : 1);
+        const pv = (0.06 + 0.1 * f) * breathe * (d < SHOW ? f + 0.25 * (1 - f) : 1);
         pool.instanceColor.setXYZ(i, pv * live, pv * live, pv * live);
         const tw = Math.max(0, Math.sin(time * 1.3 + i * 1.7)) ** 24 * Math.max(0, 1 - d / 26);
         glowCol[i * 3] = glowCol[i * 3 + 1] = glowCol[i * 3 + 2] = tw * live;
@@ -365,6 +424,7 @@ export function createCollectibles(game) {
       side.dispose();
       cap.dispose();
       face.dispose();
+      faceBump.dispose();
       glowGeo.dispose();
       glow.material.dispose();
       glowTex.dispose();

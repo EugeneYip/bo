@@ -59,6 +59,11 @@ export function createMissionDirector(game, defs) {
         game.audio?.music?.stinger?.('intro');
         hud.banner({ kind: 'info', kicker: def.tag === 'Side job' ? 'SIDE JOB' : 'STORY MISSION', title: def.title, small: def.summary || '', seconds: 3.4 });
       }
+      // story characters in place before the first step (e.g. Dot waiting by the Frog Pond)
+      for (const c of def.cast || []) {
+        const at = resolve(c.at, game, run);
+        if (at) game.cast?.claim(c.id, { ...at, heading: c.heading ?? at.heading ?? 0, act: c.act });
+      }
       ctx.events.emit('mission:start', run);
       gotoStep(opts.step || 0, opts);
       game.autosave?.('mission-start');
@@ -264,6 +269,7 @@ export function createMissionDirector(game, defs) {
   function end() {
     if (!run) return;
     if (run.step) exitStep(run.step);
+    for (const c of run.def.cast || []) game.cast?.release(c.id);
     run.def.cleanup?.(game, run);
     run = null;
     hud.timer(null);
@@ -299,7 +305,8 @@ export function createMissionDirector(game, defs) {
   // ---------------------------------------------------------------------------------------------
   function addTargetMarker(run, step, at, extra = {}) {
     const m = markers.add({
-      x: at.x, z: at.z, radius: resolve(step.radius, game, run) || 4, icon: step.icon || 'star', color: step.color || run.def.color || '#ffb547',
+      x: at.x, z: at.z, radius: step.icon === 'person' ? Math.min(2.2, resolve(step.radius, game, run) || 4) : resolve(step.radius, game, run) || 4,
+      icon: step.icon || 'star', color: step.color || run.def.color || '#ffb547',
       label: resolve(step.label, game, run) || '', beam: step.beam !== false, kind: 'objective',
       // the UI layer draws its own badge + route for the objective target
       badge: typeof ctx.ui?.setObjectiveTarget !== 'function', ...extra,
@@ -325,7 +332,11 @@ export function createMissionDirector(game, defs) {
     talk: {
       enter(run, step) {
         run.data.talkLines = resolve(step.lines, game, run) || [];
-        run.data.npc = step.npc ? { ...resolve(step.npc.at, game, run), name: step.npc.name || 'them' } : null;
+        const who = step.npc?.cast ? game.cast?.get(step.npc.cast) : null;
+        const wp = who?.position;
+        run.data.who = who;
+        run.data.npcAct = step.npc?.act || 'talk';
+        run.data.npc = step.npc ? { ...(wp ? { x: wp.x, y: wp.y, z: wp.z } : resolve(step.npc.at, game, run)), name: step.npc.name || 'them' } : null;
         run.data.talking = false;
         run.data.ready = 0;
         if (run.data.npc) {
@@ -354,9 +365,13 @@ export function createMissionDirector(game, defs) {
         if (ctx.input?.pressed?.('interact') && !hud.menuOpen) game.skipLine();
         return game.dialogueIdle();
       },
-      exit() {
+      exit(run) {
         director.talkTarget = null;
         game.requestPrompt(null, 'mission');
+        try {
+          run?.data.who?.setAction?.('none');
+          run?.data.who?.lookAt?.(null);
+        } catch { /* cosmetic */ }
       },
     },
     wait: { update: (run, step) => run.stepT >= (step.seconds || 1) },
@@ -482,8 +497,12 @@ export function createMissionDirector(game, defs) {
           // chimes climb a semitone per gate; the last gate gets its own flourish
           const last = run.data.i >= run.data.pts.length;
           game.audio?.play?.(last ? 'finish' : 'checkpoint', { channel: 'ui', rate: last ? 1 : 2 ** (Math.min(run.data.i - 1, 12) / 12), priority: 3 });
-          for (const m of run.marks) m.remove();
+          // the gate just crossed flashes and folds away; the rest is rebuilt for the next one
+          const crossed = run.data.gate;
+          crossed?.pass?.();
+          for (const m of run.marks) if (m !== crossed) m.remove();
           run.marks = [];
+          run.data.gate = null;
           if (run.data.i >= run.data.pts.length) {
             run.results.time = run.raceClock ?? run.t;
             run.raceClock = null;
@@ -523,6 +542,14 @@ export function createMissionDirector(game, defs) {
 
   function startTalk(run) {
     run.data.talking = true;
+    const who = run.data.who;
+    if (who) {
+      try {
+        const p = game.pos();
+        who.lookAt?.(p.x, (p.y ?? 0) + 1.6, p.z);
+        who.setAction?.(run.data.npcAct || 'talk');
+      } catch { /* cosmetic */ }
+    }
     for (const l of run.data.talkLines) game.say(l[0], l[1], l[2]);
   }
 
@@ -530,11 +557,32 @@ export function createMissionDirector(game, defs) {
     const pts = run.data.pts;
     const i = run.data.i;
     const last = i === pts.length - 1;
-    addTargetMarker(run, { ...step, icon: last ? 'checkered' : 'flag', label: last ? 'Finish' : `${i + 1}/${pts.length}`, radius: step.radius || 10 }, pts[i]);
-    if (!last) {
-      const n = markers.add({ x: pts[i + 1].x, z: pts[i + 1].z, radius: (step.radius || 10) * 0.8, icon: 'flag', badge: false, small: true, color: '#9fb4c8', beam: false, ring: true, showDistance: false });
-      run.marks.push(n);
+    const color = step.color || run.def.color || '#5fd4ff';
+    if (!game.gates) {
+      addTargetMarker(run, { ...step, icon: last ? 'checkered' : 'flag', label: last ? 'Finish' : `${i + 1}/${pts.length}`, radius: step.radius || 10 }, pts[i]);
+      return;
     }
+    // the gates themselves mark the course: no ground ring, no floating quest badge, no second
+    // distance readout; the minimap still gets a pin for the next gate
+    if (!run.data.start) run.data.start = { x: game.pos().x, z: game.pos().z };
+    const at = (k) => (k < 0 ? run.data.start : pts[k]);
+    const hw = Math.min(step.radius || 10, 9);
+    const label = (k) => (k === pts.length - 1 ? 'FINISH' : `CHECKPOINT  ${k + 1} / ${pts.length}`);
+    const gateAt = (k) => {
+      const nx = pts[k + 1] || pts[k], pv = at(k - 1);
+      const dir = { x: nx.x - pv.x, z: nx.z - pv.z };
+      if (!pts[k + 1]) {
+        dir.x = pts[k].x - pv.x;
+        dir.z = pts[k].z - pv.z;
+      }
+      return game.gates.add({ x: pts[k].x, z: pts[k].z, dir, halfWidth: hw, color, label: label(k), finish: k === pts.length - 1 });
+    };
+    run.marks.push(markers.add({ x: pts[i].x, z: pts[i].z, radius: hw, ring: false, beam: false, badge: false, kind: 'objective', icon: last ? 'checkered' : 'flag', color, label: last ? 'Finish' : `${i + 1}/${pts.length}`, mapMarker: 'mission' }));
+    game.setWaypoint(null);
+    run.data.gate = gateAt(i);
+    run.marks.push(run.data.gate);
+    if (!last) run.marks.push(gateAt(i + 1));
+    run.marks.push(game.gates.chevrons({ from: at(i - 1), to: pts[i], color }));
   }
 
   // ---- mission start markers (walk-in) --------------------------------------------------------
