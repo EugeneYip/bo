@@ -175,7 +175,7 @@ export default function build(b) {
     b.glaze(holes, win, { trim: white, recess: 0.38, aoTop: 0.6 });
   });
   // deep shade under the entablature on the pavilion wall, under the balcony slab, in the loggia
-  b.aoStrip(29.8, 4.2, { y: colY + 0.8 + 9.4, z: PZ - 4.6 + 0.04 + 0.02, k: 0.62 });
+  b.aoStrip(29.8, 4.2, { y: T + AH + 0.5 + 0.8 + 9.4, z: PZ - 4.6 + 0.06, k: 0.62 });
   b.aoStrip(30, 1.6, { y: T + AH, z: PZ + 0.03, k: 0.5 });
   b.aoStrip(28.2, 2.8, { y: T + AH - 0.5, z: PZ - 4.7 + 0.02, k: 0.6 });
   // shaded portico soffit under the entablature

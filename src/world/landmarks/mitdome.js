@@ -24,7 +24,7 @@ export default function build(b) {
   const names = carvedTextMaps(NAMES, { w: 4096, h: 160, fill: 0.74, base: '#ece6da', ink: '#9a9080' });
   L.define('mit_names', { mapTex: names.map, normalTex: names.normalMap, uv: 'keep', color: 0xefe9de, rough: 0.72, macro: 0.08, grime: 0.16, flood: { color: 0xfff0dc, intensity: 0.85, y0: 0, y1: 30, top: 0.4 } });
   L.define('mit_bronze', { color: 0x4f3d2b, metal: 0.55, rough: 0.48, macro: 0.08 });
-  L.define('mit_lawn', { pbr: 'leafy_grass', arm: true, scale: 3.2, rgb: [0.74, 1.0, 0.52], macro: 0.22, ao: false });
+  L.define('mit_lawn', { pbr: 'leafy_grass', arm: true, scale: 3.2, rgb: [0.74, 1.0, 0.52], macro: 0.34, ao: false });
 
   // ---------------------------------------------------------------- ranges around the court
   // north range (behind the dome), east and west wings along the court
@@ -77,12 +77,12 @@ export default function build(b) {
 
   // portico: steps, stylobate, ten Ionic columns (two rows), full entablature, attic
   for (let i = 0; i < 12; i++) {
-    const D = 10 - i * 0.42;
+    const D = 12.6 - i * 0.42; // top step (stylobate) runs under both column rows
     b.box(46, 0.2, D, 'mit_step', { y0: i * 0.2, z: FZ + D / 2 });
     b.quad(46, 0.15, 'mit_step', { y: i * 0.2 + 0.08, z: FZ + D + 0.004, tint: 0x8f8b84 });
     b.box(46.02, 0.045, 0.05, 'mit_step', { y0: i * 0.2 + 0.155, z: FZ + D + 0.025, tint: 0xf4f1ea, tier: 'mid' });
   }
-  b.collider(0, 1.2, FZ + 5, 23, 1.2, 5);
+  b.collider(0, 1.2, FZ + 6.3, 23, 1.2, 6.3);
   const CZ = FZ + 6.6, cy = 2.4, ch = 15.2;
   b.colonnade(10, -20.25, 20.25, CZ, cy, ch, 0.98, stone, { order: 'ionic' });
   b.colonnade(10, -20.25, 20.25, FZ + 2.4, cy, ch, 0.98, stone, { order: 'ionic', tier: 'mid', proxy: false });
@@ -93,7 +93,7 @@ export default function build(b) {
     for (let i = 0; i < 9; i++) holes.push({ x: -18 + i * 4.5, y: 0, w: 2.4, h: i === 4 ? 7.5 : 6.0 });
     for (let i = 0; i < 9; i++) holes.push({ x: -18 + i * 4.5, y: 8.6, w: 2.0, h: 4.4 });
     b.wall(44, ch, 0.3, holes, stone, { tint: 0xb8b2a8 });
-    b.glaze(holes, 'winSteel', { recess: 0.25, trim: stone, litRatio: 0.3 });
+    b.glaze(holes, 'winSteel', { recess: 0.25, trim: stone, litRatio: 0.3, aoTop: 0.55 });
   });
   const ey = cy + ch;
   const ED = 8.4, EZ = FZ + ED / 2 - 0.2;
@@ -122,7 +122,7 @@ export default function build(b) {
   for (const s of [-1, 1]) {
     for (let i = 0; i < 11; i++) {
       const x = s * (2.5 + (i + 0.5) * (40.5 / 11));
-      b.box(40.5 / 11, 0.08, 87, 'mit_lawn', { x, y0: 0.16, z: 18.5, tint: (i + (s > 0 ? 1 : 0)) % 2 ? 0xffffff : 0xc9d6b4 });
+      b.box(40.5 / 11, 0.08, 87, 'mit_lawn', { x, y0: 0.16, z: 18.5, tint: (i + (s > 0 ? 1 : 0)) % 2 ? 0xffffff : 0xe2e9d6 });
     }
   }
   // clipped hedges along the wing foundations
@@ -175,9 +175,9 @@ function facade(b, stone, len, h) {
     holes.push({ x, y: 19.0, w: 2.0, h: 2.0, g: 3 });
   }
   b.wall(len, h - 1.42, 0.8, holes, stone);
-  b.glaze(holes.filter((o) => o.g === 1), 'winSteel', { trim: stone, recess: 0.3, litRatio: 0.4 });
-  b.glaze(holes.filter((o) => o.g === 2), 'winSteel', { recess: 0.45, trim: stone, litRatio: 0.5 });
-  b.glaze(holes.filter((o) => o.g === 3), 'winSteel', { recess: 0.3, trim: stone, litRatio: 0.4 });
+  b.glaze(holes.filter((o) => o.g === 1), 'winSteel', { trim: stone, recess: 0.3, litRatio: 0.4, aoTop: 0.5 });
+  b.glaze(holes.filter((o) => o.g === 2), 'winSteel', { recess: 0.45, trim: stone, litRatio: 0.5, aoTop: 0.5 });
+  b.glaze(holes.filter((o) => o.g === 3), 'winSteel', { recess: 0.3, trim: stone, litRatio: 0.4, aoTop: 0.5 });
   // tall bays: bronze spandrels at the floor lines and a centre mullion, set in the reveal
   for (const o of holes) {
     if (o.g !== 2) continue;

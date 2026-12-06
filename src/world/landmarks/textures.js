@@ -618,20 +618,7 @@ export function goldLeafMaps() {
         fill(g, c);
       }
     }, { repeat: true, srgb: false });
-    // grooves: lift lines, panel joints, tie holes
-    const N = 512, k = N / S;
-    const hc = document.createElement('canvas');
-    hc.width = hc.height = N;
-    const hg = hc.getContext('2d');
-    hg.fillStyle = '#fff';
-    hg.fillRect(0, 0, N, N);
-    hg.fillStyle = '#555';
-    for (let j = 0; j < 5; j++) hg.fillRect(0, ((j * S) / 5) * k, N, 2);
-    hg.fillStyle = '#999';
-    for (let i = 0; i < 4; i++) hg.fillRect(((i * S) / 4) * k, 0, 1, N);
-    hg.fillStyle = '#444';
-    for (let i = 0; i < 10; i++) for (let j = 0; j < 10; j++) hg.fillRect((((i + 0.5) * S) / 10) * k - 1, (((j + 0.5) * S) / 10) * k - 1, 2, 2);
-    return { map, roughnessMap, normalMap: heightToNormal(hc, 1.8) };
+    return { map, roughnessMap };
   });
 }
 
@@ -704,7 +691,20 @@ export function formConcreteMaps() {
       g.fillRect(0, 0, S, S);
       for (const s of streaks) streak(g, s, (k) => `rgba(70,70,70,${0.9 * k})`);
     }, { repeat: true, srgb: false });
-    return { map, roughnessMap };
+    // grooves: lift lines, panel joints, tie holes
+    const N = 512, k = N / S;
+    const hc = document.createElement('canvas');
+    hc.width = hc.height = N;
+    const hg = hc.getContext('2d');
+    hg.fillStyle = '#fff';
+    hg.fillRect(0, 0, N, N);
+    hg.fillStyle = '#555';
+    for (let j = 0; j < 5; j++) hg.fillRect(0, ((j * S) / 5) * k, N, 2);
+    hg.fillStyle = '#999';
+    for (let i = 0; i < 4; i++) hg.fillRect(((i * S) / 4) * k, 0, 1, N);
+    hg.fillStyle = '#444';
+    for (let i = 0; i < 10; i++) for (let j = 0; j < 10; j++) hg.fillRect((((i + 0.5) * S) / 10) * k - 1, (((j + 0.5) * S) / 10) * k - 1, 2, 2);
+    return { map, roughnessMap, normalMap: heightToNormal(hc, 1.8) };
   });
 }
 
