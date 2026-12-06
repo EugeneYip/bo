@@ -116,7 +116,7 @@ class GradeEffect extends Effect {
         ['uShadowTint', new THREE.Uniform(new THREE.Vector3(0.95, 1.0, 1.06))],
         ['uHighTint', new THREE.Uniform(new THREE.Vector3(1.04, 1.0, 0.94))],
         ['uWarmth', new THREE.Uniform(0.5)],
-        ['uBlackLift', new THREE.Uniform(0.024)],
+        ['uBlackLift', new THREE.Uniform(0.01)],
         ['uCurve', new THREE.Uniform(0.28)],
         ['uVibrance', new THREE.Uniform(0.22)],
       ]),
@@ -206,6 +206,8 @@ export function createPost(ctx) {
 
   const extra = { afterAO: [] };
   const enabled = { ao: true, bloom: true, vignette: true, smaa: true, grade: true };
+  // debug: ?postoff=ao,bloom disables passes for A/B captures
+  if (typeof location !== 'undefined') for (const k of (new URLSearchParams(location.search).get('postoff') || '').split(',')) if (k in enabled) enabled[k] = false;
   let mainPass = null, aaPass = null;
 
   // detach an EffectPass without disposing the (reused) effects
@@ -313,6 +315,14 @@ export function createPost(ctx) {
       bloom.intensity = 0.24 + n * 0.76;
       bloom.luminanceMaterial.threshold = 3.2 - n * 2.35;
       updateShafts(el, n);
+      // metering: looking into a low sun, expose for the bright sky so the skyline reads as a
+      // contrasty silhouette and the sunset keeps its colour (instead of a washed haze)
+      if (ctx.sky) {
+        camera.matrixWorld.extractBasis(_cr, _cu, _cf);
+        const facing = -_cf.dot(ctx.sky.sunDir);
+        const k = THREE.MathUtils.smoothstep(facing, 0.25, 0.85) * (1 - THREE.MathUtils.smoothstep(el, 6, 16)) * THREE.MathUtils.smoothstep(el, -3, 0.5) * (1 - n);
+        gradeU.get('uExposure').value = 1 - 0.3 * k;
+      }
     },
     render(dt) {
       composer.render(dt);

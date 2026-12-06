@@ -464,7 +464,7 @@ function buildCrown(sp, rng, lod) {
     const inner = sp.shape === 'cone' ? 1 : p.distanceTo(center) / Math.max(sp.rx, sp.ry);
     // crown self-occlusion: deep inner and underside cards sit in the crown's own shade, so the
     // canopy reads as a volume even when the whole tree is in a building's shadow
-    const ao = THREE.MathUtils.clamp(0.5 + 0.56 * (outward.y * 0.5 + 0.5), 0.48, 1.06) * THREE.MathUtils.clamp(0.5 + inner * 0.56, 0.5, 1.08);
+    const ao = THREE.MathUtils.clamp(0.54 + 0.52 * (outward.y * 0.5 + 0.5), 0.52, 1.06) * THREE.MathUtils.clamp(0.56 + inner * 0.5, 0.56, 1.08);
     const v = rng.float(0.74, 1.14) * ao;
     // hue variation: lower / inner cards lag behind (less turned), a few run ahead
     const turn = THREE.MathUtils.clamp((1 - inner) * 0.9 + (outward.y < -0.2 ? 0.25 : 0) + (rng.next() < 0.2 ? rng.float(0.4, 0.9) : rng.float(0, 0.25)), 0, 1);
@@ -838,7 +838,7 @@ export function createVegetation(ctx) {
   }
 
   // ------------------------------------------------------------------ geometry library
-  const VARIANTS = 4;
+  const VARIANTS = 6;
   const barkMat = new THREE.MeshStandardMaterial({ color: 0xb8aaa0, roughness: 0.95, metalness: 0 });
   {
     // CC0 Poly Haven bark (loaded directly so nothing uploads before the image exists)
@@ -932,7 +932,7 @@ export function createVegetation(ctx) {
     // individual trees vary in how far they have turned
     const hsl = {};
     col.getHSL(hsl);
-    col.setHSL(hsl.h + tr.float(-0.03, 0.03), Math.min(1, hsl.s * tr.float(0.85, 1.1)), hsl.l * tr.float(0.85, 1.12));
+    col.setHSL(hsl.h + tr.float(-0.05, 0.05), Math.min(1, hsl.s * tr.float(0.8, 1.12)), hsl.l * tr.float(0.82, 1.16));
     t.color = col.clone();
     leafMesh.setColorAt(t.li, col);
     barkMesh.setColorAt(t.bi, col.setRGB(1, 1, 1));
@@ -1127,12 +1127,12 @@ void main() {`)
   });
   // fallen leaf quad (flat), grass tuft (3 crossed quads), mum clump (dome of cards)
   // fallen leaf: folded along the midrib with curled tips (not a flat decal)
-  const leafQuad = new THREE.PlaneGeometry(0.2, 0.2, 2, 2).rotateX(-Math.PI / 2);
+  const leafQuad = new THREE.PlaneGeometry(0.15, 0.15, 2, 2).rotateX(-Math.PI / 2);
   {
     const lp = leafQuad.attributes.position;
     for (let i = 0; i < lp.count; i++) {
       const x = lp.getX(i), z = lp.getZ(i);
-      lp.setY(i, (0.1 - Math.abs(x)) * 0.16 + Math.abs(z) * Math.abs(z) * 2.2);
+      lp.setY(i, (0.075 - Math.abs(x)) * 0.16 + Math.abs(z) * Math.abs(z) * 2.2);
     }
     leafQuad.computeVertexNormals();
   }
@@ -1220,13 +1220,14 @@ const LITTER = ['#c8641e', '#9c3b1a', '#d9a52a', '#7a4a26', '#b8481f', '#a8561c'
           const y = (t.baseY ?? groundY(t.x, t.z)) + 0.02;
           // leaves gather in drifts: a few cluster centres per tree, most leaves near them
           const nClusters = street ? 4 : 7;
-          const perCluster = street ? 22 : 26;
+          const perCluster = street ? 30 : 34;
           for (let c = 0; c < nClusters && li < leafCap; c++) {
             const hc1 = hash2(t.seed, c, 41), hc2 = hash2(t.seed, c, 42);
             let ccx = t.x + Math.cos(hc2 * TAU) * radius * Math.sqrt(hc1);
             let ccz = t.z + Math.sin(hc2 * TAU) * radius * Math.sqrt(hc1);
             let cy = y;
             let spread = 0.5 + hash2(t.seed, c, 43) * 1.1;
+            let gut = null;
             if (street && c < 2) {
               // gutter drift: slide the cluster onto the road edge along the curb
               let best = null;
@@ -1236,13 +1237,26 @@ const LITTER = ['#c8641e', '#9c3b1a', '#d9a52a', '#7a4a26', '#b8481f', '#a8561c'
                 const cd = roads.curb(gx, gz);
                 if (cd < -0.05 && cd > -0.7) { best = [gx, gz]; break; }
               }
-              if (best) { ccx = best[0]; ccz = best[1]; cy = groundY(best[0], best[1]) + 0.02; spread = 0.45; }
+              if (best) {
+                ccx = best[0]; ccz = best[1]; cy = groundY(best[0], best[1]) + 0.02; spread = 0.45;
+                // curb normal from the distance field: the drift runs along the curb line, packed against it
+                const e = 0.25, cd0 = roads.curb(ccx, ccz);
+                const nx = roads.curb(ccx + e, ccz) - roads.curb(ccx - e, ccz), nz = roads.curb(ccx, ccz + e) - roads.curb(ccx, ccz - e);
+                const nl = Math.hypot(nx, nz);
+                if (nl > 1e-4 && nl < 2) gut = { nx: nx / nl, nz: nz / nl, cd0 };
+              }
             }
             for (let i = 0; i < perCluster && li < leafCap; i++) {
               const k = c * 64 + i;
               const h1 = hash2(t.seed, k, 21), h2 = hash2(t.seed, k, 22);
               const rr = spread * Math.sqrt(-2 * Math.log(Math.max(h1, 1e-3))) * 0.6;
-              const x = ccx + Math.cos(h2 * TAU) * rr, z = ccz + Math.sin(h2 * TAU) * rr;
+              let x = ccx + Math.cos(h2 * TAU) * rr, z = ccz + Math.sin(h2 * TAU) * rr;
+              if (gut) {
+                // along the curb (tangent) up to ~2 m, across it only a hand's width from the kerb face
+                const u = (h2 - 0.5) * 4.0 * (0.4 + h1 * 0.6), v = -0.05 - Math.pow(hash2(t.seed, k, 31), 2) * 0.35 - gut.cd0;
+                x = ccx - gut.nz * u + gut.nx * v;
+                z = ccz + gut.nx * u + gut.nz * v;
+              }
               if (!street && (inWater(x, z) || roads.clearance(x, z) < 0.2)) continue;
               if (street && Math.abs(groundY(x, z) + 0.02 - cy) > 0.05) continue; // stay on the same surface
               const sc = 0.6 + hash2(t.seed, k, 23) * 0.9;

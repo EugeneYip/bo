@@ -466,7 +466,7 @@ export function createSky(ctx) {
     // blue-hour fill (artistic multiple scattering): peaks just after sunset
     const twi = smooth(elDeg, -15, -3) * (1 - smooth(elDeg, 1, 10)) * (1 - W.overcast * 0.6);
     uniforms.uTwiZenith.value.setRGB(0.012, 0.024, 0.07).multiplyScalar(twi);
-    uniforms.uTwiHorizon.value.setRGB(0.05, 0.04, 0.065).multiplyScalar(twi);
+    uniforms.uTwiHorizon.value.setRGB(0.04, 0.043, 0.056).multiplyScalar(twi); // cool blue hour, not lilac
     scene.fog.color.add(uniforms.uTwiHorizon.value);
     uniforms.uHorizon.value.copy(scene.fog.color);
     renderer.setClearColor(scene.fog.color);
