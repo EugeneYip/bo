@@ -29,6 +29,10 @@ export function createVehicleMaterials(ctx) {
   const mats = {};
 
   // ---- car paint: clearcoat over a tinted base; livery alpha decides what takes the paint colour
+  // The clear coat samples the vehicles' own street probe (live sky + a skyline ring + dark ground),
+  // so roofs, hoods and shoulders mirror a horizon line and building silhouettes instead of a flat
+  // sky sheen; the base layer and diffuse fill keep using the atmosphere's scene.environment.
+  mats.ccEnv = { uCCEnv: { value: null }, uCCEnvOn: { value: 0 } };
   mats.makePaint = (livery) => {
     const m = new THREE.MeshPhysicalMaterial({
       map: livery,
@@ -41,10 +45,11 @@ export function createVehicleMaterials(ctx) {
       envMapIntensity: 1.0,
     });
     m.onBeforeCompile = (sh) => {
+      Object.assign(sh.uniforms, mats.ccEnv);
       inject(sh, {
         vsHead: PAINT_VS[0],
         vsMain: PAINT_VS[1],
-        fsHead: 'varying vec4 vPaint;\nvarying vec4 vMisc;\n',
+        fsHead: 'varying vec4 vPaint;\nvarying vec4 vMisc;\nuniform samplerCube uCCEnv;\nuniform float uCCEnvOn;\n',
         replace: [
           ['fs', '#include <map_fragment>', `#include <map_fragment>
 float pMask = 1.0;
@@ -64,6 +69,8 @@ roughnessFactor = mix(0.55, roughnessFactor, pMask) + vPaint.a * 0.08 + dirtMask
 #ifdef USE_CLEARCOAT
 material.clearcoat *= 1.0 - clamp(dirtMask, 0.0, 0.8) * 0.6;
 material.clearcoatRoughness = clamp(material.clearcoatRoughness + dirtMask * 0.3, 0.0, 1.0);
+// art-directed coat: a little more facing reflectance than a bare 1.5 IOR so the sky reads on roofs
+material.clearcoatF0 = vec3(0.065);
 #endif`],
           // sun glints: cap the direct specular lobes (clear coat + base) below the bloom threshold so a
           // car in direct sun reads glossy without blowing out into a glare blob
@@ -71,10 +78,10 @@ material.clearcoatRoughness = clamp(material.clearcoatRoughness + dirtMask * 0.3
 {
   const vec3 LUM = vec3(0.2126, 0.7152, 0.0722);
   float bsL = dot(reflectedLight.directSpecular, LUM);
-  reflectedLight.directSpecular *= min(1.0, 0.4 / max(bsL, 1e-4));
+  reflectedLight.directSpecular *= min(1.0, 0.8 / max(bsL, 1e-4));
   #ifdef USE_CLEARCOAT
   float ccL = dot(clearcoatSpecularDirect, LUM);
-  clearcoatSpecularDirect *= min(1.0, 0.55 / max(ccL, 1e-4));
+  clearcoatSpecularDirect *= min(1.0, 1.6 / max(ccL, 1e-4));
   #endif
 }`],
           // ground occlusion: reflections that point below the horizon see dark asphalt, not sky
@@ -84,6 +91,14 @@ material.clearcoatRoughness = clamp(material.clearcoatRoughness + dirtMask * 0.3
   float gOcc = clamp(1.0 + gRw.y * 2.2, 0.1, 1.0);
   radiance *= gOcc;
   #ifdef USE_CLEARCOAT
+  #ifdef ENVMAP_TYPE_PMREM
+  if (uCCEnvOn > 0.5) {
+    vec3 ccR = reflect(-geometryViewDir, geometryClearcoatNormal);
+    ccR = normalize(mix(ccR, geometryClearcoatNormal, pow4(material.clearcoatRoughness)));
+    ccR = inverseTransformDirection(ccR, viewMatrix);
+    clearcoatRadiance = textureLod(uCCEnv, envMapRotation * ccR, roughnessToMip(material.clearcoatRoughness)).rgb * envMapIntensity * 2.2;
+  } else
+  #endif
   clearcoatRadiance *= gOcc;
   #endif
 }`],
@@ -213,7 +228,8 @@ diffuseColor.rgb = mix(diffuseColor.rgb, vPaint.rgb, tintM);`]],
   // ---- contact shadow blob
   mats.blob = new THREE.MeshBasicMaterial({ map: blobTexture(), color: 0x000000, transparent: true, opacity: 0.62, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
 
-  mats.envTargets = [mats.glass, mats.detail, mats.wheel, mats.lights, mats.lod1];
+  // wheels keep the brighter atmosphere probe (their rims face the ground half of the street probe)
+  mats.envTargets = [mats.glass, mats.detail, mats.lights, mats.lod1];
   return mats;
 }
 
@@ -228,7 +244,8 @@ diffuseColor.rgb = mix(diffuseColor.rgb, vPaint.rgb, tintM);`]],
 export function createVehicleEnv(ctx, materials) {
   const renderer = ctx.engine.renderer;
   const pmrem = new THREE.PMREMGenerator(renderer);
-  const cubeRT = new THREE.WebGLCubeRenderTarget(128, { type: THREE.HalfFloatType, generateMipmaps: false });
+  // 256 faces: the PMREM then has the same mip chain (ENVMAP_MAX_LOD) as the atmosphere's probe
+  const cubeRT = new THREE.WebGLCubeRenderTarget(256, { type: THREE.HalfFloatType, generateMipmaps: false });
   const cubeCam = new THREE.CubeCamera(0.5, 1500, cubeRT);
   cubeCam.position.set(0, 1.1, 0);
   const envScene = new THREE.Scene();
@@ -326,8 +343,9 @@ export function createVehicleEnv(ctx, materials) {
     _c.copy(fog ? fog.color : new THREE.Color(0.7, 0.75, 0.82));
     if (s?.sunColor) _sun.copy(s.sunColor).multiplyScalar(Math.max(0, sd.y) * 0.08);
     else _sun.setRGB(0, 0, 0);
-    facadeMat.color.copy(_c).multiplyScalar(0.42).add(_sun);
-    groundMat.color.copy(_c).multiplyScalar(0.16).add(_sun.multiplyScalar(0.5));
+    // dark silhouettes against a bright sky: the contrast is what makes a clear coat read as gloss
+    facadeMat.color.copy(_c).multiplyScalar(0.2).add(_sun.multiplyScalar(0.6));
+    groundMat.color.copy(_c).multiplyScalar(0.05).add(_sun.multiplyScalar(0.25));
     litMat.color.setRGB(0.9, 0.7, 0.45).multiplyScalar(THREE.MathUtils.smoothstep(1 - day, 0.25, 0.8));
     const prevAuto = renderer.shadowMap.autoUpdate;
     renderer.shadowMap.autoUpdate = false;
@@ -354,18 +372,24 @@ export function createVehicleEnv(ctx, materials) {
         gu.uGlassZen.value.copy(hz).multiply(_sun.setRGB(0.55, 0.72, 1.05));
         gu.uGlassGnd.value.copy(hz).multiplyScalar(0.12);
       }
-      // atmosphere's sky PMREM (scene.environment) is preferred; envMap = null inherits it
-      let target = null;
-      if (!ctx.engine.scene.environment) {
-        const h = s?.hours ?? 16, cover = s?.weather?.cover ?? 0;
-        const src = s?.envCube || null;
-        if (force || !pm || Math.abs(h - last.h) > 0.08 || Math.abs(cover - last.cover) > 0.04 || src !== last.src) {
-          last.h = h;
-          last.cover = cover;
-          last.src = src;
-          build();
-        }
-        target = pm.texture;
+      // street probe: the live sky cube (atmosphere) as background + skyline ring + ground, rebuilt
+      // when the sky changes. The paint base layer keeps inheriting scene.environment (envMap null);
+      // its clear coat, glass, trim, wheels and the far LOD reflect the probe.
+      const h = s?.hours ?? 16, cover = s?.weather?.cover ?? 0;
+      const src = s?.envCube || null;
+      if (force || !pm || Math.abs(h - last.h) > 0.08 || Math.abs(cover - last.cover) > 0.04 || src !== last.src) {
+        last.h = h;
+        last.cover = cover;
+        last.src = src;
+        build();
+      }
+      const target = pm.texture;
+      materials.ccEnv.uCCEnv.value = target;
+      materials.ccEnv.uCCEnvOn.value = 1;
+      const envI = ctx.engine.scene.environment ? ctx.engine.scene.environmentIntensity ?? 1 : 1;
+      for (const m of [...materials.envTargets, ...extra]) {
+        if (m.userData.envBase == null) m.userData.envBase = m.envMapIntensity;
+        m.envMapIntensity = m.userData.envBase * envI;
       }
       if (target !== api.texture || force) {
         api.texture = target;
