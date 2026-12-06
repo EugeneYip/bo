@@ -1,7 +1,8 @@
 // Circular minimap that rotates with the camera. Vector-drawn every frame from cached Path2D
-// geometry (see maprender.js). Street name sits above it, health/stamina bars below.
+// geometry (see maprender.js) in the full map's cream language. Street name sits above it,
+// health/stamina bars below.
 
-import { drawBase, poiSprite, drawObjective, drawWaypoint, drawPlayerArrow, PAL_NAVY } from './maprender.js';
+import { drawBase, poiSprite, drawObjective, drawWaypoint, drawPlayerArrow, PAL_MINI } from './maprender.js';
 import { frag, setText, setStyle, toggleClass, clamp } from './util.js';
 import { ICONS } from './brand.js';
 
@@ -85,11 +86,11 @@ export function createMinimap(ui, ctx, parent) {
       g.beginPath();
       g.arc(R, R, inner, 0, Math.PI * 2);
       g.clip();
-      drawBase(g, data, view, PAL_NAVY, { lots: true, trail: true, route: s.route, minRoadPx: 2.2, highlight: null });
+      drawBase(g, data, view, PAL_MINI, { lots: true, trail: true, foam: true, route: s.route, minRoadPx: 2.6, highlight: null });
       // soft inner vignette for depth
       const vg = g.createRadialGradient(R, R, inner * 0.55, R, R, inner);
-      vg.addColorStop(0, 'rgba(6,13,24,0)');
-      vg.addColorStop(1, 'rgba(6,13,24,0.55)');
+      vg.addColorStop(0, 'rgba(40,28,8,0)');
+      vg.addColorStop(1, 'rgba(40,28,8,0.2)');
       g.fillStyle = vg;
       g.fillRect(0, 0, size, size);
 
@@ -114,28 +115,17 @@ export function createMinimap(ui, ctx, parent) {
       g.restore();
 
       g.setTransform(dpr, 0, 0, dpr, 0, 0);
-      // rim
-      g.lineWidth = R * 0.075;
+      // rim: one clean navy bezel with a hairline, no ticks
+      g.lineWidth = Math.max(3, R * 0.05);
       g.strokeStyle = 'rgba(10,20,36,0.92)';
       g.beginPath();
       g.arc(R, R, inner + g.lineWidth / 2, 0, Math.PI * 2);
       g.stroke();
-      g.lineWidth = 1.25;
-      g.strokeStyle = 'rgba(217,168,69,0.85)';
-      g.beginPath();
-      g.arc(R, R, inner + 0.6, 0, Math.PI * 2);
-      g.stroke();
-      // tick marks every 30°, rotating with the map
-      g.strokeStyle = 'rgba(243,234,215,0.35)';
       g.lineWidth = 1;
-      for (let i = 0; i < 12; i++) {
-        const a = view.rot + (i * Math.PI) / 6;
-        const r0 = inner + R * 0.025, r1 = inner + R * (i % 3 === 0 ? 0.06 : 0.045);
-        g.beginPath();
-        g.moveTo(R + Math.sin(a) * r0, R - Math.cos(a) * r0);
-        g.lineTo(R + Math.sin(a) * r1, R - Math.cos(a) * r1);
-        g.stroke();
-      }
+      g.strokeStyle = 'rgba(243,234,215,0.55)';
+      g.beginPath();
+      g.arc(R, R, inner + Math.max(3, R * 0.05) + 0.5, 0, Math.PI * 2);
+      g.stroke();
 
       // markers (clamped to rim when far away)
       const mk = Math.round(clamp(size * 0.055, 8, 13));
@@ -156,7 +146,7 @@ export function createMinimap(ui, ctx, parent) {
       const nx = R + Math.sin(na) * nr, ny = R - Math.cos(na) * nr;
       g.beginPath();
       g.arc(nx, ny, Math.max(8.5, R * 0.09), 0, Math.PI * 2);
-      g.fillStyle = '#b5382a';
+      g.fillStyle = '#0f1d33';
       g.fill();
       g.lineWidth = 1.2;
       g.strokeStyle = '#f3ead7';
@@ -168,7 +158,14 @@ export function createMinimap(ui, ctx, parent) {
       g.fillText('N', nx, ny + 0.5);
 
       // player arrow (heading relative to map rotation)
-      drawPlayerArrow(g, R, R, Math.round(clamp(size * 0.055, 8, 13)), view.rot - s.heading, '#f3ead7', '#0a1424');
+      g.beginPath();
+      g.arc(R, R, Math.round(clamp(size * 0.07, 10, 16)), 0, Math.PI * 2);
+      g.fillStyle = 'rgba(255,252,243,0.9)';
+      g.fill();
+      g.lineWidth = 1.5;
+      g.strokeStyle = 'rgba(217,168,69,0.95)';
+      g.stroke();
+      drawPlayerArrow(g, R, R, Math.round(clamp(size * 0.055, 8, 13)), view.rot - s.heading, '#16294a', '#060d18');
     },
   };
   return mm;

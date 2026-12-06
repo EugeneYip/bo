@@ -22,6 +22,12 @@ export const PAL_CREAM = {
   district: 'rgba(15,29,51,0.18)', label: '#14233a',
 };
 
+export const PAL_MINI = {
+  ...PAL_CREAM,
+  bg: '#e3d7bc', lot: '#d5c5a3', lotEdge: null, park: '#a6bc82', parkEdge: null, plaza: '#d8c8a8', water: '#2a5582', shore: '#4a76a2',
+  roadCase: '#a8936c', foam: 'rgba(236,244,250,0.45)', hatch: null,
+};
+
 const CLASS_ORDER = ['lane', 'street', 'avenue', 'boulevard', 'highway', 'bridge'];
 
 const WATER_LABELS = [
@@ -256,7 +262,7 @@ export function drawBase(g, data, v, pal, opt = {}) {
   g.stroke(data.water);
   g.fillStyle = pal.water;
   g.fill(data.water);
-  if (pal.foam && opt.waterHatch) {
+  if (pal.foam && (opt.waterHatch || opt.foam)) {
     g.save();
     g.clip(data.water);
     g.strokeStyle = pal.foam;

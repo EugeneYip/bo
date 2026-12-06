@@ -298,11 +298,16 @@ export function createUI(ctx) {
   }
 
   function showAreaBanner(forceShow) {
-    if (!st.areaId || ui.state !== 'play') return;
-    if (ctx.missions?.activeInfo?.timeLeft != null) return; // don't cover a running mission timer
+    if (!st.areaId || ui.state !== 'play' || !allowBanner) return;
+    const run = ctx.missions?.activeInfo;
+    if (run && (run.timeLeft != null || /race|chase|timed/i.test(run.type || ''))) return; // never over a timer or race HUD
     const last = st.bannerSeen.get(st.areaId) || -1e9;
     if (!forceShow && st.t - last < 25) return;
     st.bannerSeen.set(st.areaId, st.t);
+    if (Math.abs(ctx.vehicles?.current?.speedMph ?? 0) > 15) {
+      ui.toast(st.area, { icon: 'pin', seconds: 2.6 }); // driving: a small corner note, not a title card
+      return;
+    }
     const info = AREA_INFO[st.areaId] || {};
     ui.banner(st.area, info.tag || '', 'Now entering', info.est);
   }
@@ -958,7 +963,8 @@ export function createUI(ctx) {
     if (st.promptKey) {
       const talk = /^talk\b/i.test(st.promptText || '');
       const tt = talk ? ctx.missions?.talkTarget : null;
-      const at = st.promptAt || (tt && typeof tt.x === 'number' ? tt : null);
+      // talk target y is the NPC's feet: float the prompt just above the head
+      const at = st.promptAt || (tt && typeof tt.x === 'number' ? { x: tt.x, z: tt.z, y: (typeof tt.y === 'number' ? tt.y : ctx.world?.groundHeight?.(tt.x, tt.z) ?? 0) + 2.1 } : null);
       toggleClass(el.prompt, 'pinned', !!at);
       if (at) placePrompt(at);
       else {
