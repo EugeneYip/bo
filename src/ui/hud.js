@@ -153,7 +153,7 @@ export function createUI(ctx) {
     dlg: [], dlgT: 0, dlgCur: null, tipQ: [], tipT: 0, tipCur: null, tutorial: [],
     moneyShown: null, moneyTarget: null, deltaT: 0,
     routeT: 0, routeFor: '', day: 0, lastHours: null, pad: [], frozeSim: false, prevEnabled: true, expectUnlock: false,
-    speedShown: 0, speedTxtT: 0, toastQ: [],
+    speedShown: 0, speedTxtT: 0, toastQ: [], wmScreen: { x: 0, y: 0 },
   };
   const tmpV = new Vector3(), tmpV2 = new Vector3();
   let screenW = innerWidth, screenH = innerHeight;
@@ -857,6 +857,8 @@ export function createUI(ctx) {
       ang = Math.atan2(dy, dx);
     }
     st.wmPos = wmWorld.set(dest.x, gy + lift, dest.z);
+    st.wmScreen.x = x;
+    st.wmScreen.y = y;
     // ground anchor: only when the spot itself is on screen, near enough to read and not hidden
     const anchor = !off && !st.wmOcc && near < 240 && gys > y + 8 && gys < screenH;
     toggleClass(el.wmark, 'anch', anchor);
@@ -894,6 +896,26 @@ export function createUI(ctx) {
     } catch {
       return false;
     }
+  }
+  // 5 Hz: does the beacon sit on top of a nearby car on screen? (fade it instead of painting on the car)
+  const carV = new Vector3(), carV2 = new Vector3();
+  function markerOverCar() {
+    const cars = ctx.traffic?.cars;
+    if (!cars?.length || !el.wmark.classList.contains('on') || el.wmark.classList.contains('edge')) return false;
+    const cam = ctx.engine.camera;
+    const f = screenH / (2 * Math.tan(((cam.fov || 55) * Math.PI) / 360));
+    for (const c of cars) {
+      const d = Math.hypot(c.x - cam.position.x, c.z - cam.position.z);
+      if (d > 80 || d < 2) continue;
+      carV.set(c.x, (ctx.world?.groundHeight?.(c.x, c.z) ?? 0) + 0.9, c.z);
+      carV2.copy(carV).applyMatrix4(cam.matrixWorldInverse);
+      if (carV2.z > -1) continue;
+      carV.project(cam);
+      const sx = (carV.x * 0.5 + 0.5) * screenW, sy = (-carV.y * 0.5 + 0.5) * screenH;
+      const ppm = f / -carV2.z;
+      if (Math.abs(st.wmScreen.x - sx) < 2.8 * ppm && Math.abs(st.wmScreen.y - sy) < 1.6 * ppm) return true;
+    }
+    return false;
   }
   function placePrompt(a) {
     const cam = ctx.engine.camera;
@@ -978,7 +1000,7 @@ export function createUI(ctx) {
       }
       minimap.setBars(hp, sta, !!pose.vehicle);
       if (st.promptKey) renderPrompt();
-      st.wmOcc = markerOccluded();
+      st.wmOcc = markerOccluded() || markerOverCar();
       const locked = !!document.pointerLockElement;
       toggleClass(el.lockhint, 'on', !locked && !ui.touchMode && !capture && !ctx.vehicles?.current && st.t > 0.5);
       toggleClass(el.sub, 'size-s', ui.settings.get('subtitleSize') === 'small');

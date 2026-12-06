@@ -6,6 +6,23 @@ import { drawBase, poiSprite, drawObjective, drawWaypoint, drawPlayerArrow, PAL_
 import { frag, setText, setStyle, toggleClass, clamp } from './util.js';
 import { ICONS } from './brand.js';
 
+// route polyline resampled so its label-avoid boxes have no gaps (cached per route array)
+let _dRoute = null, _dStep = 0, _dOut = null;
+function densify(pts, step) {
+  if (pts === _dRoute && Math.abs(step - _dStep) < step * 0.25) return _dOut;
+  const out = [];
+  for (let i = 1; i < pts.length; i++) {
+    const a = pts[i - 1], b = pts[i];
+    const n = Math.max(1, Math.ceil(Math.hypot(b.x - a.x, b.z - a.z) / step));
+    for (let k = 0; k < n; k++) out.push({ x: a.x + ((b.x - a.x) * k) / n, z: a.z + ((b.z - a.z) * k) / n });
+  }
+  out.push(pts[pts.length - 1]);
+  _dRoute = pts;
+  _dStep = step;
+  _dOut = out;
+  return out;
+}
+
 export function createMinimap(ui, ctx, parent) {
   // street block locked above the disc, health / stamina meters as labeled bars below it
   const loc = frag(`<div class="wf-loc"><b></b><span></span></div>`);
@@ -60,6 +77,7 @@ export function createMinimap(ui, ctx, parent) {
    * Up to three street names inside the disc, upright along their roads: the longest visible
    * straight runs win, with a bonus for names shown last frame so labels do not flicker.
    */
+  let extraMarks = [], routePts = null;
   function drawStreetNames(data, R, inner) {
     const fs = Math.round(clamp(size * 0.064, 12, 14));
     g.font = `600 ${fs}px Inter, system-ui, sans-serif`;
@@ -87,13 +105,15 @@ export function createMinimap(ui, ctx, parent) {
         if (vis < tw + 6) continue;
         const tm = (t0 + t1) / 2;
         let mx = ax + dx * tm, my = ay + dy * tm;
-        // keep the player arrow clear: slide along the run away from the center
-        if (mx * mx + my * my < 26 * 26) {
-          const ux = dx / Math.sqrt(A), uy = dy / Math.sqrt(A);
-          const side = mx * ux + my * uy >= 0 ? 1 : -1;
-          const shift = Math.min((vis - tw) / 2, 30);
-          mx += ux * shift * side;
-          my += uy * shift * side;
+        // keep the player arrow clear: slide the label along the run until it starts past the arrow
+        const ux = dx / Math.sqrt(A), uy = dy / Math.sqrt(A);
+        const along = mx * ux + my * uy, perp = Math.abs(mx * uy - my * ux);
+        if (perp < 22 && Math.abs(along) < tw / 2 + 20) {
+          const side = along >= 0 ? 1 : -1;
+          const need = tw / 2 + 20 - Math.abs(along);
+          if (need > (vis - tw) / 2) continue; // not enough road on this side of the arrow
+          mx += ux * need * side;
+          my += uy * need * side;
         }
         const score = vis + (lastNames.has(text) ? 60 : 0) + (st.cls === 'highway' || st.cls === 'boulevard' ? 25 : st.cls === 'avenue' ? 12 : 0);
         cand.push({ text, tw, x: mx + R, y: my + R, ang: Math.atan2(dy, dx), score });
@@ -103,6 +123,21 @@ export function createMinimap(ui, ctx, parent) {
     cand.sort((a, b) => b.score - a.score);
     boxes.length = 0;
     boxes.push({ x: R - 16, y: R - 16, w: 32, h: 32 });
+    const ib = Math.round(clamp(size * 0.075, 11, 18)) / 2 + 2;
+    for (const p of data.pois) {
+      toScreen(p.x, p.z);
+      boxes.push({ x: P.x - ib, y: P.y - ib, w: ib * 2, h: ib * 2 });
+    }
+    for (const mk of extraMarks) {
+      toScreen(mk.x, mk.z);
+      boxes.push({ x: P.x - ib - 2, y: P.y - ib - 2, w: ib * 2 + 4, h: ib * 2 + 4 });
+    }
+    if (routePts && routePts.length > 1) {
+      for (let i = 0; i < routePts.length; i += 1) {
+        toScreen(routePts[i].x, routePts[i].z);
+        if (Math.abs(P.x - R) < R && Math.abs(P.y - R) < R) boxes.push({ x: P.x - 4, y: P.y - 4, w: 8, h: 8 });
+      }
+    }
     const shown = new Set();
     for (const c of cand) {
       if (shown.size >= 3) break;
@@ -175,6 +210,8 @@ export function createMinimap(ui, ctx, parent) {
       vg.addColorStop(1, 'rgba(40,28,8,0.2)');
       g.fillStyle = vg;
       g.fillRect(0, 0, size, size);
+      extraMarks = [...(s.markers || []), ...(s.objective ? [s.objective] : []), ...(s.waypoint ? [s.waypoint] : [])];
+      routePts = s.route ? densify(s.route, 6 / view.scale) : null;
       drawStreetNames(data, R, inner);
 
       // POIs (upright icons)
