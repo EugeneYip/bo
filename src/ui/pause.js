@@ -24,7 +24,7 @@ export function createPause(ui, ctx) {
       <div class="wf-pause-col">
         <div class="wf-pause-top">${logoHTML('pz')}<span class="wf-paused-tag">Paused</span></div>
         <nav class="wf-pause-menu" aria-label="Pause menu">
-          ${items.map(([id, l, ic]) => `<button type="button" data-nav data-act="${id}" class="wf-pi"><span class="ic">${ic}</span><b>${l}</b></button>`).join('')}
+          ${items.map(([id, l, ic]) => `<button type="button" data-nav data-act="${id}" class="wf-pi"><span class="ic">${ic}</span><b>${l}</b><i class="chev"></i></button>`).join('')}
         </nav>
         <div class="wf-pause-foot"><span class="hint"></span></div>
       </div>
@@ -70,9 +70,21 @@ export function createPause(ui, ctx) {
     }
     const pl = ui.playerState();
     const data = ui.getMapData();
-    const v = { cx: pl.x, cz: pl.z, scale: Math.max(0.5, w / 450), rot: 0, w, h, dpr };
+    let cx = pl.x, cz = pl.z, scale = Math.max(0.62, w / 380);
+    const ot = ui.objectiveTarget;
+    if (ot) {
+      const d = Math.hypot(ot.x - pl.x, ot.z - pl.z);
+      if (d < 420) {
+        cx = (pl.x + ot.x) / 2;
+        cz = (pl.z + ot.z) / 2;
+        scale = Math.min(scale, Math.max(0.42, (Math.min(w, h) * 0.7) / Math.max(1, d)));
+      }
+    }
+    const v = { cx, cz, scale, rot: 0, w, h, dpr };
     drawBase(g, data, v, PAL_CREAM, { lots: true, buildings: true, hatch: true, trail: true, route: ui.route, highlight: pl.districtPath, highlightColor: 'rgba(181,56,42,0.06)', minRoadPx: 1.6 });
-    const res = [{ x: w / 2 - 20, y: h / 2 - 20, w: 40, h: 40 }];
+    const Pp = { x: 0, y: 0 };
+    project(v, pl.x, pl.z, Pp);
+    const res = [{ x: Pp.x - 20, y: Pp.y - 20, w: 40, h: 40 }];
     drawLabels(g, data, v, PAL_CREAM, { districts: false, labelScale: 0.9, margin: 8, exclude: res, avoidLines: ui.route?.length > 1 ? [ui.route] : [] });
     const P = { x: 0, y: 0 };
     if (ui.objectiveTarget) {
@@ -125,8 +137,14 @@ export function createPause(ui, ctx) {
     const pr = ui.progress?.snapshot();
     if (pr) {
       const units = ui.settings.get('units');
+      const seg = (done, total) => {
+        const n = total <= 20 ? Math.max(1, total) : 10;
+        const on = total ? Math.round((done / total) * n) : 0;
+        return `<i class="segs" style="--n:${n}">${Array.from({ length: n }, (_, i) => `<i class="${i < on ? 'on' : ''}"></i>`).join('')}</i>`;
+      };
+      const TILE_IC = { Story: ICONS.flag, Landmarks: ICONS.pin, Medallions: ICONS.trophy, Neighborhoods: ICONS.map };
       const tile = (k, done, total, sub, extra = '') =>
-        `<div class="pg ${extra}"><span class="k">${k}</span><b class="v">${done}<small> / ${total}</small></b><i class="bar"><i style="width:${total ? Math.round((done / total) * 100) : 0}%"></i></i><span class="sub">${esc(sub)}</span></div>`;
+        `<div class="pg ${extra}"><span class="k"><span class="ic">${TILE_IC[k] || ''}</span>${k}</span><b class="v">${done}<small> / ${total}</small></b>${seg(done, total)}<span class="sub">${esc(sub)}</span></div>`;
       const cat = ctx.missions?.catalog || [];
       const next = cat.find((m) => m.status === 'active' || m.status === 'available') || cat[0];
       // nearest landmark not yet visited

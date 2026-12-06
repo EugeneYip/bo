@@ -198,7 +198,8 @@ export function missionsPanel(ui, ctx, onStart) {
         .map((m, i) => {
           const head = i === 0 || items[i - 1].group !== m.group ? (groups.length > 1 ? `<li class="wf-mgroup" data-group="${esc(m.group)}">${esc(m.group)}</li>` : '') : '';
           const locked = m.status === 'locked';
-          const state = locked ? `${LOCK_SVG}Locked` : m.status === 'complete' ? 'Replay' : m.progress ? `${Math.round(m.progress * 100)}%` : 'Play';
+          // one call to action lives on the hero; cards only flag what differs (locked, done, in progress)
+          const state = locked ? `${LOCK_SVG}Locked` : m.status === 'complete' ? 'Replay' : m.progress ? `${Math.round(m.progress * 100)}%` : '';
           return `${head}<li data-group="${esc(m.group)}"><button type="button" data-nav data-mission="${esc(m.id)}" data-i="${i}" class="wf-mission ${m.status}" ${locked ? 'aria-disabled="true"' : ''}>
             <span class="thumb"><span class="num">${String(i + 1).padStart(2, '0')}</span></span>
             <span class="txt"><small>${esc(m.district || m.group)}</small><b>${esc(m.title)}</b><em>${esc(locked ? m.unlock : m.desc)}</em><span class="meta">${metaHTML(m)}</span></span>
@@ -208,6 +209,7 @@ export function missionsPanel(ui, ctx, onStart) {
         .join('')}</ol>
         <p class="wf-mfoot">New chapters unlock as the story moves across the city.</p>
       </div>
+      <div class="wf-mmore" aria-hidden="true"><span>More below</span><i></i></div>
     </div>
   </section>`);
   const dpr = Math.min(2, devicePixelRatio || 1);
@@ -222,7 +224,7 @@ export function missionsPanel(ui, ctx, onStart) {
     coverInto(c, postcard(sceneOf(items[i]), 176, 120, dpr), Math.round(176 * dpr), Math.round(120 * dpr));
     t.prepend(c);
     if (!items[i].view) return;
-    requestStill(ctx, items[i].view, 640, 360, (still) => {
+    requestStill(ctx, items[i].view, 800, 450, (still) => {
       if (!still) return;
       stills.set(i, still);
       coverInto(c, still, c.width, c.height);
@@ -235,7 +237,8 @@ export function missionsPanel(ui, ctx, onStart) {
     let c = heroPic.querySelector('canvas');
     if (!c) heroPic.append((c = document.createElement('canvas')));
     const src = stills.get(sel) || postcard(sceneOf(m), 640, 360, dpr);
-    coverInto(c, src, Math.round(640 * dpr), Math.round(360 * dpr));
+    const pw = heroPic.clientWidth || 640, ph = heroPic.clientHeight || 360;
+    coverInto(c, src, Math.round(pw * dpr), Math.round(ph * dpr));
     hero.classList.toggle('locked', m.status === 'locked');
   }
   function select(i) {
@@ -247,14 +250,24 @@ export function missionsPanel(ui, ctx, onStart) {
     hero.querySelector('h3').textContent = m.title;
     hero.querySelector('.where').textContent = m.district || '';
     hero.querySelector('.desc').textContent = m.desc;
-    hero.querySelector('.meta').innerHTML = metaHTML(m);
+    const diff = Math.max(0, Math.min(3, m.difficulty || 0));
+    hero.querySelector('.meta').innerHTML =
+      `<div class="st rw"><small>Reward</small><b>${m.reward ? `$${esc(Number(m.reward).toLocaleString('en-US'))}` : m.payVaries ? 'Varies' : '—'}</b></div>` +
+      `<div class="st"><small>Difficulty</small><b><span class="df">${[1, 2, 3].map((k) => `<i class="${k <= diff ? 'on' : ''}"></i>`).join('')}</span>${diffLabel[diff] || '—'}</b></div>` +
+      `<div class="st"><small>Length</small><b>${m.minutes ? `~${esc(m.minutes)} min` : '—'}</b></div>`;
     hero.querySelector('.cta').innerHTML =
       m.status === 'locked'
         ? `<span class="lockmsg">${LOCK_SVG}${esc(m.unlock)}</span>`
-        : `<span class="go">${ICONS.play}<b>${m.status === 'complete' ? 'Replay' : m.progress ? 'Continue' : 'Play'}</b></span><span class="hint">${key('Enter', 'wide')} or click the card again</span>`;
+        : `<span class="go">${ICONS.play}<b>${m.status === 'complete' ? 'Replay' : m.progress ? 'Continue' : 'Play'}</b>${key('Enter', 'wide')}</span>`;
     paintHero();
   }
   select(sel);
+  // scroll cue: shown while more cards wait below the fold
+  const scroller = el.querySelector('.wf-mscroll'), side = el.querySelector('.wf-mside');
+  const cue = () => side.classList.toggle('end', scroller.scrollTop + scroller.clientHeight >= scroller.scrollHeight - 8);
+  scroller.addEventListener('scroll', cue, { passive: true });
+  requestAnimationFrame(cue);
+  el.querySelector('.wf-mmore').addEventListener('click', () => scroller.scrollBy({ top: scroller.clientHeight * 0.7, behavior: 'smooth' }));
   el.addEventListener('focusin', (e) => {
     const b = e.target.closest('[data-mission]');
     if (b) select(+b.dataset.i);

@@ -119,9 +119,9 @@ export const LANDMARK_SHORT = {
 // title.js); otherwise they fall back to the neighborhood the camera is in.
 export const TITLE_SHOTS = [
   {
-    id: 'zakim', lead: true, landmark: 'zakim', title: 'The Zakim Bridge', sub: 'North Station from the Charles', area: 'West End', areaSub: 'North Station from the Charles', time: 17.4, dur: 14, fov: 50,
-    from: { pos: [-10, 4.5, -735], target: [400, 62, -545] },
-    to: { pos: [34, 5.2, -726], target: [412, 63, -538] },
+    id: 'zakim', lead: true, landmark: 'zakim', title: 'The Zakim Bridge', sub: 'Blue hour over the Charles', area: 'West End', areaSub: 'Blue hour over the Charles', time: 18.75, dur: 14, fov: 50,
+    from: { pos: [-20, 5.0, -770], target: [404, 62, -698] },
+    to: { pos: [10, 5.4, -762], target: [430, 64, -690] },
   },
   {
     id: 'backbay', title: 'Back Bay', sub: 'Across the Charles at golden hour', area: 'Back Bay', areaSub: 'Across the Charles at golden hour', time: 17.3, dur: 13, fov: 46,
@@ -157,15 +157,18 @@ export const FALLBACK_CHAPTERS = [
 // Card art and pacing hints for gameplay missions (ids from src/game/story.js). The gameplay
 // catalog supplies title/summary/reward/status; the UI adds where it happens and how long.
 export const MISSION_ART = {
-  welcome_home: { view: 'statehouse', scene: 'beaconhill', where: 'Boston Common', difficulty: 1, minutes: 4 },
-  coffee_run: { view: 'downtown_skyline', scene: 'downtown', where: 'Downtown Crossing', difficulty: 1, minutes: 5 },
-  back_bay: { view: 'menu_backbay', scene: 'backbay', where: 'Back Bay', difficulty: 2, minutes: 7 },
+  welcome_home: { view: 'props_common', scene: 'beaconhill', where: 'Boston Common', difficulty: 1, minutes: 4 },
+  coffee_run: { view: 'lm_oldstatehouse', scene: 'downtown', where: 'Downtown Crossing', difficulty: 1, minutes: 5 },
+  back_bay: { view: 'bld_newbury_storefronts', scene: 'backbay', where: 'Back Bay', difficulty: 2, minutes: 7 },
   freedom_trail: { view: 'lm_faneuil', scene: 'northend', where: 'Downtown to the North End', difficulty: 2, minutes: 12 },
   cannoli_run: { view: 'lm_oldnorth', scene: 'northend', where: 'North End to Beacon Hill', difficulty: 2, minutes: 8 },
   storrow_sprint: { view: 'lm_longfellow', scene: 'cambridge', where: 'Storrow Drive', difficulty: 3, minutes: 5 },
   taxi_fare: { view: 'fenway', scene: 'fenway', where: 'Fenway', difficulty: 2, minutes: 8 },
   duck_tour: { view: 'lm_zakim_dusk', scene: 'charlestown', where: 'The Charles River', difficulty: 1, minutes: 10 },
-  job_sals: { view: 'harbor', scene: 'northend', where: 'North End', difficulty: 2, minutes: 6 },
+  job_taxi_kenmore: { view: 'lm_kenmore', scene: 'kenmore', where: 'Kenmore Square', difficulty: 2, minutes: 5 },
+  job_taxi_south_station: { view: 'lm_southstation', scene: 'southend', where: 'South Station', difficulty: 2, minutes: 5 },
+  job_taxi_copley: { view: 'copley', scene: 'copley', where: 'Copley Square', difficulty: 2, minutes: 5 },
+  job_sals: { view: 'lm_customhouse', scene: 'northend', where: 'North End', difficulty: 2, minutes: 6 },
   job_storrow: { view: 'lm_mitdome', scene: 'cambridge', where: 'Storrow Drive', difficulty: 3, minutes: 4 },
-  job: { view: 'lm_customhouse', scene: 'downtown', where: 'Around town', difficulty: 2, minutes: 5 },
+  job: { view: 'lm_csplaza', scene: 'downtown', where: 'Around town', difficulty: 2, minutes: 5 },
 };

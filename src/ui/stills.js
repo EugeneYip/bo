@@ -73,7 +73,11 @@ export function renderStill(ctx, viewName, w, h, opts = {}) {
     out = document.createElement('canvas');
     out.width = Math.round(w * dpr);
     out.height = Math.round(h * dpr);
-    out.getContext('2d').drawImage(src, (sw - cw) / 2, (sh - ch) * (opts.cropY ?? 0.42), cw, ch, 0, 0, out.width, out.height);
+    const og = out.getContext('2d', { willReadFrequently: true });
+    og.filter = 'contrast(1.07) saturate(1.1)';
+    og.drawImage(src, (sw - cw) / 2, (sh - ch) * (opts.cropY ?? 0.42), cw, ch, 0, 0, out.width, out.height);
+    og.filter = 'none';
+    sharpen(og, out.width, out.height, 0.32);
   } catch {
     out = null;
   }
@@ -92,6 +96,22 @@ export function renderStill(ctx, viewName, w, h, opts = {}) {
   }
   if (out) cache.set(key, out);
   return out;
+}
+
+/** 4-neighbour unsharp pass (one-off per cached still; skipped for very large frames). */
+function sharpen(g, w, h, amt) {
+  if (w * h > 1.4e6 || w < 3 || h < 3) return;
+  const img = g.getImageData(0, 0, w, h);
+  const d = img.data, src = new Uint8ClampedArray(d), row = w * 4;
+  for (let y = 1; y < h - 1; y++) {
+    for (let x = 1, i = y * row + 4; x < w - 1; x++, i += 4) {
+      for (let k = 0; k < 3; k++) {
+        const j = i + k, c0 = src[j];
+        d[j] = c0 + (4 * c0 - src[j - 4] - src[j + 4] - src[j - row] - src[j + row]) * amt;
+      }
+    }
+  }
+  g.putImageData(img, 0, 0);
 }
 
 // Deferred requests: rendered one per frame from the UI's update so opening a panel never stalls.
