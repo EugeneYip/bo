@@ -179,10 +179,11 @@ if (uv.y > 1.5 && (mod(floor(aLight.w / 16.0), 2.0) > 0.5 || mod(floor(aLight.w 
   mats.lights = new THREE.MeshStandardMaterial({ map: la.map, emissiveMap: la.emissive, emissive: 0xffffff, roughness: 0.16, metalness: 0.0, envMapIntensity: 0.55 });
   mats.lights.onBeforeCompile = (sh) => {
     inject(sh, {
-      vsHead: 'attribute vec4 aLight;\nvarying vec4 vLight;\nvarying float vSideX;\n',
-      vsMain: 'vLight = aLight;\nvSideX = position.x;\n',
-      fsHead: 'varying vec4 vLight;\nvarying float vSideX;\n',
-      replace: [['fs', '#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+      vsHead: 'attribute vec4 aLight;\nattribute vec4 aMisc;\nvarying vec4 vLight;\nvarying float vSideX;\nvarying float vFade;\n',
+      vsMain: 'vLight = aLight;\nvSideX = position.x;\nvFade = aMisc.z;\n',
+      fsHead: 'varying vec4 vLight;\nvarying float vSideX;\nvarying float vFade;\n',
+      replace: [['fs', '#include <clipping_planes_fragment>', `#include <clipping_planes_fragment>
+if (vFade > 0.001 && fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) < vFade) discard;`], ['fs', '#include <emissivemap_fragment>', `#include <emissivemap_fragment>
 {
   float band = floor((1.0 - vEmissiveMapUv.y) * 8.0);
   float lu = vEmissiveMapUv.x;
@@ -224,10 +225,12 @@ if (uv.y > 1.5 && (mod(floor(aLight.w / 16.0), 2.0) > 0.5 || mod(floor(aLight.w 
   mats.lod1 = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.3, metalness: 0.1, envMapIntensity: 1.0 });
   mats.lod1.onBeforeCompile = (sh) => {
     inject(sh, {
-      vsHead: 'attribute vec4 aPaint;\nvarying vec4 vPaint;\n',
-      vsMain: 'vPaint = aPaint;\n',
-      fsHead: 'varying vec4 vPaint;\n',
-      replace: [['fs', '#include <color_fragment>', `float tintM = step(2.985, vColor.r + vColor.g + vColor.b);
+      vsHead: 'attribute vec4 aPaint;\nattribute vec4 aMisc;\nvarying vec4 vPaint;\nvarying float vFade;\n',
+      vsMain: 'vPaint = aPaint;\nvFade = aMisc.z;\n',
+      fsHead: 'varying vec4 vPaint;\nvarying float vFade;\n',
+      replace: [['fs', '#include <clipping_planes_fragment>', `#include <clipping_planes_fragment>
+if (vFade > 0.001 && fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) < vFade) discard;`],
+      ['fs', '#include <color_fragment>', `float tintM = step(2.985, vColor.r + vColor.g + vColor.b);
 #include <color_fragment>
 diffuseColor.rgb = mix(diffuseColor.rgb, vPaint.rgb, tintM);`]],
     });

@@ -163,7 +163,8 @@ export class Fleet {
     if (this.blobN < this.blobCap && car.blob !== false) {
       const model = b.model;
       _q.setFromAxisAngle(Y_AXIS, car.yaw);
-      _s.set(model.dims.W * 1.22, 1, model.dims.L * 1.1);
+      const k = 1 - (car.misc[2] || 0);
+      _s.set(model.dims.W * 1.22 * k, 1, model.dims.L * 1.1 * k);
       _t.set(car.x, (car.groundY ?? 0) + 0.035, car.z);
       _w.compose(_t, _q, _s);
       this.blobs.setMatrixAt(this.blobN++, _w);

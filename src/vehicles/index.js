@@ -26,6 +26,7 @@ import { clamp, lerp, wrapAngle } from './curves.js';
 
 const _v = new THREE.Vector3(), _v2 = new THREE.Vector3(), _q = new THREE.Quaternion(), _s1 = new THREE.Vector3(1, 1, 1);
 const _frustum = new THREE.Frustum(), _pm = new THREE.Matrix4(), _sphere = new THREE.Sphere();
+const smooth01 = (x) => (x <= 0 ? 0 : x >= 1 ? 1 : x * x * (3 - 2 * x));
 const HERO_PAINT = [0.5, 0.025, 0.035, 0.75];
 
 export function createVehicles(ctx) {
@@ -124,6 +125,18 @@ export function createVehicles(ctx) {
       for (const c of [...car.body.colliders, ...car.body.wheelColliders]) colliderMap.delete(c.handle);
     },
     parkedNear: (x, z, r) => parked.near(x, z, r),
+    /** Could the camera see a car at (x, z)? (frustum with margin, inside the car draw distance) */
+    visibleAt(x, z, L = 5) {
+      const cam = ctx.engine.camera;
+      const d = Math.hypot(x - cam.position.x, z - cam.position.z);
+      if (d > Math.min(q.drawDistance ?? 800, 420) + L) return false;
+      cam.updateMatrixWorld();
+      _pm.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse);
+      _frustum.setFromProjectionMatrix(_pm);
+      _sphere.center.set(x, 1, z);
+      _sphere.radius = L * 0.6 + 4;
+      return _frustum.intersectsSphere(_sphere);
+    },
     /** Obstacles for traffic: player (on foot or driving), loose/wrecked cars, pedestrians near traffic. */
     obstacles() {
       const out = [];
@@ -532,6 +545,7 @@ export function createVehicles(ctx) {
       const maxD = Math.min(q.drawDistance ?? 800, 420);
       fleet.begin();
       const cx = cam.position.x, cz = cam.position.z;
+      const fadeFar0 = maxD - 45;
       for (const c of cars) {
         if (c.body && c.body.mode === 'kinematic') {
           // pose already set by traffic
@@ -544,6 +558,12 @@ export function createVehicles(ctx) {
         _sphere.radius = c.spec.L * 0.55 + 6;
         if (!_frustum.intersectsSphere(_sphere)) continue;
         c.lod = c === vs.current || d < lod0D ? 0 : 1;
+        // dithered dissolve at the edge of the car draw distance (and the parked-car range), so cars
+        // never pop in or out of existence at a range boundary
+        let fade = d > fadeFar0 ? smooth01((d - fadeFar0) / 45) : 0;
+        if (c.fadeNear) fade = Math.max(fade, smooth01((d - c.fadeNear * 0.8) / (c.fadeNear * 0.2)));
+        c.misc[2] = fade;
+        if (fade > 0.995) continue;
         fleet.draw(c);
       }
       fleet.end();

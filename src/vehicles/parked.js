@@ -196,8 +196,20 @@ export function createParked(ctx, vs) {
   const live = new Set();
   let timer = 0;
 
+  const pool = new Map();
   function spawn(slot) {
-    const car = vs.makeCar(slot.type, { paint: slot.paint, plate: slot.plate, dirt: slot.dirt });
+    let car = pool.get(slot.type)?.pop();
+    if (car) {
+      vs.cars.add(car);
+      for (let k = 0; k < 4; k++) car.paint[k] = slot.paint[k];
+      car.misc[0] = slot.plate;
+      car.misc[1] = slot.dirt;
+      car.misc[2] = 0;
+      car.light.fill(0);
+      car.body = null;
+    } else car = vs.makeCar(slot.type, { paint: slot.paint, plate: slot.plate, dirt: slot.dirt });
+    // parked cars dissolve in / out (dithered) over the outer band of their range instead of popping
+    car.fadeNear = R;
     car.role = 'parked';
     car.slot = slot;
     car.x = slot.x;
@@ -224,11 +236,17 @@ export function createParked(ctx, vs) {
     slot.car = null;
     live.delete(car);
     vs.releaseCar(car);
+    car.fadeNear = 0;
+    let p = pool.get(car.type);
+    if (!p) pool.set(car.type, (p = []));
+    if (p.length < 24) p.push(car);
   }
+  let lastF = null;
 
   const api = {
     slots,
     live,
+    log: null,
     /** Called when the player takes a parked car: it leaves the parking system for good. */
     release(car) {
       if (!live.has(car)) return;
@@ -245,12 +263,20 @@ export function createParked(ctx, vs) {
     },
     update(dt, force = false) {
       timer -= dt;
-      if (timer > 0 && !force) return;
+      // the subject itself, so a teleport fills the kerbs in the frame the new place first renders
+      const ov = ctx.cameraOverride;
+      const f = ov ? { x: ov.pos[0], z: ov.pos[2] } : vs.current || (ctx.player?.active ? ctx.player.position : null) || ctx.focus || ctx.engine.camera.position;
+      const jumped = !lastF || Math.hypot(f.x - lastF.x, f.z - lastF.z) > 60;
+      lastF = { x: f.x, z: f.z };
+      if (timer > 0 && !force && !jumped) return;
       timer = 0.35;
-      const f = ctx.focus || ctx.engine.camera.position;
+      // beyond R a parked car is fully dissolved (see fadeNear), so removing it is never visible
       for (const car of [...live]) {
         const d = Math.hypot(car.x - f.x, car.z - f.z);
-        if (d > R * 1.2) despawn(car);
+        if (d > R * 1.06) {
+          if (api.log) api.log.push({ ev: 'despawn', d: Math.round(d), inView: vs.visibleAt ? vs.visibleAt(car.x, car.z, car.spec.L) : false, fade: 1 });
+          despawn(car);
+        }
       }
       // nearest free slots first
       const cands = [];
@@ -266,10 +292,13 @@ export function createParked(ctx, vs) {
       }
       cands.sort((a, b) => a[0] - b[0]);
       const pv = vs.current;
-      for (const [, s] of cands) {
+      for (const [d, s] of cands) {
         if (live.size >= maxCars) break;
         if (pv && Math.hypot(s.x - pv.x, s.z - pv.z) < 7) continue;
+        // inside the fade band a slot appears only while still (almost) fully dissolved, or out of view
+        if (!jumped && d < R * 0.97 && vs.visibleAt && vs.visibleAt(s.x, s.z, TYPES[s.type].L)) continue;
         spawn(s);
+        if (api.log && !jumped) api.log.push({ ev: 'spawn', d: Math.round(d), inView: vs.visibleAt ? vs.visibleAt(s.x, s.z, TYPES[s.type].L) : false, fade: d >= R ? 1 : d <= R * 0.8 ? 0 : +((d - R * 0.8) / (R * 0.2)).toFixed(2) });
       }
       // physics bodies for cars near the player
       const pp = vs.current || ctx.player?.position || f;

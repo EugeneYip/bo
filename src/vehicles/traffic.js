@@ -4,6 +4,7 @@ import { TYPES, TRAFFIC_MIX, pickPaint } from './specs.js';
 import { signalState } from './lanes.js';
 import { clamp, lerp, wrapAngle } from './curves.js';
 import { VehicleBody } from './dynamics.js';
+import { GROUP, groups } from '../core/physics.js';
 
 // Traffic AI on the lane network: pooled spawn/despawn around ctx.focus, IDM car following, curve
 // speed limits, signals, yielding to cross traffic / the player / pedestrians, honking, indicators.
@@ -13,6 +14,7 @@ import { VehicleBody } from './dynamics.js';
 const _p = { x: 0, y: 0, z: 0, tx: 0, tz: 0 }, _p2 = { x: 0, y: 0, z: 0, tx: 0, tz: 0 };
 const _q = new THREE.Quaternion(), _e = new THREE.Euler(), _v = new THREE.Vector3(), _s = new THREE.Vector3(1, 1, 1);
 const _fr = new THREE.Frustum(), _pm = new THREE.Matrix4(), _sph = new THREE.Sphere();
+const OCCLUDE_GROUPS = groups(GROUP.CAMERA, GROUP.STATIC);
 
 export function createTraffic(ctx, vs) {
   const net = vs.net;
@@ -51,10 +53,16 @@ export function createTraffic(ctx, vs) {
       }
     }
   }
-  let farCount = 0, farTimer = 0;
+  let farCount = 0, farTimer = 0, farPopulate = 0;
   const farCands = [];
   const camFrustum = () => {
     const cam = ctx.engine.camera;
+    const ov = ctx.cameraOverride;
+    if (ov) {
+      // scripted camera: use where it is going this frame (the camera system applies it after us)
+      cam.position.set(ov.pos[0], ov.pos[1], ov.pos[2]);
+      cam.lookAt(ov.target[0], ov.target[1], ov.target[2]);
+    }
     cam.updateMatrixWorld();
     _pm.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse);
     _fr.setFromProjectionMatrix(_pm);
@@ -65,6 +73,46 @@ export function createTraffic(ctx, vs) {
     _sph.radius = r;
     return _fr.intersectsSphere(_sph);
   };
+
+  // ---- no visible pops: cars are only created or removed where the camera cannot see them --------
+  // hidden = beyond the car draw distance, outside the view frustum (with a margin), or behind solid
+  // architecture (two rays to the car's ends against the static colliders the camera also respects)
+  const renderMaxD = () => Math.min(ctx.quality.settings.drawDistance ?? 800, 420);
+  const MIN_HIDDEN_D = 26;
+  let _ray = null;
+  function occludedPt(cp, x, y, z) {
+    const phys = ctx.physics;
+    if (!phys || !phys.world || !phys.RAPIER) return false;
+    const dx = x - cp.x, dy = y - cp.y, dz = z - cp.z;
+    const d = Math.hypot(dx, dy, dz);
+    if (d < 1) return false;
+    if (!_ray) _ray = new phys.RAPIER.Ray({ x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: 1 });
+    _ray.origin.x = cp.x; _ray.origin.y = cp.y; _ray.origin.z = cp.z;
+    _ray.dir.x = dx / d; _ray.dir.y = dy / d; _ray.dir.z = dz / d;
+    const hit = phys.world.castRay(_ray, d, true, undefined, OCCLUDE_GROUPS);
+    // a hit at ~0 means the camera sits inside a collider: treat as visible (conservative)
+    return !!hit && hit.timeOfImpact > 0.3 && hit.timeOfImpact < d - 2.5;
+  }
+  /** True when a car of length L at (x, y, z) heading (tx, tz) cannot be seen this frame. */
+  function hiddenAt(x, y, z, L = 5, tx = 0, tz = 1) {
+    const cp = ctx.engine.camera.position;
+    const d = Math.hypot(x - cp.x, z - cp.z);
+    if (d > renderMaxD() + L) return true;
+    if (!inView(x, y, z, L * 0.6 + 4)) return true;
+    const h = L * 0.5;
+    return occludedPt(cp, x + tx * h, y + 1.3, z + tz * h) && occludedPt(cp, x - tx * h, y + 1.3, z - tz * h) && occludedPt(cp, x, y + 1.6, z);
+  }
+  const carHidden = (c) => hiddenAt(c.x, c.y, c.z, c.spec.L, -Math.sin(c.yaw), -Math.cos(c.yaw));
+  /** Optional spawn / despawn log for pop tests: ctx.traffic.log = [] turns it on. */
+  function logEv(ev, c, extra) {
+    if (!api.log) return;
+    const cp = ctx.engine.camera.position;
+    const d = Math.hypot(c.x - cp.x, c.z - cp.z);
+    const strictView = d < renderMaxD() && inView(c.x, c.y, c.z, c.spec.L * 0.55);
+    api.log.push({ t: +time.toFixed(2), ev, d: Math.round(d), inFrustum: strictView, occluded: strictView ? carHidden(c) : false, far: !!c.far, why: extra || '' });
+  }
+  // recycled car records (no per-spawn allocation)
+  const pool = new Map();
 
   function pickType(lane) {
     let t = rng.weighted(TRAFFIC_MIX);
@@ -92,11 +140,18 @@ export function createTraffic(ctx, vs) {
   function spawnAt(lane, s, type, v0 = null) {
     const r = new RNG(`tcar-${uid}`);
     const pk = pickPaint(r, type);
-    const car = vs.makeCar(type, {
-      paint: pk.paint,
-      plate: r.int(0, 7),
-      dirt: r.float(0, 0.35),
-    });
+    const plate = r.int(0, 7), dirt = r.float(0, 0.35);
+    let car = pool.get(type)?.pop();
+    if (car) {
+      vs.cars.add(car);
+      for (let k = 0; k < 4; k++) car.paint[k] = pk.paint[k];
+      car.misc[0] = plate;
+      car.misc[1] = dirt;
+      car.misc[2] = 0;
+      car.light.fill(0);
+      car.body = null;
+      car.wheelSpin = 0;
+    } else car = vs.makeCar(type, { paint: pk.paint, plate, dirt });
     car.role = 'traffic';
     car.uid = uid++;
     car.rng = r;
@@ -205,16 +260,21 @@ export function createTraffic(ctx, vs) {
     car.matrix.compose(_v.set(x, gy, z), _q, _s);
   }
 
-  function despawn(car) {
+  function despawn(car, why = '') {
+    logEv('despawn', car, why);
     const i = cars.indexOf(car);
     if (i >= 0) cars.splice(i, 1);
     if (car.far) farCount--;
     car.far = false;
     if (car.body) {
+      vs.unregisterBody(car);
       car.body.dispose();
       car.body = null;
     }
     vs.releaseCar(car);
+    let p = pool.get(car.type);
+    if (!p) pool.set(car.type, (p = []));
+    if (p.length < 24) p.push(car);
   }
 
   const queueTail = new Map();
@@ -239,8 +299,8 @@ export function createTraffic(ctx, vs) {
     for (const a of artSegs) {
       const d = Math.hypot(a.x - cp.x, a.z - cp.z);
       if (d < r0 || d > FAR_R) continue;
-      const vis = inView(a.x, a.y, a.z);
-      if (initial ? vis : !vis || d > FAR_R * 0.72) farCands.push(a);
+      // populate: fill what the camera sees; afterwards: ahead but out of sight (or past the draw distance)
+      if (initial ? inView(a.x, a.y, a.z) : d > renderMaxD() + 6 || !inView(a.x, a.y, a.z, 9)) farCands.push(a);
     }
     for (let attempt = 0; attempt < 6 && farCands.length; attempt++) {
       const a = farCands[Math.floor(rng.next() * farCands.length)];
@@ -249,24 +309,29 @@ export function createTraffic(ctx, vs) {
       const type = pickType(lane);
       net.sample(lane, s, _p);
       if (clashAt(lane, TYPES[type].L / 2, null)) continue;
+      if (!initial && !hiddenAt(_p.x, _p.y || 0, _p.z, TYPES[type].L, _p.tx, _p.tz)) continue;
       const car = spawnAt(lane, s, type, lane.speed * rng.float(0.7, 0.95));
       car.far = true;
       farCount++;
+      if (!initial) logEv('spawn', car, 'far');
       return car;
     }
     return null;
   }
+  let curF = null;
   function trySpawn(near) {
-    const f = ctx.focus || ctx.engine.camera.position;
+    const f = curF || ctx.focus || ctx.engine.camera.position;
     // pick a random lane segment from the grid around the focus
-    const rMin = near ? 8 : R_SPAWN * 0.55, rMax = near ? Math.min(R_SPAWN * 0.9, 140) : R_SPAWN;
-    // favour the camera's view direction so the street ahead of the player looks busy
+    const rMin = near ? 8 : MIN_HIDDEN_D, rMax = near ? Math.min(R_SPAWN * 0.9, 140) : R_SPAWN;
+    // populate favours the view direction; top-ups go ahead round corners / behind buildings (they
+    // only pass the hidden test there) or off to the sides and behind, never into plain sight
     const me = ctx.engine.camera.matrixWorld.elements;
     const camAng = Math.atan2(-me[10], -me[8]);
+    if (!near) camFrustum();
     for (let attempt = 0; attempt < 12; attempt++) {
-      const ang = rng.bool(0.7) ? camAng + rng.float(-0.6, 0.6) : rng.float(0, Math.PI * 2);
+      const ang = rng.bool(near ? 0.7 : 0.5) ? camAng + rng.float(near ? -0.6 : -1.1, near ? 0.6 : 1.1) : rng.float(0, Math.PI * 2);
       const u = rng.next();
-      const rad = rMin + (rMax - rMin) * (near ? u * u : u);
+      const rad = near ? rMin + (rMax - rMin) * u * u : R_SPAWN * 0.45 + (rMax - R_SPAWN * 0.45) * u;
       const px = f.x + Math.cos(ang) * rad, pz = f.z + Math.sin(ang) * rad;
       const cands = net.near(px, pz, 30).filter(([l]) => usable.has(l));
       if (!cands.length) continue;
@@ -307,7 +372,13 @@ export function createTraffic(ctx, vs) {
       }
       if (clashAt(lane, half, v0)) continue;
       if (vs.parkedNear && vs.parkedNear(_p.x, _p.z, 3.0)) continue;
-      return spawnAt(lane, s, type, v0);
+      if (!near) {
+        const cp = ctx.engine.camera.position;
+        if (Math.hypot(_p.x - cp.x, _p.z - cp.z) < MIN_HIDDEN_D || !hiddenAt(_p.x, _p.y || 0, _p.z, TYPES[type].L, _p.tx, _p.tz)) continue;
+      }
+      const car = spawnAt(lane, s, type, v0);
+      if (!near) logEv('spawn', car, 'local');
+      return car;
     }
     return null;
   }
@@ -529,8 +600,9 @@ export function createTraffic(ctx, vs) {
       if (car.far) farCount--;
       car.far = false;
     },
+    log: null,
     clear() {
-      for (const c of [...cars]) despawn(c);
+      for (const c of [...cars]) despawn(c, 'clear');
       farCount = 0;
     },
     fixedUpdate(dt) {
@@ -544,21 +616,26 @@ export function createTraffic(ctx, vs) {
       if (!net.lanes.length) return;
       time += dt;
       target = densityOverride ?? Math.round((ctx.quality.settings.trafficCount ?? 30) * DENSITY);
-      const f = ctx.focus || ctx.engine.camera.position;
+      // the subject itself (not the camera rig's lagging focus) so a teleport repopulates in the same
+      // frame the new location first renders
+      const ov = ctx.cameraOverride;
+      const f = ov ? { x: ov.pos[0], z: ov.pos[2] } : vs.current || (ctx.player?.active ? ctx.player.position : null) || ctx.focus || ctx.engine.camera.position;
+      curF = f;
       // teleport / view change: repopulate around the new focus
       if (!lastFocus || Math.hypot(f.x - lastFocus.x, f.z - lastFocus.z) > 150) {
         api.clear();
         queueTail.clear();
         for (let i = 0; i < target * 3 && cars.length < target; i++) trySpawn(true);
-        const ft = farTarget();
-        for (let i = 0; i < ft * 2 && farCount < ft; i++) trySpawnFar(true);
+        // far arterial fill needs the new camera: scripted views have it now, the chase rig next frame
+        farPopulate = ctx.cameraOverride ? 1 : 2;
         lastFocus = { x: f.x, z: f.z };
       }
       lastFocus.x = f.x;
       lastFocus.z = f.z;
-      // despawn far / stuck cars
+      // despawn far / stuck cars, but only where nobody can see them go
       const ft = farTarget();
       camFrustum();
+      const me = ctx.engine.camera.matrixWorld.elements;
       for (const car of [...cars]) {
         const d = Math.hypot(car.x - f.x, car.z - f.z);
         if (car.far) {
@@ -566,16 +643,26 @@ export function createTraffic(ctx, vs) {
           if (d < R_SPAWN * 0.5) {
             car.far = false;
             farCount--;
-          } else if (d > FAR_R * 1.15 || (!car.nextSeg && car.s >= car.seg.len - 0.5) || car.wait > 40) despawn(car);
-          else if (farCount > ft || (d > R_SPAWN && !inView(car.x, car.y, car.z, car.spec.L * 0.55 + 6) && rng.bool(0.02))) despawn(car);
+            continue;
+          }
+          let why = '';
+          if (d > FAR_R * 1.15) why = 'range';
+          else if ((!car.nextSeg && car.s >= car.seg.len - 0.5) || car.wait > 40) why = 'stuck';
+          else if (farCount > ft) why = 'budget';
+          else if (d > R_SPAWN && rng.bool(0.02)) why = 'recycle';
+          if (why && carHidden(car)) despawn(car, why);
           continue;
         }
-        if (d > R_DESPAWN || (!car.nextSeg && car.s >= car.seg.len - 0.5 && d > 40) || (car.wait > 40 && d > 50)) despawn(car);
-        // recycle cars well behind the camera so the budget stays in front of the player
-        else if (d > R_SPAWN * 0.6 && cars.length - farCount >= target) {
-          const me = ctx.engine.camera.matrixWorld.elements;
-          if ((car.x - f.x) * -me[8] + (car.z - f.z) * -me[10] < -0.5 * d) despawn(car);
-        }
+        let why = '';
+        if (d > R_DESPAWN) why = 'range';
+        else if ((!car.nextSeg && car.s >= car.seg.len - 0.5 && d > 40) || (car.wait > 40 && d > 50)) why = 'stuck';
+        // recycle cars well behind the camera so the budget is spent ahead of the player
+        else if (d > R_SPAWN * 0.6 && cars.length - farCount >= target && (car.x - f.x) * -me[8] + (car.z - f.z) * -me[10] < -0.5 * d) why = 'recycle';
+        if (why && carHidden(car)) despawn(car, why);
+      }
+      if (farPopulate > 0 && --farPopulate === 0) {
+        const ftp = farTarget();
+        for (let i = 0; i < ftp * 2 && farCount < ftp; i++) trySpawnFar(true);
       }
       let budget = 3;
       while (cars.length - farCount < target && budget-- > 0) trySpawn(false);
