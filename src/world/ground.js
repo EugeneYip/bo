@@ -1,7 +1,7 @@
 import { offsetPolylineMiter, cumLengths, pointInPoly, polyArea, polyBounds, closestOnPolyline } from './geom.js';
-import { addPoly, addWall, addRows, edging, bleedStrip, CURB } from './roadsMesh.js';
+import { addPoly, addWall, addRows, edging, bleedStrip, wornLine, CURB } from './roadsMesh.js';
 import { TILE } from './roadsConst.js';
-import { fbm2 } from '../core/rng.js';
+import { fbm2, RNG } from '../core/rng.js';
 
 // Ground below and around the street network: base terrain with the water cut out, rolling
 // skirt hills beyond the city, riverbed, granite embankments, block fills, parks and paths.
@@ -288,13 +288,32 @@ export function buildGround({ bat, blocks, parks, water, raisedAt, quality, ramp
     }
     const c = poly[0];
     const holes = water.filter((w) => w.poly.every((q) => pointInPoly(q.x, q.z, p.poly))).map((w) => w.poly);
-    const tile = kind === 'grass' ? TILE.grass : 4;
+    const tile = TILE[kind] || 4;
     addPoly(bat.get(mat, c.x, c.z), poly, holes, top ? CURB : 0, (x, z) => [x / tile, z / tile]);
     if (top && kind === 'grass') {
       const ring = [...poly, poly[0]];
       const inw = polyArea(poly) < 0 ? 1 : -1;
       edging(bat.get('curb', c.x, c.z), ring, ring.map(() => CURB), inw);
       bleedStrip(bat, offsetPolylineMiter(ring, inw * 0.18, 2), ring.map(() => CURB), inw, 0.45, 0.5);
+    }
+  }
+
+  // --- worn desire lines: shortcuts from the paths across the lawn to the park edge ---
+  for (const p of parks) {
+    if (!p.paths || p.kind !== 'park') continue;
+    const rr = new RNG(`desire-${p.id}`);
+    const ring = [...p.poly, p.poly[0]];
+    for (const path of p.paths) {
+      if (!rr.bool(0.7)) continue;
+      const dp = densify(path.pts, 5);
+      const q = dp[rr.int(0, dp.length - 1)];
+      const h = closestOnPolyline(ring, q.x, q.z);
+      if (h.d < 6 || h.d > 50) continue;
+      const al = rr.float(-10, 10);
+      const tgt = { x: h.x + h.tx * al, z: h.z + h.tz * al };
+      const mid = { x: (q.x + tgt.x) / 2 + rr.float(-3, 3), z: (q.z + tgt.z) / 2 + rr.float(-3, 3) };
+      const pts = densify([q, mid, tgt], 3);
+      wornLine(bat, pts, pts.map((pt) => (raisedAt(pt.x, pt.z) ? CURB : 0)), rr.float(0.7, 1.1), rr.float(0.4, 0.6));
     }
   }
 
