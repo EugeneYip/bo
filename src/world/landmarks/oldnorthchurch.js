@@ -5,11 +5,14 @@ import * as THREE from 'three';
 // Steeple stages are open belfries: framed arched openings with real louvre slats, corner
 // pilasters with caps, modillion cornices and turned urns.
 
+const TWR = 7.4; // tower width
+
 export default function build(b) {
   const L = b.lib;
   const brick = L.variant('brickOld', 'on_brick', { flood: { color: 0xffd7a6, intensity: 0.9, y0: 0, y1: 26, top: 0.3 } });
   const white = L.variant('whitePaint', 'on_white', { grime: 0.06, flood: { color: 0xfff2dc, intensity: 1.4, y0: 20, y1: 60, top: 0.8 } });
   L.define('on_void', { color: 0x16130f, rough: 0.95, ao: false });
+  L.variant('slate', 'on_slate', { color: 0xa9afb6, scale: 1.7, normalScale: 1.5, macro: 0.14 });
 
   // ---------------------------------------------------------------- nave
   const NW = 15, NL = 25, NH = 12.5;
@@ -25,28 +28,30 @@ export default function build(b) {
         holes.push({ x, y: 6.0, w: 1.7, h: 4.6, arch: true });
       }
       b.wall(NL, NH, 0.6, holes, brick);
-      b.glaze(holes, 'winFan', { trim: white });
+      b.glaze(holes, 'winFan', { trim: white, recess: 0.36 });
     });
   }
   // east end with Palladian window
   b.at({ z: nz - NL / 2, ry: Math.PI }, () => {
     const holes = [{ x: 0, y: 4.5, w: 2.4, h: 6, arch: true }, { x: -2.2, y: 4.5, w: 1.0, h: 4.0 }, { x: 2.2, y: 4.5, w: 1.0, h: 4.0 }];
     b.wall(NW, NH, 0.6, holes, brick);
-    b.glaze(holes, 'winFan', { trim: white });
+    b.glaze(holes, 'winFan', { trim: white, recess: 0.36 });
   });
   // west end wall (mostly behind the tower)
   b.at({ z: nz + NL / 2 }, () => b.wall(NW, NH, 0.6, [], brick));
   for (const sx of [-1, 1]) for (const sz of [-1, 1]) quoins(b, 'graniteWarm', sx * (NW / 2), nz + sz * (NL / 2), sx, sz, NH, 0.62);
   // modillion cornice + slate gable roof with lead ridge
   b.ring(NW, NL, [[0, 0], [0.12, 0.1], [0.12, 0.3], [0.45, 0.42], [0.58, 0.68], [0.62, 0.8], [0.15, 0.9]], white, { y: NH - 0.25, z: nz });
-  b.gable(NL + 0.6, NW + 1.2, 5.8, 'slate', { y0: NH + 0.6, z: nz, ry: Math.PI / 2 });
+  b.gable(NL + 0.6, NW + 1.2, 5.8, 'on_slate', { y0: NH + 0.6, z: nz, ry: Math.PI / 2 });
+  // white eave boards along both slopes
+  for (const s of [-1, 1]) b.box(0.12, 0.32, NL + 0.7, white, { x: s * (NW / 2 + 0.6), y0: NH + 0.42, z: nz });
   b.box(0.42, 0.26, NL + 0.7, 'steelDark', { y0: NH + 0.6 + 5.8 - 0.14, z: nz });
   b.inTier('mid', () => {
     for (let i = 0; i < 26; i++) for (const s of [-1, 1]) b.box(0.4, 0.2, 0.2, white, { x: s * (NW / 2 + 0.22), y0: NH + 0.12, z: nz - NL / 2 + 0.5 + i * 0.96 });
   });
 
   // ---------------------------------------------------------------- brick tower
-  const TW = 7.4;
+  const TW = TWR;
   const tz = nz + NL / 2 + TW / 2 - 0.4;
   const TH = 26;
   b.box(TW - 0.9, TH, TW - 0.9, brick, { y0: 0, z: tz });
@@ -79,7 +84,14 @@ export default function build(b) {
     // stage 1: square belfry, balustraded base, open arched louvred bays, pilasters, cornice, urns
     const s1 = 6.2, h1 = 6.4;
     belfry(b, white, s1, h1, 0, 1.7, 3.8, 1.3);
-    for (let k = 0; k < 4; k++) b.at({ ry: (k * Math.PI) / 2 }, () => b.balustrade(s1 + 0.6, 1.0, white, { y0: -0.75, z: s1 / 2 + 0.55 }));
+    for (let k = 0; k < 4; k++) {
+      b.at({ ry: (k * Math.PI) / 2 }, () => {
+        b.box(s1 + 1.0, 0.9, 0.3, white, { y0: -0.75, z: s1 / 2 + 0.55 });
+        b.box(s1 + 1.2, 0.14, 0.42, white, { y0: 0.15, z: s1 / 2 + 0.55 });
+        for (const px of [-2.0, 0, 2.0]) b.box(1.5, 0.5, 0.06, white, { x: px, y0: -0.55, z: s1 / 2 + 0.72, tint: 0xd6d6d6, tier: 'mid' });
+        for (const px of [-(s1 + 1.0) / 2, (s1 + 1.0) / 2]) b.box(0.5, 1.2, 0.5, white, { x: px, y0: -0.75, z: s1 / 2 + 0.55 });
+      });
+    }
     b.ring(s1, s1, [[0, 0], [0.1, 0.12], [0.1, 0.32], [0.42, 0.45], [0.55, 0.68], [0.32, 0.8]], white, { y: h1 });
     modillions(b, white, s1, h1 + 0.2, 0, 0.4);
     for (const sx of [-1, 1]) for (const sz of [-1, 1]) urn(b, white, sx * 3.0, h1 + 0.8, sz * 3.0, 1.15);
@@ -112,10 +124,21 @@ export default function build(b) {
     // spire on a moulded base, ball and weathervane
     const y4 = y3 + 4.7;
     b.cyl(1.75, 14.5, white, { y0: y4, r2: 0.12, seg: 8 });
+    for (let i = 0; i < 8; i++) {
+      const a = (i / 8) * Math.PI * 2;
+      b.strut(new THREE.Vector3(Math.sin(a) * 1.78, y4 + 0.5, Math.cos(a) * 1.78), new THREE.Vector3(Math.sin(a) * 0.16, y4 + 14.3, Math.cos(a) * 0.16), 0.09, white, { tier: 'mid' });
+    }
+    for (const f of [0.3, 0.62]) {
+      const rr = 1.75 + (0.12 - 1.75) * f + 0.06;
+      b.lathe([[rr, 0], [rr + 0.08, 0.06], [rr + 0.08, 0.2], [rr, 0.26]], white, { y: y4 + 14.5 * f, seg: 8, tier: 'mid' });
+    }
     b.lathe([[1.8, 0], [1.95, 0.15], [1.95, 0.4], [1.75, 0.55]], white, { y: y4, seg: 8 });
     b.cyl(0.08, 2.2, 'gold', { y0: y4 + 14.4, seg: 6 });
     b.sphere(0.32, 'gold', { y: y4 + 15.3 });
-    b.box(1.4, 0.5, 0.06, 'gold', { y: y4 + 16.1, x: 0.45 });
+    b.box(1.6, 0.55, 0.06, 'gold', { y: y4 + 16.2, x: 0.55 });
+    b.add(new THREE.ConeGeometry(0.16, 0.5, 4).rotateZ(Math.PI / 2), 'gold', { y: y4 + 16.2, x: -0.45 });
+    b.box(1.5, 0.05, 0.05, 'gold', { y: y4 + 15.75 });
+    b.box(0.05, 0.05, 1.5, 'gold', { y: y4 + 15.75 });
   });
   // front steps
   b.box(4, 0.3, 1.2, 'granite', { y0: 0, z: tz + TW / 2 + 0.6 });
@@ -145,10 +168,10 @@ function quoins(b, mat, x, z, sx, sz, h, ch) {
 /** Modillion blocks under a square cornice of side s at height y (centre z0). */
 function modillions(b, mat, s, y, z0, out) {
   b.inTier('mid', () => {
-    const n = Math.max(4, Math.round(s / 0.7));
+    const n = Math.max(4, Math.round(s / 0.95));
     for (let k = 0; k < 4; k++) {
       b.at({ z: z0, ry: (k * Math.PI) / 2 }, () => {
-        for (let i = 0; i <= n; i++) b.box(0.18, 0.2, out, mat, { x: -s / 2 + (s * i) / n, y0: y, z: s / 2 + out / 2 });
+        for (let i = 0; i <= n; i++) b.box(0.24, 0.26, out, mat, { x: -s / 2 + (s * i) / n, y0: y, z: s / 2 + out / 2 });
       });
     }
   });
@@ -187,7 +210,8 @@ function belfry(b, white, s, h, y0, ow, oh, sill) {
 
 /** Turned urn on a square plinth: foot, gadrooned belly, neck, lid and flame finial. */
 function urn(b, mat, x, y, z, k) {
-  b.box(0.62 * k, 0.32 * k, 0.62 * k, mat, { x, y0: y, z, tier: 'mid' });
-  const p = [[0.3, 0], [0.3, 0.08], [0.2, 0.14], [0.13, 0.24], [0.15, 0.3], [0.28, 0.42], [0.36, 0.56], [0.37, 0.68], [0.3, 0.82], [0.2, 0.9], [0.24, 0.95], [0.26, 1.0], [0.15, 1.06], [0.09, 1.16], [0.13, 1.26], [0.1, 1.34], [0.03, 1.5], [0, 1.56]];
-  b.lathe(p.map(([r, h]) => [r * k, h * k]), mat, { x, y: y + 0.32 * k, z, seg: 16, tier: 'mid' });
+  b.box(0.56 * k, 0.3 * k, 0.56 * k, mat, { x, y0: y, z, tier: 'mid' });
+  b.box(0.64 * k, 0.06 * k, 0.64 * k, mat, { x, y0: y + 0.3 * k, z, tier: 'mid' });
+  const p = [[0.24, 0], [0.24, 0.06], [0.14, 0.12], [0.09, 0.24], [0.12, 0.3], [0.25, 0.44], [0.31, 0.58], [0.3, 0.7], [0.2, 0.82], [0.11, 0.9], [0.15, 0.94], [0.2, 0.98], [0.1, 1.04], [0.06, 1.14], [0.1, 1.24], [0.07, 1.34], [0.11, 1.42], [0.02, 1.68], [0, 1.72]];
+  b.lathe(p.map(([r, h]) => [r * k, h * k]), mat, { x, y: y + 0.36 * k, z, seg: 20, tier: 'mid' });
 }

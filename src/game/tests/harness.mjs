@@ -1,5 +1,6 @@
 // Shared headless harness for gameplay/audio tests: starts a Vite dev server + headless Chromium,
-// loads the game with the given query string and hands back { page, eval }.
+// loads the game with the given query string and hands back { page, eval }. HMR and file watching are
+// off so that a merge or edit in the tree while a suite runs cannot full-reload the page mid-test.
 import { createRequire } from 'node:module';
 import { createServer } from 'vite';
 import path from 'node:path';
@@ -10,7 +11,7 @@ const { chromium } = require('playwright');
 export const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
 
 export async function withGame(query, fn) {
-  const server = await createServer({ root, logLevel: 'error', server: { port: 6100 + Math.floor(Math.random() * 500), host: '127.0.0.1' } });
+  const server = await createServer({ root, logLevel: 'error', server: { port: 6100 + Math.floor(Math.random() * 500), host: '127.0.0.1', hmr: false, watch: null } });
   await server.listen();
   const browser = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--autoplay-policy=no-user-gesture-required'] });
   const errors = [];

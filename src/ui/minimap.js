@@ -1,32 +1,23 @@
 // Circular minimap that rotates with the camera. Vector-drawn every frame from cached Path2D
-// geometry (see maprender.js); health/stamina arcs hug its lower rim.
+// geometry (see maprender.js) in the full map's cream language. Street name sits above it,
+// health/stamina bars below.
 
-import { drawBase, poiSprite, drawObjective, drawWaypoint, drawPlayerArrow, PAL_NAVY } from './maprender.js';
-import { frag, setText, setStyle, toggleClass, fmtDistance, clamp } from './util.js';
+import { drawBase, poiSprite, drawObjective, drawWaypoint, drawPlayerArrow, PAL_MINI } from './maprender.js';
+import { frag, setText, setStyle, toggleClass, clamp } from './util.js';
 import { ICONS } from './brand.js';
 
-const ARC_HEALTH = 'M83.33 194.54 A96 96 0 0 1 4.93 113.36';
-const ARC_STAMINA = 'M116.67 194.54 A96 96 0 0 0 195.07 113.36';
-
 export function createMinimap(ui, ctx, parent) {
-  const el = frag(`<div class="wf-mini">
-    <canvas class="wf-mini-canvas"></canvas>
-    <svg class="wf-mini-arcs" viewBox="0 0 200 200" aria-hidden="true">
-      <path class="trk" d="${ARC_HEALTH}" pathLength="100"/>
-      <path class="trk" d="${ARC_STAMINA}" pathLength="100"/>
-      <path class="hp" d="${ARC_HEALTH}" pathLength="100" stroke-dasharray="100 100"/>
-      <path class="st" d="${ARC_STAMINA}" pathLength="100" stroke-dasharray="100 100"/>
-    </svg>
-    <span class="wf-mini-ico hp">${ICONS.heart}</span>
-    <span class="wf-mini-ico st">${ICONS.bolt}</span>
-    <div class="wf-mini-dist"><i></i><span></span></div>
-  </div>`);
+  // street block locked above the disc, health / stamina meters as labeled bars below it
   const loc = frag(`<div class="wf-loc"><b></b><span></span></div>`);
-  parent.append(el, loc);
+  const el = frag(`<div class="wf-mini"><canvas class="wf-mini-canvas"></canvas></div>`);
+  const meters = frag(`<div class="wf-meters">
+    <div class="wf-meter hp" title="Health"><span class="ic">${ICONS.heart}</span><span class="bar"><i></i></span></div>
+    <div class="wf-meter st" title="Stamina"><span class="ic">${ICONS.bolt}</span><span class="bar"><i></i></span></div>
+  </div>`);
+  parent.append(loc, el, meters);
   const canvas = el.querySelector('canvas');
   const g = canvas.getContext('2d');
-  const hpArc = el.querySelector('path.hp'), stArc = el.querySelector('path.st');
-  const distEl = el.querySelector('.wf-mini-dist'), distTxt = distEl.querySelector('span'), distDot = distEl.querySelector('i');
+  const hpBar = meters.querySelector('.hp i'), stBar = meters.querySelector('.st i');
 
   let size = 0, dpr = 1, range = 120;
   const view = { cx: 0, cz: 0, scale: 1, rot: 0, w: 0, h: 0, dpr: 1 };
@@ -69,17 +60,15 @@ export function createMinimap(ui, ctx, parent) {
       setText(loc.querySelector('b'), street || '');
       setText(loc.querySelector('span'), area || '');
     },
-    setBars(hp, st) {
-      setStyle(hpArc, 'strokeDasharray', `${(clamp(hp, 0, 1) * 100).toFixed(1)} 100`);
-      setStyle(stArc, 'strokeDasharray', `${(clamp(st, 0, 1) * 100).toFixed(1)} 100`);
-      toggleClass(el, 'low-hp', hp < 0.3);
-      toggleClass(el, 'tired', st < 0.25);
+    setBars(hp, st, driving) {
+      setStyle(hpBar, 'transform', `scaleX(${clamp(hp, 0, 1).toFixed(3)})`);
+      setStyle(stBar, 'transform', `scaleX(${clamp(st, 0, 1).toFixed(3)})`);
+      toggleClass(meters, 'low-hp', hp < 0.3);
+      toggleClass(meters, 'tired', st < 0.25);
+      toggleClass(meters, 'driving', !!driving);
     },
-    setDistance(text, kind) {
-      toggleClass(distEl, 'on', !!text);
-      if (text) setText(distTxt, text);
-      toggleClass(distDot, 'wp', kind === 'waypoint');
-    },
+    // distance lives in the objective panel only (one number, shown once)
+    setDistance() {},
     draw(s, data) {
       if (!size) resize();
       if (!data || !size) return;
@@ -97,11 +86,11 @@ export function createMinimap(ui, ctx, parent) {
       g.beginPath();
       g.arc(R, R, inner, 0, Math.PI * 2);
       g.clip();
-      drawBase(g, data, view, PAL_NAVY, { lots: true, trail: true, route: s.route, minRoadPx: 2.2, highlight: null });
+      drawBase(g, data, view, PAL_MINI, { lots: true, trail: true, foam: true, route: s.route, minRoadPx: 2.6, highlight: null });
       // soft inner vignette for depth
       const vg = g.createRadialGradient(R, R, inner * 0.55, R, R, inner);
-      vg.addColorStop(0, 'rgba(6,13,24,0)');
-      vg.addColorStop(1, 'rgba(6,13,24,0.55)');
+      vg.addColorStop(0, 'rgba(40,28,8,0)');
+      vg.addColorStop(1, 'rgba(40,28,8,0.2)');
       g.fillStyle = vg;
       g.fillRect(0, 0, size, size);
 
@@ -126,28 +115,17 @@ export function createMinimap(ui, ctx, parent) {
       g.restore();
 
       g.setTransform(dpr, 0, 0, dpr, 0, 0);
-      // rim
-      g.lineWidth = R * 0.075;
+      // rim: one clean navy bezel with a hairline, no ticks
+      g.lineWidth = Math.max(3, R * 0.05);
       g.strokeStyle = 'rgba(10,20,36,0.92)';
       g.beginPath();
       g.arc(R, R, inner + g.lineWidth / 2, 0, Math.PI * 2);
       g.stroke();
-      g.lineWidth = 1.25;
-      g.strokeStyle = 'rgba(217,168,69,0.85)';
-      g.beginPath();
-      g.arc(R, R, inner + 0.6, 0, Math.PI * 2);
-      g.stroke();
-      // tick marks every 30°, rotating with the map
-      g.strokeStyle = 'rgba(243,234,215,0.35)';
       g.lineWidth = 1;
-      for (let i = 0; i < 12; i++) {
-        const a = view.rot + (i * Math.PI) / 6;
-        const r0 = inner + R * 0.025, r1 = inner + R * (i % 3 === 0 ? 0.06 : 0.045);
-        g.beginPath();
-        g.moveTo(R + Math.sin(a) * r0, R - Math.cos(a) * r0);
-        g.lineTo(R + Math.sin(a) * r1, R - Math.cos(a) * r1);
-        g.stroke();
-      }
+      g.strokeStyle = 'rgba(243,234,215,0.55)';
+      g.beginPath();
+      g.arc(R, R, inner + Math.max(3, R * 0.05) + 0.5, 0, Math.PI * 2);
+      g.stroke();
 
       // markers (clamped to rim when far away)
       const mk = Math.round(clamp(size * 0.055, 8, 13));
@@ -167,20 +145,27 @@ export function createMinimap(ui, ctx, parent) {
       const nr = inner;
       const nx = R + Math.sin(na) * nr, ny = R - Math.cos(na) * nr;
       g.beginPath();
-      g.arc(nx, ny, R * 0.085, 0, Math.PI * 2);
-      g.fillStyle = '#b5382a';
+      g.arc(nx, ny, Math.max(8.5, R * 0.09), 0, Math.PI * 2);
+      g.fillStyle = '#0f1d33';
       g.fill();
       g.lineWidth = 1.2;
       g.strokeStyle = '#f3ead7';
       g.stroke();
       g.fillStyle = '#fbf6ea';
-      g.font = `700 ${Math.round(R * 0.1)}px "Barlow Condensed", sans-serif`;
+      g.font = `700 ${Math.max(11, Math.round(R * 0.12))}px "Barlow Condensed", sans-serif`;
       g.textAlign = 'center';
       g.textBaseline = 'middle';
       g.fillText('N', nx, ny + 0.5);
 
       // player arrow (heading relative to map rotation)
-      drawPlayerArrow(g, R, R, Math.round(clamp(size * 0.055, 8, 13)), view.rot - s.heading, '#f3ead7', '#0a1424');
+      g.beginPath();
+      g.arc(R, R, Math.round(clamp(size * 0.07, 10, 16)), 0, Math.PI * 2);
+      g.fillStyle = 'rgba(255,252,243,0.9)';
+      g.fill();
+      g.lineWidth = 1.5;
+      g.strokeStyle = 'rgba(217,168,69,0.95)';
+      g.stroke();
+      drawPlayerArrow(g, R, R, Math.round(clamp(size * 0.055, 8, 13)), view.rot - s.heading, '#16294a', '#060d18');
     },
   };
   return mm;

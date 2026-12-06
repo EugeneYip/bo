@@ -25,6 +25,29 @@ export default function build(b) {
       });
     });
   }
+  // river (north) face over the rail yard: concrete podium with dark track portals, string courses,
+  // lit concourse ribbons between the piers (reads as a building, not a slab, from the bridge)
+  L.define('td_void', { color: 0x15140f, rough: 0.95, ao: false });
+  L.define('td_glow', { color: 0x30302c, emissive: 0xffc98e, emIntensity: 1.3, emDay: 0.25, rough: 0.3, ao: false });
+  for (const k of [1, 2, 3]) {
+    const len = k % 2 ? D : W;
+    const off = (k % 2 ? W : D) / 2;
+    b.at({ ry: (k * Math.PI) / 2, z: 0 }, () => {
+      b.box(len + 2.8, k % 2 ? 8.96 : 9, 1.4, panel, { y0: 0, z: off + 0.6 });
+      const np = Math.round((len - 16) / 14.5);
+      for (let i = 0; i <= np; i++) {
+        const x = -len / 2 + 8 + i * ((len - 16) / np);
+        b.box(9, 6.2, 0.2, 'td_void', { x, y0: 0, z: off + 1.36 });
+        b.box(10.2, 0.7, 0.5, panel, { x, y0: 6.2, z: off + 1.5, tint: 0xe6e6e6 });
+      }
+      for (const y of [9, 19.5]) b.box(len + 1.8, k % 2 ? 0.78 : 0.8, 0.9, panel, { y0: y, z: off + 0.35 });
+      for (const [y, h] of [[12, 2.6], [15.6, 1.6], [22.6, 2.4]]) b.box(len - 4, h, 0.2, 'td_glow', { y0: y, z: off + 0.2 });
+      b.inTier('mid', () => {
+        const nm = Math.round(len / 5);
+        for (let i = 0; i <= nm; i++) b.box(0.25, 15, 0.3, 'steelDark', { x: -len / 2 + 4 + i * ((len - 8) / nm), y0: 11.5, z: off + 0.38 });
+      });
+    });
+  }
   // glazed entrance hall on Causeway St with canopy and sign
   b.at({ z: D / 2 }, () => {
     b.box(60, 22, 6, 'glassBlue', { y0: 0, z: 3 });
