@@ -16,8 +16,8 @@ export function canonicalRig() {
 function hairlineY(x, z, style) {
   const a = Math.abs(Math.atan2(x, -z)); // 0 front .. PI back
   let y;
-  if (a < 0.55) y = 0.138 - 0.03 * smoothstep(0, 0.55, a);
-  else if (a < 1.35) y = 0.108 - 0.036 * smoothstep(0.55, 1.35, a); // temples -> sideburn
+  if (a < 0.55) y = 0.146 - 0.034 * smoothstep(0, 0.55, a);
+  else if (a < 1.35) y = 0.112 - 0.04 * smoothstep(0.55, 1.35, a); // temples -> sideburn
   else if (a < 1.75) y = 0.072 + 0.012 * smoothstep(1.35, 1.75, a); // over the ear
   else y = 0.084 - 0.095 * smoothstep(1.75, 2.6, a); // behind the ear -> nape
   if (style === 'balding') y = Math.max(y, a < 1.9 ? 0.155 - 0.05 * smoothstep(1.2, 1.9, a) : y);
@@ -33,7 +33,7 @@ export function buildHead(spec, lod = 0) {
   const H0 = rig.v(B.head);
   const f = spec.sex === 'f';
   const hero = lod === 'hero';
-  const h = hero ? 0.0045 : [0.0115, 0.024, 0.04][lod];
+  const h = hero ? 0.0045 : [0.0115, 0.02, 0.04][lod];
   const S = f ? 0.95 : 1;
   // ---- skull & face (head-local, metres)
   const P = [];
@@ -44,10 +44,10 @@ export function buildHead(spec, lod = 0) {
   const chin = f ? ellipsoid(0, -0.024, -0.077, 0.017, 0.016, 0.016) : ellipsoid(0, -0.029, -0.079, 0.021, 0.019, 0.019);
   const cheeks = [ellipsoid(-0.045 * S, 0.06 * S, -0.068 * S, 0.022, 0.016, 0.02), ellipsoid(0.045 * S, 0.06 * S, -0.068 * S, 0.022, 0.016, 0.02)];
   const brow = capsule([-0.04 * S, 0.098 * S, -0.086 * S], [0.04 * S, 0.098 * S, -0.086 * S], f ? 0.0075 : 0.0112);
-  const sockets = [sphere(-0.031 * S, 0.077 * S, -0.097 * S, 0.0155 * S), sphere(0.031 * S, 0.077 * S, -0.097 * S, 0.0155 * S)];
+  const sockets = [sphere(-0.031 * S, 0.077 * S, -0.097 * S, 0.0142 * S), sphere(0.031 * S, 0.077 * S, -0.097 * S, 0.0142 * S)];
   const eyes = [sphere(-0.031 * S, 0.077 * S, -0.0855 * S, 0.0118 * S), sphere(0.031 * S, 0.077 * S, -0.0855 * S, 0.0118 * S)];
   // eyelids: shells over the eyeball, cut to leave an almond-shaped opening
-  const lidShell = [sphere(-0.031 * S, 0.077 * S, -0.0855 * S, 0.0132 * S), sphere(0.031 * S, 0.077 * S, -0.0855 * S, 0.0132 * S)];
+  const lidShell = [sphere(-0.031 * S, 0.077 * S, -0.0855 * S, 0.0135 * S), sphere(0.031 * S, 0.077 * S, -0.0855 * S, 0.0135 * S)];
   const lids = (x, y, z) => {
     const ax = Math.abs(x) - 0.031 * S;
     const ey = y - 0.077 * S;
@@ -98,7 +98,7 @@ export function buildHead(spec, lod = 0) {
   const shortShell = shell(0.009);
   const capMode = style === 'cap' || style === 'beanie';
   if (style === 'short' || style === 'quiff' || capMode) {
-    const quiff = style === 'quiff' ? ellipsoid(0, 0.165 * S, -0.055, 0.05, 0.03, 0.045) : null;
+    const quiff = style === 'quiff' ? ellipsoid(0, 0.172 * S, -0.05, 0.05, 0.03, 0.045) : null;
     add((x, y, z) => {
       let d = shortShell(x, y, z) + noisy(x, y, z, 0.0018, 140);
       if (quiff) d = smin(d, quiff(x, y, z), 0.03);

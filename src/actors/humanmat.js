@@ -238,8 +238,10 @@ function patchCommon(shader, mode) {
     .replace(
       '#include <aomap_fragment>',
       '#include <aomap_fragment>\n { float hRim = pow(1.0 - clamp(dot(normal, normalize(vViewPosition)), 0.0, 1.0), 3.0);' +
-        ' reflectedLight.indirectDiffuse += diffuseColor.rgb * vec3(0.78, 0.84, 1.0) * (0.07 + 0.32 * hRim); }' +
-        '\n { float hAO = mix(1.0, vInfo.z, 0.9); reflectedLight.indirectDiffuse *= hAO; reflectedLight.indirectSpecular *= hAO; reflectedLight.directDiffuse *= mix(1.0, hAO, 0.45); reflectedLight.directSpecular *= hAO; }',
+        // characters get a stronger share of the sky light plus a cool rim, so a figure standing in a
+        // shadowed doorway still reads as a person (scales with the ambient, so nights stay dark)
+        ' reflectedLight.indirectDiffuse = reflectedLight.indirectDiffuse * (1.5 + 0.9 * hRim) + diffuseColor.rgb * vec3(0.78, 0.84, 1.0) * (0.06 + 0.26 * hRim); }' +
+        '\n { float hAO = mix(1.0, vInfo.z, 0.75); reflectedLight.indirectDiffuse *= hAO; reflectedLight.indirectSpecular *= hAO; reflectedLight.directDiffuse *= mix(1.0, hAO, 0.45); reflectedLight.directSpecular *= hAO; }',
     );
 }
 

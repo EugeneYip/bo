@@ -121,7 +121,7 @@ export async function createPeds(ctx) {
   const lib = await humanLibrary();
   const { scene, camera } = ctx.engine;
   const quality = () => ctx.quality?.settings || {};
-  const POOL = 190;
+  const POOL = 230;
   const renderer = createCrowdRenderer(scene, lib, POOL, { farShadows: (quality().pedestrianCount || 60) >= 150 });
   const data = renderer.data;
   const ars = lib.bodies.map((b) => animRig(b.rig));
@@ -552,7 +552,8 @@ export async function createPeds(ctx) {
     cast(p, opts.role || pickRole(path.pts[0].x, path.pts[0].z));
     const half = path.width / 2 - 0.45;
     const side = -path.roadSide; // building side
-    placeOnPath(p, path, s, 1, side * half * rng.float(0.6, 1));
+    // stand near the shop fronts but never inside a doorway recess
+    placeOnPath(p, path, s, 1, side * half * rng.float(0.45, 0.8));
     activate(p);
     p.state = 'stand';
     p.dur = opts.dur ?? rng.float(12, 40);
@@ -799,7 +800,7 @@ export async function createPeds(ctx) {
     return n;
   }
   function targetCount() {
-    const n = Math.min(POOL - 24, Math.round((quality().pedestrianCount ?? 60) * 1.12));
+    const n = Math.min(POOL - 24, Math.round((quality().pedestrianCount ?? 60) * 1.3));
     if (!cand) return n;
     return Math.round(n * clamp((cand.total + cand.parkW) / 330, 0.3, 1));
   }
@@ -1726,7 +1727,7 @@ export async function createPeds(ctx) {
       const pl = ctx.player && ctx.player.object?.visible !== false ? ctx.player : null;
       const [fx, fz] = focusXZ();
       const count = quality().pedestrianCount ?? 60;
-      const lod0D = Math.min(15, 8 + count * 0.05);
+      const lod0D = Math.min(20, 8 + count * 0.08);
       const lod1D = count <= 30 ? 30 : 40;
       const cullD = 70 + count * 0.15;
       updateFrustum();

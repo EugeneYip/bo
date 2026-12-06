@@ -333,7 +333,7 @@ export function buildBody(spec, lod = 0) {
   layers.push({ d: skin, region: REGION.SKIN, mat: MAT.SKIN });
 
   const hero = lod === 'hero';
-  const h = hero ? 0.0145 : [0.033, 0.055, 0.085][lod];
+  const h = hero ? 0.0145 : [0.033, 0.046, 0.085][lod];
   const bodySDF = (x, y, z) => {
     let m = Infinity;
     for (const L of layers) m = Math.min(m, L.d(x, y, z));
