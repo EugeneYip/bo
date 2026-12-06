@@ -265,7 +265,7 @@ void main() {
 
 	#ifdef ENV_MODE
 	// image-based lighting: a little toward neutral, open shade keeps a cool sky-blue fill (never brown)
-	col = mix(col, vec3(dot(col, vec3(0.2126, 0.7152, 0.0722))), 0.14);
+	col = mix(col, vec3(dot(col, vec3(0.2126, 0.7152, 0.0722))), 0.24);
 	#endif
 	if (dir.y < 0.0) {
 		#ifdef ENV_MODE

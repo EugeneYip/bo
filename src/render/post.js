@@ -481,7 +481,7 @@ export function createPost(ctx) {
       const golden = THREE.MathUtils.smoothstep(el, -2, 4) * (1 - THREE.MathUtils.smoothstep(el, 14, 30));
       gradeU.get('uWarmth').value = 0.35 + golden * 0.45 - n * 0.35;
       api.grade.highTint.set(1.025 + golden * 0.035, 1.0, 0.965 - golden * 0.045).lerp(new THREE.Vector3(1.02, 1.0, 0.97), n);
-      api.grade.shadowTint.set(0.98, 1.0, 1.03).lerp(new THREE.Vector3(0.94, 0.98, 1.07), n);
+      api.grade.shadowTint.set(0.99, 1.0, 1.015).lerp(new THREE.Vector3(0.94, 0.98, 1.07), n);
       gradeU.get('uSaturation').value = 1.0 + golden * 0.03 - n * 0.06;
       // daytime: only the sun disc and true hot spots bloom (no halos on sunlit clear-coat)
       // low golden sun: higher threshold and less spread, so the disc doesn't wash a third of the frame

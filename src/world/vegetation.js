@@ -464,7 +464,7 @@ function buildCrown(sp, rng, lod) {
     const inner = sp.shape === 'cone' ? 1 : p.distanceTo(center) / Math.max(sp.rx, sp.ry);
     // crown self-occlusion: deep inner and underside cards sit in the crown's own shade, so the
     // canopy reads as a volume even when the whole tree is in a building's shadow
-    const ao = THREE.MathUtils.clamp(0.54 + 0.52 * (outward.y * 0.5 + 0.5), 0.52, 1.06) * THREE.MathUtils.clamp(0.56 + inner * 0.5, 0.56, 1.08);
+    const ao = THREE.MathUtils.clamp(0.62 + 0.44 * (outward.y * 0.5 + 0.5), 0.62, 1.06) * THREE.MathUtils.clamp(0.66 + inner * 0.42, 0.66, 1.08);
     const v = rng.float(0.74, 1.14) * ao;
     // hue variation: lower / inner cards lag behind (less turned), a few run ahead
     const turn = THREE.MathUtils.clamp((1 - inner) * 0.9 + (outward.y < -0.2 ? 0.25 : 0) + (rng.next() < 0.2 ? rng.float(0.4, 0.9) : rng.float(0, 0.25)), 0, 1);
@@ -589,7 +589,7 @@ void RE_Direct_Leaf( const in IncidentLight directLight, const in vec3 geometryP
     '#include <lights_fragment_maps>',
     `#include <lights_fragment_maps>
 	#if defined( USE_ENVMAP ) && defined( RE_IndirectDiffuse )
-	reflectedLight.indirectDiffuse += BRDF_Lambert( material.diffuseColor ) * ( material.diffuseColor * 1.6 + 0.3 ) * getIBLIrradiance( - geometryNormal ) * 0.45;
+	reflectedLight.indirectDiffuse += BRDF_Lambert( material.diffuseColor ) * ( material.diffuseColor * 1.6 + 0.3 ) * getIBLIrradiance( - geometryNormal ) * 0.62;
 	#endif`,
   );
 };
@@ -1116,7 +1116,7 @@ void main() {`)
 	float ln1 = texture2D(tLawnNoise, lw * 0.006).g;
 	float ln2 = texture2D(tLawnNoise, lw * 0.031 + 0.4).r;
 	float ln3 = texture2D(tLawnNoise, lw * 0.23).a;
-	vec3 lawn = mix(vec3(0.075, 0.17, 0.035), vec3(0.15, 0.18, 0.055), smoothstep(0.45, 0.72, ln1) * 0.75);
+	vec3 lawn = mix(vec3(0.1, 0.225, 0.048), vec3(0.2, 0.235, 0.075), smoothstep(0.45, 0.72, ln1) * 0.75);
 	lawn = mix(lawn, vec3(0.045, 0.115, 0.03), smoothstep(0.55, 0.8, ln2) * 0.5);
 	lawn *= 0.86 + 0.28 * ln3;
 	// mowing stripes
@@ -1313,7 +1313,7 @@ const LITTER = ['#c8641e', '#9c3b1a', '#d9a52a', '#7a4a26', '#b8481f', '#a8561c'
               const v = 0.55 + hash2(t.seed, k, 28) * 0.45;
               col.copy(LITTER[Math.floor(hash2(t.seed, k, 30) * LITTER.length)]);
               if (t.color.r > t.color.g) col.lerp(t.color, 0.35);
-              col.multiplyScalar(v);
+              col.multiplyScalar(v * 0.72); // leaf albedo in line with the turf (no glowing stickers)
               const age = hash2(t.seed, k, 29);
               col.lerp(C('#5e4128'), age < 0.4 ? 0.55 : age * 0.2); // older, browned leaves
               litterIM.setColorAt(li, col);

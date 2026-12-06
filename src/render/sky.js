@@ -583,7 +583,7 @@ export function createSky(ctx) {
     const sunIrr = api.sunColor.clone().multiplyScalar(Math.max(sd.y, 0));
     if (useMoon) sunIrr.setRGB(0.62, 0.72, 1).multiplyScalar(moonI * Math.max(api.moonDir.y, 0));
     // city ground (asphalt, concrete, brick): fairly neutral, so the bounce never browns the shade
-    uniforms.uGround.value.setRGB(0.3, 0.27, 0.23).multiply(sunIrr.clone().add(amb.clone().multiplyScalar(0.9))).multiplyScalar(1 / Math.PI);
+    uniforms.uGround.value.setRGB(0.37, 0.34, 0.3).multiply(sunIrr.clone().add(amb.clone().multiplyScalar(0.9))).multiplyScalar(1 / Math.PI);
     // facade bounce: walls take the low sun almost head-on (cos of elevation), about half are lit
     // (half desaturated: a golden sun still leaves the shade fill close to neutral)
     const sl = api.sunColor.r * 0.2126 + api.sunColor.g * 0.7152 + api.sunColor.b * 0.0722;
