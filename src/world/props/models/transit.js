@@ -46,7 +46,13 @@ export function buildHeadhouse(lod = 0) {
   shape.holes.push(hole);
   k.extrude(shape, t, granite, T(0, 0.15, -d / 2 + t / 2));
   // base course, corner pilasters, frieze and voussoir trim
-  k.boxB(w + 0.08, 0.5, d + 0.08, surf(trimStone, { color: 0x9d9a94 }), 0, 0.15, 0);
+  const base = surf(trimStone, { color: 0x9d9a94 });
+  const bo = w / 2 + 0.04 - ow / 2; // front base course stops at the doorway
+  for (const sx of [-1, 1]) {
+    k.boxB(0.2, 0.5, d + 0.08, base, sx * (w / 2 - 0.06), 0.15, 0);
+    k.boxB(bo, 0.5, 0.2, base, sx * (ow / 2 + bo / 2), 0.15, -d / 2 + 0.06);
+  }
+  k.boxB(w + 0.08, 0.5, 0.2, base, 0, 0.15, d / 2 - 0.06);
   for (const sx of [-1, 1]) {
     for (const sz of [-1, 1]) k.boxB(0.5, h - 0.6, 0.5, granite, sx * (w / 2 - 0.2), 0.6, sz * (d / 2 - 0.2));
   }
@@ -98,8 +104,8 @@ export function buildHeadhouse(lod = 0) {
     if (lod === 0) k.box(ow - 0.1, 0.022, 0.04, { color: 0xb8961e, rough: 0.6, grime: 0.6 }, 0, 0.172, z - 0.14);
   }
   // warm-lit tiled back wall with a system map at the foot of the stairs
-  k.box(w - 2 * t - 0.02, 2.1, 0.02, { color: 0x4d4130, ch: CH.PANEL, rough: 0.6, grime: 0 }, 0, 0.17 + 1.05, d / 2 - t - 0.012);
-  k.box(1.1, 0.75, 0.04, { color: 0xe8dcc0, ch: CH.PANEL, rough: 0.5, grime: 0 }, 0, 1.35, d / 2 - t - 0.04);
+  k.box(w - 2 * t - 0.02, 2.1, 0.02, { color: 0x2e261c, ch: CH.PANEL, rough: 0.6, grime: 0 }, 0, 0.17 + 1.05, d / 2 - t - 0.012);
+  k.box(1.1, 0.75, 0.04, { color: 0x9a8f78, ch: CH.PANEL, rough: 0.5, grime: 0 }, 0, 1.35, d / 2 - t - 0.04);
   // brass handrails into the stairs
   if (lod === 0) {
     for (const sx of [-1, 1]) {
