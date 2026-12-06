@@ -66,8 +66,10 @@ export function buildNewsbox(lod = 0, variant = 0) {
   const w = 0.44, d = 0.4;
   for (const sx of [-1, 1]) for (const sz of [-1, 1]) k.boxB(0.035, 0.44, 0.035, S.darkSteel, sx * 0.17, -0.15, sz * 0.15);
   k.boxB(0.38, 0.03, 0.34, S.darkSteel, 0, 0.06, 0);
-  k.boxB(w, 0.62, d, body, 0, 0.27, 0);
-  k.boxB(w + 0.02, 0.04, d + 0.02, body, 0, 0.89, 0);
+  // rounded body under a bevelled, slightly crowned lid
+  k.extrude(roundRectShape(w, d, 0.035), 0.62, body, T(0, 0.27 + 0.31, 0, [-Math.PI / 2, 0, 0]));
+  k.extrude(roundRectShape(w + 0.02, d + 0.03, 0.045), 0.035, body, T(0, 0.9, 0.005, [-Math.PI / 2 - 0.05, 0, 0]), lod === 0 ? 0.008 : 0);
+  if (lod === 0) k.box(w + 0.004, 0.012, d + 0.004, S.rubber, 0, 0.885, 0); // shadow line under the lid
   // window + coin mechanism
   k.box(w - 0.08, 0.26, 0.01, S.glassDark, 0, 0.62, -d / 2 - 0.004);
   if (lod === 0) {
@@ -96,10 +98,11 @@ export function buildCompactor(lod = 0, recycle = false) {
   // back access door outline
   if (lod === 0) k.box(w - 0.16, h - 0.35, 0.012, dark, 0, 0.62, d / 2 + 0.004);
   // slanted solar lid
-  const lid = new THREE.BoxGeometry(w + 0.04, 0.06, d + 0.08).rotateX(-0.22);
-  k.add(lid, body, T(0, h + 0.04, 0));
+  // rubber seal (dark shadow line) under a rounded, overhanging lid
+  k.extrude(roundRectShape(w - 0.01, d - 0.01, 0.07), 0.03, S.rubber, T(0, h + 0.005, 0, [-Math.PI / 2, 0, 0]));
+  k.extrude(roundRectShape(w + 0.05, d + 0.09, 0.09), 0.06, body, T(0, h + 0.045, 0, [-Math.PI / 2 - 0.22, 0, 0]), lod === 0 ? 0.012 : 0);
   const panel = new THREE.BoxGeometry(w - 0.06, 0.012, d - 0.02).rotateX(-0.22);
-  k.add(panel, surf(S.glassDark, { color: 0x1a2a44, ch: CH.GLASS }), T(0, h + 0.075, 0));
+  k.add(panel, { color: 0x121a26, rough: 0.32, metal: 0.25, grime: 0.6 }, T(0, h + 0.075, 0));
   if (lod === 0) {
     for (let i = -1; i <= 1; i++) k.add(new THREE.BoxGeometry(0.008, 0.016, d - 0.04).rotateX(-0.22), S.steel, T(i * 0.18, h + 0.082, 0));
   }
@@ -220,6 +223,18 @@ export function buildCafeTable(lod = 0) {
     const a = (i / 4) * Math.PI * 2 + Math.PI / 4;
     k.bar(new THREE.Vector3(0, 0.06, 0), new THREE.Vector3(Math.sin(a) * 0.26, 0.0, Math.cos(a) * 0.26), 0.03, 0.02, S.ironBlack);
   }
+  if (lod === 0) {
+    // cups and saucers, a bud vase, a menu holder
+    const china = { color: 0xf2efe8, rough: 0.2, metal: 0, grime: 0.2 };
+    for (const [x, z] of [[-0.14, -0.08], [0.15, 0.1]]) {
+      k.cyl(0.07, 0.07, 0.008, china, 12, x, 0.735, z);
+      k.cyl(0.04, 0.032, 0.055, china, 10, x, 0.743, z);
+      k.cyl(0.033, 0.033, 0.004, { color: 0x3a2214, rough: 0.15, grime: 0 }, 10, x, 0.794, z);
+    }
+    k.cyl(0.022, 0.03, 0.12, surf(S.glassDark, { color: 0x6f8f86, rough: 0.1 }), 8, 0.02, 0.735, 0.16);
+    k.sphere(0.035, { color: 0xc8322a, rough: 0.7, grime: 0.2 }, 8, 6, 0.02, 0.89, 0.16);
+    k.box(0.1, 0.13, 0.012, { color: 0x24343a, rough: 0.6, grime: 0.3 }, -0.06, 0.8, 0.14, [0.15, 0.4, 0]);
+  }
   return k.build();
 }
 
@@ -227,8 +242,9 @@ export function buildCafeTable(lod = 0) {
 export function buildCafeChair(lod = 0) {
   const k = new Kit();
   const V = (x, y, z) => new THREE.Vector3(x, y, z);
-  const m = surf(S.ironBlack, { color: 0x1d1e1f, rough: 0.42 });
-  const seatC = surf(m, { color: 0x2b2c2d, rough: 0.5 });
+  // brushed aluminum frame, woven rattan-look seat and back (reads in silhouette and in shade)
+  const m = surf(S.galv, { color: 0xa7abae, rough: 0.32, metal: 0.75 });
+  const seatC = { color: 0xb88a52, rough: 0.8, metal: 0, grime: 0.6 };
   const rs = lod === 0 ? 8 : 5;
   const legs = [[-0.2, -0.2], [0.2, -0.2], [-0.19, 0.19], [0.19, 0.19]];
   for (const [x, z] of legs) k.rod(V(x * 1.12, 0, z * 1.12), V(x, 0.44, z), 0.015, m, rs);
@@ -242,8 +258,8 @@ export function buildCafeChair(lod = 0) {
   backIn.index.array.reverse();
   const bn = backIn.attributes.normal.array;
   for (let i = 0; i < bn.length; i++) bn[i] = -bn[i];
-  k.add(back, m, T(0, 0.8, 0.86, [-0.15, 0, 0]));
-  k.add(backIn, m, T(0, 0.8, 0.86, [-0.15, 0, 0]));
+  k.add(back, seatC, T(0, 0.8, 0.86, [-0.15, 0, 0]));
+  k.add(backIn, seatC, T(0, 0.8, 0.86, [-0.15, 0, 0]));
   k.box(0.43, 0.022, 0.04, m, 0, 0.865, 0.255, [-0.15, 0, 0]);
   k.box(0.43, 0.022, 0.04, m, 0, 0.735, 0.235, [-0.15, 0, 0]);
   if (lod === 0) {

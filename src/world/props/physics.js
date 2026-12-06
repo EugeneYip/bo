@@ -19,7 +19,7 @@ const _e = new THREE.Euler();
 // mass (kg) per knockable layer; light props are also pushed by the player on foot
 const MASS = {
   hydrant: 160, cone: 4, drum: 14, barricade: 18, compactor: 90, compactorBlue: 90, bench: 55, newsrowA: 45, newsrowB: 45, mailbox: 70,
-  meter: 25, paystation: 110, cafeTable: 12, cafeChair: 5, bike: 18, signStand: 9, aframe: 6,
+  meter: 25, paystation: 110, cafeTable: 12, cafeChair: 5, bike: 18, signStand: 9, aframe: 6, trashBags: 9,
 };
 
 export function createPropPhysics(ctx, layers, knockables, opts = {}) {
