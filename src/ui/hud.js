@@ -53,7 +53,7 @@ function speedoSVG() {
     const major = v % 20 === 0, mid = v % 10 === 0;
     const r0 = major ? 64 : mid ? 68 : 71, r1 = 75;
     ticks += `<line x1="${(cx + Math.cos(a) * r0).toFixed(1)}" y1="${(cy + Math.sin(a) * r0).toFixed(1)}" x2="${(cx + Math.cos(a) * r1).toFixed(1)}" y2="${(cy + Math.sin(a) * r1).toFixed(1)}" class="${major ? 'mj' : mid ? 'md' : ''} ${v >= 100 ? 'red' : ''}"/>`;
-    if (major && v > 0 && v < SPEEDO_MAX) labels += `<text x="${(cx + Math.cos(a) * 52).toFixed(1)}" y="${(cy + Math.sin(a) * 52).toFixed(1)}">${v}</text>`;
+    if (major && v > 0 && v < SPEEDO_MAX) labels += `<text x="${(cx + Math.cos(a) * 53).toFixed(1)}" y="${(cy + Math.sin(a) * 53).toFixed(1)}">${v}</text>`;
   }
   const arc = 'M40.6 159.4 A84 84 0 1 1 159.4 159.4';
   return `<svg viewBox="0 0 200 200" aria-hidden="true">
@@ -627,9 +627,21 @@ export function createUI(ctx) {
   }
 
   function runDemo(mode) {
-    ui.objective('Meet Aunt Maureen outside Park Street Station', { target: { x: 196, z: -128 }, title: 'Chapter 1 · Welcome Home' });
-    // she is still a block away, so the line comes in over the phone (no NPC prompt on screen)
-    const say = () => mode !== 'drive' && ui.dialogue('Aunt Maureen', 'I’m by the station steps, hon. Grab us two coffees on the way, would you?', 30, { phone: true });
+    // everything shown here is read from the mission definitions, so the demo can never contradict the game
+    const list = ctx.missions?.list || [];
+    const m = list.find((x) => x.autoStart) || list[0];
+    const step = m?.steps?.find((x) => typeof x.objective === 'string') || m?.steps?.[0];
+    const at = step?.at && typeof step.at === 'object' ? step.at.pos || step.at : null;
+    const chapter = Math.max(1, list.filter((x) => (x.tag || 'Story') === 'Story').indexOf(m) + 1);
+    ui.objective(typeof step?.objective === 'string' ? step.objective : 'Meet Dot at the bandstand on the Common', {
+      target: at && typeof at.x === 'number' ? { x: at.x, z: at.z } : { x: 160, z: -30 },
+      title: `Chapter ${chapter} · ${m?.title || 'Welcome Home'}`,
+    });
+    const line = Array.isArray(step?.say?.[0]) ? step.say[0] : null;
+    const who = line ? String(line[0]) : 'Dot (on the phone)';
+    const phone = /on the phone/i.test(who);
+    // the caller is still a block away, so the line comes in over the phone (no NPC prompt on screen)
+    const say = () => mode !== 'drive' && ui.dialogue(who.replace(/\s*\(on the phone\)/i, ''), line ? line[1] : 'I’m at the bandstand on the Common, hon.', 30, { phone });
     say();
     ctx.events.on('view:applied', () => !st.dlgCur && say()); // views clear dialogue; keep the demo line
     if (mode !== 'drive') {

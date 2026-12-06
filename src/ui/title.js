@@ -7,6 +7,9 @@ import { TITLE_SHOTS, TRIVIA } from './data.js';
 import { settingsPanel, controlsPanel, missionsPanel, creditsPanel } from './panels.js';
 import { version } from '../../package.json';
 import { GROUP, groups } from '../core/physics.js';
+import { DISTRICTS } from '../world/mapdata.js';
+
+const NUM_WORDS = ['No', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine', 'Ten', 'Eleven', 'Twelve', 'Thirteen', 'Fourteen', 'Fifteen', 'Sixteen', 'Seventeen', 'Eighteen', 'Nineteen', 'Twenty'];
 
 const VIEW_RAYS = groups(GROUP.CAMERA, GROUP.STATIC);
 // [yaw offset (rad), minimum clear distance (m)]: the frame center must see far, the edges less so
@@ -22,7 +25,7 @@ export function createTitle(ui, ctx) {
   })();
   const items = [
     ['play', hasSave ? 'Continue' : 'Play', hasSave ? 'Pick up where you left off' : 'Story · Chapter 1: Welcome Home', true],
-    ['free', 'Free Roam', 'Fifteen neighborhoods, no rules'],
+    ['free', 'Free Roam', `${NUM_WORDS[DISTRICTS.length] || DISTRICTS.length} neighborhoods, no rules`],
     ['missions', 'Missions', 'Chapters & side jobs'],
     ['settings', 'Settings', 'Graphics, audio, accessibility'],
     ['controls', 'Controls', 'Keyboard, gamepad and touch'],

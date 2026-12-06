@@ -164,8 +164,9 @@ export function missionsPanel(ui, ctx, onStart) {
     if (m.district && m.district.toLowerCase() === String(m.title).toLowerCase()) m.district = m.group;
   });
   for (const m of items) if (m.district && m.district.toLowerCase() === String(m.title).toLowerCase()) m.district = m.group;
-  const done = items.filter((m) => m.status === 'complete').length;
-  const pct = items.length ? Math.round((done / items.length) * 100) : 0;
+  const storyItems = items.filter((m) => m.group === 'Story');
+  const done = storyItems.filter((m) => m.status === 'complete').length;
+  const pct = storyItems.length ? Math.round((done / storyItems.length) * 100) : 0;
   const diffLabel = ['', 'Easy', 'Medium', 'Hard'];
   const groups = [...new Set(items.map((m) => m.group))];
   const metaHTML = (m) => {
@@ -190,7 +191,7 @@ export function missionsPanel(ui, ctx, onStart) {
     </div>
     <div class="wf-mside">
       <header class="wf-panel-h"><span class="wf-eyebrow">Chapter select</span><h2>Missions</h2>
-        <div class="wf-mprog"><span><b>${pct}%</b> complete · ${done} of ${items.length}</span><i class="bar"><i style="width:${pct}%"></i></i></div>
+        <div class="wf-mprog"><span><b>${pct}%</b> story complete · ${done} of ${storyItems.length} chapters</span><i class="bar"><i style="width:${pct}%"></i></i></div>
         ${groups.length > 1 ? `<div class="wf-tabs wf-mtabs" role="tablist"><button type="button" data-nav data-tab="all" class="on">All <small>${items.length}</small></button>${groups.map((g) => `<button type="button" data-nav data-tab="${esc(g)}">${esc(g)} <small>${items.filter((m) => m.group === g).length}</small></button>`).join('')}</div>` : ''}
       </header>
       <div class="wf-mscroll"><ol class="wf-mlist">${items
