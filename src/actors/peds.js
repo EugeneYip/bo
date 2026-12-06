@@ -1062,6 +1062,9 @@ export async function createPeds(ctx) {
   const GRID = 2.5;
   const grid = new Map();
   function buildGrid() {
+    // [perf] cells were never removed: every cell a pedestrian ever stood in stayed in the map and
+    // was walked every frame, so the cost grew with distance travelled. Start over now and then.
+    if (grid.size > 4 * active.length + 64) grid.clear();
     for (const arr of grid.values()) arr.length = 0;
     for (const p of active) {
       const key = ckey(Math.floor(p.x / GRID), Math.floor(p.z / GRID));
