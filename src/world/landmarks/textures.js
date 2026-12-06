@@ -54,6 +54,7 @@ export function windowAtlas(style) {
     const S = {
       sash: { frame: '#f2efe6', cols: 3, rows: 2, sashes: 2, fw: 16, mw: 5 },
       sashDark: { frame: '#2a2622', cols: 1, rows: 2, sashes: 2, fw: 16, mw: 6 },
+      steel: { frame: '#3a362f', cols: 4, rows: 3, sashes: 2, fw: 12, mw: 7, vary: true },
       fan: { frame: '#f2efe6', cols: 3, rows: 3, sashes: 2, fw: 14, mw: 5, fan: true },
       modern: { frame: '#3a3e44', cols: 2, rows: 1, sashes: 1, fw: 8, mw: 5 },
       office: { frame: '#5b6068', cols: 1, rows: 1, sashes: 2, fw: 10, mw: 6 },
@@ -119,6 +120,12 @@ export function windowAtlas(style) {
           }
           g.fillStyle = gr;
           g.fillRect(gx, gy, gw, gh);
+          if (S.vary) {
+            // per-pane variation: old glass, a few tilted-open lights catching the sky
+            const v = rnd();
+            g.fillStyle = v < 0.55 ? `rgba(0,0,0,${0.35 * v})` : v > 0.93 ? 'rgba(210,222,235,0.45)' : `rgba(190,205,220,${0.25 * (v - 0.55)})`;
+            g.fillRect(gx, gy, gw, gh);
+          }
           // diagonal sky highlight
           g.fillStyle = 'rgba(255,255,255,0.10)';
           g.beginPath();
@@ -469,7 +476,8 @@ export function brickMaps() {
       g.fillRect(0, 0, S, S);
       for (const b of bricks) {
         const burnt = b.header && rnd() < 0.45;
-        const l = 30 + rnd() * 12 - (burnt ? 11 : 0);
+        const odd = rnd();
+        const l = 28 + rnd() * 16 - (burnt ? 11 : 0) - (odd < 0.06 ? 8 : 0) + (odd > 0.95 ? 9 : 0);
         const hue = 9 + rnd() * 8;
         const sat = 45 + rnd() * 15 - (burnt ? 10 : 0);
         const y = b.r * ch;
@@ -506,32 +514,73 @@ export function brickMaps() {
   });
 }
 
-/** Neutral ashlar stone (light, multiply with material colour), tile = 4 m: 8 courses. */
+/** Neutral ashlar stone (light, multiply with material colour), tile = 4.8 m: 8 courses.
+ * Recessed mortar joints with arris highlights, per-block tone, soft weathering blotches. {map, normalMap} */
 export function ashlarMap() {
   return cached('ashlar', () => {
-    const S = 1024, rnd = mulberry32(5501);
-    const courses = 8, ch = S / courses;
-    return canvasTex(S, S, (g) => {
-      g.fillStyle = '#d4d0c8';
+    const S = 1024, N = 512, rnd = mulberry32(5501);
+    const courses = 8, ch = S / courses, J = 5;
+    const blocks = [];
+    for (let r = 0; r < courses; r++) {
+      let x = -rnd() * 200;
+      while (x < S) {
+        const w = 260 + rnd() * 320;
+        blocks.push({ x, w, r, v: rnd(), t: rnd(), h: rnd() });
+        x += w;
+      }
+    }
+    const wrap = (x, w, fn) => {
+      fn(x);
+      if (x < 0) fn(x + S);
+      if (x + w > S) fn(x - S);
+    };
+    const map = canvasTex(S, S, (g) => {
+      g.fillStyle = '#9d968b';
       g.fillRect(0, 0, S, S);
-      for (let r = 0; r < courses; r++) {
-        let x = -rnd() * 200;
-        while (x < S) {
-          const w = 250 + rnd() * 300;
-          const v = 236 + rnd() * 16;
-          g.fillStyle = `rgb(${v | 0},${(v - 1 - rnd() * 3) | 0},${(v - 3 - rnd() * 5) | 0})`;
-          const draw = (xx) => g.fillRect(xx + 1.5, r * ch + 1.5, w - 3, ch - 3);
-          draw(x);
-          if (x < 0) draw(x + S);
-          if (x + w > S) draw(x - S);
-          x += w;
+      for (const b of blocks) {
+        const v = 220 + b.v * 32;
+        const warm = (b.t - 0.5) * 9;
+        const y = b.r * ch;
+        wrap(b.x, b.w, (xx) => {
+          const grd = g.createLinearGradient(0, y, 0, y + ch);
+          grd.addColorStop(0, `rgb(${(v + 4 + warm) | 0},${(v + 3) | 0},${(v + 1 - warm) | 0})`);
+          grd.addColorStop(1, `rgb(${(v - 9 + warm) | 0},${(v - 10) | 0},${(v - 13 - warm) | 0})`);
+          g.fillStyle = grd;
+          g.fillRect(xx + J / 2, y + J / 2, b.w - J, ch - J);
+          g.fillStyle = 'rgba(255,255,255,0.25)';
+          g.fillRect(xx + J / 2, y + J / 2, b.w - J, 2);
+          g.fillStyle = 'rgba(70,60,50,0.2)';
+          g.fillRect(xx + J / 2, y + ch - J / 2 - 3, b.w - J, 3);
+        });
+      }
+      for (let i = 0; i < 60; i++) {
+        const x = rnd() * S, y = rnd() * S, r = 30 + rnd() * 110, a = 0.05 + rnd() * 0.07;
+        for (const ox of [-S, 0, S]) for (const oy of [-S, 0, S]) {
+          const gr = g.createRadialGradient(x + ox, y + oy, 0, x + ox, y + oy, r);
+          gr.addColorStop(0, `rgba(85,75,62,${a})`);
+          gr.addColorStop(1, 'rgba(85,75,62,0)');
+          g.fillStyle = gr;
+          g.fillRect(x + ox - r, y + oy - r, r * 2, r * 2);
         }
       }
       for (let i = 0; i < 12000; i++) {
-        g.fillStyle = rnd() < 0.5 ? 'rgba(90,80,70,0.06)' : 'rgba(255,255,255,0.08)';
+        g.fillStyle = rnd() < 0.5 ? 'rgba(90,80,70,0.07)' : 'rgba(255,255,255,0.08)';
         g.fillRect(rnd() * S, rnd() * S, 1 + rnd() * 3, 1 + rnd() * 2);
       }
     }, { repeat: true });
+    const hc = document.createElement('canvas');
+    hc.width = hc.height = N;
+    const hg = hc.getContext('2d');
+    hg.fillStyle = '#000';
+    hg.fillRect(0, 0, N, N);
+    const k = N / S;
+    for (const b of blocks) {
+      const y = b.r * ch * k;
+      const v = (205 + b.h * 40) | 0;
+      hg.fillStyle = `rgb(${v},${v},${v})`;
+      wrap(b.x, b.w, (xx) => hg.fillRect(xx * k + 1.5, y + 1.5, b.w * k - 3, ch * k - 3));
+    }
+    return { map, normalMap: heightToNormal(hc, 2.4) };
   });
 }
 
@@ -615,5 +664,36 @@ export function formConcreteMaps() {
       for (const s of streaks) streak(g, s, (k) => `rgba(70,70,70,${0.9 * k})`);
     }, { repeat: true, srgb: false });
     return { map, roughnessMap };
+  });
+}
+
+/** Column flutes for a shaft whose u runs 0..1 around: n scooped flutes separated by fillets.
+ * Mipmapped normal + AO-darkened albedo, so fluting filters cleanly with distance (no moire). */
+export function fluteMaps(n) {
+  return cached(`flutes:${n}`, () => {
+    const W = 1024, H = 8;
+    const prof = (x) => {
+      const f = ((x / W) * n) % 1;
+      const q = (f - 0.5) / 0.37;
+      return Math.abs(q) >= 1 ? 0 : Math.sqrt(1 - q * q);
+    };
+    const map = canvasTex(W, H, (g) => {
+      for (let x = 0; x < W; x++) {
+        const d = prof(x + 0.5);
+        const v = (255 * (1 - 0.34 * d * d)) | 0;
+        g.fillStyle = `rgb(${v},${v},${v})`;
+        g.fillRect(x, 0, 1, H);
+      }
+    }, { repeat: true });
+    const hc = document.createElement('canvas');
+    hc.width = W;
+    hc.height = H;
+    const hg = hc.getContext('2d');
+    for (let x = 0; x < W; x++) {
+      const v = (255 * (1 - prof(x + 0.5))) | 0;
+      hg.fillStyle = `rgb(${v},${v},${v})`;
+      hg.fillRect(x, 0, 1, H);
+    }
+    return { map, normalMap: heightToNormal(hc, 7) };
   });
 }
