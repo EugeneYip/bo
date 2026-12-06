@@ -108,6 +108,7 @@ export function createMarkers(ctx, hud) {
       label: opts.label || '', radius: opts.radius ?? 3, small: !!opts.small, showDistance: opts.showDistance !== false,
       iconHeight: opts.iconHeight ?? 3.2, minimap: opts.minimap !== false, visible: true, maxDistance: opts.maxDistance ?? Infinity,
       group: null, el: null, mats: [], _lbl: '', _dist: 0,
+      facing: !!opts.facing, // interaction icons: only while the camera looks toward the spot
     };
     if (opts.ring !== false || opts.beam) {
       const g = new THREE.Group();
@@ -243,7 +244,12 @@ export function createMarkers(ctx, hud) {
       for (const m of list) {
         if (!m.el) continue;
         const d = Math.hypot(m.x - ref.x, m.z - ref.z);
-        if (!m.visible || hidden || d > m.maxDistance) {
+        let away = false;
+        if (m.facing) {
+          const tx = m.x - camera.position.x, tz = m.z - camera.position.z;
+          away = (tx * _f.x + tz * _f.z) / ((Math.hypot(tx, tz) || 1) * (Math.hypot(_f.x, _f.z) || 1)) < 0.64; // > ~50 deg off
+        }
+        if (!m.visible || hidden || d > m.maxDistance || away) {
           if (m.el.style.opacity !== '0') m.el.style.opacity = '0';
           continue;
         }

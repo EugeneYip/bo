@@ -329,7 +329,7 @@ export function createMissionDirector(game, defs) {
         run.data.talking = false;
         run.data.ready = 0;
         if (run.data.npc) {
-          addTargetMarker(run, { icon: 'person', label: run.data.npc.name, radius: 1.6, beam: false }, run.data.npc, { maxDistance: 40 });
+          addTargetMarker(run, { icon: 'person', label: run.data.npc.name, radius: 1.6, beam: false }, run.data.npc, { maxDistance: 6, facing: true });
           run.data.conv = game.canConverse(run.data.npc, step.npc.range || 6);
         } else startTalk(run);
       },
@@ -549,7 +549,7 @@ export function createMissionDirector(game, defs) {
       if (!d.start || director.state(d.id) !== 'available') continue;
       if (d.autoStart && !d.repeatable) continue;
       const s = resolve(d.start, game);
-      const m = markers.add({ x: s.x, z: s.z, radius: 2.4, icon: s.icon || 'person', color: d.color || '#ffb547', label: s.label || d.title, beam: !d.repeatable, kind: 'start', small: !!d.repeatable, maxDistance: d.repeatable ? 30 : 60, mapMarker: d.repeatable ? null : 'mission' });
+      const m = markers.add({ x: s.x, z: s.z, radius: 2.4, icon: s.icon || 'person', color: d.color || '#ffb547', label: s.label || d.title, beam: !d.repeatable, kind: 'start', small: !!d.repeatable, maxDistance: 5, facing: true, mapMarker: d.repeatable ? null : 'mission' });
       m.def = d;
       startMarkers.set(d.id, m);
     }
