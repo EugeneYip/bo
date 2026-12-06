@@ -595,9 +595,9 @@ export function clipCoffee(pose, t) {
   pose.e(B.head, lerp(0, 0.12, sip), 0, 0);
 }
 export function clipPhoto(pose, t) {
-  // both hands hold the phone up at face height, a forearm's length in front of the eyes
-  setArm(pose, 1, 1.5, 0.25, 1.7, 1.3, 0.1, 0.6, 0.08, 0.7);
-  setArm(pose, -1, 1.5, 0.25, 1.7, 1.3, 0.1, 0.6, 0.08, 0.7);
+  // both hands hold the phone up at chin height, a forearm's length out, screen toward the eyes
+  setArm(pose, 1, 1.4, 0.22, 1.45, 1.3, 0.1, 0.6, 0.08, 0.75);
+  setArm(pose, -1, 1.4, 0.22, 1.45, 1.3, 0.1, 0.6, 0.08, 0.75);
   pose.e(B.head, 0.04, 0, 0);
   pose.e(B.chest, 0.04, 0, 0);
 }

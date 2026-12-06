@@ -579,36 +579,79 @@ function surfacePoint(sdf, x, y, dirZ, off) {
   return z0 + dirZ * t - dirZ * off;
 }
 
+/**
+ * A strap or tail lying on the clothed body: the x/y path is resampled every `step` meters and each
+ * point is lifted onto the body surface (front dirZ=+1, back -1) plus `off`, so it rides over collars,
+ * quilting and bellies instead of cutting through them. Returns the capsule SDFs of the chain.
+ */
+function surfaceChain(sdf, path, dirZ, off, r0, r1 = r0, flat = 1, axis = [0, 0, 1], step = 0.035) {
+  const xy = [];
+  for (let i = 0; i < path.length - 1; i++) {
+    const [ax, ay] = path[i], [bx, by] = path[i + 1];
+    const n = Math.max(1, Math.ceil(Math.hypot(bx - ax, by - ay) / step));
+    for (let j = 0; j < n; j++) xy.push([ax + ((bx - ax) * j) / n, ay + ((by - ay) * j) / n]);
+  }
+  xy.push(path[path.length - 1]);
+  const P = xy.map(([x, y]) => [x, y, surfacePoint(sdf, x, y, dirZ, off)]);
+  const out = [];
+  for (let i = 1; i < P.length; i++) {
+    const t0 = (i - 1) / (P.length - 1), t1 = i / (P.length - 1);
+    out.push(rcone(P[i - 1], P[i], r0 + (r1 - r0) * t0, r0 + (r1 - r0) * t1, flat, axis));
+  }
+  out.points = P;
+  return out;
+}
+const minOf = (fs) => (x, y, z) => {
+  let m = Infinity;
+  for (const f of fs) m = Math.min(m, f(x, y, z));
+  return m;
+};
+
 function buildScarf(A, sdf, h, rig, near = true) {
   const N = A.N, k = A.K.x;
-  const fz = surfacePoint(sdf, -0.03 * k, N[1] - 0.12 * k, 1, 0.0);
-  const ring = torus([N[0], N[1] + 0.0, N[2] + 0.004], 0.064 * k, 0.026 * k, -0.28, 1.08, 1);
-  const ring2 = torus([N[0], N[1] + 0.03 * k, N[2] + 0.006], 0.06 * k, 0.022 * k, -0.2, 1.06, 1);
-  // a loose knot under the chin with two flat tails hanging over the chest, the front one shorter
-  const knot = ellipsoid(-0.016 * k, N[1] - 0.035 * k, fz - 0.024 * k, 0.03 * k, 0.026 * k, 0.022 * k);
-  const tA = [[-0.026 * k, N[1] - 0.045 * k, fz - 0.02 * k], [-0.05 * k, N[1] - 0.31 * k, surfacePoint(sdf, -0.05 * k, N[1] - 0.31 * k, 1, 0.008)]];
-  const tB = [[-0.004 * k, N[1] - 0.05 * k, fz - 0.03 * k], [0.012 * k, N[1] - 0.23 * k, surfacePoint(sdf, 0.012 * k, N[1] - 0.23 * k, 1, 0.018)]];
-  const tails = [rcone(tA[0], tA[1], 0.03 * k, 0.036 * k, 0.26, [0, 0, 1]), rcone(tB[0], tB[1], 0.028 * k, 0.033 * k, 0.26, [0, 0, 1])];
+  // the wrap sits outside whatever is at the neck: bare neck, crew collar, stand-up collar or hood
+  const neck = rcone([N[0], N[1] - 0.05, N[2] + 0.01], [N[0], N[1] + 0.12, N[2] + 0.02], 0.05 * k, 0.045 * k);
+  const body = (x, y, z) => Math.min(sdf(x, y, z), neck(x, y, z));
+  const ringR = (yc, zc) => {
+    let R = 0.05 * k;
+    for (let i = 0; i < 12; i++) {
+      const a = (i / 12) * Math.PI * 2, dx = Math.sin(a), dz = Math.cos(a);
+      R = Math.max(R, 0.12 - marchTo(body, N[0] + dx * 0.12, yc, zc + dz * 0.12, -dx, 0, -dz, 0.12));
+    }
+    return Math.min(R, 0.095 * k);
+  };
+  const y1 = N[1] + 0.006, y2 = N[1] + 0.036 * k, z1 = N[2] + 0.004, z2 = N[2] + 0.006;
+  const R1 = ringR(y1, z1) + 0.02 * k, R2 = ringR(y2, z2) + 0.017 * k;
+  const ring = torus([N[0], y1, z1], R1, 0.022 * k, -0.16, 1.05, 1);
+  const ring2 = torus([N[0], y2, z2], R2, 0.019 * k, -0.1, 1.04, 1);
   const wrap = (x, y, z) => smin(ring(x, y, z), ring2(x, y, z), 0.02);
+  // a loose knot under the chin, then two flat knit tails hanging over the chest (the front one
+  // shorter and slightly twisted), each following the body's surface
+  const kz = z1 - R1 * Math.cos(0.16) - 0.012 * k;
+  const knot = ellipsoid(-0.014 * k, y1 - 0.03 * k, kz, 0.03 * k, 0.027 * k, 0.021 * k);
+  const tailA = surfaceChain(sdf, [[-0.022 * k, y1 - 0.05 * k], [-0.04 * k, N[1] - 0.17 * k], [-0.05 * k, N[1] - 0.31 * k]], 1, 0.016 * k, 0.03 * k, 0.035 * k, 0.4);
+  const tailB = surfaceChain(sdf, [[0.0, y1 - 0.055 * k], [0.008 * k, N[1] - 0.15 * k], [0.014 * k, N[1] - 0.235 * k]], 1, 0.03 * k, 0.028 * k, 0.032 * k, 0.4, [0.3, 0, 0.95]);
+  const tA = minOf(tailA), tB = minOf(tailB);
+  const ends = [tailA.points[tailA.points.length - 1][1], tailB.points[tailB.points.length - 1][1]];
   const d = near
-    ? (x, y, z) => smin(wrap(x, y, z), Math.min(knot(x, y, z), tails[0](x, y, z), tails[1](x, y, z)), 0.01)
+    ? (x, y, z) => smin(smin(wrap(x, y, z), knot(x, y, z), 0.012), Math.min(tA(x, y, z), tB(x, y, z)), 0.008)
     : (x, y, z) => smin(wrap(x, y, z), knot(x, y, z), 0.012);
-  const tailEnds = [tA[1][1], tB[1][1]];
   return buildPart({
     layers: [{
       d, region: REGION.ACC, mat: MAT.KNIT,
       paint: (x, y, z, res) => {
-        // knit ribs and soft folds: horizontal bands around the wrap, lengthwise creases down the tails
-        const onTail = y < N[1] - 0.06 * k;
-        if (onTail) {
-          res.shade = 0.9 + 0.1 * Math.sin(x * 260) * Math.sin(y * 31) + 0.06 * Math.sin(y * 70 + x * 40);
-          if (y < Math.min(tailEnds[0], tailEnds[1]) + 0.02 || (x > -0.02 * k && y < tailEnds[1] + 0.02)) res.shade *= 0.82 + 0.18 * Math.abs(Math.sin(x * 420)); // fringe
-        } else res.shade = 0.88 + 0.12 * Math.sin(y * 150 + Math.atan2(x, z) * 2);
+        // knit ribs: bands around the wrap, lengthwise ribs and a fringe on the tails
+        if (y < y1 - 0.05 * k && near) {
+          res.shade = 0.9 + 0.1 * Math.sin(x * 300 + y * 12);
+          const end = tB(x, y, z) < tA(x, y, z) ? ends[1] : ends[0];
+          if (y < end + 0.025 * k) res.shade *= 0.78 + 0.22 * Math.abs(Math.sin(x * 480));
+          else if (y < end + 0.034 * k) res.shade *= 0.8; // the row where the fringe is knotted on
+        } else res.shade = 0.88 + 0.12 * Math.sin(y * 150 + Math.atan2(x, z - N[2]) * 2);
       },
     }],
     sources: [],
-    bounds: { min: [-0.13 * k, N[1] - 0.36 * k, -0.2 * k], max: [0.13 * k, N[1] + 0.08 * k, 0.12 * k] },
-    h: near ? Math.min(h, 0.011) : h,
+    bounds: { min: [-0.15 * k, N[1] - 0.37 * k, -0.25 * k], max: [0.15 * k, N[1] + 0.09 * k, 0.15 * k] },
+    h: near ? Math.min(h, 0.01) : Math.min(h, 0.03),
     opt: OPT.SCARF,
     rigid: B.chest,
     postWeights: (x, y, z, out) => {
@@ -694,19 +737,19 @@ function buildCrossBag(A, sdf, h, rig, hipY) {
   // the strap must survive the coarse LODs: a finer grid for this part and a strap at least ~0.7 cells thick
   const hb = h <= 0.02 ? Math.min(h, 0.011) : h <= 0.04 ? 0.022 : 0.035;
   const sr = Math.max(0.01, hb * 0.7);
-  const shoulder = [-0.11 * k, A.N[1] - 0.005, 0.0];
-  const chestF = [-0.02 * k, A.N[1] - 0.22 * k, surfacePoint(sdf, -0.02 * k, A.N[1] - 0.22 * k, 1, 0.006)];
-  const sideF = [0.12 * k, hipY + 0.2 * k, surfacePoint(sdf, 0.12 * k, hipY + 0.2 * k, 1, 0.006)];
-  const back = [-0.11 * k, A.N[1] - 0.03, surfacePoint(sdf, -0.08 * k, A.N[1] - 0.03, -1, 0.006)];
-  const backLow = [0.1 * k, hipY + 0.25 * k, surfacePoint(sdf, 0.1 * k, hipY + 0.25 * k, -1, 0.006)];
-  const so = sr - 0.006; // thicker straps sit a little farther off the body
-  const lift = (p, dz) => [p[0], p[1], p[2] + dz];
-  const strap = [rcone(lift(back, so), [shoulder[0], shoulder[1] + 0.012 + so, shoulder[2]], sr, sr, 0.4, [0, 1, 0]), rcone([shoulder[0], shoulder[1] + 0.012 + so, shoulder[2]], lift([-0.1 * k, A.N[1] - 0.04, surfacePoint(sdf, -0.1 * k, A.N[1] - 0.04, 1, 0.006)], -so), sr, sr, 0.4, [0, 1, 0]), rcone(lift([-0.1 * k, A.N[1] - 0.04, surfacePoint(sdf, -0.1 * k, A.N[1] - 0.04, 1, 0.006)], -so), lift(chestF, -so), sr, sr, 0.4, [0, 0, 1]), rcone(lift(chestF, -so), lift(sideF, -so), sr, sr, 0.4, [0, 0, 1]), rcone(lift(sideF, -so), [bx, by + 0.08 * k, bz - 0.01], sr * 0.9, sr * 0.9), rcone(lift(back, so), lift(backLow, so), sr, sr, 0.4, [0, 0, 1]), rcone(lift(backLow, so), [bx + 0.05 * k, by + 0.08 * k, bz + 0.03], sr * 0.9, sr * 0.9)];
-  const sd = (x, y, z) => {
-    let m = Infinity;
-    for (const s of strap) m = Math.min(m, s(x, y, z));
-    return m;
-  };
+  // flat webbing lying on the clothes, clear of the body mesh (coarser LODs cut deeper chords)
+  const off = sr * 0.5 + 0.004 + h * 0.36;
+  const fl = clamp(hb / (1.6 * sr), 0.6, 1); // never thinner than the grid can hold
+  const sx = -0.105 * k;
+  const topY = A.N[1] + 0.2 - marchTo(sdf, sx, A.N[1] + 0.2, 0.0, 0, -1, 0, 0.4) + off;
+  const front = surfaceChain(sdf, [[sx, A.N[1] - 0.06], [-0.02 * k, A.N[1] - 0.22 * k], [0.12 * k, hipY + 0.2 * k]], 1, off, sr, sr, fl);
+  const backC = surfaceChain(sdf, [[sx, A.N[1] - 0.06], [0.1 * k, hipY + 0.25 * k]], -1, off, sr, sr, fl);
+  const fp = front.points[0], bp = backC.points[0];
+  const over = [rcone(fp, [sx, topY, 0.0], sr, sr, fl, [0, 1, 0]), rcone([sx, topY, 0.0], bp, sr, sr, fl, [0, 1, 0])];
+  // the last stretch past the hip runs straight down to the bag's top corners
+  const fEnd = front.points[front.points.length - 1], bEnd = backC.points[backC.points.length - 1];
+  const strap = [...front, ...backC, ...over, rcone(fEnd, [bx, by + 0.08 * k, bz - 0.01], sr * 0.9, sr * 0.9), rcone(bEnd, [bx + 0.05 * k, by + 0.08 * k, bz + 0.03], sr * 0.9, sr * 0.9)];
+  const sd = minOf(strap);
   return buildPart({
     layers: [
       { d: bag, region: REGION.ACC, mat: MAT.LEATHER, paint: (x, y, z, res) => (res.shade = flap(x, y, z) < 0.002 ? (Math.abs(y - (by - 0.023 * k)) < 0.006 ? 0.6 : 0.84) : 1) },
