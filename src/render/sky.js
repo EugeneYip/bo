@@ -564,7 +564,9 @@ export function createSky(ctx) {
     amb.add(new THREE.Color(0.02, 0.022, 0.03).multiplyScalar(night));
     api.ambientColor.copy(amb);
     uniforms.uCloudAmb.value.copy(amb).multiplyScalar(1 + W.overcast * 0.6);
-    const cloudSun = api.sunColor.clone().multiplyScalar(0.55);
+    // a low sun lights the clouds gold, not white
+    const lowC = 1 - smooth(elDeg, 4, 20);
+    const cloudSun = api.sunColor.clone().multiplyScalar(0.55).multiply(new THREE.Color(1, 1 - 0.12 * lowC, 1 - 0.32 * lowC));
     if (useMoon) cloudSun.setRGB(0.5, 0.58, 0.8).multiplyScalar(moonI * 0.35);
     uniforms.uCloudSun.value.copy(cloudSun);
     // cirrus is still sunlit after ground sunset (high altitude)

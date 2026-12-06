@@ -1213,7 +1213,7 @@ const LITTER = ['#c8641e', '#9c3b1a', '#d9a52a', '#7a4a26', '#b8481f', '#a8561c'
           if (surfaceAt(mx, mz) !== 'grass' && surfaceAt(mx + 1.2, mz + 1.2) !== 'grass') continue;
         } else if (!coverParks.some((p) => pointInPoly(mx, mz, p.poly))) continue;
         // dense right around the player, thinning out quickly (the lawn tint carries the distance)
-        const n = dc < 7 ? 120 : dc < 12 ? 64 : dc < 18 ? 26 : 11;
+        const n = dc < 7 ? 90 : dc < 12 ? 48 : dc < 18 ? 22 : 9;
         for (let i = 0; i < n && gi < coverCap; i++) {
           const x = (cx + hash2(cx * 31 + i, cz, 11)) * CELL, z = (cz + hash2(cx, cz * 31 + i, 12)) * CELL;
           if (surfaceAt ? surfaceAt(x, z) !== 'grass' : inWater(x, z) || roads.clearance(x, z) < 0.3 || PATHS.some((p) => distToSegment(x, z, p[0], p[1]) < 1.6)) continue;
@@ -1479,7 +1479,7 @@ function setUvRect(geo, u0, v0, u1, v1) {
 /** A clump of curved, tapered grass blades (real geometry: no alpha cards, no shimmer). */
 function makeBladeClump(rng) {
   const pos = [], nor = [], shade = [], idx = [];
-  const blades = 14;
+  const blades = 11;
   for (let b = 0; b < blades; b++) {
     const a = rng.float(0, TAU), r = Math.sqrt(rng.next()) * 0.2;
     const bx = Math.cos(a) * r, bz = Math.sin(a) * r;

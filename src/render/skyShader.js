@@ -129,21 +129,23 @@ float cloudBase(vec2 p) {
 	float field = texture2D(tNoise, CR1 * p * 0.041 + 0.61).r;
 	float cells = texture2D(tNoise, CR2 * p * 0.2 + 0.13).b;
 	float cells2 = texture2D(tNoise, CR3 * p * 0.46 + 0.42).b;
-	return cells * 0.52 + cells2 * 0.26 + (field - 0.5) * 0.62 + 0.09;
+	// (mean 0.42 + bias, sd 0.13: fair-weather cover of ~20-35% at the clear-day cover setting)
+	return cells * 0.52 + cells2 * 0.26 + (field - 0.5) * 0.62 + 0.18;
 }
 float cloudField(vec2 p) {
 	float b = cloudBase(p);
-	return b + (cloudDetail(p * 2.6) - 0.5) * 0.3;
+	return b + (cloudDetail(p * 2.6) - 0.5) * 0.5;
 }
 vec4 cumulus(vec3 dir, float cosSun) {
 	if (dir.y <= 0.0) return vec4(0.0);
-	// flat layer seen in perspective: features foreshorten toward the horizon, never smear
-	float t = 1.0 / (dir.y + 0.1);
-	vec2 p = dir.xz * t * 0.26 + uWind * uTime;
+	// cloud layer in perspective, with a softened foreshortening (clouds are thick: toward the
+	// horizon you see their sides, so they must not flatten into thin streaks)
+	vec2 hd0 = dir.xz / max(length(dir.xz), 1e-4);
+	vec2 p = hd0 * 0.3 * pow(dir.y + 0.1, -0.7) + uWind * uTime;
 	float n = cloudField(p);
 	// clouds bank up toward the horizon (long sight lines through the layer)
 	float lo = 1.0 - uCloudCover - 0.05 * (1.0 - smoothstep(0.03, 0.32, dir.y));
-	float d = smoothstep(lo, lo + 0.16 + uOvercast * 0.4, n);
+	float d = smoothstep(lo, lo + 0.1 + uOvercast * 0.45, n);
 	if (d <= 0.001) return vec4(0.0);
 	// short light march toward the sun on the base shape: lit tops / edges, shadowed cores
 	vec2 sstep = normalize(uSunDir.xz + 1e-5) * (0.05 + (1.0 - abs(uSunDir.y)) * 0.07);
