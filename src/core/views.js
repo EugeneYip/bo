@@ -100,8 +100,7 @@ export const VIEWS = {
   // [ui] views (title-screen postcard shots; the title animates between these)
   menu_backbay: { camera: { pos: [-1070, 15.5, -455], target: [-710, 55, 125], fov: 44 }, time: 17.3 },
   menu_statehouse: { camera: { pos: [52, 4.3, -27], target: [60, 22, -195], fov: 50 }, time: 16.6 },
-  menu_harbor: { camera: { pos: [1058, 7.7, -137], target: [810, 56, -287], fov: 46 }, time: 17.1 },
-  // [/ui]
+  menu_harbor: { camera: { pos: [1058, 7.7, -137], target: [810, 56, -287], fov: 46 }, time: 17.1 },  // [/ui]
   // [gameplay] views
   gp_meet: { player: { x: 203, z: -124, heading: 2.71 }, time: 16.2, gameplay: { mission: 'welcome_home', step: 0 } },
   gp_trail: {

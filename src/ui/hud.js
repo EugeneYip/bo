@@ -203,8 +203,8 @@ export function createUI(ctx) {
     return { kind, night, label, temp, f };
   };
 
-  // matches the posted signs (streetprops places 25 mph signs citywide); parkways like Storrow are 40
-  const LIMITS = { lane: 25, street: 25, avenue: 25, boulevard: 25, highway: 40, bridge: 25 };
+  // fallback when ctx.props.speedLimitAt is missing: Boston's 25 mph default, 45 on highways
+  const LIMITS = { lane: 25, street: 25, avenue: 25, boulevard: 25, highway: 45, bridge: 25 };
   function locate(x, z) {
     let area = null, areaId = null, district = null;
     for (const p of PARKS) {
@@ -266,7 +266,9 @@ export function createUI(ctx) {
     st.lastLocZ = p.z;
     const loc = locate(p.x, p.z);
     st.street = loc.street;
-    st.limitMph = LIMITS[loc.type] || 25;
+    // posted limit: street props own the signs (ctx.props.speedLimitAt), road class as fallback
+    const posted = ctx.props?.speedLimitAt?.(p.x, p.z);
+    st.limitMph = typeof posted === 'number' && posted > 0 ? posted : LIMITS[loc.type] || 25;
     if (loc.district?.id !== st.districtId) {
       st.districtId = loc.district?.id || null;
       ui.progress.visitDistrict(st.districtId);
