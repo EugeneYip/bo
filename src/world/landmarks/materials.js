@@ -19,15 +19,15 @@ export const TIME = { value: 0 };
 // rough, metal, macro (albedo variation), flood {color, intensity, y0, y1, top}, emissive, emDay,
 // win (window atlas style), uv ('box'|'keep'), ao (vertex AO), envBoost, side, transparent...
 const DEFS = {
-  brick: { proc: 'brick', scale: 4.2, rgb: [1.3, 1.12, 1.06], rough: 0.88, macro: 0.14, normalScale: 0.9 },
-  brickOld: { proc: 'brick', scale: 4.2, rgb: [1.02, 0.9, 0.86], rough: 0.9, macro: 0.18, normalScale: 0.9 },
-  brickPale: { proc: 'brick', scale: 4.2, rgb: [1.55, 1.38, 1.26], rough: 0.88, macro: 0.12, normalScale: 0.8 },
+  brick: { proc: 'brick', scale: 4.2, rgb: [1.3, 1.12, 1.06], rough: 0.88, macro: 0.14, normalScale: 0.9, grime: 0.12 },
+  brickOld: { proc: 'brick', scale: 4.2, rgb: [1.08, 0.94, 0.88], rough: 0.9, macro: 0.24, normalScale: 1.0, grime: 0.2 },
+  brickPale: { proc: 'brick', scale: 4.2, rgb: [1.55, 1.38, 1.26], rough: 0.88, macro: 0.12, normalScale: 0.8, grime: 0.1 },
   granite: { pbr: 'medieval_blocks_03', arm: true, scale: 3.4, rgb: [2.4, 2.35, 2.25], macro: 0.1 },
   graniteDark: { pbr: 'medieval_blocks_03', arm: true, scale: 3.4, rgb: [1.6, 1.58, 1.55], macro: 0.12 },
   graniteWarm: { pbr: 'medieval_blocks_03', arm: true, scale: 3.4, rgb: [2.6, 2.2, 1.95], macro: 0.1 },
-  limestone: { pbr: 'beige_wall_001', noDiff: true, proc: 'ashlar', scale: 4, color: 0xf1ebdf, rough: 0.82, macro: 0.08 },
-  marble: { pbr: 'beige_wall_001', noDiff: true, proc: 'ashlar', scale: 4, color: 0xfaf8f4, rough: 0.5, macro: 0.05 },
-  formConcrete: { proc: 'formconc', scale: 6, color: 0xd9dde2, rough: 1, macro: 0.08, normalTexNoise: 0.6 },
+  limestone: { pbr: 'beige_wall_001', noDiff: true, proc: 'ashlar', scale: 4.8, color: 0xf1ebdf, rough: 0.82, macro: 0.12, grime: 0.2 },
+  marble: { pbr: 'beige_wall_001', noDiff: true, proc: 'ashlar', scale: 4.8, color: 0xfaf8f4, rough: 0.5, macro: 0.06, grime: 0.1 },
+  formConcrete: { proc: 'formconc', scale: 6, color: 0xd9dde2, rough: 1, macro: 0.08, normalTexNoise: 0.6, grime: 0.08 },
   whitePaint: { pbr: 'beige_wall_001', noDiff: true, scale: 3, color: 0xfdfcf8, rough: 0.5, macro: 0.03 },
   creamPaint: { pbr: 'beige_wall_001', noDiff: true, scale: 3, color: 0xf2e6cf, rough: 0.55, macro: 0.04 },
   concrete: { pbr: 'concrete_wall_008', arm: true, scale: 5, rgb: [1.32, 1.4, 1.72], macro: 0.1 },
@@ -40,7 +40,7 @@ const DEFS = {
   sandstone: { pbr: 'red_sandstone_wall', scale: 3.2, rgb: [1.5, 1.22, 1.02], rough: 0.92, macro: 0.12 },
   brownstone: { pbr: 'red_sandstone_wall', scale: 2.4, color: 0xa86650, rough: 0.9, macro: 0.12 },
   gold: { color: 0xf2ad3e, metal: 1, rough: 0.22, noise: 0.9, envBoost: 1.4, macro: 0.05 },
-  goldLeaf: { proc: 'gold', scale: 1.6, color: 0xf7b84a, metal: 1, rough: 1, noise: 1.2, envBoost: 1.6, macro: 0.04, physical: { clearcoat: 0.55, clearcoatRoughness: 0.12 } },
+  goldLeaf: { proc: 'gold', scale: 1.6, color: 0xffc552, metal: 1, rough: 1.05, noise: 1.2, envBoost: 2.3, macro: 0.04, physical: { clearcoat: 0.3, clearcoatRoughness: 0.1 } },
   copper: { color: 0xffffff, map: 'patina', rough: 0.62, metal: 0.15, scale: 3, macro: 0.08 },
   bronze: { color: 0x6a6448, metal: 0.85, rough: 0.42, noise: 1.2, macro: 0.1 },
   iron: { color: 0x1d1e20, metal: 0.65, rough: 0.48 },
@@ -70,6 +70,7 @@ const DEFS = {
   lampCool: { color: 0xf6f8ff, emissive: 0xeaf2ff, emDay: 0.0, emIntensity: 3.2, rough: 0.3 },
   winSash: { win: 'sash' },
   winSashDark: { win: 'sashDark' },
+  winSteel: { win: 'steel' },
   winFan: { win: 'fan' },
   winModern: { win: 'modern' },
   winOffice: { win: 'office' },
@@ -124,7 +125,10 @@ export function createMaterialLibrary(ctx) {
         p.normalMap = bm.normalMap;
         p.normalScale = new THREE.Vector2(d.normalScale ?? 1, d.normalScale ?? 1);
       } else if (d.proc === 'ashlar') {
-        p.map = ashlarMap();
+        const am = ashlarMap();
+        p.map = am.map;
+        p.normalMap = am.normalMap;
+        p.normalScale = new THREE.Vector2(d.normalScale ?? 0.8, d.normalScale ?? 0.8);
       } else if (d.proc === 'gold') {
         const gm = goldLeafMaps();
         p.map = gm.map;
@@ -231,6 +235,7 @@ uniform float uLmMacro;
 uniform vec3 uLmFlood;
 uniform vec3 uLmFloodY;
 uniform float uLmFloodP;
+uniform float uLmGrime;
 uniform float uLmEmDay;
 float lmHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 float lmNoise(vec2 p) {
@@ -250,6 +255,7 @@ function patch(m, d) {
     uLmFlood: { value: floodColor },
     uLmFloodY: { value: new THREE.Vector3(fl?.y0 ?? 0, fl?.y1 ?? 30, fl?.top ?? 0.25) },
     uLmFloodP: { value: fl?.pow ?? 1 },
+    uLmGrime: { value: d.grime ?? 0 },
     uLmEmDay: { value: d.emDay ?? (d.win ? 0 : 1) },
     uLmMinW: { value: new THREE.Vector2(d.minPx ?? 0, d.baseR ?? 0) },
   };
@@ -282,6 +288,15 @@ function patch(m, d) {
           float n1 = lmNoise(vLmW.xz * 0.045 + vLmW.y * 0.06);
           float n2 = lmNoise(vLmW.xy * 0.23 + vLmW.zx * 0.17);
           diffuseColor.rgb *= 1.0 + uLmMacro * ((n1 - 0.5) * 1.6 + (n2 - 0.5) * 0.8);
+          if (uLmGrime > 0.0) {
+            // weathering: rain streaks (narrow across, long down the wall) + soiling near the ground
+            float hz = vLmW.x + vLmW.z;
+            float s1 = lmNoise(vec2(hz * 0.85, vLmW.y * 0.045));
+            float s2 = lmNoise(vec2(hz * 2.7 + 3.1, vLmW.y * 0.11));
+            float streak = smoothstep(0.52, 0.92, s1 * 0.6 + s2 * 0.4);
+            float soil = 1.0 - smoothstep(0.0, 3.5, vLmW.y);
+            diffuseColor.rgb *= 1.0 - uLmGrime * (0.75 * streak + 0.55 * soil * (0.6 + 0.4 * n2));
+          }
         }`,
       )
       .replace(

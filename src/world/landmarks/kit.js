@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { RNG } from '../../core/rng.js';
+import { fluteMaps } from './textures.js';
 
 // Landmark construction kit.
 //
@@ -115,8 +116,9 @@ export class LandmarkBuilder {
   add(geo, matName, o = {}) {
     if (!geo) return;
     let g = o.keep ? geo : geo.clone();
-    for (const k of Object.keys(g.attributes)) if (k !== 'position' && k !== 'normal' && k !== 'uv') g.deleteAttribute(k);
+    for (const k of Object.keys(g.attributes)) if (k !== 'position' && k !== 'normal' && k !== 'uv' && k !== 'ao') g.deleteAttribute(k);
     if (!g.attributes.normal) g.computeVertexNormals();
+    const aoAttr = g.attributes.ao;
     const local = xf(o);
     const mat = this.m.clone().multiply(local);
     g.applyMatrix4(mat);
@@ -136,11 +138,13 @@ export class LandmarkBuilder {
         const y = pos.getY(i) - aoY;
         k = y < 2.2 ? 0.68 + 0.32 * THREE.MathUtils.smoothstep(y, -0.2, 2.2) : 1;
       }
+      if (aoAttr) k *= aoAttr.getX(i);
       col[i * 3] = tr * k;
       col[i * 3 + 1] = tg * k;
       col[i * 3 + 2] = tb * k;
     }
     g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+    if (aoAttr) g.deleteAttribute('ao');
     ensureIndex(g);
     const tier = o.tier || this.tier;
     const key = `${matName}|${tier}`;
@@ -305,10 +309,18 @@ export class LandmarkBuilder {
   }
   /** Row of columns along x from x0 to x1 (n columns) standing on y0. */
   colonnade(n, x0, x1, z, y0, h, r, mat, o = {}) {
-    const geo = column(h, r, o.order || 'doric', o.fluted ?? !this.low);
+    const fluted = o.fluted ?? !this.low;
+    const geo = column(h, r, o.order || 'doric', fluted);
+    let cm = mat;
+    if (fluted) {
+      // flutes live in a mipmapped normal/AO texture wrapped once around the shaft
+      const nf = (o.order || 'doric') === 'doric' ? 16 : 20;
+      const fm = fluteMaps(nf);
+      cm = this.lib.variant(mat, `${mat}_fl${nf}`, { mapTex: fm.map, normalTex: fm.normalMap, normalScale: 1, uv: 'keep' });
+    }
     for (let i = 0; i < n; i++) {
       const x = n === 1 ? x0 : x0 + ((x1 - x0) * i) / (n - 1);
-      this.add(geo, mat, { x, y: y0, z, tier: o.tier || 'mid', uv: 'keep', ry: o.ry || 0 });
+      this.add(geo, cm, { x, y: y0, z, tier: o.tier || 'mid', uv: 'keep', ry: o.ry || 0 });
     }
     // low-detail stand-ins for the base tier: simple prisms (so colonnades read from afar)
     if (o.proxy !== false) {
@@ -689,8 +701,13 @@ export function column(h, r, order = 'doric', fluted = true) {
     parts.push(lathe(prof, 24, 1));
   }
   const rows = 9;
+  let shaft = null;
   if (fluted) {
-    parts.push(flutedShaft(r, r * 0.84, shaftH, order === 'doric' ? 16 : 20, rows).translate(0, baseH, 0));
+    // smooth entasis shaft with u = 0..1 around (flutes come from the column material's maps)
+    const pts = [];
+    for (let j = 0; j <= rows; j++) pts.push(new THREE.Vector2(entasis(r, j / rows), (shaftH * j) / rows));
+    shaft = new THREE.LatheGeometry(pts, 40).translate(0, baseH, 0);
+    parts.push(shaft);
   } else {
     const prof = [];
     for (let j = 0; j <= rows; j++) prof.push([entasis(r, j / rows), (shaftH * j) / rows]);
@@ -705,23 +722,24 @@ export function column(h, r, order = 'doric', fluted = true) {
     parts.push(new THREE.BoxGeometry(r * 2.6, capH * 0.4, r * 2.6).translate(0, y + capH * 0.8, 0));
   } else if (order === 'ionic') {
     // echinus with egg-and-dart beads, scroll volutes, thin moulded abacus
-    parts.push(lathe([[rn, 0], [r * 1.0, capH * 0.18], [r * 1.12, capH * 0.38], [r * 1.05, capH * 0.5]], 24, 1).translate(0, y, 0));
-    for (let i = 0; i < 12; i++) {
-      const a = (i / 12) * Math.PI * 2;
-      parts.push(new THREE.SphereGeometry(r * 0.1, 6, 4).scale(1, 1.4, 0.7).translate(Math.sin(a) * r * 1.06, y + capH * 0.3, Math.cos(a) * r * 1.06));
+    parts.push(setAO(lathe([[rn, 0], [r * 1.0, capH * 0.18], [r * 1.12, capH * 0.38], [r * 1.05, capH * 0.5]], 24, 1), 0.55).translate(0, y, 0));
+    for (let i = 0; i < 16; i++) {
+      const a = (i / 16) * Math.PI * 2;
+      parts.push(setAO(new THREE.SphereGeometry(r * 0.105, 6, 4).scale(1, 1.45, 0.75), 0.95).translate(Math.sin(a) * r * 1.1, y + capH * 0.3, Math.cos(a) * r * 1.1));
     }
-    const vol = volute(r * 0.38, r * 2.1);
+    const vol = setAO(volute(r * 0.44, r * 2.1), (x, yy, z) => 0.7 + 0.3 * Math.min(1, Math.abs(z) / (r * 1.0)));
     parts.push(vol.clone().translate(-r * 1.08, y + capH * 0.42, 0), vol.clone().translate(r * 1.08, y + capH * 0.42, 0));
-    parts.push(new THREE.BoxGeometry(r * 2.16, capH * 0.26, r * 2.0).translate(0, y + capH * 0.66, 0));
+    parts.push(setAO(new THREE.BoxGeometry(r * 2.16, capH * 0.26, r * 2.0), 0.7).translate(0, y + capH * 0.66, 0));
     parts.push(new THREE.BoxGeometry(r * 2.5, capH * 0.12, r * 2.3).translate(0, y + capH * 0.85, 0));
     parts.push(new THREE.BoxGeometry(r * 2.4, capH * 0.1, r * 2.2).translate(0, y + capH * 0.95, 0));
   } else {
     // corinthian: bell, two rows of curled acanthus leaves, caulicoli, corner volutes, concave abacus, rosette
-    parts.push(lathe([[rn, 0], [rn * 1.02, capH * 0.1], [r * 0.98, capH * 0.5], [r * 1.12, capH * 0.78], [r * 1.22, capH * 0.84]], 20, 1).translate(0, y, 0));
+    parts.push(setAO(lathe([[rn, 0], [rn * 1.02, capH * 0.1], [r * 0.98, capH * 0.5], [r * 1.12, capH * 0.78], [r * 1.22, capH * 0.84]], 20, 1), (x, yy) => 0.5 + 0.4 * Math.min(1, yy / (capH * 0.84))).translate(0, y, 0));
+    const leafAO = (h0) => (x, yy) => 0.55 + 0.45 * Math.min(1, Math.max(0, yy / h0));
     for (let i = 0; i < 8; i++) {
       const a = (i / 8) * Math.PI * 2;
-      parts.push(acanthus(r * 0.62, capH * 0.42, rn * 0.98, r * 0.16, r * 0.14).rotateY(a).translate(0, y + capH * 0.02, 0));
-      parts.push(acanthus(r * 0.58, capH * 0.44, rn * 1.02, r * 0.22, r * 0.16).rotateY(a + Math.PI / 8).translate(0, y + capH * 0.3, 0));
+      parts.push(setAO(acanthus(r * 0.66, capH * 0.42, rn * 0.98, r * 0.2, r * 0.17), leafAO(capH * 0.42)).rotateY(a).translate(0, y + capH * 0.02, 0));
+      parts.push(setAO(acanthus(r * 0.6, capH * 0.44, rn * 1.02, r * 0.27, r * 0.19), leafAO(capH * 0.44)).rotateY(a + Math.PI / 8).translate(0, y + capH * 0.3, 0));
     }
     for (let i = 0; i < 4; i++) {
       const a = (i / 4) * Math.PI * 2 + Math.PI / 4;
@@ -748,6 +766,16 @@ export function column(h, r, order = 'doric', fluted = true) {
       parts.push(new THREE.SphereGeometry(r * 0.12, 8, 6).scale(1, 1, 0.5).translate(Math.sin(a) * r * 1.26, y + capH * 0.93, Math.cos(a) * r * 1.26));
     }
   }
+  if (shaft) {
+    // base and capital sample the flat fillet of the flute texture
+    for (const p of parts) {
+      if (p === shaft) continue;
+      const n = p.attributes.position.count;
+      const uv = new Float32Array(n * 2);
+      for (let i = 0; i < n; i++) uv[i * 2 + 1] = 0.5;
+      p.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+    }
+  }
   const g = mergeAll(parts);
   columnCache.set(key, g);
   return g;
@@ -765,8 +793,16 @@ function proxyColumn(h, r) {
 
 /** Shaft with semicircular flutes. */
 export function flutedShaft(r0, r1, h, flutes = 16, rows = 3) {
-  const seg = flutes * 4;
-  const pos = [], idx = [];
+  const per = 6;
+  const seg = flutes * per;
+  const pos = [], idx = [], aos = [];
+  // per-flute profile: fillet (u < 0.14 or u > 0.86), semicircular scoop between
+  const prof = [];
+  for (let k = 0; k <= per; k++) {
+    const u = k / per;
+    const q = (u - 0.5) / 0.36;
+    prof.push(Math.abs(q) >= 1 ? 0 : Math.sqrt(1 - q * q));
+  }
   for (let j = 0; j <= rows; j++) {
     const t = j / rows;
     const y = h * t;
@@ -774,9 +810,10 @@ export function flutedShaft(r0, r1, h, flutes = 16, rows = 3) {
     const r = entasis(r0, t) * (r1 / (r0 * 0.84));
     for (let i = 0; i <= seg; i++) {
       const a = (i / seg) * Math.PI * 2;
-      const f = Math.abs(Math.sin((a * flutes) / 2));
-      const rr = r * (1 - 0.055 * (1 - f));
+      const d = prof[i % per === 0 ? 0 : i % per];
+      const rr = r * (1 - 0.085 * d);
       pos.push(Math.sin(a) * rr, y, Math.cos(a) * rr);
+      aos.push(1 - 0.42 * d);
     }
   }
   for (let j = 0; j < rows; j++) {
@@ -790,6 +827,7 @@ export function flutedShaft(r0, r1, h, flutes = 16, rows = 3) {
   const uv = [];
   for (let j = 0; j <= rows; j++) for (let i = 0; i <= seg; i++) uv.push((i / seg) * Math.PI * 2 * r0, (j / rows) * h);
   g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  g.setAttribute('ao', new THREE.Float32BufferAttribute(aos, 1));
   g.setIndex(idx);
   g.computeVertexNormals();
   return g;
@@ -815,12 +853,24 @@ export function baluster(h) {
 export function mergeAll(geos) {
   const prepared = geos.map((g) => {
     let q = g;
-    for (const k of Object.keys(q.attributes)) if (k !== 'position' && k !== 'normal' && k !== 'uv') q.deleteAttribute(k);
+    for (const k of Object.keys(q.attributes)) if (k !== 'position' && k !== 'normal' && k !== 'uv' && k !== 'ao') q.deleteAttribute(k);
     if (!q.attributes.normal) q.computeVertexNormals();
     if (!q.attributes.uv) q.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(q.attributes.position.count * 2), 2));
     return ensureIndex(q);
   });
+  if (prepared.some((q) => q.attributes.ao)) {
+    for (const q of prepared) if (!q.attributes.ao) q.setAttribute('ao', new THREE.BufferAttribute(new Float32Array(q.attributes.position.count).fill(1), 1));
+  }
   return mergeGeometries(prepared, false);
+}
+
+/** Bake an ambient-occlusion multiplier into g ('ao' attribute): constant or fn(x, y, z) -> 0..1. */
+export function setAO(g, v) {
+  const p = g.attributes.position;
+  const a = new Float32Array(p.count);
+  for (let i = 0; i < p.count; i++) a[i] = typeof v === 'function' ? v(p.getX(i), p.getY(i), p.getZ(i)) : v;
+  g.setAttribute('ao', new THREE.BufferAttribute(a, 1));
+  return g;
 }
 
 /** Simple dome profile (quarter ellipse) with rise h and radius r, from y=0. */
