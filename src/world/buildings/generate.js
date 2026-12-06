@@ -54,7 +54,9 @@ function flagsOf(pattern, frame, arch = 0, solid = 0, tint = 0) {
 // =================================================================================================
 
 export function planBuilding(fp, index) {
-  const rng = new RNG(`bldg-${Math.round(fp.ox * 7)}-${Math.round(fp.oz * 7)}-${fp.style}`);
+  // seeded by the original lot front, so pushing a facade back off a sidewalk keeps its design
+  const k0 = fp.key || [fp.ox, fp.oz];
+  const rng = new RNG(`bldg-${Math.round(k0[0] * 7)}-${Math.round(k0[1] * 7)}-${fp.style}`);
   const d = DIST.get(fp.district) || { floors: [4, 6] };
   const p = {
     index,
@@ -307,7 +309,9 @@ function planBlock(p, rng, d) {
   const retail = p.retail && st !== 'civic' && st !== 'campus';
   p.shop = retail ? { sign: -1, awning: rng.bool(0.45) ? rng.int(0, 6) : -1, blade: rng.bool(0.35) ? rng.int(0, 15) : -1 } : null;
   p.groundKind = retail ? KIND.shop : KIND.hall;
-  p.portico = st === 'campus' && classic && W > 22 && rng.bool(0.6);
+  p.portico = st === 'campus' && classic && W > 22 && p.D > 17 && rng.bool(0.6);
+  // the portico and its steps (4.4 m deep) stand in a forecourt inside the lot, never on the sidewalk
+  if (p.portico) p.yard = 4.6;
   p.chimneys = [];
   // wooden water tanks only on a few warehouse blocks, never in the North End or on Beacon Hill
   const tankOk = st === 'brick_commercial' && p.district !== 'northend' && p.district !== 'beaconhill';
@@ -420,8 +424,10 @@ export function linkNeighbors(plans) {
     for (let i = 0; i < list.length; i++) {
       const p = list[i];
       const l = list[i - 1], r = list[i + 1];
-      p.neighborL = l && !p.endL ? Math.min(l.H, p.top) : 0;
-      p.neighborR = r && !p.endR ? Math.min(r.H, p.top) : 0;
+      // a neighbor whose facade sits at a different depth exposes this side wall in front of it
+      const plane = (q) => q.yard + (q.fp.setback || 0);
+      p.neighborL = l && !p.endL && Math.abs(plane(l) - plane(p)) < 0.05 ? Math.min(l.H, p.top) : 0;
+      p.neighborR = r && !p.endR && Math.abs(plane(r) - plane(p)) < 0.05 ? Math.min(r.H, p.top) : 0;
       p.nbYardL = l ? l.yard : 0;
       p.nbYardR = r ? r.yard : 0;
     }
@@ -910,10 +916,11 @@ function storefront(E, p, F, xa, xb, y0, y1, opt) {
   f.quadL(F, [[doorX, glassT, dz], [doorX + doorW, glassT, dz], [doorX + doorW, glassT, 0], [doorX, glassT, 0]], [0, -1, 0], withAO(trim, 0.6), [0, 0, doorW, 0, doorW, 1, 0, 1]);
   // alcove side glass
   const sideW = [0, W[1] + 5.5, W[2], flagsOf(0, opt.frame)];
-  const Fl = F.sub(doorX, 0, dz, -Math.PI / 2); // left side wall of the alcove facing +x
+  // side walls of the alcove run from the facade plane (z = 0) back to the door (z = dz < 0)
+  const Fl = F.sub(doorX, 0, 0, -Math.PI / 2); // left side wall of the alcove facing +x
   E.w.rect(Fl, 0, -dz, y0 + bulk, glassT, 0, 0, y0, [-dz, h, -dz, glassT - y0 - bulk], [bulk, sideW[1], sideW[2], sideW[3]], W2);
   f.box(Fl, 0, -dz, y0, y0 + bulk, -0.05, 0, trim, 16);
-  const Fr = F.sub(doorX + doorW, 0, 0, Math.PI / 2);
+  const Fr = F.sub(doorX + doorW, 0, dz, Math.PI / 2);
   E.w.rect(Fr, 0, -dz, y0 + bulk, glassT, 0, 0, y0, [-dz, h, -dz, glassT - y0 - bulk], [bulk, sideW[1] + 2.2, sideW[2], sideW[3]], W2);
   f.box(Fr, 0, -dz, y0, y0 + bulk, -0.05, 0, trim, 16);
   // dark vestibule panel behind the glass door so nothing shows through the frame gaps
@@ -922,12 +929,18 @@ function storefront(E, p, F, xa, xb, y0, y1, opt) {
   const Wd = [0.05, W[1] + 9.1, opt.kind ?? KIND.shop, flagsOf(5, opt.frame)];
   E.w.rect(F, doorX, doorX + doorW, y0, glassT, dz, doorX, y0, [doorW, h, doorW - 0.02, glassT - y0 - 0.05], Wd, W2);
   // awning
-  if (opt.awning >= 0) {
+  // awnings keep 2.3 m of headroom over the sidewalk (its top is 0.15 m above the building base)
+  const AWN_CLEAR = 2.53;
+  if (opt.awning >= 0 && fasciaB - 0.02 - AWN_CLEAR > 0.3) {
     // awning styles: classic slope, shallow shade, deep retractable, or a rounded dome canopy
     const style = Math.floor(kh(9) * 4);
     const ax0 = xa + 0.05, ax1 = xb - 0.05;
     const top = fasciaB - 0.02;
-    const proj = [1.35, 0.85, 1.75, 1.1][style], drop = [0.62, 0.32, 0.72, 0.75][style], val = [0.26, 0.18, 0.34, 0.12][style];
+    let drop = [0.62, 0.32, 0.72, 0.75][style], val = [0.26, 0.18, 0.34, 0.12][style];
+    const dk = Math.min(1, (top - AWN_CLEAR) / (drop + val));
+    drop *= dk;
+    val *= dk;
+    const proj = [1.35, 0.85, 1.75, 1.1][style];
     const uv = E.atlas.awning(opt.awning);
     const vSplit = uv[1] + (uv[3] - uv[1]) * 0.25;
     // canvas profile from the hem (t = 0) up to the head rail at the wall (t = 1)

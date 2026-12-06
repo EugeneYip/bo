@@ -1,5 +1,5 @@
 import { RNG } from '../../core/rng.js';
-import { ROADS, ROAD_TYPES, WATER, PARKS, LANDMARKS } from '../mapdata.js';
+import { ROADS, ROAD_TYPES, RAMPS, WATER, PARKS, LANDMARKS } from '../mapdata.js';
 import { pointInPoly, distToSegment } from '../geom.js';
 
 // Turns ctx.world.lots into building footprints.
@@ -76,6 +76,177 @@ function makeClearTest() {
     return true;
   };
 }
+
+/**
+ * Exact road corridors: carriageway plus the sidewalk (or highway verge) on each side, bridges with
+ * their approaches (deck + raised walks), and vehicle ramps. test(x, z) is true inside any corridor;
+ * near(x, z, r) gives the same test limited to the corridors around one footprint (or null if none).
+ * No building mass, bay, stoop, collider or shadow hull may stand in a corridor.
+ */
+export function makeCorridorTest(eps = 0.05) {
+  const C = 16;
+  const segs = new Map();
+  for (const r of ROADS) {
+    const t = ROAD_TYPES[r.type] || ROAD_TYPES.street;
+    const w = r.width ?? t.width;
+    const sw = r.sidewalk ?? t.sidewalk ?? 0;
+    let hl = w / 2 + (Array.isArray(sw) ? sw[0] : sw), hr = w / 2 + (Array.isArray(sw) ? sw[1] : sw);
+    if (t.verge && !hl && !hr) hl = hr = w / 2 + t.verge;
+    if (r.bridge) hl = hr = Math.max(hl, hr) + 0.6;
+    const half = Math.max(hl, hr);
+    for (let i = 0; i < r.pts.length - 1; i++) {
+      const a = r.pts[i], b = r.pts[i + 1];
+      const g = [a.x, a.z, b.x, b.z, hl - eps, hr - eps];
+      const x0 = Math.floor((Math.min(a.x, b.x) - half) / C), x1 = Math.floor((Math.max(a.x, b.x) + half) / C);
+      const z0 = Math.floor((Math.min(a.z, b.z) - half) / C), z1 = Math.floor((Math.max(a.z, b.z) + half) / C);
+      for (let gx = x0; gx <= x1; gx++) for (let gz = z0; gz <= z1; gz++) {
+        const k = gx * 8192 + gz;
+        if (!segs.has(k)) segs.set(k, []);
+        segs.get(k).push(g);
+      }
+    }
+  }
+  const hit = (list, ramps, x, z) => {
+    for (let i = 0; i < list.length; i++) {
+      const g = list[i];
+      const dx = g[2] - g[0], dz = g[3] - g[1];
+      const t = Math.max(0, Math.min(1, ((x - g[0]) * dx + (z - g[1]) * dz) / (dx * dx + dz * dz || 1)));
+      const ex = g[0] + dx * t - x, ez = g[1] + dz * t - z;
+      const h = dx * (z - g[1]) - dz * (x - g[0]) > 0 ? g[4] : g[5];
+      if (ex * ex + ez * ez < h * h) return true;
+    }
+    for (let i = 0; i < ramps.length; i++) {
+      const r = ramps[i];
+      const u = (x - r.start.x) * r.dir.x + (z - r.start.z) * r.dir.z;
+      const v = (z - r.start.z) * r.dir.x - (x - r.start.x) * r.dir.z;
+      if (u > -1.5 && u < r.len + 1.5 && Math.abs(v) < r.w / 2 + 0.8) return true;
+    }
+    return false;
+  };
+  return {
+    test: (x, z) => hit(segs.get(Math.floor(x / C) * 8192 + Math.floor(z / C)) || [], RAMPS, x, z),
+    /** A test restricted to the corridors that come within r of (x, z): fast for many samples. */
+    near(x, z, r) {
+      const set = new Set();
+      for (let gx = Math.floor((x - r) / C); gx <= Math.floor((x + r) / C); gx++)
+        for (let gz = Math.floor((z - r) / C); gz <= Math.floor((z + r) / C); gz++) for (const g of segs.get(gx * 8192 + gz) || []) set.add(g);
+      const list = [...set].filter((g) => {
+        const dx = g[2] - g[0], dz = g[3] - g[1];
+        const t = Math.max(0, Math.min(1, ((x - g[0]) * dx + (z - g[1]) * dz) / (dx * dx + dz * dz || 1)));
+        return Math.hypot(g[0] + dx * t - x, g[1] + dz * t - z) < r + Math.max(g[4], g[5]);
+      });
+      const ramps = RAMPS.filter((q) => Math.hypot(q.start.x + q.dir.x * q.len * 0.5 - x, q.start.z + q.dir.z * q.len * 0.5 - z) < r + q.len * 0.5 + q.w);
+      return list.length || ramps.length ? (px, pz) => hit(list, ramps, px, pz) : null;
+    },
+  };
+}
+
+// Room each style needs in front of its lot line for ground-level projections that sit outside
+// the facade plane (plinths, shopfronts, entrance canopies, Federal stoops and bays). Brownstones
+// keep their stoops and bows inside their own front yard.
+const FRONT_NEED = { federal_brick: 1.65, brownstone: 0.12, tenement: 1.0, brick_commercial: 0.35, classic_commercial: 0.35, civic: 0.35, campus: 0.35 };
+
+/**
+ * Shrinks a footprint until it and the strip in front of it are clear of every road corridor:
+ * a front strip inside a corridor (or too close to it) pushes the facade back; anything else is cut
+ * off the side or back that loses the least floor area. Returns false when too little is left.
+ */
+function fitToCorridors(f, corridors) {
+  const need = FRONT_NEED[f.style] ?? 0.6;
+  // towers wrap their lobby piers round every face; other masses are flush at the sides and back
+  const m = TOWER_STYLES.has(f.style) ? 0.45 : 0.12;
+  const cu = f.width / 2, cv = (f.depth - need) / 2;
+  const inRoad = corridors.near(f.ox + f.rx * cu - f.nx * cv, f.oz + f.rz * cu - f.nz * cv, Math.hypot(f.width / 2 + m, (f.depth + need + m) / 2) + 0.5);
+  if (!inRoad) return true;
+  const at = (u, v) => inRoad(f.ox + f.rx * u - f.nx * v, f.oz + f.rz * u - f.nz * v);
+  // most lots front straight onto their street: march the front line back first (cheap)
+  {
+    let sF = 0;
+    const nu = Math.max(1, Math.ceil((f.width - 1) / 0.7));
+    for (let i = 0; i <= nu; i++) {
+      const u = 0.5 + ((f.width - 1) * i) / nu;
+      for (let v = 1.6; v >= -need; v -= 0.2) if (at(u, v)) { sF = Math.max(sF, v + need + 0.15); break; }
+    }
+    if (sF > 0) {
+      f.ox -= f.nx * sF;
+      f.oz -= f.nz * sF;
+      f.depth -= sF;
+      f.setback = sF;
+      if (f.depth < 6) return false;
+    }
+  }
+  for (let it = 0; it < 16; it++) {
+    // dense samples on the outline of the region (any corridor reaching in must cross it), a coarse
+    // grid inside it
+    const W = f.width + 2 * m, Dp = f.depth + need + m;
+    const fails = [];
+    const nb = Math.max(2, Math.ceil(W / 0.45)), mb = Math.max(2, Math.ceil(Dp / 0.45));
+    for (let i = 0; i <= nb; i++) {
+      const u = -m + (W * i) / nb;
+      if (at(u, -need)) fails.push([u, -need]);
+      if (at(u, f.depth + m)) fails.push([u, f.depth + m]);
+    }
+    for (let j = 1; j < mb; j++) {
+      const v = -need + (Dp * j) / mb;
+      if (at(-m, v)) fails.push([-m, v]);
+      if (at(f.width + m, v)) fails.push([f.width + m, v]);
+    }
+    const nu = Math.max(1, Math.ceil(W / 1.2)), nv = Math.max(1, Math.ceil(Dp / 1.2));
+    for (let j = 1; j < nv; j++) {
+      const v = -need + (Dp * j) / nv;
+      for (let i = 1; i < nu; i++) {
+        const u = -m + (W * i) / nu;
+        if (at(u, v)) fails.push([u, v]);
+      }
+    }
+    if (!fails.length) return true;
+    // front strip in or near a corridor: move the facade back so the strip ahead of it is clear
+    let sF = 0;
+    for (const [u, v] of fails) if (v < 1.6 && u > 0.5 && u < f.width - 0.5) sF = Math.max(sF, v + need + 0.15);
+    if (sF > 0 && sF < 4.5) {
+      f.ox -= f.nx * sF;
+      f.oz -= f.nz * sF;
+      f.depth -= sF;
+      f.setback = (f.setback || 0) + sF;
+      if (f.depth < 6) return false;
+      continue;
+    }
+    // otherwise cut the edge that loses the least floor area; each cut clears every offending sample
+    // in its half of the footprint at once
+    const [u0, v0] = fails[0];
+    const W0 = f.width, D0 = f.depth;
+    let sL = 0, sR = 0, sB = 0, sFr = 0;
+    for (const [u, v] of fails) {
+      if (u < W0 / 2) sL = Math.max(sL, u + m + 0.15);
+      else sR = Math.max(sR, W0 - u + m + 0.15);
+      if (v > D0 / 2) sB = Math.max(sB, D0 - v + m + 0.15);
+      else sFr = Math.max(sFr, v + need + 0.15);
+    }
+    const cut = [
+      u0 < W0 / 2 ? { k: 'left', s: sL, a: D0 } : { k: 'right', s: sR, a: D0 },
+      v0 > D0 / 2 ? { k: 'back', s: sB, a: W0 } : { k: 'front', s: sFr, a: W0 },
+    ].sort((a, b) => a.s * a.a - b.s * b.a)[0];
+    if (cut.k === 'back') f.depth -= cut.s;
+    else if (cut.k === 'left') {
+      f.ox += f.rx * cut.s;
+      f.oz += f.rz * cut.s;
+      f.width -= cut.s;
+      f.endL = true;
+    } else if (cut.k === 'right') {
+      f.width -= cut.s;
+      f.endR = true;
+    } else {
+      f.ox -= f.nx * cut.s;
+      f.oz -= f.nz * cut.s;
+      f.depth -= cut.s;
+      f.setback = (f.setback || 0) + cut.s;
+    }
+    if (f.depth < 6 || f.width < 3) return false;
+  }
+  return false;
+}
+
+const TOWER_STYLES = new Set(['skyscraper', 'highrise', 'glass_modern', 'midrise_modern']);
 
 function gapIsClear(clear, l, m, d) {
   const depth = Math.min(l.depth, m.depth);
@@ -175,18 +346,12 @@ export function makeFootprints(lots) {
   for (let i = 0; i < L.length; i++) if (!seen[i]) subdivide([L[i]], runId++, out);
   // keep generic buildings out of landmark settings that are wider than the landmark footprint
   const inEnvelope = (x, z) => ENVELOPES.some((e) => x > e.x0 && x < e.x1 && z > e.z0 && z < e.z1);
-  // clamp each footprint to its lot: the mass may not reach into a road or sidewalk behind or beside it
-  const at = (f, u, v) => [f.ox + f.rx * f.width * u - f.nx * v, f.oz + f.rz * f.width * u - f.nz * v];
-  for (const f of out) {
-    for (let v = 2; v <= f.depth; v += 1) {
-      if ([0.1, 0.5, 0.9].some((u) => !clear(...at(f, u, v), true))) {
-        f.depth = v - 1;
-        break;
-      }
-    }
-  }
+  // clamp each footprint to the road corridors: no mass may reach into a carriageway, sidewalk,
+  // bridge approach or ramp in front of, beside or behind it (the original front keeps the seed)
+  const corridors = makeCorridorTest();
   return out.filter((f) => {
-    if (f.depth < 6) return false;
+    f.key = [f.ox, f.oz];
+    if (!fitToCorridors(f, corridors)) return false;
     for (const [u, v] of SAMPLE_UV) {
       const x = f.ox + f.rx * f.width * u - f.nx * f.depth * v, z = f.oz + f.rz * f.width * u - f.nz * f.depth * v;
       if (inEnvelope(x, z)) return false;
