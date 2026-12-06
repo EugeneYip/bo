@@ -130,7 +130,7 @@ float cloudBase(vec2 p) {
 	float cells = texture2D(tNoise, CR2 * p * 0.2 + 0.13).b;
 	float cells2 = texture2D(tNoise, CR3 * p * 0.83 + 0.42).b;
 	// (mean 0.42 + bias, sd 0.13: fair-weather cover of ~20-35% at the clear-day cover setting)
-	return cells * 0.52 + cells2 * 0.26 + (field - 0.5) * 0.62 + 0.18;
+	return cells * 0.52 + cells2 * 0.26 + (field - 0.5) * 0.62 + 0.16;
 }
 float cloudField(vec2 p) {
 	float b = cloudBase(p);
