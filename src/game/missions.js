@@ -22,6 +22,8 @@ export function createMissionDirector(game, defs) {
 
   const director = {
     defs,
+    /** face-to-face talk partner while a conversation waits for the player: { name, x, y, z, inRange } | null */
+    talkTarget: null,
     get active() {
       return run;
     },
@@ -53,7 +55,8 @@ export function createMissionDirector(game, defs) {
       }
       clearStartMarkers();
       if (!opts.silent) {
-        game.audio?.play?.('missionStart');
+        game.audio?.play?.('missionStart', { volume: 0.55 });
+        game.audio?.music?.stinger?.('intro');
         hud.banner({ kind: 'info', kicker: def.tag === 'Side job' ? 'SIDE JOB' : 'STORY MISSION', title: def.title, small: def.summary || '', seconds: 3.4 });
       }
       ctx.events.emit('mission:start', run);
@@ -101,8 +104,10 @@ export function createMissionDirector(game, defs) {
       if (name === 'vehicle:collision' && run.step.damage) {
         // prefer relative impact speed (m/s); otherwise derive it from the impulse (N*s for a
         // ~1.2 t car when large, a normalized 0..~40 strength when small)
+        // vehicles report `intensity` = impact delta-v (m/s); `speed` there is the car's own speed
         const imp = Number(data?.impulse ?? data?.strength);
-        const dv = Number(data?.speed ?? data?.relativeSpeed) || (Number.isFinite(imp) ? (imp > 100 ? imp / (data?.mass || 1200) : imp / 4) : 4);
+        const dv = Number(data?.intensity ?? data?.relativeSpeed) || (Number.isFinite(imp) ? (imp > 100 ? imp / (data?.mass || 1200) : imp / 4) : Number(data?.speed) * 0.4 || 4);
+        if (data?.other === 'prop') return; // hydrants and signs are not worth a ruined cannoli
         const add = Math.min(0.45, Math.max(0, (dv - 1) / 12));
         if (add > 0.01) {
           run.damage = Math.min(1, run.damage + add);
@@ -241,7 +246,8 @@ export function createMissionDirector(game, defs) {
     if (reward) game.addMoney(reward, def.title);
     const extra = r.results.bannerSmall || def.completeText || '';
     hud.banner({ kind: 'complete', kicker: def.tag === 'Side job' ? 'JOB DONE' : 'MISSION COMPLETE', title: def.title, small: extra, reward: reward ? `+$${reward.toLocaleString('en-US')}` : '', seconds: 5 });
-    game.audio?.music?.stinger?.('complete');
+    game.audio?.music?.stinger?.(def.tag === 'Side job' ? 'job' : 'complete');
+    if (reward > 0) game.audio?.payout?.(reward);
     if (def.achievement) game.achievements.unlock(def.achievement);
     r.title = def.title;
     r.reward = reward;
@@ -276,6 +282,10 @@ export function createMissionDirector(game, defs) {
     const distance = target && step.showDistance !== false ? fmtDistance(target._dist || game.distTo(target.x, target.z)) : '';
     let sub = resolve(step.sub, game, run) || '';
     if (step.inVehicle && game.hasVehicles && !game.inVehicle() && run.stepT > 0.5) sub = step.exitSub || 'Get back in the vehicle.';
+    if (step.onFoot && game.inVehicle() && game.distTo(target?.x ?? 0, target?.z ?? 0) < 120) sub = 'Park and step out — press [F].';
+    if (step.type === 'talk' && run.data.npc && !run.data.talking && run.data.conv !== 'ok') {
+      sub = run.data.conv === 'vehicle' ? `Step out of the car to talk to ${run.data.npc.name} — press [F].` : `Walk up to ${run.data.npc.name}.`;
+    }
     const info = {
       tag: run.def.tag || 'Story', title: run.def.title, color: run.def.color, objective: obj || run.lastObj || '', sub, distance,
       steps: run.def.steps.filter((s) => s.type !== 'talk' && s.type !== 'wait').length,
@@ -310,14 +320,43 @@ export function createMissionDirector(game, defs) {
   }
 
   const HANDLERS = {
+    // Conversation. With `npc: { at, name, range }` it is face to face: the lines wait until the
+    // player is on foot, within ~6 m and in line of sight, then start on [F] (or after a beat).
     talk: {
       enter(run, step) {
         run.data.talkLines = resolve(step.lines, game, run) || [];
-        for (const l of run.data.talkLines) game.say(l[0], l[1], l[2]);
+        run.data.npc = step.npc ? { ...resolve(step.npc.at, game, run), name: step.npc.name || 'them' } : null;
+        run.data.talking = false;
+        run.data.ready = 0;
+        if (run.data.npc) {
+          addTargetMarker(run, { icon: 'person', label: run.data.npc.name, radius: 1.6, beam: false }, run.data.npc, { maxDistance: 6, facing: true });
+          run.data.conv = game.canConverse(run.data.npc, step.npc.range || 6);
+        } else startTalk(run);
       },
-      update(run) {
+      update(run, step, dt) {
+        if (!run.data.talking) {
+          const npc = run.data.npc;
+          const c = (run.data.conv = game.canConverse(npc, step.npc.range || 6));
+          director.talkTarget = { name: npc.name, x: npc.x, y: npc.y ?? 0, z: npc.z, inRange: c === 'ok' };
+          game.requestPrompt(c === 'ok' ? ['F', `Talk to ${npc.name}`, 'mission'] : null, 'mission');
+          if (c !== 'ok') {
+            run.data.ready = 0;
+            return false;
+          }
+          run.data.ready += dt;
+          if ((ctx.input?.pressed?.('interact') && !hud.menuOpen) || run.data.ready > 2.5) {
+            game.requestPrompt(null, 'mission');
+            director.talkTarget = null;
+            startTalk(run);
+          }
+          return false;
+        }
         if (ctx.input?.pressed?.('interact') && !hud.menuOpen) game.skipLine();
         return game.dialogueIdle();
+      },
+      exit() {
+        director.talkTarget = null;
+        game.requestPrompt(null, 'mission');
       },
     },
     wait: { update: (run, step) => run.stepT >= (step.seconds || 1) },
@@ -393,6 +432,9 @@ export function createMissionDirector(game, defs) {
         if (run.data.entered) return true;
         if (game.inVehicle() && run.stepT > 0.2) return true;
         const sp = run.data.spawn;
+        // the vehicles system recycles loose cars far from the player: bring ours back when needed
+        const cars = ctx.vehicles?.cars;
+        if (run.data.parked && cars?.has && !cars.has(run.data.parked) && game.distTo(sp.x, sp.z) < 220) run.data.parked = game.spawnParked(sp);
         const near = game.distTo(sp.x, sp.z) < 3.6;
         if (!run.data.parked) {
           game.requestPrompt(near ? ['F', step.prompt || 'Get in', 'mission'] : null, 'mission');
@@ -437,7 +479,9 @@ export function createMissionDirector(game, defs) {
         const p = run.data.pts[run.data.i];
         if (reached(run, { ...step, radius: step.radius || 10 }, p)) {
           run.data.i++;
-          game.audio?.play?.('checkpoint');
+          // chimes climb a semitone per gate; the last gate gets its own flourish
+          const last = run.data.i >= run.data.pts.length;
+          game.audio?.play?.(last ? 'finish' : 'checkpoint', { channel: 'ui', rate: last ? 1 : 2 ** (Math.min(run.data.i - 1, 12) / 12), priority: 3 });
           for (const m of run.marks) m.remove();
           run.marks = [];
           if (run.data.i >= run.data.pts.length) {
@@ -477,13 +521,18 @@ export function createMissionDirector(game, defs) {
     },
   };
 
+  function startTalk(run) {
+    run.data.talking = true;
+    for (const l of run.data.talkLines) game.say(l[0], l[1], l[2]);
+  }
+
   function showCheckpoint(run, step) {
     const pts = run.data.pts;
     const i = run.data.i;
     const last = i === pts.length - 1;
     addTargetMarker(run, { ...step, icon: last ? 'checkered' : 'flag', label: last ? 'Finish' : `${i + 1}/${pts.length}`, radius: step.radius || 10 }, pts[i]);
     if (!last) {
-      const n = markers.add({ x: pts[i + 1].x, z: pts[i + 1].z, radius: (step.radius || 10) * 0.8, icon: 'flag', small: true, color: '#9fb4c8', beam: false, ring: true, showDistance: false });
+      const n = markers.add({ x: pts[i + 1].x, z: pts[i + 1].z, radius: (step.radius || 10) * 0.8, icon: 'flag', badge: false, small: true, color: '#9fb4c8', beam: false, ring: true, showDistance: false });
       run.marks.push(n);
     }
   }
@@ -500,7 +549,7 @@ export function createMissionDirector(game, defs) {
       if (!d.start || director.state(d.id) !== 'available') continue;
       if (d.autoStart && !d.repeatable) continue;
       const s = resolve(d.start, game);
-      const m = markers.add({ x: s.x, z: s.z, radius: 2.4, icon: s.icon || 'person', color: d.color || '#ffb547', label: s.label || d.title, beam: !d.repeatable, kind: 'start', small: !!d.repeatable, maxDistance: d.repeatable ? 260 : Infinity, mapMarker: 'mission' });
+      const m = markers.add({ x: s.x, z: s.z, radius: 2.4, icon: s.icon || 'person', color: d.color || '#ffb547', label: s.label || d.title, beam: !d.repeatable, kind: 'start', small: !!d.repeatable, maxDistance: 5, facing: true, mapMarker: d.repeatable ? null : 'mission' });
       m.def = d;
       startMarkers.set(d.id, m);
     }
