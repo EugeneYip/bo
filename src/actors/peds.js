@@ -1189,7 +1189,7 @@ export async function createPeds(ctx) {
     pathPoint(path, p.s);
     const fx = PP.tx * p.dir, fz = PP.tz * p.dir;
     const rx = -fz, rz = fx;
-    let push = 0, slow = 1;
+    let push = 0, slow = 1, blockLat = null;
     let v0 = p.state === 'jog' ? p.cruise : p.state === 'stand' ? 0 : p.cruise;
     // wait at the curb for the walk signal
     if (p.waitSignal) {
@@ -1207,7 +1207,13 @@ export async function createPeds(ctx) {
       const side = dl > 0.08 ? -1 : dl < -0.08 ? 1 : 1;
       push += side * (rad - Math.abs(dl)) * k * 2.2;
       const qv = qvx * fx + qvz * fz;
-      if (!solid && df < 1.3 && Math.abs(dl) < rad * 0.6 && qv < v0 * 0.8) slow = Math.min(slow, clamp((df - 0.5) / 0.9, 0, 1) + Math.max(0, qv) / Math.max(0.1, v0));
+      if (!solid && df < 1.3 && Math.abs(dl) < rad * 0.6 && qv < v0 * 0.8) {
+        const s = clamp((df - 0.5) / 0.9, 0, 1) + Math.max(0, qv) / Math.max(0.1, v0);
+        if (s < slow) {
+          slow = s;
+          blockLat = p.lat + dl * p.dir; // the blocker's lateral position on the path
+        }
+      }
     };
     neighbors(p, (q) => {
       if (q === p.leader || q.leader === p || (p.leader && q.leader === p.leader)) return;
@@ -1227,6 +1233,17 @@ export async function createPeds(ctx) {
       p.latT = laneFor(path, p.dir);
     }
     const half = Math.max(0.3, path.width / 2 - 0.3);
+    if (blockLat != null && slow < 0.8 && !p.waitSignal) {
+      p.blockT = (p.blockT || 0) + dt;
+      if (p.blockT > 1.1) {
+        // overtake on whichever side has more room
+        const left = blockLat - 0.75, right = blockLat + 0.75;
+        const roomL = left + half, roomR = half - right;
+        if (Math.max(roomL, roomR) > -0.15) p.latT = roomR >= roomL ? Math.min(right, half) : Math.max(left, -half);
+        p.laneT = rng.float(4, 8);
+        p.blockT = 0;
+      }
+    } else p.blockT = 0;
     const target = clamp(p.latT + push * p.dir, -half, half);
     const dLat = clamp(target - p.lat, -1, 1) * 1.8;
     p.lat = clamp(p.lat + clamp(dLat, -0.9, 0.9) * dt, -half - 0.08, half + 0.08);

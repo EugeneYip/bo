@@ -227,6 +227,11 @@ export function buildBody(spec, lod = 0) {
     }
     if (top.band && y - hemY < 0.045) t += 0.003;
     let d = upperBody(x, y, z) - t;
+    if (y < waistY + 0.04) {
+      const q = g(x, y, z);
+      const lower = Math.min(smin(q.torso, q.lL, 0.035), smin(q.torso, q.lR, 0.035)) - (tB + 0.0065 + (ribs && y - hemY < 0.05 ? -0.001 : 0.002));
+      d = Math.min(d, lower + 0.04 * smoothstep(waistY - 0.01, waistY + 0.035, y));
+    }
     d = smax(smax(smax(d, hemY - y, 0.012), cuffs[0](x, y, z), 0.01), cuffs[1](x, y, z), 0.01);
     if (collar) d = smin(d, collar(x, y, z), top.collar === 'lapel' ? 0.035 : 0.012);
     if (nape) d = smin(d, nape(x, y, z), 0.02);
@@ -352,10 +357,10 @@ export function buildBody(spec, lod = 0) {
   // optional accessories
   const opts = new Set(spec.opts || []);
   const accH = hero ? 0.009 : [0.02, 0.04, 0.06][lod];
-  if (opts.has(OPT.SCARF)) parts.push(buildScarf(A, bodySDF, accH, rig));
+  if (opts.has(OPT.SCARF)) parts.push(buildScarf(A, bodySDF, accH, rig, hero || lod === 0));
   if (opts.has(OPT.BACKPACK)) parts.push(buildBackpack(A, bodySDF, accH, rig));
   if (opts.has(OPT.BAG)) parts.push(buildCrossBag(A, bodySDF, accH, rig, hipY));
-  if (opts.has(OPT.CAMERA)) parts.push(buildCamera(A, bodySDF, Math.min(accH, 0.012), rig));
+  if (opts.has(OPT.CAMERA)) parts.push(buildCamera(A, bodySDF, hero || lod === 0 ? 0.012 : lod === 1 ? 0.018 : 0.03, rig));
   if (lod === 0 || hero) {
     if (opts.has(OPT.CUP)) parts.push(buildCup(rig, Math.min(accH, 0.011)));
     if (opts.has(OPT.PHONE)) parts.push(buildPhone(rig, Math.min(accH, 0.008)));
@@ -566,22 +571,36 @@ function surfacePoint(sdf, x, y, dirZ, off) {
   return z0 + dirZ * t - dirZ * off;
 }
 
-function buildScarf(A, sdf, h, rig) {
+function buildScarf(A, sdf, h, rig, near = true) {
   const N = A.N, k = A.K.x;
   const fz = surfacePoint(sdf, -0.03 * k, N[1] - 0.12 * k, 1, 0.0);
   const ring = torus([N[0], N[1] + 0.0, N[2] + 0.004], 0.064 * k, 0.026 * k, -0.28, 1.08, 1);
   const ring2 = torus([N[0], N[1] + 0.03 * k, N[2] + 0.006], 0.06 * k, 0.022 * k, -0.2, 1.06, 1);
-  const knot = ellipsoid(-0.018 * k, N[1] - 0.04 * k, fz - 0.02 * k, 0.034 * k, 0.03 * k, 0.026 * k);
-  const tails = [
-    rcone([-0.03 * k, N[1] - 0.05 * k, fz - 0.018 * k], [-0.045 * k, N[1] - 0.3 * k, surfacePoint(sdf, -0.045 * k, N[1] - 0.3 * k, 1, 0.012)], 0.03 * k, 0.034 * k, 0.32, [0, 0, 1]),
-    rcone([-0.005 * k, N[1] - 0.05 * k, fz - 0.026 * k], [0.005 * k, N[1] - 0.24 * k, surfacePoint(sdf, 0.005 * k, N[1] - 0.24 * k, 1, 0.02)], 0.028 * k, 0.032 * k, 0.32, [0, 0, 1]),
-  ];
-  const d = (x, y, z) => smin(smin(ring(x, y, z), ring2(x, y, z), 0.02), Math.min(knot(x, y, z), tails[0](x, y, z), tails[1](x, y, z)), 0.012);
+  // a loose knot under the chin with two flat tails hanging over the chest, the front one shorter
+  const knot = ellipsoid(-0.016 * k, N[1] - 0.035 * k, fz - 0.024 * k, 0.03 * k, 0.026 * k, 0.022 * k);
+  const tA = [[-0.026 * k, N[1] - 0.045 * k, fz - 0.02 * k], [-0.05 * k, N[1] - 0.31 * k, surfacePoint(sdf, -0.05 * k, N[1] - 0.31 * k, 1, 0.008)]];
+  const tB = [[-0.004 * k, N[1] - 0.05 * k, fz - 0.03 * k], [0.012 * k, N[1] - 0.23 * k, surfacePoint(sdf, 0.012 * k, N[1] - 0.23 * k, 1, 0.018)]];
+  const tails = [rcone(tA[0], tA[1], 0.03 * k, 0.036 * k, 0.26, [0, 0, 1]), rcone(tB[0], tB[1], 0.028 * k, 0.033 * k, 0.26, [0, 0, 1])];
+  const wrap = (x, y, z) => smin(ring(x, y, z), ring2(x, y, z), 0.02);
+  const d = near
+    ? (x, y, z) => smin(wrap(x, y, z), Math.min(knot(x, y, z), tails[0](x, y, z), tails[1](x, y, z)), 0.01)
+    : (x, y, z) => smin(wrap(x, y, z), knot(x, y, z), 0.012);
+  const tailEnds = [tA[1][1], tB[1][1]];
   return buildPart({
-    layers: [{ d, region: REGION.ACC, mat: MAT.KNIT, paint: (x, y, z, res) => (res.shade = 1 + 0.12 * Math.sin(y * 90 + Math.atan2(x, z) * 3) * 0) }],
+    layers: [{
+      d, region: REGION.ACC, mat: MAT.KNIT,
+      paint: (x, y, z, res) => {
+        // knit ribs and soft folds: horizontal bands around the wrap, lengthwise creases down the tails
+        const onTail = y < N[1] - 0.06 * k;
+        if (onTail) {
+          res.shade = 0.9 + 0.1 * Math.sin(x * 260) * Math.sin(y * 31) + 0.06 * Math.sin(y * 70 + x * 40);
+          if (y < Math.min(tailEnds[0], tailEnds[1]) + 0.02 || (x > -0.02 * k && y < tailEnds[1] + 0.02)) res.shade *= 0.82 + 0.18 * Math.abs(Math.sin(x * 420)); // fringe
+        } else res.shade = 0.88 + 0.12 * Math.sin(y * 150 + Math.atan2(x, z) * 2);
+      },
+    }],
     sources: [],
     bounds: { min: [-0.13 * k, N[1] - 0.36 * k, -0.2 * k], max: [0.13 * k, N[1] + 0.08 * k, 0.12 * k] },
-    h,
+    h: near ? Math.min(h, 0.011) : h,
     opt: OPT.SCARF,
     rigid: B.chest,
     postWeights: (x, y, z, out) => {
@@ -660,13 +679,21 @@ function buildCrossBag(A, sdf, h, rig, hipY) {
   const by = hipY + 0.06 * k;
   const bx = 0.17 * k;
   const bz = surfacePoint(sdf, bx, by, 1, 0) + 0.0;
-  const bag = obox([bx + 0.03 * k, by, bz - 0.01], [0.94, 0, 0.34], [0, 1, 0], [-0.34, 0, 0.94], [0.12 * k, 0.09 * k, 0.03 * k], 0.02 * k);
+  const bag0 = obox([bx + 0.03 * k, by, bz - 0.01], [0.94, 0, 0.34], [0, 1, 0], [-0.34, 0, 0.94], [0.12 * k, 0.09 * k, 0.03 * k], 0.026 * k);
+  // a flap folds over the front face of the pouch
+  const flap = obox([bx + 0.03 * k + 0.34 * 0.03 * k, by + 0.035 * k, bz - 0.01 - 0.94 * 0.03 * k], [0.94, 0, 0.34], [0, 1, 0], [-0.34, 0, 0.94], [0.122 * k, 0.058 * k, 0.005], 0.004);
+  const bag = (x, y, z) => smin(bag0(x, y, z), flap(x, y, z), 0.006);
+  // the strap must survive the coarse LODs: a finer grid for this part and a strap at least ~0.7 cells thick
+  const hb = h <= 0.02 ? Math.min(h, 0.011) : h <= 0.04 ? 0.022 : 0.035;
+  const sr = Math.max(0.01, hb * 0.7);
   const shoulder = [-0.11 * k, A.N[1] - 0.005, 0.0];
   const chestF = [-0.02 * k, A.N[1] - 0.22 * k, surfacePoint(sdf, -0.02 * k, A.N[1] - 0.22 * k, 1, 0.006)];
   const sideF = [0.12 * k, hipY + 0.2 * k, surfacePoint(sdf, 0.12 * k, hipY + 0.2 * k, 1, 0.006)];
   const back = [-0.11 * k, A.N[1] - 0.03, surfacePoint(sdf, -0.08 * k, A.N[1] - 0.03, -1, 0.006)];
   const backLow = [0.1 * k, hipY + 0.25 * k, surfacePoint(sdf, 0.1 * k, hipY + 0.25 * k, -1, 0.006)];
-  const strap = [rcone(back, [shoulder[0], shoulder[1] + 0.012, shoulder[2]], 0.009, 0.009, 0.4, [0, 1, 0]), rcone([shoulder[0], shoulder[1] + 0.012, shoulder[2]], [-0.1 * k, A.N[1] - 0.04, surfacePoint(sdf, -0.1 * k, A.N[1] - 0.04, 1, 0.006)], 0.009, 0.009, 0.4, [0, 1, 0]), rcone([-0.1 * k, A.N[1] - 0.04, surfacePoint(sdf, -0.1 * k, A.N[1] - 0.04, 1, 0.006)], chestF, 0.009, 0.009, 0.4, [0, 0, 1]), rcone(chestF, sideF, 0.009, 0.009, 0.4, [0, 0, 1]), rcone(sideF, [bx, by + 0.08 * k, bz - 0.01], 0.008, 0.008), rcone(back, backLow, 0.009, 0.009, 0.4, [0, 0, 1]), rcone(backLow, [bx + 0.05 * k, by + 0.08 * k, bz + 0.03], 0.008, 0.008)];
+  const so = sr - 0.006; // thicker straps sit a little farther off the body
+  const lift = (p, dz) => [p[0], p[1], p[2] + dz];
+  const strap = [rcone(lift(back, so), [shoulder[0], shoulder[1] + 0.012 + so, shoulder[2]], sr, sr, 0.4, [0, 1, 0]), rcone([shoulder[0], shoulder[1] + 0.012 + so, shoulder[2]], lift([-0.1 * k, A.N[1] - 0.04, surfacePoint(sdf, -0.1 * k, A.N[1] - 0.04, 1, 0.006)], -so), sr, sr, 0.4, [0, 1, 0]), rcone(lift([-0.1 * k, A.N[1] - 0.04, surfacePoint(sdf, -0.1 * k, A.N[1] - 0.04, 1, 0.006)], -so), lift(chestF, -so), sr, sr, 0.4, [0, 0, 1]), rcone(lift(chestF, -so), lift(sideF, -so), sr, sr, 0.4, [0, 0, 1]), rcone(lift(sideF, -so), [bx, by + 0.08 * k, bz - 0.01], sr * 0.9, sr * 0.9), rcone(lift(back, so), lift(backLow, so), sr, sr, 0.4, [0, 0, 1]), rcone(lift(backLow, so), [bx + 0.05 * k, by + 0.08 * k, bz + 0.03], sr * 0.9, sr * 0.9)];
   const sd = (x, y, z) => {
     let m = Infinity;
     for (const s of strap) m = Math.min(m, s(x, y, z));
@@ -674,12 +701,12 @@ function buildCrossBag(A, sdf, h, rig, hipY) {
   };
   return buildPart({
     layers: [
-      { d: bag, region: REGION.ACC, mat: MAT.LEATHER, paint: (x, y, z, res) => (res.shade = y > by + 0.04 * k ? 0.8 : 1) },
+      { d: bag, region: REGION.ACC, mat: MAT.LEATHER, paint: (x, y, z, res) => (res.shade = flap(x, y, z) < 0.002 ? (Math.abs(y - (by - 0.023 * k)) < 0.006 ? 0.6 : 0.84) : 1) },
       { d: sd, region: REGION.ACC, mat: MAT.LEATHER, shade: 0.55 },
     ],
     sources: [],
     bounds: { min: [-0.2 * k, by - 0.12 * k, -0.22 * k], max: [0.25 * k, A.N[1] + 0.05, 0.2 * k] },
-    h,
+    h: hb,
     opt: OPT.BAG,
     rigid: B.chest,
     postWeights: (x, y, z, out) => {
@@ -695,7 +722,8 @@ function buildCamera(A, sdf, h, rig) {
   const fz = surfacePoint(sdf, 0, cy, 1, 0);
   const body = obox([0, cy, fz - 0.032], [1, 0, 0], [0, 1, 0], [0, 0, 1], [0.064, 0.044, 0.028], 0.008);
   const lens = rcone([0, cy - 0.004, fz - 0.05], [0, cy - 0.004, fz - 0.105], 0.03, 0.028);
-  const strap = [-1, 1].map((s) => rcone([s * 0.055, cy + 0.03, fz - 0.03], [s * 0.075 * k, A.N[1] + 0.005, surfacePoint(sdf, s * 0.075 * k, A.N[1] - 0.01, 1, 0.003)], 0.006, 0.006));
+  const cr = Math.max(0.006, h * 0.45);
+  const strap = [-1, 1].map((s) => rcone([s * 0.055, cy + 0.03, fz - 0.03], [s * 0.075 * k, A.N[1] + 0.005, surfacePoint(sdf, s * 0.075 * k, A.N[1] - 0.01, 1, 0.003) - (cr - 0.006)], cr, cr));
   const strapBack = torus([0, A.N[1] + 0.005, A.N[2] + 0.006], 0.07 * k, 0.006, -0.2, 1.06, 1);
   const sd = (x, y, z) => Math.min(strap[0](x, y, z), strap[1](x, y, z), Math.max(strapBack(x, y, z), -z - 0.02));
   return buildPart({
@@ -752,16 +780,27 @@ function buildShopBag(rig, h) {
   const { d, t, n } = handFrame(-1);
   const W = rig.v(B.hand_L);
   const c = add(W, d, 0.32);
-  const bag = obox(c, d, t, n, [0.15, 0.13, 0.055], 0.008);
-  const handles = [-1, 1].map((s) => rcone(add(add(c, d, -0.15), t, s * 0.05), add(add(W, d, 0.1), t, s * 0.006), 0.006, 0.006));
+  // soft paper: a little wider at the base, the broad faces bowing out under the weight
+  const body = obox(c, d, t, n, [0.145, 0.125, 0.05], 0.014);
+  const base = obox(add(c, d, 0.07), d, t, n, [0.075, 0.135, 0.058], 0.02);
+  const bag = (x, y, z) => {
+    const s = (x - c[0]) * d[0] + (y - c[1]) * d[1] + (z - c[2]) * d[2];
+    const ct = (x - c[0]) * t[0] + (y - c[1]) * t[1] + (z - c[2]) * t[2];
+    return smin(body(x, y, z), base(x, y, z), 0.03) - 0.008 * Math.max(0, 1 - (s / 0.14) ** 2) * Math.max(0, 1 - (ct / 0.125) ** 2);
+  };
+  // two rope handles run from the rim into the curled fingers
+  const hb = h <= 0.02 ? 0.013 : h <= 0.04 ? 0.024 : 0.035;
+  const hr = Math.max(0.0075, hb * 0.5);
+  const grip = add(W, d, 0.085);
+  const ropes = [-1, 1].map((s) => rcone(add(add(c, d, -0.145), t, s * 0.05), add(grip, t, s * 0.008), hr, hr));
   return buildPart({
     layers: [
-      { d: bag, region: REGION.ACC, mat: MAT.PAPER, paint: (x, y, z, res) => { const s = (x - c[0]) * d[0] + (y - c[1]) * d[1] + (z - c[2]) * d[2]; if (Math.abs(s + 0.02) < 0.035) res.region = REGION.WHITE; } },
-      { d: (x, y, z) => Math.min(handles[0](x, y, z), handles[1](x, y, z)), region: REGION.BLACK, mat: MAT.COTTON },
+      { d: bag, region: REGION.ACC, mat: MAT.PAPER, paint: (x, y, z, res) => { const s = (x - c[0]) * d[0] + (y - c[1]) * d[1] + (z - c[2]) * d[2]; if (Math.abs(s + 0.02) < 0.035) res.region = REGION.WHITE; if (s < -0.118) res.shade = 0.8; if (Math.abs(s + 0.118) < 0.004) res.shade = 0.6; } },
+      { d: (x, y, z) => Math.min(ropes[0](x, y, z), ropes[1](x, y, z)), region: REGION.BLACK, mat: MAT.COTTON },
     ],
     sources: [],
     bounds: { min: [c[0] - 0.25, c[1] - 0.3, c[2] - 0.25], max: [c[0] + 0.25, c[1] + 0.3, c[2] + 0.25] },
-    h: Math.max(h, 0.022),
+    h: hb,
     opt: OPT.SHOPBAG,
     rigid: B.hand_L,
   });

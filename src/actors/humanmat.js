@@ -20,6 +20,7 @@ const VERT_PARS = /* glsl */ `
 attribute vec4 aInfo;
 attribute float aOpt;
 varying vec4 vInfo;
+flat varying vec2 vMR; // region + material, constant per triangle
 varying vec3 vPal;
 varying vec3 vRest;
 varying vec3 vRestN;
@@ -92,6 +93,7 @@ uniform sampler2D uFab;
 uniform sampler2D uFace;
 uniform vec3 uHeadBind;
 varying vec4 vInfo;
+flat varying vec2 vMR; // region + material, constant per triangle
 varying vec3 vPal;
 varying vec3 vRest;
 varying vec3 vRestN;
@@ -119,7 +121,7 @@ vec3 hPerturb(vec3 surf_pos, vec3 surf_norm, vec2 dHdxy, float faceDir) {
   return normalize(abs(fDet) * surf_norm - vGrad);
 }
 vec3 humanSurface() {
-  int mat = int(vInfo.y + 0.5);
+  int mat = int(vMR.y + 0.5);
   vec3 col = vPal;
   hRough = 0.8; hMetal = 0.0; hBump = 0.0; hEmissive = vec3(0.0); hSkin = 0.0;
   vec3 p = vRest, n = normalize(vRestN);
@@ -227,7 +229,7 @@ vec3 humanSurface() {
     if (mat == 7) { col *= 0.97 + 0.06 * f.a; hRough = 0.3 + 0.1 * f.r; hBump = f.a * 0.00012; }
     else { col *= 0.92 + 0.16 * f.g; hRough = 0.72; hBump = f.g * 0.00032; }
     // front zipper
-    if (vInfo.x > 1.5 && vInfo.x < 2.5 && abs(p.x) < 0.0045 && p.z < -0.03 && p.y > 0.6) {
+    if (vMR.x > 1.5 && vMR.x < 2.5 && abs(p.x) < 0.0045 && p.z < -0.03 && p.y > 0.6) {
       col = mix(vec3(0.03), vec3(0.35), step(0.5, fract(p.y * 380.0)) * step(abs(p.x), 0.0028));
       hMetal = 0.6; hRough = 0.35;
     }
@@ -253,7 +255,7 @@ vec3 humanSurface() {
   } else if (mat == 15) { // paper
     hRough = 0.65;
   }
-  int reg = int(vInfo.x + 0.5);
+  int reg = int(vMR.x + 0.5);
   if (reg == 2 || reg == 4) {
     // cloth folds: bunching rings along the sleeves, at the waist, knees and ankles, and vertical
     // drape below the waist (bind-pose coordinates, arms at 40 degrees)
@@ -287,7 +289,7 @@ vec3 humanSurface() {
       col = mix(col, col * 1.45 + 0.03, 0.4 * max(smoothstep(0.03, 0.015, abs(u - 0.66)), smoothstep(0.03, 0.015, abs(v - 0.66))));
     }
   }
-  if (vInfo.x > 12.5) hEmissive = vec3(0.12, 0.3, 0.55);
+  if (vMR.x > 12.5) hEmissive = vec3(0.12, 0.3, 0.55);
   return col;
 }
 `;
@@ -301,7 +303,7 @@ function patchCommon(shader, mode) {
         ? `vec3 transformed = cPos;\n crowdVaryings();`
         : `#include <begin_vertex>\n { float region = aInfo.x; vec3 pal = region < 9.5 ? uPalette[int(region + 0.5)].rgb : vec3(1.0); vPal = fixedRegion(region, pal) * aInfo.w; vSkinC = uPalette[0].rgb; vHairC = uPalette[1]; vIrisC = uPalette[8].rgb; vPlaid = 0.0; hHidden = 1.0 - optVisible(aOpt, uMisc.x); }`,
     )
-    .replace('#include <project_vertex>', `#include <project_vertex>\n vInfo = aInfo; vRest = position; vRestN = normal;\n if (hHidden > 0.5) gl_Position = vec4(0.0, 0.0, 2.0, 1.0);`);
+    .replace('#include <project_vertex>', `#include <project_vertex>\n vInfo = aInfo; vMR = aInfo.xy; vRest = position; vRestN = normal;\n if (hHidden > 0.5) gl_Position = vec4(0.0, 0.0, 2.0, 1.0);`);
   if (mode === 'crowd') {
     shader.vertexShader = shader.vertexShader.replace('#include <beginnormal_vertex>', 'vec3 cPos, cNrm; crowdSkin(cPos, cNrm);\n vec3 objectNormal = cNrm;');
   }
