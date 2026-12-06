@@ -7,6 +7,8 @@ import { installDebug, applyView } from './core/debug.js';
 import { VIEWS } from './core/views.js';
 import { createCameraRig } from './core/camera.js';
 import { SPAWN } from './world/mapdata.js';
+import { createWarmer } from './core/perf/warmup.js';
+import { createAdaptive } from './core/perf/adaptive.js';
 // --- [atmosphere] imports ---
 import { createSky } from './render/sky.js';
 import { createPost } from './render/post.js';
@@ -150,6 +152,14 @@ async function boot() {
   if (viewName && VIEWS[viewName]) applyView(ctx, VIEWS[viewName]);
   if (params.has('time')) ctx.sky.setTime(parseFloat(params.get('time')));
   if (params.get('hud') === '0') debug.hud(false);
+
+  // --- [perf] GPU warm-up (every shader variant + texture + buffer before the loading screen
+  // goes, so play never stalls on a first-use compile/upload) and adaptive resolution ---
+  ctx.perf = { monitor: ctx.engine.monitor, warmer: createWarmer(ctx), adaptive: createAdaptive(ctx) };
+  ctx.perf.warm = (object) => ctx.perf.warmer.warm(object);
+  ctx.engine.add(ctx.perf.adaptive, 990);
+  if (!params.has('nowarm')) ctx.perf.warmStats = await ctx.perf.warmer.run((p) => progress(0.97 + p * 0.03, 'Warming up the city'));
+  // --- [/perf] ---
 
   if (params.has('paused')) {
     ctx.engine.paused = true;

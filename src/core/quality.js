@@ -93,24 +93,43 @@ export const QUALITY_PRESETS = {
   },
 };
 
-const STORAGE_KEY = 'wfb-quality-v1';
+const STORAGE_KEY = 'wfb-quality-v1'; // explicit choice from the settings menu (never overridden)
+const LEARNED_KEY = 'wfb-quality-learned-v1'; // { tier, gpu } learned by core/perf/adaptive.js
+const ORDER = ['low', 'medium', 'high', 'ultra'];
 
-function detectTier(renderer) {
-  const isMobile = /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent) || (navigator.maxTouchPoints > 1 && /Mac/.test(navigator.platform));
-  let gpu = '';
+function gpuString(renderer) {
   try {
     const gl = renderer.getContext();
     const ext = gl.getExtension('WEBGL_debug_renderer_info');
-    gpu = ext ? String(gl.getParameter(ext.UNMASKED_RENDERER_WEBGL)) : '';
+    return ext ? String(gl.getParameter(ext.UNMASKED_RENDERER_WEBGL)) : String(gl.getParameter(gl.RENDERER) || '');
   } catch {
-    /* ignore */
+    return '';
   }
+}
+
+function detectTier(gpu) {
+  const isMobile = /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent) || (navigator.maxTouchPoints > 1 && /Mac/.test(navigator.platform));
   const g = gpu.toLowerCase();
   if (/swiftshader|llvmpipe|software/.test(g)) return 'medium'; // headless capture: still look good
   if (isMobile) return /apple gpu|adreno \(tm\) 7|mali-g7/.test(g) ? 'medium' : 'low';
-  if (/rtx|radeon rx [5-9]|apple m[2-9]|arc a7/.test(g)) return 'high';
-  if (/intel.*(uhd|hd) graphics/.test(g)) return 'low';
-  return 'medium';
+  let tier = 'medium';
+  if (/rtx|radeon rx [5-9]\d{3}|apple m[2-9]|arc a7|gtx 10[6-8]0|gtx 16[6-9]0/.test(g)) tier = 'high';
+  else if (/iris\(r\) xe|iris xe|apple m1|radeon rx|radeon pro|gtx|quadro|arc/.test(g)) tier = 'medium';
+  // integrated graphics without much headroom: HD/UHD, older Iris, AMD APUs (Vega / "Radeon Graphics"), Mali/Adreno on ChromeOS
+  else if (/intel/.test(g) || /radeon\(tm\) graphics|radeon graphics|vega \d|mali|adreno/.test(g)) tier = 'low';
+  // few cores / little memory: one tier lower (the CPU streams the city and runs the crowds)
+  const cores = navigator.hardwareConcurrency || 8, mem = navigator.deviceMemory || 8;
+  if ((cores < 4 || mem < 4) && tier !== 'low') tier = ORDER[ORDER.indexOf(tier) - 1];
+  return tier;
+}
+
+function readJSON(key) {
+  try {
+    const v = localStorage.getItem(key);
+    return v ? JSON.parse(v) : null;
+  } catch {
+    return null;
+  }
 }
 
 export class Quality {
@@ -122,22 +141,65 @@ export class Quality {
     } catch {
       /* ignore */
     }
-    this.auto = detectTier(renderer);
-    const tier = (url && QUALITY_PRESETS[url] && url) || (saved && QUALITY_PRESETS[saved] && saved) || this.auto;
+    this.gpu = gpuString(renderer);
+    this.detected = detectTier(this.gpu);
+    // a tier adaptive.js learned on this very GPU (it could not hold the frame rate last time)
+    const learned = readJSON(LEARNED_KEY);
+    const learnedOk = learned && learned.gpu === this.gpu && QUALITY_PRESETS[learned.tier] && ORDER.indexOf(learned.tier) < ORDER.indexOf(this.detected);
+    /** tier used when the player has not chosen one (shown in the settings panel as "auto-detected") */
+    this.auto = learnedOk ? learned.tier : this.detected;
+    const urlOk = url && QUALITY_PRESETS[url];
+    const savedOk = saved && QUALITY_PRESETS[saved];
+    /** true when the tier was picked by the player (or forced by URL): adaptive code never changes it */
+    this.explicit = !!(urlOk || savedOk);
+    this.source = urlOk ? 'url' : savedOk ? 'user' : learnedOk ? 'learned' : 'detected';
+    const tier = (urlOk && url) || (savedOk && saved) || this.auto;
+    // one settings object for the whole session, mutated in place on change, so systems that
+    // captured `ctx.quality.settings` at creation always read the current tier
     this.settings = { ...QUALITY_PRESETS[tier] };
     this.listeners = new Set();
   }
   get tier() {
     return this.settings.name;
   }
+  /**
+   * Switch tier. Called by the settings menu (explicit, persisted, never overridden afterwards).
+   * set('auto') returns to the automatic tier and lets adaptive quality work again.
+   */
   set(tier) {
-    if (!QUALITY_PRESETS[tier]) return;
-    this.settings = { ...QUALITY_PRESETS[tier] };
+    if (tier === 'auto') {
+      try {
+        localStorage.removeItem(STORAGE_KEY);
+      } catch {
+        /* ignore */
+      }
+      this.explicit = false;
+      this.source = 'detected';
+      tier = this.auto;
+    } else {
+      if (!QUALITY_PRESETS[tier]) return;
+      this.explicit = true;
+      this.source = 'user';
+      try {
+        localStorage.setItem(STORAGE_KEY, tier);
+      } catch {
+        /* ignore */
+      }
+    }
+    this._apply(tier);
+  }
+  /** adaptive.js: remember a lower tier for this GPU; takes effect on the next load. */
+  learn(tier) {
+    if (this.explicit || !QUALITY_PRESETS[tier]) return;
     try {
-      localStorage.setItem(STORAGE_KEY, tier);
+      localStorage.setItem(LEARNED_KEY, JSON.stringify({ tier, gpu: this.gpu, at: Date.now() }));
     } catch {
       /* ignore */
     }
+  }
+  _apply(tier) {
+    if (tier === this.settings.name) return;
+    Object.assign(this.settings, QUALITY_PRESETS[tier]);
     for (const fn of this.listeners) fn(this.settings);
   }
   onChange(fn) {
