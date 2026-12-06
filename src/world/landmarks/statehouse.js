@@ -11,7 +11,11 @@ export default function build(b) {
   const brick = L.variant('brick', 'sh_brick', { flood: { color: 0xffd8a8, intensity: 1.1, y0: 0, y1: 24, top: 0.25 } });
   const white = L.variant('whitePaint', 'sh_white', { flood: { color: 0xffe6c0, intensity: 1.2, y0: 0, y1: 26, top: 0.3 } });
   const marble = L.variant('marble', 'sh_marble', { flood: { color: 0xffe2b8, intensity: 1.0, y0: 0, y1: 22, top: 0.2 } });
-  const gold = L.variant('goldLeaf', 'sh_gold', { flood: { color: 0xffd78f, intensity: 1.5, y0: 26, y1: 50, top: 0.7 } });
+  const gold = L.variant('goldSmooth', 'sh_gold', { flood: { color: 0xffd78f, intensity: 1.5, y0: 26, y1: 56, top: 0.7 } });
+  // loggia interior: warm bounce light off the granite floor (constant faint emissive)
+  L.variant('sh_brick', 'sh_loggia', { emissive: 0x4a2c1c, emIntensity: 1, emDay: 1 });
+  L.variant('sh_white', 'sh_loggiaCeil', { emissive: 0x5a5040, emIntensity: 1, emDay: 1 });
+  L.define('sh_fanLit', { win: 'fan', emDay: 0.75 });
   const granite = 'granite';
   const win = 'winSash';
 
@@ -27,10 +31,16 @@ export default function build(b) {
     // iron fence on the terrace edge, interrupted by the stairs
     for (const side of [-1, 1]) {
       const x0 = side * 17.5, x1 = side * 47.5;
-      for (let x = Math.min(x0, x1); x <= Math.max(x0, x1); x += 0.22) b.box(0.035, 1.25, 0.035, 'iron', { x, y0: T, z: 20.9 });
-      b.box(30, 0.06, 0.06, 'iron', { x: side * 32.5, y0: T + 1.12, z: 20.9 });
-      b.box(30, 0.06, 0.06, 'iron', { x: side * 32.5, y0: T + 0.12, z: 20.9 });
-      for (const gx of [x0, x1]) b.box(0.5, 1.7, 0.5, granite, { x: gx, y0: T, z: 20.9 });
+      const spear = new THREE.ConeGeometry(0.05, 0.2, 4).translate(0, 0.1, 0);
+      for (let x = Math.min(x0, x1) + 0.3; x <= Math.max(x0, x1) - 0.3; x += 0.17) {
+        b.box(0.05, 1.3, 0.05, 'iron', { x, y0: T + 0.05, z: 20.9 });
+        b.add(spear, 'iron', { x, y: T + 1.33, z: 20.9 });
+      }
+      for (const ry of [0.14, 1.08]) b.box(30, 0.07, 0.09, 'iron', { x: side * 32.5, y0: T + ry, z: 20.9 });
+      for (let gx = Math.min(x0, x1); gx <= Math.max(x0, x1) + 0.01; gx += 6) {
+        b.box(0.55, 1.6, 0.55, granite, { x: gx, y0: T, z: 20.9 });
+        b.box(0.7, 0.16, 0.7, granite, { x: gx, y0: T + 1.6, z: 20.9 });
+      }
     }
   });
   // lamp standards flanking the stair
@@ -88,8 +98,8 @@ export default function build(b) {
     for (const a of arches) b.box(3.3, 0.18, 0.3, white, { x: a.x, y0: 3.4, z: -0.1, tier: 'mid' });
   });
   // loggia: side walls, ceiling, floor and back wall with doors
-  for (const side of [-1, 1]) b.box(0.9, AH, 4.2, brick, { x: side * 14.55, y0: T, z: PZ - 2.6, tint: 0x6c6c6c });
-  b.box(28.2, 0.5, 4.4, white, { y0: T + AH - 0.5, z: PZ - 2.6, tint: 0x5e5e5e });
+  for (const side of [-1, 1]) b.box(0.9, AH, 4.2, 'sh_loggia', { x: side * 14.55, y0: T, z: PZ - 2.6, tint: 0x9a9a9a });
+  b.box(28.2, 0.5, 4.4, 'sh_loggiaCeil', { y0: T + AH - 0.5, z: PZ - 2.6, tint: 0xb4b0a8 });
   b.inTier('mid', () => {
     for (let i = 0; i < 7; i++) {
       b.cyl(0.02, 0.6, 'iron', { x: -12 + i * 4, y0: T + AH - 1.1, z: PZ - 2.4, seg: 4 });
@@ -100,10 +110,12 @@ export default function build(b) {
   b.at({ x: 0, y: T, z: PZ - 4.7 }, () => {
     const doors = [];
     for (let i = 0; i < 7; i++) doors.push({ x: -12 + i * 4, y: 0.25, w: 2.1, h: 4.3, arch: true });
-    b.wall(30, AH, 0.4, doors, brick, { tint: 0x5a5a5a });
+    b.wall(30, AH, 0.4, doors, 'sh_loggia', { tint: 0xa8a8a8 });
     b.glaze(doors.map((d) => ({ ...d, h: 3.0, arch: false })), 'door', { recess: 0.15, paneTier: 'base' });
     for (const d of doors) {
-      b.quad(2.1, 1.35, 'winFan', { x: d.x, y: 3.88, z: -0.12, uvRect: [0, 0.75, 0.5, 1] });
+      b.quad(2.1, 1.35, 'sh_fanLit', { x: d.x, y: 3.88, z: -0.12, uvRect: [0, 0.75, 0.5, 1] });
+      // white door casing
+      for (const sx of [-1, 1]) b.box(0.16, 3.1, 0.12, white, { x: d.x + sx * 1.13, y0: 0.2, z: 0.03, tier: 'mid' });
       b.box(2.2, 0.12, 0.14, white, { x: d.x, y0: 3.2, z: -0.06, tier: 'mid', tint: 0x9a9a9a });
     }
   });
@@ -160,14 +172,22 @@ export default function build(b) {
         if (Math.abs(x) < 0.5) continue;
         b.box(0.2, 0.2, 0.46, white, { x, y: 4.3 * (1 - Math.abs(x) / 15.6) - 0.12, z: 0.25, rz: -Math.sign(x) * sl });
       }
-      for (let x = -15.2; x <= 15.21; x += 0.85) b.box(0.2, 0.2, 0.42, white, { x, y: 0.4, z: 0.23, tint: 0xe8e8e8 });
+      for (let x = -15.2; x <= 15.21; x += 0.85) b.box(0.24, 0.26, 0.42, white, { x, y: 0.42, z: 0.23 });
     });
     // recessed oculus: moulded ring, glazing, muntins
-    b.add(new THREE.TorusGeometry(1.08, 0.13, 8, 32), white, { y: 1.9, z: 0.08, tier: 'mid' });
-    b.add(new THREE.CircleGeometry(1.0, 28), 'glassDark', { y: 1.9, z: -0.35 });
-    b.box(2.0, 0.07, 0.07, white, { y: 1.9, z: -0.3, tier: 'mid' });
-    b.box(0.07, 2.0, 0.07, white, { y: 1.9, z: -0.3, tier: 'mid' });
-    b.add(new THREE.TorusGeometry(0.45, 0.035, 4, 20), white, { y: 1.9, z: -0.3, tier: 'mid' });
+    b.add(new THREE.TorusGeometry(1.12, 0.16, 10, 40), white, { y: 1.9, z: 0.1 });
+    b.add(new THREE.TorusGeometry(1.4, 0.07, 6, 40), white, { y: 1.9, z: 0.06, tier: 'mid' });
+    for (let k = 0; k < 4; k++) {
+      const a = (k / 4) * Math.PI * 2;
+      b.box(0.28, 0.42, 0.22, white, { x: Math.sin(a) * 1.3, y: 1.9 + Math.cos(a) * 1.3, z: 0.12, rz: -a, tier: 'mid' });
+    }
+    // reveal, glazing and muntins (sash bars + inner ring + radial bars)
+    b.add(new THREE.CylinderGeometry(1.0, 1.0, 0.55, 32, 1, true).rotateX(Math.PI / 2), white, { y: 1.9, z: -0.27, tint: 0xa8a49c });
+    b.add(new THREE.CircleGeometry(1.0, 32), 'glassBlue', { y: 1.9, z: -0.54 });
+    b.add(new THREE.CircleGeometry(0.78, 24), 'blind', { y: 1.9, z: -0.535, tint: 0x6a6660 });
+    for (let k = 0; k < 4; k++) b.box(2.0, 0.07, 0.07, white, { y: 1.9, z: -0.5, rz: (k * Math.PI) / 4 });
+    b.add(new THREE.TorusGeometry(0.42, 0.04, 4, 24), white, { y: 1.9, z: -0.5 });
+    b.add(new THREE.TorusGeometry(0.96, 0.05, 4, 32), white, { y: 1.9, z: -0.5 });
   });
 
   // ---------------------------------------------------------------- attic, drum, gold dome, lantern
@@ -182,38 +202,46 @@ export default function build(b) {
     }
   });
   const dY = aY + 4.2;
-  // drum with blind oculi
-  b.cyl(10.0, 2.6, white, { y0: dY, seg: 48 });
-  b.lathe([[10.0, dY + 2.6], [10.35, dY + 2.75], [10.35, dY + 3.0], [9.9, dY + 3.1]], white, { seg: 48 });
-  b.inTier('mid', () => {
-    for (let i = 0; i < 16; i++) {
-      const a = (i / 16) * Math.PI * 2;
-      b.cyl(0.55, 0.12, 'iron', { x: Math.sin(a) * 10.02, y: dY + 1.3, z: DZ + Math.cos(a) * 10.02, rx: Math.PI / 2, ry: a, seg: 12 });
-    }
-  });
-  const domeY = dY + 3.0;
-  const R = 9.7, rise = 9.2;
+  // tall drum (raised so the dome clears the pediment from Beacon Street): pilasters, arched windows
+  const DRH = 6.4;
+  b.cyl(10.0, DRH, white, { y0: dY, seg: 48 });
+  b.lathe([[10.0, dY + DRH], [10.2, dY + DRH + 0.12], [10.2, dY + DRH + 0.4], [10.55, dY + DRH + 0.6], [10.55, dY + DRH + 0.85], [9.9, dY + DRH + 0.95]], white, { seg: 48 });
+  b.lathe([[10.35, dY], [10.35, dY + 0.55], [10.0, dY + 0.7]], white, { seg: 48 });
+  for (let i = 0; i < 16; i++) {
+    const a = ((i + 0.5) / 16) * Math.PI * 2;
+    b.at({ x: Math.sin(a) * 10.02, y: dY, z: DZ + Math.cos(a) * 10.02, ry: a }, () => {
+      const ar = new THREE.Shape();
+      ar.moveTo(-0.62, 1.3).lineTo(0.62, 1.3).lineTo(0.62, 4.5);
+      ar.absarc(0, 4.5, 0.62, 0, Math.PI, false);
+      ar.lineTo(-0.62, 1.3);
+      b.pane(ar, 'winSash', { uvRect: [0.5, 0, 1, 1] });
+    });
+    const c = (i / 16) * Math.PI * 2;
+    b.box(0.75, DRH - 0.9, 0.3, white, { x: Math.sin(c) * 10.1, y0: dY + 0.6, z: DZ + Math.cos(c) * 10.1, ry: c, tier: 'mid' });
+  }
+  const domeY = dY + DRH + 0.9;
+  const R = 9.7, rise = 10.6;
   {
-    const g = b.lathe(domeProfile(R, rise, 22, 1.7), gold, { x: 0, y: domeY, z: DZ, seg: 96 });
+    const g = b.lathe(domeProfile(R, rise, 24, 1.7), gold, { x: 0, y: domeY, z: DZ, seg: 96 });
     const p = g.attributes.position;
     for (let i = 0; i < p.count; i++) {
       const dx = p.getX(i), dz = p.getZ(i) - DZ;
       const f = Math.abs(Math.sin(Math.atan2(dx, dz) * 8));
-      const k = 1 + 0.022 * Math.pow(f, 0.6) * Math.min(1, (p.getY(i) - domeY) / 1.5 + 0.2);
+      const k = 1 + 0.008 * Math.pow(f, 0.6) * Math.min(1, (p.getY(i) - domeY) / 1.5 + 0.2);
       p.setX(i, dx * k);
       p.setZ(i, DZ + dz * k);
     }
     g.computeVertexNormals();
   }
-  // gilded ribs
+  // fine gilded ribs and springing ring
   {
-    const prof = domeProfile(R + 0.06, rise + 0.06, 16, 1.75);
+    const prof = domeProfile(R + 0.03, rise + 0.03, 18, 1.75);
     for (let i = 0; i < 16; i++) {
       const a = (i / 16) * Math.PI * 2;
       const pts = prof.map(([pr, py]) => new THREE.Vector3(Math.sin(a) * pr, domeY + py, DZ + Math.cos(a) * pr));
-      b.tube(pts, 0.24, gold, { segments: 22, radial: 6, tier: 'base' });
+      b.tube(pts, 0.09, gold, { segments: 24, radial: 5, tier: 'base' });
     }
-    b.add(new THREE.TorusGeometry(R + 0.05, 0.22, 6, 64).rotateX(Math.PI / 2), gold, { y: domeY + 0.2, z: DZ });
+    b.add(new THREE.TorusGeometry(R + 0.04, 0.16, 6, 64).rotateX(Math.PI / 2), gold, { y: domeY + 0.15, z: DZ });
   }
   b.solid(20, domeY + rise - aY, 20, { y0: aY, z: DZ });
   // lantern

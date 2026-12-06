@@ -45,7 +45,8 @@ export const VIEWS = {
   bld_newbury_storefronts: { camera: { pos: [-689, 1.7, 32.3], target: [-667, 2.9, 29.2] }, time: 16.5 },
   // [/buildings]
   // [landmarks] views
-  lm_statehouse_close: { camera: { pos: [52, 3, -146], target: [75, 21, -196], fov: 58 }, time: 16.6 },
+  lm_statehouse_close: { camera: { pos: [60, 5, -92], target: [75, 21, -196], fov: 42 }, time: 16.6 },
+  lm_sh_b: { camera: { pos: [66, 9, -104], target: [75, 22, -196], fov: 42 }, time: 16.6 },
   lm_statehouse_night: { camera: { pos: [40, 6, -120], target: [75, 24, -200], fov: 55 }, time: 21.2 },
   lm_zakim_close: { camera: { pos: [118, 6, -556], target: [200, 40, -690], fov: 60 }, time: 16.8 },
   lm_zakim_dusk: { camera: { pos: [96, 9, -548], target: [200, 44, -700], fov: 58 }, time: 18.1 },
@@ -55,7 +56,8 @@ export const VIEWS = {
   lm_fenway_aerial: { camera: { pos: [-1360, 95, 360], target: [-1495, 0, 228], fov: 55 }, time: 17.0 },
   lm_kenmore: { camera: { pos: [-1470, 3, -62], target: [-1405, 34, -122], fov: 55 }, time: 19.4 },
   lm_customhouse: { camera: { pos: [678, 3, -152], target: [735, 85, -212], fov: 62 }, time: 16.8 },
-  lm_oldnorth: { camera: { pos: [759, 2.5, -675], target: [738, 30, -641], fov: 60 }, time: 16.5 },
+  lm_oldnorth: { camera: { pos: [772, 12, -697], target: [739, 27, -642], fov: 46 }, time: 16.5 },
+  lm_on_b: { camera: { pos: [788, 7, -712], target: [739, 28, -642], fov: 42 }, time: 16.5 },
   lm_hancock: { camera: { pos: [-612, 2, 232], target: [-550, 140, 292], fov: 62 }, time: 16.0 },
   lm_pru: { camera: { pos: [-850, 4, 112], target: [-930, 120, 197], fov: 60 }, time: 16.4 },
   lm_bpl: { camera: { pos: [-668, 3, 168], target: [-750, 13, 196], fov: 58 }, time: 16.2 },
@@ -64,7 +66,7 @@ export const VIEWS = {
   lm_longfellow: { camera: { pos: [-312, 11.5, -446], target: [-356, 17, -494], fov: 58 }, time: 17.0 },
   lm_bunkerhill: { camera: { pos: [252, 3, -948], target: [300, 42, -1010], fov: 60 }, time: 16.8 },
   lm_constitution: { camera: { pos: [748, 4, -728], target: [720, 18, -790], fov: 60 }, time: 17.2 },
-  lm_mitdome: { camera: { pos: [-950, 3.6, -626], target: [-950, 25, -722], fov: 58 }, time: 16.5 },
+  lm_mitdome: { camera: { pos: [-950, 7, -634], target: [-950, 23, -722], fov: 50 }, time: 16.5 },
   lm_oldstatehouse: { camera: { pos: [362, 3, -236], target: [314, 15, -240], fov: 60 }, time: 16.0 },
   lm_southstation: { camera: { pos: [768, 3, 212], target: [810, 17, 258], fov: 62 }, time: 16.2 },
   lm_acorn: { camera: { pos: [-142, 1.7, -199], target: [-100, 5, -199], fov: 62 }, time: 15.5 },
