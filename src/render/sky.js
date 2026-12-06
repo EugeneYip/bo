@@ -618,10 +618,15 @@ export function createSky(ctx) {
     if (_fwd.lengthSq() < 1e-4) _fwd.set(0, 0, -1);
     _fwd.normalize();
     const p = camera.position;
-    const moved = Math.hypot(p.x - farState.pos.x, p.z - farState.pos.z) > 45;
+    // [perf] each refresh re-renders every far caster in the city (+1.5M triangles in one frame).
+    // It used to fire every ~1.4 s from the sun's motion alone (0.35 deg) and every 45 m of travel,
+    // a periodic GPU spike (stutter) on laptop GPUs. The map spans +-700 m around a point 385 m
+    // ahead, so 100 m of travel or 1 deg of sun motion is still well inside its accuracy.
+    const moved = Math.hypot(p.x - farState.pos.x, p.z - farState.pos.z) > 100;
     const turned = _fwd.dot(farState.fwd) < 0.95;
-    const sunMoved = keyDir.angleTo(farState.dir) > 0.35 * DEG;
+    const sunMoved = keyDir.angleTo(farState.dir) > 1.0 * DEG;
     if (!(moved || turned || sunMoved || ctx.engine.time - farState.t > 20)) return;
+    if (!moved && !turned && !ctx.engine.paused && ctx.engine.time - farState.t < 2 && ctx.engine.time >= farState.t) return;
     farState.pos.copy(p);
     farState.fwd.copy(_fwd);
     farState.dir.copy(keyDir);
