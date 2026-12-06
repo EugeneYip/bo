@@ -3,7 +3,7 @@ import { WORLD_BOUNDS, SPAWN } from '../mapdata.js';
 import { GROUP, groups } from '../../core/physics.js';
 import { makeFootprints } from './lots.js';
 import { planBuilding, linkNeighbors, emitBuilding, colliders } from './generate.js';
-import { FacadeBuffer, WindowBuffer, SignBuffer, mat } from './geo.js';
+import { FacadeBuffer, WindowBuffer, SignBuffer, ProxyBuffer, mat } from './geo.js';
 import { loadPhotoArrays, makeProcArrays, LAYER as L, isBrick } from './textures.js';
 import { createSignAtlas } from './signs.js';
 import { createShared, createFacadeMaterial, createLod1DepthMaterial, createWindowMaterial, createSignMaterial } from './materials.js';
@@ -21,6 +21,12 @@ const CELL = 100;
 const REGION = 4;
 
 const LOD0_DIST = { low: 150, medium: 210, high: 270, ultra: 380 };
+// LOD0 cells nearer than this get the fine detail pass (balusters, pickets, plants, dentils)
+const FINE_DIST = { low: 0, medium: 80, high: 105, ultra: 150 };
+// cells this close (camera to cell bounds) cast detailed facade shadows into the first cascade
+// detailed facades cast into the near cascade only around the camera, and only at ultra;
+// elsewhere the shadow proxies and the analytic window-reveal shadow carry the look
+const NEAR_CAST_DIST = { low: 0, medium: 0, high: 0, ultra: 12 };
 
 export async function createBuildings(ctx, onProgress = () => {}) {
   const q = ctx.quality.settings;
@@ -46,6 +52,7 @@ export async function createBuildings(ctx, onProgress = () => {}) {
     }
   }
   linkNeighbors(plans);
+  const tm = { plans: Math.round(performance.now() - t0) };
   onProgress(0.25);
 
   // --- cells & regions ---
@@ -82,6 +89,7 @@ export async function createBuildings(ctx, onProgress = () => {}) {
 
   // --- materials ---
   const photo = await photoP;
+  tm.photo = Math.round(performance.now() - t0);
   onProgress(0.4);
   const arrays = { photo, proc };
   const shared = createShared(maskTex, cellsX, cellsZ);
@@ -124,9 +132,12 @@ export async function createBuildings(ctx, onProgress = () => {}) {
   S.chimneyBrick = (p) => (isBrick(p.wall.layer) ? p.wall : defaultChimney);
 
   const stats = { failed: 0, lod0Built: 0, lod0Tris: 0, lod1Tris: 0 };
-  const makeE = (lod0) => ({ f: new FacadeBuffer(lod0 ? 32768 : 8192), w: new WindowBuffer(lod0 ? 4096 : 2048), s: new SignBuffer(1024), atlas, lod0, ...S });
-  function emitList(list, lod0) {
-    const E = makeE(lod0);
+  const makeE = (lod0, fine) => ({ f: new FacadeBuffer(lod0 ? 32768 : 8192), w: new WindowBuffer(lod0 ? 4096 : 2048), s: new SignBuffer(1024), px: lod0 ? new ProxyBuffer(2048) : null, atlas, lod0, fine, ...S });
+  // shadow proxies are drawn only into shadow maps: the main pass writes neither color nor depth
+  const proxyMat = new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false });
+  proxyMat.name = 'bld-shadow-proxy';
+  function emitList(list, lod0, fine = false) {
+    const E = makeE(lod0, fine);
     for (const p of list) {
       E.f.cell = E.w.cell = E.s.cell = p.cell;
       try {
@@ -138,15 +149,46 @@ export async function createBuildings(ctx, onProgress = () => {}) {
     }
     return E;
   }
+  function nearCascadeOnly(renderer, object, camera, shadowCamera, geometry) {
+    const sun = ctx.sky?.sun;
+    if (sun && shadowCamera !== sun.shadow.getCamera(0)) {
+      object.userData.bldDraw = geometry.drawRange.count;
+      geometry.drawRange.count = 0;
+    }
+  }
+  function restoreDrawRange(renderer, object, camera, shadowCamera, geometry) {
+    if (object.userData.bldDraw !== undefined) {
+      geometry.drawRange.count = object.userData.bldDraw;
+      object.userData.bldDraw = undefined;
+    }
+  }
   function toGroup(E, lod1) {
     const g = new THREE.Group();
     g.matrixAutoUpdate = false;
     if (E.f.vcount) {
       const m = new THREE.Mesh(E.f.geometry(), lod1 ? M.facade1 : M.facade0);
-      m.castShadow = true;
+      // LOD1 casts with a depth material that skips cells shown at LOD0; LOD0 detail casts
+      // through its low-poly proxy instead (see shadowProxy in generate.js)
+      m.castShadow = lod1 || !E.px;
       m.receiveShadow = true;
       if (lod1) m.customDepthMaterial = M.depth1;
+      else {
+        // the nearest cells also cast their real detail (window reveals, sills, railings), but only
+        // into the first cascade; updateLOD toggles castShadow by distance
+        m.userData.shadowClass = 'cascades';
+        m.onBeforeShadow = nearCascadeOnly;
+        m.onAfterShadow = restoreDrawRange;
+        g.userData.facade = m;
+      }
       m.matrixAutoUpdate = false;
+      g.add(m);
+    }
+    if (E.px && E.px.vcount) {
+      const m = new THREE.Mesh(E.px.geometry(), proxyMat);
+      m.castShadow = true;
+      m.userData.shadowClass = 'all';
+      m.matrixAutoUpdate = false;
+      m.renderOrder = -10;
       g.add(m);
     }
     if (E.w.vcount) {
@@ -162,6 +204,7 @@ export async function createBuildings(ctx, onProgress = () => {}) {
       g.add(m);
     }
     g.userData.tris = E.f.tris + E.w.tris + E.s.tris;
+    g.userData.proxyTris = E.px ? E.px.tris : 0;
     return g;
   }
 
@@ -191,6 +234,7 @@ export async function createBuildings(ctx, onProgress = () => {}) {
     onProgress(0.4 + (0.4 * ++k) / regions.size);
   }
 
+  tm.lod1 = Math.round(performance.now() - t0);
   // --- colliders (one fixed body per cell) ---
   const { RAPIER, world } = ctx.physics;
   const bodies = [];
@@ -213,6 +257,8 @@ export async function createBuildings(ctx, onProgress = () => {}) {
 
   // --- LOD0 streaming ---
   let lod0Dist = LOD0_DIST[tier] ?? 270;
+  let fineDist = FINE_DIST[tier] ?? 105;
+  let nearCast = NEAR_CAST_DIST[tier] ?? 0;
   let drawDist = q.drawDistance || 1100;
   const maxBuilt = tier === 'low' ? 16 : tier === 'medium' ? 26 : 40;
   let frame = 0;
@@ -221,11 +267,18 @@ export async function createBuildings(ctx, onProgress = () => {}) {
   let nightOverride = null;
   const dbg = ctx.params?.get('bld') || ''; // debug: 'lod0' hides far LOD, 'lod1' disables near LOD
 
-  function buildCell(c) {
-    const E = emitList(c.plans, true);
-    c.lod0 = toGroup(E, false);
-    c.lod0.visible = false;
-    root.add(c.lod0);
+  function buildCell(c, fine = false) {
+    const E = emitList(c.plans, true, fine);
+    const g = toGroup(E, false);
+    if (c.lod0) {
+      // detail-tier swap: replace in place, keeping visibility
+      g.visible = c.lod0.visible;
+      root.remove(c.lod0);
+      c.lod0.traverse((o) => o.geometry?.dispose());
+    } else g.visible = false;
+    c.lod0 = g;
+    c.fine = fine;
+    root.add(g);
     stats.lod0Built++;
   }
   function disposeCell(c) {
@@ -255,16 +308,20 @@ export async function createBuildings(ctx, onProgress = () => {}) {
     for (const c of cells.values()) {
       const d = cellDist(c, cam);
       c.dist = d;
+      if (c.lod0?.userData.facade) c.lod0.userData.facade.castShadow = d < nearCast;
       const want = dbg !== 'lod1' && d < lod0Dist + (c.shown ? 25 : 0);
       c.want = want;
-      if (want && !c.lod0) need.push(c);
+      c.wantFine = want && d < fineDist + (c.fine ? 15 : 0);
+      if (want && (!c.lod0 || c.fine !== c.wantFine)) need.push(c);
     }
-    need.sort((a, b) => a.dist - b.dist);
+    // missing cells first, then detail upgrades, then downgrades; nearest first within each
+    const rank = (c) => (!c.lod0 ? 0 : c.wantFine ? 1 : 2);
+    need.sort((a, b) => rank(a) - rank(b) || a.dist - b.dist);
     const budget = capture ? Infinity : 7;
     const tStart = performance.now();
     for (const c of need) {
       if (performance.now() - tStart > budget) break;
-      buildCell(c);
+      buildCell(c, c.wantFine);
     }
     for (const c of cells.values()) {
       const show = c.want && !!c.lod0;
@@ -309,21 +366,25 @@ export async function createBuildings(ctx, onProgress = () => {}) {
     shared.uSkyZenith.value.setRGB(0.004 + 0.15 * day, 0.006 + 0.3 * day, 0.016 + 0.62 * day);
     if (fog) shared.uSkyZenith.value.lerp(tmpC.copy(fog).multiplyScalar(day), 0.2);
     shared.uGroundRefl.value.setRGB(0.05, 0.05, 0.052).multiplyScalar(0.15 + day);
-    if (fog) shared.uBounce.value.copy(fog).lerp(tmpC.setRGB(0.95, 0.82, 0.68), 0.5).multiplyScalar(0.02 + 0.3 * day * day);
-    else shared.uBounce.value.setRGB(0.3, 0.27, 0.23).multiplyScalar(0.02 + 0.3 * day * day);
     shared.uStreetGlow.value.setRGB(1.0, 0.68, 0.4).multiplyScalar(0.22 * night);
     shared.uOppColor.value.setRGB(0.3, 0.19, 0.14).multiplyScalar(0.2 + day * 0.8);
+    if (sky?.sunDir) shared.uSunDir.value.copy(sky.sunDir);
   }
 
   // initial LOD0 around spawn (camera may not be placed yet)
   {
     const cam = { x: SPAWN.pos.x, y: 2, z: SPAWN.pos.z };
-    if (dbg !== 'lod1') for (const c of cells.values()) if (cellDist(c, cam) < Math.min(lod0Dist, 160)) buildCell(c);
+    if (dbg !== 'lod1') for (const c of cells.values()) {
+      const d = cellDist(c, cam);
+      if (d < Math.min(lod0Dist, 160)) buildCell(c, d < fineDist);
+    }
   }
   onProgress(1);
 
   const unsubQ = ctx.quality.onChange?.((s) => {
     lod0Dist = LOD0_DIST[s.name] ?? 270;
+    fineDist = FINE_DIST[s.name] ?? 105;
+    nearCast = NEAR_CAST_DIST[s.name] ?? 0;
     drawDist = s.drawDistance || 1100;
     updateLOD(true);
   });
@@ -346,12 +407,13 @@ export async function createBuildings(ctx, onProgress = () => {}) {
     },
     /** debug: { visibleLod0Cells, lod0Tris, lod1Tris } */
     info() {
-      let n = 0, tris = 0;
+      let n = 0, tris = 0, ptris = 0;
       for (const c of cells.values()) if (c.shown) {
         n++;
         tris += c.lod0.userData.tris;
+        ptris += c.lod0.userData.proxyTris;
       }
-      return { buildings: plans.length, cells: cells.size, lod0Cells: n, lod0TrisShown: tris, lod1Tris: stats.lod1Tris, failed: stats.failed, firstError: stats.firstError, buildMs: system.buildMs };
+      return { buildings: plans.length, cells: cells.size, lod0Cells: n, lod0TrisShown: tris, proxyTrisShown: ptris, lod1Tris: stats.lod1Tris, failed: stats.failed, firstError: stats.firstError, buildMs: system.buildMs, tm: stats.tm };
     },
     dispose() {
       unsubQ?.();
@@ -368,5 +430,7 @@ export async function createBuildings(ctx, onProgress = () => {}) {
     },
   };
   system.buildMs = Math.round(performance.now() - t0);
+  tm.colliders = system.buildMs;
+  stats.tm = tm;
   return system;
 }
