@@ -26,7 +26,7 @@ const BRICK_RECOLOR = [
   [T(1.12, 1.06, 0.92), 1], // painted cream
 ];
 const BROWNSTONE = [T(0.33, 0.17, 0.115), T(0.38, 0.19, 0.125), T(0.31, 0.19, 0.14), T(0.36, 0.2, 0.15)];
-const LIMESTONE = [T(1.28, 1.15, 0.92), T(1.12, 1.08, 0.98), T(1.2, 1.05, 0.85), T(1.05, 0.98, 0.9)];
+const LIMESTONE = [T(1.08, 0.98, 0.8), T(1.0, 0.96, 0.88), T(1.04, 0.92, 0.76), T(0.95, 0.9, 0.82)];
 const GRANITE = [T(0.95, 0.95, 0.97), T(1.05, 0.92, 0.86), T(0.75, 0.75, 0.78), T(1.1, 1.08, 1.05)];
 const PAINT = {
   white: T(0.95, 0.94, 0.9),
@@ -187,11 +187,13 @@ function planRowhouse(p, rng, d, brown) {
     p.frame = rng.weighted([[FRAME.white, 4], [FRAME.black, 2], [FRAME.cream, 1]]);
     p.roof = rng.weighted([['flat', 4], ['gable', 3], ['mansard', 1]]);
     p.bow = rng.bool(0.18) && !twoBay ? { type: 'bow', proj: rng.float(0.9, 1.2), top: fl.length - 1 } : null;
-    p.stoop = { rise: 0.6, bay: p.doorBay };
+    // granite steps up to a raised entry (4-5 risers), many with a railed basement areaway
+    p.stoop = { rise: 0.7 + 0.2 * hash2(p.index, 13, 5), bay: p.doorBay };
+    p.areaway = hash2(p.index, 13, 6) < 0.55 && !twoBay;
     p.doorFloor = 0;
     p.doorColor = rng.pick(DOOR_COLORS);
     p.shutters = rng.bool(0.72);
-    p.shutterColor = rng.weighted([[PAINT.black, 5], [PAINT.green, 3], [PAINT.brown, 1]]);
+    p.shutterColor = rng.weighted([[T(0.07, 0.075, 0.07), 5], [T(0.05, 0.12, 0.075), 3], [PAINT.brown, 1]]);
     p.boxes = rng.bool(0.5);
     p.curtainP = 0.8;
     p.litP = 0.6;
@@ -231,7 +233,8 @@ function planTenement(p, rng, d) {
   p.H = y + 0.8;
   p.wall = pickBrick(rng, 0.28);
   p.stone = mat(L.ASHLAR, rng.pick(LIMESTONE), { grime: 0.6 });
-  p.trim = mat(L.PAINT, rng.pick([PAINT.cream, PAINT.grey, PAINT.green, PAINT.oxblood, PAINT.tan, PAINT.sage, PAINT.white]), { grime: 0.45 });
+  // pressed-metal cornices: painted in stone colors, cream, slate grey or black
+  p.trim = mat(L.PAINT, rng.pick([PAINT.cream, PAINT.grey, T(0.2, 0.2, 0.21), PAINT.oxblood, PAINT.tan, T(0.62, 0.58, 0.5), PAINT.white]), { grime: 0.45 });
   p.iron = mat(L.IRON, T(0.13, 0.13, 0.13), { grime: 0.3 });
   p.frame = rng.weighted([[FRAME.white, 3], [FRAME.brown, 2], [FRAME.black, 1], [FRAME.green, 1]]);
   p.cornice = 'bracket';
@@ -380,6 +383,13 @@ function planTower(p, rng, d) {
   p.frame = skin === 'punched' ? rng.pick([FRAME.alu, FRAME.bronze, FRAME.white]) : skin === 'curtain' ? FRAME.alu : rng.pick([FRAME.alu, FRAME.bronze]);
   p.cellW = skin === 'curtain' ? 1.5 : skin === 'punched' ? rng.float(2.6, 3.4) : skin === 'grid' ? rng.float(1.5, 2.2) : 1.5;
   p.balconies = st === 'midrise_modern' && skin !== 'curtain' && rng.bool(0.5);
+  // per-tower grid: module width, spandrel depth, deep-fin rhythm; some towers notch their corners
+  const th = (k) => hash2(p.index, 21, k);
+  if (skin === 'curtain') p.cellW = 1.2 + th(1) * 1.8;
+  p.spandrel = 0.6 + th(2) * 0.75;
+  p.finEvery = 2 + Math.floor(th(3) * 4);
+  p.finD = 0.18 + th(4) * 0.4;
+  p.notch = st !== 'midrise_modern' && th(5) < 0.55 ? 0.8 + th(6) * 1.0 : 0;
   p.crown = st !== 'midrise_modern' && floorsN > 14 ? rng.weighted([['penthouse', 3], ['stepped', 2.2], ['pyramid', 1.4], ['spire', 0.8], ['slant', 1]]) : 'penthouse';
   p.crownLit = st !== 'midrise_modern' && floorsN > 12 && rng.bool(0.6);
   p.crownMat = rng.pick([mat(L.SLATE, T(0.75, 0.78, 0.82), { grime: 0.2 }), mat(L.PAINT, T(0.42, 0.66, 0.56), { grime: 0.35 }), mat(L.POLISHED, T(0.32, 0.36, 0.42), { grime: 0 })]);
@@ -642,15 +652,31 @@ function windowUnit(E, p, F, s, row, fi, bayI, xa, xb, wy0, wy1, y0, y1, wallR) 
     const sw = ww * 0.5;
     const sm = s.shutters;
     for (const [a, b] of [[xa - sw - 0.04, xa - 0.04], [xb + 0.04, xb + sw + 0.04]]) {
-      f.quadL(F, [[a, wy0, 0.07], [b, wy0, 0.07], [b, wy1, 0.07], [a, wy1, 0.07]], [0, 0, 1], sm, [0, 0, 1, 0, 1, 1, 0, 1]);
-      f.box(F, a, b, wy0, wy1, 0.02, 0.07, withAO(sm, 0.8), 1 | 2 | 4 | 8);
+      // louvered panels recessed between stiles and rails (top, middle, bottom)
+      f.quadL(F, [[a, wy0, 0.06], [b, wy0, 0.06], [b, wy1, 0.06], [a, wy1, 0.06]], [0, 0, 1], sm, [0, 0, 1, 0, 1, 1, 0, 1]);
+      f.box(F, a, b, wy0, wy1, 0.02, 0.06, withAO(sm, 0.8), 1 | 2 | 4 | 8);
+      if (FINE) {
+        const fr = withAO(sm, 1.1), st = Math.min(0.06, (b - a) * 0.12), ym = (wy0 + wy1) / 2;
+        f.box(F, a, a + st, wy0, wy1, 0.06, 0.085, fr, 1 | 2 | 4 | 16);
+        f.box(F, b - st, b, wy0, wy1, 0.06, 0.085, fr, 1 | 2 | 4 | 16);
+        for (const [r0, r1] of [[wy0, wy0 + 0.09], [ym - 0.04, ym + 0.04], [wy1 - 0.07, wy1]]) f.box(F, a + st, b - st, r0, r1, 0.06, 0.085, fr, 4 | 8 | 16);
+        // shutter dog holding it open
+        f.box(F, a < xa ? a - 0.06 : b + 0.02, a < xa ? a - 0.02 : b + 0.06, wy0 + 0.15, wy0 + 0.25, 0, 0.05, E.iron, 1 | 2 | 4 | 16);
+      }
     }
   }
   // window boxes
   if (s.boxes && row.box) {
     const bm = s.boxMat;
-    f.box(F, xa - 0.02, xb + 0.02, wy0 - 0.36, wy0 - 0.1, 0.08, 0.32, bm, 1 | 2 | 4 | 8 | 16);
-    windowBoxPlants(E, p, F, xa, xb, wy0, fi * 31 + bayI);
+    // the box rests on the sill on two iron brackets; dark soil shows at the top edge
+    f.box(F, xa - 0.02, xb + 0.02, wy0 - 0.08, wy0 + 0.17, 0.08, 0.33, bm, 1 | 2 | 8 | 16);
+    f.box(F, xa - 0.02, xb + 0.02, wy0 + 0.17, wy0 + 0.2, 0.3, 0.33, bm, 1 | 2 | 4 | 8 | 16);
+    f.box(F, xa, xb, wy0 + 0.13, wy0 + 0.15, 0.09, 0.3, mat(L.TAR, T(0.32, 0.22, 0.15), { grime: 0.2 }), 4);
+    for (const x of [xa + 0.12, xb - 0.15]) {
+      f.box(F, x, x + 0.03, wy0 - 0.38, wy0 - 0.08, 0, 0.04, E.iron, 1 | 2 | 16);
+      beam(f, F, x + 0.015, wy0 - 0.34, 0.03, x + 0.015, wy0 - 0.1, 0.29, 0.025, E.iron);
+    }
+    windowBoxPlants(E, p, F, xa, xb, wy0 + 0.15, fi * 31 + bayI);
   }
 }
 
@@ -659,10 +685,10 @@ const FLOWERS = [T(1.7, 0.22, 0.22), T(1.85, 0.95, 1.25), T(1.9, 1.9, 1.8), T(1.
 function windowBoxPlants(E, p, F, xa, xb, wy0, salt) {
   const f = E.f;
   const h = (k) => hash2(p.index * 7 + salt, k, 91);
-  f.box(F, xa + 0.03, xb - 0.03, wy0 - 0.1, wy0 + 0.04, 0.1, 0.3, E.foliage, 1 | 2 | 4 | 16);
+  f.box(F, xa - 0.04, xb + 0.04, wy0 - 0.06, wy0 + 0.06, 0.1, 0.37, E.foliage, 1 | 2 | 4 | 16);
   const pal = [FLOWERS[Math.floor(h(1) * FLOWERS.length)], FLOWERS[Math.floor(h(2) * FLOWERS.length)]];
   if (!FINE) {
-    f.box(F, xa + 0.05, xb - 0.05, wy0 + 0.04, wy0 + 0.17, 0.12, 0.28, mat(L.PAINT, pal[0], { grime: 0 }), 1 | 2 | 4 | 16);
+    f.box(F, xa, xb, wy0 + 0.04, wy0 + 0.17, 0.12, 0.34, mat(L.PAINT, pal[0], { grime: 0 }), 1 | 2 | 4 | 16);
     return;
   }
   const leafDark = mat(L.FOLIAGE, T(0.42, 0.52, 0.38), { grime: 0 });
@@ -682,8 +708,8 @@ function windowBoxPlants(E, p, F, xa, xb, wy0, salt) {
   for (let k = 0; k < strands; k++) {
     const sx = xa + 0.08 + h(90 + k) * (xb - xa - 0.16);
     const sw = 0.05 + h(110 + k) * 0.08;
-    const len = 0.25 + h(130 + k) * 0.5;
-    f.quadL(F, [[sx - sw, wy0 - 0.08 - len, 0.335], [sx + sw, wy0 - 0.08 - len * 0.8, 0.335], [sx + sw * 0.8, wy0 - 0.02, 0.335], [sx - sw * 0.8, wy0 - 0.02, 0.335]], [0, 0, 1], leafDark, [0, 0, 1, 0, 1, 1, 0, 1]);
+    const len = 0.35 + h(130 + k) * 0.55;
+    f.quadL(F, [[sx - sw, wy0 - 0.06 - len, 0.345], [sx + sw, wy0 - 0.06 - len * 0.8, 0.345], [sx + sw * 0.8, wy0 + 0.02, 0.38], [sx - sw * 0.8, wy0 + 0.02, 0.38]], [0, 0.3, 0.95], leafDark, [0, 0, 1, 0, 1, 1, 0, 1]);
   }
 }
 
@@ -750,14 +776,20 @@ function storefront(E, p, F, xa, xb, y0, y1, opt) {
   const h = y1 - y0;
   const trim = opt.trim;
   const lod0 = E.lod0;
-  const fasciaB = y1 - 0.95, fasciaT = y1 - 0.12;
+  // per-storefront kit: bulkhead height and finish, glazing pattern, recess and entry depth
+  const kh = (k) => hash2(p.index * 13 + Math.round(xa * 7), k, 313);
+  const fasciaB = y1 - (0.8 + kh(1) * 0.3), fasciaT = y1 - 0.12;
   const glassT = fasciaB;
-  const bulk = 0.5;
-  const recess = 0.14;
+  const bulk = 0.3 + kh(2) * 0.42;
+  const recess = 0.1 + kh(3) * 0.2;
+  const glazing = [7, 6, 0, 4, 7][Math.floor(kh(4) * 5)];
+  const bulkM = kh(5) < 0.45 ? withAO(trim, 0.9) : kh(5) < 0.75 ? mat(L.GRANITE, GRANITE[Math.floor(kh(6) * 4)], { grime: 0.35 }) : mat(L.POLISHED, T(0.25, 0.22, 0.2), { grime: 0.2 });
+  const stype = 1 + (opt.sign >= 0 && E.atlas.shopType ? E.atlas.shopType(opt.sign) : Math.floor(kh(7) * 8));
   const w = xb - xa;
   if (!lod0) {
     f.rect(F, xa, xb, fasciaB, y1, 0.1, trim);
-    const { W, W2 } = winData(p, KIND.shop, 7, opt.frame, 0, recess, { seedOff: xa * 3.1, depth: 6 });
+    const { W, W2 } = winData(p, KIND.shop, glazing, opt.frame, 0, recess, { seedOff: xa * 3.1, depth: 6 });
+    W2[3] = stype;
     W[0] = 0;
     E.w.rect(F, xa, xb, y0, fasciaB, 0.1, xa, y0, [w, h, w, fasciaB - y0], W, W2);
     if (opt.sign >= 0) {
@@ -798,14 +830,20 @@ function storefront(E, p, F, xa, xb, y0, y1, opt) {
   // door position: recessed entrance
   const doorW = Math.min(1.6, w * 0.3);
   const doorX = opt.doorAt === 'left' ? xa + pw + 0.2 : opt.doorAt === 'right' ? xb - pw - 0.2 - doorW : (xa + xb) / 2 - doorW / 2;
-  const dz = -1.0;
+  const dz = -(0.6 + kh(8) * 0.7);
   const g0 = xa + pw, g1 = xb - pw;
   // bulkheads + display glass left/right of the entrance
-  const { W, W2 } = winData(p, opt.kind ?? KIND.shop, 7, opt.frame, 0, recess, { seedOff: xa * 3.1, depth: 6 });
+  const { W, W2 } = winData(p, opt.kind ?? KIND.shop, glazing, opt.frame, 0, recess, { seedOff: xa * 3.1, depth: 6 });
+  if ((opt.kind ?? KIND.shop) === KIND.shop) W2[3] = stype;
   const panes = [[g0, doorX], [doorX + doorW, g1]];
   for (const [a, b] of panes) {
     if (b - a < 0.3) continue;
-    f.box(F, a, b, y0, y0 + bulk, -recess, 0.0, withAO(trim, 0.9), 4 | 16);
+    f.box(F, a, b, y0, y0 + bulk, -recess, 0.0, bulkM, 4 | 16);
+    // raised panel moldings on the bulkhead
+    if (FINE && bulk > 0.4 && b - a > 0.6) {
+      const n = Math.max(1, Math.round((b - a) / 0.9)), pw2 = (b - a - 0.16) / n;
+      for (let k = 0; k < n; k++) f.box(F, a + 0.08 + k * pw2 + 0.05, a + 0.08 + (k + 1) * pw2 - 0.05, y0 + 0.1, y0 + bulk - 0.1, 0, 0.025, bulkM, 1 | 2 | 4 | 8 | 16);
+    }
     f.box(F, a, b, y0 + bulk - 0.05, y0 + bulk + 0.02, -recess, 0.05, trim, 4 | 16 | 1 | 2);
     const Wl = [bulk, W[1] + a * 0.37, W[2], W[3]];
     E.w.rect(F, a, b, y0 + bulk, glassT, -recess, a, y0, [b - a, h, b - a, glassT - y0 - bulk], Wl, W2);
@@ -822,20 +860,45 @@ function storefront(E, p, F, xa, xb, y0, y1, opt) {
   const Fr = F.sub(doorX + doorW, 0, 0, Math.PI / 2);
   E.w.rect(Fr, 0, -dz, y0 + bulk, glassT, 0, 0, y0, [-dz, h, -dz, glassT - y0 - bulk], [bulk, sideW[1] + 2.2, sideW[2], sideW[3]], W2);
   f.box(Fr, 0, -dz, y0, y0 + bulk, -0.05, 0, trim, 16);
+  // dark vestibule panel behind the glass door so nothing shows through the frame gaps
+  f.rect(F, doorX - 0.02, doorX + doorW + 0.02, y0, glassT + 0.02, dz - 0.03, mat(L.TAR, T(0.12, 0.11, 0.1), { grime: 0 }));
   // glass door + transom
   const Wd = [0.05, W[1] + 9.1, opt.kind ?? KIND.shop, flagsOf(5, opt.frame)];
   E.w.rect(F, doorX, doorX + doorW, y0, glassT, dz, doorX, y0, [doorW, h, doorW - 0.02, glassT - y0 - 0.05], Wd, W2);
   // awning
   if (opt.awning >= 0) {
+    // awning styles: classic slope, shallow shade, deep retractable, or a rounded dome canopy
+    const style = Math.floor(kh(9) * 4);
     const ax0 = xa + 0.05, ax1 = xb - 0.05;
-    const top = fasciaB - 0.02, proj = 1.35, drop = 0.62, val = 0.26;
+    const top = fasciaB - 0.02;
+    const proj = [1.35, 0.85, 1.75, 1.1][style], drop = [0.62, 0.32, 0.72, 0.75][style], val = [0.26, 0.18, 0.34, 0.12][style];
     const uv = E.atlas.awning(opt.awning);
     const vSplit = uv[1] + (uv[3] - uv[1]) * 0.25;
-    sb.quadL(F, [[ax0, top - drop, proj], [ax1, top - drop, proj], [ax1, top, 0.02], [ax0, top, 0.02]], [0, 0.9, 0.43], [uv[0], vSplit, uv[2], uv[3]], 0);
-    sb.quadL(F, [[ax0, top - drop - val, proj], [ax1, top - drop - val, proj], [ax1, top - drop, proj], [ax0, top - drop, proj]], [0, 0, 1], [uv[0], uv[1], uv[2], vSplit], 0);
-    for (const [x, sgn] of [[ax0, -1], [ax1, 1]]) {
-      sb.quadL(F, [[x, top - drop - val, proj], [x, top, 0.02], [x, top, 0.02], [x, top - drop, proj]], [sgn, 0, 0], [uv[0], uv[1], uv[0] + 0.02, vSplit], 0);
+    if (style === 3) {
+      // dome: three facets curving down from the wall to the valance
+      const prof = [[0.02, top], [proj * 0.45, top - drop * 0.12], [proj * 0.85, top - drop * 0.45], [proj, top - drop]];
+      for (let k = 0; k < 3; k++) {
+        const [za, ya] = prof[k + 1], [zb, yb] = prof[k];
+        const v0 = vSplit + ((uv[3] - vSplit) * k) / 3, v1 = vSplit + ((uv[3] - vSplit) * (k + 1)) / 3;
+        const nz = yb - ya, ny = za - zb, nl = Math.hypot(nz, ny);
+        sb.quadL(F, [[ax0, ya, za], [ax1, ya, za], [ax1, yb, zb], [ax0, yb, zb]], [0, ny / nl, nz / nl], [uv[0], v0, uv[2], v1], 0);
+        for (const [x, sgn] of [[ax0, -1], [ax1, 1]]) sb.quadL(F, [[x, ya, za], [x, yb, zb], [x, yb, zb], [x, top - drop, 0.02]], [sgn, 0, 0], [uv[0], uv[1], uv[0] + 0.02, vSplit], 0);
+      }
+    } else {
+      sb.quadL(F, [[ax0, top - drop, proj], [ax1, top - drop, proj], [ax1, top, 0.02], [ax0, top, 0.02]], [0, 0.9, 0.43], [uv[0], vSplit, uv[2], uv[3]], 0);
+      for (const [x, sgn] of [[ax0, -1], [ax1, 1]]) {
+        sb.quadL(F, [[x, top - drop - val, proj], [x, top, 0.02], [x, top, 0.02], [x, top - drop, proj]], [sgn, 0, 0], [uv[0], uv[1], uv[0] + 0.02, vSplit], 0);
+      }
     }
+    sb.quadL(F, [[ax0, top - drop - val, proj], [ax1, top - drop - val, proj], [ax1, top - drop, proj], [ax0, top - drop, proj]], [0, 0, 1], [uv[0], uv[1], uv[2], vSplit], 0);
+    // tubular frame: front bar along the hem, side arms back to the wall, a head rail at the wall
+    if (lod0) {
+      f.box(F, ax0, ax1, top - drop - 0.03, top - drop + 0.02, proj - 0.03, proj + 0.01, E.iron, 1 | 2 | 4 | 8 | 16);
+      f.box(F, ax0 - 0.03, ax1 + 0.03, top - 0.02, top + 0.06, 0, 0.07, E.iron, 1 | 2 | 4 | 8 | 16);
+      for (const x of [ax0 + 0.01, ax1 - 0.01]) beam(f, F, x, top + 0.02, 0.03, x, top - drop, proj - 0.02, 0.03, E.iron);
+    }
+    // iron arms under deep awnings
+    if (lod0 && style === 2) for (const x of [ax0 + 0.08, ax1 - 0.08]) beam(f, F, x, top - drop - 0.02, proj - 0.05, x, top - drop - 0.75, 0.04, 0.03, E.iron);
     if (E.px) {
       const yf = top - drop - val * 0.7, yb = top - 0.06, pz = proj - 0.03;
       const ring = (d) => [[ax0, yf + d, pz], [ax1, yf + d, pz], [ax1, yb + d, 0.05], [ax0, yb + d, 0.05]];
@@ -846,10 +909,15 @@ function storefront(E, p, F, xa, xb, y0, y1, opt) {
   if (opt.blade >= 0 && lod0) {
     const bx = opt.doorAt === 'left' ? xb - 0.35 : xa + 0.35;
     const by = y1 + 0.35;
-    f.box(F, bx - 0.02, bx + 0.02, by + 0.5, by + 0.55, 0, 1.05, E.iron, 63);
-    f.box(F, bx - 0.02, bx + 0.02, by - 0.3, by + 0.55, 0, 0.06, E.iron, 63);
+    // wall plate, arm with a diagonal brace, and a framed double-sided panel hanging from two links
+    f.box(F, bx - 0.05, bx + 0.05, by - 0.3, by + 0.62, 0, 0.03, E.iron, 63);
+    f.box(F, bx - 0.02, bx + 0.02, by + 0.5, by + 0.55, 0, 1.0, E.iron, 63);
+    beam(f, F, bx, by - 0.15, 0.03, bx, by + 0.5, 0.6, 0.025, E.iron);
+    for (const z of [0.36, 0.86]) f.box(F, bx - 0.008, bx + 0.008, by + 0.4, by + 0.5, z - 0.008, z + 0.008, E.iron, 1 | 2 | 16 | 32);
     const Fb = F.sub(bx, 0, 0, -Math.PI / 2);
-    sb.rect(Fb, 0.25, 1.0, by - 0.25, by + 0.5, 0, E.atlas.blade(opt.blade), 1);
+    f.box(Fb, 0.27, 0.95, by - 0.22, by + 0.42, -0.025, 0.025, mat(L.PAINT, T(0.06, 0.06, 0.06), { grime: 0.2 }), 63);
+    sb.rect(Fb, 0.3, 0.92, by - 0.19, by + 0.39, 0.027, E.atlas.blade(opt.blade), 1);
+    sb.rect(Fb.back(0, 0), -0.92, -0.3, by - 0.19, by + 0.39, 0.027, E.atlas.blade(opt.blade), 1);
   }
 }
 
@@ -924,7 +992,7 @@ function emitRowhouse(p, E) {
     xa: doorCx - doorW / 2,
     xb: doorCx + doorW / 2,
     top: Math.min(dfl.y1 - 0.15, doorTop + 0.15),
-    fn: (E2, F2, xa, xb, y0, yt) => doorway(E2, p, F2, xa, xb, brown ? y0 : y0 + 0.62, yt, spec),
+    fn: (E2, F2, xa, xb, y0, yt) => doorway(E2, p, F2, xa, xb, brown ? y0 : y0 + p.stoop.rise, yt, spec),
   });
   if (shopOn) {
     const sfi = 0;
@@ -939,7 +1007,7 @@ function emitRowhouse(p, E) {
       if (c) storefront(E, p, F, c.xa, c.xb, 0, c.top, { trim: p.trim, wall: p.wall, sign: signIdx, frame: FRAME.black, awning: -1, blade: -1 });
     }
     // door hint
-    if (!fedShop) f.rect(F, doorCx - doorW / 2, doorCx + doorW / 2, dfl.y0 + (brown ? 0 : 0.6), doorTop, 0.12, mat(L.DOOR, p.doorColor, { grime: 0.1 }));
+    if (!fedShop) f.rect(F, doorCx - doorW / 2, doorCx + doorW / 2, dfl.y0 + (brown ? 0 : p.stoop.rise), doorTop, 0.12, mat(L.DOOR, p.doorColor, { grime: 0.1 }));
   }
 
   // ---- bow / bay front ----
@@ -956,7 +1024,7 @@ function emitRowhouse(p, E) {
   const cv = hash2(p.index, 5, 77);
   const brickWall = isBrick(p.wall.layer);
   const ctype = brown ? (brickWall && cv < 0.3 ? 'corbel' : cv < 0.82 ? 'bracket' : 'stone') : brickWall && cv < 0.35 ? 'corbel' : 'simple';
-  const prof = ctype === 'stone' ? PROFILES.stone.map(([z, y]) => [z * 0.75, y * 0.72]) : PROFILES[ctype];
+  const prof = ctype === 'stone' ? PROFILES.stone.map(([z, y]) => [z * 0.75, y * 0.72]) : ctype === 'simple' ? PROFILES.simple.map(([z, y]) => [z * 1.7, y * 1.75]) : !brown && ctype === 'corbel' ? PROFILES.corbel.map(([z, y]) => [z * 1.3, y * 1.3]) : PROFILES[ctype];
   const corniceY = H - prof[prof.length - 1][1];
   const cm = ctype === 'corbel' ? p.wall : brown ? p.trim : mat(L.PAINT, hash2(p.index, 6, 3) < 0.7 ? PAINT.white : PAINT.cream, { grime: 0.3 });
   const caps = (p.neighborL >= H - 0.2 ? 0 : 1) | (p.neighborR >= H - 0.2 ? 0 : 2);
@@ -976,7 +1044,9 @@ function emitRowhouse(p, E) {
       // sawtooth (diagonal header) course under the corbel steps
       if (FINE) for (let x = 0.1; x < W - 0.1; x += 0.24) f.box(F, x, x + 0.12, corniceY - 0.3, corniceY - 0.06, 0, 0.07, cm, 1 | 2 | 8 | 16);
     } else if (ctype === 'simple') {
-      if (FINE) for (let x = 0.1; x < W - 0.1; x += 0.16) f.box(F, x, x + 0.08, corniceY + 0.12, corniceY + 0.2, 0.06, 0.15, cm, 1 | 2 | 8 | 16);
+      // modillion blocks under the soffit, dentils below them
+      for (let x = 0.2; x < W - 0.15; x += 0.42) f.box(F, x, x + 0.11, corniceY + 0.36, corniceY + 0.5, 0.1, 0.36, cm, 1 | 2 | 8 | 16);
+      if (FINE) for (let x = 0.1; x < W - 0.1; x += 0.16) f.box(F, x, x + 0.08, corniceY + 0.2, corniceY + 0.3, 0.1, 0.2, cm, 1 | 2 | 8 | 16);
     } else {
       if (FINE) for (let x = 0.15; x < W - 0.1; x += 0.22) f.box(F, x, x + 0.1, corniceY + 0.44, corniceY + 0.52, 0.12, 0.2, cm, 1 | 2 | 8 | 16);
     }
@@ -1017,6 +1087,8 @@ function doorway(E, p, F, xa, xb, ys, yt, spec) {
   f.quadL(F, [[xb, ys, -rd], [xb, ys, 0], [xb, yt, 0], [xb, yt, -rd]], [-1, 0, 0], wallR, [0, ys, rd, ys, rd, yt, 0, yt]);
   f.quadL(F, [[xa, yt, -rd], [xb, yt, -rd], [xb, yt, 0], [xa, yt, 0]], [0, -1, 0], wallR, [xa, 0, xb, 0, xb, rd, xa, rd]);
   f.quadL(F, [[xa, ys, 0], [xb, ys, 0], [xb, ys, -rd], [xa, ys, -rd]], [0, 1, 0], withAO(spec.stone || spec.wall, 0.8), [xa, 0, xb, 0, xb, rd, xa, rd]);
+  // dark back panel so no gap above or beside the leaves ever shows into the building
+  f.rect(F, xa, xb, ys, yt, -rd - 0.02, mat(L.TAR, T(0.1, 0.09, 0.08), { grime: 0 }));
   // door leaves (double door on brownstones)
   const leaves = brown && w > 1.2 ? 2 : 1;
   const lw = w / leaves;
@@ -1388,7 +1460,7 @@ function emitStoop(E, p, F, doorCx, doorW) {
       f.box(F, sx0 - 0.05 + k * 0.03, sx1 + 0.05 - k * 0.03, 0, (k + 1) * rH, 0, z1, stoneM, 1 | 2 | 4 | 16);
     }
     const iron = E.iron;
-    if (hash2(p.index, 11, 2) < 0.7) {
+    {
       for (const x of [sx0 - 0.02, sx1 + 0.02]) {
         beam(f, F, x, rH + 0.85, n * tread - 0.05, x, rise + 0.85, 0.05, 0.04, iron);
         f.box(F, x - 0.025, x + 0.025, rH, rH + 0.9, n * tread - 0.08, n * tread - 0.03, iron, 63);
@@ -1398,8 +1470,30 @@ function emitStoop(E, p, F, doorCx, doorW) {
         }
       }
     }
-    // boot scraper / foot lamp omitted; granite sill strip at the base
+    // granite water table at the base
     f.box(F, 0, p.W, 0, 0.45, 0, 0.04, mat(L.GRANITE, GRANITE[0], { grime: 0.5 }), 4 | 16 | 1 | 2);
+    // basement areaway: railed lightwell along the facade with low basement windows behind it
+    if (p.areaway) {
+      const az = 1.0;
+      const spans = [[0.08, sx0 - 0.12], [sx1 + 0.12, p.W - 0.08]].filter(([a, b]) => b - a > 0.8);
+      for (const [a, b] of spans) {
+        f.box(F, a, b, 0, 0.14, az - 0.06, az + 0.06, stoneM, 1 | 2 | 4 | 16 | 32);
+        railing(f, F, a + 0.02, b - 0.02, 0.14, az, 0.92, iron, 0.12);
+        railingZ(f, F, a + 0.02, 0.05, az, 0.14, 0.92, iron, 0.12);
+        railingZ(f, F, b - 0.02, 0.05, az, 0.14, 0.92, iron, 0.12);
+        f.quadL(F, [[a, 0.015, az - 0.06], [b, 0.015, az - 0.06], [b, 0.015, 0.05], [a, 0.015, 0.05]], [0, 1, 0], mat(L.TAR, T(0.18, 0.17, 0.16), { grime: 0.5 }), [0, 0, b - a, 0, b - a, 1, 0, 1]);
+        // half-sunk basement windows under the bays
+        for (let i = 0; i < p.bay.n; i++) {
+          if (i === p.doorBay) continue;
+          const xc = p.bay.x0 + (i + 0.5) * p.bay.cell, ww = Math.min(p.ww, 1.0);
+          if (xc - ww / 2 < a || xc + ww / 2 > b) continue;
+          const { W, W2 } = winData(p, KIND.res, 2, p.frame, 11, 0.12, {});
+          W[0] = 0;
+          f.box(F, xc - ww / 2 - 0.08, xc + ww / 2 + 0.08, 0.66, 0.78, 0, 0.05, stoneM, 1 | 2 | 4 | 8 | 16);
+          E.w.rect(F, xc - ww / 2, xc + ww / 2, 0.08, 0.64, 0.045, xc - ww / 2, 0.08, [ww, 0.56, ww, 0.56], W, W2);
+        }
+      }
+    }
   }
 }
 
@@ -1596,7 +1690,11 @@ function emitBlock(p, E) {
   if (p.fireEscape && lod0) fireEscape(E, p, F, floors);
   else if (p.fireEscape) {
     const xa = bay.x0 + p.fireEscape.b0 * bay.cell + 0.15, xb = bay.x0 + (p.fireEscape.b1 + 1) * bay.cell - 0.15;
-    for (const fl of floors) if (fl.fi > 0) f.box(F, xa, xb, fl.y0 - 0.05, fl.y0 + 0.95, 0.85, 0.9, E.iron, 16);
+    for (const fl of floors) {
+      if (fl.fi <= 0) continue;
+      f.box(F, xa, xb, fl.y0 - 0.06, fl.y0, 0.05, 0.9, E.iron, 1 | 2 | 4 | 8 | 16);
+      f.box(F, xa, xb, fl.y0 + 0.1, fl.y0 + 0.95, 0.88, 0.9, mat(L.GRILLE, T(0.28, 0.28, 0.29), { grime: 0.3 }), 16);
+    }
   }
   if (p.portico && lod0) portico(E, p, F, floors);
   massWalls(E, p, F, W, D, H);
@@ -1670,18 +1768,32 @@ function groundBase(E, p, F, xa, xb, y0, yt, spec) {
 function fireEscape(E, p, F, floors) {
   const f = E.f;
   const iron = E.iron;
+  const grate = mat(L.GRILLE, T(0.28, 0.28, 0.29), { grime: 0.3 });
   const bay = p.bay;
   const xa = bay.x0 + p.fireEscape.b0 * bay.cell + 0.1, xb = bay.x0 + (p.fireEscape.b1 + 1) * bay.cell - 0.1;
   const dep = 0.95;
   const ups = floors.filter((fl) => fl.fi > 0);
   for (let k = 0; k < ups.length; k++) {
     const y = ups[k].y0 + 0.05;
-    // platform grate
-    f.box(F, xa, xb, y - 0.05, y, 0.02, dep, iron, 63);
-    // front + side rails
-    railing(f, F, xa, xb, y, dep - 0.02, 0.95, iron, 0.22);
-    railingZ(f, F, xa + 0.02, 0.05, dep, y, 0.95, iron, 0.25);
-    railingZ(f, F, xb - 0.02, 0.05, dep, y, 0.95, iron, 0.25);
+    // platform grate with an edge angle
+    f.box(F, xa, xb, y - 0.07, y, 0.02, dep, grate, 63);
+    f.box(F, xa - 0.02, xb + 0.02, y - 0.12, y + 0.02, dep - 0.03, dep + 0.01, iron, 63);
+    // front + side rails (near cells: bars; mid-distance cells: a see-through mesh panel)
+    if (FINE) {
+      railing(f, F, xa, xb, y, dep - 0.02, 0.95, iron, 0.22);
+      railingZ(f, F, xa + 0.02, 0.05, dep, y, 0.95, iron, 0.25);
+      railingZ(f, F, xb - 0.02, 0.05, dep, y, 0.95, iron, 0.25);
+    } else {
+      f.box(F, xa, xb, y + 0.9, y + 0.95, dep - 0.04, dep, iron, 63);
+      f.box(F, xa, xb, y + 0.1, y + 0.9, dep - 0.025, dep - 0.015, grate, 16 | 32);
+      for (const x of [xa + 0.02, xb - 0.02]) f.box(F, x - 0.02, x + 0.02, y, y + 0.95, 0.05, dep, grate, 1 | 2 | 4);
+    }
+    // drop ladder under the lowest platform
+    if (k === 0) {
+      const lx = xa + 0.25;
+      for (const x of [lx, lx + 0.42]) f.box(F, x - 0.02, x + 0.02, y - 2.3, y - 0.07, dep - 0.12, dep - 0.08, iron, 63);
+      for (let ry = y - 2.2; ry < y - 0.2; ry += 0.3) f.box(F, lx, lx + 0.42, ry - 0.015, ry + 0.015, dep - 0.115, dep - 0.085, iron, 1 | 2 | 4 | 8 | 16 | 32);
+    }
     // brackets under the platform
     for (const x of [xa + 0.1, xb - 0.1]) beam(f, F, x, y - 0.05, dep - 0.1, x, y - 0.6, 0.02, 0.04, iron);
     // stair down to the platform below
@@ -1898,13 +2010,20 @@ function towerFace(E, p, Ff, len, t, ti, side, exposed) {
     const pw = 0.9;
     const n = Math.max(1, Math.round(len / 6));
     const cell = len / n;
-    const shopOn = !!p.shop && side === 'front';
+    const shopOn = (!!p.shop || p.retail) && side !== 'back';
+    const entry = Math.floor(n / 2);
     for (let i = 0; i < n; i++) {
       const xa = i * cell + pw / 2, xb = (i + 1) * cell - pw / 2;
       if (lod0) f.box(Ff, i * cell - pw / 2, i * cell + pw / 2, 0, bh, 0, 0.25, p.base, 1 | 2 | 16);
-      if (shopOn && i % 2 === 1) {
-        storefront(E, p, Ff, xa, xb, 0, bh, { trim: p.base, wall: p.base, sign: pickSign(E, { ...p, index: p.index + i * 5 }), awning: -1, blade: -1, frame: FRAME.bronze, doorAt: 'center', kind: KIND.resto });
+      if (shopOn && i !== entry && (i + ti) % 3 !== 2 && xb - xa > 2.5) {
+        const si = pickSign(E, { ...p, index: p.index + i * 5 + (side === 'front' ? 0 : 17) });
+        const aw = hash2(p.index + i, 31, 7) < 0.35 ? Math.floor(hash2(p.index + i, 31, 8) * 7) : -1;
+        storefront(E, p, Ff, xa, xb, 0, bh, { trim: p.base, wall: p.base, sign: si, awning: aw, blade: -1, frame: FRAME.bronze, doorAt: i % 2 ? 'left' : 'right', kind: KIND.shop });
         continue;
+      }
+      if (lod0 && i === entry && side === 'front') {
+        // entrance canopy over the lobby doors
+        f.box(Ff, xa - 0.3, xb + 0.3, bh - 1.25, bh - 1.0, 0, 2.4, p.skin === 'curtain' ? p.mullion : p.base, 63);
       }
       const { W, W2 } = winData(p, KIND.hall, 7, p.frame, 40 + i, 0.3, { litP: 1, depth: 9 });
       W[0] = 0;
@@ -1924,6 +2043,16 @@ function towerFace(E, p, Ff, len, t, ti, side, exposed) {
       return;
     }
   }
+  const c = p.notch && len > 12 ? p.notch : 0;
+  if (c > 0) {
+    // re-entrant corners: the skin stops short of each corner and a recessed strip turns it
+    const nm = withAO(p.skin === 'curtain' ? p.mullion : p.clad, 0.55);
+    f.rect(Ff, 0, c, yStart, y1, -c, nm);
+    f.rect(Ff, len - c, len, yStart, y1, -c, nm);
+    f.quadL(Ff, [[0, yStart, -c], [c, yStart, -c], [c, yStart, 0], [0, yStart, 0]], [0, -1, 0], nm, [0, 0, c, 0, c, c, 0, c]);
+    towerSkin(E, p, Ff.sub(c, 0, 0), len - 2 * c, yStart, y1, t.skin, ti, side, false);
+    return;
+  }
   towerSkin(E, p, Ff, len, yStart, y1, t.skin, ti, side, false);
 }
 
@@ -1938,21 +2067,24 @@ function towerSkin(E, p, Ff, len, ya, yb, skin, ti, side, podium) {
   if (skin === 'curtain') {
     const nC = Math.max(1, Math.round(len / p.cellW));
     const cw = len / nC;
-    const sp = 0.9;
-    const { W, W2 } = winData(p, kind, 8, p.frame, seedOff, 0, { solid: 1, tint: p.glassTint, depth: 8 });
+    const sp = Math.min(p.spandrel ?? 0.9, cellH * 0.4);
+    const fe = p.finEvery ?? 3;
+    // pattern 8 + k: curtain wall whose deep fins fall every (k + 2) modules (LOD1 draws them in the shader)
+    const { W, W2 } = winData(p, kind, 8 + Math.min(3, fe - 2), p.frame, seedOff, 0, { solid: 1, tint: p.glassTint, depth: 8 });
     W[0] = sp;
     E.w.rect(Ff, 0, len, ya, yb, 0, 0, ya, [cw, cellH, cw, cellH - sp], W, W2);
     if (lod0) {
       for (let i = 0; i <= nC; i++) {
         const x = i * cw;
-        f.box(Ff, x - 0.04, x + 0.04, ya, yb, 0, i % 3 === 0 ? 0.32 : 0.14, p.mullion, 1 | 2 | 16);
+        const deep = i % fe === 0;
+        f.box(Ff, x - (deep ? 0.06 : 0.035), x + (deep ? 0.06 : 0.035), ya, yb, 0, deep ? p.finD ?? 0.32 : 0.12, p.mullion, 1 | 2 | 16);
       }
       for (let k = 1; k < nF; k++) f.box(Ff, 0, len, ya + k * cellH - 0.04, ya + k * cellH + 0.04, 0, 0.06, p.mullion, 4 | 8 | 16);
     }
     return;
   }
   if (skin === 'ribbon') {
-    const sp = 1.05;
+    const sp = Math.min(0.85 + (p.spandrel ?? 0.9) * 0.4, cellH * 0.45);
     const { W, W2 } = winData(p, kind, 6, p.frame, seedOff, 0.3, { solid: 1, tint: p.glassTint });
     W[0] = sp;
     E.w.rect(Ff, 0, len, ya, yb, -0.3, 0, ya, [len, cellH, len, cellH - sp], W, W2);
@@ -2059,7 +2191,7 @@ export function colliders(p) {
   } else {
     add(0, p.W, 0, p.top, -p.Dm, 0);
     if (p.bow) add(0.3, p.W - 0.3, 0, p.floors[p.bow.top].y1, 0, p.bow.proj * 0.9);
-    if (p.stoop && p.fam === 'row') {
+    if (p.stoop && p.fam === 'row' && !p.shop) {
       const cx = p.bay.x0 + (p.doorBay + 0.5) * p.bay.cell;
       const sw = 1.6;
       if (p.brown) {

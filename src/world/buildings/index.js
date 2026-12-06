@@ -23,6 +23,8 @@ const REGION = 4;
 const LOD0_DIST = { low: 150, medium: 210, high: 270, ultra: 380 };
 // LOD0 cells nearer than this get the fine detail pass (balusters, pickets, plants, dentils)
 const FINE_DIST = { low: 0, medium: 90, high: 125, ultra: 170 };
+// cells this close (camera to cell bounds) cast detailed facade shadows into the first cascade
+const NEAR_CAST_DIST = 25;
 
 export async function createBuildings(ctx, onProgress = () => {}) {
   const q = ctx.quality.settings;
@@ -145,6 +147,19 @@ export async function createBuildings(ctx, onProgress = () => {}) {
     }
     return E;
   }
+  function nearCascadeOnly(renderer, object, camera, shadowCamera, geometry) {
+    const sun = ctx.sky?.sun;
+    if (sun && shadowCamera !== sun.shadow.getCamera(0)) {
+      object.userData.bldDraw = geometry.drawRange.count;
+      geometry.drawRange.count = 0;
+    }
+  }
+  function restoreDrawRange(renderer, object, camera, shadowCamera, geometry) {
+    if (object.userData.bldDraw !== undefined) {
+      geometry.drawRange.count = object.userData.bldDraw;
+      object.userData.bldDraw = undefined;
+    }
+  }
   function toGroup(E, lod1) {
     const g = new THREE.Group();
     g.matrixAutoUpdate = false;
@@ -155,6 +170,14 @@ export async function createBuildings(ctx, onProgress = () => {}) {
       m.castShadow = lod1 || !E.px;
       m.receiveShadow = true;
       if (lod1) m.customDepthMaterial = M.depth1;
+      else {
+        // the nearest cells also cast their real detail (window reveals, sills, railings), but only
+        // into the first cascade; updateLOD toggles castShadow by distance
+        m.userData.shadowClass = 'cascades';
+        m.onBeforeShadow = nearCascadeOnly;
+        m.onAfterShadow = restoreDrawRange;
+        g.userData.facade = m;
+      }
       m.matrixAutoUpdate = false;
       g.add(m);
     }
@@ -282,6 +305,7 @@ export async function createBuildings(ctx, onProgress = () => {}) {
     for (const c of cells.values()) {
       const d = cellDist(c, cam);
       c.dist = d;
+      if (c.lod0?.userData.facade) c.lod0.userData.facade.castShadow = d < NEAR_CAST_DIST;
       const want = dbg !== 'lod1' && d < lod0Dist + (c.shown ? 25 : 0);
       c.want = want;
       c.wantFine = want && d < fineDist + (c.fine ? 15 : 0);

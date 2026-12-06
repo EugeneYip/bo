@@ -304,26 +304,39 @@ function drawBlade(g, x, y, S, icon, scheme, label) {
 function drawAwning(g, x, y, S, kind) {
   g.save();
   g.translate(x, y);
+  // [ground, stripe, stripe count]: mostly solid canvas, a couple of striped ones
   const pals = [
-    ['#b3241f', '#f3ede0'],
-    ['#1f4d33', '#f3ede0'],
-    ['#1b2a4a', '#f3ede0'],
-    ['#151515', '#ece6d8'],
-    ['#2c5b3e', null],
-    ['#6b1a22', null],
-    ['#14233f', null],
+    ['#b3241f', '#f3ede0', 8],
+    ['#1f4d33', null, 0],
+    ['#1b2a4a', null, 0],
+    ['#151515', null, 0],
+    ['#2c5b3e', '#e8e0c8', 16],
+    ['#6b1a22', null, 0],
+    ['#9a8158', null, 0],
   ];
-  const [c1, c2] = pals[kind];
+  const [c1, c2, n] = pals[kind];
   g.fillStyle = c1;
   g.fillRect(0, 0, S, S);
   if (c2) {
     g.fillStyle = c2;
-    const n = 8;
     for (let i = 0; i < n; i++) if (i % 2) g.fillRect((i * S) / n, 0, S / n, S);
   }
-  // valance band (bottom quarter of the cell maps to the vertical flap)
+  // valance band (bottom quarter of the cell maps to the vertical flap): hem line + scalloped edge
   g.fillStyle = 'rgba(0,0,0,0.18)';
   g.fillRect(0, S * 0.75, S, 2);
+  g.fillStyle = 'rgba(255,255,255,0.22)';
+  g.fillRect(0, S * 0.79, S, 3);
+  if (kind % 2 === 0) {
+    g.save();
+    g.globalCompositeOperation = 'destination-out';
+    const n = 8, r = S / n / 2;
+    for (let i = 0; i < n; i++) {
+      g.beginPath();
+      g.arc((i + 0.5) * (S / n), S + r * 0.35, r, 0, Math.PI * 2);
+      g.fill();
+    }
+    g.restore();
+  }
   // fabric weave noise
   const img = g.getImageData(0, 0, S, S);
   const d = img.data;
@@ -336,6 +349,18 @@ function drawAwning(g, x, y, S, kind) {
   }
   g.putImageData(img, 0, 0);
   g.restore();
+}
+
+/** Interior merchandise type from a shop's name and tagline. */
+function shopTypeOf(t) {
+  if (/Barber/.test(t)) return 7;
+  if (/Book|Stationer|Paper/.test(t)) return 6;
+  if (/Pharmacy|Optical|Hardware|Cleaners|EYE/.test(t)) return 5;
+  if (/Antique|Silversmith|JEWELRY|Gallery/.test(t)) return 4;
+  if (/Bakery|Forno|Sweets|BUNS|Bagels|Donuts|CANNOLI/.test(t)) return 3;
+  if (/Florist|Market|PRODUCE|FLOWERS/.test(t)) return 2;
+  if (/Coffee|Café|Tea|Kettle|Gelat|Bar|Tavern|Pub|Ristorante|Osteria|Enoteca|Chowder|Fish|Oyster|Noodle|Dim Sum|Dumpling|Lantern|Jade/.test(t)) return 1;
+  return 0;
 }
 
 /**
@@ -358,7 +383,7 @@ export function createSignAtlas(size = 2048, anisotropy = 8) {
     if (theme === 'chinatown') scheme = [['#8a1010', '#f6d36a', '#f6d36a', 'serif', 'gold'], ['#101010', '#ff4040', '#ffcc33', 'sans', 'neon'], ['#0f3b2a', '#f2d48a', '#f2d48a', 'serif', 'gold']][i % 3];
     const x = (i % 4) * 512, y = Math.floor(i / 4) * 128;
     drawFascia(g, x + 4, y + 4, 504, 120, name, sub, scheme, rng.next());
-    all.push({ theme, name });
+    all.push({ theme, name, type: shopTypeOf(name + ' ' + sub) });
     themed[theme].push(i);
   }
   const bladeIcons = [];
@@ -392,6 +417,8 @@ export function createSignAtlas(size = 2048, anisotropy = 8) {
     lamp: rect(7 * 256, 1792, 256, 256, 60),
     themed,
     bladeIcons,
+    /** interior type for a fascia index (see shopWallC in materials.js): 0..7 */
+    shopType: (i) => (all[i] ? all[i].type : 0),
     dispose() {
       tex.dispose();
     },

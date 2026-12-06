@@ -172,8 +172,19 @@ export function makeFootprints(lots) {
   }
   // any leftover cycles
   for (let i = 0; i < L.length; i++) if (!seen[i]) subdivide([L[i]], runId++, out);
-  return out;
+  // keep generic buildings out of landmark settings that are wider than the landmark footprint
+  const inEnvelope = (x, z) => ENVELOPES.some((e) => x > e.x0 && x < e.x1 && z > e.z0 && z < e.z1);
+  return out.filter((f) => {
+    for (const [u, v] of [[0, 0], [1, 0], [0, 1], [1, 1], [0.5, 0.5]]) {
+      const x = f.ox + f.rx * f.width * u - f.nx * f.depth * v, z = f.oz + f.rz * f.width * u - f.nz * f.depth * v;
+      if (inEnvelope(x, z)) return false;
+    }
+    return true;
+  });
 }
+
+// open settings around landmarks (world x/z rectangles): Killian Court in front of the MIT dome
+const ENVELOPES = [{ x0: -1010, x1: -890, z0: -740, z1: -600 }];
 
 function subdivide(chain, runId, out) {
   const f = chain[0];
