@@ -175,7 +175,7 @@ export function makeFootprints(lots) {
   // keep generic buildings out of landmark settings that are wider than the landmark footprint
   const inEnvelope = (x, z) => ENVELOPES.some((e) => x > e.x0 && x < e.x1 && z > e.z0 && z < e.z1);
   return out.filter((f) => {
-    for (const [u, v] of [[0, 0], [1, 0], [0, 1], [1, 1], [0.5, 0.5]]) {
+    for (const [u, v] of SAMPLE_UV) {
       const x = f.ox + f.rx * f.width * u - f.nx * f.depth * v, z = f.oz + f.rz * f.width * u - f.nz * f.depth * v;
       if (inEnvelope(x, z)) return false;
     }
@@ -183,8 +183,34 @@ export function makeFootprints(lots) {
   });
 }
 
+// corners, edge midpoints and center of a footprint (u along the front, v into the depth)
+const SAMPLE_UV = [[0, 0], [1, 0], [0, 1], [1, 1], [0.5, 0.5], [0.5, 0], [0, 0.5], [1, 0.5], [0.5, 1]];
+
+/**
+ * True when a planned building (footprint + roof height) would rise above a landmark's roofline as
+ * seen from that landmark's main viewpoint (tested over the whole footprint).
+ */
+export function blocksSightline(f, top) {
+  for (const sl of SIGHTLINES) {
+    for (const [u, v] of SAMPLE_UV) {
+      const x = f.ox + f.rx * f.width * u - f.nx * f.depth * v, z = f.oz + f.rz * f.width * u - f.nz * f.depth * v;
+      const dx = x - sl.eye[0], dz = z - sl.eye[2];
+      const fwd = dx * sl.dir[0] + dz * sl.dir[1], side = dx * sl.dir[1] - dz * sl.dir[0];
+      if (fwd < 1 || Math.abs(side) > fwd * sl.halfTan || fwd > sl.range) continue;
+      const d = Math.hypot(dx, dz);
+      // landmark roofline: a wall of height sl.h at sl.dist straight ahead
+      const sky = Math.atan2((sl.h - sl.eye[1]) * (fwd / d), sl.dist) - sl.margin;
+      if (Math.atan2(top - sl.eye[1], d) > sky) return true;
+    }
+  }
+  return false;
+}
+
 // open settings around landmarks (world x/z rectangles): Killian Court in front of the MIT dome
-const ENVELOPES = [{ x0: -1010, x1: -890, z0: -740, z1: -600 }];
+const ENVELOPES = [{ x0: -1048, x1: -852, z0: -745, z1: -600 }];
+// views across landmark courts: nothing generic may rise above the landmark's roofline behind it.
+// eye, view direction (x/z), half-angle tangent, landmark roof height and its distance ahead
+const SIGHTLINES = [{ eye: [-950, 3.6, -626], dir: [0, -1], halfTan: 1.2, range: 600, h: 24, dist: 90, margin: 0.03 }];
 
 function subdivide(chain, runId, out) {
   const f = chain[0];

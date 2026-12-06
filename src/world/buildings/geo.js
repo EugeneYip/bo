@@ -437,6 +437,46 @@ export class SignBuffer extends BaseBuffer {
   rect(F, x0, x1, y0, y1, z, uvRect, glow) {
     this.quadL(F, [[x0, y0, z], [x1, y0, z], [x1, y1, z], [x0, y1, z]], [0, 0, 1], uvRect, glow);
   }
+  /**
+   * Curved local patch P(s, t) -> [x, y, z] over s, t in [0, 1] (s maps to u, t to v), split into
+   * nu x nv quads; normals come from the surface derivatives (dP/ds x dP/dt faces the front).
+   */
+  patch(F, P, nu, nv, uvRect, glow) {
+    const [u0, v0, u1, v1] = uvRect;
+    this._reserve((nu + 1) * (nv + 1));
+    const b = this.vcount;
+    const e = 1e-3;
+    for (let j = 0; j <= nv; j++) {
+      for (let i = 0; i <= nu; i++) {
+        const s0 = i / nu, t0 = j / nv;
+        const p = P(s0, t0);
+        const sa = P(Math.min(1, s0 + e), t0), sb = P(Math.max(0, s0 - e), t0);
+        const ta = P(s0, Math.min(1, t0 + e)), tb = P(s0, Math.max(0, t0 - e));
+        const ax = sa[0] - sb[0], ay = sa[1] - sb[1], az = sa[2] - sb[2];
+        const cx = ta[0] - tb[0], cy = ta[1] - tb[1], cz = ta[2] - tb[2];
+        let nx = ay * cz - az * cy, ny = az * cx - ax * cz, nz = ax * cy - ay * cx;
+        const l = Math.hypot(nx, ny, nz) || 1;
+        nx /= l;
+        ny /= l;
+        nz /= l;
+        this._v(F.px(p[0], p[2]), F.oy + p[1], F.pz(p[0], p[2]), F.rx * nx + F.nx * nz, ny, F.rz * nx + F.nz * nz, u0 + (u1 - u0) * s0, v0 + (v1 - v0) * t0);
+        this.glow.a[this.glow.n++] = clamp255(glow * 255);
+      }
+    }
+    const I = this.idx;
+    I.reserve(nu * nv * 6);
+    for (let j = 0; j < nv; j++) {
+      for (let i = 0; i < nu; i++) {
+        const q = b + j * (nu + 1) + i;
+        I.a[I.n++] = q;
+        I.a[I.n++] = q + 1;
+        I.a[I.n++] = q + nu + 2;
+        I.a[I.n++] = q;
+        I.a[I.n++] = q + nu + 2;
+        I.a[I.n++] = q + nu + 1;
+      }
+    }
+  }
   geometry() {
     const g = this.baseGeometry();
     g.setAttribute('aGlow', new THREE.BufferAttribute(this.glow.out(), 1, true));

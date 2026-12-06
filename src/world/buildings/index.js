@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { WORLD_BOUNDS, SPAWN } from '../mapdata.js';
 import { GROUP, groups } from '../../core/physics.js';
-import { makeFootprints } from './lots.js';
+import { makeFootprints, blocksSightline } from './lots.js';
 import { planBuilding, linkNeighbors, emitBuilding, colliders } from './generate.js';
 import { FacadeBuffer, WindowBuffer, SignBuffer, ProxyBuffer, mat } from './geo.js';
 import { loadPhotoArrays, makeProcArrays, LAYER as L, isBrick } from './textures.js';
@@ -46,7 +46,9 @@ export async function createBuildings(ctx, onProgress = () => {}) {
   const plans = [];
   for (let i = 0; i < fps.length; i++) {
     try {
-      plans.push(planBuilding(fps[i], plans.length));
+      const pl = planBuilding(fps[i], plans.length);
+      if (blocksSightline(fps[i], (pl.top || pl.H) + 1)) continue; // keep landmark skylines clear
+      plans.push(pl);
     } catch (e) {
       /* skip degenerate footprint */
     }
