@@ -446,7 +446,8 @@ export function createSky(ctx) {
     renderer.setClearColor(fogBase);
 
     const fogScale = q().fogDensityScale;
-    scene.fog.density = 0.0006 * fogScale * W.fogDensity * (1 + night * 0.4);
+    // light haze: the skyline at 0.5-1.5 km keeps its contrast and silhouette
+    scene.fog.density = 0.00042 * fogScale * W.fogDensity * (1 + night * 0.4);
     FOG_UNIFORMS.wfbFogParams.x = (1 / 300) * W.fogFalloff;
     // sky fill in shadows: IBL is the only ambient term, keep it generous (shadows never crush)
     scene.environmentIntensity = 2.35 - night * 0.8;
@@ -466,7 +467,7 @@ export function createSky(ctx) {
     scene.fog.color.add(uniforms.uTwiHorizon.value);
     uniforms.uHorizon.value.copy(scene.fog.color);
     renderer.setClearColor(scene.fog.color);
-    uniforms.uHazeHeight.value = 0.045 + 0.04 * W.fogDensity * 0.3 + W.overcast * 0.05;
+    uniforms.uHazeHeight.value = 0.034 + 0.04 * W.fogDensity * 0.3 + W.overcast * 0.06;
 
     // clouds lit by sun/moon + sky ambient
     const zen = new THREE.Color(zenith[0], zenith[1], zenith[2]).multiplyScalar(skyScale);

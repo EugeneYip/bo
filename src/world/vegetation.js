@@ -446,8 +446,10 @@ function buildCrown(sp, rng, lod) {
       }
     }
     const inner = sp.shape === 'cone' ? 1 : p.distanceTo(center) / Math.max(sp.rx, sp.ry);
-    const ao = THREE.MathUtils.clamp(0.66 + 0.4 * (outward.y * 0.5 + 0.5), 0.6, 1.04) * THREE.MathUtils.clamp(0.72 + inner * 0.36, 0.72, 1.06);
-    const v = rng.float(0.82, 1.1) * ao;
+    // crown self-occlusion: deep inner and underside cards sit in the crown's own shade, so the
+    // canopy reads as a volume even when the whole tree is in a building's shadow
+    const ao = THREE.MathUtils.clamp(0.5 + 0.56 * (outward.y * 0.5 + 0.5), 0.48, 1.06) * THREE.MathUtils.clamp(0.5 + inner * 0.56, 0.5, 1.08);
+    const v = rng.float(0.74, 1.14) * ao;
     // hue variation: lower / inner cards lag behind (less turned), a few run ahead
     const turn = THREE.MathUtils.clamp((1 - inner) * 0.9 + (outward.y < -0.2 ? 0.25 : 0) + (rng.next() < 0.2 ? rng.float(0.4, 0.9) : rng.float(0, 0.25)), 0, 1);
     const shade = [v, turn];
@@ -905,19 +907,20 @@ export function createVegetation(ctx) {
   scene.add(barkMesh, leafMesh);
 
   // ------------------------------------------------------------------ shadow proxies
-  // Trees cast from simplified twins (far-LOD crown + plain trunk) that only exist on the
-  // shadow layers (5 = sun cascades, 6 = far map): about a third of the shadow-pass triangles.
+  // Trees cast from twins that only exist on the shadow layers (5 = sun cascades, 6 = far map):
+  // near trees cast their full crown (dappled light with real leaf breakup), the rest a coarse
+  // far-LOD crown on a plain trunk.
   let pbV = 0, pbI = 0, plV = 0, plI = 0;
   for (const id of SPECIES_IDS) for (const e of lib[id]) {
     pbV += e.trunk[1].attributes.position.count; pbI += e.trunk[1].index.count;
-    plV += e.crown[2].attributes.position.count; plI += e.crown[2].index.count;
+    for (const c of [e.crown[0], e.crown[2]]) { plV += c.attributes.position.count; plI += c.index.count; }
   }
   const barkShadow = new THREE.BatchedMesh(N, pbV, pbI, barkMat);
   const leafShadow = new THREE.BatchedMesh(N, plV, plI, leafMat);
   barkShadow.customDepthMaterial = barkDepth;
   leafShadow.customDepthMaterial = leafDepth;
   const sgid = {};
-  for (const id of SPECIES_IDS) sgid[id] = lib[id].map((e) => ({ trunk: barkShadow.addGeometry(e.trunk[1]), crown: leafShadow.addGeometry(e.crown[2]) }));
+  for (const id of SPECIES_IDS) sgid[id] = lib[id].map((e) => ({ trunk: barkShadow.addGeometry(e.trunk[1]), crown: leafShadow.addGeometry(e.crown[2]), crownNear: leafShadow.addGeometry(e.crown[0]) }));
   for (const t of trees) {
     const ids = sgid[t.species][t.variant];
     t.sbi = barkShadow.addInstance(ids.trunk);
@@ -959,13 +962,14 @@ export function createVegetation(ctx) {
   const aoGeo = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
   const mkAO = (opacity) => new THREE.MeshBasicMaterial({ map: aoTex, color: 0x000000, transparent: true, opacity, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -4 });
   const baseAO = new THREE.InstancedMesh(aoGeo, mkAO(0.55), N);
-  const crownAO = new THREE.InstancedMesh(aoGeo, mkAO(0.24), N);
+  // (kept faint: a black decal also dims direct sun, so a strong one reads as a mushy fake shadow)
+  const crownAO = new THREE.InstancedMesh(aoGeo, mkAO(0.09), N);
   trees.forEach((t, i) => {
     const y = groundY(t.x, t.z) + 0.03;
     const rb = SPECIES[t.species].trunkR * t.scale * 8;
     _m.compose(_v1.set(t.x, y, t.z), _q.identity(), _v2.set(rb, 1, rb));
     baseAO.setMatrixAt(i, _m);
-    const rc = t.crownR * 2.4;
+    const rc = t.crownR * 2.0;
     _m.compose(_v1.set(t.x, y + 0.003, t.z), _q.identity(), _v2.set(rc, 1, rc));
     crownAO.setMatrixAt(i, _m);
   });
@@ -1327,6 +1331,8 @@ void main() {`)
         }
         barkMesh.setGeometryIdAt(t.bi, ids.trunk[Math.min(lod, 1)]);
         leafMesh.setGeometryIdAt(t.li, ids.crown[lod]);
+        const sids = sgid[t.species][t.variant];
+        leafShadow.setGeometryIdAt(t.sli, lod === 0 ? sids.crownNear : sids.crown);
       }
       t.lod = lod;
     }

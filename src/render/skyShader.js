@@ -89,7 +89,7 @@ float hash13(vec3 p) {
 
 vec3 horizonFog(vec3 dir) {
 	float mu = max(dot(dir, uSunDir), 0.0);
-	return uHorizon + uHorizonSun * (pow(mu, 4.0) * 0.75 + pow(mu, 32.0) * 1.2);
+	return uHorizon + uHorizonSun * (pow(mu, 4.0) * 0.42 + pow(mu, 32.0) * 1.2);
 }
 
 // fair-weather cumulus layer; returns rgb (premultiplied) + alpha
@@ -99,17 +99,22 @@ float cloudField(vec2 p) {
 	vec2 w = vec2(texture2D(tNoise, p * 0.071 + 0.37).g, texture2D(tNoise, p * 0.063 - 0.21).a) - 0.5;
 	p += w * 0.75;
 	float mask = texture2D(tNoise, CR1 * p * 0.19 + 0.13).r;
+	// very low-frequency coverage: clustered cloud fields and wide clear gaps instead of evenly spaced puffs
+	float field = texture2D(tNoise, p * 0.043 + 0.61).g;
 	float cell = texture2D(tNoise, p * 0.83).b;
 	float det = texture2D(tNoise, CR1 * p * 2.1 + 0.31).g;
 	float fine = texture2D(tNoise, p * 5.7 - 0.17).a;
-	return mask * 0.6 + cell * 0.36 + det * 0.13 + fine * 0.06 - 0.15;
+	float base = mask * 0.5 + cell * 0.3 + (field - 0.5) * 0.42 - 0.06;
+	// billowy erosion: detail eats into thin margins more than into the cores
+	return base + (det * 0.17 + fine * 0.08 - 0.12) * (1.25 - base);
 }
 vec4 cumulus(vec3 dir, float cosSun) {
 	if (dir.y <= 0.0) return vec4(0.0);
 	float t = 2.0 / (dir.y + 0.1);
 	vec2 p = dir.xz * t * 0.13 + uWind * uTime;
 	float n = cloudField(p);
-	float lo = 1.0 - uCloudCover;
+	// clouds bank up toward the horizon (long sight lines through the layer)
+	float lo = 1.0 - uCloudCover - 0.1 * (1.0 - smoothstep(0.03, 0.32, dir.y));
 	float d = smoothstep(lo, lo + 0.2 + uOvercast * 0.35, n);
 	if (d <= 0.001) return vec4(0.0);
 	// short light march toward the sun: lit tops / edges, shadowed cores and undersides

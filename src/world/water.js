@@ -150,10 +150,18 @@ vec3 waveN(vec2 p, float dist) {
 	vec2 w2 = texture2D(tWaves, q2 * 0.071 + uTime * vec2(-0.017, 0.012)).xy * 2.0 - 1.0;
 	vec2 w3 = texture2D(tWaves, q3 * 0.19 + uTime * vec2(0.024, -0.031)).xy * 2.0 - 1.0;
 	vec2 w4 = texture2D(tWaves, q2 * 0.53 + uTime * vec2(-0.05, -0.04)).xy * 2.0 - 1.0;
+	// each fine octave blends two decorrelated samples under an irregular mask: no visible repeat
+	vec2 w3b = texture2D(tWaves, q2 * 0.157 + vec2(0.31, 0.77) + uTime * vec2(-0.021, 0.027)).xy * 2.0 - 1.0;
+	vec2 w4b = texture2D(tWaves, q3 * 0.61 + vec2(0.53, 0.19) + uTime * vec2(0.043, -0.052)).xy * 2.0 - 1.0;
+	w3 = mix(w3, w3b, smoothstep(0.32, 0.68, texture2D(tNoise, p * 0.013 + 0.21).g));
+	w4 = mix(w4, w4b, smoothstep(0.32, 0.68, texture2D(tNoise, p * 0.037 - 0.37).b));
 	float patchy = texture2D(tNoise, p * 0.0047 - uTime * 0.002).r;
 	float gust = 0.55 + 0.9 * smoothstep(0.3, 0.75, patchy);
 	float fade = 1.0 / (1.0 + dist * 0.012);
-	vec2 n = (w1 * 0.5 + w2 * 0.4) * (0.4 + 0.6 * fade) + (w3 * 0.35 * fade + w4 * 0.22 * fade * fade) * gust;
+	// near the camera: small wind ripples (sub-metre) over gentler swell
+	float nearF = 1.0 - smoothstep(6.0, 40.0, dist);
+	vec2 w5 = texture2D(tWaves, q3 * 1.43 + vec2(0.11, 0.6) + uTime * vec2(0.071, 0.058)).xy * 2.0 - 1.0;
+	vec2 n = (w1 * 0.5 + w2 * 0.4) * (0.4 + 0.6 * fade) * mix(1.0, 0.62, nearF) + (w3 * 0.35 * fade + w4 * 0.24 * fade * fade) * gust + w5 * 0.2 * nearF * gust;
 	n *= uChop * mix(1.0, 0.45, vPond) * mix(0.85, 1.1, patchy);
 	// rain rings: high-frequency jitter
 	n += (texture2D(tNoise, p * 1.7 + uTime * 0.7).ga - 0.5) * uRain * 0.6 * fade;
@@ -161,6 +169,7 @@ vec3 waveN(vec2 p, float dist) {
 }
 
 #ifdef SSR_STEPS
+vec2 gSsrHit = vec2(0.5);
 vec4 traceSSR(vec3 wpos, vec3 R) {
 	vec3 pos = (uView * vec4(wpos, 1.0)).xyz;
 	vec3 dir = normalize((uView * vec4(R, 0.0)).xyz);
@@ -189,6 +198,7 @@ vec4 traceSSR(vec3 wpos, vec3 R) {
 			vec2 hit = cb.xy / cb.w * 0.5 + 0.5;
 			vec2 e = smoothstep(0.0, 0.08, hit) * smoothstep(1.0, 0.92, hit);
 			float conf = e.x * e.y * (1.0 - float(i) / float(SSR_STEPS) * 0.5);
+			gSsrHit = hit;
 			return vec4(texture2D(tScene, hit).rgb, conf);
 		}
 	}
@@ -221,6 +231,12 @@ void main() {
 	vec3 Rs = reflect(-V, Ns);
 	Rs.y = abs(Rs.y) + 0.002;
 	vec4 ssr = traceSSR(vWorld, normalize(Rs));
+	if (ssr.a > 0.0) {
+		// the coherent trace finds the skyline; the full ripple normal then breaks it up so
+		// the reflection keeps facade detail without reading as a smeared rectangle
+		vec2 jit = (N.xz - Ns.xz) * 0.06 / (1.0 + dist * 0.008);
+		ssr.rgb = texture2D(tScene, clamp(gSsrHit + jit, 0.001, 0.999)).rgb;
+	}
 	ssrA = ssr.a;
 	refl = mix(refl, ssr.rgb, ssr.a);
 	#endif
@@ -250,7 +266,7 @@ void main() {
 
 	// shoreline foam lapping against the embankments
 	float fn = texture2D(tNoise, vWorld.xz * 0.06 + uTime * 0.01).r;
-	float band = smoothstep(3.2, 0.0, shore + (fn - 0.5) * 2.0) * 0.6 + smoothstep(1.1, 0.15, shore + (fn - 0.5) * 0.5) * 0.7;
+	float band = smoothstep(4.5, 0.0, shore + (fn - 0.5) * 2.4) * 0.55 + smoothstep(1.4, 0.1, shore + (fn - 0.5) * 0.5) * 0.85;
 	float lap = 0.5 + 0.5 * sin(shore * 2.6 - uTime * 1.3 + fn * 6.0);
 	float foam = band * mix(0.35, 1.0, lap) * smoothstep(0.35, 0.75, texture2D(tNoise, vWorld.xz * 0.35 + uTime * 0.03).a + band * 0.3);
 	foam *= 1.0 - vPond * 0.6;
@@ -267,7 +283,7 @@ void main() {
 		float od = fogDensity * exp(-fb * h0) * fdist * integ;
 		float ff = (1.0 - exp(-od)) * (wfbFogParams.w > 0.0 ? wfbFogParams.w : 1.0);
 		float fmu = max(dot(rd, wfbFogSunDir), 0.0);
-		vec3 fc = fogColor + wfbFogSunColor * (pow(fmu, 4.0) * 0.75 + pow(fmu, 32.0) * 1.2) * wfbFogParams.z;
+		vec3 fc = fogColor + wfbFogSunColor * (pow(fmu, 4.0) * 0.42 + pow(fmu, 32.0) * 1.2) * wfbFogParams.z;
 		col = mix(col, fc, ff);
 	}
 	#ifdef SSR_DEBUG

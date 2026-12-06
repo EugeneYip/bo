@@ -10,6 +10,7 @@ import {
   VignetteEffect,
   FXAAEffect,
   Effect,
+  EffectAttribute,
   BlendFunction,
 } from 'postprocessing';
 import { N8AOPostPass } from 'n8ao';
@@ -122,6 +123,50 @@ class GradeEffect extends Effect {
   }
 }
 
+// Sun shafts (high / ultra): a single-pass radial march from each pixel toward the sun's screen
+// position over the depth buffer; open sky near the sun (depth at the far plane, above the
+// horizon) scatters light along the ray, so shafts stream through foliage and past cornices.
+const SHAFT_FRAG = /* glsl */ `
+uniform vec2 uSunUv;
+uniform float uStrength;
+uniform vec3 uShaftColor;
+uniform float uAspect;
+uniform vec3 uHz;
+void mainImage(const in vec4 inputColor, const in vec2 uv, const in float depth, out vec4 outputColor) {
+	outputColor = vec4(0.0);
+	if (uStrength <= 0.0) return;
+	const int N = 26;
+	vec2 d = (uSunUv - uv) / float(N);
+	float j = fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453);
+	vec2 p = uv + d * j;
+	float acc = 0.0, w = 1.0;
+	for (int i = 0; i < N; i++) {
+		float sky = step(0.99999, readDepth(p)) * step(0.0, dot(vec3(p, 1.0), uHz));
+		float r = length((uSunUv - p) * vec2(uAspect, 1.0));
+		acc += sky * w * exp(-r * 7.0);
+		w *= 0.965;
+		p += d;
+	}
+	float fall = exp(-length((uSunUv - uv) * vec2(uAspect, 1.0)) * 1.8);
+	outputColor = vec4(uShaftColor * (acc / float(N)) * fall * uStrength, 0.0);
+}`;
+
+class SunShaftsEffect extends Effect {
+  constructor() {
+    super('SunShaftsEffect', SHAFT_FRAG, {
+      blendFunction: BlendFunction.ADD,
+      attributes: EffectAttribute.DEPTH,
+      uniforms: new Map([
+        ['uSunUv', new THREE.Uniform(new THREE.Vector2(0.5, 0.5))],
+        ['uStrength', new THREE.Uniform(0)],
+        ['uShaftColor', new THREE.Uniform(new THREE.Vector3(1, 0.8, 0.6))],
+        ['uAspect', new THREE.Uniform(16 / 9)],
+        ['uHz', new THREE.Uniform(new THREE.Vector3())],
+      ]),
+    });
+  }
+}
+
 export function createPost(ctx) {
   const { renderer, scene, camera } = ctx.engine;
   const composer = new EffectComposer(renderer, {
@@ -138,7 +183,7 @@ export function createPost(ctx) {
   const ao = new N8AOPostPass(scene, camera, size.x, size.y);
   ao.configuration.aoRadius = 2.2;
   ao.configuration.distanceFalloff = 1.0;
-  ao.configuration.intensity = 1.35;
+  ao.configuration.intensity = 1.55;
   ao.configuration.color = new THREE.Color(0.02, 0.025, 0.04);
   ao.configuration.gammaCorrection = false;
 
@@ -151,6 +196,9 @@ export function createPost(ctx) {
     levels: 7,
   });
   const grade = new GradeEffect();
+  const shafts = new SunShaftsEffect();
+  const shaftU = shafts.uniforms;
+  let shaftsOn = false;
   const vignette = new VignetteEffect({ offset: 0.35, darkness: 0.3 });
   const smaa = new SMAAEffect({ preset: SMAAPreset.HIGH, edgeDetectionMode: EdgeDetectionMode.COLOR });
   const fxaa = new FXAAEffect();
@@ -182,6 +230,8 @@ export function createPost(ctx) {
     }
     for (const p of extra.afterAO) composer.addPass(p);
     const fx = [];
+    shaftsOn = s.name === 'high' || s.name === 'ultra';
+    if (shaftsOn) fx.push(shafts);
     if (s.bloom && enabled.bloom) fx.push(bloom);
     fx.push(grade);
     if (enabled.vignette) fx.push(vignette);
@@ -195,6 +245,28 @@ export function createPost(ctx) {
   }
 
   const gradeU = grade.uniforms;
+  const _sv = new THREE.Vector3(), _cf = new THREE.Vector3(), _cr = new THREE.Vector3(), _cu = new THREE.Vector3();
+  function updateShafts(el, n) {
+    if (!shaftsOn || !ctx.sky) return;
+    const sd = ctx.sky.sunDir;
+    camera.matrixWorld.extractBasis(_cr, _cu, _cf);
+    _cf.negate();
+    const facing = sd.dot(_cf);
+    const overcast = ctx.sky.weather?.overcast ?? 0;
+    // strongest with a low sun in front of the camera; gone at night, overcast, or sun behind
+    const k = THREE.MathUtils.smoothstep(facing, 0.05, 0.45) * THREE.MathUtils.smoothstep(el, -1.5, 2) * (1 - THREE.MathUtils.smoothstep(el, 25, 55) * 0.6) * (1 - n) * (1 - Math.min(1, overcast * 1.4));
+    shaftU.get('uStrength').value = k;
+    if (k <= 0) return;
+    _sv.copy(camera.position).addScaledVector(sd, 1000).project(camera);
+    shaftU.get('uSunUv').value.set(_sv.x * 0.5 + 0.5, _sv.y * 0.5 + 0.5);
+    shaftU.get('uAspect').value = camera.aspect;
+    const ty = Math.tan(THREE.MathUtils.degToRad(camera.fov) * 0.5), tx = ty * camera.aspect;
+    // view-ray height (sign only) as a linear function of uv: above the horizon = sky candidate
+    const ay = _cr.y * tx, by = _cu.y * ty;
+    shaftU.get('uHz').value.set(2 * ay, 2 * by, _cf.y - ay - by);
+    const c = ctx.sky.sunColor;
+    shaftU.get('uShaftColor').value.set(c.r, c.g, c.b).multiplyScalar(0.55);
+  }
   const api = {
     name: 'post',
     composer,
@@ -236,8 +308,10 @@ export function createPost(ctx) {
       api.grade.highTint.set(1.04 + golden * 0.04, 1.0, 0.94 - golden * 0.05).lerp(new THREE.Vector3(1.02, 1.0, 0.97), n);
       api.grade.shadowTint.set(1.0, 1.0, 1.0).lerp(new THREE.Vector3(0.94, 0.98, 1.07), n);
       gradeU.get('uSaturation').value = 1.04 + golden * 0.04 - n * 0.06;
-      bloom.intensity = 0.38 + n * 0.62;
-      bloom.luminanceMaterial.threshold = 1.8 - n * 0.95;
+      // daytime: only the sun disc and true hot spots bloom (no halos on sunlit clear-coat)
+      bloom.intensity = 0.24 + n * 0.76;
+      bloom.luminanceMaterial.threshold = 3.2 - n * 2.35;
+      updateShafts(el, n);
     },
     render(dt) {
       composer.render(dt);
