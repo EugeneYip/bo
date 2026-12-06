@@ -174,6 +174,11 @@ export function buildGround({ bat, blocks, parks, water, raisedAt, quality, ramp
   };
 
   // --- embankments: granite wall facing the water + coping on the land side ---
+  // Charles banks get a wet waterline band and a riprap toe; harbor and Fort Point quays get a
+  // pile-supported timber fender line with a wale, iron bollards and ladders.
+  const harborPolys = water.filter((w) => w.id === 'harbor' || w.id === 'fortpoint').map((w) => w.poly);
+  const riverPolys = water.filter((w) => w.id === 'charles').map((w) => w.poly);
+  const shoreRng = new RNG('shore-edge');
   for (const loop of loops) {
     const small = Math.abs(polyArea(loop)) < 20000;
     const bed = small ? -2.2 : BED_Y;
@@ -190,28 +195,81 @@ export function buildGround({ bat, blocks, parks, water, raisedAt, quality, ramp
       const landX = mx - rx * f * 1.2, landZ = mz - rz * f * 1.2;
       if (landX < INNER.minX + 5 || landX > INNER.maxX - 5 || landZ < INNER.minZ + 5 || landZ > INNER.maxZ - 5) continue;
       const top = (raisedAt(landX, landZ) ? CURB : 0) + 0.12;
+      const wx = mx + rx * f * 2, wz = mz + rz * f * 2;
+      const style = small ? 'pond' : harborPolys.some((p) => pointInPoly(wx, wz, p)) ? 'harbor' : riverPolys.some((p) => pointInPoly(wx, wz, p)) ? 'river' : 'pond';
       for (const [t0, t1] of outsideRamps(a, c)) {
         if (t1 - t0 < 1e-3) continue;
         const A = { x: a.x + dx * t0, z: a.z + dz * t0 }, C = { x: a.x + dx * t1, z: a.z + dz * t1 };
-        embank(A, C, rx, rz, f, top, bed, mx, mz);
+        embank(A, C, rx, rz, f, top, bed, mx, mz, style);
       }
       info.walls.push({ a, c, top, bed, f });
     }
   }
-  function embank(a, c, rx, rz, f, top, bed, mx, mz) {
+  function embank(a, c, rx, rz, f, top, bed, mx, mz, style = 'pond') {
     const L = Math.hypot(c.x - a.x, c.z - a.z);
-    {
-      const wb = bat.get('wall', mx, mz);
-      addWall(wb, [a, c], top, bed, f, 1 / 2.4, 1 / 2.4);
-      // coping: top strip 0.55 m onto the land side + small inner face
-      const ins = 0.55;
-      const a2 = { x: a.x - rx * f * ins, z: a.z - rz * f * ins }, c2 = { x: c.x - rx * f * ins, z: c.z - rz * f * ins };
-      const cb = bat.get('curb', mx, mz);
-      addRows(cb, [
-        [{ x: a.x, y: top, z: a.z, u: 0, v: 0 }, { x: c.x, y: top, z: c.z, u: L / TILE.granite, v: 0 }],
-        [{ x: a2.x, y: top, z: a2.z, u: 0, v: ins / TILE.granite }, { x: c2.x, y: top, z: c2.z, u: L / TILE.granite, v: ins / TILE.granite }],
-      ]);
-      addWall(cb, [a2, c2], top, top - 0.14, -f, 1 / TILE.granite, 1 / TILE.granite);
+    const ox = rx * f, oz = rz * f; // unit normal toward the water
+    const off = (p, d) => ({ x: p.x + ox * d, z: p.z + oz * d });
+    const wb = bat.get('wall', mx, mz);
+    const cb = bat.get('curb', mx, mz);
+    addWall(wb, [a, c], top, bed, f, 1 / 2.4, 1 / 2.4);
+    // coping: top strip 0.55 m onto the land side + small inner face; on the river and harbor it
+    // overhangs the wall face by 7 cm with a 12 cm lip, so the edge casts a shadow line
+    const ins = 0.55, lip = style === 'pond' ? 0 : 0.07;
+    const a2 = off(a, -ins), c2 = off(c, -ins), a1 = off(a, lip), c1 = off(c, lip);
+    addRows(cb, [
+      [{ ...a1, y: top, u: 0, v: 0 }, { ...c1, y: top, u: L / TILE.granite, v: 0 }],
+      [{ ...a2, y: top, u: 0, v: (ins + lip) / TILE.granite }, { ...c2, y: top, u: L / TILE.granite, v: (ins + lip) / TILE.granite }],
+    ]);
+    addWall(cb, [a2, c2], top, top - 0.14, -f, 1 / TILE.granite, 1 / TILE.granite);
+    if (lip > 0) {
+      addWall(cb, [a1, c1], top, top - 0.12, f, 1 / TILE.granite, 1 / TILE.granite);
+      shadeLast(cb, 4, [0.86, 0.86, 0.86, 1], [0.95, 0.95, 0.95, 1]);
+    }
+    if (style === 'pond') return;
+    // wet, algae-stained band at the waterline (same ashlar mapping, 1.5 cm proud of the face)
+    const a3 = off(a, 0.015), c3 = off(c, 0.015);
+    const wet = [0.34, 0.36, 0.3, 1];
+    addWall(wb, [a3, c3], WATER_Y + 0.15, WATER_Y - 0.9, f, 1 / 2.4, 1 / 2.4);
+    shadeLast(wb, 4, wet, wet);
+    addWall(wb, [a3, c3], WATER_Y + 0.75, WATER_Y + 0.15, f, 1 / 2.4, 1 / 2.4);
+    shadeLast(wb, 4, wet, [1, 1, 1, 1]);
+    const tx = (c.x - a.x) / L, tz = (c.z - a.z) / L;
+    if (style === 'river') {
+      // riprap toe: irregular granite stones breaking the waterline
+      for (let s = shoreRng.float(0, 1.2); s < L; s += shoreRng.float(0.9, 2.2)) {
+        if (shoreRng.bool(0.25)) continue;
+        const d = shoreRng.float(0.35, 1.5), r = shoreRng.float(0.3, 0.62);
+        const px = a.x + tx * s + ox * d, pz = a.z + tz * s + oz * d;
+        const yTop = WATER_Y + shoreRng.float(-0.12, 0.38) - d * 0.12;
+        const g = shoreRng.float(0.55, 0.95);
+        rock(cb, px, yTop - r * 0.55, pz, r * shoreRng.float(0.9, 1.5), r * 0.62, r * shoreRng.float(0.8, 1.2), shoreRng.float(0, Math.PI), [g * 0.92, g * 0.9, g * 0.86, 1]);
+      }
+      return;
+    }
+    // harbor quay: timber fender piles, a wale along their faces, bollards and ladders
+    const tb = bat.get('timber', mx, mz);
+    const nP = Math.max(1, Math.round(L / 2.4));
+    for (let k = 0; k <= nP; k++) {
+      const s = (L * k) / nP;
+      const p = off({ x: a.x + tx * s, z: a.z + tz * s }, 0.2);
+      prism(tb, p.x, p.z, tx, tz, 0.16, 0.16, bed + 0.6, top + 0.22, [0.62, 0.56, 0.5, 1]);
+    }
+    const w0 = off(a, 0.38), w1 = off(c, 0.38);
+    const wm = { x: (w0.x + w1.x) / 2, z: (w0.z + w1.z) / 2 };
+    prism(tb, wm.x, wm.z, tx, tz, L / 2, 0.1, top - 0.6, top - 0.28, [0.7, 0.64, 0.56, 1]);
+    for (let s = shoreRng.float(3, 9); s < L - 1; s += shoreRng.float(12, 18)) {
+      const p = off({ x: a.x + tx * s, z: a.z + tz * s }, -0.32);
+      bollard(cb, p.x, top, p.z);
+    }
+    for (let s = shoreRng.float(10, 30); s < L - 2; s += shoreRng.float(38, 55)) {
+      for (const sd of [-0.22, 0.22]) {
+        const p = off({ x: a.x + tx * (s + sd), z: a.z + tz * (s + sd) }, 0.06);
+        prism(cb, p.x, p.z, tx, tz, 0.025, 0.025, WATER_Y - 0.8, top + 0.75, [0.16, 0.15, 0.14, 1]);
+      }
+      for (let y = WATER_Y - 0.6; y < top; y += 0.3) {
+        const p = off({ x: a.x + tx * s, z: a.z + tz * s }, 0.09);
+        prism(cb, p.x, p.z, tx, tz, 0.22, 0.018, y - 0.018, y + 0.018, [0.18, 0.17, 0.16, 1]);
+      }
     }
   }
 
@@ -393,4 +451,81 @@ export function densify(pts, step) {
     for (let k = 1; k <= n; k++) out.push({ x: a.x + ((b.x - a.x) * k) / n, z: a.z + ((b.z - a.z) * k) / n });
   }
   return out;
+}
+
+// ---------------------------------------------------------------------------------------------
+// small solid helpers for shoreline details (flat-shaded, written straight into a batch bucket)
+
+function vt(b, x, y, z, n, u, v, c) {
+  b.pos.push(x, y, z);
+  b.nor.push(n[0], n[1], n[2]);
+  b.uv.push(u, v);
+  if (b.col) b.col.push(c[0], c[1], c[2], c[3]);
+  if (b.lane) b.lane.push(0, 0, 0);
+  if (b.mark) b.mark.push(0, 0, 0, 0);
+  return b.pos.length / 3 - 1;
+}
+
+/** Planar polygon face (convex, ordered either way); winding is fixed so the normal points along `out`. */
+function face(b, P, out, c) {
+  const e1 = [P[1].x - P[0].x, P[1].y - P[0].y, P[1].z - P[0].z], e2 = [P[2].x - P[0].x, P[2].y - P[0].y, P[2].z - P[0].z];
+  let n = [e1[1] * e2[2] - e1[2] * e2[1], e1[2] * e2[0] - e1[0] * e2[2], e1[0] * e2[1] - e1[1] * e2[0]];
+  const flip = n[0] * out[0] + n[1] * out[1] + n[2] * out[2] < 0;
+  const l = Math.hypot(n[0], n[1], n[2]) || 1;
+  n = n.map((v) => (v / l) * (flip ? -1 : 1));
+  const ids = P.map((p) => vt(b, p.x, p.y, p.z, n, (p.x + p.z) * 0.5, p.y * 0.5, c));
+  for (let i = 1; i + 1 < ids.length; i++) {
+    if (flip) b.idx.push(ids[0], ids[i + 1], ids[i]);
+    else b.idx.push(ids[0], ids[i], ids[i + 1]);
+  }
+}
+
+/** Box with half-extents hu (along t) and hn (across), from y0 to y1; no bottom face. */
+function prism(b, cx, cz, tx, tz, hu, hn, y0, y1, c) {
+  const nx = -tz, nz = tx;
+  const P = (su, sn, y) => ({ x: cx + tx * hu * su + nx * hn * sn, y, z: cz + tz * hu * su + nz * hn * sn });
+  face(b, [P(-1, -1, y1), P(1, -1, y1), P(1, 1, y1), P(-1, 1, y1)], [0, 1, 0], c);
+  for (const [su, sn, ox, oz] of [[1, 0, tx, tz], [-1, 0, -tx, -tz], [0, 1, nx, nz], [0, -1, -nx, -nz]]) {
+    const q = su !== 0 ? [P(su, -1, y0), P(su, 1, y0), P(su, 1, y1), P(su, -1, y1)] : [P(-1, sn, y0), P(1, sn, y0), P(1, sn, y1), P(-1, sn, y1)];
+    face(b, q, [ox, 0, oz], c);
+  }
+}
+
+/** Faceted riprap stone: a jittered, squashed octahedron. */
+function rock(b, cx, cy, cz, rx, ry, rz, rot, c) {
+  const cr = Math.cos(rot), sr = Math.sin(rot);
+  const j = (k) => 0.8 + 0.4 * (((Math.sin((cx * 12.9 + cz * 78.2 + k * 37.7) * 1.7) * 43758.5) % 1 + 1) % 1);
+  const L = (x, y, z) => ({ x: cx + x * cr - z * sr, y: cy + y, z: cz + x * sr + z * cr });
+  const V = [L(rx * j(1), 0, 0), L(-rx * j(2), 0.1 * ry, 0), L(0, ry * j(3), 0), L(0, -ry, 0), L(0, 0.15 * ry, rz * j(4)), L(0.1 * rx, 0, -rz * j(5))];
+  const F = [[0, 2, 4], [4, 2, 1], [1, 2, 5], [5, 2, 0], [0, 4, 3], [4, 1, 3], [1, 5, 3], [5, 0, 3]];
+  for (const [i, k, m] of F) {
+    const g = { x: (V[i].x + V[k].x + V[m].x) / 3 - cx, y: (V[i].y + V[k].y + V[m].y) / 3 - cy, z: (V[i].z + V[k].z + V[m].z) / 3 - cz };
+    face(b, [V[i], V[k], V[m]], [g.x, g.y, g.z], c);
+  }
+}
+
+/** Cast-iron mooring bollard: octagonal post with a flared cap. */
+function bollard(b, cx, y0, cz) {
+  const c = [0.12, 0.12, 0.13, 1];
+  const ring = (r, y) => Array.from({ length: 8 }, (_, k) => ({ x: cx + Math.cos((k * Math.PI) / 4) * r, y, z: cz + Math.sin((k * Math.PI) / 4) * r }));
+  const levels = [[0.15, y0], [0.12, y0 + 0.42], [0.17, y0 + 0.5], [0.17, y0 + 0.56]];
+  const R = levels.map(([r, y]) => ring(r, y));
+  for (let l = 0; l + 1 < R.length; l++) {
+    for (let k = 0; k < 8; k++) {
+      const k2 = (k + 1) % 8;
+      const mid = (Math.PI / 4) * (k + 0.5);
+      face(b, [R[l][k], R[l][k2], R[l + 1][k2], R[l + 1][k]], [Math.cos(mid), 0.1, Math.sin(mid)], c);
+    }
+  }
+  face(b, R[R.length - 1], [0, 1, 0], c);
+}
+
+/** Overwrite the colors of the last `n` vertices of a wall quad (bottom pair, then top pair). */
+function shadeLast(b, n, bottom, topC) {
+  if (!b.col) return;
+  const base = b.col.length - n * 4;
+  for (let k = 0; k < n; k++) {
+    const c = k < n / 2 ? bottom : topC;
+    for (let q = 0; q < 4; q++) b.col[base + k * 4 + q] = c[q];
+  }
 }

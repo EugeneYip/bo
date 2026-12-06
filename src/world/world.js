@@ -123,7 +123,7 @@ export async function buildWorld(ctx, onProgress = () => {}) {
   const group = new THREE.Group();
   group.name = 'layout';
   const meshes = bat.build(mats, {
-    castShadow: new Set(['curb', 'barrier', 'bridgeConcrete', 'wall']),
+    castShadow: new Set(['curb', 'barrier', 'bridgeConcrete', 'wall', 'timber']),
     renderOrder: { marks: 1, decal: 2, trail: 2 },
   });
   for (const m of meshes) {

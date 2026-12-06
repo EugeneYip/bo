@@ -1133,7 +1133,7 @@ export function createMaterials(ctx) {
   // gutter pan: lighter poured concrete in 1.5 m bays, read as a band against the asphalt
   const gutter = new THREE.MeshStandardMaterial({ map: slabTex.map, normalMap: slabTex.normal, normalScale: new THREE.Vector2(0.8, 0.8), roughness: 0.88, metalness: 0, color: new THREE.Color(1.14, 1.12, 1.08), vertexColors: true });
   injectGround(gutter, { wear, crack, wetUniform, macroTint: [0.82, 1.08], crackAmt: 0.3, patchAmt: 0, puddles: 1.0, midVar: 0.08, slabs: true, bias: -0.5 });
-  const wall = new THREE.MeshStandardMaterial({ map: ashlar, roughness: 0.9, metalness: 0 });
+  const wall = new THREE.MeshStandardMaterial({ map: ashlar, roughness: 0.9, metalness: 0, vertexColors: true });
   const bridgeConcrete = new THREE.MeshStandardMaterial({ map: granite, color: new THREE.Color(0.9, 0.88, 0.84), roughness: 0.92 });
   const steel = new THREE.MeshStandardMaterial({ color: new THREE.Color(0.16, 0.2, 0.19), roughness: 0.55, metalness: 0.6 });
   const barrier = new THREE.MeshStandardMaterial({ map: granite, color: new THREE.Color(0.95, 0.94, 0.9), roughness: 0.85 });
@@ -1145,6 +1145,8 @@ export function createMaterials(ctx) {
   const tactile = new THREE.MeshStandardMaterial({ map: tactileTex, roughness: 0.62, metalness: 0, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -6 });
   const bleed = new THREE.MeshStandardMaterial({ color: new THREE.Color(0.075, 0.06, 0.035), alphaMap: bleedTex, vertexColors: true, transparent: true, depthWrite: false, roughness: 1, metalness: 0, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -6 });
   const wood = new THREE.MeshStandardMaterial({ map: woodTex, roughness: 0.85, metalness: 0 });
+  // harbor fender piles and wales: weathered timber, per-vertex tint
+  const timber = new THREE.MeshStandardMaterial({ map: woodTex, roughness: 0.92, metalness: 0, vertexColors: true });
 
   // painted markings: analytic anti-aliased rectangles (no shimmer at any distance)
   const marks = new THREE.MeshStandardMaterial({
@@ -1250,7 +1252,7 @@ export function createMaterials(ctx) {
   overlay(curb, -1.5, -4);
   overlay(gutter, -1, -3);
 
-  const all = { asphalt, path, parking, brick, plaza, concrete, yard, cobble, grass, terrain, curb, gutter, wall, bridgeConcrete, steel, barrier, riverbed, marks, decal, trail, groundBase, wood, soldier, tactile, bleed };
+  const all = { asphalt, path, parking, brick, plaza, concrete, yard, cobble, grass, terrain, curb, gutter, wall, bridgeConcrete, steel, barrier, riverbed, marks, decal, trail, groundBase, wood, timber, soldier, tactile, bleed };
   for (const m of Object.values(all)) m.side = THREE.FrontSide;
   return {
     ...all,

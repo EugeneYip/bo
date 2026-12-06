@@ -12,7 +12,7 @@ import { RNG, hash2 } from '../core/rng.js';
 export const CURB = 0.15;
 export const CROSSWALK_W = 3.2;
 export const CURB_TOP_W = 0.2, CURB_BEVEL = 0.02, GUTTER_W = 0.38;
-const COLORED = new Set(['curb', 'gutter']);
+const COLORED = new Set(['curb', 'gutter', 'wall', 'timber']);
 const BRICK_DISTRICTS = new Set(['backbay', 'beaconhill', 'northend', 'charlestown', 'govcenter', 'downtown', 'theatre', 'southend']);
 
 // ---------------------------------------------------------------------------------------------
@@ -449,6 +449,25 @@ export function buildStreets(g, blocksData, bat, { districtAt, mats, quality }) 
             pts.push(frameAt(sv, r, (sv === z0 || sv === z1 ? rampY(r) : CURB) + 0.001));
           }
           paintPolyline(mbk, pts, 0.022, jointCol);
+        }
+        // on brick walks the concrete ramp panel is framed by a flush granite strip, so brick and
+        // concrete never meet in a bare straight cut
+        if (matKey === 'brick' && sw - midW > 0.4) {
+          const GW = 0.16, gy = CURB + 0.003, gc = [1.06, 1.05, 1.03, 1];
+          const gb = curbB(midPt.x, midPt.z);
+          const sa = z0 - flare, sb = z1 + flare;
+          const run = ss.filter((sv) => sv >= sa - 1e-3 && sv <= sb + 1e-3);
+          addRows(gb, [
+            run.map((sv) => ({ ...frameAt(sv, midW + GW, gy), u: sv / TILE.curb, v: 0, c: gc })),
+            run.map((sv) => ({ ...frameAt(sv, midW, gy), u: sv / TILE.curb, v: GW / TILE.curb, c: gc })),
+          ]);
+          for (const [p0, p1] of [[sa - GW, sa], [sb, sb + GW]]) {
+            if (p0 < s0 || p1 > s1) continue;
+            addRows(gb, [
+              [T + 0.02, midW + GW].map((r) => ({ ...frameAt(p1, r, gy), u: r / TILE.curb, v: 0, c: gc })),
+              [T + 0.02, midW + GW].map((r) => ({ ...frameAt(p0, r, gy), u: r / TILE.curb, v: GW / TILE.curb, c: gc })),
+            ]);
+          }
         }
         info.ramps.push({ edge: e.id, side, s: (a + c) / 2 });
       }
