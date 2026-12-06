@@ -82,7 +82,7 @@ export async function buildWorld(ctx, onProgress = () => {}) {
   onProgress(0.35);
   await tick();
   const bridgeInfo = buildBridges(g, bat);
-  const groundInfo = buildGround({ bat, blocks, parks: PARKS, water: WATER, raisedAt, quality: q, ramps: RAMPS });
+  const groundInfo = buildGround({ bat, blocks, parks: PARKS, water: WATER, raisedAt, quality: q, ramps: RAMPS, decks: bridgeInfo.decks });
   onProgress(0.5);
   await tick();
   const ped = buildPedGraph(g, streetInfo, bridgeInfo, groundInfo);

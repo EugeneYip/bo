@@ -51,7 +51,7 @@ export function waterLoops(water) {
  * Build all ground geometry into the batcher.
  * raisedAt(x, z) -> true when the point lies inside a raised (curb height) block fill.
  */
-export function buildGround({ bat, blocks, parks, water, raisedAt, quality, ramps = [] }) {
+export function buildGround({ bat, blocks, parks, water, raisedAt, quality, ramps = [], decks = [] }) {
   const loops = waterLoops(water);
   const info = { loops, colliders: { base: null }, walls: [] };
 
@@ -200,10 +200,56 @@ export function buildGround({ bat, blocks, parks, water, raisedAt, quality, ramp
       for (const [t0, t1] of outsideRamps(a, c)) {
         if (t1 - t0 < 1e-3) continue;
         const A = { x: a.x + dx * t0, z: a.z + dz * t0 }, C = { x: a.x + dx * t1, z: a.z + dz * t1 };
-        embank(A, C, rx, rz, f, top, bed, mx, mz, style);
+        // under a bridge deck the wall stays (lowered below a low deck) but the coping, bollards,
+        // piles and ladders are left out, so nothing pokes through the carriageway
+        for (const [u0, u1, dy] of deckRuns(A, C)) {
+          const P0 = { x: A.x + (C.x - A.x) * u0, z: A.z + (C.z - A.z) * u0 }, P1 = { x: A.x + (C.x - A.x) * u1, z: A.z + (C.z - A.z) * u1 };
+          if (dy === null || dy > top + 1.0) embank(P0, P1, rx, rz, f, top, bed, mx, mz, style);
+          else addWall(bat.get('wall', mx, mz), [P0, P1], Math.min(top, dy - 0.08), bed, f, 1 / 2.4, 1 / 2.4);
+        }
       }
       info.walls.push({ a, c, top, bed, f });
     }
+  }
+  // [u0, u1, deckY|null] runs along segment A-C: deckY is the lowest deck height over that stretch
+  function deckRuns(A, C) {
+    const L = Math.hypot(C.x - A.x, C.z - A.z);
+    const near = decks.filter((dk) => {
+      const r = dk.hw + Math.max(dk.swL || 0, dk.swR || 0) + 1.2;
+      return dk.pts.some((p, i) => i > 0 && distSeg(p, dk.pts[i - 1], A, C) < r);
+    });
+    if (!near.length || L < 0.05) return [[0, 1, null]];
+    const n = Math.max(1, Math.ceil(L / 0.5));
+    const runs = [];
+    for (let k = 0; k < n; k++) {
+      const u = (k + 0.5) / n;
+      const x = A.x + (C.x - A.x) * u, z = A.z + (C.z - A.z) * u;
+      let dy = null;
+      for (const dk of near) {
+        const q = closestOnPolyline(dk.pts, x, z);
+        if (q.d > dk.hw + Math.max(dk.swL || 0, dk.swR || 0) + 1.2) continue;
+        const y = dk.ys[q.i] + (dk.ys[q.i + 1] - dk.ys[q.i]) * q.t;
+        dy = dy === null ? y : Math.min(dy, y);
+      }
+      const last = runs[runs.length - 1];
+      if (last && (last[2] === null) === (dy === null)) {
+        last[1] = (k + 1) / n;
+        if (dy !== null) last[2] = Math.min(last[2], dy);
+      } else runs.push([k / n, (k + 1) / n, dy]);
+    }
+    return runs;
+  }
+  function distSeg(p, q, A, C) {
+    // distance between segments p-q and A-C (sampled ends; adequate for the corridor pre-filter)
+    const d1 = Math.min(segD(p, A, C), segD(q, A, C), segD(A, p, q), segD(C, p, q));
+    const cross = (o, a2, b2) => (a2.x - o.x) * (b2.z - o.z) - (a2.z - o.z) * (b2.x - o.x);
+    const hit = cross(p, q, A) * cross(p, q, C) < 0 && cross(A, C, p) * cross(A, C, q) < 0;
+    return hit ? 0 : d1;
+  }
+  function segD(p, a2, b2) {
+    const dx = b2.x - a2.x, dz = b2.z - a2.z, l2 = dx * dx + dz * dz || 1e-9;
+    const t = Math.max(0, Math.min(1, ((p.x - a2.x) * dx + (p.z - a2.z) * dz) / l2));
+    return Math.hypot(p.x - a2.x - t * dx, p.z - a2.z - t * dz);
   }
   function embank(a, c, rx, rz, f, top, bed, mx, mz, style = 'pond') {
     const L = Math.hypot(c.x - a.x, c.z - a.z);

@@ -581,12 +581,14 @@ export function deckHeight(e, s) {
     if (s >= fb) return D * ease((hi - s) / Math.max(1, hi - fb));
     return D;
   }
-  const ramp = Math.min(e.length * 0.42, Math.max(30, D * 9));
+  // ramps start at the junction setbacks so the deck meets the junction surface at grade (no step)
+  const lo = e.setA || 0, hi = e.length - (e.setB || 0);
+  const ramp = Math.min((hi - lo) * 0.42, Math.max(30, D * 9));
   const sm = (x) => {
     const t = Math.max(0, Math.min(1, x));
     return t * t * (3 - 2 * t);
   };
-  return D * Math.min(sm(s / ramp), sm((e.length - s) / ramp));
+  return D * Math.min(sm((s - lo) / ramp), sm((hi - s) / ramp));
 }
 
 /** Lane layout across an edge: offsets (positive = right of canonical direction). */
