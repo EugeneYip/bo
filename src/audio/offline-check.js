@@ -74,6 +74,9 @@ export async function runOfflineChecks({ minRms = 0.004 } = {}) {
     park: { leaves: 0.4, wind: 0.2, traffic: 0.12 },
     harbor: { water: 0.6, wind: 0.3, traffic: 0.1 },
     night: { crickets: 0.4, rain: 0.35, traffic: 0.15 },
+    northEndCafe: { cafe: 0.5, crowd: 0.3, traffic: 0.25 },
+    ballpark: { stadium: 0.6, traffic: 0.3, crowd: 0.2 },
+    rainOnRoofs: { roofrain: 0.5, rain: 0.35, traffic: 0.15 },
   };
   for (const [name, mix] of Object.entries(beds)) {
     const buf = await render(3, (ac) => {
@@ -82,7 +85,7 @@ export async function runOfflineChecks({ minRms = 0.004 } = {}) {
         s.connect(new GainNode(ac, { gain: g })).connect(ac.destination);
         s.start(0, Math.random() * 2);
       }
-      for (const [i, ev] of ['chirp1', 'gull0', 'hornDistant0'].entries()) {
+      for (const [i, ev] of (name === 'harbor' ? ['gull0', 'foghorn'] : name === 'ballpark' ? ['cheer'] : ['chirp1', 'hornDistant']).entries()) {
         if (!bank.has(ev)) continue;
         const s = new AudioBufferSourceNode(ac, { buffer: bank.get(ev) });
         s.connect(new GainNode(ac, { gain: 0.25 })).connect(ac.destination);
@@ -105,7 +108,31 @@ export async function runOfflineChecks({ minRms = 0.004 } = {}) {
     add('bells:peal', buf);
   }
 
-  // 5) music cues through the real sequencer
+  // 5) one-shot polish: payout roll-up, checkpoint chimes, gear change
+  {
+    const buf = await render(3, (ac) => {
+      const at = (name, t, rate = 1, g = 0.6) => {
+        const s = new AudioBufferSourceNode(ac, { buffer: bank.get(name), playbackRate: rate });
+        s.connect(new GainNode(ac, { gain: g })).connect(ac.destination);
+        s.start(t);
+      };
+      for (let i = 0; i < 10; i++) at('payTick', 0.05 + i * 0.07, 1 + i * 0.025, 0.4);
+      at('payDone', 0.8);
+      for (let i = 0; i < 4; i++) at('checkpoint', 1.6 + i * 0.25, 2 ** (i / 12));
+      at('finish', 2.6);
+      at('shift', 0.3, 1, 0.3);
+    });
+    add('sfx:payout+chimes', buf);
+  }
+  for (const kind of ['intro', 'complete', 'job']) {
+    const ac = new OfflineAudioContext({ numberOfChannels: 2, length: 4 * SR, sampleRate: SR });
+    const music = createMusic(ac, ac.destination, bank.get('amb_rain'));
+    music.stinger(kind);
+    add(`sting:${kind}`, await ac.startRendering());
+    music.dispose();
+  }
+
+  // 6) music cues through the real sequencer
   for (const song of ['title', 'race']) {
     const secs = 8;
     const ac = new OfflineAudioContext({ numberOfChannels: 2, length: secs * SR, sampleRate: SR });

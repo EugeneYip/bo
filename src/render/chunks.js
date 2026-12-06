@@ -58,6 +58,8 @@ const FOG_FRAGMENT = /* glsl */ `
 		#ifdef FOG_EXP2
 			float fogB = wfbFogParams.x;
 			float fogOd;
+			// aerial perspective ramps in with distance: crisp street level, haze beyond ~400 m
+			fogDist = fogDist * fogDist / ( fogDist + 320.0 );
 			if ( fogB > 0.0 ) {
 				float fogH0 = max( cameraPosition.y - wfbFogParams.y, -30.0 );
 				float fogK = fogB * fogRd.y * fogDist;
@@ -71,7 +73,7 @@ const FOG_FRAGMENT = /* glsl */ `
 			float fogFactor = smoothstep( fogNear, fogFar, fogDist );
 		#endif
 		float fogMu = max( dot( fogRd, wfbFogSunDir ), 0.0 );
-		float fogSun = ( pow( fogMu, 4.0 ) * 0.75 + pow( fogMu, 32.0 ) * 1.2 ) * wfbFogParams.z;
+		float fogSun = ( pow( fogMu, 4.0 ) * 0.42 + pow( fogMu, 32.0 ) * 1.2 ) * wfbFogParams.z;
 		vec3 fogCol = fogColor + wfbFogSunColor * fogSun;
 		fogFactor *= ( wfbFogParams.w > 0.0 ? wfbFogParams.w : 1.0 );
 		gl_FragColor.rgb = mix( gl_FragColor.rgb, fogCol, fogFactor );
@@ -96,13 +98,42 @@ const FAR_SHADOW_FN = /* glsl */ `
 				float cascadeEnd = sunShadowCascade[ shadowIndex * SUN_LIGHT_CASCADES + SUN_LIGHT_CASCADES - 1 ].y;
 				float farW = smoothstep( cascadeEnd * 0.8, cascadeEnd, viewDepth );
 				if ( farW > 0.0 ) {
-					float sf = getShadow( directionalShadowMap[ 0 ], directionalLightShadows[ 0 ].shadowMapSize, directionalLightShadows[ 0 ].shadowIntensity, directionalLightShadows[ 0 ].shadowBias, directionalLightShadows[ 0 ].shadowRadius, vDirectionalShadowCoord[ 0 ] );
+					float sf = getSunShadowSmooth( directionalShadowMap[ 0 ], directionalLightShadows[ 0 ].shadowMapSize, directionalLightShadows[ 0 ].shadowIntensity, directionalLightShadows[ 0 ].shadowBias, directionalLightShadows[ 0 ].shadowRadius, vDirectionalShadowCoord[ 0 ] );
 					s = mix( s, sf, farW );
 				}
 			#endif
 			return s;
 		}
 	#endif
+`;
+
+const SUN_SMOOTH_FN = /* glsl */ `
+		#if defined( SHADOWMAP_TYPE_PCF )
+		float getSunShadowSmooth( sampler2DShadow shadowMap, vec2 shadowMapSize, float shadowIntensity, float shadowBias, float shadowRadius, vec4 shadowCoord ) {
+			float shadow = 1.0;
+			shadowCoord.xyz /= shadowCoord.w;
+			#ifdef USE_REVERSED_DEPTH_BUFFER
+				shadowCoord.z -= shadowBias;
+			#else
+				shadowCoord.z += shadowBias;
+			#endif
+			bool inFrustum = shadowCoord.x >= 0.0 && shadowCoord.x <= 1.0 && shadowCoord.y >= 0.0 && shadowCoord.y <= 1.0;
+			if ( inFrustum && shadowCoord.z <= 1.0 ) {
+				vec2 d = ( shadowRadius * 0.62 ) / shadowMapSize;
+				vec3 c = shadowCoord.xyz;
+				shadow = (
+					texture( shadowMap, vec3( c.xy + vec2( -d.x, -d.y ), c.z ) ) + texture( shadowMap, vec3( c.xy + vec2( d.x, -d.y ), c.z ) ) +
+					texture( shadowMap, vec3( c.xy + vec2( -d.x, d.y ), c.z ) ) + texture( shadowMap, vec3( c.xy + vec2( d.x, d.y ), c.z ) ) +
+					2.0 * ( texture( shadowMap, vec3( c.xy + vec2( 0.0, -d.y ), c.z ) ) + texture( shadowMap, vec3( c.xy + vec2( 0.0, d.y ), c.z ) ) +
+					texture( shadowMap, vec3( c.xy + vec2( -d.x, 0.0 ), c.z ) ) + texture( shadowMap, vec3( c.xy + vec2( d.x, 0.0 ), c.z ) ) ) +
+					4.0 * texture( shadowMap, vec3( c.xy, c.z ) )
+				) * ( 1.0 / 16.0 );
+			}
+			return mix( 1.0, shadow, shadowIntensity );
+		}
+		#else
+		#define getSunShadowSmooth getShadow
+		#endif
 `;
 
 let installed = false;
@@ -119,15 +150,19 @@ export function installShaderChunks() {
   // far shadow blend: rename the CSM lookup and wrap it
   let sp = C.shadowmap_pars_fragment;
   if (sp.includes('float getSunShadow(')) {
-    sp = sp.replace('float getSunShadow(', 'float getSunShadowCSM(');
+    // smooth sun filter: a 3x3 tent of hardware-bilinear taps (no rotated-disk noise, no
+    // stair-steps on railings and awning edges)
+    sp = sp.replace('float getSunShadow(', SUN_SMOOTH_FN + '\n\t\tfloat getSunShadowCSM(');
+    sp = sp.replace('float cascadeShadow = getShadow(', 'float cascadeShadow = getSunShadowSmooth(');
     // per-cascade bias: outer cascades have larger texels, so scale normal/depth bias with the
-    // cascade index (kills acne on pilasters, domes and other surfaces grazing the sun)
+    // cascade index (kills acne on pilasters, domes and other surfaces grazing the sun); the filter
+    // radius grows too, so long shadows in the outer cascade get a penumbra instead of hard bands
     sp = sp
       .replace(
         'sunShadowMatrix[ cascadeOffset + i ] * shadowWorldPosition',
         'sunShadowMatrix[ cascadeOffset + i ] * vec4( vSunShadowWorldPosition.xyz + vSunShadowWorldNormal * sunLightShadow.shadowNormalBias * ( 1.0 + float( i ) * 1.6 ), 1.0 )',
       )
-      .replace('sunLightShadow.shadowBias,\n\t\t\t\t\t\tsunLightShadow.shadowRadius', 'sunLightShadow.shadowBias * ( 1.0 + float( i ) ),\n\t\t\t\t\t\tsunLightShadow.shadowRadius');
+      .replace('sunLightShadow.shadowBias,\n\t\t\t\t\t\tsunLightShadow.shadowRadius', 'sunLightShadow.shadowBias * ( 1.0 + float( i ) ),\n\t\t\t\t\t\tsunLightShadow.shadowRadius * ( 1.0 + float( i ) * 0.9 )');
     // append before the final #endif of the USE_SHADOWMAP block
     const idx = sp.lastIndexOf('#endif');
     sp = sp.slice(0, idx) + FAR_SHADOW_FN + '\n' + sp.slice(idx);

@@ -95,6 +95,9 @@ export function skylineSVG(cls = '') {
 // --- Line icons (24×24, currentColor) ------------------------------------------
 const I = (body, extra = '') => `<svg viewBox="0 0 24 24" class="wf-ico" aria-hidden="true" ${extra}>${body}</svg>`;
 export const ICONS = {
+  phone: I('<path fill="currentColor" d="M6.6 2.8l3 .6 1.3 4.4-2.1 1.6a12.4 12.4 0 0 0 5.8 5.8l1.6-2.1 4.4 1.3.6 3c.1.7-.4 1.4-1.1 1.6-1 .3-2 .4-3 .3C9.9 18.6 5.4 14.1 4.7 7.9c-.1-1 0-2 .3-3 .2-.7.9-1.2 1.6-1.1z"/>'),
+  home: I('<path fill="currentColor" d="M12 3.2l9 7.6-1.3 1.5-1.2-1V20h-5.3v-5.6h-2.4V20H5.5v-8.7l-1.2 1-1.3-1.5z"/>'),
+  lock: I('<path fill="currentColor" d="M7.5 10V7.6a4.5 4.5 0 0 1 9 0V10h1.3c.6 0 1 .4 1 1v8.5c0 .6-.4 1-1 1H6.2c-.6 0-1-.4-1-1V11c0-.6.4-1 1-1zm2.2 0h4.6V7.6a2.3 2.3 0 0 0-4.6 0z"/>'),
   sun: I('<circle cx="12" cy="12" r="4.2" fill="currentColor"/><g stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M12 2.5v2.6M12 18.9v2.6M2.5 12h2.6M18.9 12h2.6M5.3 5.3l1.8 1.8M16.9 16.9l1.8 1.8M5.3 18.7l1.8-1.8M16.9 7.1l1.8-1.8"/></g>'),
   moon: I('<path fill="currentColor" d="M15.8 3.2a8.6 8.6 0 1 0 5 13.9A7.4 7.4 0 0 1 15.8 3.2z"/>'),
   cloud: I('<path fill="currentColor" d="M7 19a4.6 4.6 0 0 1-.6-9.2A6 6 0 0 1 18 8.6 4.3 4.3 0 0 1 17.6 19z"/>'),

@@ -26,6 +26,7 @@ varying vec3 vRestN;
 varying vec3 vSkinC;
 varying vec4 vHairC;
 varying vec3 vIrisC;
+varying float vPlaid;
 float hHidden;
 vec3 fixedRegion(float r, vec3 fallback) {
   if (r > 12.5) return vec3(0.05, 0.09, 0.14);
@@ -78,6 +79,7 @@ float optVisible(float opt, float mask) {
     vSkinC = rowTex(r, ${ROW.PAL}).rgb;
     vHairC = rowTex(r, ${ROW.PAL} + 1);
     vIrisC = rowTex(r, ${ROW.PAL} + 8).rgb;
+    vPlaid = rowTex(r, ${ROW.MISC}).y;
   }
 #else
   uniform vec4 uPalette[10];
@@ -96,6 +98,7 @@ varying vec3 vRestN;
 varying vec3 vSkinC;
 varying vec4 vHairC;
 varying vec3 vIrisC;
+varying float vPlaid;
 float hBump;
 float hRough;
 float hMetal;
@@ -119,12 +122,13 @@ vec3 humanSurface() {
   vec3 col = vPal;
   hRough = 0.8; hMetal = 0.0; hBump = 0.0; hEmissive = vec3(0.0);
   vec3 p = vRest, n = normalize(vRestN);
-  if (mat == 0 || mat == 1) { // skin / face
+  if (mat == 0 || mat == 1 || mat == 16) { // skin / face (16: coarse LOD face, eyes painted)
     vec4 f = fabTri(p, n, 9.0);
-    col *= 0.96 + 0.08 * f.r;
+    vec4 f2 = fabTri(p, n, 2.3);
+    col *= (0.96 + 0.08 * f.r) * (0.93 + 0.14 * f2.g); // pores + blotchy mottling
     hRough = 0.5 + 0.1 * f.r;
-    hBump = f.r * 0.00012;
-    if (mat == 1) {
+    hBump = f.r * 0.0002;
+    if (mat >= 1) {
       col *= mix(1.0, 1.0 / max(vInfo.w, 0.35), 0.4);
       vec3 lp = p - uHeadBind;
       vec2 uv = vec2((lp.x + 0.075) / 0.15, (lp.y + 0.045) / 0.19);
@@ -133,10 +137,21 @@ vec3 humanSurface() {
       vec2 uva = (clamp(uv, 0.003, 0.997) + vec2(mod(v, 2.0), floor(v / 2.0))) * 0.5;
       vec4 ft = texture2D(uFace, uva) * front;
       vec3 skin = col;
-      col *= 1.0 - 0.6 * ft.r;
-      vec3 lip = skin * mix(vec3(0.8, 0.5, 0.48), vec3(0.8, 0.4, 0.43), step(1.5, v) * step(v, 2.5));
-      col = mix(col, lip, ft.b * 0.95);
-      col = mix(col, vHairC.rgb * 0.75, ft.g);
+      col *= 1.0 - 0.72 * ft.r;
+      vec3 lip = skin * mix(vec3(0.74, 0.44, 0.42), vec3(0.76, 0.34, 0.4), step(1.5, v) * step(v, 2.5));
+      col = mix(col, lip, ft.b);
+      col = mix(col, vHairC.rgb * 0.6, ft.g);
+      if (mat == 16) {
+        // eyes painted on the closed-over sockets: almond opening, dim sclera, dark iris and pupil
+        float eS = abs(v - 2.0) < 0.5 ? 0.95 : 1.0;
+        float ax = abs(lp.x) - 0.031 * eS, ey = lp.y - 0.077 * eS;
+        float e = clamp(1.0 - (ax / 0.0148) * (ax / 0.0148), 0.0, 1.0);
+        float open = step(0.0, min(0.0041 * e + ax * 0.02 - ey, ey + 0.0052 * e - ax * 0.03)) * step(0.001, e) * front;
+        float ir = length(vec2(ax, ey));
+        vec3 eyeC = mix(vIrisC * 0.45, vec3(0.62, 0.58, 0.54), smoothstep(0.0052, 0.0068, ir));
+        eyeC = mix(vec3(0.02), eyeC, smoothstep(0.0022, 0.003, ir));
+        col = mix(col, eyeC, open);
+      }
       hRough = mix(hRough, 0.35, ft.b);
     }
   } else if (mat == 3) { // eye
@@ -146,7 +161,7 @@ vec3 humanSurface() {
     float eS = abs(floor(vHairC.a + 0.5) - 2.0) < 0.5 ? 0.95 : 1.0;
     // sclera is never paper white: it dims toward the corners and under the upper lid
     vec2 ed = vec2((abs(lp.x) - 0.031 * eS) / 0.0148, (lp.y - 0.077 * eS) / 0.0045);
-    vec3 sclera = vec3(0.8, 0.77, 0.73) * (1.0 - 0.38 * smoothstep(0.3, 1.0, abs(ed.x)) - 0.3 * smoothstep(-0.1, 1.0, ed.y));
+    vec3 sclera = vec3(0.68, 0.64, 0.6) * (1.0 - 0.38 * smoothstep(0.3, 1.0, abs(ed.x)) - 0.3 * smoothstep(-0.1, 1.0, ed.y));
     vec3 iris = vIrisC * (0.55 + 0.7 * ft.r);
     col = ft.a > 0.75 ? sclera : (ft.a > 0.3 ? iris : vec3(0.01));
     col = mix(col, sclera, smoothstep(0.62, 0.9, ft.a));
@@ -156,13 +171,17 @@ vec3 humanSurface() {
     float ex = lp.x < 0.0 ? -0.031 * eS : 0.031 * eS;
     float glint = 1.0 - smoothstep(0.0008, 0.0018, length(lp.xy - vec2(ex + 0.0034, 0.077 * eS + 0.0038)));
     hEmissive += vec3(0.85, 0.88, 0.95) * glint * 0.9;
-  } else if (mat == 2) { // hair: strands
-    vec4 f = texture2D(uFab, vec2(atan(p.x - uHeadBind.x, p.z - uHeadBind.z) * 1.7, p.y * 1.2));
-    vec4 g = texture2D(uFab, vec2(atan(p.x - uHeadBind.x, p.z - uHeadBind.z) * 5.3, p.y * 0.35 + 0.37));
-    float s = f.r * 0.6 + g.r * 0.4;
-    col *= 0.62 + 0.75 * s;
-    hRough = 0.34 + 0.25 * s;
-    hBump = s * 0.0007;
+  } else if (mat == 2) { // hair: strands combed back over the crown, falling vertically below
+    vec3 hp = p - uHeadBind;
+    float aZ = atan(hp.x, hp.y - 0.02), aY = atan(hp.x, hp.z);
+    float top = smoothstep(0.06, 0.11, hp.y);
+    vec2 uvA = vec2(aZ * 3.4, hp.z * 1.6), uvB = vec2(aY * 3.4, hp.y * 1.2);
+    vec4 f = mix(texture2D(uFab, uvB), texture2D(uFab, uvA), top);
+    vec4 g = mix(texture2D(uFab, uvB * vec2(3.1, 0.3) + 0.37), texture2D(uFab, uvA * vec2(3.1, 0.3) + 0.37), top);
+    float s = f.r * 0.55 + g.r * 0.45;
+    col *= 0.5 + 0.95 * s;
+    hRough = 0.3 + 0.32 * (1.0 - s);
+    hBump = s * 0.0011;
   } else if (mat == 4) { // cotton
     vec4 f = fabTri(p, n, 14.0);
     col *= 0.93 + 0.1 * (f.a - 0.5) + 0.1 * (f.r - 0.5);
@@ -207,6 +226,28 @@ vec3 humanSurface() {
   } else if (mat == 15) { // paper
     hRough = 0.65;
   }
+  int reg = int(vInfo.x + 0.5);
+  if (reg == 2 || reg == 4) {
+    // cloth folds: bunching rings along the sleeves, at the waist, knees and ankles, and vertical
+    // drape below the waist (bind-pose coordinates, arms at 40 degrees)
+    float nz = texture2D(uFab, p.xz * 1.3 + p.y * 0.7).g;
+    float sleeve = smoothstep(0.17, 0.24, abs(p.x)) * step(0.95, p.y);
+    float ua = dot(vec2(abs(p.x), p.y), vec2(0.643, -0.766));
+    float wS = sin(ua * 70.0 + nz * 6.0) * sleeve * (0.6 + 0.4 * sin(ua * 9.0));
+    float knee = reg == 4 ? exp(-pow((p.y - 0.5) / 0.08, 2.0)) + 0.6 * exp(-pow((p.y - 0.13) / 0.06, 2.0)) : 0.0;
+    float wL = sin(p.y * 85.0 + nz * 7.0) * knee;
+    float drape = reg == 2 ? smoothstep(0.95, 0.8, p.y) * (1.0 - sleeve) : 0.0;
+    float wD = sin(atan(p.x, p.z) * 14.0 + nz * 3.0) * drape;
+    float wW = reg == 2 ? exp(-pow((p.y - 1.02) / 0.05, 2.0)) * sin(p.y * 120.0 + nz * 5.0) * 0.6 : 0.0;
+    hBump += (wS * 0.5 + wL * 0.6 + wD * 0.9 + wW) * 0.0009;
+    col *= 1.0 + 0.05 * (wS + wL + wD);
+    if (vPlaid > 0.5 && reg == 2) {
+      // flannel plaid: overlapping darker bands and a thin light overcheck
+      float u = fract(p.x * 8.0 + 0.5), v = fract(p.y * 8.0);
+      col *= 1.0 - 0.27 * (step(u, 0.32) + step(v, 0.32));
+      col = mix(col, vec3(0.82, 0.78, 0.68), 0.45 * max(step(abs(u - 0.66), 0.035), step(abs(v - 0.66), 0.035)));
+    }
+  }
   if (vInfo.x > 12.5) hEmissive = vec3(0.12, 0.3, 0.55);
   return col;
 }
@@ -219,7 +260,7 @@ function patchCommon(shader, mode) {
       '#include <begin_vertex>',
       mode === 'crowd'
         ? `vec3 transformed = cPos;\n crowdVaryings();`
-        : `#include <begin_vertex>\n { float region = aInfo.x; vec3 pal = region < 9.5 ? uPalette[int(region + 0.5)].rgb : vec3(1.0); vPal = fixedRegion(region, pal) * aInfo.w; vSkinC = uPalette[0].rgb; vHairC = uPalette[1]; vIrisC = uPalette[8].rgb; hHidden = 1.0 - optVisible(aOpt, uMisc.x); }`,
+        : `#include <begin_vertex>\n { float region = aInfo.x; vec3 pal = region < 9.5 ? uPalette[int(region + 0.5)].rgb : vec3(1.0); vPal = fixedRegion(region, pal) * aInfo.w; vSkinC = uPalette[0].rgb; vHairC = uPalette[1]; vIrisC = uPalette[8].rgb; vPlaid = 0.0; hHidden = 1.0 - optVisible(aOpt, uMisc.x); }`,
     )
     .replace('#include <project_vertex>', `#include <project_vertex>\n vInfo = aInfo; vRest = position; vRestN = normal;\n if (hHidden > 0.5) gl_Position = vec4(0.0, 0.0, 2.0, 1.0);`);
   if (mode === 'crowd') {
@@ -227,6 +268,12 @@ function patchCommon(shader, mode) {
   }
   shader.fragmentShader = shader.fragmentShader
     .replace('#include <common>', `#include <common>\n${FRAG_PARS}`)
+    // anything right at the lens (a pedestrian brushing past the camera) dissolves with screen-door
+    // dithering instead of filling the frame
+    .replace(
+      '#include <clipping_planes_fragment>',
+      '#include <clipping_planes_fragment>\n { float fadeN = smoothstep(0.3, 1.1, length(vViewPosition)); if (fadeN < 0.999 && fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) > fadeN) discard; }',
+    )
     .replace('#include <color_fragment>', '#include <color_fragment>\n diffuseColor.rgb = humanSurface();')
     .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n roughnessFactor = hRough;')
     .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\n metalnessFactor = hMetal;')

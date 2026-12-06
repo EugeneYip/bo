@@ -4,6 +4,7 @@ import { frag, esc } from './util.js';
 import { key, ICONS, logoHTML } from './brand.js';
 import { FALLBACK_CHAPTERS, MISSION_ART } from './data.js';
 import { postcard } from './postcards.js';
+import { requestStill } from './stills.js';
 import { QUALITY_PRESETS } from '../core/quality.js';
 
 function seg(id, options, value) {
@@ -149,60 +150,151 @@ export function missionsPanel(ui, ctx, onStart) {
         const tag = m.district && m.district !== 'Story' && m.district !== 'Side job' ? m.district : '';
         return {
           id: m.id, title: m.title || m.name, group: m.district === 'Side job' ? 'Side jobs' : 'Story',
-          district: m.where || art.where || tag, scene: m.scene || art.scene, desc: m.desc || m.description || '',
+          district: m.where || art.where || tag, scene: m.scene || art.scene, view: art.view, desc: m.desc || m.description || '',
           reward: m.reward, payVaries: m.reward == null, difficulty: m.difficulty ?? art.difficulty, minutes: m.minutes ?? art.minutes,
           progress: m.progress, status: m.status || 'available',
         };
       })
     : FALLBACK_CHAPTERS.map((c, i) => ({ ...c, group: 'Story', status: i === 0 ? 'available' : 'locked' }));
+  // unlock hint: the earlier mission in the same group that is still open
+  items.forEach((m, i) => {
+    if (m.status !== 'locked') return;
+    const prev = items.slice(0, i).reverse().find((x) => x.group === m.group && x.status !== 'complete');
+    m.unlock = prev ? `Finish “${prev.title}” to unlock` : 'Unlocks as the story moves on';
+    if (m.district && m.district.toLowerCase() === String(m.title).toLowerCase()) m.district = m.group;
+  });
+  for (const m of items) if (m.district && m.district.toLowerCase() === String(m.title).toLowerCase()) m.district = m.group;
   const done = items.filter((m) => m.status === 'complete').length;
   const pct = items.length ? Math.round((done / items.length) * 100) : 0;
   const diffLabel = ['', 'Easy', 'Medium', 'Hard'];
+  const groups = [...new Set(items.map((m) => m.group))];
+  const metaHTML = (m) => {
+    const diff = Math.max(0, Math.min(3, m.difficulty || 0));
+    return [
+      m.reward ? `<span class="rw">${ICONS.cash}$${esc(Number(m.reward).toLocaleString('en-US'))}</span>` : m.payVaries ? `<span class="rw">${ICONS.cash}Pay varies</span>` : '',
+      diff ? `<span class="df" title="${diffLabel[diff]}">${[1, 2, 3].map((k) => `<i class="${k <= diff ? 'on' : ''}"></i>`).join('')}<em>${diffLabel[diff]}</em></span>` : '',
+      m.minutes ? `<span class="du">~${esc(m.minutes)} min</span>` : '',
+    ].join('');
+  };
   const el = frag(`<section class="wf-panel wf-missions">
-    <header class="wf-panel-h"><span class="wf-eyebrow">Story &amp; side jobs</span><h2>Missions</h2>
-      <div class="wf-mprog"><span><b>${pct}%</b> complete · ${done} of ${items.length} missions</span><i class="bar"><i style="width:${pct}%"></i></i></div>
-    </header>
-    <div class="wf-panel-body"><ol class="wf-mlist">${items
-      .map((m, i) => {
-        const head = i === 0 || items[i - 1].group !== m.group ? (items.some((x) => x.group !== items[0].group) ? `<li class="wf-mgroup">${esc(m.group)}</li>` : '') : '';
-        const locked = m.status === 'locked';
-        const diff = Math.max(0, Math.min(3, m.difficulty || 0));
-        const meta = [
-          m.reward ? `<span class="rw">${ICONS.cash}$${esc(Number(m.reward).toLocaleString('en-US'))}</span>` : m.payVaries ? `<span class="rw">${ICONS.cash}Pay varies</span>` : '',
-          diff ? `<span class="df" title="${diffLabel[diff]}">${[1, 2, 3].map((k) => `<i class="${k <= diff ? 'on' : ''}"></i>`).join('')}<em>${diffLabel[diff]}</em></span>` : '',
-          m.minutes ? `<span class="du">~${esc(m.minutes)} min</span>` : '',
-        ].join('');
-        const state = locked ? `${LOCK_SVG}Locked` : m.status === 'complete' ? 'Replay' : m.progress ? `${Math.round(m.progress * 100)}%` : 'Play';
-        return `${head}<li><button type="button" data-nav data-mission="${esc(m.id)}" class="wf-mission ${m.status}" ${locked ? 'aria-disabled="true"' : ''}>
-          <span class="thumb" data-scene="${esc(m.scene || DISTRICT_SCENE[(m.district || '').toLowerCase()] || 'default')}"><span class="num">${String(i + 1).padStart(2, '0')}</span></span>
-          <span class="txt"><small>${esc(m.district)}</small><b>${esc(m.title)}</b><em>${esc(m.desc)}</em><span class="meta">${meta}</span></span>
-          <span class="state">${state}</span>
-        </button></li>`;
-      })
-      .join('')}</ol>
-      <p class="wf-mfoot">New chapters unlock as the story moves across the city.</p>
+    <div class="wf-mhero" aria-live="polite">
+      <div class="pic"></div>
+      <div class="info">
+        <span class="wf-eyebrow kick"></span>
+        <h3></h3>
+        <p class="where"></p>
+        <p class="desc"></p>
+        <div class="meta"></div>
+        <div class="cta"></div>
+      </div>
+    </div>
+    <div class="wf-mside">
+      <header class="wf-panel-h"><span class="wf-eyebrow">Chapter select</span><h2>Missions</h2>
+        <div class="wf-mprog"><span><b>${pct}%</b> complete · ${done} of ${items.length}</span><i class="bar"><i style="width:${pct}%"></i></i></div>
+        ${groups.length > 1 ? `<div class="wf-tabs wf-mtabs" role="tablist"><button type="button" data-nav data-tab="all" class="on">All <small>${items.length}</small></button>${groups.map((g) => `<button type="button" data-nav data-tab="${esc(g)}">${esc(g)} <small>${items.filter((m) => m.group === g).length}</small></button>`).join('')}</div>` : ''}
+      </header>
+      <div class="wf-mscroll"><ol class="wf-mlist">${items
+        .map((m, i) => {
+          const head = i === 0 || items[i - 1].group !== m.group ? (groups.length > 1 ? `<li class="wf-mgroup" data-group="${esc(m.group)}">${esc(m.group)}</li>` : '') : '';
+          const locked = m.status === 'locked';
+          const state = locked ? `${LOCK_SVG}Locked` : m.status === 'complete' ? 'Replay' : m.progress ? `${Math.round(m.progress * 100)}%` : 'Play';
+          return `${head}<li data-group="${esc(m.group)}"><button type="button" data-nav data-mission="${esc(m.id)}" data-i="${i}" class="wf-mission ${m.status}" ${locked ? 'aria-disabled="true"' : ''}>
+            <span class="thumb"><span class="num">${String(i + 1).padStart(2, '0')}</span></span>
+            <span class="txt"><small>${esc(m.district || m.group)}</small><b>${esc(m.title)}</b><em>${esc(locked ? m.unlock : m.desc)}</em><span class="meta">${metaHTML(m)}</span></span>
+            <span class="state">${state}</span>
+          </button></li>`;
+        })
+        .join('')}</ol>
+        <p class="wf-mfoot">New chapters unlock as the story moves across the city.</p>
+      </div>
     </div>
   </section>`);
   const dpr = Math.min(2, devicePixelRatio || 1);
-  for (const t of el.querySelectorAll('.thumb')) {
-    // postcards are cached and shared, so each card gets its own copy
-    const src = postcard(t.dataset.scene, 176, 120, dpr);
+  const hero = el.querySelector('.wf-mhero');
+  const heroPic = hero.querySelector('.pic');
+  const sceneOf = (m) => m.scene || DISTRICT_SCENE[(m.district || '').toLowerCase()] || 'default';
+  const stills = new Map(); // index -> live still canvas
+  const thumbs = el.querySelectorAll('.wf-mission .thumb');
+  // stylized postcard first, swapped for a live render of the actual place when it is ready
+  thumbs.forEach((t, i) => {
     const c = document.createElement('canvas');
-    c.width = src.width;
-    c.height = src.height;
-    c.getContext('2d').drawImage(src, 0, 0);
+    coverInto(c, postcard(sceneOf(items[i]), 176, 120, dpr), Math.round(176 * dpr), Math.round(120 * dpr));
     t.prepend(c);
+    if (!items[i].view) return;
+    requestStill(ctx, items[i].view, 640, 360, (still) => {
+      if (!still) return;
+      stills.set(i, still);
+      coverInto(c, still, c.width, c.height);
+      if (sel === i) paintHero();
+    });
+  });
+  let sel = Math.max(0, items.findIndex((m) => m.status === 'active' || m.status === 'available'));
+  function paintHero() {
+    const m = items[sel];
+    let c = heroPic.querySelector('canvas');
+    if (!c) heroPic.append((c = document.createElement('canvas')));
+    const src = stills.get(sel) || postcard(sceneOf(m), 640, 360, dpr);
+    coverInto(c, src, Math.round(640 * dpr), Math.round(360 * dpr));
+    hero.classList.toggle('locked', m.status === 'locked');
   }
+  function select(i) {
+    if (i < 0 || i >= items.length) return;
+    sel = i;
+    const m = items[i];
+    for (const b of el.querySelectorAll('.wf-mission')) b.classList.toggle('sel', +b.dataset.i === i);
+    hero.querySelector('.kick').textContent = `${m.group === 'Story' ? 'Chapter' : 'Job'} ${String(i + 1).padStart(2, '0')} · ${m.group}`;
+    hero.querySelector('h3').textContent = m.title;
+    hero.querySelector('.where').textContent = m.district || '';
+    hero.querySelector('.desc').textContent = m.desc;
+    hero.querySelector('.meta').innerHTML = metaHTML(m);
+    hero.querySelector('.cta').innerHTML =
+      m.status === 'locked'
+        ? `<span class="lockmsg">${LOCK_SVG}${esc(m.unlock)}</span>`
+        : `<span class="go">${ICONS.play}<b>${m.status === 'complete' ? 'Replay' : m.progress ? 'Continue' : 'Play'}</b></span><span class="hint">${key('Enter', 'wide')} or click the card again</span>`;
+    paintHero();
+  }
+  select(sel);
+  el.addEventListener('focusin', (e) => {
+    const b = e.target.closest('[data-mission]');
+    if (b) select(+b.dataset.i);
+  });
+  el.addEventListener('pointerover', (e) => {
+    const b = e.target.closest('[data-mission]');
+    if (b && +b.dataset.i !== sel) select(+b.dataset.i);
+  });
   el.addEventListener('click', (e) => {
+    const tab = e.target.closest('[data-tab]');
+    if (tab) {
+      for (const t of el.querySelectorAll('[data-tab]')) t.classList.toggle('on', t === tab);
+      const g = tab.dataset.tab;
+      for (const li of el.querySelectorAll('.wf-mlist > li')) li.hidden = g !== 'all' && li.dataset.group !== g;
+      return;
+    }
     const b = e.target.closest('[data-mission]');
     if (!b) return;
+    const i = +b.dataset.i;
+    if (i !== sel) {
+      select(i);
+      if (e.detail > 0) return; // mouse: first click selects, second starts
+    }
     if (b.classList.contains('locked')) {
-      ui.toast('Finish the earlier chapters to unlock this one.');
+      ui.toast(items[i].unlock || 'Finish the earlier chapters to unlock this one.');
       return;
     }
     onStart?.(b.dataset.mission);
   });
   return el;
+}
+
+/** Draws src into dst at (w x h), cropping to cover. */
+function coverInto(dst, src, w, h) {
+  dst.width = w;
+  dst.height = h;
+  const ar = w / h, sar = src.width / src.height;
+  let sw = src.width, sh = src.height;
+  if (sar > ar) sw = sh * ar;
+  else sh = sw / ar;
+  dst.getContext('2d').drawImage(src, (src.width - sw) / 2, (src.height - sh) / 2, sw, sh, 0, 0, w, h);
 }
 
 export function creditsPanel() {
