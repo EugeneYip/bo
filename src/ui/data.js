@@ -157,7 +157,7 @@ export const FALLBACK_CHAPTERS = [
 // Card art and pacing hints for gameplay missions (ids from src/game/story.js). The gameplay
 // catalog supplies title/summary/reward/status; the UI adds where it happens and how long.
 export const MISSION_ART = {
-  welcome_home: { view: 'props_common', scene: 'beaconhill', where: 'Boston Common', difficulty: 1, minutes: 4 },
+  welcome_home: { view: 'lm_bandstand', scene: 'beaconhill', where: 'Boston Common', difficulty: 1, minutes: 4 },
   coffee_run: { view: 'lm_oldstatehouse', scene: 'downtown', where: 'Downtown Crossing', difficulty: 1, minutes: 5 },
   back_bay: { view: 'bld_newbury_storefronts', scene: 'backbay', where: 'Back Bay', difficulty: 2, minutes: 7 },
   freedom_trail: { view: 'lm_faneuil', scene: 'northend', where: 'Downtown to the North End', difficulty: 2, minutes: 12 },

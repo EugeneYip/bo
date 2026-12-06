@@ -81,15 +81,19 @@ export function createMinimap(ui, ctx, parent) {
   function drawStreetNames(data, R, inner) {
     const fs = Math.round(clamp(size * 0.064, 12, 14));
     g.font = `600 ${fs}px Inter, system-ui, sans-serif`;
-    const rr = inner * 0.86, rr2 = rr * rr;
+    const rr = inner * 0.93, rr2 = rr * rr;
     cand.length = 0;
+    const width = (t) => {
+      let w = widthOf.get(t);
+      if (w == null) widthOf.set(t, (w = g.measureText(t).width + 8));
+      return w;
+    };
     for (const st of data.streets) {
       if (st.cls === 'lane') continue;
-      const text = abbrStreet(st.name);
-      let tw = widthOf.get(text);
-      if (tw == null) widthOf.set(text, (tw = g.measureText(text).width + 10));
+      const abbr = abbrStreet(st.name);
+      const bare = /^Mass /.test(abbr) ? abbr : abbr.replace(/ (St|Ave|Blvd|Dr|Rd|Sq)$/, '');
       for (const run of streetRuns(st)) {
-        if (run.len * view.scale < tw) break; // runs are sorted longest first
+        if (run.len * view.scale < width(bare)) break; // runs are sorted longest first
         toScreen(run.a.x, run.a.z);
         const ax = P.x - R, ay = P.y - R;
         toScreen(run.b.x, run.b.z);
@@ -99,30 +103,38 @@ export function createMinimap(ui, ctx, parent) {
         const A = dx * dx + dy * dy, B = 2 * (ax * dx + ay * dy), C = ax * ax + ay * ay - rr2;
         const disc = B * B - 4 * A * C;
         if (disc <= 0 || A < 1) continue;
-        const sq = Math.sqrt(disc);
+        const L = Math.sqrt(A), sq = Math.sqrt(disc);
         const t0 = Math.max(0, (-B - sq) / (2 * A)), t1 = Math.min(1, (-B + sq) / (2 * A));
-        const vis = (t1 - t0) * Math.sqrt(A);
-        if (vis < tw + 6) continue;
-        const tm = (t0 + t1) / 2;
-        let mx = ax + dx * tm, my = ay + dy * tm;
-        // keep the player arrow clear: slide the label along the run until it starts past the arrow
-        const ux = dx / Math.sqrt(A), uy = dy / Math.sqrt(A);
-        const along = mx * ux + my * uy, perp = Math.abs(mx * uy - my * ux);
-        if (perp < 22 && Math.abs(along) < tw / 2 + 20) {
-          const side = along >= 0 ? 1 : -1;
-          const need = tw / 2 + 20 - Math.abs(along);
-          if (need > (vis - tw) / 2) continue; // not enough road on this side of the arrow
-          mx += ux * need * side;
-          my += uy * need * side;
+        if (t1 <= t0) continue;
+        const ux = dx / L, uy = dy / L;
+        const perp = Math.abs(ax * uy - ay * ux);
+        let placed = null;
+        for (const text of abbr === bare ? [abbr] : [abbr, bare]) {
+          const tw = width(text);
+          let tm;
+          if (perp < 18) {
+            // the road runs past the arrow: use the longer stretch on one side of it
+            const tp = Math.min(t1, Math.max(t0, -(ax * dx + ay * dy) / A));
+            const l0 = (tp - t0) * L, l1 = (t1 - tp) * L, clear = 13;
+            const side = l1 >= l0 ? 1 : -1, room = Math.max(l0, l1);
+            if (room < clear + tw) continue;
+            tm = tp + (side * (clear + tw / 2)) / L;
+          } else {
+            if ((t1 - t0) * L < tw + 4) continue;
+            tm = (t0 + t1) / 2;
+          }
+          placed = { text, tw, tm, vis: (t1 - t0) * L };
+          break;
         }
-        const score = vis + (lastNames.has(text) ? 60 : 0) + (st.cls === 'highway' || st.cls === 'boulevard' ? 25 : st.cls === 'avenue' ? 12 : 0);
-        cand.push({ text, tw, x: mx + R, y: my + R, ang: Math.atan2(dy, dx), score });
+        if (!placed) continue;
+        const score = placed.vis + (lastNames.has(placed.text) ? 60 : 0) + (st.cls === 'highway' || st.cls === 'boulevard' ? 25 : st.cls === 'avenue' ? 12 : 0);
+        cand.push({ text: placed.text, tw: placed.tw, x: ax + dx * placed.tm + R, y: ay + dy * placed.tm + R, ang: Math.atan2(dy, dx), score });
         break;
       }
     }
     cand.sort((a, b) => b.score - a.score);
     boxes.length = 0;
-    boxes.push({ x: R - 16, y: R - 16, w: 32, h: 32 });
+    boxes.push({ x: R - 11, y: R - 11, w: 22, h: 22 });
     const ib = Math.round(clamp(size * 0.075, 11, 18)) / 2 + 2;
     for (const p of data.pois) {
       toScreen(p.x, p.z);

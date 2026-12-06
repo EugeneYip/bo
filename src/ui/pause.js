@@ -70,7 +70,7 @@ export function createPause(ui, ctx) {
     }
     const pl = ui.playerState();
     const data = ui.getMapData();
-    let cx = pl.x, cz = pl.z, scale = Math.max(0.62, w / 380);
+    let cx = pl.x, cz = pl.z, scale = Math.max(0.4, w / 600);
     const ot = ui.objectiveTarget;
     if (ot) {
       const d = Math.hypot(ot.x - pl.x, ot.z - pl.z);

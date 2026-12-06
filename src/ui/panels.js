@@ -224,12 +224,16 @@ export function missionsPanel(ui, ctx, onStart) {
     coverInto(c, postcard(sceneOf(items[i]), 176, 120, dpr), Math.round(176 * dpr), Math.round(120 * dpr));
     t.prepend(c);
     if (!items[i].view) return;
-    requestStill(ctx, items[i].view, 800, 450, (still) => {
-      if (!still) return;
-      stills.set(i, still);
-      coverInto(c, still, c.width, c.height);
-      if (sel === i) paintHero();
-    });
+    requestStill(
+      ctx, items[i].view, 800, 450,
+      (still) => {
+        if (!still) return;
+        stills.set(i, still);
+        coverInto(c, still, c.width, c.height);
+        if (sel === i) paintHero();
+      },
+      { viewTime: true },
+    );
   });
   let sel = Math.max(0, items.findIndex((m) => m.status === 'active' || m.status === 'available'));
   function paintHero() {

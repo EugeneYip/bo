@@ -541,7 +541,7 @@ export function drawLabels(g, data, v, pal, opt = {}) {
         for (const [ox, oy] of DISTRICT_NUDGE) {
           let x = _p.x + ox * w, y = _p.y + oy * f;
           if (m && lo < hi) x = Math.min(hi, Math.max(lo, x));
-          if (!free(x - w / 2, y - f / 2, w, f)) continue;
+          if (!free(x - w / 2, y - f * 1.1, w, f * 2.2)) continue;
           if (opt.districtHalo) {
             const ga = g.globalAlpha;
             g.globalAlpha = 0.9;
