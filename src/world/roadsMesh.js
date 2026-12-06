@@ -543,8 +543,19 @@ export function buildStreets(g, blocksData, bat, { districtAt, mats, quality }) 
         if (e.type !== 'street') {
           line(-(per * lay.laneW) / 2 - 0.15, 0.12, Y);
           line((per * lay.laneW) / 2 + 0.15, 0.12, W);
+        } else if (lay.park && (per * lay.laneW) / 2 + 0.15 < hw - 1.6) {
+          // parking-lane lines: the travel lanes read as a street, not an open lot
+          line(-(per * lay.laneW) / 2 - 0.1, 0.1, W);
+          line((per * lay.laneW) / 2 + 0.1, 0.1, W);
         }
       } else {
+        if (e.type === 'street' && lay.park) {
+          const eo = M / 2 + per * lay.laneW + 0.1;
+          if (eo < hw - 1.6) {
+            line(eo, 0.1, W);
+            line(-eo, 0.1, W);
+          }
+        }
         for (let k = 1; k < per; k++) {
           line(M / 2 + lay.laneW * k, 0.12, W, [3, 6]);
           line(-(M / 2 + lay.laneW * k), 0.12, W, [3, 6]);
@@ -713,6 +724,25 @@ export function buildStreets(g, blocksData, bat, { districtAt, mats, quality }) 
     for (let i = 0; i < k; i++) {
       const f = { x: n.x + nr.float(-3, 3), z: n.z + nr.float(-3, 3), y: 0, tx: 1, tz: 0, nx: 0, nz: 1 };
       decalRect(bat.get('decal:over', f.x, f.z, 'decal'), f, 0, 0, 0.8, 0.8, DECAL.manhole, [1, 1, 1, 1], 1, nr.float(0, 6.28));
+    }
+    // junction-box wear: turning traffic polishes and soils the middle of the box, and utility cuts
+    // leave patched rectangles, so the box never reads as one untouched plane
+    let rad = 0;
+    for (const p of n.poly) rad = Math.max(rad, Math.hypot(p.x - n.x, p.z - n.z));
+    const f0 = { x: n.x, z: n.z, y: 0, tx: 1, tz: 0, nx: 0, nz: 1 };
+    const sz = Math.min(14, rad * 0.9);
+    decalRect(bat.get('decal:under', n.x, n.z, 'decal'), f0, nr.float(-1, 1), nr.float(-1, 1), sz, sz * nr.float(0.7, 1), DECAL.stain, [1, 1, 1, 0.42], 1, nr.float(0, 6.28));
+    for (const it of n.inc) {
+      const e = g.edges[it.edge];
+      if (e.width < 9) continue;
+      // grime fan where each approach's lanes enter the box
+      const fo = { x: n.x + it.d.x * Math.min(rad * 0.55, 6), z: n.z + it.d.z * Math.min(rad * 0.55, 6), y: 0, tx: it.d.x, tz: it.d.z, nx: -it.d.z, nz: it.d.x };
+      decalRect(bat.get('decal:under', fo.x, fo.z, 'decal'), fo, nr.float(-1.5, 1.5), 0, e.width * 0.55, nr.float(3, 5), DECAL.stain, [1, 1, 1, 0.3], 1, nr.float(-0.25, 0.25));
+    }
+    const np = rad > 9 ? nr.int(1, 3) : nr.int(0, 1);
+    for (let i = 0; i < np; i++) {
+      const t = nr.float(0.88, 1.08);
+      decalRect(bat.get('decal:under', n.x, n.z, 'decal'), f0, nr.float(-rad, rad) * 0.45, nr.float(-rad, rad) * 0.45, nr.float(1.2, 3.2), nr.float(2.5, 6), nr.bool() ? DECAL.patch : DECAL.patch2, [t, t, t * 0.98, 0.95], 1, nr.float(0, 3.14));
     }
   }
   return info;

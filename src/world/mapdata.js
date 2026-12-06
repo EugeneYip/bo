@@ -200,6 +200,12 @@ export const PARKS = [
       { w: 5, pts: line([216, 100], [214, 20], [212, -40], [210, -125]) }, // Tremont St Mall
       { w: 3, pts: line([110, -60], [130, -90], [150, -125]) },
       { w: 3, pts: line([0, 5], [25, 25], [62, 22], [85, -10], [70, -45], [30, -50], [10, -25], [0, 5]) }, // Frog Pond loop
+      { w: 3.5, pts: line([214, 20], [172, 2], [142, -28], [121, -49]) }, // Tremont → Flagstaff Hill
+      { w: 3, pts: line([62, 22], [120, 32], [172, 40], [215, 52]) }, // Frog Pond → Tremont St Mall
+      { w: 3, pts: line([85, -10], [128, -14], [172, 2]) }, // Frog Pond → Flagstaff Hill east path
+      { w: 4, pts: line([-146, 151], [104, 151]) }, // Beacon Street Mall
+      { w: 4, pts: line([-146, -119], [206, -119]) }, // Boylston Street Mall
+      { w: 3, pts: line([-148, 70], [-80, 60], [-60, 100]) }, // Charles Street gate
     ],
   },
   {
@@ -236,6 +242,12 @@ export const PARKS = [
   { id: 'fenwaylot', name: 'Fenway Parking', kind: 'parking', poly: poly([-1516, -66], [-1393, -62], [-1395, -165], [-1550, -165]) },
   { id: 'bunkerhill', name: 'Bunker Hill Monument Park', kind: 'park', poly: poly([250, 960], [330, 960], [330, 1040], [250, 1040]), paths: [{ w: 3, pts: line([250, 1000], [330, 1000]) }, { w: 3, pts: line([290, 960], [290, 1040]) }] },
   { id: 'killian', name: 'Killian Court', kind: 'park', poly: poly([-1020, 628], [-880, 628], [-880, 705], [-1020, 705]), paths: [{ w: 4, pts: line([-950, 628], [-950, 700]) }] },
+  // riverside lawn at the Zakim's north landing (the land wedge between the bank and Rutherford Ave),
+  // kept 12 m clear of the deck so park trees never reach it
+  {
+    id: 'reverepark', name: 'Paul Revere Park', kind: 'park', poly: poly([10, 814], [185, 807], [188, 842], [100, 917], [10, 905]),
+    paths: [{ w: 3.5, pts: line([12, 818], [100, 815], [183, 811]) }, { w: 3, pts: line([100, 815], [128, 858], [150, 884]) }],
+  },
 ];
 
 // --- Water -------------------------------------------------------------------

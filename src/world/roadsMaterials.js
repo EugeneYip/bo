@@ -888,6 +888,15 @@ function injectGround(mat, opts) {
         #endif
         float wfbPuddle;
         float wfbSeal;
+        float wfbRelief;
+        // height-field bump (world meters) from screen derivatives: sealant beads and open cracks catch light
+        vec3 wfbBump(vec3 surfPos, vec3 surfNorm, float h) {
+          vec3 sx = dFdx(surfPos), sy = dFdy(surfPos);
+          vec3 r1 = cross(sy, surfNorm), r2 = cross(surfNorm, sx);
+          float det = dot(sx, r1);
+          vec3 grad = sign(det) * (dFdx(h) * r1 + dFdy(h) * r2);
+          return normalize(abs(det) * surfNorm - grad);
+        }
         #ifdef PAVER_SHUFFLE
         // running-bond pavers (8 bricks x 16 courses per repeat): every course segment between joints
         // takes a random same-parity source course and a whole-brick shift, so the bond never repeats
@@ -932,6 +941,7 @@ function injectGround(mat, opts) {
         {
           vec2 wp = vWPos.xz;
           wfbSeal = 0.0;
+          wfbRelief = 0.0;
           vec4 w1 = texture2D(uWear, wp / 131.0);
           vec4 w2 = texture2D(uWear, wp / 37.0 + vec2(0.31, 0.77));
           float blot = w1.r * 0.65 + w2.r * 0.35;
@@ -984,6 +994,7 @@ function injectGround(mat, opts) {
             diffuseColor.rgb *= 1.0 - crackM * 0.75;
             float seal = max(ck.g, ck2.g) * smoothstep(0.18, 0.42, w2.b) * ${crackAmt.toFixed(2)};
             wfbSeal = seal;
+            wfbRelief = seal * 0.004 - crackM * 0.006;
             diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * 0.5 + 0.012, seal * 0.66);
             diffuseColor.rgb *= 1.0 - ck.b * 0.08;
           #endif
@@ -1014,6 +1025,10 @@ function injectGround(mat, opts) {
       .replace(
         '#include <roughnessmap_fragment>',
         `#include <roughnessmap_fragment>
+        #ifdef GRASS
+          // turf scatters light: no dusty-concrete sheen when looking toward the sun
+          roughnessFactor = max(roughnessFactor, 0.93);
+        #endif
         roughnessFactor = mix(roughnessFactor, roughnessFactor * 0.45, uWet);
         roughnessFactor = mix(roughnessFactor, 0.04, wfbPuddle);
         roughnessFactor = mix(roughnessFactor, 0.52, wfbSeal * 0.7);
@@ -1038,6 +1053,11 @@ function injectGround(mat, opts) {
             }
             #endif`,
           )}
+        {
+          // sealant / crack relief fades out with distance (derivatives get noisy past ~40 m)
+          float rnear = 1.0 - smoothstep(0.02, 0.09, length(fwidth(vWPos.xz)));
+          if (rnear > 0.0) normal = normalize(mix(normal, wfbBump(-vViewPosition, normal, wfbRelief * 3.0), rnear));
+        }
         normal = normalize(mix(normal, nonPerturbedNormal, wfbPuddle));`,
       );
   };
@@ -1103,7 +1123,7 @@ export function createMaterials(ctx) {
   injectGround(concrete, { wear, crack, wetUniform, macroTint: [0.82, 1.1], crackAmt: 0.35, patchAmt: 0, puddles: 0.5, slabs: true, bias: -0.5, detail: asphaltSet.normalMap });
   const yard = std(concreteSet, { color: new THREE.Color(0.7, 0.68, 0.64) });
   injectGround(yard, { wear, crack, wetUniform, macroTint: [0.7, 1.1], crackAmt: 0.6, patchAmt: 0.5 });
-  const cobble = std(cobbleSet, { color: new THREE.Color(0.95, 0.92, 0.9), normalScale: new THREE.Vector2(1.3, 1.3) });
+  const cobble = std(cobbleSet, { color: new THREE.Color(1.12, 1.07, 1.02), normalScale: new THREE.Vector2(1.7, 1.7) });
   injectGround(cobble, { wear, crack, wetUniform, macroTint: [0.8, 1.12], crackAmt: 0, patchAmt: 0, puddles: 0.8 });
   const grass = std(grassSet, { color: new THREE.Color(0.74, 0.96, 0.58), normalScale: new THREE.Vector2(1, 1) });
   injectGround(grass, { wear, crack, wetUniform, grass: true, macroTint: [0.82, 1.12], puddles: 0.3 });
