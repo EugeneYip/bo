@@ -22,7 +22,7 @@ export function createTraffic(ctx, vs) {
   const cars = [];
   const S = ctx.quality.settings;
   // instanced LOD1 cars are cheap: run denser than the tier's nominal count, concentrated near the focus
-  const DENSITY = 1.6;
+  const DENSITY = 1.45;
   let target = Math.round((S.trafficCount ?? 30) * DENSITY);
   let densityOverride = null;
   const inBox = (seg) => !!seg && (seg.lane == null || seg.lane.junction != null);
@@ -164,8 +164,12 @@ export function createTraffic(ctx, vs) {
     car.vMul = r.float(0.82, 1.06) * (type === 'bus' || type === 'van' ? 0.85 : 1);
     // per-driver temperament: following distance, headway and launch vary so queues never look cloned
     car.idmA = car.spec.kind === 'car' ? r.float(1.6, 2.7) : r.float(1.0, 1.5);
-    car.idmS0 = r.float(1.5, 3.6);
-    car.idmT = r.float(0.85, 1.9);
+    car.idmS0 = r.float(1.6, 4.0);
+    // headway: most drivers 1.1-1.9 s, a few tailgaters and a few who hang well back
+    const ht = r.next();
+    car.idmT = ht < 0.12 ? r.float(0.8, 1.05) : ht > 0.85 ? r.float(2.0, 2.9) : r.float(1.1, 1.9);
+    // dusk: drivers switch their lamps on at slightly different sun heights
+    car.lampEl = r.float(3, 9);
     car.acc = 0;
     car.wait = 0;
     car.honk = 0;
@@ -280,13 +284,15 @@ export function createTraffic(ctx, vs) {
 
   const queueTail = new Map();
   function clashAt(lane, half, v0) {
+    // moving cars get a cruising headway plus a random extra, so spawns do not arrive as a clump
+    const cruise = 10 + (lane.speed || 10) * 0.9 + rng.float(0, 14);
     for (const c of cars) {
       const dx = c.x - _p.x, dz = c.z - _p.z;
-      if (Math.abs(dx) > 16 || Math.abs(dz) > 16) continue;
+      if (Math.abs(dx) > 40 || Math.abs(dz) > 40) continue;
       const lon = Math.abs(dx * _p.tx + dz * _p.tz), latd = Math.abs(-dx * _p.tz + dz * _p.tx);
       // same lane: room for both cars plus a following gap; other lanes: just no overlap
       const sameLane = c.seg.path === lane;
-      const need = c.spec.L / 2 + half + (sameLane ? (v0 === 0 && c.v < 0.5 ? 1.2 : 9) : 1.0);
+      const need = c.spec.L / 2 + half + (sameLane ? (v0 === 0 && c.v < 0.5 ? 1.2 : cruise) : 1.0);
       if ((sameLane || latd < 2.6) && lon < need) return true;
     }
     return false;
@@ -573,8 +579,8 @@ export function createTraffic(ctx, vs) {
   }
 
   function lights(car) {
-    const night = ctx.sky ? ctx.sky.nightFactor : 0;
-    const head = night > 0.45 || (ctx.weather?.wetness || 0) > 0.6 ? 1 : 0;
+    const el = ctx.sky ? ctx.sky.sunElevation : 45;
+    const head = el < (car.lampEl ?? 5) || (ctx.weather?.wetness || 0) > 0.6 ? 1 : 0;
     const brake = car.acc < -0.8 || car.v < 0.25 ? 1 : 0;
     const blinkOn = (time * 1.6 + car.blink) % 1 < 0.5;
     const ind = car.indicator && blinkOn ? car.indicator : 0;

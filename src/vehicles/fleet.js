@@ -8,6 +8,7 @@ import { buildWheel } from './wheels.js';
 
 const _m = new THREE.Matrix4(), _w = new THREE.Matrix4(), _q = new THREE.Quaternion(), _e = new THREE.Euler(), _s = new THREE.Vector3(), _t = new THREE.Vector3();
 const Y_AXIS = new THREE.Vector3(0, 1, 0);
+const _c = new THREE.Color();
 
 function instAttr(cap, size) {
   const a = new THREE.InstancedBufferAttribute(new Float32Array(cap * size), size);
@@ -104,6 +105,20 @@ export class Fleet {
     this.blobs.name = 'veh-blobs';
     this.group.add(this.blobs);
     this.blobN = 0;
+    // headlight pools
+    const beamGeo = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2).translate(0, 0, -0.5);
+    this.beamCap = cap0 + cap1;
+    this.beams = new THREE.InstancedMesh(beamGeo, mats.beam, this.beamCap);
+    this.beams.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    this.beams.setColorAt(0, new THREE.Color(0, 0, 0));
+    this.beams.instanceColor.setUsage(THREE.DynamicDrawUsage);
+    this.beams.count = 0;
+    this.beams.frustumCulled = false;
+    this.beams.renderOrder = 2;
+    this.beams.name = 'veh-beams';
+    this.group.add(this.beams);
+    this.beamN = 0;
+    this.beamGain = 0;
     this.drawn = 0;
   }
 
@@ -114,6 +129,11 @@ export class Fleet {
     }
     for (const w of Object.values(this.wheelBatches)) w.n = 0;
     this.blobN = 0;
+    this.beamN = 0;
+    // pools show from low sun on (0 above 10 deg, full a little after sunset)
+    const el = this.ctx.sky ? this.ctx.sky.sunElevation : 45;
+    const dk = Math.min(1, Math.max(0, (10 - el) / 16));
+    this.beamGain = dk * dk * (3 - 2 * dk) * 0.6;
     this.drawn = 0;
   }
 
@@ -169,6 +189,22 @@ export class Fleet {
       _w.compose(_t, _q, _s);
       this.blobs.setMatrixAt(this.blobN++, _w);
     }
+    // headlight pool ahead of the bumper, fading out with distance from the camera
+    if (car.light[0] > 0 && this.beamGain > 0.01 && this.beamN < this.beamCap) {
+      const cp = this.ctx.engine.camera.position;
+      const dc = Math.hypot(car.x - cp.x, car.z - cp.z);
+      const k = this.beamGain * (1 - (car.misc[2] || 0)) * (car.beamK ?? 1) * (dc < 90 ? 1 : Math.max(0, 1 - (dc - 90) / 70));
+      if (k > 0.01) {
+        const model = b.model;
+        _q.setFromAxisAngle(Y_AXIS, car.yaw);
+        const fo = model.dims.L / 2 - 0.25;
+        _s.set(Math.max(3.6, model.dims.W * 2.1), 1, 14);
+        _t.set(car.x - Math.sin(car.yaw) * fo, (car.groundY ?? 0) + 0.04, car.z - Math.cos(car.yaw) * fo);
+        _w.compose(_t, _q, _s);
+        this.beams.setMatrixAt(this.beamN, _w);
+        this.beams.setColorAt(this.beamN++, _c.setScalar(k));
+      }
+    }
   }
 
   end() {
@@ -196,6 +232,12 @@ export class Fleet {
       w.mesh.count = w.n;
       w.mesh.visible = w.n > 0;
       if (w.n) w.mesh.instanceMatrix.needsUpdate = true;
+    }
+    this.beams.count = this.beamN;
+    this.beams.visible = this.beamN > 0;
+    if (this.beamN) {
+      this.beams.instanceMatrix.needsUpdate = true;
+      this.beams.instanceColor.needsUpdate = true;
     }
     this.blobs.count = this.blobN;
     this.blobs.visible = this.blobN > 0;

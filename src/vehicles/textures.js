@@ -832,6 +832,33 @@ export function blobTexture() {
   return _blob;
 }
 
+let _beam = null;
+/** Low-beam light pool on the road (additive; top row = far end): two lobes that spread and merge. */
+export function beamTexture() {
+  if (_beam) return _beam;
+  const W = 64, H = 128;
+  const c = canvas(W, H), g = c.getContext('2d');
+  const img = g.createImageData(W, H);
+  const sst = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+  for (let y = 0; y < H; y++) {
+    const t = 1 - (y + 0.5) / H; // 0 at the bumper, 1 far
+    const along = sst(0, 0.1, t) * Math.pow(1 - t, 1.25) * (0.55 + 0.9 * Math.exp(-(((t - 0.28) / 0.2) ** 2)));
+    const sg = 0.065 + 0.19 * t, off = 0.15 * (1 - 0.65 * t);
+    for (let x = 0; x < W; x++) {
+      const u = (x + 0.5) / W;
+      const l1 = Math.exp(-(((u - 0.5 + off) / sg) ** 2)), l2 = Math.exp(-(((u - 0.5 - off) / sg) ** 2));
+      const v = Math.min(1, along * (l1 + l2) * 0.8) * sst(0, 0.08, u) * sst(0, 0.08, 1 - u);
+      const i = (y * W + x) * 4;
+      img.data[i] = img.data[i + 1] = img.data[i + 2] = Math.round(Math.pow(v, 0.9) * 255);
+      img.data[i + 3] = 255;
+    }
+  }
+  g.putImageData(img, 0, 0);
+  _beam = new THREE.CanvasTexture(c);
+  _beam.colorSpace = THREE.SRGBColorSpace;
+  return _beam;
+}
+
 let _smoke = null;
 export function smokeTexture() {
   if (_smoke) return _smoke;

@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { detailAtlas, lightsAtlas, blobTexture } from './textures.js';
+import { detailAtlas, lightsAtlas, blobTexture, beamTexture } from './textures.js';
 
 // Vehicle materials. Per-instance data arrives as InstancedBufferAttributes shared by every part of
 // a (type, LOD) batch:
@@ -267,6 +267,8 @@ diffuseColor.rgb = mix(diffuseColor.rgb, vPaint.rgb, tintM);`]],
   mats.lod1.customProgramCacheKey = () => 'veh-lod1';
 
   // ---- contact shadow blob
+  // headlight pools on the road at dusk / night (additive; per-instance colour carries the strength)
+  mats.beam = new THREE.MeshBasicMaterial({ map: beamTexture(), color: 0xffe7c6, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, fog: false, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 });
   mats.blob = new THREE.MeshBasicMaterial({ map: blobTexture(), color: 0x000000, transparent: true, opacity: 0.78, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
 
   // wheels keep the brighter atmosphere probe (their rims face the ground half of the street probe)

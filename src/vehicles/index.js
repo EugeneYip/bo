@@ -512,9 +512,10 @@ export function createVehicles(ctx) {
         // lamps
         if (vs.current) {
           const night = ctx.sky ? ctx.sky.nightFactor : 0;
-          const head = night > 0.45 || (ctx.weather?.wetness || 0) > 0.6 ? 1 : 0;
+          const head = (ctx.sky ? ctx.sky.sunElevation < 7 : false) || (ctx.weather?.wetness || 0) > 0.6 ? 1 : 0;
           const brakeLit = b.braking > 0.05 || (Math.abs(car.speed) < 0.3 && (b.throttleApplied < 0.05)) ? 1 : 0;
           car.light[0] = head;
+          car.beamK = 1 - 0.7 * night; // the real headlight spot takes over at night
           car.light[1] = brakeLit;
           car.light[2] = 0;
           car.light[3] = (b.reversing && car.speed < 0.5 ? 1 : 0) | (car.type === 'taxi' ? 8 : 0);
