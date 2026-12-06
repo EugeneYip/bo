@@ -474,7 +474,7 @@ export function locomotion(pose, ar, st) {
     const flex = lerp(walkFlex, lerp(1.4, 1.55, sprint) + 0.25 * sw, run) * (style.elbow || 1) + idle * (-0.03 + 0.04 * Math.sin(it * 0.9 + side));
     const idleSw = idle * (-0.03 + Math.sin(it * 0.8 + side) * 0.02);
     const shrug = lerp(0.02, 0.06, run) * move + 0.015 * c * move;
-    setArm(pose, side, sw + idleSw, armOut - idle * 0.01, flex, lerp(-0.32, 0.05, run), 0.14 + 0.06 * run, lerp(0.62, 1.0, run), shrug, 0.12 * idle);
+    setArm(pose, side, sw + idleSw, armOut - idle * 0.01, flex, lerp(-0.32, 0.05, run), 0.14 + 0.06 * run, lerp(0.1, 0.6, run), shrug, 0.12 * idle);
   }
   // ---- legs (IK)
   for (let i = 0; i < 2; i++) {

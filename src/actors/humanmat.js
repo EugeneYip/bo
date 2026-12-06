@@ -119,12 +119,13 @@ vec3 humanSurface() {
   vec3 col = vPal;
   hRough = 0.8; hMetal = 0.0; hBump = 0.0; hEmissive = vec3(0.0);
   vec3 p = vRest, n = normalize(vRestN);
-  if (mat == 0 || mat == 1) { // skin / face
+  if (mat == 0 || mat == 1 || mat == 16) { // skin / face (16: coarse LOD face, eyes painted)
     vec4 f = fabTri(p, n, 9.0);
-    col *= 0.96 + 0.08 * f.r;
+    vec4 f2 = fabTri(p, n, 2.3);
+    col *= (0.96 + 0.08 * f.r) * (0.93 + 0.14 * f2.g); // pores + blotchy mottling
     hRough = 0.5 + 0.1 * f.r;
-    hBump = f.r * 0.00012;
-    if (mat == 1) {
+    hBump = f.r * 0.0002;
+    if (mat >= 1) {
       col *= mix(1.0, 1.0 / max(vInfo.w, 0.35), 0.4);
       vec3 lp = p - uHeadBind;
       vec2 uv = vec2((lp.x + 0.075) / 0.15, (lp.y + 0.045) / 0.19);
@@ -133,10 +134,21 @@ vec3 humanSurface() {
       vec2 uva = (clamp(uv, 0.003, 0.997) + vec2(mod(v, 2.0), floor(v / 2.0))) * 0.5;
       vec4 ft = texture2D(uFace, uva) * front;
       vec3 skin = col;
-      col *= 1.0 - 0.6 * ft.r;
-      vec3 lip = skin * mix(vec3(0.8, 0.5, 0.48), vec3(0.8, 0.4, 0.43), step(1.5, v) * step(v, 2.5));
-      col = mix(col, lip, ft.b * 0.95);
-      col = mix(col, vHairC.rgb * 0.75, ft.g);
+      col *= 1.0 - 0.72 * ft.r;
+      vec3 lip = skin * mix(vec3(0.74, 0.44, 0.42), vec3(0.76, 0.34, 0.4), step(1.5, v) * step(v, 2.5));
+      col = mix(col, lip, ft.b);
+      col = mix(col, vHairC.rgb * 0.6, ft.g);
+      if (mat == 16) {
+        // eyes painted on the closed-over sockets: almond opening, dim sclera, dark iris and pupil
+        float eS = abs(v - 2.0) < 0.5 ? 0.95 : 1.0;
+        float ax = abs(lp.x) - 0.031 * eS, ey = lp.y - 0.077 * eS;
+        float e = clamp(1.0 - (ax / 0.0148) * (ax / 0.0148), 0.0, 1.0);
+        float open = step(0.0, min(0.0041 * e + ax * 0.02 - ey, ey + 0.0052 * e - ax * 0.03)) * step(0.001, e) * front;
+        float ir = length(vec2(ax, ey));
+        vec3 eyeC = mix(vIrisC * 0.45, vec3(0.62, 0.58, 0.54), smoothstep(0.0052, 0.0068, ir));
+        eyeC = mix(vec3(0.02), eyeC, smoothstep(0.0022, 0.003, ir));
+        col = mix(col, eyeC, open);
+      }
       hRough = mix(hRough, 0.35, ft.b);
     }
   } else if (mat == 3) { // eye
@@ -146,7 +158,7 @@ vec3 humanSurface() {
     float eS = abs(floor(vHairC.a + 0.5) - 2.0) < 0.5 ? 0.95 : 1.0;
     // sclera is never paper white: it dims toward the corners and under the upper lid
     vec2 ed = vec2((abs(lp.x) - 0.031 * eS) / 0.0148, (lp.y - 0.077 * eS) / 0.0045);
-    vec3 sclera = vec3(0.8, 0.77, 0.73) * (1.0 - 0.38 * smoothstep(0.3, 1.0, abs(ed.x)) - 0.3 * smoothstep(-0.1, 1.0, ed.y));
+    vec3 sclera = vec3(0.68, 0.64, 0.6) * (1.0 - 0.38 * smoothstep(0.3, 1.0, abs(ed.x)) - 0.3 * smoothstep(-0.1, 1.0, ed.y));
     vec3 iris = vIrisC * (0.55 + 0.7 * ft.r);
     col = ft.a > 0.75 ? sclera : (ft.a > 0.3 ? iris : vec3(0.01));
     col = mix(col, sclera, smoothstep(0.62, 0.9, ft.a));

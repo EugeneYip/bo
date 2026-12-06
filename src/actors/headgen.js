@@ -40,9 +40,9 @@ export function buildHead(spec, lod = 0) {
   const cranium = ellipsoid(0, 0.095 * S, 0.012 * S, 0.075 * S, 0.093 * S, 0.097 * S);
   const face = ellipsoid(0, 0.046 * S, -0.032 * S, 0.066 * S, 0.084 * S, 0.07 * S);
   const jaw = f ? ellipsoid(0, 0.006, -0.044, 0.051, 0.047, 0.055) : ellipsoid(0, 0.0, -0.045, 0.058, 0.052, 0.06);
-  const jawA = f ? [sphere(-0.045, 0.014, -0.006, 0.016), sphere(0.045, 0.014, -0.006, 0.016)] : [sphere(-0.05, 0.012, -0.004, 0.021), sphere(0.05, 0.012, -0.004, 0.021)];
+  const jawA = f ? [sphere(-0.045, 0.014, -0.006, 0.016), sphere(0.045, 0.014, -0.006, 0.016)] : [sphere(-0.051, 0.008, -0.006, 0.023), sphere(0.051, 0.008, -0.006, 0.023)];
   const chin = f ? ellipsoid(0, -0.024, -0.077, 0.017, 0.016, 0.016) : ellipsoid(0, -0.029, -0.079, 0.021, 0.019, 0.019);
-  const cheeks = [ellipsoid(-0.045 * S, 0.06 * S, -0.068 * S, 0.022, 0.016, 0.02), ellipsoid(0.045 * S, 0.06 * S, -0.068 * S, 0.022, 0.016, 0.02)];
+  const cheeks = [ellipsoid(-0.046 * S, 0.061 * S, -0.07 * S, 0.024, 0.014, 0.02), ellipsoid(0.046 * S, 0.061 * S, -0.07 * S, 0.024, 0.014, 0.02)];
   const brow = capsule([-0.04 * S, 0.098 * S, -0.086 * S], [0.04 * S, 0.098 * S, -0.086 * S], f ? 0.0075 : 0.0112);
   const sockets = [sphere(-0.031 * S, 0.077 * S, -0.097 * S, 0.0142 * S), sphere(0.031 * S, 0.077 * S, -0.097 * S, 0.0142 * S)];
   const eyes = [sphere(-0.031 * S, 0.077 * S, -0.0855 * S, 0.0118 * S), sphere(0.031 * S, 0.077 * S, -0.0855 * S, 0.0118 * S)];
@@ -58,9 +58,9 @@ export function buildHead(spec, lod = 0) {
     return Math.max(Math.min(lidShell[0](x, y, z), lidShell[1](x, y, z)), open);
   };
   const ns = f ? 0.9 : 1;
-  const bridge = rcone([0, 0.088 * S, -0.097 * S], [0, 0.05 * S, -0.117 * S], 0.0065 * ns, 0.0092 * ns);
-  const tip = sphere(0, 0.047 * S, -0.1185 * S, 0.0112 * ns);
-  const alae = [sphere(-0.0132 * ns, 0.0445 * S, -0.106 * S, 0.0086 * ns), sphere(0.0132 * ns, 0.0445 * S, -0.106 * S, 0.0086 * ns)];
+  const bridge = rcone([0, 0.088 * S, -0.096 * S], [0, 0.051 * S, -0.1135 * S], 0.0056 * ns, 0.0078 * ns);
+  const tip = sphere(0, 0.048 * S, -0.115 * S, 0.0094 * ns);
+  const alae = [sphere(-0.0122 * ns, 0.0452 * S, -0.1045 * S, 0.0074 * ns), sphere(0.0122 * ns, 0.0452 * S, -0.1045 * S, 0.0074 * ns)];
   const muzzle = ellipsoid(0, 0.021 * S, -0.083 * S, 0.034, 0.034, 0.028);
   const ul = ellipsoid(0, 0.0188 * S, -0.1022 * S, 0.0205, f ? 0.0084 : 0.0072, 0.0095);
   const ll = ellipsoid(0, 0.0042 * S, -0.0995 * S, 0.018, f ? 0.0092 : 0.0078, 0.0095);
@@ -84,8 +84,10 @@ export function buildHead(spec, lod = 0) {
     d = smin(d, smax(Math.min(ears[0](x, y, z), ears[1](x, y, z)), -Math.min(concha[0](x, y, z), concha[1](x, y, z)), 0.004), 0.008);
     return d;
   };
-  const skin = (x, y, z) => (y < -0.06 && Math.abs(x) < 0.08 ? Math.min(neck(x, y, z), headSkin(x, y, z)) : smin(headSkin(x, y, z), neck(x, y, z), 0.035));
   const eyeD = (x, y, z) => Math.min(eyes[0](x, y, z), eyes[1](x, y, z));
+  const far = !hero && lod > 0;
+  const skin0 = (x, y, z) => (y < -0.06 && Math.abs(x) < 0.08 ? Math.min(neck(x, y, z), headSkin(x, y, z)) : smin(headSkin(x, y, z), neck(x, y, z), 0.035));
+  const skin = far ? (x, y, z) => Math.min(skin0(x, y, z), eyeD(x, y, z) - 0.001) : skin0;
 
   // ---- hair
   const style = spec.hair;
@@ -174,8 +176,8 @@ export function buildHead(spec, lod = 0) {
   // ---- assemble (shift into model space of the canonical rig)
   const T = (fn) => (x, y, z) => fn(x - H0[0], y - H0[1], z - H0[2]);
   const layers = [
-    { d: T(skin), region: REGION.SKIN, mat: MAT.FACE },
-    { d: T(eyeD), region: REGION.IRIS, mat: MAT.EYE },
+    { d: T(skin), region: REGION.SKIN, mat: far ? MAT.FACEFAR : MAT.FACE },
+    ...(far ? [] : [{ d: T(eyeD), region: REGION.IRIS, mat: MAT.EYE }]),
     ...hairLayers.map((L) => ({ ...L, d: T(L.d), paint: L.paint ? (x, y, z, r) => L.paint(x - H0[0], y - H0[1], z - H0[2], r) : undefined })),
   ];
   const headSrc = T(headSkin);
@@ -268,7 +270,8 @@ export function faceTexture() {
           const yu = 0.077 + 0.004 * e + (fem ? 0.0006 : 0);
           const yl = 0.077 - 0.0054 * e;
           const fade = smoothstep(w + 0.004, w - 0.002, Math.abs(dx));
-          R += (fem ? 0.9 : 0.8) * g(y - yu, fem ? 0.0016 : 0.0014) * fade;
+          R += (fem ? 1.0 : 0.95) * g(y - yu, fem ? 0.0019 : 0.0018) * fade;
+          R += 0.3 * g(y - (yu + 0.0022), 0.0018) * fade; // upper-lid shadow
           if (fem) R += 0.6 * g(y - (yu - 0.0008 + (dx - w) * -0.25), 0.0012) * smoothstep(w - 0.004, w + 0.004, dx) * (dx > 0 ? 1 : 0);
           R += 0.28 * g(y - yl, 0.001) * fade;
           R += (elder ? 0.32 : 0.16) * g(y - (yu + 0.005), 0.0016) * fade;
@@ -280,11 +283,18 @@ export function faceTexture() {
           for (const fy of [0.114, 0.123, 0.132]) R += 0.2 * g(y - fy - ax * ax * 3, 0.0012) * smoothstep(0.05, 0.02, ax);
           R += 0.18 * g(dx, 0.01) * g(y - 0.064, 0.0025);
         }
-        // nostrils + nose shading
-        R += 0.85 * g(ax - 0.0075, 0.0034) * g(y - 0.0405, 0.0018);
-        R += 0.12 * g(ax - 0.016, 0.004) * g(y - 0.06, 0.02);
+        // eye sockets: a broad soft shadow so the eyes read as dark shapes from a distance
+        R += 0.24 * g(dx + 0.001, 0.017) * g(dy + 0.0005, 0.0085);
+        // nostrils + nose shading (sides of the bridge, shadow under the tip)
+        R += 0.85 * g(ax - 0.0072, 0.003) * g(y - 0.0412, 0.0017);
+        R += 0.16 * g(ax - 0.0135, 0.0035) * g(y - 0.064, 0.014);
+        R += 0.26 * g(x, 0.011) * g(y - 0.0368, 0.0032);
+        // cheekbone hollows, jawline and under-lip shadow give the face its planes
+        R += 0.12 * g(ax - 0.05, 0.011) * g(y - 0.034, 0.011);
+        R += 0.14 * g(y - (-0.031 + ax * 0.35), 0.0055) * smoothstep(0.026, 0.05, ax);
+        R += 0.2 * g(ax, 0.013) * g(y + 0.0035, 0.0028);
         // mouth line & corners
-        if (ax < 0.027) R += 0.6 * g(y - 0.0115, 0.0012) * smoothstep(0.027, 0.017, ax);
+        if (ax < 0.027) R += 0.75 * g(y - 0.0115, 0.0015) * smoothstep(0.027, 0.017, ax);
         R += 0.25 * g(ax - 0.022, 0.0025) * g(y - 0.011, 0.003);
         // nasolabial folds
         {
@@ -298,7 +308,7 @@ export function faceTexture() {
           if (bx > -0.002 && bx < 0.043) {
             const tt = clamp(bx / 0.04, 0, 1);
             const yc = 0.0972 + (fem ? 0.009 : 0.006) * Math.sin(Math.PI * Math.min(tt * (fem ? 1.25 : 1.1), 1)) - tt * 0.002;
-            const th = (fem ? 0.0028 : 0.005) * (1 - 0.5 * tt) + 0.0008;
+            const th = (fem ? 0.0036 : 0.0062) * (1 - 0.45 * tt) + 0.001;
             const hair = 0.75 + 0.25 * Math.sin(i * 1.7 + j * 0.9);
             G = Math.max(G, smoothstep(th, th * 0.55, Math.abs(y - yc)) * smoothstep(-0.002, 0.003, bx) * smoothstep(0.044, 0.036, bx) * hair * (elder ? 0.7 : 1));
           }
@@ -316,7 +326,7 @@ export function faceTexture() {
           const bot = 0.0115 - (fem ? 0.0105 : 0.0092) * clamp(1 - (x / 0.0195) ** 2, 0, 1);
           const inLip = smoothstep(0.0012, -0.0008, Math.max(y - top, bot - y)) * smoothstep(0.023, 0.018, ax);
           Bm = Math.max(Bm, inLip);
-          Bm = Math.max(Bm, (fem ? 0.32 : 0.18) * g(ax - 0.043, 0.014) * g(y - 0.048, 0.012));
+          Bm = Math.max(Bm, (fem ? 0.4 : 0.24) * g(ax - 0.043, 0.014) * g(y - 0.048, 0.012));
           Bm = Math.max(Bm, 0.12 * g(x, 0.012) * g(y - 0.048, 0.008)); // nose tip warmth
         }
         const o = ((oy + j) * N + ox + i) * 4;
