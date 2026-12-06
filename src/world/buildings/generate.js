@@ -54,7 +54,9 @@ function flagsOf(pattern, frame, arch = 0, solid = 0, tint = 0) {
 // =================================================================================================
 
 export function planBuilding(fp, index) {
-  const rng = new RNG(`bldg-${Math.round(fp.ox * 7)}-${Math.round(fp.oz * 7)}-${fp.style}`);
+  // seeded by the original lot front, so pushing a facade back off a sidewalk keeps its design
+  const k0 = fp.key || [fp.ox, fp.oz];
+  const rng = new RNG(`bldg-${Math.round(k0[0] * 7)}-${Math.round(k0[1] * 7)}-${fp.style}`);
   const d = DIST.get(fp.district) || { floors: [4, 6] };
   const p = {
     index,
@@ -111,7 +113,7 @@ function pickBrick(rng, recolorP = 0.08, weights = [3, 2.4, 1, 2]) {
     return mat(L.BRICK, t, { rec, grime: rng.float(0.35, 0.7) });
   }
   const layer = rng.weighted([[L.BRICK, weights[0]], [L.BRICK_DARK, weights[1]], [L.BRICK_BUFF, weights[2]], [L.BRICK_RED, weights[3]]]);
-  const v = rng.float(0.86, 1.1), h = rng.float(-0.06, 0.06);
+  const v = rng.float(0.8, 1.14), h = rng.float(-0.09, 0.09);
   const base = layer === L.BRICK_DARK ? 1.05 : layer === L.BRICK_BUFF ? 1.0 : 0.97;
   return mat(layer, T(base * v * (1 + h), base * v, base * v * (1 - h * 1.2)), { grime: rng.float(0.3, 0.65) });
 }
@@ -236,15 +238,17 @@ function planTenement(p, rng, d) {
   // pressed-metal cornices: painted in stone colors, cream, slate grey or black
   p.trim = mat(L.PAINT, rng.pick([PAINT.cream, PAINT.grey, T(0.2, 0.2, 0.21), PAINT.oxblood, PAINT.tan, T(0.62, 0.58, 0.5), PAINT.white]), { grime: 0.45 });
   p.iron = mat(L.IRON, T(0.13, 0.13, 0.13), { grime: 0.3 });
-  p.frame = rng.weighted([[FRAME.white, 3], [FRAME.brown, 2], [FRAME.black, 1], [FRAME.green, 1]]);
+  p.frame = rng.weighted([[FRAME.white, 2], [FRAME.brown, 2], [FRAME.black, 2], [FRAME.green, 1], [FRAME.cream, 1.5]]);
   p.cornice = 'bracket';
   p.fireEscape = rng.bool(0.6) && floorsN >= 4 && p.bay.n >= 2 ? { b0: 0, b1: Math.min(p.bay.n - 1, 1 + rng.int(0, 1)) } : null;
   p.shop = { sign: -1, awning: rng.bool(0.7) ? rng.int(0, 6) : -1, blade: rng.bool(0.45) ? rng.int(0, 15) : -1 };
   p.doorSide = rng.bool() ? 'left' : 'right';
   p.roof = 'flat';
   p.parapet = 0.6;
+  p.parapetPanel = W > 7 && rng.bool(0.5) ? (rng.bool(0.5) ? 'pediment' : 'stepped') : null;
   p.chimneys = rng.bool(0.6) ? [{ x: rng.float(0.5, W - 0.5), z: -1.5, h: 1.6 }] : [];
-  p.roofStuff = { hatch: true, skylight: rng.bool(0.3), hvac: rng.bool(0.3), tank: rng.bool(0.22), antenna: rng.bool(0.35) };
+  p.roofStuff = { hatch: true, skylight: rng.bool(0.3), hvac: rng.bool(0.25), tank: false, antenna: rng.bool(0.3), deck: rng.bool(0.55), stair: rng.bool(0.6), dish: rng.bool(0.35) };
+  if (!p.chimneys.length && rng.bool(0.5)) p.chimneys = [{ x: rng.float(0.5, W - 0.5), z: -rng.float(1.2, 4), h: rng.float(1.0, 1.8) }];
   p.curtainP = 0.7;
   p.litP = 0.6;
   p.groundKind = KIND.shop;
@@ -301,12 +305,17 @@ function planBlock(p, rng, d) {
   p.fins = concrete;
   p.roof = 'flat';
   p.parapet = concrete ? 1.1 : 0.9;
+  p.parapetPanel = !concrete && W > 9 && rng.bool(0.4) ? (classic ? 'pediment' : 'stepped') : null;
   const retail = p.retail && st !== 'civic' && st !== 'campus';
   p.shop = retail ? { sign: -1, awning: rng.bool(0.45) ? rng.int(0, 6) : -1, blade: rng.bool(0.35) ? rng.int(0, 15) : -1 } : null;
   p.groundKind = retail ? KIND.shop : KIND.hall;
-  p.portico = st === 'campus' && classic && W > 22 && rng.bool(0.6);
+  p.portico = st === 'campus' && classic && W > 22 && p.D > 17 && rng.bool(0.6);
+  // the portico and its steps (4.4 m deep) stand in a forecourt inside the lot, never on the sidewalk
+  if (p.portico) p.yard = 4.6;
   p.chimneys = [];
-  p.roofStuff = { hatch: true, skylight: false, hvac: true, tank: st === 'brick_commercial' && rng.bool(0.3), antenna: rng.bool(0.3), bulkhead: floorsN > 6 };
+  // wooden water tanks only on a few warehouse blocks, never in the North End or on Beacon Hill
+  const tankOk = st === 'brick_commercial' && p.district !== 'northend' && p.district !== 'beaconhill';
+  p.roofStuff = { hatch: true, skylight: false, hvac: true, tank: tankOk && rng.bool(0.12), antenna: rng.bool(0.3), bulkhead: floorsN > 6, stair: floorsN <= 6 && rng.bool(0.5) };
   p.curtainP = st === 'campus' || st === 'civic' ? 0.4 : 0.5;
   p.litP = st === 'brick_commercial' ? 0.55 : 0.45;
   p.officeRows = st !== 'brick_commercial';
@@ -415,8 +424,10 @@ export function linkNeighbors(plans) {
     for (let i = 0; i < list.length; i++) {
       const p = list[i];
       const l = list[i - 1], r = list[i + 1];
-      p.neighborL = l && !p.endL ? Math.min(l.H, p.top) : 0;
-      p.neighborR = r && !p.endR ? Math.min(r.H, p.top) : 0;
+      // a neighbor whose facade sits at a different depth exposes this side wall in front of it
+      const plane = (q) => q.yard + (q.fp.setback || 0);
+      p.neighborL = l && !p.endL && Math.abs(plane(l) - plane(p)) < 0.05 ? Math.min(l.H, p.top) : 0;
+      p.neighborR = r && !p.endR && Math.abs(plane(r) - plane(p)) < 0.05 ? Math.min(r.H, p.top) : 0;
       p.nbYardL = l ? l.yard : 0;
       p.nbYardR = r ? r.yard : 0;
     }
@@ -680,15 +691,16 @@ function windowUnit(E, p, F, s, row, fi, bayI, xa, xb, wy0, wy1, y0, y1, wallR) 
   // window boxes
   if (s.boxes && row.box) {
     const bm = s.boxMat;
-    // the box rests on the sill on two iron brackets; dark soil shows at the top edge
-    f.box(F, xa - 0.02, xb + 0.02, wy0 - 0.08, wy0 + 0.17, 0.08, 0.33, bm, 1 | 2 | 8 | 16);
-    f.box(F, xa - 0.02, xb + 0.02, wy0 + 0.17, wy0 + 0.2, 0.3, 0.33, bm, 1 | 2 | 4 | 8 | 16);
-    f.box(F, xa, xb, wy0 + 0.13, wy0 + 0.15, 0.09, 0.3, mat(L.TAR, T(0.32, 0.22, 0.15), { grime: 0.2 }), 4);
+    // the box sits on the sill (its overhang carried by two iron brackets); soil shows under the lip
+    const ys = wy0 + (hasSill ? 0.035 : 0), yt = ys + 0.24;
+    f.box(F, xa - 0.02, xb + 0.02, ys, yt - 0.03, 0.0, 0.27, bm, 1 | 2 | 8 | 16);
+    f.box(F, xa - 0.03, xb + 0.03, yt - 0.03, yt, 0.245, 0.285, bm, 1 | 2 | 4 | 8 | 16);
+    f.box(F, xa, xb, yt - 0.06, yt - 0.045, 0.01, 0.25, mat(L.TAR, T(0.32, 0.22, 0.15), { grime: 0.2 }), 4);
     for (const x of [xa + 0.12, xb - 0.15]) {
-      f.box(F, x, x + 0.03, wy0 - 0.38, wy0 - 0.08, 0, 0.04, E.iron, 1 | 2 | 16);
-      beam(f, F, x + 0.015, wy0 - 0.34, 0.03, x + 0.015, wy0 - 0.1, 0.29, 0.025, E.iron);
+      f.box(F, x, x + 0.03, ys - 0.3, ys, 0, 0.04, E.iron, 1 | 2 | 16);
+      beam(f, F, x + 0.015, ys - 0.26, 0.03, x + 0.015, ys - 0.015, 0.24, 0.025, E.iron);
     }
-    windowBoxPlants(E, p, F, xa, xb, wy0 + 0.15, fi * 31 + bayI);
+    windowBoxPlants(E, p, F, xa, xb, yt - 0.05, fi * 31 + bayI);
   }
 }
 
@@ -697,31 +709,53 @@ const FLOWERS = [T(1.7, 0.22, 0.22), T(1.85, 0.95, 1.25), T(1.9, 1.9, 1.8), T(1.
 function windowBoxPlants(E, p, F, xa, xb, wy0, salt) {
   const f = E.f;
   const h = (k) => hash2(p.index * 7 + salt, k, 91);
-  f.box(F, xa - 0.04, xb + 0.04, wy0 - 0.06, wy0 + 0.06, 0.1, 0.37, E.foliage, 1 | 2 | 4 | 16);
-  const pal = [FLOWERS[Math.floor(h(1) * FLOWERS.length)], FLOWERS[Math.floor(h(2) * FLOWERS.length)]];
+  // planting scheme: mixed flowers, geraniums, clipped boxwood, trailing ivy, or grasses
+  const kind = Math.floor(h(0) * 5);
+  const mh = 0.04 + h(5) * 0.06;
+  f.box(F, xa - 0.03, xb + 0.03, wy0 - 0.04, wy0 + mh, 0.02, 0.29, E.foliage, 1 | 2 | 4 | 16);
+  const pal = kind === 1 ? [FLOWERS[h(1) < 0.6 ? 0 : 1], FLOWERS[h(2) < 0.7 ? 0 : 5]] : [FLOWERS[Math.floor(h(1) * FLOWERS.length)], FLOWERS[Math.floor(h(2) * FLOWERS.length)]];
+  const leafDark = mat(L.FOLIAGE, T(0.42, 0.52, 0.38), { grime: 0 });
   if (!FINE) {
-    f.box(F, xa, xb, wy0 + 0.04, wy0 + 0.17, 0.12, 0.34, mat(L.PAINT, pal[0], { grime: 0 }), 1 | 2 | 4 | 16);
+    if (kind === 2) f.box(F, xa, xb, wy0, wy0 + 0.2, 0.03, 0.27, leafDark, 1 | 2 | 4 | 16);
+    else f.box(F, xa, xb, wy0 + 0.02, wy0 + 0.12 + mh, 0.04, 0.27, mat(L.PAINT, pal[0], { grime: 0 }), 1 | 2 | 4 | 16);
     return;
   }
-  const leafDark = mat(L.FOLIAGE, T(0.42, 0.52, 0.38), { grime: 0 });
-  const n = Math.max(3, Math.round((xb - xa) / 0.16));
+  if (kind === 2) {
+    // clipped boxwood balls or a hedge block
+    const nB = h(6) < 0.5 ? Math.max(2, Math.round((xb - xa) / 0.32)) : 1;
+    for (let k = 0; k < nB; k++) {
+      const a = xa + ((xb - xa) * k) / nB + 0.03, b = xa + ((xb - xa) * (k + 1)) / nB - 0.03;
+      const hh = nB === 1 ? 0.2 : Math.min(0.26, b - a);
+      f.box(F, a, b, wy0, wy0 + hh * 0.75, 0.03, 0.27, leafDark, 1 | 2 | 16 | 32);
+      f.box(F, a + 0.025, b - 0.025, wy0 + hh * 0.75, wy0 + hh, 0.05, 0.25, leafDark, 1 | 2 | 4 | 16 | 32);
+    }
+    return;
+  }
+  const n = kind === 3 ? 2 : kind === 4 ? Math.max(4, Math.round((xb - xa) / 0.12)) : Math.max(3, Math.round((xb - xa) / (kind === 1 ? 0.13 : 0.16)));
   for (let k = 0; k < n; k++) {
     const cx = xa + 0.06 + ((k + 0.5) / n) * (xb - xa - 0.12) + (h(10 + k) - 0.5) * 0.05;
-    const w = 0.05 + h(30 + k) * 0.05;
-    const top = wy0 + 0.1 + h(50 + k) * 0.18;
-    const cz = 0.13 + h(70 + k) * 0.14;
+    const cz = 0.06 + h(70 + k) * 0.16;
+    if (kind === 4) {
+      // grass tuft: two crossed blades
+      const top = wy0 + 0.22 + h(50 + k) * 0.2, gw = 0.06 + h(30 + k) * 0.04;
+      f.quadL(F, [[cx - gw, wy0, cz], [cx + gw, wy0, cz], [cx + gw * 1.6, top, cz + 0.02], [cx - gw * 1.6, top, cz - 0.02]], [0, 0, 1], E.foliage, [0, 0, 1, 0, 1, 1, 0, 1]);
+      f.quadL(F, [[cx, wy0, cz - gw], [cx, wy0, cz + gw], [cx + 0.02, top * 0.98 + wy0 * 0.02, cz + gw * 1.6], [cx - 0.02, top * 0.98 + wy0 * 0.02, cz - gw * 1.6]], [1, 0, 0], E.foliage, [0, 0, 1, 0, 1, 1, 0, 1]);
+      continue;
+    }
+    const w = (kind === 1 ? 0.06 : 0.05) + h(30 + k) * 0.05;
+    const top = wy0 + (kind === 1 ? 0.08 : 0.1) + h(50 + k) * (kind === 1 ? 0.1 : 0.18);
     // leafy stem clump with a flower head on top
     f.box(F, cx - w * 0.7, cx + w * 0.7, wy0 + 0.02, top - 0.05, cz - w * 0.6, cz + w * 0.6, E.foliage, 1 | 2 | 16 | 32);
     const fm = mat(L.PAINT, pal[k % 2], { grime: 0 });
     f.box(F, cx - w, cx + w, top - 0.06, top, cz - w * 0.8, cz + w * 0.8, fm, 1 | 2 | 4 | 16 | 32);
   }
-  // trailing ivy / geranium strands
-  const strands = Math.floor(h(3) * 4) + (h(4) < 0.5 ? 1 : 2);
+  // trailing ivy / geranium strands over the box front
+  const strands = kind === 3 ? 5 + Math.floor(h(3) * 3) : kind === 4 ? 0 : Math.floor(h(3) * 4) + (h(4) < 0.5 ? 0 : 1);
   for (let k = 0; k < strands; k++) {
     const sx = xa + 0.08 + h(90 + k) * (xb - xa - 0.16);
     const sw = 0.05 + h(110 + k) * 0.08;
-    const len = 0.35 + h(130 + k) * 0.55;
-    f.quadL(F, [[sx - sw, wy0 - 0.06 - len, 0.345], [sx + sw, wy0 - 0.06 - len * 0.8, 0.345], [sx + sw * 0.8, wy0 + 0.02, 0.38], [sx - sw * 0.8, wy0 + 0.02, 0.38]], [0, 0.3, 0.95], leafDark, [0, 0, 1, 0, 1, 1, 0, 1]);
+    const len = (kind === 3 ? 0.5 : 0.25) + h(130 + k) * 0.55;
+    f.quadL(F, [[sx - sw, wy0 - 0.08 - len, 0.29], [sx + sw, wy0 - 0.08 - len * 0.8, 0.29], [sx + sw * 0.8, wy0 + 0.02, 0.31], [sx - sw * 0.8, wy0 + 0.02, 0.31]], [0, 0.3, 0.95], leafDark, [0, 0, 1, 0, 1, 1, 0, 1]);
   }
 }
 
@@ -762,7 +796,7 @@ function facadeFlat(E, p, F, s) {
     if (!row) continue;
     const ww = row.ww || s.ww;
     const kind = row.kind ?? s.kind ?? KIND.res;
-    const { W, W2 } = winData(p, kind, row.pattern ?? 1, s.frame, fi, 0.1, { arch: row.arch ? 1 : 0 });
+    const { W, W2 } = winData(p, kind, row.pattern ?? 1, s.frame, fi, 0.2, { arch: row.arch ? 1 : 0 });
     W[0] = row.sill;
     const wy0 = y0 + row.sill, wy1 = Math.min(y1 - 0.12, wy0 + row.h);
     // runs of visible bays
@@ -797,7 +831,7 @@ function storefront(E, p, F, xa, xb, y0, y1, opt) {
   const glazing = [7, 6, 0, 4, 7][Math.floor(kh(4) * 5)];
   const bulkM = kh(5) < 0.45 ? withAO(trim, 0.9) : kh(5) < 0.75 ? mat(L.GRANITE, GRANITE[Math.floor(kh(6) * 4)], { grime: 0.35 }) : mat(L.POLISHED, T(0.25, 0.22, 0.2), { grime: 0.2 });
   // unsigned storefronts: some sit empty (for lease), the rest pick any interior
-  const stype = 1 + (opt.sign >= 0 && E.atlas.shopType ? E.atlas.shopType(opt.sign) : kh(7) < 0.15 ? 9 : Math.floor(kh(8) * 9));
+  const stype = 1 + (opt.sign >= 0 && E.atlas.shopType ? E.atlas.shopType(opt.sign) : kh(7) < 0.15 ? 9 : [0, 1, 2, 3, 4, 5, 6, 7, 8, 10][Math.floor(kh(8) * 10)]);
   const w = xb - xa;
   if (!lod0) {
     f.rect(F, xa, xb, fasciaB, y1, 0.1, trim);
@@ -807,7 +841,7 @@ function storefront(E, p, F, xa, xb, y0, y1, opt) {
     E.w.rect(F, xa, xb, y0, fasciaB, 0.1, xa, y0, [w, h, w, fasciaB - y0], W, W2);
     if (opt.sign >= 0) {
       const sh = Math.min(0.7, fasciaT - fasciaB - 0.1), sw = Math.min(w * 0.8, sh * 4.4), cx = (xa + xb) / 2;
-      sb.rect(F, cx - sw / 2, cx + sw / 2, (fasciaB + fasciaT) / 2 - sh / 2, (fasciaB + fasciaT) / 2 + sh / 2, 0.16, E.atlas.fascia(opt.sign), 1);
+      sb.rect(F, cx - sw / 2, cx + sw / 2, (fasciaB + fasciaT) / 2 - sh / 2, (fasciaB + fasciaT) / 2 + sh / 2, 0.16, E.atlas.fascia(opt.sign), E.atlas.signStyle?.(opt.sign) === 'lit' ? 1 : 0.8);
     }
     return;
   }
@@ -815,9 +849,10 @@ function storefront(E, p, F, xa, xb, y0, y1, opt) {
   const pw = Math.min(0.4, w * 0.08);
   {
     const rr = withAO(trim, 0.75);
-    f.quadL(F, [[xa + pw, y0, 0], [xa + pw, y0, -recess], [xa + pw, fasciaB, -recess], [xa + pw, fasciaB, 0]], [1, 0, 0], rr, [0, 0, recess, 0, recess, 1, 0, 1]);
-    f.quadL(F, [[xb - pw, y0, -recess], [xb - pw, y0, 0], [xb - pw, fasciaB, 0], [xb - pw, fasciaB, -recess]], [-1, 0, 0], rr, [0, 0, recess, 0, recess, 1, 0, 1]);
-    f.quadL(F, [[xa + pw, fasciaB, -recess], [xb - pw, fasciaB, -recess], [xb - pw, fasciaB, 0], [xa + pw, fasciaB, 0]], [0, -1, 0], rr, [0, 0, 1, 0, 1, recess, 0, recess]);
+    // metric UVs so stone and paint keep their scale on the reveals
+    f.quadL(F, [[xa + pw, y0, 0], [xa + pw, y0, -recess], [xa + pw, fasciaB, -recess], [xa + pw, fasciaB, 0]], [1, 0, 0], rr, [0, y0, recess, y0, recess, fasciaB, 0, fasciaB]);
+    f.quadL(F, [[xb - pw, y0, -recess], [xb - pw, y0, 0], [xb - pw, fasciaB, 0], [xb - pw, fasciaB, -recess]], [-1, 0, 0], rr, [0, y0, recess, y0, recess, fasciaB, 0, fasciaB]);
+    f.quadL(F, [[xa + pw, fasciaB, -recess], [xb - pw, fasciaB, -recess], [xb - pw, fasciaB, 0], [xa + pw, fasciaB, 0]], [0, -1, 0], rr, [xa + pw, 0, xb - pw, 0, xb - pw, recess, xa + pw, recess]);
   }
   f.box(F, xa, xa + pw, y0, fasciaT, 0, 0.14, trim, 1 | 2 | 16);
   f.box(F, xb - pw, xb, y0, fasciaT, 0, 0.14, trim, 1 | 2 | 16);
@@ -830,7 +865,17 @@ function storefront(E, p, F, xa, xb, y0, y1, opt) {
     const sh = Math.min(0.7, fasciaT - fasciaB - 0.1);
     const sw = Math.min(w - 2 * pw - 0.3, sh * 4.4);
     const cx = (xa + xb) / 2;
-    sb.rect(F, cx - sw / 2, cx + sw / 2, (fasciaB + fasciaT) / 2 - sh / 2, (fasciaB + fasciaT) / 2 + sh / 2, 0.104, E.atlas.fascia(opt.sign), 1);
+    const yc = (fasciaB + fasciaT) / 2;
+    const sst = E.atlas.signStyle ? E.atlas.signStyle(opt.sign) : 'flat';
+    if (sst === 'lit') {
+      // internally lit sign cabinet standing off the fascia
+      f.box(F, cx - sw / 2 - 0.05, cx + sw / 2 + 0.05, yc - sh / 2 - 0.05, yc + sh / 2 + 0.05, 0.1, 0.24, mat(L.PAINT, T(0.07, 0.07, 0.075), { grime: 0.2 }), 1 | 2 | 4 | 8 | 16);
+      sb.rect(F, cx - sw / 2, cx + sw / 2, yc - sh / 2, yc + sh / 2, 0.243, E.atlas.fascia(opt.sign), 1);
+    } else {
+      sb.rect(F, cx - sw / 2, cx + sw / 2, yc - sh / 2, yc + sh / 2, 0.104, E.atlas.fascia(opt.sign), 0.8);
+      // raised letters: the main line stands 4 cm proud of the board, its shadow painted beneath
+      if (sst === 'raised') sb.rect(F, cx - sw / 2, cx + sw / 2, yc - sh / 2, yc + sh / 2, 0.144, E.atlas.letters(opt.sign), 0.8);
+    }
     // gooseneck lamps
     if (w > 3) {
       for (const lx of [cx - sw * 0.33, cx + sw * 0.33]) {
@@ -860,6 +905,10 @@ function storefront(E, p, F, xa, xb, y0, y1, opt) {
     f.box(F, a, b, y0 + bulk - 0.05, y0 + bulk + 0.02, -recess, 0.05, trim, 4 | 16 | 1 | 2);
     const Wl = [bulk, W[1] + a * 0.37, W[2], W[3]];
     E.w.rect(F, a, b, y0 + bulk, glassT, -recess, a, y0, [b - a, h, b - a, glassT - y0 - bulk], Wl, W2);
+    if (opt.sign >= 0 && E.atlas.glassLetters?.(opt.sign) && kh(11) < 0.45 && b - a > 1.3 && b - a >= (panes[0][1] - panes[0][0] + panes[1][1] - panes[1][0]) / 2) {
+      const gw = Math.min(b - a - 0.4, 1.9), gh = gw / 4.2, gy = glassT - 0.3 - gh / 2;
+      sb.rect(F, (a + b) / 2 - gw / 2, (a + b) / 2 + gw / 2, gy - gh / 2, gy + gh / 2, -recess + 0.008, E.atlas.letters(opt.sign), 0.3);
+    }
   }
   // entrance alcove
   const tile = mat(L.POLISHED, T(0.9, 0.85, 0.8), { grime: 0.4 });
@@ -867,10 +916,11 @@ function storefront(E, p, F, xa, xb, y0, y1, opt) {
   f.quadL(F, [[doorX, glassT, dz], [doorX + doorW, glassT, dz], [doorX + doorW, glassT, 0], [doorX, glassT, 0]], [0, -1, 0], withAO(trim, 0.6), [0, 0, doorW, 0, doorW, 1, 0, 1]);
   // alcove side glass
   const sideW = [0, W[1] + 5.5, W[2], flagsOf(0, opt.frame)];
-  const Fl = F.sub(doorX, 0, dz, -Math.PI / 2); // left side wall of the alcove facing +x
+  // side walls of the alcove run from the facade plane (z = 0) back to the door (z = dz < 0)
+  const Fl = F.sub(doorX, 0, 0, -Math.PI / 2); // left side wall of the alcove facing +x
   E.w.rect(Fl, 0, -dz, y0 + bulk, glassT, 0, 0, y0, [-dz, h, -dz, glassT - y0 - bulk], [bulk, sideW[1], sideW[2], sideW[3]], W2);
   f.box(Fl, 0, -dz, y0, y0 + bulk, -0.05, 0, trim, 16);
-  const Fr = F.sub(doorX + doorW, 0, 0, Math.PI / 2);
+  const Fr = F.sub(doorX + doorW, 0, dz, Math.PI / 2);
   E.w.rect(Fr, 0, -dz, y0 + bulk, glassT, 0, 0, y0, [-dz, h, -dz, glassT - y0 - bulk], [bulk, sideW[1] + 2.2, sideW[2], sideW[3]], W2);
   f.box(Fr, 0, -dz, y0, y0 + bulk, -0.05, 0, trim, 16);
   // dark vestibule panel behind the glass door so nothing shows through the frame gaps
@@ -879,31 +929,56 @@ function storefront(E, p, F, xa, xb, y0, y1, opt) {
   const Wd = [0.05, W[1] + 9.1, opt.kind ?? KIND.shop, flagsOf(5, opt.frame)];
   E.w.rect(F, doorX, doorX + doorW, y0, glassT, dz, doorX, y0, [doorW, h, doorW - 0.02, glassT - y0 - 0.05], Wd, W2);
   // awning
-  if (opt.awning >= 0) {
+  // awnings keep 2.3 m of headroom over the sidewalk (its top is 0.15 m above the building base)
+  const AWN_CLEAR = 2.53;
+  if (opt.awning >= 0 && fasciaB - 0.02 - AWN_CLEAR > 0.3) {
     // awning styles: classic slope, shallow shade, deep retractable, or a rounded dome canopy
     const style = Math.floor(kh(9) * 4);
     const ax0 = xa + 0.05, ax1 = xb - 0.05;
     const top = fasciaB - 0.02;
-    const proj = [1.35, 0.85, 1.75, 1.1][style], drop = [0.62, 0.32, 0.72, 0.75][style], val = [0.26, 0.18, 0.34, 0.12][style];
+    let drop = [0.62, 0.32, 0.72, 0.75][style], val = [0.26, 0.18, 0.34, 0.12][style];
+    const dk = Math.min(1, (top - AWN_CLEAR) / (drop + val));
+    drop *= dk;
+    val *= dk;
+    const proj = [1.35, 0.85, 1.75, 1.1][style];
     const uv = E.atlas.awning(opt.awning);
     const vSplit = uv[1] + (uv[3] - uv[1]) * 0.25;
-    if (style === 3) {
-      // dome: three facets curving down from the wall to the valance
-      const prof = [[0.02, top], [proj * 0.45, top - drop * 0.12], [proj * 0.85, top - drop * 0.45], [proj, top - drop]];
-      for (let k = 0; k < 3; k++) {
-        const [za, ya] = prof[k + 1], [zb, yb] = prof[k];
-        const v0 = vSplit + ((uv[3] - vSplit) * k) / 3, v1 = vSplit + ((uv[3] - vSplit) * (k + 1)) / 3;
-        const nz = yb - ya, ny = za - zb, nl = Math.hypot(nz, ny);
-        sb.quadL(F, [[ax0, ya, za], [ax1, ya, za], [ax1, yb, zb], [ax0, yb, zb]], [0, ny / nl, nz / nl], [uv[0], v0, uv[2], v1], 0);
-        for (const [x, sgn] of [[ax0, -1], [ax1, 1]]) sb.quadL(F, [[x, ya, za], [x, yb, zb], [x, yb, zb], [x, top - drop, 0.02]], [sgn, 0, 0], [uv[0], uv[1], uv[0] + 0.02, vSplit], 0);
-      }
-    } else {
-      sb.quadL(F, [[ax0, top - drop, proj], [ax1, top - drop, proj], [ax1, top, 0.02], [ax0, top, 0.02]], [0, 0.9, 0.43], [uv[0], vSplit, uv[2], uv[3]], 0);
-      for (const [x, sgn] of [[ax0, -1], [ax1, 1]]) {
-        sb.quadL(F, [[x, top - drop - val, proj], [x, top, 0.02], [x, top, 0.02], [x, top - drop, proj]], [sgn, 0, 0], [uv[0], uv[1], uv[0] + 0.02, vSplit], 0);
+    // canvas profile from the hem (t = 0) up to the head rail at the wall (t = 1)
+    const prof =
+      style === 3
+        ? (t) => [0.02 + (proj - 0.02) * Math.cos((t * Math.PI) / 2), top - drop * (1 - Math.sin((t * Math.PI) / 2))]
+        : (t) => [proj + (0.02 - proj) * t, top - drop + drop * t];
+    // the fabric sags between the frame ribs and bellies slightly along its run
+    const nb = Math.max(1, Math.round((ax1 - ax0) / 0.95));
+    const sagA = style === 1 ? 0.025 : 0.04;
+    const canvas = (s0, t) => {
+      const [z, y] = prof(t);
+      const fb = (s0 * nb) % 1;
+      const sag = sagA * Math.sin(Math.PI * fb) * Math.pow(Math.sin(Math.PI * t), 0.6) + 0.02 * Math.sin(Math.PI * t);
+      return [ax0 + (ax1 - ax0) * s0, y - sag, z];
+    };
+    if (FINE) sb.patch(F, canvas, nb * 6, style === 3 ? 6 : 4, [uv[0], vSplit, uv[2], uv[3]], 0);
+    else sb.patch(F, canvas, nb * 2, style === 3 ? 3 : 1, [uv[0], vSplit, uv[2], uv[3]], 0);
+    // side panels: a fan from the bottom of the head rail out to the canvas edge and valance
+    const segN = style === 3 ? 6 : 1;
+    for (const [x, sgn] of [[ax0, -1], [ax1, 1]]) {
+      for (let k = 0; k < segN; k++) {
+        const [za, ya] = prof(k / segN), [zb, yb] = prof((k + 1) / segN);
+        const tri = sgn < 0 ? [[x, ya, za], [x, yb, zb], [x, yb, zb], [x, top - drop - (style !== 3 ? val : 0), style !== 3 ? proj : 0.02]] : [[x, yb, zb], [x, ya, za], [x, ya, za], [x, top - drop - (style !== 3 ? val : 0), style !== 3 ? proj : 0.02]];
+        sb.quadL(F, tri, [sgn, 0, 0], [uv[0], uv[1], uv[0] + 0.02, vSplit], 0);
       }
     }
-    sb.quadL(F, [[ax0, top - drop - val, proj], [ax1, top - drop - val, proj], [ax1, top - drop, proj], [ax0, top - drop, proj]], [0, 0, 1], [uv[0], uv[1], uv[2], vSplit], 0);
+    // valance: hangs from the front bar with a soft ripple; the atlas supplies the hem and scallops
+    const valance = (s0, t) => [ax0 + (ax1 - ax0) * s0, top - drop - val + val * t, proj + 0.012 * Math.sin(s0 * nb * 4 * Math.PI) * (1 - t * 0.6)];
+    sb.patch(F, valance, FINE ? nb * 8 : 1, 1, [uv[0], uv[1], uv[2], vSplit], 0);
+    // frame ribs under the canvas
+    if (lod0 && FINE) {
+      for (let k = 1; k < nb; k++) {
+        const x = ax0 + ((ax1 - ax0) * k) / nb;
+        const [zf, yf] = prof(0.03), [zw, yw] = prof(0.97);
+        beam(f, F, x, yw - 0.025, zw, x, yf - 0.025, zf, 0.018, E.iron);
+      }
+    }
     // tubular frame: front bar along the hem, side arms back to the wall, a head rail at the wall
     if (lod0) {
       f.box(F, ax0, ax1, top - drop - 0.03, top - drop + 0.02, proj - 0.03, proj + 0.01, E.iron, 1 | 2 | 4 | 8 | 16);
@@ -929,8 +1004,8 @@ function storefront(E, p, F, xa, xb, y0, y1, opt) {
     for (const z of [0.36, 0.86]) f.box(F, bx - 0.008, bx + 0.008, by + 0.4, by + 0.5, z - 0.008, z + 0.008, E.iron, 1 | 2 | 16 | 32);
     const Fb = F.sub(bx, 0, 0, -Math.PI / 2);
     f.box(Fb, 0.27, 0.95, by - 0.22, by + 0.42, -0.025, 0.025, mat(L.PAINT, T(0.06, 0.06, 0.06), { grime: 0.2 }), 63);
-    sb.rect(Fb, 0.3, 0.92, by - 0.19, by + 0.39, 0.027, E.atlas.blade(opt.blade), 1);
-    sb.rect(Fb.back(0, 0), -0.92, -0.3, by - 0.19, by + 0.39, 0.027, E.atlas.blade(opt.blade), 1);
+    sb.rect(Fb, 0.3, 0.92, by - 0.19, by + 0.39, 0.027, E.atlas.blade(opt.blade), 0.8);
+    sb.rect(Fb.back(0, 0), -0.92, -0.3, by - 0.19, by + 0.39, 0.027, E.atlas.blade(opt.blade), 0.8);
   }
 }
 
@@ -979,7 +1054,7 @@ function emitRowhouse(p, E) {
     trim: p.trim,
     frame: frameColor,
     kind: KIND.res,
-    reveal: brown ? 0.2 : 0.17,
+    reveal: brown ? 0.3 : 0.24,
     uo: p.uo,
     shutters: shutterMat,
     boxes: p.boxes,
@@ -1268,7 +1343,7 @@ function windowsFlush(E, p, F, s) {
     if (!fl.row) continue;
     const { y0, y1, row, fi } = fl;
     const kind = row.kind ?? s.kind;
-    const { W, W2 } = winData(p, kind, row.pattern ?? 1, s.frame, fi + 20, 0.1, { seedOff: 3.3 });
+    const { W, W2 } = winData(p, kind, row.pattern ?? 1, s.frame, fi + 20, 0.2, { seedOff: 3.3 });
     W[0] = row.sill;
     const wy0 = y0 + row.sill, wy1 = Math.min(y1 - 0.15, wy0 + row.h);
     const ww = row.ww || s.ww;
@@ -1337,7 +1412,31 @@ function roofs(E, p, F, W, D, H, bay) {
     if (lod0) {
       const cop = p.stone || p.wall;
       f.box(F, 0, W, H, H + par, -0.3, 0, p.wall, 4 | 16 | 32 | 1 | 2, p.uo);
-      f.box(F, -0.03, W + 0.03, H + par, H + par + 0.08, -0.33, 0.03, cop, 63);
+      // stone coping with a drip edge
+      f.box(F, -0.05, W + 0.05, H + par, H + par + 0.13, -0.35, 0.06, cop, 63);
+      if (p.parapetPanel) {
+        // raised central name panel: a stepped block or a low pediment, with a plaque
+        const a = W * (0.5 - 0.17 - 0.06 * hash2(p.index, 41, 1)), b = W - a, ph = 0.7 + 0.5 * hash2(p.index, 41, 2), y = H + par + 0.13;
+        f.box(F, a, b, H + par, y + ph, -0.3, 0, p.wall, 4 | 16 | 32 | 1 | 2, p.uo);
+        if (p.parapetPanel === 'stepped') {
+          f.box(F, a - 0.05, b + 0.05, y + ph, y + ph + 0.12, -0.35, 0.06, cop, 63);
+          f.box(F, a + (b - a) * 0.3, b - (b - a) * 0.3, y + ph + 0.12, y + ph + 0.5, -0.3, 0, p.wall, 4 | 16 | 32 | 1 | 2, p.uo);
+          f.box(F, a + (b - a) * 0.3 - 0.05, b - (b - a) * 0.3 + 0.05, y + ph + 0.5, y + ph + 0.62, -0.35, 0.06, cop, 63);
+        } else {
+          const m = (a + b) / 2, rise = (b - a) * 0.22;
+          f.box(F, a - 0.05, b + 0.05, y + ph, y + ph + 0.12, -0.35, 0.06, cop, 63);
+          f.triL(F, [[a, y + ph + 0.12, 0.02], [b, y + ph + 0.12, 0.02], [m, y + ph + 0.12 + rise, 0.02]], [0, 0, 1], p.wall, [a, 0, b, 0, m, rise]);
+          f.triL(F, [[b, y + ph + 0.12, -0.3], [a, y + ph + 0.12, -0.3], [m, y + ph + 0.12 + rise, -0.3]], [0, 0, -1], p.wall, [a, 0, b, 0, m, rise]);
+          const sl = Math.hypot((b - a) / 2, rise), cx = (b - a) / 2 / sl, cy = rise / sl;
+          for (const [x0, x1, sg] of [[a - 0.08, m, 1], [m, b + 0.08, -1]]) {
+            const y0 = sg > 0 ? y + ph + 0.1 : y + ph + 0.1 + rise + 0.04, y1 = sg > 0 ? y + ph + 0.1 + rise + 0.04 : y + ph + 0.1;
+            f.quadL(F, [[x0, y0, 0.07], [x1, y1, 0.07], [x1, y1 + 0.13, 0.07], [x0, y0 + 0.13, 0.07]], [0, 0, 1], cop, [0, 0, sl, 0, sl, 0.13, 0, 0.13]);
+            f.quadL(F, [[x0, y0 + 0.13, 0.07], [x1, y1 + 0.13, 0.07], [x1, y1 + 0.13, -0.36], [x0, y0 + 0.13, -0.36]], [-sg * cy, cx, 0], cop, [0, 0, sl, 0, sl, 0.43, 0, 0.43]);
+          }
+        }
+        // plaque
+        f.box(F, (a + b) / 2 - Math.min(0.9, (b - a) * 0.3), (a + b) / 2 + Math.min(0.9, (b - a) * 0.3), y + ph * 0.25, y + ph * 0.8, 0, 0.05, cop, 1 | 2 | 4 | 8 | 16);
+      }
       f.box(F, 0, W, H, H + par * 0.6, -D, -D + 0.25, p.wall, 4 | 16 | 1 | 2);
       if (p.endL || p.neighborL < H) f.box(F, 0, 0.25, H, H + par, -D, -0.3, p.wall, 4 | 1 | 2);
       if (p.endR || p.neighborR < H) f.box(F, W - 0.25, W, H, H + par, -D, -0.3, p.wall, 4 | 1 | 2);
@@ -1552,6 +1651,38 @@ function roofItems(E, p, F, W, D, H) {
     }
   }
   if (rs.tank) waterTank(E, F, r.float(2, Math.max(2.2, W - 2)), -r.float(3, Math.max(3.2, D - 3)), roofY, true);
+  if (rs.stair && p.fam !== 'tower') {
+    // stair head house with a door and a little cap
+    const sx = r.float(0.4, Math.max(0.5, W - 2.8)), sz = -r.float(2.5, Math.max(2.6, D * 0.6));
+    f.box(F, sx, sx + 2.2, roofY, roofY + 2.4, sz - 2.6, sz, p.wall, 63);
+    f.box(F, sx - 0.05, sx + 2.25, roofY + 2.4, roofY + 2.52, sz - 2.65, sz + 0.05, E.capStone, 63);
+    f.box(F, sx + 0.6, sx + 1.5, roofY, roofY + 2.0, sz, sz + 0.03, E.metal, 16);
+  }
+  if (rs.deck && p.fam !== 'tower' && W > 4) {
+    // timber roof deck on short posts, with a railing (a North End signature)
+    const dx0 = 0.4, dx1 = Math.min(W - 0.4, dx0 + r.float(3.5, 6)), dz1 = -0.8, dz0 = dz1 - Math.min(D * 0.5, r.float(3, 5));
+    const wood = mat(L.PAINT, T(0.42, 0.32, 0.22), { grime: 0.4 });
+    f.box(F, dx0, dx1, roofY + 0.35, roofY + 0.45, dz0, dz1, wood, 63);
+    for (const [x, z] of [[dx0 + 0.1, dz0 + 0.1], [dx1 - 0.1, dz0 + 0.1], [dx0 + 0.1, dz1 - 0.1], [dx1 - 0.1, dz1 - 0.1]]) f.box(F, x - 0.05, x + 0.05, roofY, roofY + 1.45, z - 0.05, z + 0.05, wood, 1 | 2 | 16 | 32);
+    f.box(F, dx0, dx1, roofY + 1.4, roofY + 1.47, dz1 - 0.08, dz1, wood, 63);
+    f.box(F, dx0, dx1, roofY + 1.4, roofY + 1.47, dz0, dz0 + 0.08, wood, 63);
+    f.box(F, dx0, dx0 + 0.08, roofY + 1.4, roofY + 1.47, dz0, dz1, wood, 63);
+    f.box(F, dx1 - 0.08, dx1, roofY + 1.4, roofY + 1.47, dz0, dz1, wood, 63);
+    if (FINE) {
+      for (let x = dx0 + 0.25; x < dx1 - 0.1; x += 0.25) f.box(F, x - 0.02, x + 0.02, roofY + 0.45, roofY + 1.4, dz1 - 0.06, dz1 - 0.02, wood, 1 | 2 | 16 | 32);
+    } else f.box(F, dx0, dx1, roofY + 0.45, roofY + 1.4, dz1 - 0.05, dz1 - 0.03, mat(L.GRILLE, T(0.42, 0.32, 0.22), { grime: 0.4 }), 16 | 32);
+    // a patio umbrella or a pair of chairs
+    if (r.bool(0.5)) {
+      const ux = (dx0 + dx1) / 2, uz = (dz0 + dz1) / 2;
+      f.box(F, ux - 0.025, ux + 0.025, roofY + 0.45, roofY + 2.3, uz - 0.025, uz + 0.025, E.metal, 1 | 2 | 16 | 32);
+      f.cone(F, ux, uz, 1.1, roofY + 2.0, roofY + 2.45, mat(L.PAINT, r.pick([T(0.75, 0.2, 0.15), T(0.15, 0.35, 0.25), T(0.85, 0.82, 0.7)]), { grime: 0.2 }), 8);
+    }
+  }
+  if (rs.dish) {
+    const ax = r.float(0.6, Math.max(0.7, W - 0.6)), az = -r.float(0.6, 1.4);
+    f.box(F, ax - 0.03, ax + 0.03, roofY, roofY + 0.9, az - 0.03, az + 0.03, E.metal, 1 | 2 | 16 | 32);
+    f.cylinder(F, ax, az + 0.12, 0.3, roofY + 0.75, roofY + 0.8, mat(L.PAINT, T(0.8, 0.8, 0.78), { grime: 0.3 }), 8, true);
+  }
   if (rs.antenna) {
     const ax = r.float(1, Math.max(1.2, W - 1)), az = -r.float(1, Math.max(1.2, D - 1));
     const ah = r.float(2.5, 6);
@@ -1685,8 +1816,26 @@ function emitBlock(p, E) {
         const nB = Math.max(2, Math.round(W / 1.1));
         for (let k = 0; k <= nB; k++) {
           const x = 0.15 + ((W - 0.3) * k) / nB;
-          f.box(F, x - 0.09, x + 0.09, cy + 0.08, cy + 0.62, 0.05, 0.52, cm, 1 | 2 | 8 | 16);
+          // scroll console: slender drop, swelling upper block, and a pendant at the foot
+          f.box(F, x - 0.07, x + 0.07, cy - 0.25, cy + 0.6, 0.05, 0.2, cm, 1 | 2 | 8 | 16);
+          f.box(F, x - 0.09, x + 0.09, cy + 0.32, cy + 0.66, 0.2, 0.56, cm, 1 | 2 | 8 | 16);
+          f.box(F, x - 0.05, x + 0.05, cy - 0.38, cy - 0.25, 0.08, 0.18, cm, 1 | 2 | 8 | 16);
+          // recessed frieze panel between consoles
+          if (FINE && k < nB) {
+            const x2 = 0.15 + ((W - 0.3) * (k + 1)) / nB;
+            f.box(F, x + 0.16, x2 - 0.16, cy + 0.1, cy + 0.4, 0.05, 0.085, withAO(cm, 0.85), 1 | 2 | 4 | 8 | 16);
+          }
         }
+        if (FINE) for (let x = 0.12; x < W - 0.1; x += 0.2) f.box(F, x, x + 0.1, cy + 0.6, cy + 0.66, 0.14, 0.22, cm, 1 | 2 | 8 | 16);
+      } else if (p.cornice === 'corbel') {
+        // stepped brick corbel brackets every ~0.6 m with a sawtooth course beneath
+        const nB = Math.max(3, Math.round(W / 0.62));
+        for (let k = 0; k <= nB; k++) {
+          const x = 0.12 + ((W - 0.24) * k) / nB;
+          if (FINE) for (let j = 0; j < 3; j++) f.box(F, x - 0.11, x + 0.11, cy - 0.45 + j * 0.15, cy - 0.3 + j * 0.15, 0, 0.06 + j * 0.06, cm, 1 | 2 | 8 | 16);
+          else f.box(F, x - 0.11, x + 0.11, cy - 0.45, cy, 0, 0.12, cm, 1 | 2 | 8 | 16);
+        }
+        if (FINE) for (let x = 0.1; x < W - 0.1; x += 0.24) f.box(F, x, x + 0.12, cy - 0.72, cy - 0.5, 0, 0.06, cm, 1 | 2 | 8 | 16);
       } else if (p.cornice === 'stone') {
         for (let x = 0.3; x < W - 0.2; x += 0.65) f.box(F, x - 0.1, x + 0.1, cy + 0.62, cy + 0.82, 0.2, 0.85, cm, 1 | 2 | 8 | 16);
         for (let x = 0.15; x < W - 0.1; x += 0.2) f.box(F, x, x + 0.1, cy + 0.5, cy + 0.6, 0.08, 0.18, cm, 1 | 2 | 8 | 16);
@@ -2162,6 +2311,7 @@ export function emitBuilding(p, E) {
   else if (p.fam === 'block') emitBlock(p, E);
   else emitTower(p, E);
   if (E.px) shadowProxy(p, E.px);
+  if (E.pxFar) shadowProxy(p, E.pxFar);
 }
 
 /**
@@ -2191,6 +2341,30 @@ export function shadowProxy(p, P) {
 }
 
 /** Static collider boxes in world space: { x, y, z, hx, hy, hz, yaw, pitch }. */
+/**
+ * Lower a planned row or block building so its roof stays under maxTop, by removing upper floors
+ * below the top one (which keeps its attic treatment). Returns false when it cannot fit
+ * (towers, or fewer than three floors would remain).
+ */
+export function capHeight(p, maxTop) {
+  if (p.fam === 'tower' || !p.floors) return false;
+  const fl = p.floors;
+  while ((p.top || p.H) > maxTop && fl.length > 3) {
+    const k = fl.length - 2;
+    const dh = fl[k].y1 - fl[k].y0;
+    fl.splice(k, 1);
+    for (let i = k; i < fl.length; i++) {
+      fl[i].y0 -= dh;
+      fl[i].y1 -= dh;
+    }
+    p.H -= dh;
+    if (p.top) p.top -= dh;
+  }
+  if (p.bow && p.bow.top > fl.length - 1) p.bow.top = fl.length - 1;
+  if (p.fireEscape && fl.length < 4) p.fireEscape = null;
+  return (p.top || p.H) <= maxTop;
+}
+
 export function colliders(p) {
   const F = p.F;
   const out = [];
