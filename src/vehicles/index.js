@@ -55,10 +55,28 @@ export function createVehicles(ctx) {
     cars,
     makeCar(type, opts = {}) {
       const model = models[type];
+      const pos = new THREE.Vector3(), vel = new THREE.Vector3();
       const car = {
+        id: seed,
         type,
+        /** model id string (what audio / gameplay expect); the geometry definition is `def` */
+        model: type,
+        def: model,
         spec: model.spec,
-        model,
+        get position() {
+          return pos.set(car.x, car.y, car.z);
+        },
+        get heading() {
+          return car.yaw;
+        },
+        get velocity() {
+          if (car.body && car.body.mode !== 'kinematic') {
+            const v = car.body.body.linvel();
+            return vel.set(v.x, v.y, v.z);
+          }
+          const sp = car.v ?? car.speed ?? 0;
+          return vel.set(-Math.sin(car.yaw) * sp, 0, -Math.cos(car.yaw) * sp);
+        },
         paint: opts.paint ? [...opts.paint] : [0.7, 0.7, 0.72, 0.4],
         misc: [opts.plate ?? 0, opts.dirt ?? 0, 0, seed++ % 1000],
         light: [0, 0, 0, 0],
@@ -85,7 +103,6 @@ export function createVehicles(ctx) {
           car.matrix.compose(_v.set(car.x, car.y, car.z), car.quat, _s1);
         },
       };
-      Object.defineProperty(car, 'model_id', { get: () => type });
       cars.add(car);
       return car;
     },
@@ -146,7 +163,7 @@ export function createVehicles(ctx) {
     },
   };
   function profileFor(car) {
-    const L = car.spec.L, H = car.model.dims.H;
+    const L = car.spec.L, H = car.def.dims.H;
     const big = car.spec.kind !== 'car';
     camTarget.cameraProfile = {
       distance: big ? L * 0.95 + 2.5 : 3.9 + L * 0.46,
@@ -171,7 +188,7 @@ export function createVehicles(ctx) {
 
   function becomePlayer(car) {
     if (!car.body) {
-      car.body = new VehicleBody(ctx, car.model, { x: car.x, y: car.y, z: car.z, heading: car.yaw }, 'drive');
+      car.body = new VehicleBody(ctx, car.def, { x: car.x, y: car.y, z: car.z, heading: car.yaw }, 'drive');
       vs.registerBody(car);
     } else setMode(car, 'drive');
     car.body.body.wakeUp();
@@ -186,18 +203,18 @@ export function createVehicles(ctx) {
     ctx.events.emit('vehicle:enter', car);
   }
 
-  function spawnPlayerVehicle({ x, z, heading = 0, model = 'sedan', paint } = {}) {
+  function spawnPlayerVehicle({ x, z, heading = 0, model = 'sedan', paint, speed = 0 } = {}) {
     if (vs.current) exitPlayerVehicle(true);
     const type = TYPES[model] ? model : 'sedan';
     const spec = TYPES[type];
-    const car = vs.makeCar(type, { paint: paint || (type === 'sedan' ? HERO_PAINT : [...spec.colors[0], spec.metallic]), plate: 3, dirt: 0.02 });
+    const car = vs.makeCar(type, { paint: paint || (type === 'sedan' ? HERO_PAINT : [...spec.colors[0], spec.metallic]), plate: 3, dirt: 0.22 });
     car.spawned = true;
     car.x = x;
     car.z = z;
     car.y = ctx.world?.groundHeight ? ctx.world.groundHeight(x, z) : 0;
     car.yaw = heading;
     car.updateMatrixFromPose();
-    car.body = new VehicleBody(ctx, car.model, { x, y: car.y, z, heading }, 'drive');
+    car.body = new VehicleBody(ctx, car.def, { x, y: car.y, z, heading }, 'drive');
     vs.registerBody(car);
     // clear anything parked on top of the spawn
     for (const c of [...parked.live]) if (Math.hypot(c.x - x, c.z - z) < car.spec.L + 2) {
@@ -205,6 +222,13 @@ export function createVehicles(ctx) {
       vs.releaseCar(c);
     }
     becomePlayer(car);
+    if (speed > 0) {
+      // rolling start (views / missions): body velocity, wheel spin and a cruise hold
+      car.body.body.setLinvel({ x: -Math.sin(heading) * speed, y: 0, z: -Math.cos(heading) * speed }, true);
+      for (const w of car.body.wheels) w.spinVel = speed / (w.def?.r || 0.33);
+      car.speed = speed;
+      car.cruise = speed;
+    }
     if (ctx.player) {
       ctx.player.position?.set(x, car.y, z);
     }
@@ -224,7 +248,7 @@ export function createVehicles(ctx) {
     // find a free spot by the driver's door
     const right = _v.set(1, 0, 0).applyAxisAngle(_v2.set(0, 1, 0), car.yaw);
     const fwd = new THREE.Vector3(0, 0, -1).applyAxisAngle(_v2, car.yaw);
-    const W = car.model.dims.W, L = car.spec.L;
+    const W = car.def.dims.W, L = car.spec.L;
     const cands = [[-1, 0.25], [1, 0.25], [-1, -0.8], [1, -0.8], [0, -1]];
     let px = car.x - right.x * (W / 2 + 0.7), pz = car.z - right.z * (W / 2 + 0.7);
     const { RAPIER, world } = ctx.physics;
@@ -265,7 +289,7 @@ export function createVehicles(ctx) {
       if (dx * dx + dz * dz > 100) continue;
       const cs = Math.cos(-c.yaw), sn = Math.sin(-c.yaw);
       const lx = dx * cs + dz * sn, lz = -dx * sn + dz * cs;
-      const ex = Math.max(0, Math.abs(lx) - c.model.dims.W / 2), ez = Math.max(0, Math.abs(lz) - c.spec.L / 2);
+      const ex = Math.max(0, Math.abs(lx) - c.def.dims.W / 2), ez = Math.max(0, Math.abs(lz) - c.spec.L / 2);
       const d = Math.hypot(ex, ez);
       if (d < bd && (c.role !== 'traffic' || c.v < 6)) {
         bd = d;
@@ -305,8 +329,20 @@ export function createVehicles(ctx) {
 
   function controls() {
     const inp = ctx.input;
-    if (ctx.ui?.modalOpen || !inp) return { throttle: 0, brake: 0, steer: 0, handbrake: false };
-    return { throttle: inp.throttle(), brake: inp.brake(), steer: inp.axis('moveX'), handbrake: inp.down('handbrake') };
+    const c = ctx.ui?.modalOpen || !inp
+      ? { throttle: 0, brake: 0, steer: 0, handbrake: false }
+      : { throttle: inp.throttle(), brake: inp.brake(), steer: inp.axis('moveX'), handbrake: inp.down('handbrake') };
+    // cruise from a spawn with an initial speed: hold it until the player touches the controls
+    const car = vs.current;
+    if (car && car.cruise) {
+      if (c.throttle > 0.05 || c.brake > 0.05 || Math.abs(c.steer) > 0.05 || c.handbrake) car.cruise = 0;
+      else {
+        const err = car.cruise - (car.speed || 0);
+        c.throttle = clamp(0.3 + err * 0.6, 0, 1);
+        c.brake = err < -1.5 ? 0.3 : 0;
+      }
+    }
+    return c;
   }
 
   function syncFromBody(car) {
@@ -394,7 +430,7 @@ export function createVehicles(ctx) {
             });
           }
           const pt = point ? new THREE.Vector3(point.x, point.y, point.z) : new THREE.Vector3(car.x, car.y + 0.5, car.z);
-          ctx.events.emit('vehicle:collision', { vehicle: car, intensity: lastImpactT, speed: Math.abs(car.speed), point: pt, other });
+          ctx.events.emit('vehicle:collision', { vehicle: car, intensity: lastImpactT, speed: lastImpactT, impulse: lastImpactT * 2, vehicleSpeed: Math.abs(car.speed), mass: car.spec.phys.mass, point: pt, position: pt, other });
           if (lastImpactT > 3 && (other === 'static' || other === 'vehicle')) {
             const nx = pt.x - car.x, nz = pt.z - car.z;
             const l = Math.hypot(nx, nz) || 1;
@@ -419,7 +455,7 @@ export function createVehicles(ctx) {
           }
         }
         // tyre smoke + skid marks
-        const W = car.model.wheels;
+        const W = car.def.wheels;
         let skidI = 0;
         for (let i = 0; i < W.length; i++) {
           const wh = b.wheels[i];
@@ -434,7 +470,8 @@ export function createVehicles(ctx) {
             skidI = Math.max(skidI, slip);
           } else fx.endSkid(key);
         }
-        if (skidI > 0.3) ctx.events.emit('vehicle:skid', { vehicle: car, intensity: clamp(skidI / 8, 0, 1) });
+        if (skidI > 0.3) ctx.events.emit('vehicle:skid', { vehicle: car, intensity: clamp(skidI / 8, 0, 1), slip: clamp(skidI / 8, 0, 1), speed: Math.abs(car.speed) });
+        else ctx.events.emit('vehicle:skid', { vehicle: car, intensity: 0, slip: 0, speed: Math.abs(car.speed) });
         // input actions
         if (inp && !ctx.ui?.modalOpen) {
           if (inp.pressed('interact') && Math.abs(car.speed) < 7) exitPlayerVehicle(false);
@@ -457,7 +494,7 @@ export function createVehicles(ctx) {
         // lamps
         if (vs.current) {
           const night = ctx.sky ? ctx.sky.nightFactor : 0;
-          const head = night > 0.3 || (ctx.weather?.wetness || 0) > 0.5 ? 1 : 0;
+          const head = night > 0.45 || (ctx.weather?.wetness || 0) > 0.6 ? 1 : 0;
           const brakeLit = b.braking > 0.05 || (Math.abs(car.speed) < 0.3 && (b.throttleApplied < 0.05)) ? 1 : 0;
           car.light[0] = head;
           car.light[1] = brakeLit;
@@ -470,7 +507,7 @@ export function createVehicles(ctx) {
           hs.position.set(car.x + fwd.x * (car.spec.L / 2 - 0.2), car.y + 0.75, car.z + fwd.z * (car.spec.L / 2 - 0.2));
           hs.target.position.set(car.x + fwd.x * 22, car.y - 0.5, car.z + fwd.z * 22);
           hs.target.updateMatrixWorld();
-          ctx.events.emit('vehicle:engine', { rpm: car.rpm, throttle: b.throttleApplied, speed: Math.abs(car.speed), speedMph: car.speedMph, model: car.type, gear: car.gear, load: b.throttleApplied, inWater: b.inWater, burnout: b.burnout });
+          ctx.events.emit('vehicle:engine', { vehicle: car, rpm: car.rpm, throttle: b.throttleApplied, speed: Math.abs(car.speed), speedMph: car.speedMph, model: car.type, gear: car.gear, load: b.throttleApplied, inWater: b.inWater, burnout: b.burnout });
         }
       } else if (inp && !ctx.ui?.modalOpen && ctx.player?.active && inp.pressed('interact')) {
         const c = nearestEnterable(ctx.player.position);

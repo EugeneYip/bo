@@ -14,6 +14,10 @@ const LAYERS = [
   ['tstation', 'Subway stations', 'tstation'],
   ['landmark', 'Landmarks', 'landmark'],
   ['services', 'Hospital · Police', 'hospital'],
+  ['shops', 'Coffee · Food · Shops', 'coffee'],
+  ['rides', 'Taxi · Duck boats', 'taxi'],
+  ['missions', 'Mission starts', 'mission'],
+  ['medallions', 'Medallions', 'collectible'],
   ['trail', 'Freedom Trail', 'trail'],
   ['transit', 'Subway lines', 'transit'],
   ['districts', 'Neighborhoods', 'districts'],
@@ -35,7 +39,7 @@ export function createBigMap(ui, ctx) {
       <button type="button" class="wf-iconbtn" data-z="-1" aria-label="Zoom out">${ICONS.minus}</button>
       <button type="button" class="wf-iconbtn" data-z="0" aria-label="Center on me">${ICONS.target}</button>
     </div>
-    <div class="wf-map-compass" aria-hidden="true"><svg viewBox="0 0 60 60"><circle cx="30" cy="30" r="27" fill="none" stroke="currentColor" stroke-opacity=".35"/><circle cx="30" cy="30" r="21" fill="none" stroke="currentColor" stroke-opacity=".2" stroke-dasharray="2 3"/><path d="M30 6 L36 30 L30 27 L24 30 Z" fill="#b5382a"/><path d="M30 54 L24 30 L30 33 L36 30 Z" fill="currentColor" fill-opacity=".55"/><text x="30" y="5" text-anchor="middle" dominant-baseline="hanging" font-size="0">N</text></svg><b>N</b></div>
+    <div class="wf-map-compass" aria-hidden="true"><svg viewBox="0 0 64 64"><circle cx="32" cy="32" r="30" fill="#0f1d33" stroke="#d9a845" stroke-width="1.6"/><circle cx="32" cy="32" r="23.5" fill="none" stroke="rgba(243,234,215,.28)" stroke-dasharray="1.5 3.2"/><path d="M32 7 L38.5 32 L32 28.5 L25.5 32 Z" fill="#d2493a"/><path d="M32 57 L25.5 32 L32 35.5 L38.5 32 Z" fill="#f3ead7"/><path d="M57 32 L32 35 L32 29 Z M7 32 L32 29 L32 35 Z" fill="rgba(243,234,215,.4)"/><circle cx="32" cy="32" r="2.6" fill="#d9a845"/></svg><b>N</b></div>
     <div class="wf-map-scale"><i></i><span></span></div>
     <div class="wf-map-cross"></div>
     <footer class="wf-map-keys">
@@ -55,7 +59,9 @@ export function createBigMap(ui, ctx) {
   const legend = el.querySelector('.wf-map-legend ul');
   const scaleBar = el.querySelector('.wf-map-scale');
 
-  const layers = { you: true, waypoint: true, objective: true, tstation: true, landmark: true, services: true, trail: true, transit: true, districts: true };
+  const layers = { you: true, waypoint: true, objective: true, tstation: true, landmark: true, services: true, shops: true, rides: true, missions: true, medallions: true, trail: true, transit: false, districts: true };
+  const LAYER_OF = { tstation: 'tstation', landmark: 'landmark', coffee: 'shops', food: 'shops', shop: 'shops', taxi: 'rides', duck: 'rides', collectible: 'medallions', mission: 'missions' };
+  const layerOf = (p) => LAYER_OF[p.type] || (p.type === 'hospital' || p.type === 'police' ? 'services' : 'missions');
   const view = { cx: 0, cz: 0, scale: 0.8, rot: 0, w: 1, h: 1, dpr: 1 };
   let data = null, dirty = true, raf = 0, open = false, hits = [];
   const keys = new Set();
@@ -82,19 +88,15 @@ export function createBigMap(ui, ctx) {
   }
 
   function renderLegend() {
-    const counts = { tstation: 0, landmark: 0, services: 0 };
-    for (const p of data?.pois || []) {
-      if (p.type === 'tstation') counts.tstation++;
-      else if (p.type === 'landmark') counts.landmark++;
-      else counts.services++;
-    }
+    const counts = { tstation: 0, landmark: 0, services: 0, shops: 0, rides: 0 };
+    for (const p of data?.pois || []) counts[layerOf(p)] = (counts[layerOf(p)] || 0) + 1;
     legend.innerHTML = LAYERS.map(
       ([id, label, sw]) => `<li><button type="button" data-layer="${id}" class="${layers[id] ? 'on' : ''}"><span class="sw sw-${sw}"></span><span class="l">${label}</span>${counts[id] != null ? `<span class="c">${counts[id]}</span>` : ''}</button></li>`,
     ).join('');
     // swatches for icon layers use the real sprites
     for (const [id, , sw] of LAYERS) {
       const span = legend.querySelector(`.sw-${sw}`);
-      const sample = { tstation: { type: 'tstation', lines: ['red', 'green'] }, landmark: { type: 'landmark', glyph: 'dome' }, hospital: { type: 'hospital' } }[sw];
+      const sample = { tstation: { type: 'tstation', lines: ['red', 'green'] }, landmark: { type: 'landmark', glyph: 'dome' }, hospital: { type: 'hospital' }, coffee: { type: 'coffee' }, taxi: { type: 'taxi' }, mission: { type: 'mission' }, collectible: { type: 'collectible' } }[sw];
       if (sample && span) {
         const spr = poiSprite(sample, 16, 2);
         const img = new Image();
@@ -105,6 +107,25 @@ export function createBigMap(ui, ctx) {
     }
   }
 
+  // screen rects covered by UI chrome: labels and icons stay out of them
+  let exclude = [];
+  function measureChrome() {
+    const base = el.getBoundingClientRect();
+    exclude = [];
+    for (const sel of ['.wf-map-head .ttl', '.wf-map-head .stat', '.wf-map-legend', '.wf-map-zoom', '.wf-map-compass', '.wf-map-scale', '.wf-map-keys']) {
+      const n = el.querySelector(sel);
+      if (!n || n.offsetParent === null) continue;
+      const r = n.getBoundingClientRect();
+      if (!r.width) continue;
+      const pad = 6;
+      exclude.push({ x: r.left - base.left - pad, y: r.top - base.top - pad - (sel === '.wf-map-compass' ? 18 : 0), w: r.width + pad * 2, h: r.height + pad * 2 + (sel === '.wf-map-compass' ? 18 : 0) });
+    }
+  }
+  const covered = (x, y, rad) => {
+    for (const b of exclude) if (x + rad > b.x && x - rad < b.x + b.w && y + rad > b.y && y - rad < b.y + b.h) return true;
+    return false;
+  };
+
   function resize() {
     const w = el.clientWidth || innerWidth, h = el.clientHeight || innerHeight;
     view.dpr = Math.min(2, devicePixelRatio || 1);
@@ -112,6 +133,7 @@ export function createBigMap(ui, ctx) {
     view.h = h;
     canvas.width = Math.round(w * view.dpr);
     canvas.height = Math.round(h * view.dpr);
+    measureChrome();
     dirty = true;
   }
 
@@ -142,35 +164,66 @@ export function createBigMap(ui, ctx) {
       highlight: pl.districtPath, highlightColor: 'rgba(181,56,42,0.07)',
     };
     drawBase(g, data, view, PAL_CREAM, opt);
-    drawLabels(g, data, view, PAL_CREAM, { districts: layers.districts, waterLabel: 'rgba(243,234,215,0.7)' });
-
-    // icons
+    // player / objective / waypoint screen spots are reserved so labels never bury them
+    const reserve = [];
+    const pushRes = (x, z, r) => {
+      project(view, x, z, P);
+      reserve.push({ x: P.x - r, y: P.y - r, w: r * 2, h: r * 2 });
+    };
+    if (layers.you) pushRes(pl.x, pl.z, 20);
+    if (layers.objective && ui.objectiveTarget) pushRes(ui.objectiveTarget.x, ui.objectiveTarget.z, 14);
+    // icons are placed first (services and stations under landmarks) and reserve their spots,
+    // so street and neighborhood labels flow around them instead of over them
     hits = [];
     const s = view.scale;
     const icon = Math.round(clamp(14 + s * 5, 17, 26));
+    const placed = [];
     for (const p of data.pois) {
-      const lay = p.type === 'tstation' ? 'tstation' : p.type === 'landmark' ? 'landmark' : 'services';
-      if (!layers[lay]) continue;
+      if (!layers[layerOf(p)]) continue;
       project(view, p.x, p.z, P);
       if (P.x < -20 || P.y < -20 || P.x > view.w + 20 || P.y > view.h + 20) continue;
-      const spr = poiSprite(p, icon, view.dpr);
+      const size = p.type === 'landmark' ? Math.round(Math.max(24, icon * 1.3)) : icon;
+      const edge = size / 2 + 10; // never draw half an icon under the frame
+      if (P.x < edge || P.y < edge || P.x > view.w - edge || P.y > view.h - edge) continue;
+      if (covered(P.x, P.y, size / 2)) continue;
+      placed.push({ p, x: P.x, y: P.y, size });
+      reserve.push({ x: P.x - size / 2 - 2, y: P.y - size / 2 - 2, w: size + 4, h: size + 4 });
+    }
+    placed.sort((a, b) => (a.p.type === 'landmark') - (b.p.type === 'landmark'));
+    const boxes = drawLabels(g, data, view, PAL_CREAM, { districts: layers.districts, waterLabel: 'rgba(243,234,215,0.7)', exclude: exclude.concat(reserve), margin: 18 });
+    const freeBox = (x, y, w, h) => {
+      if (x < 18 || y < 18 || x + w > view.w - 18 || y + h > view.h - 18) return false;
+      for (const b of boxes) if (x < b.x + b.w && x + w > b.x && y < b.y + b.h && y + h > b.y) return false;
+      boxes.push({ x, y, w, h });
+      return true;
+    };
+    for (const { p, x, y, size } of placed) {
+      const spr = poiSprite(p, size, view.dpr);
       const w = spr.width / view.dpr;
-      g.drawImage(spr, P.x - w / 2, P.y - w / 2, w, w);
-      hits.push({ x: P.x, y: P.y, r: w / 2 + 3, p });
-      if ((p.type === 'landmark' && s > 0.95) || (p.type === 'tstation' && s > 1.6)) {
-        g.font = `700 ${Math.round(clamp(9 + s, 10, 13))}px Inter, system-ui, sans-serif`;
+      g.drawImage(spr, x - w / 2, y - w / 2, w, w);
+      hits.push({ x, y, r: w / 2 + 3, p });
+      if ((p.type === 'landmark' && s > 0.7) || (p.type === 'tstation' && s > 1.6)) {
+        const fs = Math.round(clamp(9 + s, 10.5, 13));
+        g.font = `700 ${fs}px Inter, system-ui, sans-serif`;
+        const tw = g.measureText(p.name).width;
+        let lx = x + size / 2 + 3;
+        if (!freeBox(lx, y - fs / 2 - 1, tw + 4, fs + 2)) {
+          lx = x - size / 2 - 3 - tw; // try the left side
+          if (!freeBox(lx - 4, y - fs / 2 - 1, tw + 4, fs + 2)) continue;
+        }
         g.textBaseline = 'middle';
         g.lineJoin = 'round';
         g.strokeStyle = 'rgba(251,246,234,0.92)';
         g.lineWidth = 3;
-        g.strokeText(p.name, P.x + w / 2 + 3, P.y);
+        g.strokeText(p.name, lx, y);
         g.fillStyle = p.type === 'landmark' ? '#6b4a12' : '#14233a';
-        g.fillText(p.name, P.x + w / 2 + 3, P.y);
+        g.fillText(p.name, lx, y);
       }
     }
     for (const m of ui.markers.values()) {
+      if (!layers[layerOf(m)]) continue;
       project(view, m.x, m.z, P);
-      const spr = poiSprite(m, icon, view.dpr);
+      const spr = poiSprite(m, m.type === 'collectible' ? Math.round(icon * 0.85) : icon, view.dpr);
       const w = spr.width / view.dpr;
       g.drawImage(spr, P.x - w / 2, P.y - w / 2, w, w);
       hits.push({ x: P.x, y: P.y, r: w / 2 + 3, p: m });
@@ -185,9 +238,24 @@ export function createBigMap(ui, ctx) {
       drawWaypoint(g, P.x, P.y, 12);
       hits.push({ x: P.x, y: P.y - 16, r: 14, p: { name: `Waypoint · ${fmtDistance(Math.hypot(ui.waypoint.x - pl.x, ui.waypoint.z - pl.z), ui.settings.get('units'))}`, type: 'waypoint' } });
     }
-    // player
+    // player: always last, on a cream halo so trail/objective never hide it
     project(view, pl.x, pl.z, P);
-    if (layers.you) drawPlayerArrow(g, P.x, P.y, 11, -pl.heading, '#f3ead7', '#b5382a');
+    if (layers.you) {
+      g.save();
+      g.shadowColor = 'rgba(20,10,0,0.45)';
+      g.shadowBlur = 6;
+      g.beginPath();
+      g.arc(P.x, P.y, 15, 0, Math.PI * 2);
+      g.fillStyle = 'rgba(251,246,234,0.96)';
+      g.fill();
+      g.restore();
+      g.beginPath();
+      g.arc(P.x, P.y, 15, 0, Math.PI * 2);
+      g.lineWidth = 2;
+      g.strokeStyle = '#b5382a';
+      g.stroke();
+      drawPlayerArrow(g, P.x, P.y, 11, -pl.heading, '#b5382a', '#7c2219');
+    }
     you.style.transform = `translate3d(${P.x.toFixed(1)}px, ${P.y.toFixed(1)}px, 0)`;
     you.style.display = layers.you ? '' : 'none';
 
@@ -330,7 +398,10 @@ export function createBigMap(ui, ctx) {
 
   function center() {
     const pl = ui.playerState();
-    view.cx = pl.x;
+    // center the player in the open area left of the legend
+    const lg = el.querySelector('.wf-map-legend');
+    const lw = lg && lg.offsetParent !== null ? lg.offsetWidth + 24 : 0;
+    view.cx = pl.x + lw / 2 / view.scale;
     view.cz = pl.z;
     clampView();
     dirty = true;

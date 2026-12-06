@@ -6,6 +6,11 @@ import { logoHTML, ICONS } from './brand.js';
 import { TITLE_SHOTS, TRIVIA } from './data.js';
 import { settingsPanel, controlsPanel, missionsPanel, creditsPanel } from './panels.js';
 import { version } from '../../package.json';
+import { GROUP, groups } from '../core/physics.js';
+
+const VIEW_RAYS = groups(GROUP.CAMERA, GROUP.STATIC);
+// [yaw offset (rad), minimum clear distance (m)]: the frame center must see far, the edges less so
+const FAN = [[0, 110], [-0.35, 48], [0.35, 48], [-0.5, 32], [0.5, 32], [-0.62, 20], [0.62, 20]];
 
 export function createTitle(ui, ctx) {
   const hasSave = (() => {
@@ -61,14 +66,92 @@ export function createTitle(ui, ctx) {
   const menuScope = { root: el.querySelector('.wf-title-menu'), onBack: null };
   let sheetScope = null;
 
+  // Does the world contain this landmark? Accepts ctx.world.landmarks as a Map, array or
+  // object keyed by id, or a scene object named "landmark:<id>".
+  // Shots are re-validated against what the world actually contains each time the title
+  // opens: a camera path that clips through tree crowns is lifted, and dropped if still blocked.
+  let shots = TITLE_SHOTS;
+  function blocked(shot, lift) {
+    return blockedByTrees(shot, lift) || blockedByArchitecture(shot, lift);
+  }
+  // Rapier ray fan against static architecture (buildings, landmarks) from a few points on the path.
+  function blockedByArchitecture(shot, lift) {
+    const phys = ctx.physics;
+    if (!phys?.world || !phys.RAPIER) return false;
+    const { RAPIER, world } = phys;
+    for (const k of [0, 0.5, 1]) {
+      const P = shot.from.pos.map((v, j) => lerp(v, shot.to.pos[j], k));
+      const T = shot.from.target.map((v, j) => lerp(v, shot.to.target[j], k));
+      P[1] += lift;
+      const dx = T[0] - P[0], dy = T[1] - P[1], dz = T[2] - P[2];
+      const flat = Math.hypot(dx, dz) || 1;
+      const pitch = Math.atan2(dy, flat), yaw = Math.atan2(dx, dz);
+      for (const [off, need] of FAN) {
+        const a = yaw + off, c = Math.cos(pitch);
+        const ray = new RAPIER.Ray({ x: P[0], y: P[1], z: P[2] }, { x: Math.sin(a) * c, y: Math.sin(pitch), z: Math.cos(a) * c });
+        const hit = world.castRay(ray, need, true, undefined, VIEW_RAYS);
+        if (hit) return true;
+      }
+    }
+    return false;
+  }
+  function blockedByTrees(shot, lift) {
+    const trees = ctx.vegetation?.trees;
+    if (!trees?.length) return false;
+    const pts = [];
+    for (const k of [0, 0.33, 0.66, 1]) {
+      const P = shot.from.pos.map((v, j) => lerp(v, shot.to.pos[j], k));
+      const T = shot.from.target.map((v, j) => lerp(v, shot.to.target[j], k));
+      P[1] += lift;
+      const d = [T[0] - P[0], T[1] - P[1], T[2] - P[2]];
+      const len = Math.hypot(d[0], d[1], d[2]) || 1;
+      for (const r of [0, 3, 7, 12, 18, 26, 36]) pts.push([P[0] + (d[0] / len) * r, P[1] + (d[1] / len) * r, P[2] + (d[2] / len) * r]);
+    }
+    for (const t of trees) {
+      const sc = t.scale || 1, rad = 5.5 * sc + 1.5, top = 13.5 * sc;
+      for (const q of pts) if (q[1] < top && Math.abs(q[0] - t.x) < rad && Math.abs(q[2] - t.z) < rad && Math.hypot(q[0] - t.x, q[2] - t.z) < rad) return true;
+    }
+    return false;
+  }
+  function validateShots() {
+    const out = [];
+    for (const sh of TITLE_SHOTS) {
+      const lift = [0, 5, 10, 16].find((l) => !blocked(sh, l));
+      if (lift == null) continue;
+      if (!lift) out.push(sh);
+      else {
+        const up = (p) => [p[0], p[1] + lift, p[2]];
+        const tl = (p) => [p[0], p[1] + lift * 0.4, p[2]];
+        out.push({ ...sh, from: { pos: up(sh.from.pos), target: tl(sh.from.target) }, to: { pos: up(sh.to.pos), target: tl(sh.to.target) } });
+      }
+    }
+    // lead with shots whose featured landmark exists (or that feature none)
+    const rank = (sh) => (sh.lead ? -1 : !sh.landmark ? 1 : landmarkPresent(sh.landmark) ? 0 : 2);
+    out.sort((a, b) => rank(a) - rank(b));
+    shots = out.length ? out : TITLE_SHOTS;
+    const pips = shotEl.querySelector('.pips');
+    if (pips.children.length !== shots.length) pips.innerHTML = shots.map(() => '<i></i>').join('');
+  }
+
+  function landmarkPresent(id) {
+    const L = ctx.landmarks || ctx.world?.landmarks;
+    if (L) {
+      if (L instanceof Map || L instanceof Set) return L.has(id);
+      if (Array.isArray(L)) return L.some((l) => l === id || l?.id === id);
+      if (typeof L === 'object') return !!L[id];
+    }
+    return !!ctx.scene?.getObjectByName?.(`landmark:${id}`);
+  }
+
   function setShot(i) {
-    state.shot = i % TITLE_SHOTS.length;
+    state.shot = i % shots.length;
     state.t = 0;
-    const s = TITLE_SHOTS[state.shot];
+    const s = shots[state.shot];
     ctx.sky?.setTime?.(s.time);
-    setText(shotEl.querySelector('.idx'), `${String(state.shot + 1).padStart(2, '0')} / ${String(TITLE_SHOTS.length).padStart(2, '0')}`);
-    setText(shotEl.querySelector('b'), s.title);
-    setText(shotEl.querySelector('small'), s.sub);
+    setText(shotEl.querySelector('.idx'), `${String(state.shot + 1).padStart(2, '0')} / ${String(shots.length).padStart(2, '0')}`);
+    const named = !s.landmark || landmarkPresent(s.landmark);
+    setText(shotEl.querySelector('b'), named ? s.title : s.area || s.title);
+    setText(shotEl.querySelector('small'), named ? s.sub : s.areaSub || s.sub);
     shotEl.querySelectorAll('.pips i').forEach((p, k) => p.classList.toggle('on', k === state.shot));
     shotEl.classList.remove('in');
     void shotEl.offsetWidth; // restart caption animation (once per shot, not per frame)
@@ -76,7 +159,7 @@ export function createTitle(ui, ctx) {
   }
 
   function camera() {
-    const s = TITLE_SHOTS[state.shot];
+    const s = shots[state.shot];
     const k = easeInOut(Math.min(1, state.t / s.dur));
     const L = (a, b) => [lerp(a[0], b[0], k), lerp(a[1], b[1], k), lerp(a[2], b[2], k)];
     const ov = ctx.cameraOverride && ctx.cameraOverride._title ? ctx.cameraOverride : { _title: true };
@@ -101,11 +184,12 @@ export function createTitle(ui, ctx) {
     else if (kind === 'credits') panel = creditsPanel();
     else if (kind === 'missions') panel = missionsPanel(ui, ctx, (id) => start('mission', id));
     sheetBody.replaceChildren(panel);
+    sheet.classList.toggle('wide', kind === 'missions');
     sheet.classList.add('open');
     el.classList.add('sheet-open');
     if (sheetScope) ui.nav.pop(sheetScope);
     ui.nav.remember(menuScope);
-    sheetScope = { root: sheet, onBack: closeSheet, onTab: panel.cycleTab };
+    sheetScope = { root: sheet, onBack: closeSheet, onTab: panel.cycleTab, initial: sheetBody.querySelector('[data-nav]') || undefined };
     ui.nav.push(sheetScope);
   }
   function closeSheet() {
@@ -149,7 +233,9 @@ export function createTitle(ui, ctx) {
       state.savedHours = ctx.sky?.hours ?? 16;
       state.savedScale = ctx.sky?.timeScale ?? 1;
       if (ctx.sky) ctx.sky.timeScale = 0;
-      setShot(0);
+      validateShots();
+      state.frames = 0;
+      setShot(Math.max(0, parseInt(ctx.params.get('titleshot'), 10) || 0));
       camera();
       tick.textContent = TRIVIA[0];
       tick.classList.add('in');
@@ -173,7 +259,16 @@ export function createTitle(ui, ctx) {
     },
     update(dt) {
       if (!state.active) return;
-      const s = TITLE_SHOTS[state.shot];
+      // physics scene queries only see colliders after the first steps: re-check the shots once
+      if (++state.frames === 3) {
+        const cur = shots[state.shot]?.id;
+        const before = shots.map((x) => x.id).join();
+        validateShots();
+        if (shots.map((x) => x.id).join() !== before) {
+          setShot(Math.max(0, shots.findIndex((x) => x.id === cur)));
+        }
+      }
+      const s = shots[state.shot];
       state.t += dt;
       if (state.t >= s.dur) setShot(state.shot + 1);
       // keep the shot's lighting even if something else (a view) changed the clock

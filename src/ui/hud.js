@@ -36,6 +36,7 @@ import { createPause } from './pause.js';
 import { createTouch } from './touch.js';
 import { createRouter } from './route.js';
 import { buildMapData } from './maprender.js';
+import { createProgress } from './progress.js';
 
 const SPEEDO_MAX = 120;
 const DAYS = ['SUN', 'MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT'];
@@ -114,7 +115,7 @@ export function createUI(ctx) {
     <div class="wf-bl"></div>
     <div class="wf-prompt"><span class="k"></span><span class="t"></span></div>
     <div class="wf-sub"><b class="who"></b><span class="line"></span></div>
-    <div class="wf-speedo"><div class="dial">${speedoSVG()}</div><div class="read"><b class="v">0</b><small class="u">MPH</small><span class="gear">D</span></div></div>
+    <div class="wf-speedo"><div class="dial">${speedoSVG()}</div><div class="read"><b class="v">0</b><small class="u">MPH</small><span class="gear">D</span></div><div class="wf-limit"><small>Speed<br>limit</small><b>25</b></div><div class="wf-carname"></div></div>
     <div class="wf-wmark"><span class="dia"></span><span class="d"></span><span class="arrow"></span></div>
     <div class="wf-lockhint">${ICONS.target}<span>Click to steer the camera</span></div>
   </div>`);
@@ -128,7 +129,7 @@ export function createUI(ctx) {
     banner: $('.wf-banner'), bannerPre: $('.wf-banner .pt'), bannerH: $('.wf-banner h2'), bannerP: $('.wf-banner p'),
     prompt: $('.wf-prompt'), promptK: $('.wf-prompt .k'), promptT: $('.wf-prompt .t'),
     sub: $('.wf-sub'), subWho: $('.wf-sub .who'), subLine: $('.wf-sub .line'),
-    speedo: $('.wf-speedo'), speedFill: $('.wf-speedo .fill'), needle: $('.wf-speedo .needle'), speedV: $('.wf-speedo .v'), speedU: $('.wf-speedo .u'), gear: $('.wf-speedo .gear'),
+    speedo: $('.wf-speedo'), speedFill: $('.wf-speedo .fill'), needle: $('.wf-speedo .needle'), speedV: $('.wf-speedo .v'), speedU: $('.wf-speedo .u'), gear: $('.wf-speedo .gear'), limit: $('.wf-limit'), limitV: $('.wf-limit b'), carName: $('.wf-carname'),
     wmark: $('.wf-wmark'), wmarkD: $('.wf-wmark .d'), wmarkArrow: $('.wf-wmark .arrow'),
     lockhint: $('.wf-lockhint'),
   };
@@ -169,8 +170,9 @@ export function createUI(ctx) {
   function playerPose() {
     const v = ctx.vehicles?.current;
     const obj = v?.object || v?.mesh || v?.group;
-    const pos = v?.position || obj?.position || ctx.player?.position;
-    const heading = v ? v.heading ?? obj?.rotation?.y ?? 0 : ctx.player?.heading ?? 0;
+    const pos = v ? (typeof v.x === 'number' ? v : v.position || obj?.position) : ctx.player?.position;
+    // car.yaw shares the player's convention (0 = facing north / -z)
+    const heading = v ? v.heading ?? v.yaw ?? obj?.rotation?.y ?? 0 : ctx.player?.heading ?? 0;
     return { x: pos?.x ?? 0, z: pos?.z ?? 0, heading, vehicle: v || null };
   }
   function cameraYaw() {
@@ -178,9 +180,10 @@ export function createUI(ctx) {
     cam.getWorldDirection(tmpV);
     return Math.atan2(-tmpV.x, -tmpV.z);
   }
+  ui.progress = createProgress(ctx);
   ui.playerState = () => {
     const p = playerPose();
-    return { ...p, area: st.area, areaId: st.areaId, street: st.street, districtPath: st.districtPath };
+    return { ...p, area: st.area, areaId: st.areaId, districtId: st.districtId, street: st.street, districtPath: st.districtPath };
   };
   ui.getMoney = () => ctx.missions?.money ?? ui.money;
   ui.weatherState = () => {
@@ -195,6 +198,7 @@ export function createUI(ctx) {
     return { kind, night, label, temp, f };
   };
 
+  const LIMITS = { lane: 20, street: 25, avenue: 30, boulevard: 35, highway: 45, bridge: 35 };
   function locate(x, z) {
     let area = null, areaId = null, district = null;
     for (const p of PARKS) {
@@ -224,24 +228,42 @@ export function createUI(ctx) {
       area = district.name;
       areaId = district.id;
     }
-    let street = '', sd = 45;
+    let street = '', sd = 45, type = '';
     for (const r of ROADS) {
       const d = distToPolyline(x, z, r.pts);
       if (d < sd) {
         sd = d;
         street = r.name;
+        type = r.type;
       }
     }
     street = street.replace(/ (Cambridge|Charlestown|Seaport|South)$/, '');
-    return { area: area || 'Boston', areaId, district, street };
+    return { area: area || 'Boston', areaId, district, street, type };
   }
 
+  function resetLocation() {
+    el.banner.classList.remove('on');
+    st.pendingArea = null;
+    updateLocation(true);
+  }
+  ctx.events.on('view:applied', () => ui.state === 'play' && resetLocation());
   function updateLocation(force) {
     const p = playerPose();
+    // a jump of more than ~80 m between 5 Hz checks is a teleport, not travel
+    if (!force && st.lastLocX != null && Math.hypot(p.x - st.lastLocX, p.z - st.lastLocZ) > 80) {
+      st.lastLocX = p.x;
+      st.lastLocZ = p.z;
+      resetLocation();
+      return;
+    }
+    st.lastLocX = p.x;
+    st.lastLocZ = p.z;
     const loc = locate(p.x, p.z);
     st.street = loc.street;
+    st.limitMph = LIMITS[loc.type] || 25;
     if (loc.district?.id !== st.districtId) {
       st.districtId = loc.district?.id || null;
+      ui.progress.visitDistrict(st.districtId);
       const md = ui.getMapData();
       st.districtPath = md?.districts.find((d) => d.id === st.districtId)?.path || null;
       if (loc.district && ui.state === 'play') {
@@ -268,6 +290,7 @@ export function createUI(ctx) {
 
   function showAreaBanner(forceShow) {
     if (!st.areaId || ui.state !== 'play') return;
+    if (ctx.missions?.activeInfo?.timeLeft != null) return; // don't cover a running mission timer
     const last = st.bannerSeen.get(st.areaId) || -1e9;
     if (!forceShow && st.t - last < 25) return;
     st.bannerSeen.set(st.areaId, st.t);
@@ -296,11 +319,23 @@ export function createUI(ctx) {
     }, (opts.seconds || 3.2) * 1000);
   };
 
+  // In capture mode (screenshots for critics) transient help/story text is suppressed unless a
+  // UI demo explicitly asks for it: ?uidemo=… shows dialogue, ?uidemo=tips also shows tips.
+  const demoParam = params.get('uidemo') || '';
+  const allowDialogue = !capture || !!demoParam;
+  const allowTips = !capture || demoParam.includes('tips');
+  const allowBanner = !capture || params.has('banner');
   ui.dialogue = (speaker, text, seconds) => {
-    if (!text) return;
+    if (!text || !allowDialogue) return;
     const dur = seconds || clamp(1.8 + text.length * 0.055, 2.8, 9);
     st.dlg.push({ speaker: speaker || '', text, dur });
     if (!st.dlgCur) nextLine();
+  };
+  ui.clearDialogue = () => {
+    st.dlg.length = 0;
+    st.dlgCur = null;
+    st.dlgT = 0;
+    toggleClass(el.sub, 'on', false);
   };
   function nextLine() {
     const l = st.dlg.shift();
@@ -370,6 +405,7 @@ export function createUI(ctx) {
   }
 
   ui.tip = (id, titleText, html, opts = {}) => {
+    if (!allowTips) return;
     if (id && seenTips.has(id) && !opts.force) return;
     st.tipQ.push({ id, title: titleText, html, dur: opts.seconds || 9 });
     if (!st.tipCur) nextTip();
@@ -399,6 +435,7 @@ export function createUI(ctx) {
   $('.wf-tipcard .x').addEventListener('click', () => nextTip());
 
   ui.banner = (h, p, pre = 'Now entering', est) => {
+    if (!allowBanner) return;
     setText(el.bannerPre, pre);
     setText(el.bannerH, h);
     setText(el.bannerP, est ? `${p}${p ? '  ·  ' : ''}${est}` : p);
@@ -558,9 +595,11 @@ export function createUI(ctx) {
 
   function runDemo(mode) {
     ui.objective('Meet Aunt Maureen outside Park Street Station', { target: { x: 196, z: -128 }, title: 'Chapter 1 · Welcome Home' });
-    ui.dialogue('Aunt Maureen', 'There you are! Grab a coffee, then we’re taking the long way ’round the Common.', 30);
+    const say = () => ui.dialogue('Aunt Maureen', 'There you are! Grab a coffee, then we’re taking the long way ’round the Common.', 30);
+    say();
+    ctx.events.on('view:applied', () => !st.dlgCur && say()); // views clear dialogue; keep the demo line
     if (mode !== 'drive') {
-      ui.tip(
+      if (mode.includes('tips')) ui.tip(
         'demo-move',
         'Getting around',
         ui.touchMode
@@ -631,10 +670,11 @@ export function createUI(ctx) {
     if (m?.objective) ui.objective(m.objective, { title: m.title ? `Mission · ${m.title}` : undefined, target: m.target });
   });
   ctx.events.on('mission:complete', (m) => {
+    ui.progress.missionDone(m?.id);
     ui.objective(null);
     ui.missionComplete(m?.title, m?.reward);
   });
-  ctx.events.on('collectible:found', (it) => ui.toast(`Found: ${it?.name || 'a collectible'}`, { icon: 'trophy', kind: 'gold' }));
+  ctx.events.on('collectible:found', (it) => (ui.progress.found(), ui.toast(`Found: ${it?.name || 'a collectible'}`, { icon: 'trophy', kind: 'gold' })));
   ctx.events.on('player:damage', () => {
     hud.classList.remove('hurt');
     void hud.offsetWidth;
@@ -723,6 +763,11 @@ export function createUI(ctx) {
     setText(el.speedU, metric ? 'KM/H' : 'MPH');
     const gear = data.gear === -1 || data.reverse ? 'R' : data.gear === 0 ? 'N' : data.gear != null ? String(data.gear) : 'D';
     setText(el.gear, gear);
+    setText(el.carName, data.spec?.label || data.label || '');
+    // posted limit from the street class under the car (Boston: 25 unless signed otherwise)
+    const lim = metric ? Math.round((st.limitMph || 25) * 1.609 / 5) * 5 : st.limitMph || 25;
+    setText(el.limitV, String(lim));
+    toggleClass(el.limit, 'over', st.speedShown > (st.limitMph || 25) + 7);
   }
 
   function updateWorldMarker(pose) {
@@ -731,10 +776,16 @@ export function createUI(ctx) {
       toggleClass(el.wmark, 'on', false);
       return;
     }
+    const near = Math.hypot(dest.x - pose.x, dest.z - pose.z);
+    if (near < 18) {
+      // within interaction range the prompt and the world itself take over
+      toggleClass(el.wmark, 'on', false);
+      return;
+    }
     const cam = ctx.engine.camera;
     cam.updateMatrixWorld();
     const gy = ctx.world?.groundHeight?.(dest.x, dest.z) ?? 0;
-    tmpV.set(dest.x, gy + 3.2, dest.z);
+    tmpV.set(dest.x, gy + 1.8, dest.z);
     tmpV2.copy(tmpV).applyMatrix4(cam.matrixWorldInverse);
     const behind = tmpV2.z > 0;
     tmpV.project(cam);
@@ -787,6 +838,11 @@ export function createUI(ctx) {
       if (bigmap.open) bigmap.tick();
       return;
     }
+    const free = !!(ctx.cameraOverride && !ctx.cameraOverride._title);
+    if (free !== !!st.free) {
+      st.free = free;
+      hud.classList.toggle('freecam', free);
+    }
     st.t += dt;
     st.slow += dt;
     st.pendingT += dt;
@@ -796,7 +852,7 @@ export function createUI(ctx) {
     // timers: dialogue, tips, banner, tutorial
     if (st.dlgCur && (st.dlgT += dt) > st.dlgCur.dur) nextLine();
     if (st.tipCur && (st.tipT += dt) > st.tipCur.dur) nextTip();
-    if (el.banner.classList.contains('on') && (st.bannerT += dt) > 5.2) el.banner.classList.remove('on');
+    if (el.banner.classList.contains('on') && (st.bannerT += dt) > 3.4) el.banner.classList.remove('on');
     if (st.tutorial.length && st.t > st.tutorial[0][0] && !st.tipCur) {
       const [, id, tt, html] = st.tutorial.shift();
       ui.tip(id, tt, html, { seconds: 9 });
@@ -807,6 +863,7 @@ export function createUI(ctx) {
       st.slow = 0;
       updateClock();
       updateLocation(false);
+      ui.progress.update(0.2, pose.x, pose.z);
       updateRoute(false);
       const dest = ui.objectiveTarget || ui.waypoint;
       const units = ui.settings.get('units');
@@ -814,7 +871,10 @@ export function createUI(ctx) {
         const d = fmtDistance(Math.hypot(dest.x - pose.x, dest.z - pose.z), units);
         minimap.setDistance(d, ui.objectiveTarget ? 'objective' : 'waypoint');
         setText(el.objDist, ui.objectiveTarget ? d : '');
-      } else minimap.setDistance(null);
+      } else {
+        minimap.setDistance(null);
+        setText(el.objDist, '');
+      }
       const pl = ctx.player;
       let hp = 1, sta = 1;
       if (pl) {
