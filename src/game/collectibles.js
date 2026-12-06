@@ -324,6 +324,8 @@ export function createCollectibles(game) {
       }
       const pick = game.inVehicle() ? 3.2 : 1.7;
       const breathe = 0.85 + 0.15 * Math.sin(time * 1.6);
+      // pool and glint are play affordances: plain landmark/street captures only show the plaque
+      const live = game.live ? 1 : 0;
       for (const i of nearList) {
         const it = items[i];
         if (found.has(it.id)) continue;
@@ -331,9 +333,9 @@ export function createCollectibles(game) {
         // warm pool fades out between 12 and 40 m; a brief four-point glint now and then up close
         const f = Math.min(1, Math.max(0, 1 - (d - 12) / 28));
         const pv = (0.08 + 0.13 * f) * breathe * (d < SHOW ? f + 0.25 * (1 - f) : 1);
-        pool.instanceColor.setXYZ(i, pv, pv, pv);
+        pool.instanceColor.setXYZ(i, pv * live, pv * live, pv * live);
         const tw = Math.max(0, Math.sin(time * 1.3 + i * 1.7)) ** 24 * Math.max(0, 1 - d / 26);
-        glowCol[i * 3] = glowCol[i * 3 + 1] = glowCol[i * 3 + 2] = tw;
+        glowCol[i * 3] = glowCol[i * 3 + 1] = glowCol[i * 3 + 2] = tw * live;
         if (game.live && !game.ride.active && d < pick) api.collect(it.id);
       }
       if (nearList.length) {

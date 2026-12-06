@@ -1,6 +1,7 @@
-// World markers: a soft light pool projected on the ground with a gentle breathing pulse, a thin
-// light column that only fades in from a distance (to find the spot across town), and an optional
-// DOM badge (range-limited) that clamps to the screen edge with a direction arrow.
+// World markers: a thin ring decal on the ground that is lit like the paving around it (sun,
+// shadows, night) with only a faint breathing glow, a thin light column that only fades in from a
+// distance (to find the spot across town), and an optional range-limited DOM badge that clamps to
+// the screen edge with a direction arrow.
 import * as THREE from 'three';
 import { ICONS } from './icons.js';
 import { fmtDistance } from './geo.js';
@@ -8,20 +9,6 @@ import { fmtDistance } from './geo.js';
 const RING_VS = /* glsl */ `
 varying vec2 vUv;
 void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`;
-const RING_FS = /* glsl */ `
-uniform vec3 uColor; uniform float uTime; uniform float uAlpha;
-varying vec2 vUv;
-void main() {
-  vec2 p = vUv * 2.0 - 1.0;
-  float r = length(p);
-  if (r > 1.0) discard;
-  float breathe = 0.8 + 0.2 * sin(uTime * 2.2);
-  float pool = pow(1.0 - r, 1.7) * 0.2;                                        // soft pool of light
-  float edge = smoothstep(0.84, 0.9, r) * (1.0 - smoothstep(0.92, 0.985, r)) * 0.42; // one thin soft edge
-  float ph = fract(uTime * 0.22);
-  float ripple = smoothstep(0.06, 0.0, abs(r - (1.0 - ph) * 0.86)) * ph * 0.14;  // slow inward ripple
-  gl_FragColor = vec4(uColor, (pool + edge + ripple) * breathe * uAlpha);
-}`;
 const WALL_FS = /* glsl */ `
 uniform vec3 uColor; uniform float uTime; uniform float uAlpha;
 varying vec2 vUv;
@@ -42,6 +29,41 @@ void main() {
   float a = smoothstep(0.0, 0.05, h) * pow(1.0 - h, 2.4) * (core * 0.6 + halo);
   gl_FragColor = vec4(mix(uColor, vec3(1.0), core * 0.3), a * uAlpha);
 }`;
+
+// alpha mask for the ground decal: one thin soft ring, a fainter inner hairline and a whisper of fill
+let ringTex = null;
+function ringTexture() {
+  if (ringTex) return ringTex;
+  const c = document.createElement('canvas');
+  c.width = c.height = 256;
+  const g = c.getContext('2d');
+  g.fillStyle = '#000';
+  g.fillRect(0, 0, 256, 256);
+  const grd = g.createRadialGradient(128, 128, 0, 128, 128, 128);
+  grd.addColorStop(0, 'rgba(255,255,255,0.05)');
+  grd.addColorStop(0.62, 'rgba(255,255,255,0.03)');
+  grd.addColorStop(0.64, 'rgba(255,255,255,0.22)');
+  grd.addColorStop(0.66, 'rgba(255,255,255,0.03)');
+  grd.addColorStop(0.86, 'rgba(255,255,255,0.0)');
+  grd.addColorStop(0.9, 'rgba(255,255,255,0.85)');
+  grd.addColorStop(0.95, 'rgba(255,255,255,0.85)');
+  grd.addColorStop(0.985, 'rgba(255,255,255,0)');
+  grd.addColorStop(1, 'rgba(255,255,255,0)');
+  g.fillStyle = grd;
+  g.fillRect(0, 0, 256, 256);
+  ringTex = new THREE.CanvasTexture(c);
+  ringTex.anisotropy = 4;
+  return ringTex;
+}
+
+function makeRingMat(color) {
+  const tint = new THREE.Color(color).lerp(new THREE.Color(0xfff4e6), 0.3);
+  return new THREE.MeshStandardMaterial({
+    color: tint, emissive: tint, emissiveIntensity: 0.15, roughness: 0.85, metalness: 0,
+    alphaMap: ringTexture(), transparent: true, opacity: 0.85, depthWrite: false,
+    polygonOffset: true, polygonOffsetFactor: -2,
+  });
+}
 
 function makeMat(fs, color) {
   return new THREE.ShaderMaterial({
@@ -91,12 +113,14 @@ export function createMarkers(ctx, hud) {
       const g = new THREE.Group();
       g.name = `marker-${m.kind}`;
       if (opts.ring !== false) {
-        const rm = makeMat(RING_FS, m.color);
+        const rm = makeRingMat(m.color);
         const ring = new THREE.Mesh(ringGeo, rm);
         ring.scale.setScalar(m.radius);
         ring.position.y = 0.05;
         ring.renderOrder = 5;
         g.add(ring);
+        m.ring = ring;
+        m.ringMat = rm;
         m.mats.push(rm);
         if (opts.wall) {
           const wm = makeMat(WALL_FS, m.color);
@@ -120,7 +144,7 @@ export function createMarkers(ctx, hud) {
       }
       g.traverse((o) => {
         o.castShadow = false;
-        o.receiveShadow = false;
+        o.receiveShadow = o === m.ring; // the decal takes building and tree shadows like the paving
       });
       scene.add(g);
       m.group = g;
@@ -200,7 +224,13 @@ export function createMarkers(ctx, hud) {
           m.beamMat.uniforms.uAlpha.value = Math.min(1, Math.max(0, (d - 40) / 60));
           m.beam.visible = d > 40;
         }
-        for (const mt of m.mats) mt.uniforms.uTime.value = time;
+        if (m.ringMat) {
+          // slow, shallow breathing; brighter only by a hair so it never reads as a neon hoop
+          const b = 0.5 + 0.5 * Math.sin(time * 1.8 + m.x * 0.1);
+          m.ringMat.emissiveIntensity = 0.08 + 0.12 * b;
+          m.ringMat.opacity = 0.72 + 0.16 * b;
+        }
+        for (const mt of m.mats) if (mt.uniforms) mt.uniforms.uTime.value = time;
       }
     },
     /** Project DOM badges after the camera has moved (lateUpdate). */
