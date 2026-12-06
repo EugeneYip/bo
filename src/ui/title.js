@@ -228,6 +228,24 @@ export function createTitle(ui, ctx) {
     if (b && document.activeElement !== b && !b.matches('input')) b.focus({ preventScroll: true });
   });
 
+  // menu sub-lines read the canonical mission data (falls back to the map data before gameplay loads)
+  function refreshCopy() {
+    const m = ctx.missions;
+    const counts = m?.counts;
+    const nd = counts?.districts ?? DISTRICTS.length;
+    const set = (act, text) => {
+      const n = el.querySelector(`[data-act="${act}"] .t small`);
+      if (n && text) n.textContent = text;
+    };
+    set('free', `${NUM_WORDS[nd] || nd} neighborhoods, no rules`);
+    if (counts?.story != null) set('missions', `${counts.story} chapters · ${counts.sideJobs} side jobs`);
+    const first = (m?.catalog || []).find((x) => x.kind === 'story' && x.status !== 'complete');
+    if (first && !hasSave) {
+      const i = (m.catalog || []).filter((x) => x.kind === 'story').indexOf(first) + 1;
+      set('play', `Story · Chapter ${i}: ${first.title}`);
+    }
+  }
+
   const title = {
     el,
     get active() {
@@ -242,6 +260,7 @@ export function createTitle(ui, ctx) {
       state.savedHours = ctx.sky?.hours ?? 16;
       state.savedScale = ctx.sky?.timeScale ?? 1;
       if (ctx.sky) ctx.sky.timeScale = 0;
+      refreshCopy();
       validateShots();
       state.frames = 0;
       setShot(Math.max(0, parseInt(ctx.params.get('titleshot'), 10) || 0));

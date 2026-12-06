@@ -54,16 +54,17 @@ export function createProgress(ctx) {
       const ext = ctx.missions?.progress?.();
       const cat = ctx.missions?.catalog;
       const catalog = Array.isArray(cat) && cat.length ? cat : FALLBACK_CHAPTERS;
-      const story = catalog === cat ? cat.filter((m) => (m.district || 'Story') === 'Story') : catalog;
-      const mTotal = ext?.total ?? story.length;
+      const story = catalog === cat ? cat.filter((m) => (m.kind ? m.kind === 'story' : (m.district || 'Story') === 'Story')) : catalog;
+      const counts = ctx.missions?.counts;
+      const mTotal = ext?.total ?? counts?.story ?? story.length;
       const fromCat = catalog === cat ? story.filter((m) => m.status === 'complete').length : 0;
       const mDone = Math.min(mTotal, ext?.done ?? Math.max(fromCat, sets.missions.size));
       const col = ctx.missions?.collectibles || ctx.collectibles;
       return {
         missions: { done: mDone, total: mTotal, pct: mTotal ? Math.round((mDone / mTotal) * 100) : 0 },
         landmarks: { done: sets.landmarks.size, total: LANDMARKS.length },
-        districts: { done: sets.districts.size, total: DISTRICTS.length },
-        medallions: col ? { done: col.found ?? s.found, total: col.total ?? 0 } : null,
+        districts: { done: Math.min(sets.districts.size, counts?.districts ?? DISTRICTS.length), total: counts?.districts ?? DISTRICTS.length },
+        medallions: col || counts?.medallions ? { done: col?.found ?? s.found, total: counts?.medallions ?? col?.total ?? 0 } : null,
       };
     },
   };

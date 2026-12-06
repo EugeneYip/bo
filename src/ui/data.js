@@ -147,7 +147,7 @@ export const TITLE_SHOTS = [
 
 // Story chapters shown in the Missions menu when the gameplay system has not published a catalog.
 export const FALLBACK_CHAPTERS = [
-  { id: 'ch1', title: 'Welcome Home', district: 'Downtown Crossing', scene: 'downtown', reward: 250, difficulty: 1, minutes: 6, desc: 'Back in Boston after ten years. Aunt Maureen has a car, a couch and a favor to ask.' },
+  { id: 'ch1', title: 'Welcome Home', district: 'Boston Common', scene: 'beaconhill', reward: 50, difficulty: 1, minutes: 4, desc: 'Ten years away. Dot is waiting for you on the Common.' },
   { id: 'ch2', title: 'The Long Way ’Round', district: 'Back Bay', scene: 'backbay', reward: 600, difficulty: 2, minutes: 9, desc: 'A rush delivery from Newbury Street to the Seaport — before the Pike backs up.' },
   { id: 'ch3', title: 'One If By Land', district: 'North End', scene: 'northend', reward: 900, difficulty: 2, minutes: 12, desc: 'Someone is leaving lanterns in the Old North Church. Again.' },
   { id: 'ch4', title: 'Bottom of the Ninth', district: 'Fenway', scene: 'fenway', reward: 1200, difficulty: 3, minutes: 14, desc: 'Game day. Thirty-seven thousand fans, one parking space, zero patience.' },

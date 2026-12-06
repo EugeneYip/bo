@@ -149,8 +149,8 @@ export function missionsPanel(ui, ctx, onStart) {
         const art = MISSION_ART[m.id] || (String(m.id).startsWith('job_') ? MISSION_ART.job : {});
         const tag = m.district && m.district !== 'Story' && m.district !== 'Side job' ? m.district : '';
         return {
-          id: m.id, title: m.title || m.name, group: m.district === 'Side job' ? 'Side jobs' : 'Story',
-          district: m.where || art.where || tag, scene: m.scene || art.scene, view: art.view, desc: m.desc || m.description || '',
+          id: m.id, title: m.title || m.name, group: (m.kind ? m.kind === 'job' : m.district === 'Side job') ? 'Side jobs' : 'Story',
+          district: m.where || art.where || tag, scene: m.scene || art.scene, view: art.view, desc: m.description || m.desc || '', giver: m.giver || '', objective: m.objective || '',
           reward: m.reward, payVaries: m.reward == null, difficulty: m.difficulty ?? art.difficulty, minutes: m.minutes ?? art.minutes,
           progress: m.progress, status: m.status || 'available',
         };
@@ -165,8 +165,11 @@ export function missionsPanel(ui, ctx, onStart) {
   });
   for (const m of items) if (m.district && m.district.toLowerCase() === String(m.title).toLowerCase()) m.district = m.group;
   const storyItems = items.filter((m) => m.group === 'Story');
+  const counts = live ? ctx.missions?.counts : null;
+  const storyTotal = counts?.story ?? storyItems.length;
+  const groupCount = (g) => (g === 'Story' ? counts?.story : g === 'Side jobs' ? counts?.sideJobs : null) ?? items.filter((m) => m.group === g).length;
   const done = storyItems.filter((m) => m.status === 'complete').length;
-  const pct = storyItems.length ? Math.round((done / storyItems.length) * 100) : 0;
+  const pct = storyTotal ? Math.round((done / storyTotal) * 100) : 0;
   const diffLabel = ['', 'Easy', 'Medium', 'Hard'];
   const groups = [...new Set(items.map((m) => m.group))];
   const metaHTML = (m) => {
@@ -185,14 +188,15 @@ export function missionsPanel(ui, ctx, onStart) {
         <h3></h3>
         <p class="where"></p>
         <p class="desc"></p>
+        <p class="brief"></p>
         <div class="meta"></div>
         <div class="cta"></div>
       </div>
     </div>
     <div class="wf-mside">
       <header class="wf-panel-h"><span class="wf-eyebrow">Chapter select</span><h2>Missions</h2>
-        <div class="wf-mprog"><span><b>${pct}%</b> story complete · ${done} of ${storyItems.length} chapters</span><i class="bar"><i style="width:${pct}%"></i></i></div>
-        ${groups.length > 1 ? `<div class="wf-tabs wf-mtabs" role="tablist"><button type="button" data-nav data-tab="all" class="on">All <small>${items.length}</small></button>${groups.map((g) => `<button type="button" data-nav data-tab="${esc(g)}">${esc(g)} <small>${items.filter((m) => m.group === g).length}</small></button>`).join('')}</div>` : ''}
+        <div class="wf-mprog"><span><b>${pct}%</b> story complete · ${done} of ${storyTotal} chapters</span><i class="bar"><i style="width:${pct}%"></i></i></div>
+        ${groups.length > 1 ? `<div class="wf-tabs wf-mtabs" role="tablist"><button type="button" data-nav data-tab="all" class="on">All <small>${counts?.missions ?? items.length}</small></button>${groups.map((g) => `<button type="button" data-nav data-tab="${esc(g)}">${esc(g)} <small>${groupCount(g)}</small></button>`).join('')}</div>` : ''}
       </header>
       <div class="wf-mscroll"><ol class="wf-mlist">${items
         .map((m, i) => {
@@ -254,6 +258,9 @@ export function missionsPanel(ui, ctx, onStart) {
     hero.querySelector('h3').textContent = m.title;
     hero.querySelector('.where').textContent = m.district || '';
     hero.querySelector('.desc').textContent = m.desc;
+    const brief = hero.querySelector('.brief');
+    brief.textContent = m.objective ? `${m.giver ? `${m.giver}: ` : ''}${m.objective}` : '';
+    brief.hidden = !m.objective || m.status === 'locked';
     const diff = Math.max(0, Math.min(3, m.difficulty || 0));
     hero.querySelector('.meta').innerHTML =
       `<div class="st rw"><small>Reward</small><b>${m.reward ? `$${esc(Number(m.reward).toLocaleString('en-US'))}` : m.payVaries ? 'Varies' : '—'}</b></div>` +
