@@ -353,7 +353,7 @@ export function buildBody(spec, lod = 0) {
   parts.push(buildPart({ layers, sources, bounds: { min: [-xr, -0.005, -0.3 * A.K.x], max: [xr, topY, 0.24 * A.K.x] }, h, aoSDF, falloff: 0.02 * A.K.x }));
   // hands
   // near LOD crowd hands get real (relaxed, curled) fingers and a separate thumb; farther ones a mitten
-  for (const side of [-1, 1]) parts.push(buildHand(rig, side, type, hero || lod === 0 ? 'fingers' : 'mitten', hero ? 0.0042 : [0.0075, 0.016, 0.032][lod]));
+  for (const side of [-1, 1]) parts.push(cachedHand(rig, side, type, hero || lod === 0 ? 'fingers' : 'mitten', hero ? 0.0042 : [0.0075, 0.016, 0.032][lod]));
   // optional accessories
   const opts = new Set(spec.opts || []);
   const accH = hero ? 0.009 : [0.02, 0.04, 0.06][lod];
@@ -503,6 +503,14 @@ function makeShoes(kind, A, type) {
 }
 
 // ---------------------------------------------------------------- hands
+const HANDS = new Map();
+function cachedHand(rig, side, type, style, h) {
+  const key = `${type}|${side}|${style}|${h}`;
+  let p = HANDS.get(key);
+  if (!p) HANDS.set(key, (p = buildHand(rig, side, type, style, h)));
+  return p; // read-only: parts are copied when merged
+}
+
 export function buildHand(rig, side, type, style, h) {
   const s = side < 0 ? '_L' : '_R';
   const hs = LIMBS[type].hand;
