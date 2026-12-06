@@ -24,6 +24,9 @@ import { createAchievements } from './achievements.js';
 import { createRide } from './duckboat.js';
 import { createAudio } from '../audio/audio.js';
 import { fmtMoney } from './geo.js';
+import { GROUP, groups } from '../core/physics.js';
+
+const LOS_GROUPS = groups(GROUP.CAMERA, GROUP.STATIC); // solid architecture blocks line of sight
 
 const MODEL_PREFS = {
   van: ['van', 'pickup', 'suv', 'sedan'],
@@ -92,6 +95,26 @@ export function createGameplay(ctx) {
     distTo(x, z) {
       const p = game.pos();
       return Math.hypot(x - p.x, z - p.z);
+    },
+    /** Can the player hold a face-to-face conversation with someone standing at `at`?
+     *  'ok' | 'vehicle' (on-foot NPCs don't chat through a windshield) | 'far' | 'blocked' (no line of sight) */
+    canConverse(at, range = 6) {
+      if (!at) return 'ok';
+      if (game.inVehicle()) return 'vehicle';
+      const p = game.pos();
+      const d = Math.hypot(at.x - p.x, at.z - p.z);
+      if (d > range) return 'far';
+      const phys = ctx.physics;
+      if (!phys?.RAPIER || !phys.world || d < 0.5) return 'ok';
+      try {
+        const py = (p.y ?? 0) + 1.5, ty = (at.y ?? p.y ?? 0) + 1.5;
+        const dx = at.x - p.x, dy = ty - py, dz = at.z - p.z, len = Math.hypot(dx, dy, dz);
+        const ray = new phys.RAPIER.Ray({ x: p.x, y: py, z: p.z }, { x: dx / len, y: dy / len, z: dz / len });
+        const hit = phys.world.castRay(ray, len, true, undefined, LOS_GROUPS);
+        return hit && hit.timeOfImpact < len - 1 ? 'blocked' : 'ok'; // ignore the NPC's own spot (a bandstand post, a café table)
+      } catch {
+        return 'ok';
+      }
     },
     speed() {
       const v = ctx.vehicles?.current;
@@ -235,6 +258,10 @@ export function createGameplay(ctx) {
     state: (id) => game.director.state(id),
     get active() {
       return game.director.active;
+    },
+    /** Face-to-face talk partner while a conversation waits for the player (anchor an [F] Talk prompt here). */
+    get talkTarget() {
+      return game.director.talkTarget;
     },
     get activeInfo() {
       const r = game.director.active;

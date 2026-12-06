@@ -102,6 +102,32 @@ await withGame('paused=1&save=1&newgame=1&quality=low&autostart=1', async ({ pag
   });
   check(dom.card && dom.sub && dom.badge && !dom.dup, 'objective card, subtitles and marker badge are on screen', JSON.stringify(dom));
 
+  console.log('Face-to-face dialogue');
+  const talk = await ev(() => {
+    const M = __game.ctx.missions, G = M.game, r = () => M.active;
+    const at = r().data.at;
+    G.teleport(at.x, at.z, 0);
+    __game.advance(0.25); // reach the bandstand: the hug conversation is next
+    const st0 = { type: r().step.type, npc: !!r().data.npc };
+    G.teleport(at.x + 15, at.z, 0); // walk off before it starts
+    __game.advance(4);
+    const far = { talking: r().data.talking, conv: r().data.conv, inRange: M.talkTarget?.inRange };
+    let car = null;
+    if (__game.ctx.vehicles?.spawnPlayerVehicle) {
+      __game.ctx.vehicles.spawnPlayerVehicle({ x: at.x + 2, z: at.z, heading: 0, model: 'sedan' });
+      __game.advance(4);
+      car = { talking: r().data.talking, conv: r().data.conv };
+      __game.ctx.vehicles.exitPlayerVehicle(false);
+    }
+    G.teleport(at.x + 2.5, at.z, 0);
+    __game.advance(3);
+    return { st0, far, car, near: { talking: r().data.talking, conv: r().data.conv } };
+  });
+  check(talk.st0.type === 'talk' && talk.st0.npc, 'meeting Dot is a face-to-face conversation', JSON.stringify(talk.st0));
+  check(!talk.far.talking && talk.far.conv === 'far' && talk.far.inRange === false, 'greeting waits while the player is out of range', JSON.stringify(talk.far));
+  check(!talk.car || (!talk.car.talking && talk.car.conv === 'vehicle'), 'no on-foot greeting while the player is in a vehicle', JSON.stringify(talk.car));
+  check(talk.near.talking, 'greeting plays once on foot within talking range', JSON.stringify(talk.near));
+
   console.log('Story chain');
   const seen = [];
   for (let i = 0; i < 120; i++) {

@@ -12,6 +12,7 @@ import { RNG } from '../core/rng.js';
 
 export const SPEAKERS = {
   Dot: '#ffb547',
+  'Dot (on the phone)': '#ffb547',
   Kevin: '#5fd4ff',
   Sal: '#8ee07a',
   Frankie: '#ffd84a',
@@ -90,14 +91,15 @@ export const MISSIONS = [
       {
         type: 'goto', at: PLACES.bandstand, radius: 5, icon: 'person', label: 'Dot',
         objective: 'Meet Dot at the Parkman Bandstand on the Common',
+        // a phone call: Dot isn't in sight yet, so nothing here pretends she can see you
         say: [
-          say('Dot', 'Is that you coming up out of Park Street? Look at you! Ten years and you still walk like your father.', 6),
-          say('Dot', "I'm at the bandstand on the Common. Stick to the paths — the grass belongs to the dogs and the pigeons.", 6),
+          say('Dot (on the phone)', "Hon? It's Dot. You out of Park Street yet? Ten years — I can't believe it.", 6),
+          say('Dot (on the phone)', "I'm at the bandstand on the Common. Stick to the paths — the grass belongs to the dogs and the pigeons.", 6),
         ],
         hint: ['Getting around', 'Walk with [W][A][S][D] and look with the mouse. Hold [Shift] to run, [Space] to jump.', 12],
       },
       {
-        type: 'talk',
+        type: 'talk', npc: { at: PLACES.bandstand, name: 'Dot' },
         lines: [
           say('Dot', "C'mere, gimme a hug. You're wicked skinny — they don't feed you out there?", 5),
           say('Dot', 'Welcome home, hon. The city changed a lot. The potholes, though? They remember you.', 5),
@@ -127,7 +129,11 @@ export const MISSIONS = [
         hint: ['Shops', 'Walk up to a shop and press [F] to order. Coffee gives you a burst of energy for a couple of minutes.', 11],
       },
       {
-        type: 'talk',
+        type: 'goto', at: PLACES.bandstand, radius: 5, icon: 'person', label: 'Dot',
+        objective: 'Bring the coffee back to Dot at the bandstand',
+      },
+      {
+        type: 'talk', npc: { at: PLACES.bandstand, name: 'Dot' },
         lines: [
           say('Dot', "Ahh. That's the stuff. You remembered — I could cry.", 4),
           say('Dot', "I'm parked right out front on Tremont. You're driving. My eyes are fine, it's my patience that's shot.", 6),

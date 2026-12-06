@@ -89,7 +89,7 @@ export const VIEWS = {
   // [gameplay] views
   gp_meet: {
     player: { x: 203, z: -124, heading: 2.71 }, time: 16.2,
-    gameplay: { mission: 'welcome_home', step: 0, say: [['Dot', 'Is that you coming up out of Park Street? Look at you! Ten years and you still walk like your father.']] },
+    gameplay: { mission: 'welcome_home', step: 0, say: [['Dot (on the phone)', "Hon? It's Dot. You out of Park Street yet? Ten years — I can't believe it."]] },
   },
   gp_marker: { player: { x: 163, z: -14, heading: 0.15 }, time: 17.2, gameplay: { mission: 'welcome_home', step: 0 } },
   gp_drive: {
@@ -111,9 +111,9 @@ export const VIEWS = {
     gameplay: { mission: 'duck_tour', step: 1, rideAt: 0.36, clearDialogue: true, say: [['Dot', 'Coming up on the Longfellow Bridge. See the towers? Everybody calls them the salt and pepper shakers.']] },
   },
   gp_medallion: {
-    // close on the bronze plaque set into the sidewalk below the State House (medal_01)
-    player: { x: 81.8, z: -220.2, heading: 0.6 }, time: 16.3,
-    camera: { pos: [80.4, 1.45, -221.9], target: [77.9, 0.1, -225.3], fov: 48 },
+    // close on the bronze plaque set into the sidewalk across from the State House (medal_01)
+    player: { x: 81.6, z: -231.0, heading: 0.6 }, time: 16.3,
+    camera: { pos: [80.4, 1.45, -231.6], target: [77.9, 0.1, -235.0], fov: 48 },
     gameplay: { feed: [{ text: 'Bronze medallion 2/50', sub: 'Near the State House', amount: 25, icon: 'medallion', color: '#c98a4b' }] },
   },
   // [/gameplay]

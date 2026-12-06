@@ -120,14 +120,42 @@ function faceTexture() {
   return t;
 }
 
-function glowTexture() {
+// a four-point glint (thin rays + pin-point core), not a glowing ball
+function sparkleTexture() {
+  const c = document.createElement('canvas');
+  c.width = c.height = 64;
+  const g = c.getContext('2d');
+  g.globalCompositeOperation = 'lighter';
+  for (const [w, h] of [[30, 1.6], [1.6, 30], [12, 1], [1, 12]]) {
+    const rot = w === 12 || h === 12 ? Math.PI / 4 : 0;
+    g.save();
+    g.translate(32, 32);
+    g.rotate(rot);
+    const grd = w > h ? g.createLinearGradient(-w, 0, w, 0) : g.createLinearGradient(0, -h, 0, h);
+    grd.addColorStop(0, 'rgba(255,240,215,0)');
+    grd.addColorStop(0.5, 'rgba(255,248,232,0.9)');
+    grd.addColorStop(1, 'rgba(255,240,215,0)');
+    g.fillStyle = grd;
+    g.fillRect(-w, -h, w * 2, h * 2);
+    g.restore();
+  }
+  const core = g.createRadialGradient(32, 32, 0, 32, 32, 6);
+  core.addColorStop(0, 'rgba(255,255,245,1)');
+  core.addColorStop(1, 'rgba(255,230,190,0)');
+  g.fillStyle = core;
+  g.fillRect(0, 0, 64, 64);
+  return new THREE.CanvasTexture(c);
+}
+
+// soft warm pool of light on the paving around the plaque (the plaque covers the bright center)
+function poolTexture() {
   const c = document.createElement('canvas');
   c.width = c.height = 64;
   const g = c.getContext('2d');
   const grd = g.createRadialGradient(32, 32, 0, 32, 32, 32);
-  grd.addColorStop(0, 'rgba(255,214,150,1)');
-  grd.addColorStop(0.25, 'rgba(255,170,80,.55)');
-  grd.addColorStop(1, 'rgba(255,140,40,0)');
+  grd.addColorStop(0, 'rgba(255,255,255,1)');
+  grd.addColorStop(0.45, 'rgba(255,255,255,0.45)');
+  grd.addColorStop(1, 'rgba(255,255,255,0)');
   g.fillStyle = grd;
   g.fillRect(0, 0, 64, 64);
   return new THREE.CanvasTexture(c);
@@ -151,13 +179,23 @@ export function createCollectibles(game) {
   const glowPos = new Float32Array(items.length * 3);
   const glowGeo = new THREE.BufferGeometry();
   glowGeo.setAttribute('position', new THREE.BufferAttribute(glowPos, 3));
-  const glowTex = glowTexture();
+  const glowTex = sparkleTexture();
   const glowCol = new Float32Array(items.length * 3);
   glowGeo.setAttribute('color', new THREE.BufferAttribute(glowCol, 3));
-  const glow = new THREE.Points(glowGeo, new THREE.PointsMaterial({ map: glowTex, size: 0.9, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, color: 0xffc890, vertexColors: true, toneMapped: false }));
+  const glow = new THREE.Points(glowGeo, new THREE.PointsMaterial({ map: glowTex, size: 0.7, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, color: 0xfff0dc, vertexColors: true, toneMapped: false }));
   glow.frustumCulled = false;
-  glow.name = 'medallion-glow';
+  glow.name = 'medallion-glint';
   scene.add(glow);
+  const poolTex = poolTexture();
+  const poolGeo = new THREE.PlaneGeometry(1.9, 1.9).rotateX(-Math.PI / 2);
+  const poolMat = new THREE.MeshBasicMaterial({ map: poolTex, color: 0xffb56e, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false, polygonOffset: true, polygonOffsetFactor: -2 });
+  const pool = new THREE.InstancedMesh(poolGeo, poolMat, items.length);
+  pool.name = 'medallion-pool';
+  pool.frustumCulled = false;
+  pool.renderOrder = 4;
+  pool.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(items.length * 3), 3);
+  scene.add(pool);
+  const SHOW = 46; // plaques (and their pools) only exist near the player unless a hint revealed them
 
   const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), s = new THREE.Vector3(), v = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0);
   let time = 0, nearList = [], nearT = 0;
@@ -171,20 +209,52 @@ export function createCollectibles(game) {
   for (const it of items) it.y = it.sw ? Math.max(groundY(it.x, it.z), walkY) : groundY(it.x, it.z);
 
   function writeInstance(i, it) {
-    if (found.has(it.id)) {
+    if (found.has(it.id) || !it.vis) {
       m4.makeScale(0, 0, 0);
+      mesh.setMatrixAt(i, m4);
+      pool.setMatrixAt(i, m4);
       glowPos[i * 3 + 1] = -1000;
-    } else {
-      q.setFromAxisAngle(up, i * 2.399);
-      v.set(it.x, it.y + 0.012, it.z);
-      m4.compose(v, q, s.set(1, 1, 1));
-      glowPos[i * 3] = it.x;
-      glowPos[i * 3 + 1] = it.y + 0.08;
-      glowPos[i * 3 + 2] = it.z;
+      return;
     }
+    q.setFromAxisAngle(up, i * 2.399);
+    v.set(it.x, it.y + 0.012, it.z);
+    m4.compose(v, q, s.set(1, 1, 1));
     mesh.setMatrixAt(i, m4);
+    m4.makeTranslation(it.x, it.y + 0.004, it.z);
+    pool.setMatrixAt(i, m4);
+    glowPos[i * 3] = it.x;
+    glowPos[i * 3 + 1] = it.y + 0.07;
+    glowPos[i * 3 + 2] = it.z;
   }
-  items.forEach((it, i) => writeInstance(i, it));
+  const flush = () => {
+    mesh.instanceMatrix.needsUpdate = true;
+    pool.instanceMatrix.needsUpdate = true;
+    glowGeo.attributes.position.needsUpdate = true;
+  };
+  // visibility by distance (re-evaluated twice a second); hint reveals keep far plaques shown
+  function refreshVisibility(p) {
+    let changed = false;
+    const revealed = new Set(reveal.map((r) => r.id));
+    for (let i = 0; i < items.length; i++) {
+      const it = items[i];
+      const vis = !found.has(it.id) && (Math.hypot(it.x - p.x, it.z - p.z) < SHOW || revealed.has(it.id));
+      if (vis !== it.vis) {
+        it.vis = vis;
+        writeInstance(i, it);
+        changed = true;
+      }
+      if (!vis) {
+        glowCol[i * 3] = glowCol[i * 3 + 1] = glowCol[i * 3 + 2] = 0;
+        pool.instanceColor.setXYZ(i, 0, 0, 0);
+      }
+    }
+    if (changed) flush();
+    return changed;
+  }
+  items.forEach((it, i) => {
+    it.vis = false;
+    writeInstance(i, it);
+  });
 
   const api = {
     items,
@@ -201,8 +271,7 @@ export function createCollectibles(game) {
       game.store.data.collectibles = [...found];
       game.store.data.stats.medallions = found.size;
       writeInstance(i, it);
-      mesh.instanceMatrix.needsUpdate = true;
-      glowGeo.attributes.position.needsUpdate = true;
+      flush();
       for (const r of reveal) if (r.id === id) r.m.remove();
       game.audio?.play?.('medallion', { position: { x: it.x, y: it.y + 1, z: it.z } });
       game.addMoney(25, null);
@@ -225,6 +294,7 @@ export function createCollectibles(game) {
         const m = markers.add({ x: it.x, z: it.z, radius: 1.2, icon: 'medallion', color: '#c98a4b', small: true, beam: true, beamHeight: 30, kind: 'hint', label: 'Medallion', mapMarker: 'collectible' });
         reveal.push({ id: it.id, m, t: seconds });
       }
+      nearT = 0;
       return list;
     },
     nearest(p = game.pos()) {
@@ -245,23 +315,31 @@ export function createCollectibles(game) {
       nearT -= dt;
       if (nearT <= 0) {
         nearT = 0.5;
-        nearList = [];
-        for (let i = 0; i < items.length; i++) {
-          const it = items[i];
-          if (!found.has(it.id) && Math.hypot(it.x - p.x, it.z - p.z) < 160) nearList.push(i);
+        if (refreshVisibility(p) || nearList.length) {
+          glowGeo.attributes.color.needsUpdate = true;
+          pool.instanceColor.needsUpdate = true;
         }
+        nearList = [];
+        for (let i = 0; i < items.length; i++) if (items[i].vis) nearList.push(i);
       }
       const pick = game.inVehicle() ? 3.2 : 1.7;
+      const breathe = 0.85 + 0.15 * Math.sin(time * 1.6);
       for (const i of nearList) {
         const it = items[i];
         if (found.has(it.id)) continue;
-        // a brief sun glint now and then, only when close enough to notice
         const d = Math.hypot(it.x - p.x, it.z - p.z);
-        const tw = Math.max(0, Math.sin(time * 1.3 + i * 1.7)) ** 24 * Math.max(0, 1 - d / 30);
-        glowCol[i * 3] = glowCol[i * 3 + 1] = glowCol[i * 3 + 2] = 0.15 * Math.max(0, 1 - d / 12) + tw;
-        if (game.live && !game.ride.active && Math.hypot(it.x - p.x, it.z - p.z) < pick) api.collect(it.id);
+        // warm pool fades out between 12 and 40 m; a brief four-point glint now and then up close
+        const f = Math.min(1, Math.max(0, 1 - (d - 12) / 28));
+        const pv = (0.08 + 0.13 * f) * breathe * (d < SHOW ? f + 0.25 * (1 - f) : 1);
+        pool.instanceColor.setXYZ(i, pv, pv, pv);
+        const tw = Math.max(0, Math.sin(time * 1.3 + i * 1.7)) ** 24 * Math.max(0, 1 - d / 26);
+        glowCol[i * 3] = glowCol[i * 3 + 1] = glowCol[i * 3 + 2] = tw;
+        if (game.live && !game.ride.active && d < pick) api.collect(it.id);
       }
-      if (nearList.length) glowGeo.attributes.color.needsUpdate = true;
+      if (nearList.length) {
+        glowGeo.attributes.color.needsUpdate = true;
+        pool.instanceColor.needsUpdate = true;
+      }
       for (let k = reveal.length - 1; k >= 0; k--) {
         if ((reveal[k].t -= dt) <= 0) {
           reveal[k].m.remove();
@@ -277,7 +355,10 @@ export function createCollectibles(game) {
       glowGeo.attributes.position.needsUpdate = true;
     },
     dispose() {
-      scene.remove(mesh, glow);
+      scene.remove(mesh, glow, pool);
+      poolGeo.dispose();
+      poolMat.dispose();
+      poolTex.dispose();
       geo.dispose();
       side.dispose();
       cap.dispose();
