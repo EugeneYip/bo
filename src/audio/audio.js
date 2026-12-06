@@ -33,7 +33,7 @@ export function createAudio(ctx, { volumes = {}, onSettings = null } = {}) {
     return n;
   };
   const engines = new Map();
-  let skid = null, horn = null, lastEngineEvt = -10, lastStepEvt = -10, stride = 0, lastVariant = '', warmIdx = 0;
+  let skid = null, horn = null, lastEngineEvt = -10, lastStepEvt = -10, lastSkidEvt = -10, skidOn = false, stride = 0, lastVariant = '', warmIdx = 0;
   let duckLevel = 1, duckTarget = 1, pauseLevel = 1, wantMusic = null;
   const bank = createBank();
 
@@ -130,7 +130,7 @@ export function createAudio(ctx, { volumes = {}, onSettings = null } = {}) {
         node = node.connect(panner);
       }
       node.connect(buses[opts.channel] || buses.sfx);
-      src.start(t, opts.offset || 0);
+      src.start(t + (opts.delay || 0), opts.offset || 0);
       const v = {
         name, src, g, panner, prio, t0: t, loop: !!opts.loop, done: false,
         stop(fade = 0.05) {
@@ -194,7 +194,7 @@ export function createAudio(ctx, { volumes = {}, onSettings = null } = {}) {
         }
         return;
       }
-      const preset = presetFor(data.model || data.vehicle?.model || data.vehicle?.type || data.class);
+      const preset = presetFor(data.model || data.vehicle?.type || data.vehicle || data.class);
       if (e && e.voice.preset !== preset) {
         e.voice.stop(0.2);
         e = null;
@@ -205,12 +205,37 @@ export function createAudio(ctx, { volumes = {}, onSettings = null } = {}) {
         engines.set(id, e);
       }
       e.last = ac.currentTime;
+      // gear changes reported by the vehicle: torque-cut dip on upshifts, blip on downshifts
+      if (data.gear != null) {
+        if (e.gear != null && data.gear !== e.gear && data.gear > 0 && e.gear > 0) {
+          const up = data.gear > e.gear;
+          e.voice.shift(up);
+          if (id === 'player' && up && (data.throttle ?? 0) > 0.4) audio.play('shift', { volume: 0.22, rate: 0.95 + Math.random() * 0.1, priority: 1 });
+        }
+        e.gear = data.gear;
+      }
+      // vehicles report a generic 850-6800 rpm band: map it onto this engine's own range
+      if (data.rpm != null && !data.nativeRpm) {
+        const P = e.voice.params;
+        data = { ...data, rpm: P.idle + Math.min(1.05, Math.max(0, (data.rpm - 850) / 5950)) * (P.max - P.idle) };
+      }
       e.voice.set(data);
       if (data.spatial && data.position) e.voice.setPosition(data.position);
       if (id === 'player') {
         const slip = data.slip ?? data.skid ?? data.drift;
         if (slip != null) audio.skid(slip, data.speed);
       }
+    },
+    /** Cash-register roll-up for a payout: accelerating coin ticks, then the drawer chime. */
+    payout(amount = 100) {
+      if (!audio.ready || !(amount > 0)) return;
+      const n = Math.max(5, Math.min(16, Math.round(Math.log2(amount / 8) * 2.6)));
+      let t = 0.05;
+      for (let i = 0; i < n; i++) {
+        audio.play('payTick', { channel: 'ui', delay: t, volume: 0.32 + 0.3 * (i / n), rate: 1 + i * 0.025, priority: 2 });
+        t += Math.max(0.035, 0.11 * (1 - i / n));
+      }
+      audio.play('payDone', { channel: 'ui', delay: t + 0.04, volume: 0.75, priority: 3 });
     },
     skid(slip, speed = 10) {
       if (!audio.ready) return;
@@ -317,11 +342,13 @@ export function createAudio(ctx, { volumes = {}, onSettings = null } = {}) {
   }
 
   function vehiclePos(v) {
-    return v?.position || v?.object?.position || v?.mesh?.position || v?.group?.position || null;
+    return v?.position || v?.object?.position || v?.mesh?.position || v?.group?.position || (typeof v?.x === 'number' ? v : null);
   }
   function vehicleSpeed(v) {
     if (!v) return 0;
-    if (typeof v.speed === 'number') return v.speed;
+    if (typeof v.speedMph === 'number' && v === ctx.vehicles?.current) return v.speedMph * 0.44704;
+    if (typeof v.v === 'number') return Math.abs(v.v);
+    if (typeof v.speed === 'number') return Math.abs(v.speed);
     const vel = v.velocity || v.linvel || v.body?.linvel?.() || v.rigidBody?.linvel?.();
     return vel ? Math.hypot(vel.x, vel.z) : 0;
   }
@@ -333,7 +360,7 @@ export function createAudio(ctx, { volumes = {}, onSettings = null } = {}) {
       if (now - lastEngineEvt > 0.5) {
         // vehicles system doesn't report engine state: derive it
         const speed = vehicleSpeed(v);
-        audio.engineInput('player', { speed, throttle: ctx.input?.throttle?.() ?? 0, model: v.model || v.type || v.kind });
+        audio.engineInput('player', { speed, throttle: ctx.input?.throttle?.() ?? 0, rpm: v.rpm, gear: v.gear, model: v.type || v.kind || v.model });
         const vel = v.velocity || v.body?.linvel?.() || v.rigidBody?.linvel?.();
         if (vel && Math.abs(speed) > 3 && typeof v.heading === 'number') {
           const rx = Math.cos(v.heading), rz = -Math.sin(v.heading);
@@ -341,12 +368,19 @@ export function createAudio(ctx, { volumes = {}, onSettings = null } = {}) {
           audio.skid(lat, speed);
         }
       }
+      // tire squeal follows vehicle:skid events and fades as soon as they stop
+      if (skidOn && now - lastSkidEvt > 0.15) {
+        skidOn = false;
+        skid?.set(0, 0);
+      }
       const hornDown = !ctx.ui?.modalOpen && ctx.input?.down?.('horn');
-      const preset = presetFor(v.model || v.type || v.kind);
+      const preset = presetFor(v.type || v.kind || v.model);
       if (hornDown && !horn) {
         if (preset === 'duckboat') {
           audio.play('quack', { volume: 0.9 });
           horn = { stop() {} };
+        } else if (/police/.test(String(v.type))) {
+          horn = audio.play('siren', { loop: true, volume: 0.6, priority: 3 });
         } else {
           const name = { taxi: 'hornTaxi', diesel: 'hornTruck', scooter: 'hornScooter', sports: 'hornSports' }[preset] || 'hornCar';
           horn = audio.play(name, { loop: true, volume: 0.75, priority: 3 });
@@ -365,7 +399,7 @@ export function createAudio(ctx, { volumes = {}, onSettings = null } = {}) {
     }
     // traffic engines: up to 3 nearest AI vehicles within 45 m
     const list = ctx.traffic?.vehicles || ctx.traffic?.cars || ctx.traffic?.agents || ctx.traffic?.list;
-    if (Array.isArray(list) && list.length) {
+    if (list && (list.length || list.size)) {
       const p = audio.listenerPos;
       const near = [];
       for (const car of list) {
@@ -377,7 +411,7 @@ export function createAudio(ctx, { volumes = {}, onSettings = null } = {}) {
       near.sort((a, b) => a[0] - b[0]);
       for (let i = 0; i < Math.min(3, near.length); i++) {
         const [, car, cp] = near[i];
-        audio.engineInput(`traffic${i}`, { speed: vehicleSpeed(car), throttle: 0.3, model: car.model || car.type, spatial: true, position: { x: cp.x, y: 0.6, z: cp.z } });
+        audio.engineInput(`traffic${i}`, { speed: vehicleSpeed(car), throttle: 0.3, model: car.type || car.model, spatial: true, position: { x: cp.x, y: 0.6, z: cp.z } });
       }
     }
   }
@@ -412,19 +446,32 @@ export function createAudio(ctx, { volumes = {}, onSettings = null } = {}) {
     lastEngineEvt = ac.currentTime;
     audio.engineInput('player', d);
   });
-  ev.on('vehicle:skid', (d) => audio.skid(d?.slip ?? d?.amount ?? 0, d?.speed ?? 10));
+  ev.on('vehicle:skid', (d) => {
+    if (!audio.ready) return;
+    lastSkidEvt = ac.currentTime;
+    skidOn = true;
+    // vehicles report intensity 0..1; older callers pass slip/amount
+    const s = d?.intensity != null ? 0.2 + d.intensity * 1.1 : d?.slip ?? d?.amount ?? 0;
+    audio.skid(s, d?.speed ?? vehicleSpeed(d?.vehicle || ctx.vehicles?.current) ?? 10);
+  });
   ev.on('vehicle:collision', (d) => {
     if (!audio.ready) return;
-    const imp = Math.abs(Number(d?.impulse ?? d?.strength ?? d?.force ?? (d?.speed != null ? d.speed * 2 : 10)) || 0);
-    if (imp < 1.5) return;
-    const level = imp < 8 ? 0 : imp < 22 ? 1 : 2;
-    const p = d?.position || vehiclePos(d?.vehicle) || vehiclePos(ctx.vehicles?.current);
-    audio.play(`crash${level}`, { position: p ? { x: p.x, y: 0.8, z: p.z } : null, volume: Math.min(1, 0.35 + imp / 30), rate: 0.9 + Math.random() * 0.2, refDistance: 8, priority: 2 });
+    // intensity = impact delta-v in m/s (vehicles system); impulse/strength from older callers
+    const dv = d?.intensity != null ? Number(d.intensity) : Math.abs(Number(d?.impulse ?? d?.strength ?? d?.force ?? 10) || 0) / 2.5;
+    if (!(dv > 0.6)) return;
+    const prop = d?.other === 'prop';
+    const level = prop || dv < 4 ? 0 : dv < 9 ? 1 : 2;
+    const p = d?.point || d?.position || vehiclePos(d?.vehicle) || vehiclePos(ctx.vehicles?.current);
+    const pos = p ? { x: p.x, y: p.y ?? 0.8, z: p.z } : null;
+    audio.play(`crash${level}`, { position: pos, volume: Math.min(1, 0.3 + dv / 14), rate: (prop ? 1.15 : 0.92) + Math.random() * 0.16, refDistance: 8, priority: 2 });
+    if (level === 2 && dv > 14) audio.play('crash1', { position: pos, volume: 0.5, rate: 0.7, refDistance: 8, priority: 2, offset: 0.02 });
   });
   ev.on('vehicle:horn', (d) => {
-    if (!d || d.vehicle === ctx.vehicles?.current) return;
+    // the player's horn is a held loop driven by the horn input (see updateVehicle)
+    if (!d || d.source === 'player' || d.vehicle === ctx.vehicles?.current) return;
     const p = d.position || vehiclePos(d.vehicle);
-    audio.play(presetFor(d.model || d.vehicle?.model) === 'diesel' ? 'hornTruck' : 'hornCar', { position: p, volume: 0.7, duration: d.duration || 0.5, refDistance: 10 });
+    const pr = presetFor(d.model || d.vehicle?.type || d.vehicle);
+    audio.play(pr === 'diesel' ? 'hornTruck' : pr === 'taxi' ? 'hornTaxi' : 'hornCar', { position: p, volume: 0.7, duration: d.duration || 0.32 + Math.random() * 0.4, refDistance: 10 });
   });
   ev.on('vehicle:enter', () => audio.play('engineStart', { volume: 0.7 }));
   ev.on('vehicle:exit', () => audio.engineInput('player', null));

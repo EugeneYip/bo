@@ -1,6 +1,7 @@
-// World markers: a glowing ground ring + light column in 3D, and a floating DOM badge with a
-// distance readout that is always visible (through buildings) and clamps to the screen edge with
-// a direction arrow when the target is off screen.
+// World markers: a thin ring decal on the ground that is lit like the paving around it (sun,
+// shadows, night) with only a faint breathing glow, a thin light column that only fades in from a
+// distance (to find the spot across town), and an optional range-limited DOM badge that clamps to
+// the screen edge with a direction arrow.
 import * as THREE from 'three';
 import { ICONS } from './icons.js';
 import { fmtDistance } from './geo.js';
@@ -8,22 +9,6 @@ import { fmtDistance } from './geo.js';
 const RING_VS = /* glsl */ `
 varying vec2 vUv;
 void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`;
-const RING_FS = /* glsl */ `
-uniform vec3 uColor; uniform float uTime; uniform float uAlpha;
-varying vec2 vUv;
-void main() {
-  vec2 p = vUv * 2.0 - 1.0;
-  float r = length(p);
-  if (r > 1.0) discard;
-  float a = atan(p.y, p.x);
-  float rim = smoothstep(0.80, 0.90, r) * (1.0 - smoothstep(0.95, 1.0, r));
-  float inner = smoothstep(0.55, 0.6, r) * (1.0 - smoothstep(0.62, 0.68, r)) * (0.55 + 0.45 * step(0.0, sin(a * 10.0 + uTime * 2.0)));
-  float fill = (1.0 - r) * 0.18;
-  float pulse = fract(uTime * 0.55);
-  float wave = smoothstep(0.06, 0.0, abs(r - pulse)) * (1.0 - pulse) * 0.9;
-  float alpha = (rim + inner * 0.8 + fill + wave) * uAlpha;
-  gl_FragColor = vec4(uColor * (1.2 + rim), alpha);
-}`;
 const WALL_FS = /* glsl */ `
 uniform vec3 uColor; uniform float uTime; uniform float uAlpha;
 varying vec2 vUv;
@@ -39,12 +24,46 @@ varying vec2 vUv;
 void main() {
   float h = vUv.y;
   float x = abs(vUv.x * 2.0 - 1.0);
-  float core = pow(1.0 - x, 6.0);
-  float halo = pow(1.0 - x, 2.0) * 0.35;
-  float a = smoothstep(0.0, 0.015, h) * pow(1.0 - h, 1.8) * (core * 0.55 + halo);
-  a *= 0.85 + 0.15 * sin(h * 50.0 - uTime * 3.0);
-  gl_FragColor = vec4(mix(uColor, vec3(1.0), core * 0.35) * 1.5, a * uAlpha);
+  float core = pow(1.0 - x, 12.0);
+  float halo = pow(1.0 - x, 3.0) * 0.22;
+  float a = smoothstep(0.0, 0.05, h) * pow(1.0 - h, 2.4) * (core * 0.6 + halo);
+  gl_FragColor = vec4(mix(uColor, vec3(1.0), core * 0.3), a * uAlpha);
 }`;
+
+// alpha mask for the ground decal: one thin soft ring, a fainter inner hairline and a whisper of fill
+let ringTex = null;
+function ringTexture() {
+  if (ringTex) return ringTex;
+  const c = document.createElement('canvas');
+  c.width = c.height = 256;
+  const g = c.getContext('2d');
+  g.fillStyle = '#000';
+  g.fillRect(0, 0, 256, 256);
+  const grd = g.createRadialGradient(128, 128, 0, 128, 128, 128);
+  grd.addColorStop(0, 'rgba(255,255,255,0.05)');
+  grd.addColorStop(0.62, 'rgba(255,255,255,0.03)');
+  grd.addColorStop(0.64, 'rgba(255,255,255,0.22)');
+  grd.addColorStop(0.66, 'rgba(255,255,255,0.03)');
+  grd.addColorStop(0.86, 'rgba(255,255,255,0.0)');
+  grd.addColorStop(0.9, 'rgba(255,255,255,0.85)');
+  grd.addColorStop(0.95, 'rgba(255,255,255,0.85)');
+  grd.addColorStop(0.985, 'rgba(255,255,255,0)');
+  grd.addColorStop(1, 'rgba(255,255,255,0)');
+  g.fillStyle = grd;
+  g.fillRect(0, 0, 256, 256);
+  ringTex = new THREE.CanvasTexture(c);
+  ringTex.anisotropy = 4;
+  return ringTex;
+}
+
+function makeRingMat(color) {
+  const tint = new THREE.Color(color).lerp(new THREE.Color(0xfff4e6), 0.3);
+  return new THREE.MeshStandardMaterial({
+    color: tint, emissive: tint, emissiveIntensity: 0.15, roughness: 0.85, metalness: 0,
+    alphaMap: ringTexture(), transparent: true, opacity: 0.85, depthWrite: false,
+    polygonOffset: true, polygonOffsetFactor: -2,
+  });
+}
 
 function makeMat(fs, color) {
   return new THREE.ShaderMaterial({
@@ -56,6 +75,8 @@ function makeMat(fs, color) {
     blending: THREE.AdditiveBlending,
     side: THREE.DoubleSide,
     toneMapped: false,
+    polygonOffset: true,
+    polygonOffsetFactor: -2,
   });
 }
 
@@ -87,22 +108,29 @@ export function createMarkers(ctx, hud) {
       label: opts.label || '', radius: opts.radius ?? 3, small: !!opts.small, showDistance: opts.showDistance !== false,
       iconHeight: opts.iconHeight ?? 3.2, minimap: opts.minimap !== false, visible: true, maxDistance: opts.maxDistance ?? Infinity,
       group: null, el: null, mats: [], _lbl: '', _dist: 0,
+      facing: !!opts.facing, // interaction icons: only while the camera looks toward the spot
     };
     if (opts.ring !== false || opts.beam) {
       const g = new THREE.Group();
       g.name = `marker-${m.kind}`;
       if (opts.ring !== false) {
-        const rm = makeMat(RING_FS, m.color);
+        const rm = makeRingMat(m.color);
         const ring = new THREE.Mesh(ringGeo, rm);
         ring.scale.setScalar(m.radius);
-        ring.position.y = 0.09;
+        ring.position.y = 0.05;
         ring.renderOrder = 5;
-        const wm = makeMat(WALL_FS, m.color);
-        const wall = new THREE.Mesh(wallGeo, wm);
-        wall.scale.set(m.radius * 0.9, opts.wallHeight ?? 1.6, m.radius * 0.9);
-        wall.renderOrder = 6;
-        g.add(ring, wall);
-        m.mats.push(rm, wm);
+        g.add(ring);
+        m.ring = ring;
+        m.ringMat = rm;
+        m.mats.push(rm);
+        if (opts.wall) {
+          const wm = makeMat(WALL_FS, m.color);
+          const wall = new THREE.Mesh(wallGeo, wm);
+          wall.scale.set(m.radius * 0.9, opts.wallHeight ?? 1.6, m.radius * 0.9);
+          wall.renderOrder = 6;
+          g.add(wall);
+          m.mats.push(wm);
+        }
       }
       if (opts.beam) {
         const bm = makeMat(BEAM_FS, m.color);
@@ -112,11 +140,12 @@ export function createMarkers(ctx, hud) {
         beam.frustumCulled = false;
         g.add(beam);
         m.beam = beam;
+        m.beamMat = bm;
         m.mats.push(bm);
       }
       g.traverse((o) => {
         o.castShadow = false;
-        o.receiveShadow = false;
+        o.receiveShadow = o === m.ring; // the decal takes building and tree shadows like the paving
       });
       scene.add(g);
       m.group = g;
@@ -165,10 +194,18 @@ export function createMarkers(ctx, hud) {
     for (const m of [...list]) if (!kind || m.kind === kind) remove(m);
   }
 
+  let enabled = true;
   return {
     add,
     remove,
     clear,
+    /** Hide every marker (3D + badges), e.g. in capture views that are not about gameplay. */
+    setEnabled(v) {
+      enabled = !!v;
+    },
+    get enabled() {
+      return enabled;
+    },
     get list() {
       return [...list];
     },
@@ -178,27 +215,41 @@ export function createMarkers(ctx, hud) {
         if (!m.group) continue;
         const y = m.y ?? groundY(m.x, m.z);
         m.group.position.set(m.x, y, m.z);
-        m.group.visible = m.visible;
+        m.group.visible = m.visible && enabled;
         if (m.beam) {
-          // camera-facing light column that widens with distance so it reads from across town
+          // thin camera-facing light column: invisible up close, fades in past ~40 m
           const cx = camera.position.x - m.x, cz = camera.position.z - m.z;
+          const d = Math.hypot(cx, cz);
           m.beam.rotation.y = Math.atan2(cx, cz);
-          m.beam.scale.x = Math.min(9, Math.max(1.6, Math.hypot(cx, cz) * 0.014));
+          m.beam.scale.x = Math.min(3.4, Math.max(0.5, d * 0.006));
+          m.beamMat.uniforms.uAlpha.value = Math.min(1, Math.max(0, (d - 40) / 60));
+          m.beam.visible = d > 40;
         }
-        for (const mt of m.mats) mt.uniforms.uTime.value = time;
+        if (m.ringMat) {
+          // slow, shallow breathing; brighter only by a hair so it never reads as a neon hoop
+          const b = 0.5 + 0.5 * Math.sin(time * 1.8 + m.x * 0.1);
+          m.ringMat.emissiveIntensity = 0.08 + 0.12 * b;
+          m.ringMat.opacity = 0.72 + 0.16 * b;
+        }
+        for (const mt of m.mats) if (mt.uniforms) mt.uniforms.uTime.value = time;
       }
     },
     /** Project DOM badges after the camera has moved (lateUpdate). */
     lateUpdate() {
       const W = innerWidth, H = innerHeight;
       const ref = ctx.player?.position || camera.position;
-      const hidden = hud.menuOpen || hud.fadeValue > 0.2;
+      const hidden = hud.menuOpen || hud.fadeValue > 0.2 || !enabled;
       camera.getWorldDirection(_f);
       const margin = 46;
       for (const m of list) {
         if (!m.el) continue;
         const d = Math.hypot(m.x - ref.x, m.z - ref.z);
-        if (!m.visible || hidden || d > m.maxDistance) {
+        let away = false;
+        if (m.facing) {
+          const tx = m.x - camera.position.x, tz = m.z - camera.position.z;
+          away = (tx * _f.x + tz * _f.z) / ((Math.hypot(tx, tz) || 1) * (Math.hypot(_f.x, _f.z) || 1)) < 0.64; // > ~50 deg off
+        }
+        if (!m.visible || hidden || d > m.maxDistance || away) {
           if (m.el.style.opacity !== '0') m.el.style.opacity = '0';
           continue;
         }
