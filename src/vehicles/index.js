@@ -32,7 +32,8 @@ export function createVehicles(ctx) {
   const t0 = performance.now();
   const q = ctx.quality.settings;
   const models = {};
-  for (const id of TYPE_IDS) models[id] = buildModel(id, TYPES[id], 1);
+  const liveryK = q.name === 'high' || q.name === 'ultra' ? 2 : 1;
+  for (const id of TYPE_IDS) models[id] = buildModel(id, TYPES[id], 1, liveryK);
   const buildMs = performance.now() - t0;
 
   const mats = createVehicleMaterials(ctx);

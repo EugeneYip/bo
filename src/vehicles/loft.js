@@ -208,7 +208,7 @@ export class BodySurface {
       add(L - (b.endR ?? 0.18) * (1 - Math.cos(th)));
     }
     for (const a of this.arches) {
-      const n = this.detail >= 1 ? 12 : 6;
+      const n = this.detail >= 1 ? 24 : 8;
       for (let i = 0; i <= n; i++) add(a.d - a.r + (2 * a.r * i) / n);
       add(a.d - a.r - 0.002);
       add(a.d + a.r + 0.002);

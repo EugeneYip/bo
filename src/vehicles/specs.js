@@ -5,7 +5,7 @@
 const sedanBody = {
   top: [[0, 0.7], [0.07, 0.79], [0.3, 0.85], [0.8, 0.9], [1.72, 0.975], [2.32, 1.37], [2.6, 1.435], [3.0, 1.445], [3.32, 1.41], [3.92, 1.065], [4.12, 1.05], [4.62, 1.04], [4.82, 0.99]],
   belt: [[0, 0.68], [0.3, 0.823], [0.8, 0.872], [1.72, 0.952], [3.0, 0.995], [3.92, 1.035], [4.62, 1.02], [4.82, 0.97]],
-  bottom: [[0, 0.33], [0.22, 0.25], [0.55, 0.2], [4.3, 0.21], [4.62, 0.3], [4.82, 0.37]],
+  bottom: [[0, 0.29], [0.22, 0.225], [0.55, 0.195], [4.12, 0.21], [4.45, 0.35], [4.82, 0.42]],
   halfW: [[0, 0.8], [0.22, 0.875], [0.6, 0.905], [1.0, 0.915], [2.6, 0.925], [3.8, 0.92], [4.5, 0.9], [4.82, 0.84]],
   roofHalfW: 0.665, ghFull: 0.44, shoulder: 0.06, bulge: 0.022, roll: 0.035, rocker: 0.07, roofR: 0.085,
   crownRoof: 0.04, crownHood: 0.022, endF: 0.2, endR: 0.15, kmin: 0.86, endFy: 0.07, endRy: 0.07, kminY: 0.9,
@@ -29,7 +29,7 @@ export const TYPES = {
     body: {
       top: [[0, 0.68], [0.07, 0.77], [0.3, 0.835], [0.7, 0.885], [1.42, 0.965], [2.02, 1.38], [2.3, 1.45], [3.0, 1.445], [3.42, 1.41], [3.95, 1.07], [4.08, 0.99], [4.18, 0.93]],
       belt: [[0, 0.66], [0.3, 0.81], [0.7, 0.86], [1.42, 0.942], [3.0, 0.995], [3.88, 1.035], [4.18, 0.91]],
-      bottom: [[0, 0.33], [0.2, 0.25], [0.5, 0.19], [3.88, 0.2], [4.05, 0.29], [4.18, 0.36]],
+      bottom: [[0, 0.29], [0.2, 0.225], [0.5, 0.19], [3.78, 0.2], [4.0, 0.34], [4.18, 0.41]],
       halfW: [[0, 0.78], [0.2, 0.85], [0.6, 0.88], [0.9, 0.89], [3.5, 0.895], [3.95, 0.87], [4.18, 0.81]],
       roofHalfW: 0.645, ghFull: 0.45, shoulder: 0.055, bulge: 0.02, roll: 0.032, rocker: 0.065, roofR: 0.09,
       crownRoof: 0.04, crownHood: 0.022, endF: 0.22, endR: 0.16, kmin: 0.82, endFy: 0.07, endRy: 0.06, kminY: 0.9,
@@ -48,7 +48,7 @@ export const TYPES = {
     body: {
       top: [[0, 0.9], [0.08, 0.99], [0.35, 1.06], [0.9, 1.12], [1.62, 1.18], [2.18, 1.66], [2.5, 1.735], [4.1, 1.725], [4.45, 1.69], [4.64, 1.31], [4.72, 1.2], [4.78, 1.1]],
       belt: [[0, 0.88], [0.35, 1.035], [0.9, 1.095], [1.62, 1.155], [3.0, 1.19], [4.45, 1.22], [4.66, 1.19], [4.78, 1.08]],
-      bottom: [[0, 0.42], [0.25, 0.3], [0.6, 0.25], [4.3, 0.26], [4.6, 0.36], [4.78, 0.45]],
+      bottom: [[0, 0.38], [0.25, 0.29], [0.6, 0.25], [4.22, 0.26], [4.5, 0.42], [4.78, 0.5]],
       halfW: [[0, 0.82], [0.22, 0.9], [0.6, 0.93], [1.0, 0.945], [3.8, 0.95], [4.5, 0.935], [4.78, 0.88]],
       roofHalfW: 0.75, ghFull: 0.5, shoulder: 0.05, bulge: 0.018, roll: 0.03, rocker: 0.06, roofR: 0.09,
       crownRoof: 0.035, crownHood: 0.022, endF: 0.24, endR: 0.16, kmin: 0.84, endFy: 0.07, endRy: 0.05, kminY: 0.92,
@@ -57,7 +57,7 @@ export const TYPES = {
     cabin: { cowl: 1.62, wsTop: 2.18, roofEnd: 4.45, deck: 4.68 },
     windows: [{ d0: [1.9, 1.76], d1: [2.86, 2.86] }, { d0: [2.98, 2.98], d1: [3.72, 3.72] }, { d0: [3.84, 3.84], d1: [4.4, 4.32] }],
     doors: [1.66, 2.92, 3.86], hood: [0.28, 1.56], trunk: [4.45, 4.7],
-    wheel: 'alloy', grille: 'bars', lightsStyle: 'sleek', cladding: true, roofRails: true,
+    wheel: 'alloy', grille: 'bars', lightsStyle: 'sleek', rearStyle: 'tall', cladding: true, roofRails: true,
     colors: [[0.16, 0.17, 0.18], [0.85, 0.86, 0.87], [0.22, 0.3, 0.22], [0.38, 0.06, 0.08], [0.12, 0.2, 0.36], [0.55, 0.5, 0.42], [0.45, 0.47, 0.5]],
     metallic: 0.5,
     phys: { mass: 1950, engine: 9800, top: 44, grip: 1.15, brake: 14000, steer: 0.6, drive: 'awd', comY: 0.62, k: 52000, c: 3600, reverse: 9 },
@@ -67,7 +67,7 @@ export const TYPES = {
     body: {
       top: [[0, 1.0], [0.08, 1.09], [0.4, 1.17], [1.0, 1.23], [1.78, 1.29], [2.3, 1.8], [2.55, 1.865], [3.35, 1.855], [3.44, 1.8], [3.52, 1.33], [3.62, 1.285], [5.4, 1.275], [5.55, 1.2]],
       belt: [[0, 0.98], [0.4, 1.15], [1.78, 1.265], [3.42, 1.28], [3.62, 1.262], [5.4, 1.255], [5.55, 1.18]],
-      bottom: [[0, 0.48], [0.25, 0.36], [0.6, 0.31], [5.1, 0.33], [5.4, 0.44], [5.55, 0.5]],
+      bottom: [[0, 0.45], [0.25, 0.35], [0.6, 0.31], [4.92, 0.33], [5.25, 0.5], [5.55, 0.55]],
       halfW: [[0, 0.88], [0.25, 0.96], [0.7, 0.99], [1.1, 1.0], [5.2, 1.0], [5.55, 0.97]],
       roofHalfW: 0.79, ghFull: 0.52, shoulder: 0.05, bulge: 0.015, roll: 0.03, rocker: 0.06, roofR: 0.09,
       crownRoof: 0.03, crownHood: 0.045, endF: 0.22, endR: 0.07, kmin: 0.86, endFy: 0.06, endRy: 0.04, kminY: 0.93,
@@ -83,12 +83,12 @@ export const TYPES = {
     phys: { mass: 2200, engine: 10800, top: 44, grip: 1.1, brake: 15000, steer: 0.56, drive: 'rwd', comY: 0.66, k: 56000, c: 3900, reverse: 8 },
   },
   taxi: {
-    label: 'Hub Cab', kind: 'car', base: 'sedan', livery: 'taxi', sign: 'taxi',
+    label: 'Hub Cab', kind: 'car', base: 'sedan', livery: 'taxi', sign: 'taxi', rearStyle: 'classic', grille: 'bars',
     colors: [[0.96, 0.7, 0.05]], metallic: 0.0,
     phys: { mass: 1500, engine: 7600, top: 45, grip: 1.28, brake: 11000, steer: 0.62, drive: 'rwd', comY: 0.5, k: 42000, c: 2700, reverse: 9 },
   },
   police: {
-    label: 'Cruiser', kind: 'car', base: 'sedan', livery: 'police', lightbar: true, pushbar: true, wheelOverride: 'steel',
+    label: 'Cruiser', kind: 'car', base: 'sedan', livery: 'police', lightbar: true, pushbar: true, wheelOverride: 'steel', rearStyle: 'cruiser', grille: 'honey',
     colors: [[0.94, 0.95, 0.96]], metallic: 0.0,
     phys: { mass: 1650, engine: 11000, top: 56, grip: 1.38, brake: 13000, steer: 0.62, drive: 'rwd', comY: 0.47, k: 48000, c: 3100, reverse: 10 },
   },
@@ -157,6 +157,56 @@ for (const id of ['taxi', 'police']) {
 }
 
 export const TYPE_IDS = Object.keys(TYPES);
+
+/**
+ * Street palette for private cars (a Boston mix: lots of white, silver, grey, black and dark blue,
+ * some burgundy / green / beige, the occasional bright colour). [rgb, weight, metallic chance]
+ */
+export const CITY_PALETTE = [
+  [[0.84, 0.85, 0.86], 13, 0.3], // white
+  [[0.93, 0.93, 0.91], 5, 0.0], // bright white
+  [[0.56, 0.58, 0.61], 12, 1.0], // silver
+  [[0.42, 0.44, 0.47], 6, 1.0], // light grey metallic
+  [[0.2, 0.21, 0.23], 9, 0.9], // dark grey
+  [[0.035, 0.037, 0.042], 12, 0.6], // black
+  [[0.04, 0.07, 0.17], 8, 0.9], // dark blue
+  [[0.1, 0.18, 0.36], 4, 0.8], // mid blue
+  [[0.27, 0.035, 0.05], 6, 0.9], // burgundy
+  [[0.06, 0.13, 0.1], 3, 0.8], // dark green
+  [[0.46, 0.41, 0.33], 3, 0.7], // beige / champagne
+  [[0.17, 0.12, 0.09], 2, 0.8], // brown
+  [[0.6, 0.05, 0.05], 4, 0.4], // red
+  [[0.85, 0.4, 0.06], 1, 0.3], // orange
+  [[0.92, 0.72, 0.08], 1, 0.2], // yellow
+  [[0.22, 0.45, 0.66], 2, 0.6], // sky blue
+  [[0.34, 0.5, 0.24], 1, 0.4], // green
+];
+const PALETTE_TYPES = new Set(['sedan', 'hatch', 'suv', 'pickup']);
+/**
+ * Pick a paint for a private car: returns { paint: [r,g,b,metal], key } where key identifies the colour
+ * so neighbours can avoid repeating model + colour. `avoid` is a key to steer away from.
+ */
+export function pickPaint(rng, type, avoid = null) {
+  const spec = TYPES[type];
+  if (!PALETTE_TYPES.has(type)) {
+    const i = rng.int(0, spec.colors.length - 1);
+    const c = spec.colors[i];
+    const metal = spec.metallic && rng.bool(0.6) ? spec.metallic + rng.float(-0.1, 0.2) : 0;
+    return { paint: [c[0], c[1], c[2], metal], key: `${type}:${i}` };
+  }
+  let idx = 0;
+  for (let tries = 0; tries < 6; tries++) {
+    let r = rng.next() * PALETTE_W;
+    idx = 0;
+    while (idx < CITY_PALETTE.length - 1 && r > CITY_PALETTE[idx][1]) r -= CITY_PALETTE[idx++][1];
+    if (`p${idx}` !== avoid) break;
+  }
+  const [c, , mc] = CITY_PALETTE[idx];
+  const jit = rng.float(0.92, 1.06);
+  const metal = rng.bool(mc) ? rng.float(0.45, 0.8) : rng.float(0, 0.08);
+  return { paint: [Math.min(1, c[0] * jit), Math.min(1, c[1] * jit), Math.min(1, c[2] * jit), metal], key: `p${idx}` };
+}
+const PALETTE_W = CITY_PALETTE.reduce((a, c) => a + c[1], 0);
 /** Traffic mix weights (bus/duck/van are added by the traffic system with their own rules). */
 export const TRAFFIC_MIX = [['sedan', 30], ['hatch', 20], ['suv', 24], ['pickup', 8], ['taxi', 12], ['police', 2], ['van', 4], ['bus', 2]];
 export const PARKED_MIX = [['sedan', 30], ['hatch', 26], ['suv', 26], ['pickup', 8], ['taxi', 3], ['police', 1], ['van', 3]];

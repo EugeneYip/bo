@@ -43,7 +43,7 @@ const SW_DEF = {
   chrome: [[0.92, 0.93, 0.95], 0.08, 1],
   blackMatte: [[0.035, 0.037, 0.04], 0.7, 0],
   blackGloss: [[0.02, 0.02, 0.025], 0.18, 0],
-  rubber: [[0.03, 0.03, 0.032], 0.88, 0],
+  rubber: [[0.055, 0.055, 0.058], 0.86, 0],
   alu: [[0.72, 0.74, 0.77], 0.3, 1],
   caliper: [[0.6, 0.06, 0.05], 0.4, 0],
   tan: [[0.45, 0.32, 0.2], 0.6, 0],
@@ -53,7 +53,7 @@ const SW_DEF = {
   darkChrome: [[0.25, 0.26, 0.28], 0.25, 1],
   carpet: [[0.05, 0.05, 0.055], 1, 0],
   redPlastic: [[0.5, 0.03, 0.03], 0.3, 0],
-  mirror: [[0.5, 0.53, 0.57], 0.03, 1],
+  mirror: [[0.2, 0.215, 0.23], 0.03, 1],
   steel: [[0.42, 0.43, 0.45], 0.45, 1],
   yellow: [[0.95, 0.75, 0.05], 0.5, 0],
   interiorGray: [[0.16, 0.16, 0.17], 0.8, 0],
@@ -536,8 +536,9 @@ export function lightsAtlas() {
 // ---------------------------------------------------------------------------------------------
 // Livery: body paint in (u = d/L, v = wrapped t) space. RGB = colour, A = paint mask (1 = takes the
 // instance colour and metal flake, 0 = fixed trim/decal colour).
-export function liveryTexture(spec, id) {
-  const W = 1024, H = 512;
+export function liveryTexture(spec, id, K = 1) {
+  // K = 2 on high tiers: crisper seams, lettering and checker bands
+  const W = 1024 * K, H = 512 * K;
   const col = canvas(W, H), msk = canvas(W, H);
   const g = col.getContext('2d'), m = msk.getContext('2d');
   const L = spec.L;
@@ -577,7 +578,7 @@ export function liveryTexture(spec, id) {
     // hairline instead of a matte (bright at grazing angles) stripe
     for (const s of sides) {
       g.strokeStyle = color;
-      g.lineWidth = Math.min(width, 1.5);
+      g.lineWidth = Math.min(width, 1.6) * K;
       g.beginPath();
       g.moveTo(X(d0), Y(t0, s));
       g.lineTo(X(d1), Y(t1, s));
@@ -595,11 +596,11 @@ export function liveryTexture(spec, id) {
         if (s > 0) ctx.rotate(Math.PI);
         // the canvas maps d and t with different pixel densities: squash horizontally to keep letters square
         ctx.scale(sxText, 1);
-        ctx.font = `${opts.weight || 900} ${size}px ${opts.font || '"Barlow Condensed", "Arial Narrow", Arial, sans-serif'}`;
+        ctx.font = `${opts.weight || 900} ${size * K}px ${opts.font || '"Barlow Condensed", "Arial Narrow", Arial, sans-serif'}`;
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
         ctx.fillStyle = f;
-        ctx.fillText(str, 0, 0, opts.maxW ? opts.maxW / sxText : undefined);
+        ctx.fillText(str, 0, 0, opts.maxW ? (opts.maxW * K) / sxText : undefined);
         ctx.restore();
       }
     }
@@ -645,22 +646,33 @@ export function liveryTexture(spec, id) {
     band(cab.cowl - 0.02, cab.wsTop + 0.02, T.roof - 0.002, 1, '#050506', false);
     if (cab.deck > cab.roofEnd + 0.05) band(cab.roofEnd - 0.02, cab.deck + 0.02, T.roof - 0.002, 1, '#050506', false);
   }
-  // panel seams
-  const seam = 'rgba(0,0,0,0.92)';
+  // panel seams: a dark gap with a faint catch-light on one lip (the paint shader also drops the
+  // clear coat in the gap, so shut lines read as real breaks rather than pencil lines)
+  const seam = 'rgba(0,0,0,0.95)';
+  const lip = 'rgba(255,255,255,0.35)';
+  const seamD = (d, t0, t1, w = 2.4) => {
+    line(d + 0.006, t0, d + 0.006, t1, lip, 1);
+    line(d, t0, d, t1, seam, w);
+  };
   if (spec.doors) {
-    for (const d of spec.doors) line(d, T.side + 0.01, d, T.gh0 - 0.01, seam, 2.4);
+    for (const d of spec.doors) seamD(d, T.side + 0.01, T.gh0 - 0.01);
     if (spec.doors.length >= 2) line(spec.doors[0], T.side + 0.03, spec.doors[spec.doors.length - 1], T.side + 0.03, 'rgba(10,10,12,0.5)', 1.6);
   }
   if (spec.hood) {
     const [h0, h1] = spec.hood;
-    line(h0, T.belt - 0.005, h0, 1, seam, 2.2);
+    seamD(h0, T.belt - 0.005, 1, 2.2);
+    line(h0, T.belt - 0.012, h1, T.belt - 0.012, lip, 1);
     line(h0, T.belt - 0.005, h1, T.belt - 0.005, seam, 2.2);
-    line(h1, T.belt - 0.005, h1, 1, seam, 2.2);
+    seamD(h1, T.belt - 0.005, 1, 2.2);
+    // front bumper / fender break below the headlamps
+    line(0.02, T.side + 0.06, h0 + 0.12, T.side + 0.06, 'rgba(0,0,0,0.6)', 1.4);
   }
   if (spec.trunk && spec.trunk[1] > spec.trunk[0] + 0.05) {
     const [k0, k1] = spec.trunk;
-    line(k0, T.belt, k0, 1, seam, 2.2);
+    seamD(k0, T.belt, 1, 2.2);
     line(k0, T.belt, k1, T.belt, seam, 2);
+    // rear bumper break
+    line(k1 - 0.2, T.side + 0.06, spec.L - 0.02, T.side + 0.06, 'rgba(0,0,0,0.6)', 1.4);
   }
   // fuel door (right rear quarter)
   if (spec.axles && spec.kind === 'car') {
@@ -676,16 +688,20 @@ export function liveryTexture(spec, id) {
 
   // --- named liveries ---
   if (spec.livery === 'taxi') {
-    // checker band along the doors
-    const t0 = 0.3, t1 = 0.345, n = 52;
+    // checker band along the doors: square 5 cm cells (t per metre from the side height)
+    const cell = 0.05, tPerM = (T.belt - T.side) / sideH;
+    const t0 = 0.315, t1 = t0 + 2 * cell * tPerM;
+    const dA = spec.doors[0] + 0.05, dB = spec.doors[spec.doors.length - 1] - 0.05;
+    const n = Math.floor((dB - dA) / cell);
     for (let i = 0; i < n; i++) {
-      const d0 = 0.5 + (i * (L - 1.0)) / n, d1 = 0.5 + ((i + 1) * (L - 1.0)) / n;
+      const d0 = dA + i * cell, d1 = d0 + cell;
       band(d0, d1, t0, (t0 + t1) / 2, i % 2 ? '#111' : '#f4f4f0', false);
       band(d0, d1, (t0 + t1) / 2, t1, i % 2 ? '#f4f4f0' : '#111', false);
     }
-    text('TAXI', (spec.doors[0] + spec.doors[1]) / 2, 0.23, 46, '#111');
-    text('617-555-0142', (spec.doors[1] + spec.doors[2]) / 2, 0.22, 24, '#111', { weight: 700 });
-    text('HUB CAB CO.', (spec.doors[1] + spec.doors[2]) / 2, 0.4, 20, '#111', { weight: 700 });
+    // door lettering at real decal sizes (~14 cm / 7 cm letters)
+    text('TAXI', (spec.doors[0] + spec.doors[1]) / 2, 0.235, 16, '#111');
+    text('HUB CAB CO.', (spec.doors[1] + spec.doors[2]) / 2, 0.245, 9, '#111', { weight: 700 });
+    text('617-555-0142', (spec.doors[1] + spec.doors[2]) / 2, 0.205, 8, '#111', { weight: 700 });
     band(0, 0.35, T.side, T.belt, '#ffffff', true);
   } else if (spec.livery === 'police') {
     band(0, L, T.side - 0.02, 0.27, '#13203d', false);
@@ -720,6 +736,7 @@ export function liveryTexture(spec, id) {
         ctx.save();
         ctx.translate(cx, cy);
         if (s > 0) ctx.rotate(Math.PI);
+        ctx.scale(K, K);
         ctx.fillStyle = isMask ? '#000' : '#ffcc1a';
         ctx.beginPath();
         ctx.ellipse(0, 6, 26, 15, 0, 0, Math.PI * 2);
@@ -739,6 +756,7 @@ export function liveryTexture(spec, id) {
   }
 
   // assemble RGBA DataTexture (row-flipped so v=0 is the canvas bottom)
+  void K;
   const a = g.getImageData(0, 0, W, H).data, b = m.getImageData(0, 0, W, H).data;
   const data = new Uint8Array(W * H * 4);
   for (let y = 0; y < H; y++) {
@@ -773,7 +791,10 @@ export function blobTexture() {
       const u = Math.abs((x + 0.5) / S - 0.5) * 2, v = Math.abs((y + 0.5) / S - 0.5) * 2;
       const dx = Math.max(0, u - 0.55) / 0.45, dy = Math.max(0, v - 0.7) / 0.3;
       const r = Math.min(1, Math.sqrt(dx * dx + dy * dy));
-      const a = Math.pow(1 - r, 1.6);
+      let a = Math.pow(1 - r, 1.6) * 0.85;
+      // tyre contact pads (wheel track ~0.7 of the blob half-width, axles ~0.53 of its half-length)
+      const wx = u - 0.7, wy = v - 0.53;
+      a = Math.min(1, a + 0.55 * Math.exp(-(wx * wx) / 0.006 - (wy * wy) / 0.02));
       const i = (y * S + x) * 4;
       img.data[i] = img.data[i + 1] = img.data[i + 2] = 0;
       img.data[i + 3] = Math.round(a * 255);

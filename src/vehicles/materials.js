@@ -68,6 +68,9 @@ roughnessFactor = mix(0.55, roughnessFactor, pMask) + vPaint.a * 0.08 + dirtMask
           ['fs', '#include <lights_physical_fragment>', `#include <lights_physical_fragment>
 #ifdef USE_CLEARCOAT
 material.clearcoat *= 1.0 - clamp(dirtMask, 0.0, 0.8) * 0.6;
+#ifdef USE_MAP
+material.clearcoat *= mix(1.0, smoothstep(0.06, 0.4, max(sampledDiffuseColor.r, max(sampledDiffuseColor.g, sampledDiffuseColor.b))), pMask);
+#endif
 material.clearcoatRoughness = clamp(material.clearcoatRoughness + dirtMask * 0.3, 0.0, 1.0);
 // art-directed coat: a little more facing reflectance than a bare 1.5 IOR so the sky reads on roofs
 material.clearcoatF0 = vec3(0.065);
@@ -226,7 +229,7 @@ diffuseColor.rgb = mix(diffuseColor.rgb, vPaint.rgb, tintM);`]],
   mats.lod1.customProgramCacheKey = () => 'veh-lod1';
 
   // ---- contact shadow blob
-  mats.blob = new THREE.MeshBasicMaterial({ map: blobTexture(), color: 0x000000, transparent: true, opacity: 0.62, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
+  mats.blob = new THREE.MeshBasicMaterial({ map: blobTexture(), color: 0x000000, transparent: true, opacity: 0.78, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
 
   // wheels keep the brighter atmosphere probe (their rims face the ground half of the street probe)
   mats.envTargets = [mats.glass, mats.detail, mats.lights, mats.lod1];
