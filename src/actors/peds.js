@@ -1269,9 +1269,8 @@ export async function createPeds(ctx) {
       }
     }
     if (camNear(p)) {
-      // [perf] was `for (const [qx, qz, rr] of [[...], CAM.seg ? [...] : null])`: destructuring the
-      // null entry threw "object null is not iterable" every frame a pedestrian stood near the
-      // camera with no camera->player segment (e.g. driving), which aborted the frame (scene froze)
+      // (a null entry here used to throw "not iterable" every frame while driving past peds, which
+      // aborted the frame: the scene froze). Index loop: no per-pedestrian array allocation.
       for (let k = 0, n = CAM.seg ? 2 : 1; k < n; k++) {
         const qx = k ? CAM.qx : CAM.x, qz = k ? CAM.qz : CAM.z, rr = k ? 1.1 : 1.4;
         const ox = p.x - qx, oz = p.z - qz, dd = Math.hypot(ox, oz);

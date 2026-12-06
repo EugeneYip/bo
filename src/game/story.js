@@ -27,7 +27,8 @@ const xz = (x, n) => P(x, n); // authoring helper: (x, metres north)
 
 // Key places --------------------------------------------------------------------------------------
 export const PLACES = {
-  bandstand: xz(160, 30),
+  // Dot waits on the path by the Frog Pond (the Common's skating pond), facing Park Street
+  meetDot: { ...xz(86, -4), heading: -Math.PI / 2 },
   dotCar: { ...xz(241, 12), heading: 0 },
   newbury: xz(-600, -40),
   arlington: xz(-405, -122),
@@ -56,7 +57,8 @@ export const PLACES = {
 };
 
 // Storrow Drive race course: from below the Longfellow Bridge west to Mass Ave.
-const STORROW = [xz(-250, 420), xz(-300, 300), xz(-420, 215), xz(-1150, 215)];
+// follows the Storrow Drive centerline in the map data (east end by the Longfellow, west to Mass Ave)
+const STORROW = [xz(-198, 420), xz(-215, 362), xz(-238, 310), xz(-275, 255), xz(-340, 222), xz(-430, 213), xz(-1150, 213)];
 export function storrowCheckpoints() {
   const pts = [];
   const n = 9;
@@ -82,24 +84,25 @@ export const MISSIONS = [
     tag: 'Story',
     color: AMBER,
     giver: 'Dot',
-    summary: 'Ten years away. Dot is waiting for you on the Common.',
+    summary: 'Ten years away. Dot is waiting for you by the Frog Pond on the Common.',
     reward: 50,
     autoStart: true,
     next: 'coffee_run',
     nextDelay: 1.2,
+    cast: [{ id: 'dot', at: PLACES.meetDot, act: 'phone' }],
     steps: [
       {
-        type: 'goto', at: PLACES.bandstand, radius: 5, icon: 'person', label: 'Dot',
-        objective: 'Meet Dot at the Parkman Bandstand on the Common',
+        type: 'goto', at: PLACES.meetDot, radius: 5, icon: 'person', label: 'Dot',
+        objective: 'Meet Dot by the Frog Pond on the Common',
         // a phone call: Dot isn't in sight yet, so nothing here pretends she can see you
         say: [
           say('Dot (on the phone)', "Hon? It's Dot. You out of Park Street yet? Ten years — I can't believe it.", 6),
-          say('Dot (on the phone)', "I'm at the bandstand on the Common. Stick to the paths — the grass belongs to the dogs and the pigeons.", 6),
+          say('Dot (on the phone)', "I'm down by the Frog Pond on the Common. Stick to the paths — the grass belongs to the dogs and the pigeons.", 6),
         ],
         hint: ['Getting around', 'Walk with [W][A][S][D] and look with the mouse. Hold [Shift] to run, [Space] to jump.', 12],
       },
       {
-        type: 'talk', npc: { at: PLACES.bandstand, name: 'Dot' },
+        type: 'talk', npc: { at: PLACES.meetDot, cast: 'dot', name: 'Dot' },
         lines: [
           say('Dot', "C'mere, gimme a hug. You're wicked skinny — they don't feed you out there?", 5),
           say('Dot', 'Welcome home, hon. The city changed a lot. The potholes, though? They remember you.', 5),
@@ -120,6 +123,7 @@ export const MISSIONS = [
     reward: 40,
     next: 'back_bay',
     nextDelay: 1.2,
+    cast: [{ id: 'dot', at: PLACES.meetDot, act: 'none' }],
     steps: [
       {
         type: 'shop', shop: 'tremont_coffee', category: 'coffee',
@@ -129,11 +133,11 @@ export const MISSIONS = [
         hint: ['Shops', 'Walk up to a shop and press [F] to order. Coffee gives you a burst of energy for a couple of minutes.', 11],
       },
       {
-        type: 'goto', at: PLACES.bandstand, radius: 5, icon: 'person', label: 'Dot',
-        objective: 'Bring the coffee back to Dot at the bandstand',
+        type: 'goto', at: PLACES.meetDot, radius: 5, icon: 'person', label: 'Dot',
+        objective: 'Bring the coffee back to Dot by the Frog Pond',
       },
       {
-        type: 'talk', npc: { at: PLACES.bandstand, name: 'Dot' },
+        type: 'talk', npc: { at: PLACES.meetDot, cast: 'dot', name: 'Dot', act: 'coffee' },
         lines: [
           say('Dot', "Ahh. That's the stuff. You remembered — I could cry.", 4),
           say('Dot', "I'm parked right out front on Tremont. You're driving. My eyes are fine, it's my patience that's shot.", 6),

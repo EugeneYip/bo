@@ -1,8 +1,8 @@
 import * as THREE from 'three';
 import { WORLD_BOUNDS, SPAWN } from '../mapdata.js';
 import { GROUP, groups } from '../../core/physics.js';
-import { makeFootprints } from './lots.js';
-import { planBuilding, linkNeighbors, emitBuilding, colliders } from './generate.js';
+import { makeFootprints, sightlineCap } from './lots.js';
+import { planBuilding, linkNeighbors, emitBuilding, colliders, capHeight } from './generate.js';
 import { FacadeBuffer, WindowBuffer, SignBuffer, ProxyBuffer, mat } from './geo.js';
 import { loadPhotoArrays, makeProcArrays, LAYER as L, isBrick } from './textures.js';
 import { createSignAtlas } from './signs.js';
@@ -46,7 +46,11 @@ export async function createBuildings(ctx, onProgress = () => {}) {
   const plans = [];
   for (let i = 0; i < fps.length; i++) {
     try {
-      plans.push(planBuilding(fps[i], plans.length));
+      const pl = planBuilding(fps[i], plans.length);
+      // keep landmark skylines clear: lower buildings that rise into a landmark view, drop the rest
+      const cap = sightlineCap(fps[i]) - 1;
+      if ((pl.top || pl.H) > cap && !capHeight(pl, cap)) continue;
+      plans.push(pl);
     } catch (e) {
       /* skip degenerate footprint */
     }
@@ -132,21 +136,23 @@ export async function createBuildings(ctx, onProgress = () => {}) {
   S.chimneyBrick = (p) => (isBrick(p.wall.layer) ? p.wall : defaultChimney);
 
   const stats = { failed: 0, lod0Built: 0, lod0Tris: 0, lod1Tris: 0 };
-  const makeE = (lod0, fine) => ({ f: new FacadeBuffer(lod0 ? 32768 : 8192), w: new WindowBuffer(lod0 ? 4096 : 2048), s: new SignBuffer(1024), px: lod0 ? new ProxyBuffer(2048) : null, atlas, lod0, fine, ...S });
+  const makeE = (lod0, fine) => ({ f: new FacadeBuffer(lod0 ? 32768 : 8192), w: new WindowBuffer(lod0 ? 4096 : 2048), s: new SignBuffer(1024), px: lod0 ? new ProxyBuffer(2048) : null, pxFar: lod0 ? null : new ProxyBuffer(16384), atlas, lod0, fine, ...S });
   // shadow proxies are drawn only into shadow maps: the main pass writes neither color nor depth
   const proxyMat = new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false });
   proxyMat.name = 'bld-shadow-proxy';
+  function emitOne(p, E) {
+    E.f.cell = E.w.cell = E.s.cell = p.cell;
+    if (E.pxFar) E.pxFar.cell = p.cell;
+    try {
+      emitBuilding(p, E);
+    } catch (e) {
+      stats.failed++;
+      if (!stats.firstError) stats.firstError = String(e.stack || e);
+    }
+  }
   function emitList(list, lod0, fine = false) {
     const E = makeE(lod0, fine);
-    for (const p of list) {
-      E.f.cell = E.w.cell = E.s.cell = p.cell;
-      try {
-        emitBuilding(p, E);
-      } catch (e) {
-        stats.failed++;
-        if (!stats.firstError) stats.firstError = String(e.stack || e);
-      }
-    }
+    for (const p of list) emitOne(p, E);
     return E;
   }
   function nearCascadeOnly(renderer, object, camera, shadowCamera, geometry) {
@@ -169,7 +175,7 @@ export async function createBuildings(ctx, onProgress = () => {}) {
       const m = new THREE.Mesh(E.f.geometry(), lod1 ? M.facade1 : M.facade0);
       // LOD1 casts with a depth material that skips cells shown at LOD0; LOD0 detail casts
       // through its low-poly proxy instead (see shadowProxy in generate.js)
-      m.castShadow = lod1 || !E.px;
+      m.castShadow = !E.px && !E.pxFar;
       m.receiveShadow = true;
       if (lod1) m.customDepthMaterial = M.depth1;
       else {
@@ -183,13 +189,27 @@ export async function createBuildings(ctx, onProgress = () => {}) {
       m.matrixAutoUpdate = false;
       g.add(m);
     }
+    // shadow proxies live on the shadow-only layer (5): the main pass never draws them.
+    // Near cells' proxies cast into the first cascade; beyond it the coarse LOD1 proxies (box hull,
+    // cornice and roof masses) cast for the whole city, with LOD0 cells masked in the first cascade.
     if (E.px && E.px.vcount) {
       const m = new THREE.Mesh(E.px.geometry(), proxyMat);
       m.castShadow = true;
-      m.userData.shadowClass = 'all';
+      m.layers.set(5);
+      m.userData.shadowClass = 'cascades';
+      m.onBeforeShadow = nearCascadeOnly;
+      m.onAfterShadow = restoreDrawRange;
       m.matrixAutoUpdate = false;
-      m.renderOrder = -10;
       g.add(m);
+    }
+    if (E.pxFar && E.pxFar.vcount) {
+      const m = new THREE.Mesh(E.pxFar.geometry(), proxyMat);
+      m.castShadow = true;
+      m.layers.set(5);
+      m.customDepthMaterial = M.depth1;
+      m.matrixAutoUpdate = false;
+      g.add(m);
+      g.userData.pxFarTris = E.pxFar.tris;
     }
     if (E.w.vcount) {
       const m = new THREE.Mesh(E.w.geometry(), lod1 ? M.window1 : M.window0);
@@ -282,16 +302,7 @@ export async function createBuildings(ctx, onProgress = () => {}) {
     while (job && performance.now() - t0 < budget) {
       const { c, E } = job;
       const list = c.plans;
-      while (job.i < list.length && performance.now() - t0 < budget) {
-        const p = list[job.i++];
-        E.f.cell = E.w.cell = E.s.cell = p.cell;
-        try {
-          emitBuilding(p, E);
-        } catch (e) {
-          stats.failed++;
-          if (!stats.firstError) stats.firstError = String(e.stack || e);
-        }
-      }
+      while (job.i < list.length && performance.now() - t0 < budget) emitOne(list[job.i++], E);
       if (job.i >= list.length) {
         finishCell(c, job.fine, E);
         job = null;
