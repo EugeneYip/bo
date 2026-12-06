@@ -13,7 +13,7 @@ export default function build(b) {
   const stone = L.variant('limestone', 'mit_stone', { flood: { color: 0xfff0dc, intensity: 0.85, y0: 0, y1: 30, top: 0.4 } });
   const dome = L.variant('limestone', 'mit_dome', { color: 0xf3efe6, grime: 0.1, flood: { color: 0xf2f6ff, intensity: 1.7, y0: 24, y1: 52, top: 1.0 } });
   L.define('mit_bronze', { color: 0x4f3d2b, metal: 0.55, rough: 0.48, macro: 0.08 });
-  L.define('mit_lawn', { pbr: 'leafy_grass', arm: true, scale: 3.2, rgb: [0.92, 1.0, 0.82], macro: 0.22, ao: false });
+  L.define('mit_lawn', { pbr: 'leafy_grass', arm: true, scale: 3.2, rgb: [0.74, 1.0, 0.52], macro: 0.22, ao: false });
 
   // ---------------------------------------------------------------- ranges around the court
   // north range (behind the dome), east and west wings along the court

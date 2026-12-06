@@ -168,10 +168,10 @@ function belfry(b, white, s, h, y0, ow, oh, sill) {
         // louvre slats, tilted, clipped to the arch
         const r = ow / 2, spring = sill + oh - r;
         b.inTier('mid', () => {
-          for (let y = sill + 0.18; y < sill + oh - 0.12; y += 0.27) {
+          for (let y = sill + 0.18; y < sill + oh - 0.12; y += 0.3) {
             const w = y <= spring ? ow : 2 * Math.sqrt(Math.max(0, r * r - (y - spring) ** 2));
             if (w < 0.2) continue;
-            b.box(w - 0.04, 0.045, 0.3, white, { y, z: -0.2, rx: -0.65, tint: 0xe2e2e2 });
+            b.box(w - 0.04, 0.04, 0.2, white, { y, z: -0.2, rx: -0.5, tint: 0x8a8781 });
           }
         });
         b.box(ow + 0.3, 0.14, 0.32, white, { y0: sill - 0.14, z: 0.05 });
