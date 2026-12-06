@@ -78,6 +78,7 @@ export const VIEWS = {
   // sunset up the Charles basin, facing the sun (proposed main-menu backdrop)
   menu_sunset: { camera: { pos: [-420, 6, -430], target: [-890, 26, -262], fov: 50 }, time: 17.7 },
   rain_newbury: { player: { x: -560, z: 33, heading: -1.5708 }, time: 16.8, weather: 'rain' },
+  dbg_boylston_back: { camera: { pos: [-296, 34, 118], target: [-325, 4, 168], fov: 60 }, time: 16.0 },
   // [/atmosphere]
   // [characters] views
   char_closeup: { player: { x: 222, z: -118, heading: 1.13 }, camera: { pos: [219.86, 1.62, -117.62], target: [222, 1.3, -118], fov: 40 }, time: 16.4 },

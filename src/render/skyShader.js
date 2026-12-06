@@ -31,6 +31,7 @@ export function createSkyUniforms(noiseTex, lutTex) {
     uNightZenith: { value: new THREE.Color(0.002, 0.004, 0.012) },
     uNightHorizon: { value: new THREE.Color(0.03, 0.028, 0.035) },
     uGround: { value: new THREE.Color(0.1, 0.09, 0.08) },
+    uBounce: { value: new THREE.Color(0, 0, 0) },
     uHazeHeight: { value: 0.08 },
     uTwiZenith: { value: new THREE.Color(0, 0, 0) },
     uTwiHorizon: { value: new THREE.Color(0, 0, 0) },
@@ -76,6 +77,7 @@ uniform float uStars;
 uniform vec3 uNightZenith;
 uniform vec3 uNightHorizon;
 uniform vec3 uGround;
+uniform vec3 uBounce;
 uniform float uHazeHeight;
 uniform vec3 uTwiZenith;
 uniform vec3 uTwiHorizon;
@@ -231,6 +233,14 @@ void main() {
 		col = fogC;
 		#endif
 	}
+	#ifdef ENV_MODE
+	// street-canyon bounce: sunlit facades opposite a shaded wall or sidewalk light it from the
+	// horizon band on the side away from the sun
+	vec2 hd = normalize(dir.xz + vec2(1e-5));
+	vec2 sh = normalize(uSunDir.xz + vec2(1e-5));
+	float band = smoothstep(0.38, 0.0, dir.y) * smoothstep(-0.55, -0.05, dir.y);
+	col += uBounce * band * (0.3 + 0.7 * max(0.0, -dot(hd, sh)));
+	#endif
 	gl_FragColor = vec4(max(col, vec3(0.0)), 1.0);
 }`;
 

@@ -37,6 +37,8 @@ uniform float uWarmth;
 uniform float uBlackLift;
 uniform float uCurve;
 uniform float uVibrance;
+uniform sampler2D tMeter;
+uniform vec4 uMeter; // key (log2 luminance), strength, min gain, max gain
 
 const mat3 LIN_SRGB_TO_REC2020 = mat3(
 	vec3(0.6274, 0.0691, 0.0164),
@@ -84,6 +86,10 @@ float gHash(vec2 p) {
 }
 void mainImage(const in vec4 inputColor, const in vec2 uv, out vec4 outputColor) {
 	vec3 c = max(inputColor.rgb, 0.0) * uExposure;
+	// auto exposure: a frame that sits in street-level shade is opened up toward the key a sunlit
+	// frame is graded for (partial compensation, so shade still reads as shade)
+	float meterLog = texture2D(tMeter, vec2(0.5)).r;
+	c *= clamp(exp2((uMeter.x - meterLog) * uMeter.y), uMeter.z, uMeter.w);
 	// white balance toward a warm afternoon on sunlit surfaces; shade stays neutral (not brown)
 	float l0 = dot(c, vec3(0.2126, 0.7152, 0.0722));
 	c *= mix(vec3(1.0), vec3(1.07, 1.0, 0.9), uWarmth * smoothstep(0.03, 0.3, l0));
@@ -119,8 +125,103 @@ class GradeEffect extends Effect {
         ['uBlackLift', new THREE.Uniform(0.01)],
         ['uCurve', new THREE.Uniform(0.28)],
         ['uVibrance', new THREE.Uniform(0.22)],
+        ['tMeter', new THREE.Uniform(null)],
+        ['uMeter', new THREE.Uniform(new THREE.Vector4(-1.2, 0.7, 0.92, 2.2))],
       ]),
     });
+    this.meter = new ExposureMeter();
+    this.uniforms.get('tMeter').value = this.meter.texture;
+  }
+  update(renderer, inputBuffer, deltaTime) {
+    this.meter.update(renderer, inputBuffer, deltaTime);
+    this.uniforms.get('tMeter').value = this.meter.texture;
+  }
+}
+
+// Exposure meter: the frame's log-average luminance (centre and street-level weighted, so a bright
+// sky band doesn't dominate) reduced through a 64x64 mip chain, then eased over time in a 1x1
+// target. Capture mode (zero delta time) meters the current frame directly.
+const METER_VERT = /* glsl */ `
+varying vec2 vUv;
+void main() {
+	vUv = uv;
+	gl_Position = vec4(position.xy, 0.0, 1.0);
+}`;
+class ExposureMeter {
+  constructor() {
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute([-1, -1, 0, 3, -1, 0, -1, 3, 0], 3));
+    geo.setAttribute('uv', new THREE.Float32BufferAttribute([0, 0, 2, 0, 0, 2], 2));
+    this.camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+    this.lumRT = new THREE.WebGLRenderTarget(64, 64, { type: THREE.HalfFloatType, depthBuffer: false, minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter, generateMipmaps: true });
+    const opt = { type: THREE.HalfFloatType, depthBuffer: false, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, generateMipmaps: false };
+    this.adapt = [new THREE.WebGLRenderTarget(1, 1, opt), new THREE.WebGLRenderTarget(1, 1, opt)];
+    this.lumMat = new THREE.ShaderMaterial({
+      uniforms: { tIn: { value: null } },
+      vertexShader: METER_VERT,
+      fragmentShader: /* glsl */ `
+uniform sampler2D tIn;
+varying vec2 vUv;
+float lumAt(vec2 uv) { return dot(texture2D(tIn, uv).rgb, vec3(0.2126, 0.7152, 0.0722)); }
+void main() {
+	vec2 o = vec2(0.25 / 64.0);
+	float l = 0.25 * (lumAt(vUv + vec2(-o.x, -o.y)) + lumAt(vUv + vec2(o.x, -o.y)) + lumAt(vUv + vec2(-o.x, o.y)) + lumAt(vUv + vec2(o.x, o.y)));
+	l = clamp(l, 0.002, 6.0);
+	vec2 d = (vUv - vec2(0.5, 0.4)) * vec2(1.5, 1.9);
+	float w = exp(-dot(d, d) * 1.6) + 0.08;
+	gl_FragColor = vec4(log2(l) * w, w, 0.0, 1.0);
+}`,
+      depthTest: false,
+      depthWrite: false,
+    });
+    this.adaptMat = new THREE.ShaderMaterial({
+      uniforms: { tLum: { value: this.lumRT.texture }, tPrev: { value: null }, uBlend: { value: 1 } },
+      vertexShader: METER_VERT,
+      fragmentShader: /* glsl */ `
+uniform sampler2D tLum;
+uniform sampler2D tPrev;
+uniform float uBlend;
+varying vec2 vUv;
+void main() {
+	vec4 m = textureLod(tLum, vec2(0.5), 6.0);
+	float cur = m.x / max(m.y, 1e-4);
+	float prev = texture2D(tPrev, vec2(0.5)).r;
+	gl_FragColor = vec4(mix(prev, cur, uBlend), 0.0, 0.0, 1.0);
+}`,
+      depthTest: false,
+      depthWrite: false,
+    });
+    this.mesh = new THREE.Mesh(geo, this.lumMat);
+    this.mesh.frustumCulled = false;
+    this.i = 0;
+    this.first = true;
+    this.enabled = true;
+  }
+  get texture() {
+    return this.adapt[this.i].texture;
+  }
+  update(renderer, inputBuffer, dt) {
+    if (!this.enabled) return;
+    const prevRT = renderer.getRenderTarget();
+    this.lumMat.uniforms.tIn.value = inputBuffer.texture;
+    this.mesh.material = this.lumMat;
+    renderer.setRenderTarget(this.lumRT);
+    renderer.render(this.mesh, this.camera);
+    const src = this.adapt[this.i], dst = this.adapt[1 - this.i];
+    this.adaptMat.uniforms.tPrev.value = src.texture;
+    // eye-like adaptation in play (about a second), instant for single-frame captures
+    this.adaptMat.uniforms.uBlend.value = this.first || !(dt > 0) ? 1 : 1 - Math.exp(-dt * 1.6);
+    this.mesh.material = this.adaptMat;
+    renderer.setRenderTarget(dst);
+    renderer.render(this.mesh, this.camera);
+    this.i = 1 - this.i;
+    this.first = false;
+    renderer.setRenderTarget(prevRT);
+  }
+  read(renderer) {
+    const buf = new Uint16Array(4);
+    renderer.readRenderTargetPixels(this.adapt[this.i], 0, 0, 1, 1, buf);
+    return THREE.DataUtils.fromHalfFloat(buf[0]);
   }
 }
 
@@ -236,7 +337,11 @@ export function createPost(ctx) {
   const extra = { afterAO: [] };
   const enabled = { ao: true, bloom: true, vignette: true, smaa: true, grade: true, sharpen: true };
   // debug: ?postoff=ao,bloom disables passes for A/B captures
-  if (typeof location !== 'undefined') for (const k of (new URLSearchParams(location.search).get('postoff') || '').split(',')) if (k in enabled) enabled[k] = false;
+  const urlQ = typeof location !== 'undefined' ? new URLSearchParams(location.search) : new URLSearchParams();
+  for (const k of (urlQ.get('postoff') || '').split(',')) if (k in enabled) enabled[k] = false;
+  // ?postoff=meter freezes auto exposure at unity gain; ?shadowprofile reports the metered log2 luminance
+  if ((urlQ.get('postoff') || '').split(',').includes('meter')) grade.uniforms.get('uMeter').value.set(0, 0, 1, 1);
+  const meterProfile = urlQ.has('shadowprofile');
   let mainPass = null, aaPass = null;
 
   // detach an EffectPass without disposing the (reused) effects
@@ -339,6 +444,7 @@ export function createPost(ctx) {
       rebuild();
     },
     update() {
+      if (meterProfile) ctx.engine.stats.meterLog2 = +grade.meter.read(renderer).toFixed(3);
       // time-of-day grade: warm golden afternoon, neutral-cool night
       const n = ctx.sky?.nightFactor ?? 0;
       const el = ctx.sky?.sunElevation ?? 30;

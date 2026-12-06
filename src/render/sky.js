@@ -538,7 +538,7 @@ export function createSky(ctx) {
     // sky fill in shadows: IBL is the only ambient term, keep it generous (shadows never crush)
     // (post.js trims it only while the camera looks into a low sun, so backlit skylines read as
     // silhouettes while lanes and courtyards in shade keep their fill)
-    api.envIntensity = DBG.has('noenv') ? 0 : 2.6 - night * 1.05;
+    api.envIntensity = DBG.has('noenv') ? 0 : 3.0 - night * 1.4;
     scene.environmentIntensity = api.envIntensity;
     FOG_UNIFORMS.wfbFogParams.y = 0;
     FOG_UNIFORMS.wfbFogParams.z = 1;
@@ -579,7 +579,13 @@ export function createSky(ctx) {
     // ground colour for IBL lower hemisphere
     const sunIrr = api.sunColor.clone().multiplyScalar(Math.max(sd.y, 0));
     if (useMoon) sunIrr.setRGB(0.62, 0.72, 1).multiplyScalar(moonI * Math.max(api.moonDir.y, 0));
-    uniforms.uGround.value.setRGB(0.38, 0.29, 0.2).multiply(sunIrr.add(amb.clone().multiplyScalar(0.9))).multiplyScalar(1 / Math.PI);
+    // city ground (asphalt, concrete, brick): fairly neutral, so the bounce never browns the shade
+    uniforms.uGround.value.setRGB(0.3, 0.27, 0.23).multiply(sunIrr.clone().add(amb.clone().multiplyScalar(0.9))).multiplyScalar(1 / Math.PI);
+    // facade bounce: walls take the low sun almost head-on (cos of elevation), about half are lit
+    // (half desaturated: a golden sun still leaves the shade fill close to neutral)
+    const sl = api.sunColor.r * 0.2126 + api.sunColor.g * 0.7152 + api.sunColor.b * 0.0722;
+    const facadeIrr = api.sunColor.clone().lerp(new THREE.Color(sl, sl, sl), 0.5).multiplyScalar(Math.cos(el) * smooth(elDeg, -1, 4) * (1 - W.overcast * 0.85));
+    uniforms.uBounce.value.setRGB(0.33, 0.3, 0.26).multiply(facadeIrr).multiplyScalar(0.5 / Math.PI);
 
     // environment regeneration thresholds
     if (force || lastEnv.dir.angleTo(sd) > 0.8 * DEG || Math.abs(lastEnv.night - night) > 0.04 || Math.abs(lastEnv.cover - W.cover) > 0.03 || Math.abs(lastEnv.overcast - W.overcast) > 0.03) {
