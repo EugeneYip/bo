@@ -10,15 +10,22 @@ import { polyCentroid } from './util.js';
 export const PAL_NAVY = {
   bg: '#142236', lot: '#1d2d44', lotEdge: null, park: '#23432f', plaza: '#24344b', water: '#0a2340', shore: '#2c557d',
   roadCase: '#0a121d', lane: '#8d8879', street: '#c9c1ad', avenue: '#e8dcbc', avenueCase: '#0a121d', boulevard: '#e8dcbc',
-  median: '#2c5638', highway: '#d9a441', highwayCase: '#4a2e10', bridge: '#d9cfb6', trail: '#c8412f', trailMortar: 'rgba(20,34,54,0.8)', route: '#f0c766', routeCase: '#3a2a07',
+  median: '#2c5638', highway: '#d9a441', highwayCase: '#4a2e10', bridge: '#e8dcbc', bridgeCase: '#05090f', trail: 'rgba(214,92,70,0.9)', route: '#3d8bff', routeCase: '#eef4ff', routeEdge: 'rgba(4,10,22,0.85)',
   district: 'rgba(243,234,215,0.10)', label: '#f3ead7',
 };
 
 export const PAL_CREAM = {
   bg: '#ece2cb', lot: '#ded0b0', lotEdge: '#cfbe99', park: '#b2c38c', parkEdge: '#93a86c', plaza: '#dccdaf', water: '#1c3858', shore: '#3a6189',
   roadCase: '#b3a07c', lane: '#f6efe0', street: '#fffcf3', avenue: '#fbe6ae', avenueCase: '#c09a5a', boulevard: '#fbe6ae',
-  median: '#9fb57a', highway: '#e7b24a', highwayCase: '#8e3526', bridge: '#fff3d6', trail: '#b5382a', route: '#c8412f', routeCase: '#fffaf0',
+  median: '#9fb57a', highway: '#e7b24a', highwayCase: '#8e3526', bridge: '#fbe6ae', bridgeCase: '#8a7650', trail: 'rgba(156,74,56,0.78)', route: '#2a6fe0', routeCase: '#ffffff', routeEdge: 'rgba(20,40,80,0.35)',
+  bldg: '#d4c3a0', bldgEdge: 'rgba(150,128,90,0.45)', hatch: 'rgba(150,126,86,0.16)', foam: 'rgba(236,244,250,0.5)',
   district: 'rgba(15,29,51,0.18)', label: '#14233a',
+};
+
+export const PAL_MINI = {
+  ...PAL_CREAM,
+  bg: '#e3d7bc', lot: '#d5c5a3', lotEdge: null, park: '#a6bc82', parkEdge: null, plaza: '#d8c8a8', water: '#2a5582', shore: '#4a76a2',
+  roadCase: '#a8936c', foam: 'rgba(236,244,250,0.45)', hatch: null,
 };
 
 const CLASS_ORDER = ['lane', 'street', 'avenue', 'boulevard', 'highway', 'bridge'];
@@ -43,6 +50,8 @@ export function buildMapData(ctx) {
     districts: [],
     parkList: [],
     trail: polyPath(FREEDOM_TRAIL),
+    trailPts: FREEDOM_TRAIL,
+    bldg: null,
     transit: TRANSIT_LINES.map((l) => ({ ...l, path: polyPath(l.pts) })),
     pois: [],
     streets: [],
@@ -78,6 +87,9 @@ export function buildMapData(ctx) {
     if (r.name.length > 26) continue;
     data.streets.push({ name: r.name.replace(/ (Cambridge|Charlestown|Seaport|South)$/, ''), pts: r.pts, cls: r.type });
   }
+  // major roads claim label space first
+  const RANK = { highway: 0, boulevard: 1, avenue: 2, bridge: 3, street: 4, lane: 5 };
+  data.streets.sort((a, b) => (RANK[a.cls] ?? 4) - (RANK[b.cls] ?? 4));
 
   for (const w of WATER) addSmoothPoly(data.water, w.poly);
   for (const p of PARKS) {
@@ -94,6 +106,22 @@ export function buildMapData(ctx) {
   if (world.lots?.length) {
     data.lots = new Path2D();
     for (const l of world.lots) if (l.poly?.length > 2) addPoly(data.lots, l.poly);
+  }
+  // building footprints (oriented rectangles from the buildings system) for block texture
+  const plans = ctx.buildings?.plans;
+  if (plans?.length) {
+    data.bldg = new Path2D();
+    for (const pl of plans) {
+      const f = pl.fp;
+      if (!f || !isFinite(f.ox)) continue;
+      const W = f.width, D = f.depth;
+      const ax = f.ox, az = f.oz, bx = ax + f.rx * W, bz = az + f.rz * W;
+      data.bldg.moveTo(ax, az);
+      data.bldg.lineTo(bx, bz);
+      data.bldg.lineTo(bx + f.nx * D, bz + f.nz * D);
+      data.bldg.lineTo(ax + f.nx * D, az + f.nz * D);
+      data.bldg.closePath();
+    }
   }
 
   // Points of interest
@@ -180,6 +208,10 @@ export function drawBase(g, data, v, pal, opt = {}) {
   g.setTransform(v.dpr, 0, 0, v.dpr, 0, 0);
   g.fillStyle = pal.bg;
   g.fillRect(0, 0, v.w, v.h);
+  if (pal.hatch && opt.hatch) {
+    g.fillStyle = hatchPattern(g, pal.hatch, v.dpr);
+    g.fillRect(0, 0, v.w, v.h);
+  }
   worldTransform(g, v);
   g.lineJoin = 'round';
   g.lineCap = 'round';
@@ -207,6 +239,15 @@ export function drawBase(g, data, v, pal, opt = {}) {
       g.stroke(data.lots);
     }
   }
+  if (data.bldg && opt.buildings && pal.bldg && s > 0.22) {
+    g.fillStyle = pal.bldg;
+    g.fill(data.bldg);
+    if (pal.bldgEdge && s > 0.6) {
+      g.strokeStyle = pal.bldgEdge;
+      g.lineWidth = 0.7 / s;
+      g.stroke(data.bldg);
+    }
+  }
   if (opt.districtLines) {
     g.strokeStyle = pal.district;
     g.lineWidth = 1.4 / s;
@@ -221,6 +262,17 @@ export function drawBase(g, data, v, pal, opt = {}) {
   g.stroke(data.water);
   g.fillStyle = pal.water;
   g.fill(data.water);
+  if (pal.foam && (opt.waterHatch || opt.foam)) {
+    g.save();
+    g.clip(data.water);
+    g.strokeStyle = pal.foam;
+    g.lineWidth = 9 / s;
+    g.stroke(data.water);
+    g.strokeStyle = pal.water;
+    g.lineWidth = 6.6 / s;
+    g.stroke(data.water);
+    g.restore();
+  }
   if (opt.waterHatch && s > 0.25) {
     g.save();
     g.clip(data.water);
@@ -261,15 +313,18 @@ export function drawBase(g, data, v, pal, opt = {}) {
     }
   }
   // bridges over water get their own casing
+  g.lineCap = 'butt';
   for (const r of data.roads) {
     if (r.cls !== 'bridge') continue;
-    g.strokeStyle = pal.highwayCase;
-    g.lineWidth = r._w + Math.max(3, 2.4 / s);
+    const w = Math.min(r._w, 13 / s);
+    g.strokeStyle = pal.bridgeCase || pal.roadCase;
+    g.lineWidth = w + 2.6 / s;
     g.stroke(r.path);
     g.strokeStyle = pal.bridge;
-    g.lineWidth = r._w;
+    g.lineWidth = w;
     g.stroke(r.path);
   }
+  g.lineCap = 'round';
 
   if (opt.transit) {
     for (const l of data.transit) {
@@ -287,13 +342,10 @@ export function drawBase(g, data, v, pal, opt = {}) {
     g.setLineDash([]);
   }
   if (opt.trail !== false) {
-    // Freedom Trail: solid brick band with a cream "mortar" dash down the middle
+    // Freedom Trail: muted brick dashes, quieter than the route
     g.strokeStyle = pal.trail;
-    g.lineWidth = Math.max(4.2 / s, 3);
-    g.stroke(data.trail);
-    g.strokeStyle = pal.trailMortar || 'rgba(251,246,234,0.85)';
-    g.lineWidth = Math.max(1.1 / s, 0.8);
-    g.setLineDash([Math.max(3 / s, 2.5), Math.max(3 / s, 2.5)]);
+    g.lineWidth = Math.max(3 / s, 2.4);
+    g.setLineDash([7 / s, 4.5 / s]);
     g.lineCap = 'butt';
     g.stroke(data.trail);
     g.setLineDash([]);
@@ -302,14 +354,40 @@ export function drawBase(g, data, v, pal, opt = {}) {
   if (opt.route && opt.route.length > 1) {
     const p = new Path2D();
     addLine(p, opt.route);
+    if (pal.routeEdge) {
+      g.strokeStyle = pal.routeEdge;
+      g.lineWidth = 11 / s;
+      g.stroke(p);
+    }
     g.strokeStyle = pal.routeCase;
-    g.lineWidth = Math.max(9 / s, 7);
+    g.lineWidth = 8.5 / s;
     g.stroke(p);
     g.strokeStyle = pal.route;
-    g.lineWidth = Math.max(5 / s, 4);
+    g.lineWidth = 5 / s;
     g.stroke(p);
   }
   g.setTransform(v.dpr, 0, 0, v.dpr, 0, 0);
+}
+
+const hatchCache = new Map();
+function hatchPattern(g, color, dpr) {
+  const key = color + dpr;
+  let pat = hatchCache.get(key);
+  if (pat) return pat;
+  const c = document.createElement('canvas');
+  const n = Math.round(9 * dpr);
+  c.width = c.height = n;
+  const h = c.getContext('2d');
+  h.strokeStyle = color;
+  h.lineWidth = Math.max(1, dpr);
+  h.beginPath();
+  h.moveTo(-1, n + 1);
+  h.lineTo(n + 1, -1);
+  h.stroke();
+  pat = g.createPattern(c, 'repeat');
+  if (pat.setTransform && dpr !== 1) pat.setTransform(new DOMMatrix().scale(1 / dpr));
+  hatchCache.set(key, pat);
+  return pat;
 }
 
 // --- labels ------------------------------------------------------------------------
@@ -346,6 +424,30 @@ export function drawLabels(g, data, v, pal, opt = {}) {
   g.textBaseline = 'middle';
   const boxes = opt.exclude ? opt.exclude.slice() : [];
   const m = opt.margin ?? 0;
+  // lines labels must not cross: sample them into small boxes
+  for (const pts of opt.avoidLines || []) {
+    let prev = null;
+    for (const q of pts) {
+      project(v, q.x, q.z, _p);
+      const cur = { x: _p.x, y: _p.y };
+      if (prev) {
+        const n = Math.max(1, Math.ceil(Math.hypot(cur.x - prev.x, cur.y - prev.y) / 7));
+        for (let i = 0; i <= n; i++) {
+          const x = prev.x + ((cur.x - prev.x) * i) / n, y = prev.y + ((cur.y - prev.y) * i) / n;
+          if (x > -20 && y > -20 && x < v.w + 20 && y < v.h + 20) boxes.push({ x: x - 3.5, y: y - 3.5, w: 7, h: 7 });
+        }
+      }
+      prev = cur;
+    }
+  }
+  const overWater = (x, y) => {
+    if (!data.water) return false;
+    g.save();
+    worldTransform(g, v);
+    const hit = g.isPointInPath(data.water, x * v.dpr, y * v.dpr);
+    g.restore();
+    return hit;
+  };
   const free = (x, y, w, h) => {
     if (m && (x < m || y < m || x + w > v.w - m || y + h > v.h - m)) return false;
     for (const b of boxes) if (x < b.x + b.w && x + w > b.x && y < b.y + b.h && y + h > b.y) return false;
@@ -360,7 +462,7 @@ export function drawLabels(g, data, v, pal, opt = {}) {
     if (s < wl.min) continue;
     project(v, wl.x, wl.z, _p);
     if (!onScreen(_p.x, _p.y, 200)) continue;
-    const fs = Math.round(Math.min(22, Math.max(10, 11 + s * 7)) * wl.size);
+    const fs = Math.round(Math.max(12, Math.min(22, 11 + s * 7) * wl.size));
     if (opt.exclude) {
       // rough extent of the (possibly rotated) label; skip if it runs under UI chrome
       const half = wl.name.length * fs * 0.5, ang = wl.rot + v.rot;
@@ -394,7 +496,7 @@ export function drawLabels(g, data, v, pal, opt = {}) {
       for (const k of [1, 0.78]) {
         const f = Math.round(fs * k);
         g.font = `600 ${f}px "Barlow Condensed", "Arial Narrow", sans-serif`;
-        const w = g.measureText(name).width + f * 0.28 * (name.length - 1) + 6;
+        const w = g.measureText(name).width + f * 0.28 * (name.length - 1) + f * 0.6;
         const lo = m + w / 2, hi = v.w - m - w / 2;
         for (const [ox, oy] of DISTRICT_NUDGE) {
           let x = _p.x + ox * w, y = _p.y + oy * f;
@@ -413,7 +515,7 @@ export function drawLabels(g, data, v, pal, opt = {}) {
 
   // parks
   if (s > 0.55) {
-    g.font = `italic 600 ${Math.round(Math.min(15, 11 + s * 2) * (opt.labelScale || 1))}px Inter, system-ui, sans-serif`;
+    g.font = `italic 600 ${Math.round(Math.max(12, Math.min(15, 11 + s * 2) * (opt.labelScale || 1)))}px Inter, system-ui, sans-serif`;
     g.fillStyle = opt.parkLabel || '#35501f';
     g.lineJoin = 'round';
     g.textAlign = 'center';
@@ -422,33 +524,43 @@ export function drawLabels(g, data, v, pal, opt = {}) {
       project(v, p.x, p.z, _p);
       if (!onScreen(_p.x, _p.y)) continue;
       const w = g.measureText(p.name).width;
-      if (!free(_p.x - w / 2, _p.y - 7, w, 14)) continue;
-      g.strokeStyle = 'rgba(214,226,180,0.85)';
-      g.lineWidth = 3;
-      g.strokeText(p.name, _p.x, _p.y);
+      // keep park names on grass, not over ponds, so every park label reads the same
+      let ok = false;
+      for (const dy of [0, -16, 16, -30, 30]) {
+        const y = _p.y + dy;
+        if (overWater(_p.x - w / 2, y) || overWater(_p.x + w / 2, y) || overWater(_p.x, y)) continue;
+        if (!free(_p.x - w / 2, y - 8, w, 16)) continue;
+        _p.y = y;
+        ok = true;
+        break;
+      }
+      if (!ok) continue;
       g.fillText(p.name, _p.x, _p.y);
     }
   }
 
   // streets along their longest visible segment
   if (s > 0.5) {
-    const fs = Math.round(Math.min(12.5, 9.5 + s * 1.4));
+    const fs = Math.round(Math.max(12, Math.min(14.5, 12 + s * 0.9) * (opt.labelScale || 1)));
     g.font = `600 ${fs}px Inter, system-ui, sans-serif`;
+    const used = new Map(); // name -> placed spots (one label per name unless far apart)
     g.textAlign = 'center';
     g.lineJoin = 'round';
     for (const st of data.streets) {
       if (st.cls === 'lane' && s < 1.6) continue;
-      if (st.cls === 'street' && s < 0.85) continue;
+      if (st.cls === 'street' && s < 0.42) continue;
       // candidate: midpoint of each segment long enough for the text
       const tw = g.measureText(st.name).width + 16;
       let placed = 0;
-      const maxPer = s > 1.6 ? 4 : 2;
-      for (let i = 1; i < st.pts.length && placed < maxPer; i++) {
+      const maxPer = s > 1.6 ? 3 : 1;
+      const spots = used.get(st.name) || [];
+      if (spots.length >= maxPer) continue;
+      for (let i = 1; i < st.pts.length && spots.length < maxPer; i++) {
         const a = st.pts[i - 1], b = st.pts[i];
         const len = Math.hypot(b.x - a.x, b.z - a.z) * s;
         if (len < tw * 1.3) continue;
         const segs = Math.max(1, Math.floor(len / Math.max(520, tw * 3)));
-        for (let k = 0; k < segs && placed < maxPer; k++) {
+        for (let k = 0; k < segs && spots.length < maxPer; k++) {
           const t = (k + 0.5) / segs;
           project(v, a.x + (b.x - a.x) * t, a.z + (b.z - a.z) * t, _p);
           if (!onScreen(_p.x, _p.y, -Math.max(10, m))) continue;
@@ -457,12 +569,15 @@ export function drawLabels(g, data, v, pal, opt = {}) {
           if (ang < -Math.PI / 2) ang += Math.PI;
           const bw = Math.abs(Math.cos(ang)) * tw + Math.abs(Math.sin(ang)) * fs;
           const bh = Math.abs(Math.sin(ang)) * tw + Math.abs(Math.cos(ang)) * fs;
+          if (spots.some((q) => Math.hypot(q.x - _p.x, q.y - _p.y) < Math.max(420, v.w * 0.4))) continue;
           if (!free(_p.x - bw / 2, _p.y - bh / 2, bw, bh)) continue;
+          spots.push({ x: _p.x, y: _p.y });
+          used.set(st.name, spots);
           g.save();
           g.translate(_p.x, _p.y);
           g.rotate(ang);
           g.strokeStyle = opt.streetHalo || 'rgba(255,252,243,0.9)';
-          g.lineWidth = 3;
+          g.lineWidth = 3.5;
           g.strokeText(st.name, 0, 0.5);
           g.fillStyle = opt.streetColor || '#4a4232';
           g.fillText(st.name, 0, 0.5);
@@ -496,7 +611,7 @@ export function poiSprite(poi, size, dpr) {
   return c;
 }
 
-// Amenity and gameplay badges: square tiles for places, round medallions for game markers.
+// Amenity and gameplay badges: one round medallion family (ring, colored disc, cream pictogram).
 const TILE = {
   coffee: { fill: '#6b4226', glyph: 'cup' },
   food: { fill: '#c9632a', glyph: 'fork' },
@@ -517,13 +632,13 @@ function drawBadge(g, poi, size) {
   g.shadowOffsetY = 0.8;
   if (poi.type === 'tstation') {
     const cols = (poi.lines || ['green']).map((l) => LINE_COLORS[l] || '#555');
-    roundRect(g, -r, -r, size, size, r * 0.38);
+    disc(g, r);
     g.fillStyle = '#fbf6ea';
     g.fill();
     g.shadowColor = 'transparent';
     const inner = r - Math.max(1.4, size * 0.09);
     g.save();
-    roundRect(g, -inner, -inner, inner * 2, inner * 2, inner * 0.34);
+    disc(g, inner);
     g.clip();
     cols.forEach((col, i) => {
       g.fillStyle = col;
@@ -533,12 +648,12 @@ function drawBadge(g, poi, size) {
     g.restore();
     trainGlyph(g, inner * 0.78);
   } else if (poi.type === 'hospital') {
-    roundRect(g, -r, -r, size, size, r * 0.32);
+    disc(g, r);
     g.fillStyle = '#fbf6ea';
     g.fill();
     g.shadowColor = 'transparent';
     const i = r - Math.max(1.4, size * 0.09);
-    roundRect(g, -i, -i, i * 2, i * 2, i * 0.3);
+    disc(g, i);
     g.fillStyle = '#2f6db5';
     g.fill();
     g.fillStyle = '#fff';
@@ -547,12 +662,12 @@ function drawBadge(g, poi, size) {
     g.fillRect(i * 0.55 - t, -i * 0.6, t, i * 1.2);
     g.fillRect(-i * 0.55, -t / 2, i * 1.1, t);
   } else if (poi.type === 'police') {
-    roundRect(g, -r, -r, size, size, r * 0.32);
+    disc(g, r);
     g.fillStyle = '#fbf6ea';
     g.fill();
     g.shadowColor = 'transparent';
     const i = r - Math.max(1.4, size * 0.09);
-    roundRect(g, -i, -i, i * 2, i * 2, i * 0.3);
+    disc(g, i);
     g.fillStyle = '#16294a';
     g.fill();
     star(g, 0, i * 0.05, i * 0.72, i * 0.3, '#d9a845');
@@ -572,18 +687,12 @@ function drawBadge(g, poi, size) {
     glyph(g, poi.glyph, r * 0.66);
   } else if (TILE[poi.type]) {
     const t = TILE[poi.type];
-    if (t.round) {
-      g.beginPath();
-      g.arc(0, 0, r, 0, Math.PI * 2);
-    } else roundRect(g, -r, -r, size, size, r * 0.32);
+    disc(g, r);
     g.fillStyle = t.rim || '#fbf6ea';
     g.fill();
     g.shadowColor = 'transparent';
     const i = r - Math.max(1.4, size * 0.09);
-    if (t.round) {
-      g.beginPath();
-      g.arc(0, 0, i, 0, Math.PI * 2);
-    } else roundRect(g, -i, -i, i * 2, i * 2, i * 0.3);
+    disc(g, i);
     g.fillStyle = t.fill;
     g.fill();
     g.fillStyle = t.ink || '#fbf6ea';
@@ -602,6 +711,11 @@ function drawBadge(g, poi, size) {
     star(g, 0, 0, r * 0.5, r * 0.22, '#fff');
   }
   g.restore();
+}
+
+function disc(g, r) {
+  g.beginPath();
+  g.arc(0, 0, r, 0, Math.PI * 2);
 }
 
 function roundRect(g, x, y, w, h, r) {

@@ -27,12 +27,10 @@ export function setStyle(el, prop, v) {
 }
 
 export function toggleClass(el, cls, on) {
+  // checks the live class list (no cache), so direct classList edits elsewhere never desync it
   if (!el) return;
-  const k = '_wfc_' + cls;
-  if (el[k] !== on) {
-    el[k] = on;
-    el.classList.toggle(cls, on);
-  }
+  on = !!on;
+  if (el.classList.contains(cls) !== on) el.classList.toggle(cls, on);
 }
 
 /** Build a DOM fragment from an HTML string and return the first element. */
