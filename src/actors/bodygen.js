@@ -347,7 +347,8 @@ export function buildBody(spec, lod = 0) {
   const parts = [];
   parts.push(buildPart({ layers, sources, bounds: { min: [-xr, -0.005, -0.3 * A.K.x], max: [xr, topY, 0.24 * A.K.x] }, h, aoSDF, falloff: 0.02 * A.K.x }));
   // hands
-  for (const side of [-1, 1]) parts.push(buildHand(rig, side, type, hero ? 'fingers' : 'mitten', hero ? 0.0042 : [0.0085, 0.016, 0.032][lod]));
+  // near LOD crowd hands get real (relaxed, curled) fingers and a separate thumb; farther ones a mitten
+  for (const side of [-1, 1]) parts.push(buildHand(rig, side, type, hero || lod === 0 ? 'fingers' : 'mitten', hero ? 0.0042 : [0.006, 0.016, 0.032][lod]));
   // optional accessories
   const opts = new Set(spec.opts || []);
   const accH = hero ? 0.009 : [0.02, 0.04, 0.06][lod];
@@ -424,11 +425,11 @@ function makeCollar(top, A, sc) {
   const k = A.K.x;
   switch (top.collar) {
     case 'crew':
-      return torus([N[0], N[1] - 0.012, N[2] + 0.004], 0.058 * k, 0.009 * sc, -0.25, 1.08, 1);
+      return torus([N[0], N[1] - 0.005, N[2] + 0.004], 0.058 * k, 0.011 * sc, -0.25, 1.08, 1);
     case 'mock':
       return torus([N[0], N[1] + 0.005, N[2] + 0.006], 0.052 * k, 0.012 * sc, -0.1, 1.05, 1);
     case 'stand':
-      return smin(torus([N[0], N[1] + 0.005, N[2] + 0.004], 0.064 * k, 0.014 * sc, -0.18, 1.06, 1), torus([N[0], N[1] + 0.03, N[2] + 0.008], 0.064 * k, 0.012 * sc, -0.18, 1.06, 1), 0.02);
+      return smin(torus([N[0], N[1] + 0.005, N[2] + 0.004], 0.064 * k, 0.014 * sc, -0.18, 1.06, 1), torus([N[0], N[1] + 0.038, N[2] + 0.008], 0.063 * k, 0.012 * sc, -0.18, 1.06, 1), 0.02);
     case 'standBig':
       return smin(torus([N[0], N[1] + 0.01, N[2] + 0.006], 0.072 * k, 0.022 * sc, -0.15, 1.05, 1), torus([N[0], N[1] + 0.05, N[2] + 0.01], 0.07 * k, 0.018 * sc, -0.15, 1.05, 1), 0.03);
     case 'hood': {

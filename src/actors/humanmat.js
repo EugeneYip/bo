@@ -100,6 +100,7 @@ varying vec4 vHairC;
 varying vec3 vIrisC;
 varying float vPlaid;
 float hBump;
+float hSkin;
 float hRough;
 float hMetal;
 vec3 hEmissive;
@@ -120,39 +121,65 @@ vec3 hPerturb(vec3 surf_pos, vec3 surf_norm, vec2 dHdxy, float faceDir) {
 vec3 humanSurface() {
   int mat = int(vInfo.y + 0.5);
   vec3 col = vPal;
-  hRough = 0.8; hMetal = 0.0; hBump = 0.0; hEmissive = vec3(0.0);
+  hRough = 0.8; hMetal = 0.0; hBump = 0.0; hEmissive = vec3(0.0); hSkin = 0.0;
   vec3 p = vRest, n = normalize(vRestN);
   if (mat == 0 || mat == 1 || mat == 16) { // skin / face (16: coarse LOD face, eyes painted)
     vec4 f = fabTri(p, n, 9.0);
     vec4 f2 = fabTri(p, n, 2.3);
-    col *= (0.96 + 0.08 * f.r) * (0.93 + 0.14 * f2.g); // pores + blotchy mottling
-    hRough = 0.5 + 0.1 * f.r;
+    col *= (0.96 + 0.08 * f.r) * (0.93 + 0.14 * f2.g) * 0.86; // pores + blotchy mottling, a touch darker
+    hRough = 0.58 + 0.1 * f.r;
     hBump = f.r * 0.0002;
+    hSkin = 1.0;
     if (mat >= 1) {
-      col *= mix(1.0, 1.0 / max(vInfo.w, 0.35), 0.4);
+      col *= mix(1.0, 1.0 / max(vInfo.w, 0.35), 0.2);
       vec3 lp = p - uHeadBind;
       vec2 uv = vec2((lp.x + 0.075) / 0.15, (lp.y + 0.045) / 0.19);
       float front = smoothstep(-0.02, -0.065, lp.z) * step(0.0, uv.x) * step(uv.x, 1.0) * step(0.0, uv.y) * step(uv.y, 1.0);
       float v = floor(vHairC.a + 0.5);
-      vec2 uva = (clamp(uv, 0.003, 0.997) + vec2(mod(v, 2.0), floor(v / 2.0))) * 0.5;
+      float ex = clamp(vHairC.a - v, -0.45, 0.45); // per-person expression: + brighter (brows up, smile), - stern
+      vec2 vo = vec2(mod(v, 2.0), floor(v / 2.0));
+      vec2 uva = (clamp(uv, 0.003, 0.997) + vo) * 0.5;
       vec4 ft = texture2D(uFace, uva) * front;
+      // brows: raised for a friendly face, lowered and pinched toward the nose for a stern one
+      float bdy = ex * 0.006 + min(ex, 0.0) * 0.008 * (1.0 - smoothstep(0.012, 0.045, abs(lp.x)));
+      float browG = texture2D(uFace, (clamp(uv - vec2(0.0, bdy / 0.19), 0.003, 0.997) + vo) * 0.5).g * front;
+      float browZone = smoothstep(0.084, 0.09, lp.y);
+      float hairG = mix(ft.g, browG, browZone);
       vec3 skin = col;
       col *= 1.0 - 0.72 * ft.r;
+      // mouth corners turn up (smile) or down
+      float cy = 0.0115 + ex * 0.008;
+      float corner = exp(-pow((abs(lp.x) - 0.0228) / 0.0026, 2.0) - pow((lp.y - cy) / 0.0019, 2.0)) * front;
+      col *= 1.0 - 0.32 * corner;
+      col *= 1.0 + 0.05 * max(ex, 0.0) * exp(-pow((abs(lp.x) - 0.038) / 0.012, 2.0) - pow((lp.y - 0.04) / 0.012, 2.0)) * front;
       vec3 lip = skin * mix(vec3(0.74, 0.44, 0.42), vec3(0.76, 0.34, 0.4), step(1.5, v) * step(v, 2.5));
       col = mix(col, lip, ft.b);
-      col = mix(col, vHairC.rgb * 0.6, ft.g);
+      col = mix(col, vHairC.rgb * 0.55, hairG);
+      // the jaw shades the neck below it; the collar adds a contact shadow at the base of the neck
+      float jy = -0.026 + abs(lp.x) * 0.3;
+      float neck = smoothstep(jy, jy - 0.012, lp.y) * step(lp.z, 0.03);
+      col *= 1.0 - 0.3 * neck * (1.0 - 0.55 * smoothstep(jy - 0.02, jy - 0.08, lp.y));
+      col *= 1.0 - 0.28 * smoothstep(-0.105, -0.16, lp.y);
       if (mat == 16) {
-        // eyes painted on the closed-over sockets: almond opening, dim sclera, dark iris and pupil
+        // eyes painted on the closed-over sockets: almond opening, sclera, iris with a limbal ring,
+        // pupil and a catchlight, all edges antialiased per pixel so they stay crisp up close
         float eS = abs(v - 2.0) < 0.5 ? 0.95 : 1.0;
         float ax = abs(lp.x) - 0.031 * eS, ey = lp.y - 0.077 * eS;
         float e = clamp(1.0 - (ax / 0.0148) * (ax / 0.0148), 0.0, 1.0);
-        float open = step(0.0, min(0.0041 * e + ax * 0.02 - ey, ey + 0.0052 * e - ax * 0.03)) * step(0.001, e) * front;
+        float aa = max(fwidth(lp.y), 0.00025);
+        float lid = min(0.0041 * e + ax * 0.02 - ey, ey + 0.0052 * e - ax * 0.03);
+        float open = smoothstep(-aa, aa, lid) * step(0.001, e) * front;
         float ir = length(vec2(ax, ey));
-        vec3 eyeC = mix(vIrisC * 0.45, vec3(0.62, 0.58, 0.54), smoothstep(0.0052, 0.0068, ir));
-        eyeC = mix(vec3(0.02), eyeC, smoothstep(0.0022, 0.003, ir));
+        vec3 sclera = vec3(0.7, 0.66, 0.62) * (1.0 - 0.35 * smoothstep(0.4, 1.0, abs(ax) / 0.0148)) * (1.0 - 0.35 * smoothstep(0.0, 0.0045, ey));
+        vec3 irisC = vIrisC * (0.6 + 0.4 * sin(atan(ey, ax) * 23.0) * 0.5) * (1.0 - 0.55 * smoothstep(0.0045, 0.0062, ir));
+        vec3 eyeC = mix(irisC, sclera, smoothstep(0.0063 - aa, 0.0063 + aa, ir));
+        eyeC = mix(vec3(0.015), eyeC, smoothstep(0.0024 - aa, 0.0024 + aa, ir));
         col = mix(col, eyeC, open);
+        float glint = (1.0 - smoothstep(0.0006, 0.0006 + 2.0 * aa, length(vec2(ax - 0.0024 * sign(lp.x), ey - 0.0026)))) * open;
+        hEmissive += vec3(0.8, 0.83, 0.9) * glint * 0.7;
+        hRough = mix(hRough, 0.12, open);
       }
-      hRough = mix(hRough, 0.35, ft.b);
+      hRough = mix(hRough, 0.4, ft.b);
     }
   } else if (mat == 3) { // eye
     vec3 lp = p - uHeadBind;
@@ -239,13 +266,25 @@ vec3 humanSurface() {
     float drape = reg == 2 ? smoothstep(0.95, 0.8, p.y) * (1.0 - sleeve) : 0.0;
     float wD = sin(atan(p.x, p.z) * 14.0 + nz * 3.0) * drape;
     float wW = reg == 2 ? exp(-pow((p.y - 1.02) / 0.05, 2.0)) * sin(p.y * 120.0 + nz * 5.0) * 0.6 : 0.0;
-    hBump += (wS * 0.5 + wL * 0.6 + wD * 0.9 + wW) * 0.0009;
+    float wJ = 0.0;
+    if (reg == 4) {
+      float ax = abs(p.x);
+      float frontS = smoothstep(0.01, -0.03, p.z), backS = smoothstep(-0.01, 0.03, p.z);
+      // whiskers radiating from the crotch, honeycomb creases behind the knee, stacking at the hem
+      float wh = sin((p.y + (ax - 0.04) * 0.7) * 170.0 + nz * 4.0) * exp(-pow((p.y - 0.8) / 0.045, 2.0)) * frontS * smoothstep(0.02, 0.07, ax);
+      float hc = sin(p.y * 150.0 + (ax - 0.1) * 70.0 + nz * 5.0) * exp(-pow((p.y - 0.47) / 0.04, 2.0)) * backS;
+      float st = sin(p.y * 120.0 + nz * 9.0 + sin(atan(p.x - sign(p.x) * 0.1, p.z) * 3.0) * 1.5) * exp(-pow((p.y - 0.14) / 0.055, 2.0));
+      float tw = sin(atan(p.x - sign(p.x) * 0.1, p.z) * 5.0 + p.y * 9.0 + nz * 2.0) * smoothstep(0.75, 0.6, p.y) * smoothstep(0.1, 0.25, p.y) * 0.5;
+      wJ = wh * 0.8 + hc * 0.7 + st * 1.1 + tw;
+      if (mat == 5) col *= 1.0 + 0.09 * clamp(wJ, -1.0, 1.0); // denim fades along the crease ridges
+    }
+    hBump += (wS * 0.5 + wL * 0.6 + wD * 0.9 + wW + wJ) * 0.0011;
     col *= 1.0 + 0.05 * (wS + wL + wD);
     if (vPlaid > 0.5 && reg == 2) {
       // flannel plaid: overlapping darker bands and a thin light overcheck
       float u = fract(p.x * 8.0 + 0.5), v = fract(p.y * 8.0);
-      col *= 1.0 - 0.27 * (step(u, 0.32) + step(v, 0.32));
-      col = mix(col, vec3(0.82, 0.78, 0.68), 0.45 * max(step(abs(u - 0.66), 0.035), step(abs(v - 0.66), 0.035)));
+      col *= 1.0 - 0.24 * (smoothstep(0.34, 0.3, u) + smoothstep(0.34, 0.3, v));
+      col = mix(col, col * 1.45 + 0.03, 0.4 * max(smoothstep(0.03, 0.015, abs(u - 0.66)), smoothstep(0.03, 0.015, abs(v - 0.66))));
     }
   }
   if (vInfo.x > 12.5) hEmissive = vec3(0.12, 0.3, 0.55);
@@ -287,7 +326,7 @@ function patchCommon(shader, mode) {
       '#include <aomap_fragment>\n { float hRim = pow(1.0 - clamp(dot(normal, normalize(vViewPosition)), 0.0, 1.0), 3.0);' +
         // characters get a stronger share of the sky light plus a cool rim, so a figure standing in a
         // shadowed doorway still reads as a person (scales with the ambient, so nights stay dark)
-        ' reflectedLight.indirectDiffuse = reflectedLight.indirectDiffuse * (1.5 + 0.9 * hRim) + diffuseColor.rgb * vec3(0.78, 0.84, 1.0) * (0.06 + 0.26 * hRim); }' +
+        ' reflectedLight.indirectDiffuse = reflectedLight.indirectDiffuse * (mix(1.5, 1.22, hSkin) + 0.9 * hRim) + diffuseColor.rgb * vec3(0.78, 0.84, 1.0) * (mix(0.06, 0.03, hSkin) + 0.22 * hRim); reflectedLight.indirectSpecular *= mix(1.0, 0.6, hSkin); }' +
         '\n { float hAO = mix(1.0, vInfo.z, 0.75); reflectedLight.indirectDiffuse *= hAO; reflectedLight.indirectSpecular *= hAO; reflectedLight.directDiffuse *= mix(1.0, hAO, 0.45); reflectedLight.directSpecular *= hAO; }',
     );
 }

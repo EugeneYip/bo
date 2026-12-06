@@ -33,7 +33,7 @@ import { canonicalRig } from './headgen.js';
 import {
   Pose, animRig, locomotion, gaitParams, blendPose, applyLook, clamp, smooth, poseMatrices,
   clipPhone, clipTalk, clipListen, clipWave, clipCoffee, clipPhoto, clipCarry, clipSit, clipDown, clipGetUp, clipFlinch,
-  clipPockets, clipCrossed, clipBehind, clipFeed,
+  clipPockets, clipCrossed, clipBehind, clipFeed, IDLE_FIT,
   UPPER_MASK, RIGHT_ARM_MASK, LEFT_ARM_MASK,
 } from './anim.js';
 
@@ -129,7 +129,7 @@ export async function createPeds(ctx) {
   const POOL = 230;
   const renderer = createCrowdRenderer(scene, lib, POOL, { farShadows: (quality().pedestrianCount || 60) >= 150 });
   const data = renderer.data;
-  const ars = lib.bodies.map((b) => animRig(b.rig));
+  const ars = lib.bodies.map((b) => Object.assign(animRig(b.rig), { idle: IDLE_FIT[b.spec.id] || null }));
   const canon = canonicalRig();
   const tmp = new Pose();
   const world = ctx.world || {};
@@ -361,7 +361,8 @@ export async function createPeds(ctx) {
     const pal = p.pal || (p.pal = new Float32Array(40));
     const variant = elder ? 3 : sex === 'f' ? 2 : rng.bool(0.35) ? 1 : 0;
     color(rng.weighted(SKIN), pal, 0);
-    color(elder ? rng.pick(GRAY_HAIR) : rng.weighted(HAIR), pal, 4, variant);
+    // hair alpha carries the face variant; its fraction is a per-person expression (brows, mouth corners)
+    color(elder ? rng.pick(GRAY_HAIR) : rng.weighted(HAIR), pal, 4, variant + clamp(rng.normal() * 0.17, -0.38, 0.38));
     {
       const opts = TOP_COLORS[arch.top] || TOP_COLORS.jacket;
       const sk = [pal[0], pal[1], pal[2]];
@@ -373,7 +374,6 @@ export async function createPeds(ctx) {
       }
       color(hex, pal, 8);
       p.plaid = ['jacket', 'sweater', 'hoodie'].includes(arch.top) && rng.bool(0.22) ? 1 : 0;
-      p.coatPockets = ['overcoat', 'puffer', 'blazer'].includes(arch.top) ? 1 : 0;
     }
     color(rng.pick(TOP2), pal, 12);
     color(rng.pick(BOTTOM_COLORS[arch.bottom] || BOTTOM_COLORS.jeans), pal, 16);
@@ -1041,7 +1041,7 @@ export async function createPeds(ctx) {
       p.x = tx + rx * o + (dx / d) * back;
       p.z = tz + rz * o + (dz / d) * back;
       p.y = groundAt(p.x, p.z);
-      p.heading = p.faceH = headingOf(-dx, -dz) + (i - 2.5) * 0.08;
+      p.heading = p.faceH = headingOf(-dx, -dz) + (i - 2.5) * 0.08 + (v.characters.turn || 0);
       activate(p);
       p.state = 'stand';
       p.dur = 1e9;
@@ -1718,11 +1718,11 @@ export async function createPeds(ctx) {
           case 'phone': clipPhone(over, p.actT); break;
           case 'coffee': clipCoffee(over, p.actT + p.id); mask = RIGHT_ARM_MASK; break;
           case 'talk': clipTalk(over, p.actT, p.talkSeed || p.id); break;
-          case 'listen': clipListen(over, p.actT, (p.talkSeed || 0) + p.id * 0.37); break;
-          case 'pockets': clipPockets(over, p.actT + p.id, p.coatPockets); break;
-          case 'pockets1': clipPockets(over, p.actT + p.id, 0, p.id & 1 ? 1 : -1); break;
-          case 'crossed': clipCrossed(over, p.actT + p.id); break;
-          case 'behind': clipBehind(over, p.actT + p.id); break;
+          case 'listen': clipListen(over, p.actT, (p.talkSeed || 0) + p.id * 0.37, p.ar.idle); break;
+          case 'pockets': clipPockets(over, p.actT + p.id, p.ar.idle); break;
+          case 'pockets1': clipPockets(over, p.actT + p.id, p.ar.idle, p.id & 1 ? 1 : -1); break;
+          case 'crossed': clipCrossed(over, p.actT + p.id, p.ar.idle); break;
+          case 'behind': clipBehind(over, p.actT + p.id, p.ar.idle); break;
           case 'feed': clipFeed(over, p.actT + p.id * 0.7); break;
           case 'photo': clipPhoto(over, p.actT); break;
           case 'wave': clipWave(over, p.actT); mask = RIGHT_ARM_MASK; break;
