@@ -113,7 +113,9 @@ export function buildPart({ layers, sources, bounds, h, aoSDF, opt = 0, falloff 
     let li = 0, m = Infinity;
     if (layers.length > 1) {
       for (let i = 0; i < layers.length; i++) {
-        const d = Math.abs(layers[i].d(x, y, z));
+        // the layer that defines the union surface has the smallest signed distance; a tiny
+        // per-layer bias breaks ties toward outer garments (layers are listed outside-in)
+        const d = layers[i].d(x, y, z) + i * 0.0004;
         if (d < m) {
           m = d;
           li = i;

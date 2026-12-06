@@ -1,10 +1,15 @@
+import * as THREE from 'three';
+
 // Old North Church (1723): Georgian brick nave with round-headed windows and a brick tower carrying
 // the white multi-tier wooden steeple (~58 m). Local facade +z faces Salem Street.
+// Steeple stages are open belfries: framed arched openings with real louvre slats, corner
+// pilasters with caps, modillion cornices and turned urns.
 
 export default function build(b) {
   const L = b.lib;
   const brick = L.variant('brickOld', 'on_brick', { flood: { color: 0xffd7a6, intensity: 0.9, y0: 0, y1: 26, top: 0.3 } });
-  const white = L.variant('whitePaint', 'on_white', { flood: { color: 0xfff2dc, intensity: 1.4, y0: 20, y1: 60, top: 0.8 } });
+  const white = L.variant('whitePaint', 'on_white', { grime: 0.06, flood: { color: 0xfff2dc, intensity: 1.4, y0: 20, y1: 60, top: 0.8 } });
+  L.define('on_void', { color: 0x16130f, rough: 0.95, ao: false });
 
   // ---------------------------------------------------------------- nave
   const NW = 15, NL = 25, NH = 12.5;
@@ -29,18 +34,22 @@ export default function build(b) {
     b.wall(NW, NH, 0.6, holes, brick);
     b.glaze(holes, 'winFan', { trim: white });
   });
-  // modillion cornice + gable roof (slate) + pediment ends
-  b.ring(NW, NL, [[0, 0], [0.25, 0.25], [0.45, 0.55], [0.15, 0.65]], white, { y: NH, z: nz });
-  b.gable(NL + 0.6, NW + 1.0, 5.8, 'slate', { y0: NH + 0.55, z: nz, ry: Math.PI / 2 });
+  // west end wall (mostly behind the tower)
+  b.at({ z: nz + NL / 2 }, () => b.wall(NW, NH, 0.6, [], brick));
+  for (const sx of [-1, 1]) for (const sz of [-1, 1]) quoins(b, 'graniteWarm', sx * (NW / 2), nz + sz * (NL / 2), sx, sz, NH, 0.62);
+  // modillion cornice + slate gable roof with lead ridge
+  b.ring(NW, NL, [[0, 0], [0.12, 0.1], [0.12, 0.3], [0.45, 0.42], [0.58, 0.68], [0.62, 0.8], [0.15, 0.9]], white, { y: NH - 0.25, z: nz });
+  b.gable(NL + 0.6, NW + 1.2, 5.8, 'slate', { y0: NH + 0.6, z: nz, ry: Math.PI / 2 });
+  b.box(0.42, 0.26, NL + 0.7, 'steelDark', { y0: NH + 0.6 + 5.8 - 0.14, z: nz });
   b.inTier('mid', () => {
-    for (let i = 0; i < 24; i++) for (const s of [-1, 1]) b.box(0.18, 0.18, 0.4, white, { x: s * (NW / 2 + 0.2), y: NH + 0.1, z: nz - NL / 2 + 0.6 + i * 1.03, ry: Math.PI / 2 });
+    for (let i = 0; i < 26; i++) for (const s of [-1, 1]) b.box(0.4, 0.2, 0.2, white, { x: s * (NW / 2 + 0.22), y0: NH + 0.12, z: nz - NL / 2 + 0.5 + i * 0.96 });
   });
 
   // ---------------------------------------------------------------- brick tower
   const TW = 7.4;
   const tz = nz + NL / 2 + TW / 2 - 0.4;
   const TH = 26;
-  b.box(TW, TH, TW, brick, { y0: 0, z: tz });
+  b.box(TW - 0.9, TH, TW - 0.9, brick, { y0: 0, z: tz });
   b.solid(TW, TH, TW, { z: tz });
   for (let k = 0; k < 4; k++) {
     if (k === 2) continue;
@@ -48,47 +57,62 @@ export default function build(b) {
       b.at({ z: TW / 2 + 0.01 }, () => {
         const holes = k === 0 ? [{ x: 0, y: 0, w: 2.2, h: 4.0, arch: true, door: true }, { x: 0, y: 7, w: 1.6, h: 3.6, arch: true }, { x: 0, y: 13.5, w: 1.4, h: 3.0, arch: true }, { x: 0, y: 19.5, w: 1.5, h: 3.4, arch: true }] : [{ x: 0, y: 7, w: 1.4, h: 3.2, arch: true }, { x: 0, y: 13.5, w: 1.3, h: 2.9, arch: true }, { x: 0, y: 19.5, w: 1.5, h: 3.4, arch: true }];
         b.wall(TW, TH, 0.4, holes, brick);
-        b.glaze(holes.filter((h) => !h.door), 'winFan', { trim: white });
+        b.glaze(holes.filter((h) => !h.door), 'winFan', { trim: white, recess: 0.26 });
         b.glaze(holes.filter((h) => h.door), 'door', { recess: 0.3, trim: white });
-        // white quoin-like string courses
+        if (k === 0) {
+          // door surround: pilasters and a pediment hood
+          for (const sx of [-1, 1]) b.box(0.3, 4.4, 0.18, white, { x: sx * 1.45, y0: 0, z: 0.09 });
+          b.box(3.4, 0.35, 0.3, white, { y0: 4.4, z: 0.14 });
+          b.gable(0.5, 3.6, 0.9, white, { y0: 4.75, z: 0.22, ry: Math.PI / 2 });
+        }
+        // white string courses
         for (const y of [6.2, 12.6, 18.6]) b.box(TW + 0.3, 0.3, 0.25, white, { y0: y, z: 0.05, tier: 'mid' });
       });
     });
   }
-  b.ring(TW, TW, [[0, 0], [0.3, 0.3], [0.5, 0.6], [0.2, 0.75]], white, { y: TH, z: tz });
+  for (const sx of [-1, 1]) for (const sz of [-1, 1]) quoins(b, 'graniteWarm', sx * (TW / 2 + 0.01), tz + sz * (TW / 2 + 0.01), sx, sz, TH, 0.62);
+  b.ring(TW, TW, [[0, 0], [0.1, 0.1], [0.1, 0.35], [0.5, 0.5], [0.62, 0.78], [0.78, 0.98], [0.2, 1.08]], white, { y: TH - 0.3, z: tz });
+  modillions(b, white, TW, TH - 0.08, tz, 0.55);
 
   // ---------------------------------------------------------------- white steeple
-  b.at({ z: tz, y: TH + 0.75 }, () => {
-    // stage 1: square belfry with arched louvres, pilasters, cornice and urns
+  b.at({ z: tz, y: TH + 0.78 }, () => {
+    // stage 1: square belfry, balustraded base, open arched louvred bays, pilasters, cornice, urns
     const s1 = 6.2, h1 = 6.4;
-    b.box(s1, h1, s1, white, { y0: 0 });
-    for (let k = 0; k < 4; k++) {
-      b.at({ ry: (k * Math.PI) / 2 }, () => {
-        b.pane(arch(1.7, 3.8), 'louver', { y: 1.4, z: s1 / 2 + 0.01 });
-        for (const x of [-2.6, 2.6]) b.box(0.55, h1, 0.25, white, { x, y0: 0, z: s1 / 2 + 0.1, tier: 'mid' });
-        b.balustrade(s1 + 0.6, 1.0, white, { y0: -0.75, z: s1 / 2 + 0.55 });
+    belfry(b, white, s1, h1, 0, 1.7, 3.8, 1.3);
+    for (let k = 0; k < 4; k++) b.at({ ry: (k * Math.PI) / 2 }, () => b.balustrade(s1 + 0.6, 1.0, white, { y0: -0.75, z: s1 / 2 + 0.55 }));
+    b.ring(s1, s1, [[0, 0], [0.1, 0.12], [0.1, 0.32], [0.42, 0.45], [0.55, 0.68], [0.32, 0.8]], white, { y: h1 });
+    modillions(b, white, s1, h1 + 0.2, 0, 0.4);
+    for (const sx of [-1, 1]) for (const sz of [-1, 1]) urn(b, white, sx * 3.0, h1 + 0.8, sz * 3.0, 1.15);
+    // stage 2: smaller square stage with arched louvred openings
+    const y2 = h1 + 0.8, s2 = 4.4, h2 = 5.0;
+    b.box(s2 + 0.5, 0.5, s2 + 0.5, white, { y0: y2 - 0.1 });
+    belfry(b, white, s2, h2, y2 + 0.4, 1.4, 3.1, 0.75);
+    b.ring(s2, s2, [[0, 0], [0.1, 0.1], [0.1, 0.28], [0.36, 0.4], [0.45, 0.58], [0.22, 0.68]], white, { y: y2 + 0.4 + h2 });
+    modillions(b, white, s2, y2 + 0.4 + h2 + 0.16, 0, 0.33);
+    for (const sx of [-1, 1]) for (const sz of [-1, 1]) urn(b, white, sx * 2.15, y2 + h2 + 1.1, sz * 2.15, 0.8);
+    // stage 3: octagonal lantern with arched openings between corner posts
+    const y3 = y2 + h2 + 1.1;
+    b.cyl(2.2, 0.45, white, { y0: y3 - 0.05, seg: 8 });
+    b.cyl(1.7, 3.6, 'on_void', { y0: y3 + 0.4, seg: 8 });
+    for (let i = 0; i < 8; i++) {
+      const a = (i / 8) * Math.PI * 2;
+      b.box(0.34, 3.6, 0.34, white, { x: Math.sin(a) * 1.9, y0: y3 + 0.4, z: Math.cos(a) * 1.9, ry: a });
+      const c = (i / 8) * Math.PI * 2 + Math.PI / 8;
+      b.at({ x: Math.sin(c) * 1.78, z: Math.cos(c) * 1.78, ry: c }, () => {
+        b.pane(arch(1.05, 2.9), 'on_void', { y: y3 + 0.65, z: 0.02 });
+        const ring = new THREE.Shape();
+        ring.absarc(0, 0, 0.66, 0, Math.PI, false);
+        ring.lineTo(-0.52, 0);
+        ring.absarc(0, 0, 0.52, Math.PI, 0, true);
+        ring.lineTo(0.66, 0);
+        b.extrude(ring, 0.1, white, { y: y3 + 0.65 + 2.9 - 0.52, z: 0.04, tier: 'mid' });
       });
     }
-    b.ring(s1, s1, [[0, 0], [0.35, 0.3], [0.55, 0.6], [0.25, 0.75]], white, { y: h1 });
-    for (const sx of [-1, 1]) for (const sz of [-1, 1]) b.lathe(urn(), white, { x: sx * 3.0, y: h1 + 0.75, z: sz * 3.0, seg: 10, tier: 'mid' });
-    // stage 2: smaller square lantern with arched openings
-    const y2 = h1 + 0.75, s2 = 4.4, h2 = 5.0;
-    b.box(s2, h2, s2, white, { y0: y2 });
-    for (let k = 0; k < 4; k++) {
-      b.at({ ry: (k * Math.PI) / 2 }, () => {
-        b.pane(arch(1.4, 3.2), 'louver', { y: y2 + 0.9, z: s2 / 2 + 0.01 });
-        for (const x of [-1.8, 1.8]) b.box(0.4, h2, 0.2, white, { x, y0: y2, z: s2 / 2 + 0.08, tier: 'mid' });
-      });
-    }
-    b.ring(s2, s2, [[0, 0], [0.3, 0.3], [0.45, 0.55], [0.2, 0.65]], white, { y: y2 + h2 });
-    for (const sx of [-1, 1]) for (const sz of [-1, 1]) b.lathe(urn(0.7), white, { x: sx * 2.15, y: y2 + h2 + 0.65, z: sz * 2.15, seg: 10, tier: 'mid' });
-    // stage 3: octagonal drum with openings
-    const y3 = y2 + h2 + 0.65;
-    b.cyl(1.9, 3.6, white, { y0: y3, seg: 8 });
-    b.lathe([[2.05, y3 + 3.6], [2.2, y3 + 3.8], [1.8, y3 + 4.0]], white, { seg: 8 });
-    // spire
-    const y4 = y3 + 4.0;
+    b.lathe([[1.9, 0], [2.1, 0.12], [2.1, 0.32], [2.35, 0.48], [2.4, 0.62], [1.8, 0.7]], white, { y: y3 + 4.0, seg: 8 });
+    // spire on a moulded base, ball and weathervane
+    const y4 = y3 + 4.7;
     b.cyl(1.75, 14.5, white, { y0: y4, r2: 0.12, seg: 8 });
+    b.lathe([[1.8, 0], [1.95, 0.15], [1.95, 0.4], [1.75, 0.55]], white, { y: y4, seg: 8 });
     b.cyl(0.08, 2.2, 'gold', { y0: y4 + 14.4, seg: 6 });
     b.sphere(0.32, 'gold', { y: y4 + 15.3 });
     b.box(1.4, 0.5, 0.06, 'gold', { y: y4 + 16.1, x: 0.45 });
@@ -98,7 +122,6 @@ export default function build(b) {
   return { lod: { near: 120, mid: 700, cull: 2400 } };
 }
 
-import * as THREE from 'three';
 function arch(w, h) {
   const s = new THREE.Shape();
   const r = w / 2;
@@ -107,6 +130,64 @@ function arch(w, h) {
   s.lineTo(-r, 0);
   return s;
 }
-function urn(k = 1) {
-  return [[0.32 * k, 0], [0.42 * k, 0.3 * k], [0.3 * k, 0.8 * k], [0.14 * k, 1.0 * k], [0.2 * k, 1.15 * k], [0.02, 1.4 * k]];
+
+/** Alternating long/short quoin blocks proud of a vertical corner at (x, z); sx/sz = outward signs. */
+function quoins(b, mat, x, z, sx, sz, h, ch) {
+  b.inTier('mid', () => {
+    for (let k = 0, y = 0.2; y + ch < h - 0.3; k++, y += ch) {
+      const long = k % 2 === 0;
+      const wx = long ? 1.0 : 0.55, wz = long ? 0.55 : 1.0;
+      b.box(wx, ch - 0.06, wz, mat, { x: x - sx * (wx / 2 - 0.05), y0: y, z: z - sz * (wz / 2 - 0.05), tint: k % 3 === 1 ? 0xe4ddd2 : 0xffffff });
+    }
+  });
+}
+
+/** Modillion blocks under a square cornice of side s at height y (centre z0). */
+function modillions(b, mat, s, y, z0, out) {
+  b.inTier('mid', () => {
+    const n = Math.max(4, Math.round(s / 0.7));
+    for (let k = 0; k < 4; k++) {
+      b.at({ z: z0, ry: (k * Math.PI) / 2 }, () => {
+        for (let i = 0; i <= n; i++) b.box(0.18, 0.2, out, mat, { x: -s / 2 + (s * i) / n, y0: y, z: s / 2 + out / 2 });
+      });
+    }
+  });
+}
+
+/** Square open belfry stage: dark void core, four framed walls with an arched opening each (louvre
+ * slats + archivolt + keystone), corner pilasters with base and capital. */
+function belfry(b, white, s, h, y0, ow, oh, sill) {
+  b.box(s - 1.1, h, s - 1.1, 'on_void', { y0 });
+  for (let k = 0; k < 4; k++) {
+    b.at({ ry: (k * Math.PI) / 2 }, () => {
+      b.at({ y: y0, z: s / 2 }, () => {
+        const holes = [{ x: 0, y: sill, w: ow, h: oh, arch: true }];
+        b.wall(s, h, 0.4, holes, white);
+        b.glaze(holes.map((o) => ({ ...o, open: true })), null, { trim: white });
+        b.pane(arch(ow, oh), 'on_void', { y: sill, z: -0.42 });
+        // louvre slats, tilted, clipped to the arch
+        const r = ow / 2, spring = sill + oh - r;
+        b.inTier('mid', () => {
+          for (let y = sill + 0.18; y < sill + oh - 0.12; y += 0.3) {
+            const w = y <= spring ? ow : 2 * Math.sqrt(Math.max(0, r * r - (y - spring) ** 2));
+            if (w < 0.2) continue;
+            b.box(w - 0.04, 0.04, 0.2, white, { y, z: -0.2, rx: -0.5, tint: 0x8a8781 });
+          }
+        });
+        b.box(ow + 0.3, 0.14, 0.32, white, { y0: sill - 0.14, z: 0.05 });
+        for (const x of [-(s / 2 - 0.3), s / 2 - 0.3]) {
+          b.box(0.55, h, 0.22, white, { x, y0: 0, z: 0.11, tier: 'mid' });
+          b.box(0.72, 0.3, 0.32, white, { x, y0: 0, z: 0.14, tier: 'mid' });
+          b.box(0.72, 0.32, 0.32, white, { x, y0: h - 0.42, z: 0.14, tier: 'mid' });
+        }
+      });
+    });
+  }
+}
+
+/** Turned urn on a square plinth: foot, gadrooned belly, neck, lid and flame finial. */
+function urn(b, mat, x, y, z, k) {
+  b.box(0.62 * k, 0.32 * k, 0.62 * k, mat, { x, y0: y, z, tier: 'mid' });
+  const p = [[0.3, 0], [0.3, 0.08], [0.2, 0.14], [0.13, 0.24], [0.15, 0.3], [0.28, 0.42], [0.36, 0.56], [0.37, 0.68], [0.3, 0.82], [0.2, 0.9], [0.24, 0.95], [0.26, 1.0], [0.15, 1.06], [0.09, 1.16], [0.13, 1.26], [0.1, 1.34], [0.03, 1.5], [0, 1.56]];
+  b.lathe(p.map(([r, h]) => [r * k, h * k]), mat, { x, y: y + 0.32 * k, z, seg: 16, tier: 'mid' });
 }

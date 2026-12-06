@@ -217,6 +217,11 @@ export async function createPlayer(ctx) {
       const blocked = ctx.ui?.modalOpen || player.locked;
       const yaw = ctx.cameraRig ? ctx.cameraRig.yaw : player.heading;
       let mx = blocked ? 0 : input.axis('moveX'), my = blocked ? 0 : input.axis('moveY');
+      if (player.demo) {
+        // scripted forward motion for capture views (characters.move = 'walk' | 'sprint')
+        mx = 0;
+        my = 1;
+      }
       const len = Math.hypot(mx, my);
       if (len > 1) {
         mx /= len;
@@ -229,7 +234,7 @@ export async function createPlayer(ctx) {
       desired.set(fx * my + rx * mx, 0, fz * my + rz * mx);
       if (desired.lengthSq() > 1e-6) desired.normalize();
       // speeds & stamina
-      const wantSprint = !blocked && input.down('sprint') && mag > 0.5;
+      const wantSprint = (!blocked && input.down('sprint') && mag > 0.5) || player.demo === 'sprint';
       if (wantSprint && !exhausted) {
         player.stamina = Math.max(0, player.stamina - dt * 0.16);
         staminaDelay = 0.9;
@@ -472,6 +477,9 @@ export async function createPlayer(ctx) {
     for (let i = 0; i < NB; i++) bones[i].quaternion.fromArray(pose.q, i * 4);
     bones[B.hips].position.set(hipsBind.x + pose.hip[0], hipsBind.y + pose.hip[1], hipsBind.z + pose.hip[2]);
   }
+  ctx.events?.on?.('view:applied', (v) => {
+    player.demo = v.characters?.move || null;
+  });
   void ARMS_MASK;
   void clipTalk;
   return player;
