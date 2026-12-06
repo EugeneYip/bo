@@ -122,11 +122,12 @@ class GradeEffect extends Effect {
         ['uShadowTint', new THREE.Uniform(new THREE.Vector3(0.95, 1.0, 1.06))],
         ['uHighTint', new THREE.Uniform(new THREE.Vector3(1.04, 1.0, 0.94))],
         ['uWarmth', new THREE.Uniform(0.5)],
-        ['uBlackLift', new THREE.Uniform(0.01)],
+        ['uBlackLift', new THREE.Uniform(0.005)],
         ['uCurve', new THREE.Uniform(0.28)],
         ['uVibrance', new THREE.Uniform(0.22)],
         ['tMeter', new THREE.Uniform(null)],
-        ['uMeter', new THREE.Uniform(new THREE.Vector4(-1.2, 0.7, 0.92, 2.2))],
+        // key = metered log2 luminance of a sunlit street frame (gain 1); shade frames open up
+        ['uMeter', new THREE.Uniform(new THREE.Vector4(-3.85, 0.8, 0.95, 2.0))],
       ]),
     });
     this.meter = new ExposureMeter();
@@ -257,6 +258,8 @@ void mainImage(const in vec4 inputColor, const in vec2 uv, const in float depth,
 // low-contrast detail (far signs, cars), backing off on edges that are already hard.
 const SHARPEN_FRAG = /* glsl */ `
 uniform float uSharp;
+uniform float uClarity;
+const vec3 LUMW = vec3(0.2126, 0.7152, 0.0722);
 void mainImage(const in vec4 inputColor, const in vec2 uv, out vec4 outputColor) {
 	vec3 a = texture2D(inputBuffer, uv + vec2(0.0, -texelSize.y)).rgb;
 	vec3 b = texture2D(inputBuffer, uv + vec2(-texelSize.x, 0.0)).rgb;
@@ -267,7 +270,18 @@ void mainImage(const in vec4 inputColor, const in vec2 uv, out vec4 outputColor)
 	vec3 mx = max(max(max(a, b), max(d, e)), c);
 	vec3 amp = sqrt(clamp(min(mn, 1.0 - mx) / max(mx, 1e-4), 0.0, 1.0));
 	vec3 w = -amp * mix(0.125, 0.2, uSharp);
-	outputColor = vec4(clamp((c + (a + b + d + e) * w) / (1.0 + 4.0 * w), 0.0, 1.0), inputColor.a);
+	vec3 s = clamp((c + (a + b + d + e) * w) / (1.0 + 4.0 * w), 0.0, 1.0);
+	// clarity: a wide, luminance-only unsharp mask brings up local contrast in the mid tones
+	// (clamped, and faded out in deep shadow and highlights, so no halos and no crushed blacks)
+	vec2 o = texelSize * 3.5, o2 = texelSize * 2.5;
+	vec3 wa = texture2D(inputBuffer, uv + vec2(o.x, 0.0)).rgb + texture2D(inputBuffer, uv - vec2(o.x, 0.0)).rgb +
+		texture2D(inputBuffer, uv + vec2(0.0, o.y)).rgb + texture2D(inputBuffer, uv - vec2(0.0, o.y)).rgb +
+		texture2D(inputBuffer, uv + o2).rgb + texture2D(inputBuffer, uv - o2).rgb +
+		texture2D(inputBuffer, uv + vec2(o2.x, -o2.y)).rgb + texture2D(inputBuffer, uv + vec2(-o2.x, o2.y)).rgb;
+	float lc = dot(s, LUMW), lw = dot(wa, LUMW) * 0.125;
+	float dl = clamp(lc - lw, -0.05, 0.05) * uClarity * smoothstep(0.03, 0.16, lc) * (1.0 - smoothstep(0.6, 0.92, lc));
+	s = clamp(s * ((lc + dl) / max(lc, 1e-3)), 0.0, 1.0);
+	outputColor = vec4(s, inputColor.a);
 }`;
 
 class SharpenEffect extends Effect {
@@ -275,7 +289,10 @@ class SharpenEffect extends Effect {
     super('SharpenEffect', SHARPEN_FRAG, {
       blendFunction: BlendFunction.SRC,
       attributes: EffectAttribute.CONVOLUTION,
-      uniforms: new Map([['uSharp', new THREE.Uniform(0.45)]]),
+      uniforms: new Map([
+        ['uSharp', new THREE.Uniform(0.6)],
+        ['uClarity', new THREE.Uniform(0.7)],
+      ]),
     });
   }
 }
@@ -381,7 +398,8 @@ export function createPost(ctx) {
       composer.addPass(aaPass);
     } else aaPass = null;
     if (s.name !== 'low' && enabled.sharpen) {
-      sharpen.uniforms.get('uSharp').value = s.name === 'medium' ? 0.3 : 0.45;
+      sharpen.uniforms.get('uSharp').value = s.name === 'medium' ? 0.4 : 0.6;
+      sharpen.uniforms.get('uClarity').value = s.name === 'medium' ? 0.45 : 0.7;
       sharpPass = new EffectPass(camera, sharpen);
       composer.addPass(sharpPass);
     }
