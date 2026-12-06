@@ -17,7 +17,7 @@ export const VIEWS = {
   commave_mall: { player: { x: -650, z: -60, heading: -1.5708 }, time: 16.8 },
   beaconhill_lane: { player: { x: -90, z: -230, heading: 1.5708 }, time: 15.0 },
   northend_street: { player: { x: 600, z: -470, heading: -0.8 }, time: 17.0 },
-  drive_boylston: { vehicle: { x: -300, z: 145, heading: -1.5708, model: 'sedan' }, time: 16.0 },
+  drive_boylston: { vehicle: { x: -300, z: 145, heading: -1.5708, model: 'sedan', speed: 12 }, time: 16.0 },
   night_newbury: { player: { x: -560, z: 33, heading: -1.5708 }, time: 21.0 },
 
   // Landmark / postcard views (free camera)
@@ -90,7 +90,7 @@ export const VIEWS = {
   char_cafe: { player: { x: -560, z: 33, heading: -1.5708 }, time: 16.2, characters: { stage: 'cafe' } },
   // [/characters]
   // [vehicles] views
-  car_closeup: { vehicle: { x: -300, z: 145, heading: -1.5708, model: 'sedan' }, camera: { pos: [-295.2, 1.05, 148.6], target: [-300.2, 0.75, 145], fov: 45 }, time: 17.2 },
+  car_closeup: { vehicle: { x: -300, z: 145, heading: -1.5708, model: 'sedan' }, camera: { pos: [-295.0, 1.1, 141.3], target: [-300.4, 0.72, 145.2], fov: 45 }, time: 17.2 },
   traffic_boylston: { camera: { pos: [-560, 1.55, 140.0], target: [-470, 0.9, 141.2], fov: 55 }, time: 16.4 },
   duck_boat: { vehicle: { x: -820, z: -300, heading: 1.2, model: 'duck' }, camera: { pos: [-825.9, 3.0, -309.8], target: [-821.5, 1.3, -300.5], fov: 50 }, time: 16.8 },
   // [/vehicles]
