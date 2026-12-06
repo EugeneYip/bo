@@ -622,7 +622,16 @@ export function clipSit(pose, ar, t, seatH = 0.45, variant = 0, reach = 0.36) {
     footAnkle(ar, fx, 0, fz, 0, _ank);
     legIK(pose, ar, side, _ank[0], _ank[1], _ank[2], 0, side * -0.12, 0, 0.25);
   }
-  if (variant === 1) {
+  if (variant === 3) {
+    // on the grass: lean back on both arms, hands planted behind the hips
+    pose.e(B.hips, -0.06, 0, 0);
+    pose.e(B.spine, -0.18, 0, 0);
+    pose.e(B.chest, -0.1 + Math.sin(t * 1.5) * 0.008, 0, 0);
+    pose.e(B.neck, 0.16, 0, 0);
+    pose.e(B.head, 0.08, Math.sin(t * 0.3) * 0.3, 0);
+    setArm(pose, -1, -0.26, 0.32, 0.1, 0.2, -1.0, 0.15);
+    setArm(pose, 1, -0.26, 0.32, 0.1, 0.2, -1.0, 0.15);
+  } else if (variant === 1) {
     // phone in lap
     setArm(pose, -1, 0.65, 0.05, 1.5, 1.4, 0.1, 0.4);
     setArm(pose, 1, 0.55, 0.08, 1.45, 1.1, 0.1, 0.5);
