@@ -11,6 +11,7 @@ const LAYERS = [
   ['you', 'You', 'you'],
   ['waypoint', 'Waypoint', 'waypoint'],
   ['objective', 'Objective', 'objective'],
+  ['route', 'Route', 'route'],
   ['tstation', 'Subway stations', 'tstation'],
   ['landmark', 'Landmarks', 'landmark'],
   ['services', 'Hospital · Police', 'hospital'],
@@ -39,7 +40,7 @@ export function createBigMap(ui, ctx) {
       <button type="button" class="wf-iconbtn" data-z="-1" aria-label="Zoom out">${ICONS.minus}</button>
       <button type="button" class="wf-iconbtn" data-z="0" aria-label="Center on me">${ICONS.target}</button>
     </div>
-    <div class="wf-map-compass" aria-hidden="true"><svg viewBox="0 0 64 64"><circle cx="32" cy="32" r="30" fill="#0f1d33" stroke="#d9a845" stroke-width="1.6"/><circle cx="32" cy="32" r="23.5" fill="none" stroke="rgba(243,234,215,.28)" stroke-dasharray="1.5 3.2"/><path d="M32 7 L38.5 32 L32 28.5 L25.5 32 Z" fill="#d2493a"/><path d="M32 57 L25.5 32 L32 35.5 L38.5 32 Z" fill="#f3ead7"/><path d="M57 32 L32 35 L32 29 Z M7 32 L32 29 L32 35 Z" fill="rgba(243,234,215,.4)"/><circle cx="32" cy="32" r="2.6" fill="#d9a845"/></svg><b>N</b></div>
+    <div class="wf-map-compass" aria-hidden="true"><svg viewBox="0 0 64 64"><circle cx="32" cy="32" r="30" fill="#0f1d33" stroke="#d9a845" stroke-width="1.6"/><circle cx="32" cy="32" r="23.5" fill="none" stroke="rgba(243,234,215,.28)" stroke-dasharray="1.5 3.2"/><text x="32" y="15.2" text-anchor="middle" font-family="Barlow Condensed, Arial Narrow, sans-serif" font-weight="800" font-size="11" fill="#f3ead7">N</text><path d="M32 18 L37.5 32 L32 29 L26.5 32 Z" fill="#d9a845"/><path d="M32 50 L26.5 32 L32 35 L37.5 32 Z" fill="rgba(243,234,215,.55)"/><path d="M57 32 L32 35 L32 29 Z M7 32 L32 29 L32 35 Z" fill="rgba(243,234,215,.4)"/><circle cx="32" cy="32" r="2.6" fill="#f3ead7"/></svg></div>
     <div class="wf-map-scale"><i></i><span></span></div>
     <div class="wf-map-cross"></div>
     <footer class="wf-map-keys">
@@ -59,7 +60,7 @@ export function createBigMap(ui, ctx) {
   const legend = el.querySelector('.wf-map-legend ul');
   const scaleBar = el.querySelector('.wf-map-scale');
 
-  const layers = { you: true, waypoint: true, objective: true, tstation: true, landmark: true, services: true, shops: true, rides: true, missions: true, medallions: true, trail: true, transit: false, districts: true };
+  const layers = { you: true, waypoint: true, objective: true, route: true, tstation: true, landmark: true, services: true, shops: true, rides: true, missions: true, medallions: true, trail: true, transit: false, districts: true };
   const LAYER_OF = { tstation: 'tstation', landmark: 'landmark', coffee: 'shops', food: 'shops', shop: 'shops', taxi: 'rides', duck: 'rides', collectible: 'medallions', mission: 'missions' };
   const layerOf = (p) => LAYER_OF[p.type] || (p.type === 'hospital' || p.type === 'police' ? 'services' : 'missions');
   const view = { cx: 0, cz: 0, scale: 0.8, rot: 0, w: 1, h: 1, dpr: 1 };
@@ -117,8 +118,8 @@ export function createBigMap(ui, ctx) {
       if (!n || n.offsetParent === null) continue;
       const r = n.getBoundingClientRect();
       if (!r.width) continue;
-      const pad = 6;
-      exclude.push({ x: r.left - base.left - pad, y: r.top - base.top - pad - (sel === '.wf-map-compass' ? 18 : 0), w: r.width + pad * 2, h: r.height + pad * 2 + (sel === '.wf-map-compass' ? 18 : 0) });
+      const pad = 12;
+      exclude.push({ x: r.left - base.left - pad, y: r.top - base.top - pad, w: r.width + pad * 2, h: r.height + pad * 2 });
     }
   }
   const covered = (x, y, rad) => {
@@ -157,10 +158,11 @@ export function createBigMap(ui, ctx) {
 
   function draw() {
     if (!data) data = ui.getMapData();
+    measureChrome(); // panels can change size (fonts, counts), so measure what labels must avoid now
     const pl = ui.playerState();
     const opt = {
-      lots: true, districtLines: layers.districts, transit: layers.transit, trail: layers.trail, waterHatch: true,
-      route: ui.route, minRoadPx: 1.4,
+      lots: true, buildings: true, hatch: true, districtLines: layers.districts, transit: layers.transit, trail: layers.trail, waterHatch: true,
+      route: layers.route ? ui.route : null, minRoadPx: 1.4,
       highlight: pl.districtPath, highlightColor: 'rgba(181,56,42,0.07)',
     };
     drawBase(g, data, view, PAL_CREAM, opt);
@@ -189,8 +191,17 @@ export function createBigMap(ui, ctx) {
       placed.push({ p, x: P.x, y: P.y, size });
       reserve.push({ x: P.x - size / 2 - 2, y: P.y - size / 2 - 2, w: size + 4, h: size + 4 });
     }
+    // gameplay markers reserve their spots too
+    for (const m of ui.markers.values()) {
+      if (!layers[layerOf(m)]) continue;
+      project(view, m.x, m.z, P);
+      reserve.push({ x: P.x - icon / 2 - 2, y: P.y - icon / 2 - 2, w: icon + 4, h: icon + 4 });
+    }
     placed.sort((a, b) => (a.p.type === 'landmark') - (b.p.type === 'landmark'));
-    const boxes = drawLabels(g, data, view, PAL_CREAM, { districts: layers.districts, waterLabel: 'rgba(243,234,215,0.7)', exclude: exclude.concat(reserve), margin: 18 });
+    const avoidLines = [];
+    if (layers.trail && data.trailPts) avoidLines.push(data.trailPts);
+    if (layers.route && ui.route?.length > 1) avoidLines.push(ui.route);
+    const boxes = drawLabels(g, data, view, PAL_CREAM, { districts: layers.districts, waterLabel: 'rgba(243,234,215,0.7)', exclude: exclude.concat(reserve), margin: 18, avoidLines });
     const freeBox = (x, y, w, h) => {
       if (x < 18 || y < 18 || x + w > view.w - 18 || y + h > view.h - 18) return false;
       for (const b of boxes) if (x < b.x + b.w && x + w > b.x && y < b.y + b.h && y + h > b.y) return false;
@@ -203,7 +214,7 @@ export function createBigMap(ui, ctx) {
       g.drawImage(spr, x - w / 2, y - w / 2, w, w);
       hits.push({ x, y, r: w / 2 + 3, p });
       if ((p.type === 'landmark' && s > 0.7) || (p.type === 'tstation' && s > 1.6)) {
-        const fs = Math.round(clamp(9 + s, 10.5, 13));
+        const fs = Math.round(clamp(11.5 + s, 12, 14));
         g.font = `700 ${fs}px Inter, system-ui, sans-serif`;
         const tw = g.measureText(p.name).width;
         let lx = x + size / 2 + 3;
@@ -251,10 +262,10 @@ export function createBigMap(ui, ctx) {
       g.restore();
       g.beginPath();
       g.arc(P.x, P.y, 15, 0, Math.PI * 2);
-      g.lineWidth = 2;
-      g.strokeStyle = '#b5382a';
+      g.lineWidth = 2.5;
+      g.strokeStyle = '#d9a845';
       g.stroke();
-      drawPlayerArrow(g, P.x, P.y, 11, -pl.heading, '#b5382a', '#7c2219');
+      drawPlayerArrow(g, P.x, P.y, 11, -pl.heading, '#16294a', '#060d18');
     }
     you.style.transform = `translate3d(${P.x.toFixed(1)}px, ${P.y.toFixed(1)}px, 0)`;
     you.style.display = layers.you ? '' : 'none';

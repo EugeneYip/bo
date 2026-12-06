@@ -47,20 +47,21 @@ export const VIEWS = {
   // [buildings] views
   bld_beaconhill_facade: { camera: { pos: [113, 1.8, -278.4], target: [122, 7, -268] }, time: 15.5 },
   bld_fidi_canyon: { camera: { pos: [620, 2.2, -62], target: [621, 62, 40] }, time: 16.0 },
-  bld_newbury_storefronts: { camera: { pos: [-689, 1.7, 32.3], target: [-667, 2.9, 29.2] }, time: 16.5 },
+  bld_newbury_storefronts: { camera: { pos: [-671, 1.7, 33.4], target: [-648, 2.7, 29.6] }, time: 16.5 },
   // [/buildings]
   // [landmarks] views
-  lm_statehouse_close: { camera: { pos: [52, 3, -146], target: [75, 21, -196], fov: 58 }, time: 16.6 },
+  lm_statehouse_close: { camera: { pos: [75, 22, -102], target: [75, 25, -196], fov: 42 }, time: 16.6 },
+  lm_bandstand: { camera: { pos: [122, 3.6, 106], target: [155, 5.5, 95], fov: 50 }, time: 16.5 },
   lm_statehouse_night: { camera: { pos: [40, 6, -120], target: [75, 24, -200], fov: 55 }, time: 21.2 },
   lm_zakim_close: { camera: { pos: [118, 6, -556], target: [200, 40, -690], fov: 60 }, time: 16.8 },
   lm_zakim_dusk: { camera: { pos: [96, 9, -548], target: [200, 44, -700], fov: 58 }, time: 18.1 },
-  lm_zakim_north: { camera: { pos: [128, 6, -818], target: [204, 42, -700], fov: 56 }, time: 18.1 },
+  lm_zakim_north: { camera: { pos: [128, 6, -818], target: [204, 42, -700], fov: 56 }, time: 17.7 },
   lm_zakim_night: { camera: { pos: [-60, 8, -520], target: [200, 50, -700] }, time: 21.0 },
   lm_fenway_inside: { camera: { pos: [-1550, 14, 262], target: [-1481, 8, 165], fov: 62 }, time: 19.1 },
   lm_fenway_aerial: { camera: { pos: [-1360, 95, 360], target: [-1495, 0, 228], fov: 55 }, time: 17.0 },
   lm_kenmore: { camera: { pos: [-1470, 3, -62], target: [-1405, 34, -122], fov: 55 }, time: 19.4 },
   lm_customhouse: { camera: { pos: [678, 3, -152], target: [735, 85, -212], fov: 62 }, time: 16.8 },
-  lm_oldnorth: { camera: { pos: [759, 2.5, -675], target: [738, 30, -641], fov: 60 }, time: 16.5 },
+  lm_oldnorth: { camera: { pos: [788, 7, -712], target: [739, 28, -642], fov: 42 }, time: 16.5 },
   lm_hancock: { camera: { pos: [-612, 2, 232], target: [-550, 140, 292], fov: 62 }, time: 16.0 },
   lm_pru: { camera: { pos: [-850, 4, 112], target: [-930, 120, 197], fov: 60 }, time: 16.4 },
   lm_bpl: { camera: { pos: [-668, 3, 168], target: [-750, 13, 196], fov: 58 }, time: 16.2 },
@@ -69,7 +70,7 @@ export const VIEWS = {
   lm_longfellow: { camera: { pos: [-312, 11.5, -446], target: [-356, 17, -494], fov: 58 }, time: 17.0 },
   lm_bunkerhill: { camera: { pos: [252, 3, -948], target: [300, 42, -1010], fov: 60 }, time: 16.8 },
   lm_constitution: { camera: { pos: [748, 4, -728], target: [720, 18, -790], fov: 60 }, time: 17.2 },
-  lm_mitdome: { camera: { pos: [-950, 3.6, -626], target: [-950, 25, -722], fov: 58 }, time: 16.5 },
+  lm_mitdome: { camera: { pos: [-950, 7, -634], target: [-950, 23, -722], fov: 50 }, time: 16.5 },
   lm_oldstatehouse: { camera: { pos: [362, 3, -236], target: [314, 15, -240], fov: 60 }, time: 16.0 },
   lm_southstation: { camera: { pos: [768, 3, 212], target: [810, 17, 258], fov: 62 }, time: 16.2 },
   lm_acorn: { camera: { pos: [-142, 1.7, -199], target: [-100, 5, -199], fov: 62 }, time: 15.5 },
@@ -90,7 +91,7 @@ export const VIEWS = {
   char_crowd: { player: { x: 244, z: -60, heading: 0.15 }, time: 16.3, characters: { stage: 'crowd' } },
   char_lineup: { player: { x: 222, z: -118, heading: 1.13 }, camera: { pos: [245.3, 1.45, 60.2], target: [245.3, 1.05, 54], fov: 42 }, time: 16.4, characters: { stage: 'lineup' } },
   char_debug: { player: { x: 222, z: -118, heading: 1.13 }, camera: { pos: [245.3, 1.3, 57.6], target: [245.3, 1.05, 54], fov: 42 }, time: 16.4, characters: { stage: 'lineup', cast: [['business', 'm', 'none', 0, 'm_overcoat', 0], ['business', 'm', 'phone', 0, 'm_overcoat', 0], ['business', 'm', 'none', 512, 'm_overcoat', 0], ['business', 'm', 'phone', 0, 'm_jacket', 0]] } },
-  char_walk: { player: { x: -585, z: 33, heading: -1.5708 }, time: 15.8, characters: { stage: 'street', move: 'walk' } },
+  char_walk: { player: { x: -566, z: 33, heading: -1.5708 }, time: 15.8, characters: { stage: 'street', move: 'walk' } },
   char_sprint: { player: { x: -660, z: 33, heading: -1.5708 }, time: 15.8, characters: { stage: 'street', move: 'sprint' } },
   char_jogger: { player: { x: 244, z: -40, heading: 0.15 }, time: 16.6, characters: { stage: 'jogger' } },
   char_cafe: { player: { x: -560, z: 33, heading: -1.5708 }, time: 16.2, characters: { stage: 'cafe' } },
@@ -107,12 +108,22 @@ export const VIEWS = {
   props_night: { camera: { pos: [-389, 1.7, 166], target: [-404, 3.6, 139], fov: 58 }, time: 21.2 },
   // [/streetprops]
   // [ui] views (title-screen postcard shots; the title animates between these)
-  menu_backbay: { camera: { pos: [-1070, 15.5, -455], target: [-710, 55, 125], fov: 44 }, time: 17.3 },
+  menu_backbay: { camera: { pos: [-900, 4.3, -326], target: [-736, 85, 221], fov: 46 }, time: 17.3 },
   menu_statehouse: { camera: { pos: [52, 4.3, -27], target: [60, 22, -195], fov: 50 }, time: 16.6 },
   menu_harbor: { camera: { pos: [1058, 7.7, -137], target: [810, 56, -287], fov: 46 }, time: 17.1 },
+  menu_zakim: { camera: { pos: [12, 4.8, -730], target: [406, 62, -541], fov: 50 }, time: 17.4 },
+  menu_longfellow: { camera: { pos: [-466, 4.7, -518], target: [-155, 39, -328], fov: 48 }, time: 17.5 },
   // [/ui]
   // [gameplay] views
-  gp_meet: { player: { x: 203, z: -124, heading: 2.71 }, time: 16.2, gameplay: { mission: 'welcome_home', step: 0 } },
+  gp_meet: {
+    player: { x: 203, z: -124, heading: 2.71 }, time: 16.2,
+    gameplay: { mission: 'welcome_home', step: 0, say: [['Dot (on the phone)', "Hon? It's Dot. You out of Park Street yet? Ten years — I can't believe it."]] },
+  },
+  gp_marker: { player: { x: 163, z: -14, heading: 0.15 }, time: 17.2, gameplay: { mission: 'welcome_home', step: 0 } },
+  gp_drive: {
+    vehicle: { x: 241, z: -12, heading: 0, model: 'sedan' }, player: { x: 241, z: -12, heading: 0 }, time: 16.8,
+    gameplay: { mission: 'back_bay', step: 1, say: [['Dot', "Left on Boylston. And use your blinker, this isn't a demolition derby."]] },
+  },
   gp_trail: {
     player: { x: 96, z: -161, heading: -1.33 }, time: 16.6,
     gameplay: { mission: 'freedom_trail', step: 4, say: [['Dot', "That dome is real gold leaf. They painted it gray during the war so bombers couldn't find it. Best disguise in Boston history."]] },
@@ -120,7 +131,7 @@ export const VIEWS = {
   gp_coffee: { player: { x: 242.5, z: 2, heading: -1.57 }, time: 16.4, gameplay: { mission: 'coffee_run', step: 0, shopMenu: 'tremont_coffee' } },
   gp_transit: { player: { x: 202, z: -127, heading: 2.4 }, time: 16.4, gameplay: { transitMenu: 'park_street' } },
   gp_race: {
-    vehicle: { x: -275, z: -370, heading: 2.75, model: 'sports' }, player: { x: -275, z: -370, heading: 2.75 }, time: 17.4,
+    vehicle: { x: -275, z: -370, heading: 2.75, model: 'hatch' }, player: { x: -275, z: -370, heading: 2.75 }, time: 17.4,
     gameplay: { mission: 'storrow_sprint', step: 3, raceClock: 7.4, clearDialogue: true },
   },
   gp_duck: {
@@ -128,8 +139,10 @@ export const VIEWS = {
     gameplay: { mission: 'duck_tour', step: 1, rideAt: 0.36, clearDialogue: true, say: [['Dot', 'Coming up on the Longfellow Bridge. See the towers? Everybody calls them the salt and pepper shakers.']] },
   },
   gp_medallion: {
-    player: { x: 71.8, z: -172.6, heading: -0.12 }, time: 16.3,
-    gameplay: { feed: [{ text: 'Bronze medallion 2/50', sub: 'Near Park Street Church', amount: 25, icon: 'medallion', color: '#c98a4b' }, { text: 'Landmark discovered', sub: 'Massachusetts State House', amount: 50, icon: 'landmark', color: '#ffd27a' }] },
+    // close on the bronze plaque set into the sidewalk across from the State House (medal_01)
+    player: { x: 81.6, z: -231.0, heading: 0.6 }, time: 16.3,
+    camera: { pos: [80.4, 1.45, -231.6], target: [77.9, 0.1, -235.0], fov: 48 },
+    gameplay: { feed: [{ text: 'Bronze medallion 2/50', sub: 'Near the State House', amount: 25, icon: 'medallion', color: '#c98a4b' }] },
   },
   // [/gameplay]
 };

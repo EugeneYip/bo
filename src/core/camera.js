@@ -87,7 +87,12 @@ export function createCameraRig(ctx) {
         const { RAPIER, world } = phys;
         const ray = new RAPIER.Ray({ x: rig.focus.x, y: rig.focus.y, z: rig.focus.z }, { x: _dir.x, y: _dir.y, z: _dir.z });
         // Only solid architecture (GROUP.STATIC) blocks the camera; thin props, peds and cars do not.
-        const hit = world.castRay(ray, dist + 0.3, true, undefined, CAMERA_RAY_GROUPS, undefined, t.rigidBody || undefined);
+        let hit = world.castRay(ray, dist + 0.3, true, undefined, CAMERA_RAY_GROUPS, undefined, t.rigidBody || undefined);
+        // A focus point embedded in a collider (an overhanging or misplaced block) reports a hit at 0
+        // and would pin the boom to its minimum; ignore that one collider and cast again.
+        if (hit && hit.timeOfImpact < 1e-3) {
+          hit = world.castRay(ray, dist + 0.3, true, undefined, CAMERA_RAY_GROUPS, hit.collider, t.rigidBody || undefined);
+        }
         if (hit) allowed = Math.max(0.6, hit.timeOfImpact - 0.3);
       }
       rig.currentDistance = allowed < rig.currentDistance || rig._snap ? allowed : THREE.MathUtils.lerp(rig.currentDistance, allowed, 1 - Math.exp(-dt * 4));

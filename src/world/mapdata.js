@@ -324,6 +324,7 @@ const LONGFELLOW_MID = alongRoad('Longfellow Bridge', 494);
 export const LANDMARKS = [
   { id: 'statehouse', name: 'Massachusetts State House', pos: P(75, 203), rot: 0, district: 'beaconhill', footprint: { w: 96, d: 42 } },
   { id: 'parkstreetchurch', name: 'Park Street Church', pos: P(241, 150), rot: -Math.PI / 2, footprint: { w: 23, d: 34 } },
+  { id: 'parkmanbandstand', name: 'Parkman Bandstand', pos: P(155, -95), rot: -Math.PI / 2, footprint: { w: 22, d: 22 } },
   { id: 'soldiersmonument', name: 'Soldiers and Sailors Monument', pos: P(110, -60), rot: 0, footprint: { w: 16, d: 16 } },
   { id: 'swanboats', name: 'Swan Boats', pos: P(-262, -42), rot: 0.35, footprint: { w: 30, d: 22 } },
   { id: 'washingtonstatue', name: 'George Washington Statue', pos: P(-372, 60), rot: -Math.PI / 2, footprint: { w: 9, d: 12 } },

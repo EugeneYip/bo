@@ -20,6 +20,7 @@
 //   missions|credits open an overlay · ?uidemo=1|drive populate HUD sample content · ?touch=1
 
 import { Vector3 } from 'three';
+import { GROUP, groups } from '../core/physics.js';
 import './ui.css';
 import { preloadFonts } from './fonts.js';
 import { ROADS, PARKS, DISTRICTS } from '../world/mapdata.js';
@@ -37,8 +38,10 @@ import { createTouch } from './touch.js';
 import { createRouter } from './route.js';
 import { buildMapData } from './maprender.js';
 import { createProgress } from './progress.js';
+import { pumpStills } from './stills.js';
 
 const SPEEDO_MAX = 120;
+const OCC_RAYS = groups(GROUP.CAMERA, GROUP.STATIC | GROUP.VEHICLE);
 const DAYS = ['SUN', 'MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT'];
 const PAD_GLYPH = { F: 'Y', E: 'Y', Enter: 'Y', Space: 'A', Shift: 'B', H: 'R3', M: 'View', Esc: 'Menu', R: 'X', C: 'View', Q: 'LB' };
 
@@ -50,7 +53,7 @@ function speedoSVG() {
     const major = v % 20 === 0, mid = v % 10 === 0;
     const r0 = major ? 64 : mid ? 68 : 71, r1 = 75;
     ticks += `<line x1="${(cx + Math.cos(a) * r0).toFixed(1)}" y1="${(cy + Math.sin(a) * r0).toFixed(1)}" x2="${(cx + Math.cos(a) * r1).toFixed(1)}" y2="${(cy + Math.sin(a) * r1).toFixed(1)}" class="${major ? 'mj' : mid ? 'md' : ''} ${v >= 100 ? 'red' : ''}"/>`;
-    if (major) labels += `<text x="${(cx + Math.cos(a) * 52).toFixed(1)}" y="${(cy + Math.sin(a) * 52).toFixed(1)}">${v}</text>`;
+    if (major && v > 0 && v < SPEEDO_MAX) labels += `<text x="${(cx + Math.cos(a) * 52).toFixed(1)}" y="${(cy + Math.sin(a) * 52).toFixed(1)}">${v}</text>`;
   }
   const arc = 'M40.6 159.4 A84 84 0 1 1 159.4 159.4';
   return `<svg viewBox="0 0 200 200" aria-hidden="true">
@@ -58,7 +61,7 @@ function speedoSVG() {
     <path d="${arc}" class="track" pathLength="100"/>
     <path d="${arc}" class="fill" pathLength="100" stroke-dasharray="0 100"/>
     <g class="ticks">${ticks}</g><g class="nums">${labels}</g>
-    <g class="needle"><path d="M100 13 L104.5 37 L95.5 37 Z"/></g>
+    <g class="needle"><path d="M100 11 L104.2 47 L100 50 L95.8 47 Z"/></g>
   </svg>`;
 }
 
@@ -105,16 +108,18 @@ export function createUI(ctx) {
       <div class="wf-tipcard"><header><span class="ic">${ICONS.info}</span><b></b><button type="button" class="x" aria-label="Dismiss tip">${ICONS.close}</button></header><p></p></div>
     </div>
     <div class="wf-tr">
-      <div class="wf-clock"><span class="wx"></span><b class="t">4:00</b><small class="ap">PM</small><span class="sep"></span><span class="temp">61°</span></div>
-      <div class="wf-date"></div>
-      <div class="wf-money"><i>$</i><b>250</b></div>
+      <div class="wf-tr-plate">
+        <div class="wf-clock"><span class="wx"></span><b class="t">4:00</b><small class="ap">PM</small><span class="sep"></span><span class="temp">61°</span></div>
+        <div class="wf-date"></div>
+        <div class="wf-money"><i>$</i><b>250</b></div>
+      </div>
       <div class="wf-delta"></div>
       <div class="wf-toasts"></div>
     </div>
     <div class="wf-banner"><span class="pre"><i></i><span class="pt">Now entering</span><i></i></span><h2></h2><p></p></div>
     <div class="wf-bl"></div>
     <div class="wf-prompt"><span class="k"></span><span class="t"></span></div>
-    <div class="wf-sub"><b class="who"></b><span class="line"></span></div>
+    <div class="wf-sub"><span class="ph">${ICONS.phone}</span><b class="who"></b><span class="line"></span></div>
     <div class="wf-speedo"><div class="dial">${speedoSVG()}</div><div class="read"><b class="v">0</b><small class="u">MPH</small><span class="gear">D</span></div><div class="wf-limit"><small>Speed<br>limit</small><b>25</b></div><div class="wf-carname"></div></div>
     <div class="wf-wmark"><span class="dia"></span><span class="d"></span><span class="arrow"></span></div>
     <div class="wf-lockhint">${ICONS.target}<span>Click to steer the camera</span></div>
@@ -128,7 +133,7 @@ export function createUI(ctx) {
     money: $('.wf-money b'), delta: $('.wf-delta'), toasts: $('.wf-toasts'),
     banner: $('.wf-banner'), bannerPre: $('.wf-banner .pt'), bannerH: $('.wf-banner h2'), bannerP: $('.wf-banner p'),
     prompt: $('.wf-prompt'), promptK: $('.wf-prompt .k'), promptT: $('.wf-prompt .t'),
-    sub: $('.wf-sub'), subWho: $('.wf-sub .who'), subLine: $('.wf-sub .line'),
+    sub: $('.wf-sub'), subWho: $('.wf-sub .who'), subLine: $('.wf-sub .line'), subPh: $('.wf-sub .ph'),
     speedo: $('.wf-speedo'), speedFill: $('.wf-speedo .fill'), needle: $('.wf-speedo .needle'), speedV: $('.wf-speedo .v'), speedU: $('.wf-speedo .u'), gear: $('.wf-speedo .gear'), limit: $('.wf-limit'), limitV: $('.wf-limit b'), carName: $('.wf-carname'),
     wmark: $('.wf-wmark'), wmarkD: $('.wf-wmark .d'), wmarkArrow: $('.wf-wmark .arrow'),
     lockhint: $('.wf-lockhint'),
@@ -148,7 +153,7 @@ export function createUI(ctx) {
     dlg: [], dlgT: 0, dlgCur: null, tipQ: [], tipT: 0, tipCur: null, tutorial: [],
     moneyShown: null, moneyTarget: null, deltaT: 0,
     routeT: 0, routeFor: '', day: 0, lastHours: null, pad: [], frozeSim: false, prevEnabled: true, expectUnlock: false,
-    speedShown: 0, speedTxtT: 0,
+    speedShown: 0, speedTxtT: 0, toastQ: [],
   };
   const tmpV = new Vector3(), tmpV2 = new Vector3();
   let screenW = innerWidth, screenH = innerHeight;
@@ -198,7 +203,8 @@ export function createUI(ctx) {
     return { kind, night, label, temp, f };
   };
 
-  const LIMITS = { lane: 20, street: 25, avenue: 30, boulevard: 35, highway: 45, bridge: 35 };
+  // fallback when ctx.props.speedLimitAt is missing: Boston's 25 mph default, 45 on highways
+  const LIMITS = { lane: 25, street: 25, avenue: 25, boulevard: 25, highway: 45, bridge: 25 };
   function locate(x, z) {
     let area = null, areaId = null, district = null;
     for (const p of PARKS) {
@@ -248,7 +254,8 @@ export function createUI(ctx) {
   }
   ctx.events.on('view:applied', () => ui.state === 'play' && resetLocation());
   function updateLocation(force) {
-    const p = playerPose();
+    const free = ctx.cameraOverride && !ctx.cameraOverride._title;
+    const p = free ? { x: ctx.engine.camera.position.x, z: ctx.engine.camera.position.z } : playerPose();
     // a jump of more than ~80 m between 5 Hz checks is a teleport, not travel
     if (!force && st.lastLocX != null && Math.hypot(p.x - st.lastLocX, p.z - st.lastLocZ) > 80) {
       st.lastLocX = p.x;
@@ -260,7 +267,9 @@ export function createUI(ctx) {
     st.lastLocZ = p.z;
     const loc = locate(p.x, p.z);
     st.street = loc.street;
-    st.limitMph = LIMITS[loc.type] || 25;
+    // posted limit: street props own the signs (ctx.props.speedLimitAt), road class as fallback
+    const posted = ctx.props?.speedLimitAt?.(p.x, p.z);
+    st.limitMph = typeof posted === 'number' && posted > 0 ? posted : LIMITS[loc.type] || 25;
     if (loc.district?.id !== st.districtId) {
       st.districtId = loc.district?.id || null;
       ui.progress.visitDistrict(st.districtId);
@@ -289,11 +298,16 @@ export function createUI(ctx) {
   }
 
   function showAreaBanner(forceShow) {
-    if (!st.areaId || ui.state !== 'play') return;
-    if (ctx.missions?.activeInfo?.timeLeft != null) return; // don't cover a running mission timer
+    if (!st.areaId || ui.state !== 'play' || !allowBanner) return;
+    const run = ctx.missions?.activeInfo;
+    if (run && (run.timeLeft != null || /race|chase|timed/i.test(run.type || ''))) return; // never over a timer or race HUD
     const last = st.bannerSeen.get(st.areaId) || -1e9;
     if (!forceShow && st.t - last < 25) return;
     st.bannerSeen.set(st.areaId, st.t);
+    if (Math.abs(ctx.vehicles?.current?.speedMph ?? 0) > 15) {
+      ui.toast(st.area, { icon: 'pin', seconds: 2.6 }); // driving: a small corner note, not a title card
+      return;
+    }
     const info = AREA_INFO[st.areaId] || {};
     ui.banner(st.area, info.tag || '', 'Now entering', info.est);
   }
@@ -312,12 +326,24 @@ export function createUI(ctx) {
     while (el.toasts.children.length > 3) el.toasts.lastElementChild.remove();
     requestAnimationFrame(() => t.classList.add('in'));
     if (capture) t.classList.add('in');
-    setTimeout(() => {
-      t.classList.remove('in');
-      t.classList.add('out');
-      setTimeout(() => t.remove(), 400);
-    }, (opts.seconds || 3.2) * 1000);
+    // timed on the game clock (fixed-step dt), so paused / capture frames behave
+    st.toastQ.push({ el: t, left: opts.seconds || 3.2 });
   };
+  function tickToasts(dt) {
+    for (let i = st.toastQ.length - 1; i >= 0; i--) {
+      const q = st.toastQ[i];
+      q.left -= dt;
+      if (q.left <= 0 && !q.out) {
+        q.out = true;
+        q.el.classList.remove('in');
+        q.el.classList.add('out');
+      }
+      if (q.left <= -0.4 || !q.el.isConnected) {
+        q.el.remove();
+        st.toastQ.splice(i, 1);
+      }
+    }
+  }
 
   // In capture mode (screenshots for critics) transient help/story text is suppressed unless a
   // UI demo explicitly asks for it: ?uidemo=… shows dialogue, ?uidemo=tips also shows tips.
@@ -325,10 +351,10 @@ export function createUI(ctx) {
   const allowDialogue = !capture || !!demoParam;
   const allowTips = !capture || demoParam.includes('tips');
   const allowBanner = !capture || params.has('banner');
-  ui.dialogue = (speaker, text, seconds) => {
+  ui.dialogue = (speaker, text, seconds, opts = {}) => {
     if (!text || !allowDialogue) return;
     const dur = seconds || clamp(1.8 + text.length * 0.055, 2.8, 9);
-    st.dlg.push({ speaker: speaker || '', text, dur });
+    st.dlg.push({ speaker: speaker || '', text, dur, phone: !!opts.phone });
     if (!st.dlgCur) nextLine();
   };
   ui.clearDialogue = () => {
@@ -347,6 +373,7 @@ export function createUI(ctx) {
     }
     setText(el.subWho, l.speaker ? `${l.speaker}` : '');
     toggleClass(el.subWho, 'none', !l.speaker);
+    toggleClass(el.sub, 'phone', l.phone);
     setText(el.subLine, l.text);
     toggleClass(el.sub, 'on', ui.settings.get('subtitles'));
   }
@@ -356,7 +383,7 @@ export function createUI(ctx) {
     if (opts.target !== undefined) ui.setObjectiveTarget(opts.target);
     if (!text) {
       ui.setObjectiveTarget(null);
-      toggleClass(el.obj, 'on', false);
+      el.obj.classList.remove('on');
       return;
     }
     setText(el.objTtl, opts.title || 'Objective');
@@ -378,14 +405,20 @@ export function createUI(ctx) {
   };
   Object.defineProperty(ui, 'waypointPos', { get: () => ui.waypoint });
 
-  ui.prompt = (k, text) => {
+  // prompt(key, text, {at:{x,y?,z}}): with `at` the prompt is pinned above that world point (an
+  // NPC, a door) and only shown while it is on screen; without it, it sits in a fixed slot well
+  // clear of the subtitles.
+  ui.prompt = (k, text, opts = {}) => {
     if (!k && !text) {
       toggleClass(el.prompt, 'on', false);
       st.promptKey = null;
+      st.promptAt = null;
       return;
     }
     st.promptKey = k;
     st.promptText = text;
+    st.promptAt = opts.at ? { x: opts.at.x, y: opts.at.y, z: opts.at.z } : null;
+
     renderPrompt();
     toggleClass(el.prompt, 'on', true);
   };
@@ -587,7 +620,7 @@ export function createUI(ctx) {
       { seconds: 11 },
     );
     st.tutorial = [
-      [16, 'map', 'Your city map', touchy ? 'Tap the map button to open the city map, then tap anywhere to drop a waypoint.' : `Press ${key('M')} for the city map. Click anywhere to drop a waypoint — the gold route will guide you.`],
+      [16, 'map', 'Your city map', touchy ? 'Tap the map button to open the city map, then tap anywhere to drop a waypoint.' : `Press ${key('M')} for the city map. Click anywhere to drop a waypoint — the blue route will guide you.`],
       [34, 'car', 'Need a ride?', touchy ? 'Walk up to a car and tap the car button to get in.' : `Walk up to a car and press ${key('F')} to get in. ${key('H')} sounds the horn.`],
       [56, 'pause', 'Make it yours', touchy ? 'Tap pause for graphics, audio and control settings.' : `${key('Esc', 'wide')} pauses the game. Graphics, audio and controls live in Settings.`],
     ];
@@ -595,7 +628,8 @@ export function createUI(ctx) {
 
   function runDemo(mode) {
     ui.objective('Meet Aunt Maureen outside Park Street Station', { target: { x: 196, z: -128 }, title: 'Chapter 1 · Welcome Home' });
-    const say = () => ui.dialogue('Aunt Maureen', 'There you are! Grab a coffee, then we’re taking the long way ’round the Common.', 30);
+    // she is still a block away, so the line comes in over the phone (no NPC prompt on screen)
+    const say = () => mode !== 'drive' && ui.dialogue('Aunt Maureen', 'I’m by the station steps, hon. Grab us two coffees on the way, would you?', 30, { phone: true });
     say();
     ctx.events.on('view:applied', () => !st.dlgCur && say()); // views clear dialogue; keep the demo line
     if (mode !== 'drive') {
@@ -607,7 +641,6 @@ export function createUI(ctx) {
           : `Walk with ${key('W')}${key('A')}${key('S')}${key('D')} and steer the camera with the mouse. Hold ${key('Shift', 'wide')} to sprint, ${key('Space', 'xwide')} to jump.`,
         { seconds: 60, force: true },
       );
-      ui.prompt('F', 'Talk to Aunt Maureen');
     }
     if (mode === 'drive') {
       st.demoSpeed = { speedMph: 34, gear: 3, rpm: 0.58 };
@@ -807,13 +840,44 @@ export function createUI(ctx) {
       y = cy + dy * k;
       ang = Math.atan2(dy, dx);
     }
+    st.wmPos = wmWorld.set(dest.x, gy + 2.4, dest.z);
     toggleClass(el.wmark, 'on', true);
     toggleClass(el.wmark, 'edge', off);
+    toggleClass(el.wmark, 'occ', !off && !!st.wmOcc);
     toggleClass(el.wmark, 'wp', !ui.objectiveTarget);
     setStyle(el.wmark, 'transform', `translate3d(${x.toFixed(1)}px, ${y.toFixed(1)}px, 0)`);
     if (off) setStyle(el.wmarkArrow, 'transform', `rotate(${ang.toFixed(3)}rad)`);
+    // the objective panel owns the distance; the marker repeats it only when pointing off-screen
     const d = Math.hypot(dest.x - pose.x, dest.z - pose.z);
-    setText(el.wmarkD, fmtDistance(d, ui.settings.get('units')));
+    setText(el.wmarkD, off ? fmtDistance(d, ui.settings.get('units')) : '');
+  }
+  // 5 Hz: is the marker's world point hidden behind a building or a vehicle?
+  const wmWorld = new Vector3(), occO = new Vector3(), occD = new Vector3();
+  function markerOccluded() {
+    const phys = ctx.physics, p = st.wmPos;
+    if (!phys?.world || !phys.RAPIER || !p || !el.wmark.classList.contains('on')) return false;
+    occO.setFromMatrixPosition(ctx.engine.camera.matrixWorld);
+    occD.copy(p).sub(occO);
+    const len = occD.length();
+    if (len < 8) return false;
+    occD.divideScalar(len);
+    const ray = new phys.RAPIER.Ray({ x: occO.x + occD.x * 3, y: occO.y + occD.y * 3, z: occO.z + occD.z * 3 }, { x: occD.x, y: occD.y, z: occD.z });
+    try {
+      return !!phys.world.castRay(ray, len - 6, true, undefined, OCC_RAYS);
+    } catch {
+      return false;
+    }
+  }
+  function placePrompt(a) {
+    const cam = ctx.engine.camera;
+    const gy = a.y ?? (ctx.world?.groundHeight?.(a.x, a.z) ?? 0) + 2.15;
+    tmpV.set(a.x, gy, a.z);
+    tmpV2.copy(tmpV).applyMatrix4(cam.matrixWorldInverse);
+    tmpV.project(cam);
+    const x = (tmpV.x * 0.5 + 0.5) * screenW, y = (-tmpV.y * 0.5 + 0.5) * screenH;
+    const vis = tmpV2.z < 0 && x > 40 && x < screenW - 40 && y > 40 && y < screenH * 0.8;
+    toggleClass(el.prompt, 'hid', !vis);
+    if (vis) setStyle(el.prompt, 'transform', `translate3d(${x.toFixed(1)}px, ${y.toFixed(1)}px, 0) translate(-50%, -100%)`);
   }
 
   function pollPadGameplay() {
@@ -829,6 +893,8 @@ export function createUI(ctx) {
   }
 
   ui.update = (dt) => {
+    pumpStills();
+    if (st.toastQ.length) tickToasts(dt || 0);
     if (title.active) title.update(dt);
     if (ui.state === 'play' && ui.touchMode) touch.update(!!ctx.vehicles?.current);
   };
@@ -883,8 +949,9 @@ export function createUI(ctx) {
         const s = pl.stamina;
         sta = typeof s === 'number' ? (s > 1 ? s / (pl.maxStamina || 100) : s) : 1;
       }
-      minimap.setBars(hp, sta);
+      minimap.setBars(hp, sta, !!pose.vehicle);
       if (st.promptKey) renderPrompt();
+      st.wmOcc = markerOccluded();
       const locked = !!document.pointerLockElement;
       toggleClass(el.lockhint, 'on', !locked && !ui.touchMode && !capture && !ctx.vehicles?.current && st.t > 0.5);
       toggleClass(el.sub, 'size-s', ui.settings.get('subtitleSize') === 'small');
@@ -893,6 +960,18 @@ export function createUI(ctx) {
     updateMoney(dt);
     updateSpeedo(pose, dt);
     updateWorldMarker(pose);
+    if (st.promptKey) {
+      const talk = /^talk\b/i.test(st.promptText || '');
+      const tt = talk ? ctx.missions?.talkTarget : null;
+      // talk target y is the NPC's feet: float the prompt just above the head
+      const at = st.promptAt || (tt && typeof tt.x === 'number' ? { x: tt.x, z: tt.z, y: (typeof tt.y === 'number' ? tt.y : ctx.world?.groundHeight?.(tt.x, tt.z) ?? 0) + 2.1 } : null);
+      toggleClass(el.prompt, 'pinned', !!at);
+      if (at) placePrompt(at);
+      else {
+        toggleClass(el.prompt, 'hid', talk); // a talk prompt with no one to talk to stays hidden
+        setStyle(el.prompt, 'transform', '');
+      }
+    }
     const mph = Math.abs(pose.vehicle?.speedMph ?? st.demoSpeed?.speedMph ?? 0);
     minimap.draw(
       {

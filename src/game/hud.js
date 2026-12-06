@@ -213,6 +213,15 @@ export function createHud(ctx) {
         if (key === uiObjKey) return;
         uiObjKey = key;
         ui.objective(text || null, text ? { title } : {});
+        if (!text) {
+          // ui.objective(null) hides via a cached toggleClass that can miss a card shown by a direct
+          // classList.add (objective → clear → objective → clear); make sure the card really hides.
+          const card = document.querySelector('.wf-obj');
+          if (card) {
+            card.classList.remove('on');
+            card._wfc_on = false;
+          }
+        }
         return;
       }
       if (!info) {
