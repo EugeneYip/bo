@@ -1482,8 +1482,8 @@ export async function createPeds(ctx) {
       }
     }
     if (camNear(p)) {
-      for (const [qx, qz, rr] of [[CAM.x, CAM.z, 1.4], CAM.seg ? [CAM.qx, CAM.qz, 1.1] : null]) {
-        if (rr == null) continue;
+      // (a null entry here used to throw "not iterable" every frame while driving past peds)
+      for (const [qx, qz, rr] of CAM.seg ? [[CAM.x, CAM.z, 1.4], [CAM.qx, CAM.qz, 1.1]] : [[CAM.x, CAM.z, 1.4]]) {
         const ox = p.x - qx, oz = p.z - qz, dd = Math.hypot(ox, oz);
         if (dd < rr && dd > 1e-4) {
           sx += (ox / dd) * (rr - dd) * 3;
