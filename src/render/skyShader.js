@@ -94,42 +94,70 @@ vec3 horizonFog(vec3 dir) {
 	return uHorizon + uHorizonSun * (pow(mu, 4.0) * 0.42 + pow(mu, 32.0) * 1.2);
 }
 
-// fair-weather cumulus layer; returns rgb (premultiplied) + alpha
+// fair-weather cumulus / stratocumulus layer; returns rgb (premultiplied) + alpha.
+// Shapes come from rotated worley cells (puffy cumulus heads) clustered by a low-frequency
+// coverage field, and their margins are eroded by an in-shader value-noise fbm (crisp
+// cauliflower edges rather than magnified, brush-like texture blur). Every octave is rotated
+// differently so no direction dominates (no parallel streaks).
 const mat2 CR1 = mat2(0.8, 0.6, -0.6, 0.8);
+const mat2 CR2 = mat2(0.28, -0.96, 0.96, 0.28);
+const mat2 CR3 = mat2(-0.5, 0.866, -0.866, -0.5);
+float hash12(vec2 p) {
+	vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+	p3 += dot(p3, p3.yzx + 33.33);
+	return fract((p3.x + p3.y) * p3.z);
+}
+float vnoise(vec2 p) {
+	vec2 i = floor(p), f = fract(p);
+	vec2 u = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
+	return mix(mix(hash12(i), hash12(i + vec2(1.0, 0.0)), u.x), mix(hash12(i + vec2(0.0, 1.0)), hash12(i + vec2(1.0, 1.0)), u.x), u.y);
+}
+float cloudDetail(vec2 p) {
+	float s = vnoise(p) * 0.5;
+	p = CR1 * p * 2.07 + 3.1;
+	s += vnoise(p) * 0.27;
+	p = CR3 * p * 2.11 - 1.3;
+	s += vnoise(p) * 0.15;
+	p = CR2 * p * 2.03 + 7.7;
+	s += vnoise(p) * 0.08;
+	return s;
+}
+float cloudBase(vec2 p) {
+	// low-frequency domain warp: bent, irregular cloud streets instead of a regular lattice
+	vec2 w = vec2(texture2D(tNoise, CR3 * p * 0.061 + 0.37).g, texture2D(tNoise, CR1 * p * 0.057 - 0.21).r) - 0.5;
+	p += w * 1.1;
+	float field = texture2D(tNoise, CR1 * p * 0.041 + 0.61).r;
+	float cells = texture2D(tNoise, CR2 * p * 0.2 + 0.13).b;
+	float cells2 = texture2D(tNoise, CR3 * p * 0.46 + 0.42).b;
+	return cells * 0.52 + cells2 * 0.26 + (field - 0.5) * 0.62 - 0.0;
+}
 float cloudField(vec2 p) {
-	// low-frequency domain warp breaks up the texture tiling
-	vec2 w = vec2(texture2D(tNoise, p * 0.071 + 0.37).g, texture2D(tNoise, p * 0.063 - 0.21).a) - 0.5;
-	p += w * 0.75;
-	float mask = texture2D(tNoise, CR1 * p * 0.19 + 0.13).r;
-	// very low-frequency coverage: clustered cloud fields and wide clear gaps instead of evenly spaced puffs
-	float field = texture2D(tNoise, p * 0.043 + 0.61).g;
-	float cell = texture2D(tNoise, p * 0.83).b;
-	float det = texture2D(tNoise, CR1 * p * 2.1 + 0.31).g;
-	float fine = texture2D(tNoise, p * 5.7 - 0.17).a;
-	float base = mask * 0.5 + cell * 0.3 + (field - 0.5) * 0.42 + 0.02;
-	// gentle billowy erosion of the margins (strong erosion tears clouds into sprite-like scraps)
-	return base + (det * 0.11 + fine * 0.04 - 0.075) * (1.25 - base);
+	float b = cloudBase(p);
+	return b + (cloudDetail(p * 2.6) - 0.5) * 0.3;
 }
 vec4 cumulus(vec3 dir, float cosSun) {
 	if (dir.y <= 0.0) return vec4(0.0);
-	float t = 2.0 / (dir.y + 0.1);
-	vec2 p = dir.xz * t * 0.13 + uWind * uTime;
+	// flat layer seen in perspective: features foreshorten toward the horizon, never smear
+	float t = 1.0 / (dir.y + 0.045);
+	vec2 p = dir.xz * t * 0.26 + uWind * uTime;
 	float n = cloudField(p);
 	// clouds bank up toward the horizon (long sight lines through the layer)
 	float lo = 1.0 - uCloudCover - 0.05 * (1.0 - smoothstep(0.03, 0.32, dir.y));
-	float d = smoothstep(lo, lo + 0.26 + uOvercast * 0.35, n);
+	float d = smoothstep(lo, lo + 0.13 + uOvercast * 0.4, n);
 	if (d <= 0.001) return vec4(0.0);
-	// short light march toward the sun: lit tops / edges, shadowed cores and undersides
-	vec2 sstep = normalize(uSunDir.xz + 1e-5) * (0.035 + (1.0 - abs(uSunDir.y)) * 0.05);
+	// short light march toward the sun on the base shape: lit tops / edges, shadowed cores
+	vec2 sstep = normalize(uSunDir.xz + 1e-5) * (0.05 + (1.0 - abs(uSunDir.y)) * 0.07);
 	float od = 0.0;
-	for (int i = 1; i <= 3; i++) od += max(cloudField(p + sstep * float(i)) - lo, 0.0);
+	for (int i = 1; i <= 3; i++) od += max(cloudBase(p + sstep * float(i)) - lo, 0.0);
 	float thick = max(n - lo, 0.0);
-	float light = exp(-od * 4.5 * uCloudDensity) * (1.0 - uOvercast * 0.6);
-	float powder = 1.0 - exp(-thick * 9.0);
-	float core = smoothstep(0.0, 0.35, thick);
+	float light = exp(-od * 4.0 * uCloudDensity) * (1.0 - uOvercast * 0.6);
+	float powder = 1.0 - exp(-thick * 10.0);
+	float core = smoothstep(0.0, 0.3, thick);
 	float silver = (pow(max(cosSun, 0.0), 6.0) * 1.4 + pow(max(cosSun, 0.0), 48.0) * 4.0) * (1.0 - d * 0.6);
-	vec3 col = uCloudAmb * mix(1.05, 0.6, core) * (0.75 + 0.25 * dir.y) + uCloudSun * (light * (0.25 + 1.1 * powder) + silver * light);
-	float a = d * smoothstep(0.015, 0.14, dir.y);
+	// flat grey-blue bases overhead, brighter sun-facing flanks toward the horizon
+	float side = 1.0 - smoothstep(0.05, 0.5, dir.y);
+	vec3 col = uCloudAmb * mix(1.08, 0.58, core * (1.0 - side * 0.4)) * (0.78 + 0.22 * dir.y) + uCloudSun * (light * (0.22 + 1.15 * powder) * (0.8 + 0.35 * side) + silver * light);
+	float a = d * smoothstep(0.012, 0.11, dir.y);
 	return vec4(col * a, a);
 }
 
@@ -137,14 +165,15 @@ vec4 cirrus(vec3 dir, float cosSun) {
 	if (dir.y <= 0.0 || uCirrus <= 0.0) return vec4(0.0);
 	float t = 9.0 / (dir.y + 0.03);
 	vec2 p = dir.xz * t * 0.008 + uWind * uTime * 0.5;
-	// streaks stretched along the wind
-	mat2 r = mat2(0.94, 0.34, -0.34, 0.94);
-	vec2 q = r * p;
-	q += (vec2(texture2D(tNoise, p * 0.05 + 0.3).g, texture2D(tNoise, p * 0.045 + 0.6).r) - 0.5) * 0.45;
-	float n = texture2D(tNoise, q * vec2(0.8, 1.5)).g * 0.65 + texture2D(tNoise, q * vec2(2.2, 3.4) + 0.2).a * 0.35;
-	float m = texture2D(tNoise, p * 0.25 + 0.7).r;
-	float d = smoothstep(0.55, 0.9, n) * smoothstep(0.42, 0.78, m) * uCirrus;
-	float a = d * smoothstep(0.08, 0.35, dir.y) * 0.4;
+	// faint high wisps; their orientation wanders across the sky (no parallel streak pattern)
+	float ang = (texture2D(tNoise, p * 0.035 + 0.3).r - 0.5) * 3.2;
+	vec2 cs = vec2(cos(ang), sin(ang));
+	vec2 q = mat2(cs.x, cs.y, -cs.y, cs.x) * p;
+	q += (vec2(texture2D(tNoise, p * 0.05 + 0.3).g, texture2D(tNoise, p * 0.045 + 0.6).r) - 0.5) * 0.6;
+	float n = texture2D(tNoise, q * vec2(0.9, 1.25)).g * 0.6 + texture2D(tNoise, CR1 * q * 2.6 + 0.2).a * 0.4;
+	float m = texture2D(tNoise, CR3 * p * 0.25 + 0.7).r;
+	float d = smoothstep(0.58, 0.9, n) * smoothstep(0.45, 0.8, m) * uCirrus;
+	float a = d * smoothstep(0.1, 0.4, dir.y) * 0.26;
 	vec3 col = uCirrusColor * (1.0 + pow(max(cosSun, 0.0), 8.0) * 2.0) + uCloudAmb * 0.4;
 	return vec4(col * a, a);
 }

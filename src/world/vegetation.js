@@ -711,6 +711,22 @@ const CLEARINGS = [
   { x: -330, z: 72, r: 16 }, // lagoon south lawn overlook
 ];
 
+// view corridors kept as open lawn (a = viewer end, b = landmark end; half-width w0 -> w1)
+const CORRIDORS = [
+  { a: { x: 120, z: -30 }, b: { x: 75, z: -190 }, w0: 7, w1: 17 }, // across the Common to the State House
+  { a: { x: 118, z: 108 }, b: { x: 155, z: 95 }, w0: 5, w1: 12 }, // Parkman Bandstand from the lawn
+];
+function inCorridor(x, z) {
+  for (const c of CORRIDORS) {
+    const dx = c.b.x - c.a.x, dz = c.b.z - c.a.z, L2 = dx * dx + dz * dz;
+    const t = ((x - c.a.x) * dx + (z - c.a.z) * dz) / L2;
+    if (t < -0.05 || t > 1.05) continue;
+    const tc = Math.min(1, Math.max(0, t));
+    if (Math.hypot(x - c.a.x - dx * tc, z - c.a.z - dz * tc) < c.w0 + (c.w1 - c.w0) * tc) return true;
+  }
+  return false;
+}
+
 // ----------------------------------------------------------------------------- main
 export function createVegetation(ctx) {
   const { scene, camera } = ctx.engine;
@@ -808,6 +824,9 @@ export function createVegetation(ctx) {
       if (PATHS.some((p) => distToSegment(x, z, p[0], p[1]) < 3.8)) continue;
       if (CLEARINGS.some((c) => Math.hypot(x - c.x, z - c.z) < c.r)) continue;
       if (landmarkClear.some((c) => Math.hypot(x - c.x, z - c.z) < c.r)) continue;
+      if (inCorridor(x, z)) continue;
+      // lighter canopy around the bandstand lawn (keeps its views open and under budget)
+      if (park.id === 'common' && Math.hypot(x - 155, z - 95) < 65 && hash2(Math.floor(x), Math.floor(z), 57) < 0.45) continue;
       // open lawns: low-frequency noise thins trees in patches
       const lawn = hash2(Math.floor(x / 40), Math.floor(z / 40), 9);
       if (park.id === 'common' && lawn < 0.28) continue;

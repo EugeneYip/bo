@@ -249,7 +249,7 @@ void mainImage(const in vec4 inputColor, const in vec2 uv, const in float depth,
 		w *= 0.965;
 		p += d;
 	}
-	float fall = exp(-length((uSunUv - uv) * vec2(uAspect, 1.0)) * 1.8);
+	float fall = exp(-length((uSunUv - uv) * vec2(uAspect, 1.0)) * 3.2);
 	outputColor = vec4(uShaftColor * (acc / float(N)) * fall * uStrength, 0.0);
 }`;
 
@@ -409,7 +409,7 @@ export function createPost(ctx) {
     const ay = _cr.y * tx, by = _cu.y * ty;
     shaftU.get('uHz').value.set(2 * ay, 2 * by, _cf.y - ay - by);
     const c = ctx.sky.sunColor;
-    shaftU.get('uShaftColor').value.set(c.r, c.g, c.b).multiplyScalar(0.55);
+    shaftU.get('uShaftColor').value.set(c.r, c.g, c.b).multiplyScalar(0.34);
   }
   const api = {
     name: 'post',
@@ -454,8 +454,9 @@ export function createPost(ctx) {
       api.grade.shadowTint.set(0.98, 1.0, 1.03).lerp(new THREE.Vector3(0.94, 0.98, 1.07), n);
       gradeU.get('uSaturation').value = 1.04 + golden * 0.04 - n * 0.06;
       // daytime: only the sun disc and true hot spots bloom (no halos on sunlit clear-coat)
-      bloom.intensity = 0.24 + n * 0.76;
-      bloom.luminanceMaterial.threshold = 3.2 - n * 2.35;
+      // low golden sun: higher threshold and less spread, so the disc doesn't wash a third of the frame
+      bloom.intensity = (0.24 - golden * 0.08) * (1 - n) + n;
+      bloom.luminanceMaterial.threshold = (3.2 + golden * 1.6) * (1 - n) + n * 0.85;
       updateShafts(el, n);
       // metering: looking into a low sun, expose for the bright sky so the skyline reads as a
       // contrasty silhouette and the sunset keeps its colour (instead of a washed haze)
