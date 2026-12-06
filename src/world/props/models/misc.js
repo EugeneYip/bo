@@ -40,7 +40,7 @@ export function buildFencePanel(lod = 0, variant = 0) {
     // decorative rings between the rails
     for (let i = 0; i < n - 1; i += 2) {
       const x = -L / 2 + (L / n) * (i + 1);
-      k.torus(0.045, 0.008, iron, 3, 10, x, 0.38, 0, null);
+      k.torus(0.045, 0.008, iron, 3, 7, x, 0.38, 0, null);
     }
   }
   return k.build();
@@ -98,6 +98,73 @@ export function buildGatePillar(lod = 0) {
       for (const s of [-1, 1]) k.box(sz ? 0.05 : 0.03, 1.1, sz ? 0.03 : 0.05, trim, sx * o + Math.abs(sz) * s * 0.18, 1.17, sz * o + Math.abs(sx) * s * 0.18);
     }
   }
+  return k.build();
+}
+
+/** Curbside pile of tied plastic trash bags (about 1.1 x 0.7 m). */
+export function buildTrashBags(lod = 0) {
+  const k = new Kit();
+  const bags = [
+    [-0.32, 0.05, 0.3, 0x141516, 0.0], [0.08, -0.08, 0.34, 0x18191a, 1.1], [0.42, 0.12, 0.26, 0xd9d9d2, 2.3],
+    [-0.05, 0.22, 0.24, 0x1c1d1e, 3.4], [0.2, 0.15, 0.22, 0x101112, 4.6],
+  ];
+  const n = lod === 0 ? bags.length : 3;
+  for (let b = 0; b < n; b++) {
+    const [x, z, r, col, seed] = bags[b];
+    const g = new THREE.SphereGeometry(r, lod === 0 ? 10 : 6, lod === 0 ? 8 : 4);
+    const p = g.attributes.position;
+    for (let i = 0; i < p.count; i++) {
+      const vx = p.getX(i), vy = p.getY(i), vz = p.getZ(i);
+      // lumpy, settled bag: flattened bottom, creases from a cheap deterministic wobble
+      const w = 1 + 0.12 * Math.sin(vx * 17 + seed) * Math.cos(vz * 13 + seed * 2) + 0.06 * Math.sin(vy * 23 + seed);
+      p.setXYZ(i, vx * w * 1.05, Math.max(vy * 0.85, -r * 0.55) * w, vz * w);
+    }
+    g.computeVertexNormals();
+    const bag = col > 0x808080 ? { color: col, rough: 0.55, metal: 0, grime: 0.7 } : { color: col, rough: 0.28, metal: 0, grime: 0.5 };
+    k.add(g, bag, T(x, r * 0.55, z));
+    if (lod === 0) k.add(new THREE.ConeGeometry(r * 0.22, r * 0.5, 5), bag, T(x, r * 1.25, z));
+  }
+  return k.build();
+}
+
+/** Generic bronze standing figure in a frock coat on a granite plinth; faces -z. */
+export const STATUE = { plinth: 2.05 };
+export function buildStatue(lod = 0) {
+  const k = new Kit();
+  const hi = lod === 0;
+  const seg = hi ? 20 : 8;
+  const g = surf(S.graniteBlock, { color: 0xa8a49c, grime: 4.6 });
+  const trim = surf(S.granite, { color: 0xb2aea6 });
+  const dark = surf(S.graniteDark, { color: 0x77736d, grime: 2.8 });
+  k.boxB(1.9, 0.4, 1.9, dark, 0, -0.15, 0);
+  k.boxB(1.6, 0.16, 1.6, trim, 0, 0.25, 0);
+  k.boxB(1.3, 1.36, 1.3, g, 0, 0.41, 0);
+  k.boxB(1.52, 0.12, 1.52, trim, 0, 1.77, 0);
+  k.boxB(1.42, 0.16, 1.42, trim, 0, 1.89, 0);
+  const bronze = { color: 0x4d4a36, rough: 0.42, metal: 0.7, grime: 0.9 };
+  const patina = { color: 0x4f6e5c, rough: 0.55, metal: 0.35, grime: 0.8 };
+  k.box(0.62, 0.4, 0.03, bronze, 0, 1.1, -0.665); // blank bronze tablet
+  const y0 = STATUE.plinth;
+  k.boxB(0.75, 0.08, 0.6, bronze, 0, y0, 0); // bronze base slab
+  // legs and shoes
+  for (const sx of [-1, 1]) {
+    k.cyl(0.075, 0.085, 0.62, bronze, hi ? 10 : 6, sx * 0.11, y0 + 0.08, sx * 0.04);
+    k.box(0.12, 0.08, 0.26, bronze, sx * 0.11, y0 + 0.12, sx * 0.04 - 0.06);
+  }
+  // frock coat (lathe) with patina streaks on the shoulders
+  k.lathe([[0.27, y0 + 0.62], [0.25, y0 + 0.75], [0.2, y0 + 1.05], [0.19, y0 + 1.2], [0.22, y0 + 1.4], [0.24, y0 + 1.5, 1], [0.16, y0 + 1.6], [0.07, y0 + 1.64]], bronze, seg);
+  k.lathe([[0.22, y0 + 1.36], [0.245, y0 + 1.47, 1], [0.17, y0 + 1.58], [0.0, y0 + 1.62]], patina, seg);
+  // head on a collar
+  k.cyl(0.06, 0.07, 0.08, bronze, hi ? 10 : 6, 0, y0 + 1.62);
+  k.sphere(0.115, bronze, hi ? 14 : 8, hi ? 10 : 6, 0, y0 + 1.8, -0.01, [0.92, 1.08, 1]);
+  k.sphere(0.118, patina, hi ? 12 : 6, hi ? 6 : 4, 0, y0 + 1.84, 0.01, [0.95, 0.6, 1]);
+  // one arm at the side, one across the chest holding a rolled document
+  const V = (x, y, z) => new THREE.Vector3(x, y, z);
+  k.rod(V(0.24, y0 + 1.48, 0), V(0.29, y0 + 1.1, 0.02), 0.06, bronze, hi ? 8 : 5);
+  k.rod(V(0.29, y0 + 1.1, 0.02), V(0.27, y0 + 0.86, -0.02), 0.05, bronze, hi ? 8 : 5);
+  k.rod(V(-0.24, y0 + 1.48, 0), V(-0.24, y0 + 1.16, -0.1), 0.06, bronze, hi ? 8 : 5);
+  k.rod(V(-0.24, y0 + 1.16, -0.1), V(0.02, y0 + 1.24, -0.2), 0.05, bronze, hi ? 8 : 5);
+  k.add(new THREE.CylinderGeometry(0.035, 0.035, 0.34, hi ? 8 : 5).rotateZ(Math.PI / 2 - 0.3), patina, T(0.08, y0 + 1.27, -0.22));
   return k.build();
 }
 

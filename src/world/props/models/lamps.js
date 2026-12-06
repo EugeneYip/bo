@@ -21,7 +21,7 @@ function fluted(rBot, rTop, y0, y1, flutes, seg, depth = 0.08) {
   for (let i = 0; i < p.count; i++) {
     const x = p.getX(i), z = p.getZ(i);
     const phi = Math.atan2(x, z);
-    const f = Math.pow(Math.max(0, Math.cos(phi * flutes)), 2);
+    const f = Math.pow(Math.max(0, Math.cos(phi * flutes)), 6); // narrow grooves, flat lands
     const k = 1 - depth * f;
     p.setXYZ(i, x * k, p.getY(i), z * k);
   }
@@ -71,7 +71,12 @@ export function buildAcorn(lod = 0) {
     for (const a of [0.8, 2.4, 3.9, 5.5]) k.cyl(0.018, 0.022, 0.03, S.darkSteel, 6, Math.sin(a) * 0.23, 0.13, Math.cos(a) * 0.23);
   }
   // fluted shaft
-  if (lod === 0) k.add(fluted(0.105, 0.078, 0.88, 3.28, 8, 40, 0.1), iron);
+  if (lod === 0) {
+    k.add(fluted(0.105, 0.078, 0.88, 3.28, 12, 72, 0.17), iron);
+    // banded collars at the shaft foot and two-thirds up (Washington-style post)
+    k.lathe([[0.1, 0.88], [0.122, 0.9], [0.122, 0.95], [0.108, 0.98], [0.1, 1.0]], iron, seg);
+    k.lathe([[0.088, 2.3], [0.106, 2.32], [0.106, 2.38], [0.096, 2.4], [0.106, 2.42], [0.106, 2.46], [0.088, 2.48]], iron, seg);
+  }
   else k.cyl(0.078, 0.105, 2.4, iron, seg, 0, 0.88);
   // collar + ladder rest crossbar
   k.lathe([[0.075, 3.26], [0.1, 3.28], [0.1, 3.34], [0.085, 3.37], [0.085, 3.42], [0.11, 3.45], [0.11, 3.5], [0.075, 3.53]], iron, seg);

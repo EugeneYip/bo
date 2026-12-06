@@ -16,6 +16,10 @@ export const PROP_UNIFORMS = {
   uLampGain: { value: 4.2 },
   uSignalGain: { value: 3.4 },
   uSkyColor: { value: new THREE.Color(0.55, 0.68, 0.85) },
+  // occluder fade: props between the camera and the player, close to the lens, dither out
+  uFadeCam: { value: new THREE.Vector3() },
+  uFadeTgt: { value: new THREE.Vector3() },
+  uFadeOn: { value: 0 },
 };
 
 const NOISE_GLSL = /* glsl */ `
@@ -63,6 +67,7 @@ export function createPropMaterial({ state = false, transparent = false, name = 
 attribute vec4 surf;
 varying vec4 vSurf;
 varying vec3 vObj;
+varying vec3 vPropW;
 varying float vSeed;
 #ifdef PROP_STATE
 attribute float iState;
@@ -75,8 +80,10 @@ varying float vState;
 vSurf = surf;
 vObj = position;
 #ifdef USE_INSTANCING
+vPropW = (modelMatrix * instanceMatrix * vec4(transformed, 1.0)).xyz;
 vSeed = fract(sin(dot(instanceMatrix[3].xz, vec2(12.9898, 78.233))) * 43758.5453);
 #else
+vPropW = (modelMatrix * vec4(transformed, 1.0)).xyz;
 vSeed = 0.5;
 #endif
 #ifdef PROP_STATE
@@ -93,9 +100,15 @@ uniform vec3 uLampColor;
 uniform float uLampGain;
 uniform float uSignalGain;
 uniform vec3 uSkyColor;
+uniform vec3 uFadeCam;
+uniform vec3 uFadeTgt;
+uniform float uFadeOn;
 varying vec4 vSurf;
 varying vec3 vObj;
+varying vec3 vPropW;
 varying float vSeed;
+float pBayer2(vec2 a) { a = floor(a); return fract(dot(a, vec2(0.5, a.y * 0.75))); }
+float pBayer4(vec2 a) { return pBayer2(0.5 * a) * 0.25 + pBayer2(a); }
 #ifdef PROP_STATE
 varying float vState;
 #endif
@@ -104,6 +117,16 @@ ${NOISE_GLSL}`,
       .replace(
         '#include <color_fragment>',
         /* glsl */ `#include <color_fragment>
+if (uFadeOn > 0.5) {
+  vec2 fSeg = uFadeTgt.xz - uFadeCam.xz;
+  float fL2 = max(dot(fSeg, fSeg), 1e-4);
+  vec2 fD = vPropW.xz - uFadeCam.xz;
+  float fT = dot(fD, fSeg) / fL2;
+  float fLat = length(fD - fSeg * clamp(fT, 0.0, 1.0));
+  float fade = (1.0 - smoothstep(0.75, 1.5, fLat)) * (1.0 - smoothstep(2.6, 3.8, length(fD)))
+             * step(-0.35, fT * sqrt(fL2)) * step(fT, 0.9);
+  if (fade * 0.9 > pBayer4(gl_FragCoord.xy) + 0.02) discard;
+}
 float pStone = step(1.5, vSurf.w);
 float pMason = step(3.5, vSurf.w);
 float grime = vSurf.w - 2.0 * pStone - 2.0 * pMason;
