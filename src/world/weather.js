@@ -112,6 +112,7 @@ export function createWeather(ctx) {
 
   // ------------------------------------------------------------------ wet surfaces
   const patched = new WeakSet();
+  const tideU = { value: ctx.world?.waterLevel ?? -1.2 };
   let lastScan = -1e9;
   function patchMaterial(m) {
     if (patched.has(m) || m.userData?.noWet || !(m.isMeshStandardMaterial || m.isMeshPhysicalMaterial)) return;
@@ -122,13 +123,27 @@ export function createWeather(ctx) {
     m.onBeforeCompile = (shader, renderer) => {
       if (prev) prev.call(m, shader, renderer);
       shader.uniforms.uWfbWet = wetU;
+      shader.uniforms.uWfbTide = tideU;
       shader.uniforms.tWfbNoise = { value: noise };
       shader.fragmentShader = shader.fragmentShader
-        .replace('void main() {', 'uniform float uWfbWet;\nuniform sampler2D tWfbNoise;\nvoid main() {')
+        .replace('void main() {', 'uniform float uWfbWet;\nuniform float uWfbTide;\nuniform sampler2D tWfbNoise;\nvoid main() {')
         .replace(
           '#include <normal_fragment_maps>',
           `#include <normal_fragment_maps>
 	#ifdef USE_FOG
+	{
+		// tide line: seawalls, piers and embankments are dark, glossy and a little green just
+		// above the waterline (always on; ground and streets sit well above it)
+		vec3 wfbT = vFogOffset + cameraPosition;
+		float wfbTn = texture2D(tWfbNoise, wfbT.xz * 0.11 + wfbT.y * 0.3).r;
+		float wfbTide = 1.0 - smoothstep(0.35, 0.95, wfbT.y - uWfbTide + (wfbTn - 0.5) * 0.3);
+		wfbTide *= step(uWfbTide - 0.6, wfbT.y);
+		if (wfbTide > 0.0) {
+			float wfbAlgae = 1.0 - smoothstep(0.0, 0.3, wfbT.y - uWfbTide + (wfbTn - 0.5) * 0.15);
+			diffuseColor.rgb *= mix(vec3(1.0), mix(vec3(0.55, 0.52, 0.48), vec3(0.32, 0.38, 0.26), wfbAlgae), wfbTide);
+			roughnessFactor = mix(roughnessFactor, 0.28, wfbTide * 0.85);
+		}
+	}
 	if (uWfbWet > 0.001) {
 		vec3 wfbWorld = vFogOffset + cameraPosition;
 		vec3 wfbN = inverseTransformDirection(normal, viewMatrix);
