@@ -140,7 +140,8 @@ export function createTraffic(ctx, vs) {
   function spawnAt(lane, s, type, v0 = null) {
     const r = new RNG(`tcar-${uid}`);
     const pk = pickPaint(r, type);
-    const plate = r.int(0, 7), dirt = r.float(0, 0.35);
+    r.int(0, 7); // (keeps the paint / dirt sequence of earlier builds)
+    const plate = vs.nextPlate(), dirt = r.float(0, 0.35);
     let car = pool.get(type)?.pop();
     if (car) {
       vs.cars.add(car);
@@ -355,6 +356,13 @@ export function createTraffic(ctx, vs) {
           queueTail.set(lane, s - half - rng.float(1.6, 3.0));
           net.sample(lane, s, _p);
         }
+      }
+      // a lane segment can run well past the sample ring: keep the car inside the live band, and never
+      // where it would at once be recycled (far behind), so top-ups do not churn spawn -> despawn
+      {
+        const fx = _p.x - f.x, fz = _p.z - f.z, fd = Math.hypot(fx, fz);
+        if (fd > R_SPAWN) continue;
+        if (!near && fd > R_SPAWN * 0.6 && fx * -me[8] + fz * -me[10] < -0.5 * fd) continue;
       }
       // keep clear of the player and other cars
       const pv = vs.current;
@@ -649,7 +657,7 @@ export function createTraffic(ctx, vs) {
           if (d > FAR_R * 1.15) why = 'range';
           else if ((!car.nextSeg && car.s >= car.seg.len - 0.5) || car.wait > 40) why = 'stuck';
           else if (farCount > ft) why = 'budget';
-          else if (d > R_SPAWN && rng.bool(0.02)) why = 'recycle';
+          else if (d > R_SPAWN && rng.bool(dt * 0.05)) why = 'recycle';
           if (why && carHidden(car)) despawn(car, why);
           continue;
         }

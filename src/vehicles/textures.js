@@ -66,14 +66,14 @@ const SW_DEF = {
   red: [[0.65, 0.04, 0.05], 0.4, 0],
 };
 
-export function plateText(i) {
-  const r = new RNG(`plate-${i}`);
-  const L = 'ABCDEFGHJKLMNPRSTVWXY';
-  const n = () => String(r.int(0, 9));
-  const l = () => L[r.int(0, L.length - 1)];
-  const forms = [() => `${n()}${l()}${l()} ${n()}${n()}${n()}`, () => `${n()}${n()}${l()} ${l()}${n()}${n()}`, () => `${l()}${l()}${n()} ${n()}${n()}${l()}`, () => `${n()}${n()}${n()} ${l()}${l()}${n()}`];
-  return forms[r.int(0, forms.length - 1)]();
-}
+// Licence plates are composed per instance in the detail shader: cell 0 holds a blank
+// Massachusetts-style plate, plate cells 1-2 hold the 31 glyphs (0-9 then PLATE_LETTERS, 8 x 2 per
+// cell), and aMisc.x carries a plate code in [0, PLATE_CODES) that the shader decodes to 3 digits,
+// 3 letters and one of 4 layouts. Codes come from a counter through a bijection, so no two live cars
+// ever share a plate.
+export const PLATE_LETTERS = 'ABCDEFGHJKLMNPRSTVWXY';
+export const PLATE_CODES = 1000 * 21 * 21 * 21;
+export const plateCode = (n) => (n * 7919 + 104729) % PLATE_CODES;
 
 const _detail = {};
 /** Detail atlas; K = 2 draws the same 1024-unit layout at 2048 px (crisper plates / tyre text on desktop). */
@@ -94,8 +94,8 @@ export function detailAtlas(K = 1) {
   q.fillStyle = 'rgb(255,200,0)';
   q.fillRect(0, 0, S, S);
 
-  // --- plates (Massachusetts-style: white, red characters; invented numbers) ---
-  for (let i = 0; i < 8; i++) {
+  // --- plates (Massachusetts-style: white, red characters; invented numbers composed in the shader) ---
+  for (let i = 0; i < 1; i++) {
     const cx = i % 4, cy = Math.floor(i / 4);
     const r = [cx * 0.25, 0.75 + cy * 0.125, cx * 0.25 + 0.25, 0.875 + cy * 0.125];
     const [x, y, w, h] = rect(r);
@@ -115,11 +115,6 @@ export function detailAtlas(K = 1) {
     g.textAlign = 'center';
     g.textBaseline = 'middle';
     g.fillText('Massachusetts', x + w / 2, y + h * 0.2);
-    g.font = `800 ${Math.round(h * 0.54)}px "Barlow Condensed", "Arial Narrow", Arial, sans-serif`;
-    g.fillStyle = 'rgba(60,0,0,0.35)';
-    g.fillText(plateText(i), x + w / 2 + 1.2, y + h * 0.63 + 1.2, w * 0.88);
-    g.fillStyle = '#9c0d16';
-    g.fillText(plateText(i), x + w / 2, y + h * 0.62, w * 0.88);
     g.fillStyle = '#4a4a4a';
     for (const bx of [0.2, 0.8]) {
       g.beginPath();
@@ -128,6 +123,32 @@ export function detailAtlas(K = 1) {
     }
     g.restore();
     orm(r, 0.45, 0.15);
+  }
+  // glyph cells: 32 x 64 units each; the cell spans the plate's text band (0.35-0.89 of its height)
+  for (let gi = 0; gi < 10 + PLATE_LETTERS.length; gi++) {
+    const ch = gi < 10 ? String(gi) : PLATE_LETTERS[gi - 10];
+    const cell = 1 + Math.floor(gi / 16), col = gi % 8, row = Math.floor((gi % 16) / 8);
+    const x = (cell * 0.25 + col * 0.03125) * S, y = (1 - 0.875 + row * 0.0625) * S, w = 0.03125 * S, h = 0.0625 * S;
+    g.save();
+    g.beginPath();
+    g.rect(x, y, w, h);
+    g.clip();
+    g.fillStyle = '#f4f4ef';
+    g.fillRect(x, y, w, h);
+    const grad = g.createLinearGradient(0, y, 0, y + h);
+    grad.addColorStop(0, 'rgba(0,0,0,0.042)');
+    grad.addColorStop(1, 'rgba(0,0,0,0.107)');
+    g.fillStyle = grad;
+    g.fillRect(x, y, w, h);
+    g.font = `800 ${Math.round(h)}px "Barlow Condensed", "Arial Narrow", Arial, sans-serif`;
+    g.textAlign = 'center';
+    g.textBaseline = 'middle';
+    g.fillStyle = 'rgba(60,0,0,0.35)';
+    g.fillText(ch, x + w / 2 + 1.2, y + h * 0.5 + 1.2, w * 0.9);
+    g.fillStyle = '#9c0d16';
+    g.fillText(ch, x + w / 2, y + h * 0.5, w * 0.9);
+    g.restore();
+    orm([cell * 0.25 + col * 0.03125, 0.875 - (row + 1) * 0.0625, cell * 0.25 + (col + 1) * 0.03125, 0.875 - row * 0.0625], 0.45, 0.15);
   }
 
   // --- grilles ---

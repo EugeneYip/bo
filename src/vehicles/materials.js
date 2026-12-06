@@ -4,9 +4,31 @@ import { detailAtlas, lightsAtlas, blobTexture } from './textures.js';
 // Vehicle materials. Per-instance data arrives as InstancedBufferAttributes shared by every part of
 // a (type, LOD) batch:
 //   aPaint vec4  rgb paint colour, a = metalness
-//   aMisc  vec4  x = licence plate cell, y = dirt, z = spare, w = seed
+//   aMisc  vec4  x = licence plate code (see textures.js plateCode), y = dirt, z = fade, w = seed
 //   aLight vec4  x = headlights, y = brake, z = indicator bits (1 L, 2 R), w = misc bits
 //                (1 reverse, 2 police A, 4 police B, 8 roof sign, 16 engine off)
+
+// Per-fragment plate text: 7 slots across the text band (slot 3 is the gap), each picks a glyph cell.
+const PLATE_FS = `varying vec2 vPlUv;
+flat varying float vPlate;
+vec2 plateGlyphUv(vec2 p, float code, vec2 base) {
+  float sx = (p.x - 0.06) / 0.88 * 7.0, sy = (p.y - 0.11) / 0.54;
+  if (sx < 0.0 || sx >= 7.0 || sy < 0.0 || sy >= 1.0) return base;
+  int slot = int(sx);
+  if (slot == 3) return base;
+  int k = slot < 3 ? slot : slot - 1;
+  int c = int(code + 0.5);
+  int L = c / 1000, D = c - L * 1000;
+  int form = (L + D) % 4;
+  int mask = form == 0 ? 14 : form == 1 ? 44 : form == 2 ? 19 : 56; // bit k set: letter
+  bool isL = ((mask >> k) & 1) == 1;
+  int idx = 0;
+  for (int j = 0; j < 5; j++) if (j < k && (((mask >> j) & 1) == 1) == isL) idx++;
+  int gl = isL ? 10 + (idx == 0 ? L % 21 : idx == 1 ? (L / 21) % 21 : L / 441) : (idx == 0 ? D / 100 : idx == 1 ? (D / 10) % 10 : D % 10);
+  int cell = 1 + gl / 16, col = gl % 8, row = (gl % 16) / 8;
+  return vec2(float(cell) * 0.25 + (float(col) + fract(sx)) * 0.03125, 0.875 - float(row + 1) * 0.0625 + sy * 0.0625);
+}
+`;
 
 const PAINT_VS = [
   'attribute vec4 aPaint;\nattribute vec4 aMisc;\nvarying vec4 vPaint;\nvarying vec4 vMisc;\n',
@@ -146,17 +168,24 @@ gl_FragColor = vec4(outgoingLight, mix(diffuseColor.a, 0.98, vfres));`]],
   mats.detail = new THREE.MeshStandardMaterial({ map: detail.map, roughnessMap: detail.orm, metalnessMap: detail.orm, roughness: 1, metalness: 1, vertexColors: true, envMapIntensity: 1.0 });
   mats.detail.onBeforeCompile = (sh) => {
     inject(sh, {
-      vsHead: 'attribute vec4 aMisc;\nattribute vec4 aLight;\n',
-      replace: [['vs', '#include <begin_vertex>', `#include <begin_vertex>
+      vsHead: 'attribute vec4 aMisc;\nattribute vec4 aLight;\nvarying vec2 vPlUv;\nflat varying float vPlate;\n',
+      fsHead: PLATE_FS,
+      replace: [['fs', '#include <map_fragment>', `#ifdef USE_MAP
+  vec2 mUv = vMapUv;
+  if (vPlUv.x > -0.5) mUv = plateGlyphUv(vPlUv, vPlate, vMapUv);
+  vec4 sampledDiffuseColor = textureGrad(map, mUv, dFdx(vMapUv), dFdy(vMapUv));
+  diffuseColor *= sampledDiffuseColor;
+#endif`], ['vs', '#include <begin_vertex>', `#include <begin_vertex>
 if (uv.y > 1.5 && (mod(floor(aLight.w / 16.0), 2.0) > 0.5 || mod(floor(aLight.w / 32.0), 2.0) > 0.5)) transformed = vec3(0.0);`],
       ['vs', '#include <uv_vertex>', `#include <uv_vertex>
 {
   vec2 dUv = uv;
   if (dUv.y > 1.5) dUv.y -= 2.0;
+  vPlUv = vec2(-1.0);
+  vPlate = aMisc.x;
   if (dUv.x > 1.5) {
     dUv.x -= 2.0;
-    float pc = aMisc.x;
-    dUv += vec2(mod(pc, 4.0) * 0.25, floor(pc / 4.0) * 0.125);
+    vPlUv = vec2(dUv.x / 0.25, (dUv.y - 0.75) / 0.125);
   }
   #ifdef USE_MAP
   vMapUv = dUv;

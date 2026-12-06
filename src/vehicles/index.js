@@ -9,6 +9,7 @@ import { createParked } from './parked.js';
 import { createTraffic } from './traffic.js';
 import { createEffects } from './effects.js';
 import { clamp, lerp, wrapAngle } from './curves.js';
+import { plateCode } from './textures.js';
 
 // Vehicles: procedural models + instanced fleet renderer, player driving (enter/exit, chase camera,
 // effects, audio events), parked cars and AI traffic.
@@ -49,8 +50,11 @@ export function createVehicles(ctx) {
   const cars = new Set();
   const colliderMap = new Map();
   let seed = 1;
+  let plateN = 0;
 
   const vs = {
+    /** A licence plate code no live car shares (textures.js plateCode). */
+    nextPlate: () => plateCode(plateN++),
     models,
     net,
     current: null,
@@ -80,7 +84,7 @@ export function createVehicles(ctx) {
           return vel.set(-Math.sin(car.yaw) * sp, 0, -Math.cos(car.yaw) * sp);
         },
         paint: opts.paint ? [...opts.paint] : [0.7, 0.7, 0.72, 0.4],
-        misc: [opts.plate ?? 0, opts.dirt ?? 0, 0, seed++ % 1000],
+        misc: [opts.plate ?? vs.nextPlate(), opts.dirt ?? 0, 0, seed++ % 1000],
         light: [0, 0, 0, 0],
         matrix: new THREE.Matrix4(),
         quat: new THREE.Quaternion(),
@@ -221,7 +225,7 @@ export function createVehicles(ctx) {
     if (vs.current) exitPlayerVehicle(true);
     const type = TYPES[model] ? model : 'sedan';
     const spec = TYPES[type];
-    const car = vs.makeCar(type, { paint: paint || (type === 'sedan' ? HERO_PAINT : [...spec.colors[0], spec.metallic]), plate: 3, dirt: 0.22 });
+    const car = vs.makeCar(type, { paint: paint || (type === 'sedan' ? HERO_PAINT : [...spec.colors[0], spec.metallic]), dirt: 0.22 });
     car.spawned = true;
     car.x = x;
     car.z = z;
@@ -624,7 +628,7 @@ export function createVehicles(ctx) {
     /** Spawn a stationary display car (used by views / missions). */
     spawnParked({ x, z, heading = 0, model = 'sedan', paint }) {
       const type = TYPES[model] ? model : 'sedan';
-      const c = vs.makeCar(type, { paint: paint || [...TYPES[type].colors[0], TYPES[type].metallic], plate: 5 });
+      const c = vs.makeCar(type, { paint: paint || [...TYPES[type].colors[0], TYPES[type].metallic] });
       c.x = x;
       c.z = z;
       c.y = ctx.world?.groundHeight ? ctx.world.groundHeight(x, z) : 0;

@@ -9,6 +9,7 @@ import { VIEWS } from '../core/views.js';
 // bodies so they can be shunted (and their new pose is remembered) or taken by the player.
 
 const CELL = 50;
+const sm01 = (x) => (x <= 0 ? 0 : x >= 1 ? 1 : x * x * (3 - 2 * x));
 
 export function createParked(ctx, vs) {
   const net = vs.net;
@@ -83,7 +84,7 @@ export function createParked(ctx, vs) {
     const avoid = prev.filter((q) => q.type === type).map((q) => q.key);
     const pk = pickPaint(rng, type, avoid);
     prev = [{ type, key: pk.key }, ...prev].slice(0, 2);
-    const slot = { x, z, yaw, type, paint: pk.paint, plate: rng.int(0, 7), dirt: rng.float(0, 0.5), car: null, gone: false };
+    const slot = { x, z, yaw, type, paint: pk.paint, plate: (rng.int(0, 7), vs.nextPlate()), dirt: rng.float(0, 0.5), car: null, gone: false };
     slots.push(slot);
     const key = `${Math.floor(x / CELL)},${Math.floor(z / CELL)}`;
     if (!grid.has(key)) grid.set(key, []);
@@ -287,7 +288,7 @@ export function createParked(ctx, vs) {
         for (const s of a) {
           if (s.car || s.gone) continue;
           const d = Math.hypot(s.x - f.x, s.z - f.z);
-          if (d < R) cands.push([d, s]);
+          if (d < R * 1.04) cands.push([d, s]);
         }
       }
       cands.sort((a, b) => a[0] - b[0]);
@@ -295,10 +296,11 @@ export function createParked(ctx, vs) {
       for (const [d, s] of cands) {
         if (live.size >= maxCars) break;
         if (pv && Math.hypot(s.x - pv.x, s.z - pv.z) < 7) continue;
-        // inside the fade band a slot appears only while still (almost) fully dissolved, or out of view
-        if (!jumped && d < R * 0.97 && vs.visibleAt && vs.visibleAt(s.x, s.z, TYPES[s.type].L)) continue;
+        // slots are picked up just beyond R (fully dissolved) and fade in as they near; inside the band
+        // a slot appears only while still dissolved (>=99.7% at 0.99R), or out of view
+        if (!jumped && d < R * 0.99 && vs.visibleAt && vs.visibleAt(s.x, s.z, TYPES[s.type].L)) continue;
         spawn(s);
-        if (api.log && !jumped) api.log.push({ ev: 'spawn', d: Math.round(d), inView: vs.visibleAt ? vs.visibleAt(s.x, s.z, TYPES[s.type].L) : false, fade: d >= R ? 1 : d <= R * 0.8 ? 0 : +((d - R * 0.8) / (R * 0.2)).toFixed(2) });
+        if (api.log && !jumped) api.log.push({ ev: 'spawn', d: Math.round(d), inView: vs.visibleAt ? vs.visibleAt(s.x, s.z, TYPES[s.type].L) : false, fade: +sm01((d - R * 0.8) / (R * 0.2)).toFixed(3) });
       }
       // physics bodies for cars near the player
       const pp = vs.current || ctx.player?.position || f;
