@@ -713,7 +713,7 @@ export function fluteMaps(n) {
 
 /** Carved inscription band: names spaced across n equal bays, engraved (V-cut) via a blurred
  * height map -> normal map, letters slightly darker in the albedo (shadowed cut). {map, normalMap} */
-export function carvedTextMaps(names, { w = 4096, h = 160, base = '#ece6da', ink = '#a39a8a' } = {}) {
+export function carvedTextMaps(names, { w = 4096, h = 160, base = '#ece6da', ink = '#a39a8a', fill = 0.8 } = {}) {
   return cached(`carved:${names.join(',')}:${w}x${h}`, () => {
     const n = names.length, bw = w / n;
     const rnd = mulberry32(names.length * 131 + w);
@@ -724,7 +724,7 @@ export function carvedTextMaps(names, { w = 4096, h = 160, base = '#ece6da', ink
       g.fillStyle = color;
       for (let i = 0; i < n; i++) {
         const tw = g.measureText(names[i]).width;
-        const sx = Math.min(1.25, (bw * 0.8) / tw);
+        const sx = Math.min(1.25, (bw * fill) / tw);
         g.save();
         g.translate((i + 0.5) * bw, h * 0.54 + dy);
         g.scale(sx, 1);

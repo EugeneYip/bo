@@ -20,7 +20,7 @@ export default function build(b) {
   const drum = L.variant('limestone', 'mit_drum', { color: 0xe8e1d3, grime: 0.12, flood: { color: 0xf2f6ff, intensity: 1.5, y0: 24, y1: 40, top: 0.8 } });
   const attic = L.variant('marble', 'mit_attic', { color: 0xefe9de, rough: 0.7, grime: 0.16, flood: { color: 0xfff0dc, intensity: 0.85, y0: 0, y1: 30, top: 0.4 } });
   L.variant('limestone', 'mit_step', { color: 0xd9d3c7, grime: 0.08 });
-  const names = carvedTextMaps(NAMES, { w: 4096, h: 160, bay: 1 / NAMES.length, base: '#ece6da', ink: '#a39a8a' });
+  const names = carvedTextMaps(NAMES, { w: 4096, h: 160, fill: 0.68, base: '#ece6da', ink: '#9a9080' });
   L.define('mit_names', { mapTex: names.map, normalTex: names.normalMap, uv: 'keep', color: 0xefe9de, rough: 0.72, macro: 0.08, grime: 0.16, flood: { color: 0xfff0dc, intensity: 0.85, y0: 0, y1: 30, top: 0.4 } });
   L.define('mit_bronze', { color: 0x4f3d2b, metal: 0.55, rough: 0.48, macro: 0.08 });
   L.define('mit_lawn', { pbr: 'leafy_grass', arm: true, scale: 3.2, rgb: [0.74, 1.0, 0.52], macro: 0.22, ao: false });
@@ -45,9 +45,14 @@ export default function build(b) {
       b.box(0.9, 4.6, 0.3, drum, { x: Math.sin(a) * 18.3, y0: y0 + 0.2, z: DZ + Math.cos(a) * 18.3, ry: a });
     }
   });
-  const prof = [[17.4, 0], [17.4, 1.2], [17.0, 1.2], [17.0, 2.4], [16.5, 2.4], [16.5, 3.6], [15.95, 3.6]];
+  // five stepped rings (Pantheon-style) with small drip edges, then the smooth shell
+  const prof = [[17.6, 0]];
+  for (let k = 0; k < 5; k++) {
+    const r = 17.6 - k * 0.42, y = k * 0.86;
+    prof.push([r, y + 0.74], [r + 0.06, y + 0.78], [r + 0.02, y + 0.86], [r - 0.42, y + 0.86]);
+  }
   for (let i = 1; i <= 14; i++) {
-    const y = 3.6 + (i / 14) * (12.7 - 3.6);
+    const y = 4.3 + (i / 14) * (12.7 - 4.3);
     prof.push([Math.max(4.2, 16.6 * Math.sqrt(Math.max(0, 1 - (y / 13) ** 2))), y]);
   }
   const dy = y0 + 5.9;
@@ -89,7 +94,7 @@ export default function build(b) {
   });
   b.ring(45.2, ED, [[0, 0], [0.25, 0.1], [0.35, 0.4], [0.9, 0.55], [1.0, 0.85], [0.9, 0.95], [0, 1.0]], stone, { y: ey + 2.55, z: EZ });
   b.box(43.4, 5.2, ED - 1.2, attic, { y0: ey + 3.55, z: EZ - 0.4 });
-  b.quad(43.0, 1.68, 'mit_names', { y: ey + 6.0, z: EZ - 0.4 + (ED - 1.2) / 2 + 0.012 });
+  b.quad(40.5, 1.68, 'mit_names', { y: ey + 6.0, z: EZ - 0.4 + (ED - 1.2) / 2 + 0.012 });
   b.inTier('mid', () => {
     // attic: recessed panels between pilaster strips
     for (let i = 0; i < 10; i++) b.box(1.0, 4.2, 0.2, attic, { x: -20.25 + i * 4.5, y0: ey + 3.8, z: EZ - 0.4 + (ED - 1.2) / 2 + 0.1 });
@@ -102,7 +107,19 @@ export default function build(b) {
   });
 
   // ---------------------------------------------------------------- the lawn court (Killian-style)
-  b.box(86, 0.08, 87, 'mit_lawn', { y0: 0.16, z: 18.5 });
+  // mowing stripes: alternating light/dark strips running toward the portico (one material, tints only)
+  for (const s of [-1, 1]) {
+    for (let i = 0; i < 11; i++) {
+      const x = s * (2.5 + (i + 0.5) * (40.5 / 11));
+      b.box(40.5 / 11, 0.08, 87, 'mit_lawn', { x, y0: 0.16, z: 18.5, tint: (i + (s > 0 ? 1 : 0)) % 2 ? 0xffffff : 0xc9d6b4 });
+    }
+  }
+  // clipped hedges along the wing foundations
+  L.define('mit_hedge', { pbr: 'leafy_grass', arm: true, scale: 1.4, rgb: [0.42, 0.62, 0.3], macro: 0.3, normalScale: 2.0, ao: false });
+  for (const s of [-1, 1]) {
+    b.box(1.3, 1.0, 76, 'mit_hedge', { x: s * 43.2, y0: 0.16, z: 19 });
+    b.box(1.5, 0.12, 76.2, 'mit_hedge', { x: s * 43.2, y0: 1.1, z: 19, tint: 0xd8e8c8, tier: 'mid' });
+  }
   b.box(5, 0.1, 87, 'granite', { y0: 0.17, z: 18.5 });
   for (const s of [-1, 1]) b.box(0.35, 0.16, 87, 'granite', { x: s * 2.7, y0: 0.17, z: 18.5, tier: 'mid' });
   b.box(86.4, 0.16, 0.35, 'granite', { y0: 0.17, z: 62 - 0.2, tier: 'mid' });
