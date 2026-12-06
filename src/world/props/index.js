@@ -112,6 +112,7 @@ const TALL_SHADOW = new Set(['acorn', 'gaslamp', 'signalPole', 'signalArm', 'uti
 const CONTACT = {
   bench: 1.15, compactor: 1.35, compactorBlue: 1.35, mailbox: 1.5, newsrowA: 1.15, newsrowB: 1.15, planter: 1.1, cafeTable: 1.5,
   aframe: 1.4, hydrant: 1.7, trashBags: 1.15, fireAlarm: 1.7, paystation: 1.4, bikeKiosk: 1.2,
+  bikeHoop: 1.3, bike: 0.95, dockPost: 1.5, cafeChair: 1.25, meter: 2.2, statue: 1.15,
 };
 let _contactMat = null;
 function contactMaterial() {
@@ -219,8 +220,10 @@ export async function createProps(ctx, onProgress = () => {}) {
       if (!g.boundingBox) g.computeBoundingBox();
       const bb = g.boundingBox;
       const lx = (bb.min.x + bb.max.x) / 2, lz = (bb.min.z + bb.max.z) / 2;
-      const sx = (bb.max.x - bb.min.x) * f, sz = (bb.max.z - bb.min.z) * f;
+      const sx = Math.max(0.32, (bb.max.x - bb.min.x) * f), sz = Math.max(0.32, (bb.max.z - bb.min.z) * f);
+      L.contactOf = new Int32Array(L.count);
       for (let i = 0; i < L.count; i++) {
+        L.contactOf[i] = layer.count;
         const e = L.mats.subarray(i * 16, i * 16 + 16);
         const rot = Math.atan2(e[8], e[10]);
         const kx = Math.hypot(e[0], e[1], e[2]), kz = Math.hypot(e[8], e[9], e[10]); // instance scale
