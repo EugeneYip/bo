@@ -25,6 +25,8 @@ const alignX = (dx, dz) => Math.atan2(-dz, dx); // rotation.y so local +x points
 
 const COMMERCIAL = new Set(['downtown', 'financial', 'govcenter', 'chinatown', 'northend', 'copley', 'kenmore', 'backbay', 'seaport']);
 const WIRED = new Set(['charlestown', 'cambridge', 'southend', 'fenway']);
+const RESIDENTIAL = new Set(['backbay', 'beaconhill', 'southend', 'northend', 'fenway', 'kenmore', 'charlestown', 'southie', 'eastie']);
+const TRASH_DAY = new Set(['northend', 'beaconhill', 'southend', 'backbay', 'charlestown', 'southie', 'eastie']);
 const PERMIT = { backbay: 'BACK BAY', beaconhill: 'BEACON HILL', southend: 'SOUTH END', northend: 'NORTH END' };
 
 class Occupancy {
@@ -375,7 +377,21 @@ export function planProps(ctx, opts = {}) {
   }
 
   // ---------------------------------------------------------------- street lamps
-  for (const s of world.slots?.lamp || []) {
+  for (const s0 of world.slots?.lamp || []) {
+    let s = s0;
+    if (nearView(s.x, s.z, 1.1)) {
+      const n0 = roads.nearest(s.x, s.z, (rd) => !rd.bridge, 30);
+      const tx = n0 ? n0.tx : 1, tz = n0 ? n0.tz : 0;
+      s = null;
+      for (const o of [2, -2, 3.5, -3.5, 5, -5]) {
+        const q = { ...s0, x: s0.x + tx * o, z: s0.z + tz * o };
+        if (!nearView(q.x, q.z, 1.1) && !onRoad(q.x, q.z, 0.25)) {
+          s = q;
+          break;
+        }
+      }
+      if (!s) continue;
+    }
     if (isWater(s.x, s.z) || !occ.free(s.x, s.z, 0.9)) continue;
     const n = roads.nearest(s.x, s.z, null, 40);
     const d = district(s.x, s.z);
@@ -388,6 +404,61 @@ export function planProps(ctx, opts = {}) {
     lamps.push({ x: s.x, y: y + (gas ? GAS_HEAD_Y : ACORN_HEAD_Y), z: s.z, gas, ground: y });
   }
 
+  // ---------------------------------------------------------------- Commonwealth Avenue mall
+  // benches facing the central path between the elms, acorn lamps along it, and a few generic
+  // bronze figures on granite plinths at block ends (path splits around them)
+  {
+    const mallView = VIEWS.commave_mall?.player || { x: -650, z: -60 };
+    const ends = [];
+    for (const road of roads.roads) {
+      if (road.type !== 'boulevard' || (road.median || 0) < 8 || road.bridge) continue;
+      const pts = road.pts;
+      for (let i = 1; i < pts.length; i++) {
+        const a = pts[i - 1], b = pts[i];
+        const L = Math.hypot(b.x - a.x, b.z - a.z);
+        if (L < 30) continue;
+        const tx = (b.x - a.x) / L, tz = (b.z - a.z) / L, nx = -tz, nz = tx;
+        let k = 0;
+        for (let d = 13; d < L - 13; d += 8, k++) {
+          const side = k % 2 ? 1 : -1;
+          const h = hash2(Math.round(a.x + tx * d), Math.round(a.z + tz * d), 71);
+          const cx = a.x + tx * d, cz = a.z + tz * d;
+          if (k % 3 === 2) {
+            // lamp at the path edge
+            const x = cx + nx * side * 2.35, z = cz + nz * side * 2.35;
+            if (!free(x, z, 0.7) || nearView(x, z, 1.1)) continue;
+            const y = walkY(x, z);
+            put('acorn', x, y, z, 0);
+            occ.add(x, z, 0.5);
+            cyl(x, y, z, 0.16, 4.4);
+            lamps.push({ x, y: y + ACORN_HEAD_Y, z, gas: false, ground: y });
+          } else if (h < 0.8) {
+            const x = cx + nx * side * 2.6, z = cz + nz * side * 2.6;
+            if (!free(x, z, 0.95) || nearView(x, z, 1.0)) continue;
+            const y = walkY(x, z);
+            const rot = faceRot(-nx * side, -nz * side);
+            const slot = { x, z, y, rot, heading: rot, seatH: 0.45, placed: true, source: 'props-mall' };
+            put('bench', x, y, z, rot, { knock: true, slot });
+            if (world.slots) (world.slots.bench ||= []).push(slot);
+            occ.add(x, z, 1.0);
+          }
+        }
+        if (i < pts.length - 1) ends.push({ x: b.x, z: b.z, tx, tz });
+      }
+    }
+    ends.sort((p, q) => Math.hypot(p.x - mallView.x, p.z - mallView.z) - Math.hypot(q.x - mallView.x, q.z - mallView.z));
+    ends.slice(0, 3).forEach((e, i) => {
+      const s = i === 1 ? 1 : -1; // set back into the block, alternating sides of the crossing
+      const x = e.x + e.tx * s * 9.5, z = e.z + e.tz * s * 9.5;
+      if (!occ.free(x, z, 1.2) || nearView(x, z, 2)) return;
+      const y = walkY(x, z);
+      const rot = faceRot(-e.tx * s, -e.tz * s); // looks toward the cross street
+      put('statue', x, y, z, rot);
+      box(x, y + 1.2, z, 0.95, 1.4, 0.95, rot);
+      occ.add(x, z, 1.4);
+    });
+  }
+
   // ---------------------------------------------------------------- intersections: names, stops, corner furniture
   const RANK = { lane: 0, street: 1, avenue: 2, boulevard: 3 };
   // the layout's own sign slots (street-name corners, stop and one-way signs) replace the derived ones
@@ -397,8 +468,13 @@ export function planProps(ctx, opts = {}) {
     put('namePost', x, y, z, 0);
     cyl(x, y, z, 0.07, 3.3);
     occ.add(x, z, 0.4);
+    const clips = (dx, dz) => lotGrid.size > 0 && [0.12, 0.45, 0.8, 0.95].some((t) => inLot(x + dx * t, z + dz * t));
     const blade = (r, yy, d) => {
-      const dir = d || (r.pts ? dirAt(r, x, z) : { x: Math.cos(rot), z: -Math.sin(rot) });
+      let dir = d || (r.pts ? dirAt(r, x, z) : { x: Math.cos(rot), z: -Math.sin(rot) });
+      if (clips(dir.x, dir.z)) {
+        if (clips(-dir.x, -dir.z)) return; // boxed in by buildings: leave the blade off
+        dir = { x: -dir.x, z: -dir.z };
+      }
       const key = streetKey(r.name || r);
       sign(signs, x + dir.x * 0.42, yy, z + dir.z * 0.42, alignX(dir.x, dir.z), 0.9, 0.2, key);
     };
@@ -705,6 +781,7 @@ export function planProps(ctx, opts = {}) {
   }
   for (const s of world.slots?.sign || []) {
     const y = walkY(s.x, s.z);
+    if (s.kind !== 'stop' && nearView(s.x, s.z, 1.0)) continue;
     if (s.street || s.name) {
       // blades parallel to their streets, read from the junction's incident edges
       const node = s.node != null ? G?.nodes?.[s.node] : null;
@@ -761,11 +838,14 @@ export function planProps(ctx, opts = {}) {
             sign(panels, ax - rx * 0.066, y + SHELTER_AD.y, az - rz * 0.066, faceRot(-rx, -rz), SHELTER_AD.w, SHELTER_AD.h, ad, 'back');
             shelterCount++;
             // bus stop sign at the curb ahead of the shelter
-            const bx = x + rx * (SHELTER.w / 2 + 1.2) - p.nx * (SHELTER.d / 2 - 0.05), bz = z + rz * (SHELTER.w / 2 + 1.2) - p.nz * (SHELTER.d / 2 - 0.05);
-            if (free(bx, bz, 0.3)) {
-              put('signPost', bx, y, bz, 0);
-              sign(signs, bx, y + 2.2, bz, faceRot(p.tx * -side, p.tz * -side), 0.42, 0.66, 'busstop', 'busstop');
+            for (const se of [1, -1]) {
+              const bx = x + rx * se * (SHELTER.w / 2 + 1.2) - p.nx * (SHELTER.d / 2 - 0.05), bz = z + rz * se * (SHELTER.w / 2 + 1.2) - p.nz * (SHELTER.d / 2 - 0.05);
+              if (!free(bx, bz, 0.3) || onRoad(bx, bz, 0.3)) continue;
+              const by = walkY(bx, bz);
+              put('signPost', bx, by, bz, 0);
+              sign(signs, bx, by + 2.2, bz, faceRot(p.tx * -side, p.tz * -side), 0.42, 0.66, 'busstop', 'busstop');
               occ.add(bx, bz, 0.3);
+              break;
             }
             break;
           }
@@ -813,7 +893,7 @@ export function planProps(ctx, opts = {}) {
           const rot = faceRot(-p.nx, -p.nz);
           const y = walkY(p.x, p.z);
           const h2 = hash2(Math.round(p.x * 3), Math.round(p.z * 3), 37);
-          if (h2 < 0.3 * density) {
+          if (h2 < 0.45 * density) {
             // sandwich board out front, angled to catch walkers
             const bx = p.x + p.tx * 2.4 - p.nx * 0.45, bz = p.z + p.tz * 2.4 - p.nz * 0.45;
             if (free(bx, bz, 0.5) && walkable(bx, bz, 0.4)) {
@@ -843,6 +923,15 @@ export function planProps(ctx, opts = {}) {
                 const cx = x + p.tx * cs * 0.55 + p.nx * 0.05, cz = z + p.tz * cs * 0.55 + p.nz * 0.05;
                 put('cafeChair', cx, y, cz, faceRot(-p.tx * cs, -p.tz * cs) + (h - 0.2) * 0.6 * cs, { knock: true });
               }
+            }
+            // low planters close the café ends
+            for (const se of [-1, 1]) {
+              const qx = cx0 + p.tx * se * 2.75 + p.nx * 0.15, qz = cz0 + p.tz * se * 2.75 + p.nz * 0.15;
+              if (!free(qx, qz, 0.5) || !walkable(qx, qz, 0.4)) continue;
+              const pr = alignX(p.nx, p.nz);
+              put('planter', qx, y, qz, pr, { s: [0.5, 0.85, 0.7] });
+              box(qx, y + 0.25, qz, 0.4, 0.3, 0.28, pr);
+              occ.add(qx, qz, 0.5);
             }
             const pal = hash2(Math.round(p.x), Math.round(p.z), 19) < 0.5 ? 'umbrellaGreen' : 'umbrellaRed';
             put(pal, cx0 + p.tx * 0.95, y + 0.06, cz0 + p.tz * 0.95, rot);
@@ -883,9 +972,9 @@ export function planProps(ctx, opts = {}) {
             const ox = Math.cos(toWalk) * 0.72, oz = -Math.sin(toWalk) * 0.72;
             if (h < 0.26) put('compactorBlue', p.x + ox, y, p.z + oz, toWalk, { knock: true });
             occ.add(p.x, p.z, 1.1);
-          } else if (h < 0.36) {
+          } else if (h < 0.4) {
             if (!free(p.x, p.z, 0.9)) return;
-            const v = h < 0.33 ? 'newsrowA' : 'newsrowB';
+            const v = h < 0.35 ? 'newsrowA' : 'newsrowB';
             put(v, p.x, y, p.z, toWalk, { knock: true });
             occ.add(p.x, p.z, 0.85);
             const hdr = v === 'newsrowA' ? ['news0', 'news1', 'news2'] : ['news3', 'news4', 'news0'];
@@ -894,10 +983,30 @@ export function planProps(ctx, opts = {}) {
               const lx = (i - 1) * 0.5;
               sign(signs, p.x + Math.cos(toWalk) * lx + fx * 0.205, y + 0.83, p.z - Math.sin(toWalk) * lx + fz * 0.205, toWalk, 0.4, 0.1, hdr[i], 'back');
             }
-          } else if (h < 0.42 && road.swAt(side) >= 4) {
+          } else if (h < 0.46 && road.swAt(side) >= 4) {
             if (!free(p.x, p.z, 1.1)) return;
             put('bench', p.x + p.nx * 0.1, y, p.z + p.nz * 0.1, toWalk, { knock: true });
             occ.add(p.x, p.z, 1.0);
+          }
+        });
+      }
+      // residential side streets: a bike locked to a hoop, trash bags out at the curb
+      if ((road.type === 'street' || road.type === 'lane') && RESIDENTIAL.has(dm) && road.swAt(side) >= 1.6) {
+        walkRoadSide(road, side, 17 / density, road.w / 2 + 0.45, 7 + (side > 0 ? 3 : 11), (p) => {
+          if (nearIntersection(p.x, p.z, 7) || isWater(p.x, p.z) || inPark(p.x, p.z) || nearView(p.x, p.z, 3)) return;
+          const h = hash2(Math.round(p.x * 1.3), Math.round(p.z * 1.3), 61);
+          const y = walkY(p.x, p.z);
+          if (h < 0.22) {
+            if (!free(p.x, p.z, 0.9)) return;
+            const x = p.x + p.nx * 0.15, z = p.z + p.nz * 0.15;
+            put('bikeHoop', x, y, z, alignX(p.nx, p.nz));
+            cyl(x, y, z, 0.05, 0.85);
+            occ.add(x, z, 0.8);
+            if (h < 0.17) put('bike', x + p.tx * 0.2, y, z + p.tz * 0.2, faceRot(-p.nx, -p.nz) + (h - 0.1), { knock: true });
+          } else if (h < 0.4 && TRASH_DAY.has(dm)) {
+            if (!free(p.x, p.z, 0.8)) return;
+            put('trashBags', p.x - p.nx * 0.1, y, p.z - p.nz * 0.1, alignX(p.tx, p.tz) + (h - 0.3) * 2, { knock: true });
+            occ.add(p.x, p.z, 0.75);
           }
         });
       }
@@ -909,7 +1018,7 @@ export function planProps(ctx, opts = {}) {
             prev = null;
             return;
           }
-          const ok = free(p.x, p.z, 0.6);
+          const ok = free(p.x, p.z, 0.6) && !nearView(p.x, p.z, 1.1);
           const x = ok ? p.x : p.x + p.tx * 1.5, z = ok ? p.z : p.z + p.tz * 1.5;
           const y = walkY(x, z);
           const rot = faceRot(p.tx, p.tz); // local -x reaches over the road (right side)
