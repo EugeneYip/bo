@@ -114,14 +114,16 @@ export function createUI(ctx) {
         <div class="wf-money"><i>$</i><b>250</b></div>
       </div>
       <div class="wf-delta"></div>
+      <div class="wf-medal"><span class="ic">${ICONS.trophy}</span><span class="tx"><small>Medallions</small><span class="ct"><b class="n">0</b><i class="of">/ 0</i></span></span></div>
       <div class="wf-toasts"></div>
     </div>
+    <div class="wf-race"><span class="lbl">Race time</span><b class="t">0:00.0</b><span class="cp"><span class="pips"></span><span class="cn"></span></span><span class="goal"></span></div>
     <div class="wf-banner"><span class="pre"><i></i><span class="pt">Now entering</span><i></i></span><h2></h2><p></p></div>
     <div class="wf-bl"></div>
     <div class="wf-prompt"><span class="k"></span><span class="t"></span></div>
     <div class="wf-sub"><span class="ph">${ICONS.phone}</span><b class="who"></b><span class="line"></span></div>
     <div class="wf-speedo"><div class="dial">${speedoSVG()}</div><div class="read"><b class="v">0</b><small class="u">MPH</small><span class="gear">D</span></div><div class="wf-limit"><small>Speed<br>limit</small><b>25</b></div><div class="wf-carname"></div></div>
-    <div class="wf-wmark"><span class="ring"></span><span class="stem"></span><span class="dia"></span><span class="d"></span><span class="arrow"></span></div>
+    <div class="wf-wmark"><span class="ring"></span><span class="stem"></span><span class="dia"></span><span class="nm"></span><span class="d"></span><span class="arrow"></span></div>
     <div class="wf-lockhint">${ICONS.target}<span>Click to steer the camera</span></div>
   </div>`);
   root.append(hud);
@@ -135,7 +137,7 @@ export function createUI(ctx) {
     prompt: $('.wf-prompt'), promptK: $('.wf-prompt .k'), promptT: $('.wf-prompt .t'),
     sub: $('.wf-sub'), subWho: $('.wf-sub .who'), subLine: $('.wf-sub .line'), subPh: $('.wf-sub .ph'),
     speedo: $('.wf-speedo'), speedFill: $('.wf-speedo .fill'), needle: $('.wf-speedo .needle'), speedV: $('.wf-speedo .v'), speedU: $('.wf-speedo .u'), gear: $('.wf-speedo .gear'), limit: $('.wf-limit'), limitV: $('.wf-limit b'), carName: $('.wf-carname'),
-    wmark: $('.wf-wmark'), wmarkD: $('.wf-wmark .d'), wmarkRing: $('.wf-wmark .ring'), wmarkStem: $('.wf-wmark .stem'), wmarkArrow: $('.wf-wmark .arrow'),
+    wmark: $('.wf-wmark'), wmarkD: $('.wf-wmark .d'), wmarkNm: $('.wf-wmark .nm'), race: $('.wf-race'), raceLbl: $('.wf-race .lbl'), raceT: $('.wf-race .t'), racePips: $('.wf-race .pips'), raceCn: $('.wf-race .cn'), raceGoal: $('.wf-race .goal'), medal: $('.wf-medal'), medalN: $('.wf-medal .n'), medalOf: $('.wf-medal .of'), wmarkRing: $('.wf-wmark .ring'), wmarkStem: $('.wf-wmark .stem'), wmarkArrow: $('.wf-wmark .arrow'),
     lockhint: $('.wf-lockhint'),
   };
   const minimap = createMinimap(ui, ctx, $('.wf-bl'));
@@ -393,7 +395,7 @@ export function createUI(ctx) {
     el.obj.classList.add('on');
   };
   ui.setObjectiveTarget = (p) => {
-    ui.objectiveTarget = p ? { x: p.x, z: p.z } : null;
+    ui.objectiveTarget = p ? { x: p.x, z: p.z, label: p.label || '', person: !!p.person } : null;
     st.routeFor = '';
     bigmap.redraw();
   };
@@ -634,7 +636,7 @@ export function createUI(ctx) {
     const at = step?.at && typeof step.at === 'object' ? step.at.pos || step.at : null;
     const chapter = Math.max(1, list.filter((x) => (x.tag || 'Story') === 'Story').indexOf(m) + 1);
     ui.objective(typeof step?.objective === 'string' ? step.objective : 'Meet Dot at the bandstand on the Common', {
-      target: at && typeof at.x === 'number' ? { x: at.x, z: at.z } : { x: 160, z: -30 },
+      target: { ...(at && typeof at.x === 'number' ? { x: at.x, z: at.z } : { x: 160, z: -30 }), label: typeof step?.label === 'string' ? step.label : 'Dot', person: step?.icon === 'person' || !step },
       title: `Chapter ${chapter} · ${m?.title || 'Welcome Home'}`,
     });
     const line = Array.isArray(step?.say?.[0]) ? step.say[0] : null;
@@ -822,7 +824,13 @@ export function createUI(ctx) {
       return;
     }
     const near = Math.hypot(dest.x - pose.x, dest.z - pose.z);
-    if (near < 18) {
+    // who is it? an NPC objective (gameplay's step icon / talk target) floats above their head with a name tag
+    const run = ctx.missions?.active, stp = run?.step;
+    const tt = ctx.missions?.talkTarget;
+    const person = !!(dest.person || stp?.icon === 'person' || stp?.type === 'talk' || (tt && Math.hypot(tt.x - dest.x, tt.z - dest.z) < 4));
+    const wpl = ctx.missions?.waypoint;
+    const name = dest.label || (tt && tt.name) || (stp && typeof stp.label === 'string' ? stp.label : '') || (wpl && Math.hypot(wpl.x - dest.x, wpl.z - dest.z) < 2 && typeof wpl.label === 'string' ? wpl.label : '');
+    if (near < (person ? 7 : 18)) {
       // within interaction range the prompt and the world itself take over
       toggleClass(el.wmark, 'on', false);
       return;
@@ -831,7 +839,7 @@ export function createUI(ctx) {
     cam.updateMatrixWorld();
     const gy = ctx.world?.groundHeight?.(dest.x, dest.z) ?? 0;
     // the beacon floats above head and car height, tied to the ground by a stem and a ring
-    const lift = near < 260 ? 3.4 : 2.2;
+    const lift = person ? 2.55 : near < 260 ? 3.4 : 2.2;
     tmpV.set(dest.x, gy, dest.z).project(cam);
     const gxs = (tmpV.x * 0.5 + 0.5) * screenW, gys = (-tmpV.y * 0.5 + 0.5) * screenH;
     tmpV.set(dest.x, gy + lift, dest.z);
@@ -864,7 +872,7 @@ export function createUI(ctx) {
     toggleClass(el.wmark, 'anch', anchor);
     if (anchor) {
       const ppm = screenH / (2 * near * Math.tan(((cam.fov || 55) * Math.PI) / 360)); // pixels per meter there
-      const rw = clamp(ppm * 3.4, 16, 90), rh = rw * clamp(0.18 + (cam.position.y - gy) / (near + 1) * 2.2, 0.2, 0.6);
+      const rw = clamp(ppm * (person ? 1.6 : 3.4), 14, 90), rh = rw * clamp(0.18 + (cam.position.y - gy) / (near + 1) * 2.2, 0.2, 0.6);
       setStyle(el.wmarkStem, 'height', `${Math.max(0, gys - y - 4).toFixed(0)}px`);
       setStyle(el.wmarkRing, 'transform', `translate(${(gxs - x - rw / 2).toFixed(0)}px, ${(gys - y - rh / 2).toFixed(0)}px)`);
       setStyle(el.wmarkRing, 'width', `${rw.toFixed(0)}px`);
@@ -874,6 +882,8 @@ export function createUI(ctx) {
     toggleClass(el.wmark, 'edge', off);
     toggleClass(el.wmark, 'occ', !off && !!st.wmOcc);
     toggleClass(el.wmark, 'wp', !ui.objectiveTarget);
+    toggleClass(el.wmark, 'npc', person);
+    setText(el.wmarkNm, person && !off ? name : '');
     setStyle(el.wmark, 'transform', `translate3d(${x.toFixed(1)}px, ${y.toFixed(1)}px, 0)`);
     if (off) setStyle(el.wmarkArrow, 'transform', `rotate(${ang.toFixed(3)}rad)`);
     // the objective panel owns the distance; the marker repeats it only when pointing off-screen
@@ -897,6 +907,57 @@ export function createUI(ctx) {
       return false;
     }
   }
+  // race / timed missions: one strong panel (time + checkpoints); clock, cash, district and limit step back
+  const fmtRace = (s) => {
+    s = Math.max(0, s);
+    const m = Math.floor(s / 60), r = s - m * 60;
+    return `${m}:${r < 10 ? '0' : ''}${r.toFixed(1)}`;
+  };
+  function updateRace() {
+    const run = ctx.missions?.active, step = run?.step;
+    const cps = step?.type === 'checkpoints' && Array.isArray(run?.data?.pts) ? run.data.pts : null;
+    const timed = !!run && (!!run.timer || run.raceClock != null || !!cps);
+    if (timed !== !!st.racing) {
+      st.racing = timed;
+      toggleClass(hud, 'racing', timed);
+      toggleClass(root, 'racing', timed);
+      toggleClass(el.race, 'on', timed);
+    }
+    if (!timed) return;
+    const left = run.timer ? run.timer.left : null;
+    setText(el.raceLbl, run.timer ? (run.timer.label && run.timer.label !== 'TIME' ? run.timer.label : 'Time left') : 'Race time');
+    setText(el.raceT, fmtRace(left != null ? left : run.raceClock ?? run.t ?? 0));
+    toggleClass(el.race, 'warn', left != null && left < 10);
+    setText(el.raceGoal, (run.timer && run.timer.goal) || run.raceGoal || '');
+    const n = cps ? cps.length : 0, i = cps ? Math.min(n, run.data.i || 0) : 0;
+    if (n !== st.raceN) {
+      st.raceN = n;
+      el.racePips.innerHTML = n && n <= 24 ? Array.from({ length: n }, () => '<i></i>').join('') : '';
+    }
+    if (i !== st.raceI) {
+      st.raceI = i;
+      el.racePips.querySelectorAll('i').forEach((p, k) => toggleClass(p, 'on', k < i));
+    }
+    setText(el.raceCn, n ? `Checkpoint ${Math.min(n, i + 1)} / ${n}` : '');
+    toggleClass(el.race, 'nocp', !n);
+  }
+  function showMedals(seconds) {
+    const col = ctx.missions?.collectibles;
+    const total = ctx.missions?.counts?.medallions ?? col?.total ?? 0;
+    if (!total) return;
+    setText(el.medalN, String(col?.found ?? 0));
+    setText(el.medalOf, `/ ${total}`);
+    st.medalT = Math.max(st.medalT || 0, seconds);
+  }
+  ctx.events.on('collectible:found', () => {
+    showMedals(4.5);
+    toggleClass(el.medal, 'pop', false);
+    void el.medal.offsetWidth;
+    toggleClass(el.medal, 'pop', true);
+  });
+  // gameplay views can keep the HUD in captures: add `hud: true` to the view in core/views.js
+  ctx.events.on('view:applied', (v) => (st.viewHud = !!v?.hud));
+
   // 5 Hz: does the beacon sit on top of a nearby car on screen? (fade it instead of painting on the car)
   const carV = new Vector3(), carV2 = new Vector3();
   function markerOverCar() {
@@ -953,13 +1014,16 @@ export function createUI(ctx) {
       if (bigmap.open) bigmap.tick();
       return;
     }
-    const free = !!(ctx.cameraOverride && !ctx.cameraOverride._title);
+    const free = !!(ctx.cameraOverride && !ctx.cameraOverride._title && !st.viewHud);
     if (free !== !!st.free) {
       st.free = free;
       hud.classList.toggle('freecam', free);
     }
     st.t += dt;
     st.slow += dt;
+    updateRace();
+    if (st.medalT > 0) st.medalT -= dt;
+    toggleClass(el.medal, 'on', st.medalT > 0);
     st.pendingT += dt;
     const pose = playerPose();
     const yaw = cameraYaw();
@@ -1001,6 +1065,10 @@ export function createUI(ctx) {
       minimap.setBars(hp, sta, !!pose.vehicle);
       if (st.promptKey) renderPrompt();
       st.wmOcc = markerOccluded() || markerOverCar();
+      // medallion counter: while one is close, or for a few seconds after a pickup
+      const col = ctx.missions?.collectibles;
+      const nm = col?.nearest?.();
+      if (nm && nm.distance < 32) showMedals(0.6);
       const locked = !!document.pointerLockElement;
       toggleClass(el.lockhint, 'on', !locked && !ui.touchMode && !capture && !ctx.vehicles?.current && st.t > 0.5);
       toggleClass(el.sub, 'size-s', ui.settings.get('subtitleSize') === 'small');

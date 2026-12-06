@@ -111,24 +111,31 @@ export function createMinimap(ui, ctx, parent) {
         let placed = null;
         for (const text of abbr === bare ? [abbr] : [abbr, bare]) {
           const tw = width(text);
-          let tm;
+          // a few slide positions along the run; placement takes the first one that is free
+          const tms = [];
           if (perp < 18) {
-            // the road runs past the arrow: use the longer stretch on one side of it
+            // the road runs past the arrow: slide along either side of it, longer side first
             const tp = Math.min(t1, Math.max(t0, -(ax * dx + ay * dy) / A));
-            const l0 = (tp - t0) * L, l1 = (t1 - tp) * L, clear = 13;
-            const side = l1 >= l0 ? 1 : -1, room = Math.max(l0, l1);
-            if (room < clear + tw) continue;
-            tm = tp + (side * (clear + tw / 2)) / L;
+            const l0 = (tp - t0) * L, l1 = (t1 - tp) * L;
+            for (const side of l1 >= l0 ? [1, -1] : [-1, 1]) {
+              const room = side > 0 ? l1 : l0;
+              for (const clear of [13, 30, 48]) if (room >= clear + tw) tms.push(tp + (side * (clear + tw / 2)) / L);
+            }
           } else {
-            if ((t1 - t0) * L < tw + 4) continue;
-            tm = (t0 + t1) / 2;
+            const span = (t1 - t0) * L;
+            if (span >= tw + 4) {
+              const mid = (t0 + t1) / 2, slack = (span - tw - 4) / 2 / L;
+              tms.push(mid);
+              if (slack > 0.002) tms.push(mid - slack * 0.7, mid + slack * 0.7);
+            }
           }
-          placed = { text, tw, tm, vis: (t1 - t0) * L };
+          if (!tms.length) continue;
+          placed = { text, tw, tms, vis: (t1 - t0) * L };
           break;
         }
         if (!placed) continue;
         const score = placed.vis + (lastNames.has(placed.text) ? 60 : 0) + (st.cls === 'highway' || st.cls === 'boulevard' ? 25 : st.cls === 'avenue' ? 12 : 0);
-        cand.push({ text: placed.text, tw: placed.tw, x: ax + dx * placed.tm + R, y: ay + dy * placed.tm + R, ang: Math.atan2(dy, dx), score });
+        cand.push({ text: placed.text, tw: placed.tw, pts: placed.tms.map((tm) => ({ x: ax + dx * tm + R, y: ay + dy * tm + R })), ang: Math.atan2(dy, dx), score });
         break;
       }
     }
@@ -159,14 +166,19 @@ export function createMinimap(ui, ctx, parent) {
       if (ang < -Math.PI / 2) ang += Math.PI;
       const bw = Math.abs(Math.cos(ang)) * c.tw + Math.abs(Math.sin(ang)) * fs;
       const bh = Math.abs(Math.sin(ang)) * c.tw + Math.abs(Math.cos(ang)) * fs;
-      const x0 = c.x - bw / 2, y0 = c.y - bh / 2;
-      let hit = false;
-      for (const b of boxes) if (x0 < b.x + b.w && x0 + bw > b.x && y0 < b.y + b.h && y0 + bh > b.y) hit = true;
-      if (hit) continue;
+      let x0 = 0, y0 = 0, at = null;
+      for (const pt of c.pts) {
+        x0 = pt.x - bw / 2;
+        y0 = pt.y - bh / 2;
+        let hit = false;
+        for (const b of boxes) if (x0 < b.x + b.w && x0 + bw > b.x && y0 < b.y + b.h && y0 + bh > b.y) { hit = true; break; }
+        if (!hit) { at = pt; break; }
+      }
+      if (!at) continue;
       boxes.push({ x: x0, y: y0, w: bw, h: bh });
       shown.add(c.text);
       g.save();
-      g.translate(c.x, c.y);
+      g.translate(at.x, at.y);
       g.rotate(ang);
       g.textAlign = 'center';
       g.textBaseline = 'middle';

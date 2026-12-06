@@ -151,6 +151,35 @@
 .wf-toast .ic { width: 1.1em; height: 1.1em; color: var(--gold); flex: none; }
 .wf-toast.gold { border-right-color: var(--gold-hi); }
 
+/* race / timed panel: the one thing to read while the clock runs */
+.wf-race { position: absolute; top: var(--padT); left: 50%; transform: translate(-50%, -0.6em); display: none; flex-direction: column; align-items: center; min-width: 13em; padding: 0.55em 1.6em 0.65em; text-align: center; background: linear-gradient(180deg, rgba(10, 20, 36, 0.94), rgba(10, 20, 36, 0.82)); border-top: 0.2em solid var(--gold-hi); box-shadow: 0 0.8em 2em rgba(0, 0, 0, 0.4), inset 0 0 0 1px rgba(243, 234, 215, 0.1); text-shadow: 0 1px 2px rgba(0, 0, 0, 0.6); }
+.wf-race.on { display: flex; transform: translateX(-50%); }
+.wf-race .lbl { font: 700 max(var(--fcap), 0.82em)/1 var(--disp); letter-spacing: 0.3em; margin-right: -0.3em; text-transform: uppercase; color: var(--gold-hi); }
+.wf-race .t { margin-top: 0.12em; font: 800 3.1em/1 var(--disp); letter-spacing: 0.01em; font-variant-numeric: tabular-nums; color: var(--cream); }
+.wf-race.warn .t { color: #ff8d7a; animation: wfBlink 0.5s ease-in-out infinite alternate; }
+.wf-race .cp { display: flex; flex-direction: column; align-items: center; gap: 0.35em; margin-top: 0.35em; }
+.wf-race.nocp .cp { display: none; }
+.wf-race .pips { display: flex; gap: 0.22em; }
+.wf-race .pips i { width: 0.9em; height: 0.36em; transform: skewX(-20deg); background: rgba(243, 234, 215, 0.2); }
+.wf-race .pips i.on { background: var(--gold-hi); box-shadow: 0 0 6px rgba(240, 199, 102, 0.5); }
+.wf-race .cn { font: 700 max(var(--fcap), 0.9em)/1 var(--disp); letter-spacing: 0.12em; text-transform: uppercase; color: var(--cream); }
+.wf-race .goal { margin-top: 0.3em; font: 600 max(var(--fcap), 0.82em)/1 var(--disp); letter-spacing: 0.1em; color: rgba(243, 234, 215, 0.75); }
+.wf-race .goal:empty { display: none; }
+.wf-ui.racing #wfg .timer { display: none !important; }
+.wf-hud.racing .wf-tr-plate, .wf-hud.racing .wf-loc, .wf-hud.racing .wf-limit, .wf-hud.racing .wf-banner { opacity: 0; visibility: hidden; transition: opacity 0.3s, visibility 0s 0.3s; }
+
+/* medallion counter: appears near a medallion and right after a pickup */
+.wf-medal { display: flex; align-items: center; gap: 0.6em; margin-top: 0.5em; padding: 0.45em 0.9em 0.45em 0.5em; background: var(--plate); border-right: 0.22em solid var(--gold-hi); box-shadow: 0 0.4em 1.2em rgba(0, 0, 0, 0.3); opacity: 0; transform: translateX(0.8em); transition: opacity 0.3s, transform 0.35s cubic-bezier(0.2, 0.8, 0.2, 1); }
+.wf-medal.on { opacity: 1; transform: none; }
+.wf-medal.pop .ic { animation: wfMedalPop 0.6s cubic-bezier(0.2, 0.8, 0.2, 1); }
+.wf-medal .ic { width: 2em; height: 2em; padding: 0.4em; border-radius: 50%; color: var(--navy900); background: radial-gradient(circle at 35% 30%, #ffe7a3, var(--gold) 60%, #a8781f); box-shadow: 0 0 0 2px rgba(255, 244, 223, 0.55); }
+.wf-medal .tx { display: flex; flex-direction: column; align-items: flex-end; }
+.wf-medal small { font: 700 max(var(--fcap), 0.78em)/1 var(--disp); letter-spacing: 0.2em; text-transform: uppercase; color: var(--gold-hi); }
+.wf-medal b { margin-top: 0.1em; font: 800 1.6em/1 var(--disp); font-variant-numeric: tabular-nums; }
+.wf-medal .of { margin-left: 0.25em; font: 700 max(var(--fcap), 0.95em)/1 var(--disp); font-style: normal; color: var(--cream-dim); }
+.wf-medal .ct { display: flex; align-items: baseline; }
+@keyframes wfMedalPop { 0% { transform: scale(0.6) rotate(-20deg); } 60% { transform: scale(1.18) rotate(6deg); } 100% { transform: none; } }
+
 /* neighborhood banner */
 .wf-banner { position: absolute; top: calc(var(--padT) + 0.4em); left: 50%; transform: translateX(-50%); font-size: 0.62em; text-align: center; opacity: 0; white-space: nowrap; text-shadow: 0 0.1em 0.5em rgba(0, 0, 0, 0.45); }
 .wf-banner.gold { font-size: 0.85em; top: 9%; }
@@ -258,6 +287,9 @@
 .wf-wmark .dia::after { content: ''; position: absolute; inset: -0.5em; border: 2px solid var(--brick-hi); animation: wfPing 1.8s ease-out infinite; }
 .wf-wmark.wp .dia { background: var(--gold); border-radius: 50% 50% 50% 0; transform: rotate(-45deg); }
 .wf-wmark.wp .dia::after { border-color: var(--gold); border-radius: 50%; }
+.wf-wmark .nm { position: absolute; left: 0; bottom: 0.85em; transform: translateX(-50%); padding: 0.22em 0.6em 0.2em; white-space: nowrap; font: 700 max(var(--fcap), 0.9em)/1 var(--disp); letter-spacing: 0.1em; text-transform: uppercase; color: var(--cream); background: rgba(10, 20, 36, 0.82); border-bottom: 2px solid var(--brick-hi); box-shadow: 0 0.2em 0.6em rgba(0, 0, 0, 0.35); }
+.wf-wmark .nm:empty { display: none; }
+.wf-wmark.occ .nm { opacity: 0.5; }
 .wf-wmark .d { position: absolute; left: 0; top: 0.85em; transform: translateX(-50%); font: 700 max(var(--fcap), 0.82em)/1 var(--disp); opacity: 0.92; letter-spacing: 0.06em; white-space: nowrap; text-shadow: 0 1px 3px rgba(0, 0, 0, 0.9); }
 .wf-wmark .arrow { position: absolute; left: -1.8em; top: -1.8em; width: 3.6em; height: 3.6em; display: none; }
 .wf-wmark.edge .arrow { display: block; }
