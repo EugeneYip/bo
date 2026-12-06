@@ -16,8 +16,8 @@ export function canonicalRig() {
 function hairlineY(x, z, style) {
   const a = Math.abs(Math.atan2(x, -z)); // 0 front .. PI back
   let y;
-  if (a < 0.55) y = 0.138 - 0.03 * smoothstep(0, 0.55, a);
-  else if (a < 1.35) y = 0.108 - 0.036 * smoothstep(0.55, 1.35, a); // temples -> sideburn
+  if (a < 0.55) y = 0.146 - 0.034 * smoothstep(0, 0.55, a);
+  else if (a < 1.35) y = 0.112 - 0.04 * smoothstep(0.55, 1.35, a); // temples -> sideburn
   else if (a < 1.75) y = 0.072 + 0.012 * smoothstep(1.35, 1.75, a); // over the ear
   else y = 0.084 - 0.095 * smoothstep(1.75, 2.6, a); // behind the ear -> nape
   if (style === 'balding') y = Math.max(y, a < 1.9 ? 0.155 - 0.05 * smoothstep(1.2, 1.9, a) : y);
@@ -33,7 +33,7 @@ export function buildHead(spec, lod = 0) {
   const H0 = rig.v(B.head);
   const f = spec.sex === 'f';
   const hero = lod === 'hero';
-  const h = hero ? 0.006 : lod === 0 ? 0.0135 : 0.024;
+  const h = hero ? 0.0045 : [0.0115, 0.02, 0.04][lod];
   const S = f ? 0.95 : 1;
   // ---- skull & face (head-local, metres)
   const P = [];
@@ -44,16 +44,16 @@ export function buildHead(spec, lod = 0) {
   const chin = f ? ellipsoid(0, -0.024, -0.077, 0.017, 0.016, 0.016) : ellipsoid(0, -0.029, -0.079, 0.021, 0.019, 0.019);
   const cheeks = [ellipsoid(-0.045 * S, 0.06 * S, -0.068 * S, 0.022, 0.016, 0.02), ellipsoid(0.045 * S, 0.06 * S, -0.068 * S, 0.022, 0.016, 0.02)];
   const brow = capsule([-0.04 * S, 0.098 * S, -0.086 * S], [0.04 * S, 0.098 * S, -0.086 * S], f ? 0.0075 : 0.0112);
-  const sockets = [sphere(-0.031 * S, 0.077 * S, -0.097 * S, 0.0155 * S), sphere(0.031 * S, 0.077 * S, -0.097 * S, 0.0155 * S)];
+  const sockets = [sphere(-0.031 * S, 0.077 * S, -0.097 * S, 0.0142 * S), sphere(0.031 * S, 0.077 * S, -0.097 * S, 0.0142 * S)];
   const eyes = [sphere(-0.031 * S, 0.077 * S, -0.0855 * S, 0.0118 * S), sphere(0.031 * S, 0.077 * S, -0.0855 * S, 0.0118 * S)];
   // eyelids: shells over the eyeball, cut to leave an almond-shaped opening
-  const lidShell = [sphere(-0.031 * S, 0.077 * S, -0.0855 * S, 0.0132 * S), sphere(0.031 * S, 0.077 * S, -0.0855 * S, 0.0132 * S)];
+  const lidShell = [sphere(-0.031 * S, 0.077 * S, -0.0855 * S, 0.0135 * S), sphere(0.031 * S, 0.077 * S, -0.0855 * S, 0.0135 * S)];
   const lids = (x, y, z) => {
     const ax = Math.abs(x) - 0.031 * S;
     const ey = y - 0.077 * S;
     const e = 1 - (ax / (0.0148 * S)) ** 2;
-    const upper = 0.0046 * S * e + ax * (f ? 0.05 : 0.02);
-    const lower = -0.0056 * S * e + ax * 0.03;
+    const upper = 0.0041 * S * e + ax * (f ? 0.05 : 0.02);
+    const lower = -0.0052 * S * e + ax * 0.03;
     const open = Math.min(upper - ey, ey - lower); // > 0 inside the opening
     return Math.max(Math.min(lidShell[0](x, y, z), lidShell[1](x, y, z)), open);
   };
@@ -98,7 +98,7 @@ export function buildHead(spec, lod = 0) {
   const shortShell = shell(0.009);
   const capMode = style === 'cap' || style === 'beanie';
   if (style === 'short' || style === 'quiff' || capMode) {
-    const quiff = style === 'quiff' ? ellipsoid(0, 0.165 * S, -0.055, 0.05, 0.03, 0.045) : null;
+    const quiff = style === 'quiff' ? ellipsoid(0, 0.172 * S, -0.05, 0.05, 0.03, 0.045) : null;
     add((x, y, z) => {
       let d = shortShell(x, y, z) + noisy(x, y, z, 0.0018, 140);
       if (quiff) d = smin(d, quiff(x, y, z), 0.03);
@@ -205,7 +205,7 @@ export function buildHead(spec, lod = 0) {
   if (style === 'long') bounds.min[1] = H0[1] - 0.36;
   const parts = [buildPart({ layers, sources, bounds, h, falloff: 0.016, aoScale: 0.008, postWeights })];
   // optional beard (male) and glasses
-  if (!f && lod !== 1) {
+  if (!f && (hero || lod === 0)) {
     const beardD = (x, y, z) => {
       let d = smin(smin(jaw(x, y, z), chin(x, y, z), 0.02), Math.min(jawA[0](x, y, z), jawA[1](x, y, z)), 0.025);
       d = smin(d, muzzle(x, y, z), 0.02) - 0.006 + noisy(x, y, z, 0.0015, 160);
@@ -217,7 +217,7 @@ export function buildHead(spec, lod = 0) {
     };
     parts.push(buildPart({ layers: [{ d: T(beardD), region: REGION.HAIR, mat: MAT.HAIR }], sources, bounds: { min: [H0[0] - 0.09, H0[1] - 0.07, H0[2] - 0.14], max: [H0[0] + 0.09, H0[1] + 0.07, H0[2] + 0.04] }, h: Math.min(h, 0.008), opt: OPT.BEARD, rigid: B.head }));
   }
-  if (lod !== 1) {
+  if (hero || lod === 0) {
     const ez = -0.112 * S, ey = 0.078 * S;
     const rims = [torus([-0.031 * S, ey, ez], 0.0185, 0.0022, Math.PI / 2, 1.2, 1), torus([0.031 * S, ey, ez], 0.0185, 0.0022, Math.PI / 2, 1.2, 1)];
     const bridgeG = capsule([-0.011, ey + 0.004, ez], [0.011, ey + 0.004, ez], 0.0022);
@@ -225,7 +225,7 @@ export function buildHead(spec, lod = 0) {
     const gD = (x, y, z) => Math.min(rims[0](x, y, z), rims[1](x, y, z), bridgeG(x, y, z), temples[0](x, y, z), temples[1](x, y, z));
     parts.push(buildPart({ layers: [{ d: T(gD), region: REGION.BLACK, mat: MAT.PLASTIC }], sources, bounds: { min: [H0[0] - 0.09, H0[1] + 0.04, H0[2] - 0.14], max: [H0[0] + 0.09, H0[1] + 0.11, H0[2] + 0.02] }, h: Math.min(h * 0.5, 0.0028), opt: OPT.GLASSES, rigid: B.head }));
   }
-  if (style === 'beanie' && lod !== 1) {
+  if (style === 'beanie' && (hero || lod === 0)) {
     const pom = (x, y, z) => sphere(0, 0.205, 0.012, 0.03)(x, y, z) + noisy(x, y, z, 0.004, 120);
     parts.push(buildPart({ layers: [{ d: T(pom), region: REGION.ACC, mat: MAT.KNIT, shade: 0.9 }], sources, bounds: { min: [H0[0] - 0.05, H0[1] + 0.16, H0[2] - 0.04], max: [H0[0] + 0.05, H0[1] + 0.25, H0[2] + 0.06] }, h: Math.min(h, 0.008), opt: OPT.POMPOM, rigid: B.head }));
   }
@@ -256,23 +256,23 @@ export function faceTexture() {
         const dx = ax - 0.031, dy = y - 0.077;
         const r = Math.hypot(dx, dy);
         const ang = Math.atan2(dy, dx);
-        if (r < 0.0027) A = 0.08;
-        else if (r < 0.0068) {
+        if (r < 0.0025) A = 0.08;
+        else if (r < 0.0063) {
           A = 0.5;
-          R = 0.55 + 0.35 * Math.sin(ang * 23 + r * 900) * 0.5 + (r > 0.006 ? -0.4 : 0); // fibres + limbal ring
+          R = 0.55 + 0.35 * Math.sin(ang * 23 + r * 900) * 0.5 + (r > 0.0055 ? -0.4 : 0); // fibres + limbal ring
         }
         // lash lines
         const w = 0.0148;
         if (Math.abs(dx) < w + 0.004) {
           const e = clamp(1 - (dx / w) ** 2, 0, 1);
-          const yu = 0.077 + 0.0044 * e + (fem ? 0.0006 : 0);
-          const yl = 0.077 - 0.0058 * e;
+          const yu = 0.077 + 0.004 * e + (fem ? 0.0006 : 0);
+          const yl = 0.077 - 0.0054 * e;
           const fade = smoothstep(w + 0.004, w - 0.002, Math.abs(dx));
-          R += (fem ? 0.9 : 0.7) * g(y - yu, fem ? 0.0016 : 0.0012) * fade;
+          R += (fem ? 0.9 : 0.8) * g(y - yu, fem ? 0.0016 : 0.0014) * fade;
           if (fem) R += 0.6 * g(y - (yu - 0.0008 + (dx - w) * -0.25), 0.0012) * smoothstep(w - 0.004, w + 0.004, dx) * (dx > 0 ? 1 : 0);
           R += 0.28 * g(y - yl, 0.001) * fade;
           R += (elder ? 0.32 : 0.16) * g(y - (yu + 0.005), 0.0016) * fade;
-          R += 0.1 * g(dx, 0.012) * g(y - (0.077 - 0.011), 0.005);
+          R += 0.04 * g(dx, 0.012) * g(y - (0.077 - 0.011), 0.005);
         }
         if (elder) {
           // crow's feet + forehead lines + under-eye bags
@@ -284,7 +284,7 @@ export function faceTexture() {
         R += 0.85 * g(ax - 0.0075, 0.0034) * g(y - 0.0405, 0.0018);
         R += 0.12 * g(ax - 0.016, 0.004) * g(y - 0.06, 0.02);
         // mouth line & corners
-        if (ax < 0.026) R += 0.55 * g(y - 0.0115, 0.0011) * smoothstep(0.026, 0.017, ax);
+        if (ax < 0.027) R += 0.6 * g(y - 0.0115, 0.0012) * smoothstep(0.027, 0.017, ax);
         R += 0.25 * g(ax - 0.022, 0.0025) * g(y - 0.011, 0.003);
         // nasolabial folds
         {
@@ -298,7 +298,7 @@ export function faceTexture() {
           if (bx > -0.002 && bx < 0.043) {
             const tt = clamp(bx / 0.04, 0, 1);
             const yc = 0.0972 + (fem ? 0.009 : 0.006) * Math.sin(Math.PI * Math.min(tt * (fem ? 1.25 : 1.1), 1)) - tt * 0.002;
-            const th = (fem ? 0.0028 : 0.0043) * (1 - 0.55 * tt) + 0.0008;
+            const th = (fem ? 0.0028 : 0.005) * (1 - 0.5 * tt) + 0.0008;
             const hair = 0.75 + 0.25 * Math.sin(i * 1.7 + j * 0.9);
             G = Math.max(G, smoothstep(th, th * 0.55, Math.abs(y - yc)) * smoothstep(-0.002, 0.003, bx) * smoothstep(0.044, 0.036, bx) * hair * (elder ? 0.7 : 1));
           }

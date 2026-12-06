@@ -7,27 +7,60 @@ const iron = S.ironBlack;
 
 /** Fence panel spanning x in [-1.2, 1.2] (scale x per instance), spear-top pickets on a granite curb. */
 export const FENCE_PANEL = 2.4;
-export function buildFencePanel(lod = 0) {
+// variant 0: true panel (slightly uneven picket spacing); variant 1: old, repaired panel with a
+// bent picket, a lost spear, a replacement picket and a sagging top rail.
+const PICKET_JITTER = [0.01, -0.012, 0.006, 0.014, -0.004, -0.01, 0.012, -0.015, 0.003, 0.009, -0.007, 0.015, -0.011, 0.004, -0.002, 0.011, -0.013, 0.007];
+export function buildFencePanel(lod = 0, variant = 0) {
   const k = new Kit();
   const L = FENCE_PANEL;
-  k.boxB(L, 0.4, 0.34, surf(S.granite, { color: 0x9c9a95 }), 0, -0.2, 0);
+  const worn = variant === 1;
+  k.boxB(L, 0.4, 0.34, surf(S.graniteBlock, { color: 0xa19e98 }), 0, -0.2, 0);
   const ry = lod === 2 ? [0.32, 1.02] : [0.3, 0.98];
-  for (const y of ry) k.box(L, 0.045, 0.03, iron, 0, y, 0);
+  for (const y of ry) {
+    if (worn && y > 0.9 && lod === 0) {
+      k.box(L / 2, 0.045, 0.03, iron, -L / 4, y, 0);
+      k.box(L / 2, 0.045, 0.03, iron, L / 4, y - 0.02, 0, [0, 0, -0.016]);
+    } else k.box(L, 0.045, 0.03, iron, 0, y, 0);
+  }
   const n = lod === 0 ? 18 : lod === 1 ? 12 : 8;
+  const rust = surf(iron, { color: 0x3a2f28, rough: 0.7 });
   for (let i = 0; i < n; i++) {
-    const x = -L / 2 + (L / n) * (i + 0.5);
+    const x = -L / 2 + (L / n) * (i + 0.5) + (lod === 0 ? PICKET_JITTER[i % PICKET_JITTER.length] * (variant ? 1.0 : 0.7) : 0);
     const pw = lod === 0 ? 0.022 : 0.03;
-    k.box(pw, 0.98, pw, iron, x, 0.2 + 0.49, 0);
-    if (lod === 0) k.add(new THREE.ConeGeometry(0.03, 0.12, 4).rotateY(Math.PI / 4), iron, T(x, 1.24, 0));
+    const bent = worn && lod === 0 && i === 11;
+    const replaced = worn && lod === 0 && i === 4;
+    const lost = worn && lod === 0 && i === 15;
+    const top = bent ? 1.238 : 1.24;
+    k.box(pw, 0.98, pw, replaced ? rust : iron, x, 0.2 + 0.49, 0, bent ? [0.09, 0, 0.07] : null);
+    if (lost) continue;
+    if (lod === 0) k.add(new THREE.ConeGeometry(0.03, 0.12, 4).rotateY(Math.PI / 4), replaced ? rust : iron, T(x - (bent ? 0.038 : 0), top, bent ? 0.049 : 0, bent ? [0.09, 0, 0.07] : null));
     else if (lod === 1) k.add(new THREE.ConeGeometry(0.035, 0.1, 3), iron, T(x, 1.22, 0));
   }
   if (lod === 0) {
     // decorative rings between the rails
     for (let i = 0; i < n - 1; i += 2) {
       const x = -L / 2 + (L / n) * (i + 1);
-      k.torus(0.045, 0.008, iron, 3, 10, x, 0.38, 0, null);
+      k.torus(0.045, 0.008, iron, 3, 7, x, 0.38, 0, null);
     }
   }
+  return k.build();
+}
+
+/** Wrought-iron gate leaf (1.5 m) hinged at x = 0, extending along +x; swung open per instance. */
+export function buildGateLeaf(lod = 0) {
+  const k = new Kit();
+  const L = 1.5;
+  for (const y of [0.15, 0.55, 1.45]) k.box(L, 0.045, 0.035, iron, L / 2, y, 0);
+  k.boxB(0.06, 1.7, 0.06, iron, 0.03, 0.05, 0);
+  k.boxB(0.05, 1.55, 0.05, iron, L - 0.03, 0.05, 0);
+  const n = lod === 0 ? 12 : 6;
+  for (let i = 1; i < n; i++) {
+    const x = (L / n) * i;
+    const top = 1.55 + Math.sin((i / n) * Math.PI) * 0.22; // arched top line
+    k.box(0.02, top - 0.12, 0.02, iron, x, 0.12 + (top - 0.12) / 2, 0);
+    if (lod === 0) k.add(new THREE.ConeGeometry(0.028, 0.1, 4).rotateY(Math.PI / 4), iron, T(x, top + 0.04, 0));
+  }
+  if (lod === 0) for (let i = 1; i < n; i += 2) k.torus(0.07, 0.01, iron, 3, 12, (L / n) * (i + 0.5), 1.0, 0, null);
   return k.build();
 }
 
@@ -41,15 +74,97 @@ export function buildFencePost(lod = 0) {
   return k.build();
 }
 
-/** Granite gate pillar with a cap (park entrances). */
+/** Granite gate pier (park entrances): ashlar shaft, moulded base and cap, ball finial. */
 export function buildGatePillar(lod = 0) {
   const k = new Kit();
-  const g = surf(S.granite, { color: 0xa5a39e });
-  k.boxB(0.75, 0.3, 0.75, g, 0, -0.15, 0);
-  k.boxB(0.62, 2.0, 0.62, g, 0, 0.15, 0);
-  k.boxB(0.78, 0.14, 0.78, surf(g, { color: 0xa59f95 }), 0, 2.15, 0);
-  k.add(new THREE.ConeGeometry(0.5, 0.28, 4).rotateY(Math.PI / 4), g, T(0, 2.43, 0));
-  if (lod === 0) for (let i = 1; i < 4; i++) k.box(0.64, 0.025, 0.64, surf(g, { color: 0x8a847a }), 0, 0.15 + i * 0.5, 0);
+  const g = surf(S.graniteBlock, { color: 0xaaa69f, grime: 4.75 });
+  const trim = surf(S.granite, { color: 0xb3afa7 });
+  const dark = surf(S.graniteDark, { color: 0x75726d, grime: 2.8 });
+  k.boxB(0.84, 0.32, 0.84, dark, 0, -0.15, 0); // plinth, weathered where it meets the ground
+  k.boxB(0.72, 0.1, 0.72, trim, 0, 0.17, 0);
+  k.boxB(0.62, 1.8, 0.62, g, 0, 0.27, 0);
+  k.boxB(0.64, 0.035, 0.64, dark, 0, 2.03, 0); // shadow line under the cap
+  k.boxB(0.72, 0.08, 0.72, trim, 0, 2.06, 0);
+  k.boxB(0.86, 0.14, 0.86, trim, 0, 2.14, 0);
+  k.add(new THREE.ConeGeometry(0.58, 0.2, 4).rotateY(Math.PI / 4), trim, T(0, 2.38, 0));
+  k.cyl(0.07, 0.1, 0.1, trim, lod === 0 ? 10 : 6, 0, 2.44);
+  k.sphere(0.14, trim, lod === 0 ? 14 : 8, lod === 0 ? 10 : 6, 0, 2.66);
+  if (lod === 0) {
+    // sunk panel on each face
+    for (let f = 0; f < 4; f++) {
+      const a = (f * Math.PI) / 2, sx = Math.round(Math.sin(a)), sz = Math.round(Math.cos(a));
+      const o = 0.312;
+      for (const yy of [0.62, 1.72]) k.box(sz ? 0.4 : 0.03, 0.05, sz ? 0.03 : 0.4, trim, sx * o, yy, sz * o);
+      for (const s of [-1, 1]) k.box(sz ? 0.05 : 0.03, 1.1, sz ? 0.03 : 0.05, trim, sx * o + Math.abs(sz) * s * 0.18, 1.17, sz * o + Math.abs(sx) * s * 0.18);
+    }
+  }
+  return k.build();
+}
+
+/** Curbside pile of tied plastic trash bags (about 1.1 x 0.7 m). */
+export function buildTrashBags(lod = 0) {
+  const k = new Kit();
+  const bags = [
+    [-0.32, 0.05, 0.3, 0x141516, 0.0], [0.08, -0.08, 0.34, 0x18191a, 1.1], [0.42, 0.12, 0.26, 0xd9d9d2, 2.3],
+    [-0.05, 0.22, 0.24, 0x1c1d1e, 3.4], [0.2, 0.15, 0.22, 0x101112, 4.6],
+  ];
+  const n = lod === 0 ? bags.length : 3;
+  for (let b = 0; b < n; b++) {
+    const [x, z, r, col, seed] = bags[b];
+    const g = new THREE.SphereGeometry(r, lod === 0 ? 10 : 6, lod === 0 ? 8 : 4);
+    const p = g.attributes.position;
+    for (let i = 0; i < p.count; i++) {
+      const vx = p.getX(i), vy = p.getY(i), vz = p.getZ(i);
+      // lumpy, settled bag: flattened bottom, creases from a cheap deterministic wobble
+      const w = 1 + 0.12 * Math.sin(vx * 17 + seed) * Math.cos(vz * 13 + seed * 2) + 0.06 * Math.sin(vy * 23 + seed);
+      p.setXYZ(i, vx * w * 1.05, Math.max(vy * 0.85, -r * 0.55) * w, vz * w);
+    }
+    g.computeVertexNormals();
+    const bag = col > 0x808080 ? { color: col, rough: 0.55, metal: 0, grime: 0.7 } : { color: col, rough: 0.28, metal: 0, grime: 0.5 };
+    k.add(g, bag, T(x, r * 0.55, z));
+    if (lod === 0) k.add(new THREE.ConeGeometry(r * 0.22, r * 0.5, 5), bag, T(x, r * 1.25, z));
+  }
+  return k.build();
+}
+
+/** Generic bronze standing figure in a frock coat on a granite plinth; faces -z. */
+export const STATUE = { plinth: 2.05 };
+export function buildStatue(lod = 0) {
+  const k = new Kit();
+  const hi = lod === 0;
+  const seg = hi ? 20 : 8;
+  const g = surf(S.graniteBlock, { color: 0xa8a49c, grime: 4.6 });
+  const trim = surf(S.granite, { color: 0xb2aea6 });
+  const dark = surf(S.graniteDark, { color: 0x77736d, grime: 2.8 });
+  k.boxB(1.9, 0.4, 1.9, dark, 0, -0.15, 0);
+  k.boxB(1.6, 0.16, 1.6, trim, 0, 0.25, 0);
+  k.boxB(1.3, 1.36, 1.3, g, 0, 0.41, 0);
+  k.boxB(1.52, 0.12, 1.52, trim, 0, 1.77, 0);
+  k.boxB(1.42, 0.16, 1.42, trim, 0, 1.89, 0);
+  const bronze = { color: 0x4d4a36, rough: 0.42, metal: 0.7, grime: 0.9 };
+  const patina = { color: 0x4f6e5c, rough: 0.55, metal: 0.35, grime: 0.8 };
+  k.box(0.62, 0.4, 0.03, bronze, 0, 1.1, -0.665); // blank bronze tablet
+  const y0 = STATUE.plinth;
+  k.boxB(0.75, 0.08, 0.6, bronze, 0, y0, 0); // bronze base slab
+  // legs and shoes
+  for (const sx of [-1, 1]) {
+    k.cyl(0.075, 0.085, 0.62, bronze, hi ? 10 : 6, sx * 0.11, y0 + 0.08, sx * 0.04);
+    k.box(0.12, 0.08, 0.26, bronze, sx * 0.11, y0 + 0.12, sx * 0.04 - 0.06);
+  }
+  // frock coat (lathe) with patina streaks on the shoulders
+  k.lathe([[0.27, y0 + 0.62], [0.25, y0 + 0.75], [0.2, y0 + 1.05], [0.19, y0 + 1.2], [0.22, y0 + 1.4], [0.24, y0 + 1.5, 1], [0.16, y0 + 1.6], [0.07, y0 + 1.64]], bronze, seg);
+  k.lathe([[0.22, y0 + 1.36], [0.245, y0 + 1.47, 1], [0.17, y0 + 1.58], [0.0, y0 + 1.62]], patina, seg);
+  // head on a collar
+  k.cyl(0.06, 0.07, 0.08, bronze, hi ? 10 : 6, 0, y0 + 1.62);
+  k.sphere(0.115, bronze, hi ? 14 : 8, hi ? 10 : 6, 0, y0 + 1.8, -0.01, [0.92, 1.08, 1]);
+  k.sphere(0.118, patina, hi ? 12 : 6, hi ? 6 : 4, 0, y0 + 1.84, 0.01, [0.95, 0.6, 1]);
+  // one arm at the side, one across the chest holding a rolled document
+  const V = (x, y, z) => new THREE.Vector3(x, y, z);
+  k.rod(V(0.24, y0 + 1.48, 0), V(0.29, y0 + 1.1, 0.02), 0.06, bronze, hi ? 8 : 5);
+  k.rod(V(0.29, y0 + 1.1, 0.02), V(0.27, y0 + 0.86, -0.02), 0.05, bronze, hi ? 8 : 5);
+  k.rod(V(-0.24, y0 + 1.48, 0), V(-0.24, y0 + 1.16, -0.1), 0.06, bronze, hi ? 8 : 5);
+  k.rod(V(-0.24, y0 + 1.16, -0.1), V(0.02, y0 + 1.24, -0.2), 0.05, bronze, hi ? 8 : 5);
+  k.add(new THREE.CylinderGeometry(0.035, 0.035, 0.34, hi ? 8 : 5).rotateZ(Math.PI / 2 - 0.3), patina, T(0.08, y0 + 1.27, -0.22));
   return k.build();
 }
 
