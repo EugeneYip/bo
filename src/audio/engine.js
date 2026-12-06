@@ -16,11 +16,14 @@ export const ENGINE_PRESETS = {
 };
 
 export function presetFor(model = '') {
-  const m = String(model).toLowerCase();
+  // accepts a type id ('sedan', 'pickup', ...) or a vehicle/model object with .type/.id/.name
+  const raw = model && typeof model === 'object' ? model.type || model.id || model.name || '' : model;
+  const m = String(raw).toLowerCase();
   if (/duck|boat|amphib/.test(m)) return 'duckboat';
   if (/taxi|cab/.test(m)) return 'taxi';
-  if (/sport|coupe|muscle|gt|race|super/.test(m)) return 'sports';
+  if (/sport|coupe|muscle|gt|race|super|pickup|police|cruiser/.test(m)) return 'sports'; // V8 rumble
   if (/truck|bus|van|trolley|delivery|lorry|garbage|fire/.test(m)) return 'diesel';
+  if (/suv|wagon|crossover/.test(m)) return 'taxi'; // smooth V6
   if (/scooter|moped|bike|motor|vespa/.test(m)) return 'scooter';
   if (/hatch|compact|mini|small/.test(m)) return 'hatch';
   return 'sedan';
@@ -72,11 +75,14 @@ export function createEngineVoice(ac, bank, dest, presetName, { spatial = false 
   body.connect(out);
   whineG.connect(out);
   noiseG.connect(out);
+  // separate gain for gear-change dips so per-frame set() automation never fights it
+  const shiftG = new GainNode(ac, { gain: 1 });
+  out.connect(shiftG);
   let panner = null;
   if (spatial) {
     panner = new PannerNode(ac, { panningModel: 'equalpower', distanceModel: 'inverse', refDistance: 6, rolloffFactor: 1.3, maxDistance: 300 });
-    out.connect(panner).connect(dest);
-  } else out.connect(dest);
+    shiftG.connect(panner).connect(dest);
+  } else shiftG.connect(dest);
   src.start(now);
   whineSrc.start(now, 0.013);
   noiseSrc.start(now, 1.3);
@@ -105,6 +111,19 @@ export function createEngineVoice(ac, bank, dest, presetName, { spatial = false 
       const g = 0.74 * p.gain * (0.42 + 0.58 * th) * (0.75 + 0.35 * rn) * voice.level;
       out.gain.setTargetAtTime(g, t, smooth);
     },
+    /** Gear change: a short torque cut (upshift) or a blip (downshift). */
+    shift(up = true) {
+      const t = ac.currentTime;
+      shiftG.gain.cancelScheduledValues(t);
+      shiftG.gain.setValueAtTime(1, t);
+      if (up) {
+        shiftG.gain.linearRampToValueAtTime(0.42, t + 0.035);
+        shiftG.gain.linearRampToValueAtTime(1, t + 0.17);
+      } else {
+        shiftG.gain.linearRampToValueAtTime(1.25, t + 0.04);
+        shiftG.gain.linearRampToValueAtTime(1, t + 0.2);
+      }
+    },
     setPosition(pos) {
       if (!panner || !pos) return;
       panner.positionX.value = pos.x;
@@ -127,6 +146,7 @@ export function createEngineVoice(ac, bank, dest, presetName, { spatial = false 
       setTimeout?.(() => {
         try {
           out.disconnect();
+          shiftG.disconnect();
           panner?.disconnect();
         } catch { /* ignore */ }
       }, (sec + 0.3) * 1000);
