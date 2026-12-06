@@ -46,16 +46,12 @@ export const VIEWS = {
   // [/buildings]
   // [landmarks] views
   lm_statehouse_close: { camera: { pos: [75, 22, -102], target: [75, 25, -196], fov: 42 }, time: 16.6 },
-  lm_sht1: { camera: { pos: [60, 12, -150], target: [72, 14, -186], fov: 45 }, time: 15.0 },
-  lm_sht2: { camera: { pos: [60, 12, -150], target: [72, 14, -186], fov: 45 }, time: 16.6 },
   lm_bandstand: { camera: { pos: [122, 3.6, 106], target: [155, 5.5, 95], fov: 50 }, time: 16.5 },
   lm_statehouse_night: { camera: { pos: [40, 6, -120], target: [75, 24, -200], fov: 55 }, time: 21.2 },
   lm_zakim_close: { camera: { pos: [118, 6, -556], target: [200, 40, -690], fov: 60 }, time: 16.8 },
   lm_zakim_dusk: { camera: { pos: [96, 9, -548], target: [200, 44, -700], fov: 58 }, time: 18.1 },
-  lm_zakim_north: { camera: { pos: [128, 6, -818], target: [204, 42, -700], fov: 56 }, time: 17.7 },
-  lm_zakim_night: { camera: { pos: [150, 4, -606], target: [210, 40, -720], fov: 56 }, time: 21.0 },
-  lm_zk_b: { camera: { pos: [150, 4, -606], target: [192, 40, -760], fov: 54 }, time: 17.7 },
-  lm_zk_c: { camera: { pos: [118, 4, -640], target: [210, 40, -760], fov: 54 }, time: 17.7 },
+  lm_zakim_north: { camera: { pos: [118, 4, -640], target: [210, 40, -760], fov: 54 }, time: 17.7 }, // inverted-Y legs read from the river, SW
+  lm_zakim_night: { camera: { pos: [118, 4, -640], target: [210, 40, -760], fov: 54 }, time: 21.0 },
   lm_fenway_inside: { camera: { pos: [-1550, 14, 262], target: [-1481, 8, 165], fov: 62 }, time: 19.1 },
   lm_fenway_aerial: { camera: { pos: [-1360, 95, 360], target: [-1495, 0, 228], fov: 55 }, time: 17.0 },
   lm_kenmore: { camera: { pos: [-1470, 3, -62], target: [-1405, 34, -122], fov: 55 }, time: 19.4 },
