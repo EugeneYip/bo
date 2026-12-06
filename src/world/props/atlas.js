@@ -173,19 +173,39 @@ function drawPoster(g, r, p, seed) {
   g.globalAlpha = 0.9;
   if (p.art === 'waves') {
     g.strokeStyle = p.fg;
-    g.lineWidth = 6;
-    for (let i = 0; i < 4; i++) {
+    g.lineWidth = 4;
+    for (let i = 0; i < 3; i++) {
       g.beginPath();
-      for (let x = 0; x <= r.w; x += 4) g.lineTo(r.x + x, cy + 30 + i * 22 + Math.sin(x * 0.06 + i) * 8);
+      for (let x = 0; x <= r.w; x += 3) g.lineTo(r.x + x, cy + 18 + i * 15 + Math.sin(x * 0.06 + i) * 5);
       g.stroke();
     }
-    g.fillStyle = '#2a2a2a';
+    // seal on a rock, catching a ball
+    g.fillStyle = '#1d2a30';
     g.beginPath();
-    g.ellipse(cx, cy - 10, 38, 22, -0.3, 0, Math.PI * 2);
+    g.ellipse(cx - 8, cy + 10, 52, 12, 0, Math.PI, Math.PI * 2);
+    g.fill();
+    g.fillStyle = '#3a3f44';
+    g.beginPath();
+    g.moveTo(cx - 40, cy + 4);
+    g.quadraticCurveTo(cx - 34, cy - 30, cx + 4, cy - 38);
+    g.quadraticCurveTo(cx + 16, cy - 40, cx + 18, cy - 30);
+    g.quadraticCurveTo(cx + 2, cy - 20, cx - 2, cy + 4);
+    g.closePath();
     g.fill();
     g.beginPath();
-    g.arc(cx + 30, cy - 30, 16, 0, Math.PI * 2);
+    g.ellipse(cx + 16, cy - 36, 13, 9, -0.25, 0, Math.PI * 2);
     g.fill();
+    g.fillStyle = '#111';
+    g.beginPath();
+    g.arc(cx + 28, cy - 39, 2.2, 0, Math.PI * 2);
+    g.arc(cx + 17, cy - 40, 1.6, 0, Math.PI * 2);
+    g.fill();
+    g.fillStyle = '#e8402a';
+    g.beginPath();
+    g.arc(cx + 30, cy - 58, 9, 0, Math.PI * 2);
+    g.fill();
+    g.fillStyle = '#ffffff';
+    g.fillRect(cx + 21, cy - 59.5, 18, 3);
   } else if (p.art === 'leaves') {
     let s = seed;
     const rnd = () => ((s = (s * 9301 + 49297) % 233280) / 233280);
@@ -196,17 +216,18 @@ function drawPoster(g, r, p, seed) {
       g.fill();
     }
   } else if (p.art === 'bowl') {
+    const by = cy - 26;
     g.fillStyle = '#ffffff';
     g.beginPath();
-    g.ellipse(cx, cy, 70, 20, 0, 0, Math.PI * 2);
+    g.ellipse(cx, by, 70, 20, 0, 0, Math.PI * 2);
     g.fill();
     g.fillStyle = '#efe0b8';
     g.beginPath();
-    g.ellipse(cx, cy, 60, 14, 0, 0, Math.PI * 2);
+    g.ellipse(cx, by, 60, 14, 0, 0, Math.PI * 2);
     g.fill();
     g.fillStyle = '#7a4a2a';
     g.beginPath();
-    g.arc(cx, cy + 6, 70, 0, Math.PI);
+    g.arc(cx, by + 6, 70, 0, Math.PI);
     g.fill();
   } else if (p.art === 'swan') {
     g.fillStyle = '#ffffff';
@@ -250,11 +271,19 @@ function drawPoster(g, r, p, seed) {
   const mid = Math.ceil(words.length / 2);
   const l1 = words.slice(0, mid).join(' '), l2 = words.slice(mid).join(' ');
   fitFont(g, l1.length > l2.length ? l1 : l2, r.w - 24, 46, 700);
-  g.fillText(l1, cx, r.y + r.h * 0.74);
-  g.fillText(l2, cx, r.y + r.h * 0.74 + 42);
+  g.fillText(l1, cx, r.y + r.h * 0.68);
+  g.fillText(l2, cx, r.y + r.h * 0.68 + 40);
   fitFont(g, p.sub, r.w - 30, 22, 600);
   g.globalAlpha = 0.85;
-  g.fillText(p.sub, cx, r.y + r.h - 16);
+  g.fillText(p.sub, cx, r.y + r.h - 22);
+  // fine print + inner keyline so the poster holds up close
+  g.globalAlpha = 0.55;
+  g.font = `600 7px ${FONT}`;
+  g.fillText('LIMITED SEASON  •  SEE YOU THERE', cx, r.y + r.h - 8);
+  g.globalAlpha = 0.35;
+  g.strokeStyle = p.fg;
+  g.lineWidth = 1;
+  g.strokeRect(r.x + 6.5, r.y + 6.5, r.w - 13, r.h - 13);
   g.globalAlpha = 1;
 }
 
@@ -550,7 +579,15 @@ function drawAll(g, put, streets, stations) {
     g.stroke();
   });
   // --- posters (bus shelters, kiosks) ---
-  POSTERS.forEach((p, i) => drawPoster(g, put(`ad${i}`, 200, 300), p, 17 + i * 31));
+  // drawn at 2x (about 330 px per meter on the shelter panel)
+  POSTERS.forEach((p, i) => {
+    const r = put(`ad${i}`, 400, 600);
+    g.save();
+    g.translate(r.x, r.y);
+    g.scale(2, 2);
+    drawPoster(g, { x: 0, y: 0, w: 200, h: 300 }, p, 17 + i * 31);
+    g.restore();
+  });
   {
     const r = put('bikemap', 200, 300);
     g.fillStyle = '#eef1f0';

@@ -9,6 +9,7 @@ import { FENCE_PANEL, BARRICADE, KIOSK, NAMEPOST } from './models/misc.js';
 import { ACORN_HEAD_Y, GAS_HEAD_Y } from './models/lamps.js';
 import { AFRAME } from './models/furniture.js';
 import { VIEWS } from '../../core/views.js';
+import { curbHalf, sideWalkWidth, edgeFrame } from '../roads.js';
 
 // Placement planner. Turns world data (slots, roads, intersections, POIs, parks) into a plan:
 //   inst[layer]  -> [{x, y, z, rot, s?:[sx,sy,sz], knock?}]
@@ -60,7 +61,27 @@ export function planProps(ctx, opts = {}) {
   // tree trunks (vegetation system, else the layout's tree slots) are kept clear of furniture
   const treeOcc = new Occupancy();
   for (const t of ctx.vegetation?.trees || world.slots?.tree || []) treeOcc.add(t.x, t.z, 0.45 * Math.min(1.5, t.scale || 1));
-  const free = (x, z, r) => occ.free(x, z, r) && treeOcc.free(x, z, r);
+  // crosswalk landings (curb ramps + tactile pads) stay clear
+  const keepOut = new Occupancy();
+  for (const e of world.roadGraph?.edges || []) {
+    if (e.bridge || (!e.cwA && !e.cwB) || !e.cum) continue;
+    const hw = curbHalf(e);
+    const zones = [];
+    if (e.cwA) zones.push([e.setA - 1.2, e.setA + e.cwA + 1.2]);
+    if (e.cwB) zones.push([e.length - e.setB - e.cwB - 1.2, e.length - e.setB + 1.2]);
+    for (const side of [-1, 1]) {
+      const sw = sideWalkWidth(e, side);
+      if (sw < 1) continue;
+      const depth = Math.min(sw, Math.min(1.6, sw * 0.55) + 0.6);
+      for (const [a, b] of zones) {
+        for (let sa = Math.max(0, a); sa <= Math.min(e.length, b); sa += 0.8) {
+          const f = edgeFrame(e, sa);
+          for (let l = 0.3; l <= depth; l += 0.8) keepOut.add(f.x + f.nx * side * (hw + l), f.z + f.nz * side * (hw + l), 0.55);
+        }
+      }
+    }
+  }
+  const free = (x, z, r) => occ.free(x, z, r) && treeOcc.free(x, z, r) && keepOut.free(x, z, r);
   // building frontage: a lot polygon just behind the sidewalk (falls back to "not park / water")
   const lotGrid = new Map();
   const LOT_CELL = 32;
@@ -87,6 +108,7 @@ export function planProps(ctx, opts = {}) {
   const panels = [];
   const colliders = [];
   const lamps = [];
+  const noParking = []; // { x, z, r, kind } curb zones where cars must not park
   const knock = [];
   const isWater = (x, z) => (world.isWater ? world.isWater(x, z) : false);
   const gh = (x, z) => (world.groundHeight ? world.groundHeight(x, z) : 0) || 0;
@@ -101,6 +123,8 @@ export function planProps(ctx, opts = {}) {
     .map((v) => v.player || v.vehicle)
     .filter(Boolean)
     .map((p) => ({ x: p.x, z: p.z, bx: Math.sin(p.heading || 0) * 6, bz: Math.cos(p.heading || 0) * 6 }));
+  // fixed-camera views: nothing may stand where the lens is
+  for (const v of Object.values(VIEWS)) if (v.camera?.pos) occ.add(v.camera.pos[0], v.camera.pos[2], 0.9);
   const nearView = (x, z, r = 3) =>
     viewKeep.some((v) => {
       const t = Math.max(0, Math.min(1, ((x - v.x) * v.bx + (z - v.z) * v.bz) / 36));
@@ -131,7 +155,10 @@ export function planProps(ctx, opts = {}) {
   const signalHeads = []; // { idx, inter, axis }
   const pedHeads = [];
   const slotSignals = world.slots?.signal || [];
+  const G = world.roadGraph;
+  const graphSignals = !!(G?.nodes?.length && slotSignals.some((s) => s.node != null && G.nodes[s.node]?.signal));
   const interOf = new Map();
+  if (!graphSignals) {
   for (const s of slotSignals) {
     const n = roads.nearestIntersection(s.x, s.z, 40);
     if (!n) continue;
@@ -186,12 +213,12 @@ export function planProps(ctx, opts = {}) {
         const d = Math.max(1.4, Math.min(armLen - 0.15, dPerp - off));
         minD = Math.min(minD, d);
         const idx = put('signalHead', P.x + armDx * d, y + ARM_Y - 0.03, P.z + armDz * d, headRot);
-        signalHeads.push({ idx, inter: rec.id, axis });
+        signalHeads.push({ idx, inter: rec.id, phase: axis });
       }
       // near-side pole-mounted head
       {
         const idx = put('signalHead', P.x - best.mx * 0.25, y + 3.95, P.z - best.mz * 0.25, headRot);
-        signalHeads.push({ idx, inter: rec.id, axis });
+        signalHeads.push({ idx, inter: rec.id, phase: axis });
       }
       // overhead street-name sign for the cross street
       const cross = rec.roads.find((r) => r !== road);
@@ -206,7 +233,143 @@ export function planProps(ctx, opts = {}) {
       ];
       for (const [fx, fz, ax] of pa) {
         const idx = put('pedHead', P.x + fx * 0.2, y + 2.65, P.z + fz * 0.2, faceRot(fx, fz));
-        pedHeads.push({ idx, inter: rec.id, axis: ax });
+        pedHeads.push({ idx, inter: rec.id, crossPhase: 1 - ax });
+      }
+    }
+  }
+  // synthetic two-phase plans for the controller
+  for (const rec of intersections) {
+    const cycle = 2 * (14 + 3.2 + 1.6);
+    rec.sig = { phases: [{ green: 14, yellow: 3.2 }, { green: 14, yellow: 3.2 }], allRed: 1.6, cycle, offset: rec.phase };
+    rec.arms = rec.it.arms.map((a) => {
+      const cross = rec.it.arms.filter((b) => b.road !== a.road).reduce((m, b) => Math.max(m, b.road.w), 8);
+      return { edge: null, dx: a.dx, dz: a.dz, phase: rec.axisOf(a.road), stop: cross / 2 + 2.5, halfW: a.road.w / 2 };
+    });
+  }
+  } else {
+    placeGraphSignals();
+  }
+
+  // Signals on the layout's junctions: one mast arm per approach on its far-right corner pole,
+  // a head over every approach lane, the cross-street blade on the arm, pedestrian heads for the
+  // two crosswalks at each corner. Phases are the node's own signal plan.
+  function placeGraphSignals() {
+    const byNode = new Map();
+    for (const s of slotSignals) {
+      const node = G.nodes[s.node];
+      if (!node?.signal || !node.inc?.length) continue;
+      let rec = byNode.get(node.id);
+      if (!rec) {
+        const arms = node.inc.map((it) => {
+          const e = G.edges[it.edge];
+          const lay = e.layout || { fwd: [], back: [] };
+          const app = (it.out === 1 ? lay.back : lay.fwd) || [];
+          const stop = (it.out === 1 ? (e.setA || 0) + (e.cwA || 0) : (e.setB || 0) + (e.cwB || 0)) + 1.0;
+          const phase = node.signal.phases.findIndex((ph) => ph.edges?.includes(it.edge));
+          return { edge: it.edge, e, name: e.name, dx: it.d.x, dz: it.d.z, app: app.map((o) => Math.abs(o)), stop, halfW: e.width / 2, phase };
+        });
+        rec = { id: intersections.length, x: node.x, z: node.z, node, arms, sig: node.signal, poles: [], roads: [...new Set(arms.map((a) => a.name))] };
+        intersections.push(rec);
+        byNode.set(node.id, rec);
+      }
+      if (rec.poles.some((q) => Math.hypot(q.x - s.x, q.z - s.z) < 3)) continue;
+      rec.poles.push({ x: s.x, z: s.z, used: false, built: false });
+    }
+    const perpArm = (rec, arm) => {
+      let best = null, bd = 0.35;
+      for (const b of rec.arms) {
+        if (b === arm || b.phase < 0) continue;
+        const c = Math.abs(arm.dx * b.dz - arm.dz * b.dx) - (b.name === arm.name ? 1 : 0);
+        if (c > bd) {
+          bd = c;
+          best = b;
+        }
+      }
+      return best;
+    };
+    const buildPole = (P) => {
+      if (P.built) return P.y;
+      P.built = true;
+      P.y = walkY(P.x, P.z);
+      occ.add(P.x, P.z, 0.6);
+      cyl(P.x, P.y, P.z, 0.2, 6.8);
+      return P.y;
+    };
+    for (const rec of intersections) {
+      for (const arm of rec.arms) {
+        if (!arm.app.length || arm.phase < 0) continue;
+        const mx = -arm.dx, mz = -arm.dz, rgx = -mz, rgz = mx;
+        const farLane = Math.max(...arm.app);
+        let best = null, bs = -Infinity;
+        for (const P of rec.poles) {
+          const rx = P.x - rec.x, rz = P.z - rec.z;
+          const along = rx * mx + rz * mz, perp = rx * rgx + rz * rgz;
+          if (perp < farLane * 0.5) continue; // must stand right of the approach lanes
+          const score = (along > 0 ? 10 : 0) - (P.used ? 30 : 0) - Math.abs(along) * 0.02;
+          if (score > bs) {
+            bs = score;
+            best = { P, along, perp };
+          }
+        }
+        if (!best) continue;
+        const { P, perp } = best;
+        const y = buildPole(P);
+        const headRot = faceRot(arm.dx, arm.dz);
+        if (!P.used) {
+          P.used = true;
+          const armDx = -rgx, armDz = -rgz;
+          const reach = Math.max(...arm.app.map((o) => perp - o));
+          const armLen = Math.max(2.5, Math.min(12, reach + 0.7));
+          const poleRot = faceRot(armDx, armDz);
+          put('signalPole', P.x, y, P.z, poleRot);
+          put('signalArm', P.x, y + ARM_Y, P.z, poleRot, { s: [1, 1, armLen] });
+          let minD = armLen;
+          for (const o of arm.app.slice(0, 4)) {
+            const d = Math.max(1.4, Math.min(armLen - 0.15, perp - o));
+            minD = Math.min(minD, d);
+            const idx = put('signalHead', P.x + armDx * d, y + ARM_Y - 0.03, P.z + armDz * d, headRot);
+            signalHeads.push({ idx, inter: rec.id, phase: arm.phase });
+          }
+          const cross = perpArm(rec, arm);
+          if (cross && cross.name !== arm.name && minD > 2.6) {
+            const d = Math.max(1.3, minD - 1.35);
+            sign(signs, P.x + armDx * d, y + ARM_Y - 0.36, P.z + armDz * d, alignX(armDx, armDz), 1.9, 0.42, streetKey(cross.name));
+          }
+        }
+        // pole-mounted head for the same approach
+        const idx = put('signalHead', P.x + arm.dx * 0.25, y + 3.95, P.z + arm.dz * 0.25, headRot);
+        signalHeads.push({ idx, inter: rec.id, phase: arm.phase });
+      }
+      // every corner pole: plain pole if it carries no arm, pedestrian heads for both crosswalks
+      for (const P of rec.poles) {
+        const y = buildPole(P);
+        if (!P.used) put('signalPole', P.x, y, P.z, 0);
+        const rx = P.x - rec.x, rz = P.z - rec.z;
+        const pa = Math.atan2(rz, rx);
+        // the two arms bracketing this corner
+        let lo = null, hi = null, dlo = Infinity, dhi = Infinity;
+        for (const a of rec.arms) {
+          let d = Math.atan2(a.dz, a.dx) - pa;
+          d = Math.atan2(Math.sin(d), Math.cos(d));
+          if (d < 0 && -d < dlo) {
+            dlo = -d;
+            lo = a;
+          } else if (d >= 0 && d < dhi) {
+            dhi = d;
+            hi = a;
+          }
+        }
+        for (const a of [lo, hi]) {
+          if (!a || a.phase < 0) continue;
+          const t = rx * a.dx + rz * a.dz;
+          let fx = -(rx - a.dx * t), fz = -(rz - a.dz * t);
+          const l = Math.hypot(fx, fz);
+          if (l < 0.5) continue;
+          fx /= l;
+          fz /= l;
+          const idx = put('pedHead', P.x + fx * 0.2, y + 2.65, P.z + fz * 0.2, faceRot(fx, fz));
+          pedHeads.push({ idx, inter: rec.id, crossPhase: a.phase });
+        }
       }
     }
   }
@@ -227,18 +390,20 @@ export function planProps(ctx, opts = {}) {
 
   // ---------------------------------------------------------------- intersections: names, stops, corner furniture
   const RANK = { lane: 0, street: 1, avenue: 2, boulevard: 3 };
-  function putNamePost(x, z, roadA, roadB, rot) {
+  // the layout's own sign slots (street-name corners, stop and one-way signs) replace the derived ones
+  const layoutSigns = (world.slots?.sign || []).some((q) => q.street || q.kind);
+  function putNamePost(x, z, roadA, roadB, rot, dA = null, dB = null) {
     const y = walkY(x, z);
     put('namePost', x, y, z, 0);
     cyl(x, y, z, 0.07, 3.3);
     occ.add(x, z, 0.4);
-    const blade = (r, yy) => {
-      const dir = r.pts ? dirAt(r, x, z) : { x: Math.cos(rot), z: -Math.sin(rot) };
+    const blade = (r, yy, d) => {
+      const dir = d || (r.pts ? dirAt(r, x, z) : { x: Math.cos(rot), z: -Math.sin(rot) });
       const key = streetKey(r.name || r);
       sign(signs, x + dir.x * 0.42, yy, z + dir.z * 0.42, alignX(dir.x, dir.z), 0.9, 0.2, key);
     };
-    if (roadA) blade(roadA, y + NAMEPOST.y1);
-    if (roadB) blade(roadB, y + NAMEPOST.y0);
+    if (roadA) blade(roadA, y + NAMEPOST.y1, dA);
+    if (roadB) blade(roadB, y + NAMEPOST.y0, dB);
   }
   function dirAt(r, x, z) {
     const n = roads.nearest(x, z, (q) => q === r, 80);
@@ -251,7 +416,7 @@ export function planProps(ctx, opts = {}) {
     const corners = intersectionCorners(it, 0.9);
     const roadsHere = it.roads;
     // street-name post at the corner farthest from signal poles
-    if (corners.length && roadsHere.length >= 2) {
+    if (!layoutSigns && corners.length && roadsHere.length >= 2) {
       let best = null, bd = -1;
       for (const c of corners) {
         const d = signal ? Math.min(...signal.poles.map((p) => Math.hypot(p.x - c.x, p.z - c.z))) : 10 + hash2(Math.round(c.x), Math.round(c.z), 5);
@@ -263,7 +428,7 @@ export function planProps(ctx, opts = {}) {
       if (best && free(best.x, best.z, 0.6)) putNamePost(best.x, best.z, best.a.road, best.b.road !== best.a.road ? best.b.road : roadsHere.find((r) => r !== best.a.road), 0);
     }
     // stop signs on the minor approaches of unsignalised junctions
-    if (!signal) {
+    if (!signal && !layoutSigns) {
       const ranks = it.arms.map((a) => RANK[a.road.type] ?? 1);
       const maxR = Math.max(...ranks);
       const allSame = ranks.every((r) => r === maxR);
@@ -354,7 +519,7 @@ export function planProps(ctx, opts = {}) {
     const nx = -tz * side, nz = tx * side; // away from road towards the POI side
     if (headhouseIds.has(st.name)) {
       // granite headhouse just inside the Common, entrance facing the street
-      const off = r.w / 2 + r.sw + HEADHOUSE.d / 2 + 2.5;
+      const off = r.w / 2 + r.swAt(side) + HEADHOUSE.d / 2 + 2.5;
       const x = n.px + nx * off, z = n.pz + nz * off;
       const rot = faceRot(-nx, -nz);
       const y = Math.max(gh(x, z), 0);
@@ -363,7 +528,7 @@ export function planProps(ctx, opts = {}) {
       occ.add(x, z, Math.hypot(HEADHOUSE.w, HEADHOUSE.d) / 2 + 0.5);
       const fx = -Math.sin(rot), fz = -Math.cos(rot);
       const S = HEADHOUSE_SIGNS;
-      sign(panels, x + fx * (HEADHOUSE.d / 2 + 0.03), y + S.panel.y, z + fz * (HEADHOUSE.d / 2 + 0.03), rot, S.panel.w, S.panel.h, `station:${st.name}`, 'back');
+      sign(panels, x + fx * -S.panel.z, y + S.panel.y, z + fz * -S.panel.z, rot, S.panel.w, S.panel.h, `station:${st.name}`, 'back');
       for (const sx of [-1, 1]) {
         const rx = Math.cos(rot) * sx, rz = -Math.sin(rot) * sx;
         const xx = x + rx * (HEADHOUSE.w / 2 + 0.03), zz = z + rz * (HEADHOUSE.w / 2 + 0.03);
@@ -377,7 +542,7 @@ export function planProps(ctx, opts = {}) {
     // sidewalk stair entrance on the building side of the sidewalk, long axis along the road
     let placed = false;
     for (const shift of [0, 8, -8, 16, -16, 24, -24]) {
-      const offW = r.w / 2 + Math.max(ENTRANCE.w / 2 + 0.6, r.sw - ENTRANCE.w / 2 - 0.15);
+      const offW = r.w / 2 + Math.max(ENTRANCE.w / 2 + 0.6, r.swAt(side) - ENTRANCE.w / 2 - 0.15);
       const x = n.px + tx * shift + nx * offW, z = n.pz + tz * shift + nz * offW;
       if (nearIntersection(x, z, 4) || !free(x, z, 2.2) || isWater(x, z)) continue;
       const rot = faceRot(tx, tz);
@@ -450,6 +615,7 @@ export function planProps(ctx, opts = {}) {
     z += along.z * shiftD;
     const cx = x + away.x * 1.05, cz = z + away.z * 1.05;
     occ.add(cx, cz, L / 2 + 0.3);
+    noParking.push({ x: cx, z: cz, r: L / 2 + 1, kind: 'bikeDock' });
     const y = walkY(x, z);
     // posts face the curb; bikes point from the sidewalk into the posts
     const postRot = faceRot(away.x, away.z);
@@ -489,6 +655,11 @@ export function planProps(ctx, opts = {}) {
     if (!s) continue;
     put('hydrant', s.x, walkY(s.x, s.z), s.z, (s.rot ?? 0), { knock: true });
     occ.add(s.x, s.z, 0.4);
+    // parked cars keep clear of the hydrant where it actually stands
+    s0.x = s.x;
+    s0.z = s.z;
+    s0.placed = true;
+    noParking.push({ x: s.x, z: s.z, r: 3, kind: 'hydrant' });
   }
   for (const s0 of world.slots?.bin || []) {
     const s = slide(s0, 0.6);
@@ -509,7 +680,17 @@ export function planProps(ctx, opts = {}) {
   for (const s0 of world.slots?.bench || []) {
     const s = slide(s0, 1.0);
     if (!s) continue;
-    put('bench', s.x, walkY(s.x, s.z), s.z, (s.rot ?? 0) + Math.PI, { knock: true });
+    const by = walkY(s.x, s.z);
+    put('bench', s.x, by, s.z, s.rot ?? 0, { knock: true, slot: s0 });
+    // characters sit on placed benches: report where it actually stands (seat faces local -z).
+    // placed turns false while the bench is knocked over (physics.js) and back once it is restored.
+    s0.x = s.x;
+    s0.z = s.z;
+    s0.y = by;
+    s0.rot = s.rot ?? 0;
+    s0.heading = s0.rot;
+    s0.seatH = 0.45;
+    s0.placed = true;
     occ.add(s.x, s.z, 1.0);
   }
   let meterI = 0;
@@ -525,11 +706,27 @@ export function planProps(ctx, opts = {}) {
   for (const s of world.slots?.sign || []) {
     const y = walkY(s.x, s.z);
     if (s.street || s.name) {
-      putNamePost(s.x, s.z, s.street || s.name, s.cross || null, s.rot ?? 0);
+      // blades parallel to their streets, read from the junction's incident edges
+      const node = s.node != null ? G?.nodes?.[s.node] : null;
+      const dirOf = (name) => {
+        const it = name && node?.inc?.find((q) => G.edges[q.edge]?.name === name);
+        return it ? { x: it.d.x, z: it.d.z } : null;
+      };
+      const A = s.street || s.name;
+      putNamePost(s.x, s.z, A, s.cross || null, s.rot ?? 0, dirOf(A), dirOf(s.cross));
       continue;
     }
+    if (!free(s.x, s.z, 0.3) && s.kind !== 'stop') continue;
     put('signPost', s.x, y, s.z, s.rot ?? 0);
-    const key = { stop: 'stop', oneway: 'oneway_r', noparking: 'towzone', speed: 'speed25', busstop: 'busstop' }[s.kind] || 'towzone';
+    let key = { stop: 'stop', oneway: 'oneway_r', noparking: 'towzone', speed: 'speed25', busstop: 'busstop' }[s.kind] || 'towzone';
+    if (s.kind === 'oneway' && s.edge != null) {
+      // arrow follows the edge's travel direction as seen from the roadway
+      const n = roads.nearest(s.x, s.z, (r) => r.id === s.edge, 40);
+      if (n) {
+        const fx = -Math.sin(s.rot ?? 0), fz = -Math.cos(s.rot ?? 0);
+        key = n.tx * fz + n.tz * -fx > 0 ? 'oneway_r' : 'oneway_l';
+      }
+    }
     const [w, h] = key === 'stop' ? [0.76, 0.76] : key.startsWith('oneway') ? [0.9, 0.3] : [0.45, 0.7];
     sign(signs, s.x, y + 2.25, s.z, s.rot ?? 0, w, h, key, 'back');
     occ.add(s.x, s.z, 0.3);
@@ -540,6 +737,7 @@ export function planProps(ctx, opts = {}) {
   for (const road of roads.roads) {
     if (road.bridge || road.type === 'highway' || !road.sw) continue;
     for (const side of [-1, 1]) {
+      if (road.swAt(side) < 1.2) continue; // no sidewalk on this side (park edge, verge-less ramp)
       const mid = road.pts[Math.floor(road.pts.length / 2)];
       // bus shelters along avenues
       if (road.type === 'avenue') {
@@ -551,6 +749,7 @@ export function planProps(ctx, opts = {}) {
             const rot = faceRot(-p.nx, -p.nz);
             const y = walkY(x, z);
             put('shelterFrame', x, y, z, rot);
+            noParking.push({ x, z, r: 11, kind: 'busStop' }); // the bus pulls in here
             put('shelterGlass', x, y, z, rot);
             box(x + p.nx * (SHELTER.d / 2 - 0.05), y + 1.2, z + p.nz * (SHELTER.d / 2 - 0.05), SHELTER.w / 2, 1.2, 0.05, rot);
             occ.add(x, z, SHELTER.w / 2 + 0.3);
@@ -604,7 +803,8 @@ export function planProps(ctx, opts = {}) {
       const shop = /Newbury|Charles Street$|Hanover|Boylston/.test(road.name);
       if (shop) {
         // p runs 0.75 m off the building line; n points away from the carriageway
-        const bOff = road.w / 2 + road.sw - 0.75;
+        const sideSw = road.swAt(side);
+        const bOff = road.w / 2 + sideSw - 0.75;
         const walkable = (x, z, r = 0.4) => !onRoad(x, z, 0.55 + r) && !nearView(x, z, 3 + r);
         walkRoadSide(road, side, 11, bOff, 9 + (side > 0 ? 4 : 0), (p) => {
           if (nearIntersection(p.x, p.z, 6) || isWater(p.x, p.z) || inPark(p.x, p.z) || nearView(p.x, p.z, 3)) return;
@@ -627,7 +827,7 @@ export function planProps(ctx, opts = {}) {
               }
             }
           }
-          if (/Newbury|Hanover|Charles|Boylston/.test(road.name) && road.sw >= 3.2 && h < 0.5 * density) {
+          if (/Newbury|Hanover|Charles|Boylston/.test(road.name) && sideSw >= 3.2 && h < 0.5 * density) {
             // café cluster hugging the building line: two tables with chairs, one umbrella.
             // Table row sits 1.3 m off the facade so the 1.25 m canopy clears the wall and the
             // curb side of the sidewalk stays free for walkers.
@@ -635,6 +835,7 @@ export function planProps(ctx, opts = {}) {
             const foot = [-1.85, 0, 1.85].map((t) => [cx0 + p.tx * t, cz0 + p.tz * t]);
             if (!free(cx0, cz0, 2.0) || !foot.every(([x, z]) => walkable(x, z, 0.7))) return;
             occ.add(cx0, cz0, 2.0);
+            noParking.push({ x: cx0, z: cz0, r: 2.6, kind: 'cafe' });
             for (const t of [-0.95, 0.95]) {
               const x = cx0 + p.tx * t, z = cz0 + p.tz * t;
               put('cafeTable', x, y, z, rot, { knock: true });
@@ -693,7 +894,7 @@ export function planProps(ctx, opts = {}) {
               const lx = (i - 1) * 0.5;
               sign(signs, p.x + Math.cos(toWalk) * lx + fx * 0.205, y + 0.83, p.z - Math.sin(toWalk) * lx + fz * 0.205, toWalk, 0.4, 0.1, hdr[i], 'back');
             }
-          } else if (h < 0.42 && road.sw >= 4) {
+          } else if (h < 0.42 && road.swAt(side) >= 4) {
             if (!free(p.x, p.z, 1.1)) return;
             put('bench', p.x + p.nx * 0.1, y, p.z + p.nz * 0.1, toWalk, { knock: true });
             occ.add(p.x, p.z, 1.0);
@@ -773,17 +974,28 @@ export function planProps(ctx, opts = {}) {
           put('gatePillar', x, y, z, alignX(tx, tz));
           box(x, y + 1.1, z, 0.33, 1.1, 0.33, alignX(tx, tz));
           occ.add(x, z, 0.5);
+          // gate leaf hinged on the pillar, swung open into the park
+          const sgn = -Math.sign(sg); // leaf extends toward the gate centre
+          const hx = x + tx * sgn * 0.34, hz = z + tz * sgn * 0.34;
+          const open = 1.15 + hash2(Math.round(hx * 3), Math.round(hz * 3), 41) * 0.35;
+          const ca = Math.cos(open), sa = Math.sin(open);
+          const lx = tx * sgn * ca + nx * sa, lz = tz * sgn * ca + nz * sa; // leaf direction
+          put('gateLeaf', hx, y, hz, alignX(lx, lz));
         }
       }
       for (const [r0, r1] of runs) {
         const len = r1 - r0;
         if (len < 2) continue;
         const n = Math.max(1, Math.round(len / FENCE_PANEL));
-        const pl = len / n;
+        const pl0 = len / n;
         const rot = alignX(tx, tz);
+        // hand-set posts: interior spacing wanders by up to +-12 cm
+        const posts = [];
+        for (let k = 0; k <= n; k++) posts.push(r0 + k * pl0 + (k > 0 && k < n ? (hash2(i * 131 + k, Math.round(r0), 43) - 0.5) * 0.24 : 0));
         let runStart = null;
         for (let k = 0; k <= n; k++) {
-          const s = r0 + k * pl;
+          const s = posts[k];
+          const pl = k < n ? posts[k + 1] - s : pl0;
           const x = a.x + tx * s + nx * inset, z = a.z + tz * s + nz * inset;
           const blocked = onRoad(x, z, 0.6) || isWater(x, z) || !occ.free(x, z, 0.15);
           if (!blocked) put('fencePost', x, walkY(x, z), z, rot);
@@ -791,7 +1003,9 @@ export function planProps(ctx, opts = {}) {
             const cx = a.x + tx * (s + pl / 2) + nx * inset, cz = a.z + tz * (s + pl / 2) + nz * inset;
             const cBlocked = onRoad(cx, cz, 0.6) || isWater(cx, cz) || !free(cx, cz, 0.3);
             if (!cBlocked) {
-              put('fencePanel', cx, walkY(cx, cz), cz, rot, { s: [pl / FENCE_PANEL, 1, 1] });
+              const hv = hash2(Math.round(cx * 2), Math.round(cz * 2), 47);
+              // ~1 in 5 panels is an old repaired one; half are turned around so patterns never line up
+              put(hv < 0.2 ? 'fencePanelB' : 'fencePanel', cx, walkY(cx, cz), cz, rot + (hv > 0.6 ? Math.PI : 0), { s: [pl / FENCE_PANEL, 1, 1], pitch: (hash2(Math.round(cx * 2), Math.round(cz * 2), 53) - 0.5) * 0.05 });
               if (runStart == null) runStart = s;
             } else if (runStart != null) {
               addFenceCollider(a, tx, tz, nx, nz, inset, runStart, s);
@@ -887,5 +1101,5 @@ export function planProps(ctx, opts = {}) {
     l.pool = pool;
   }
 
-  return { inst, signs, panels, colliders, lamps, intersections, signalHeads, pedHeads, roads, stations };
+  return { inst, signs, panels, colliders, lamps, intersections, signalHeads, pedHeads, roads, stations, noParking };
 }
