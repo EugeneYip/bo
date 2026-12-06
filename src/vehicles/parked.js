@@ -1,5 +1,5 @@
 import { RNG } from '../core/rng.js';
-import { TYPES, PARKED_MIX } from './specs.js';
+import { TYPES, PARKED_MIX, pickPaint } from './specs.js';
 import { VehicleBody } from './dynamics.js';
 import { VIEWS } from '../core/views.js';
 
@@ -70,23 +70,53 @@ export function createParked(ctx, vs) {
     }
     return false;
   };
+  // neighbours along a kerb never repeat model + colour: the type is re-rolled when it matches the
+  // previous car, and the paint steers away from the colours of the last two cars of the same type
+  let prev = [];
+  const pickType = () => {
+    let type = rng.weighted(PARKED_MIX);
+    for (let k = 0; k < 3 && prev.length && type === prev[0].type && (k > 0 || rng.bool(0.8)); k++) type = rng.weighted(PARKED_MIX);
+    if (prev.length && type === prev[0].type && (type === 'taxi' || type === 'police' || type === 'van')) type = prev[0].type === 'sedan' ? 'hatch' : 'sedan';
+    return type;
+  };
   const addSlot = (x, z, yaw, type) => {
-    const spec = TYPES[type];
-    const colors = spec.colors;
-    const col = colors[rng.int(0, colors.length - 1)];
-    // slight per-car tint so repeated colours are not identical clones
-    const jit = rng.float(0.88, 1.08);
-    const metal = rng.bool(spec.metallic ? 0.65 : 0) ? spec.metallic + rng.float(-0.1, 0.25) : 0;
-    const slot = { x, z, yaw, type, paint: [Math.min(1, col[0] * jit), Math.min(1, col[1] * jit), Math.min(1, col[2] * jit), metal], plate: rng.int(0, 7), dirt: rng.float(0, 0.5), car: null, gone: false };
+    const avoid = prev.filter((q) => q.type === type).map((q) => q.key);
+    const pk = pickPaint(rng, type, avoid);
+    prev = [{ type, key: pk.key }, ...prev].slice(0, 2);
+    const slot = { x, z, yaw, type, paint: pk.paint, plate: rng.int(0, 7), dirt: rng.float(0, 0.5), car: null, gone: false };
     slots.push(slot);
     const key = `${Math.floor(x / CELL)},${Math.floor(z / CELL)}`;
     if (!grid.has(key)) grid.set(key, []);
     grid.get(key).push(slot);
     return slot;
   };
-  const okSpot = (x, z, tx, tz, L) =>
-    onRoad(x, z) && onRoad(x + tx * L * 0.45, z + tz * L * 0.45) && onRoad(x - tx * L * 0.45, z - tz * L * 0.45) &&
-    !hydrantNear(x, z) && !isWater(x, z) && !nearView(x, z) && !overlaps(x, z, L);
+  // the whole footprint (all four corners) must be road surface, clear of the street-props no-parking
+  // zones (hydrants, bus stops, bike docks, cafe kerbs) and of static props
+  const props = ctx.props || null;
+  const _obs = [];
+  const propHit = (x, z, tx, tz, L) => {
+    if (!props || typeof props.obstaclesNear !== 'function') return false;
+    _obs.length = 0;
+    const list = props.obstaclesNear(x, z, L / 2 + 1.5, _obs) || _obs;
+    const hit = (ox, oz, r) => {
+      const dx = ox - x, dz = oz - z;
+      return Math.abs(dx * tx + dz * tz) < L / 2 + r + 0.2 && Math.abs(-dx * tz + dz * tx) < 0.95 + r + 0.1;
+    };
+    for (const o of list) {
+      if (o.x2 !== undefined) {
+        if (hit(o.x, o.z, o.r) || hit(o.x2, o.z2, o.r) || hit((o.x + o.x2) / 2, (o.z + o.z2) / 2, o.r)) return true;
+      } else if (hit(o.x, o.z, o.r || 0.2)) return true;
+    }
+    return false;
+  };
+  const okSpot = (x, z, tx, tz, L) => {
+    const hl = L * 0.47, hw = 0.92;
+    if (!onRoad(x, z)) return false;
+    for (const [a, b] of [[1, 1], [1, -1], [-1, 1], [-1, -1]]) if (!onRoad(x + tx * hl * a - tz * hw * b, z + tz * hl * a + tx * hw * b)) return false;
+    if (hydrantNear(x, z) || isWater(x, z) || nearView(x, z) || overlaps(x, z, L)) return false;
+    if (props && typeof props.parkingBlocked === 'function' && props.parkingBlocked(x, z, L / 2)) return false;
+    return !propHit(x, z, tx, tz, L);
+  };
 
   const edges = net.edges || [];
   if (edges.some((e) => e.layout)) {
@@ -104,13 +134,14 @@ export function createParked(ctx, vs) {
         const heading = e.oneway ? 1 : side; // two-way: cars face their side's travel direction
         let s = s0 + rng.float(0, 4);
         let seg = 1;
+        prev = [];
         while (s < s1) {
           while (seg < pts.length - 1 && cum[seg] < s) seg++;
           const a = pts[seg - 1], b = pts[seg];
           const sl = cum[seg] - cum[seg - 1] || 1;
           const u = (s - cum[seg - 1]) / sl;
           const tx = (b.x - a.x) / sl, tz = (b.z - a.z) / sl;
-          const type = rng.weighted(PARKED_MIX);
+          const type = pickType();
           const L = TYPES[type].L;
           const lat = curbOff + rng.float(-0.12, 0.06);
           // right of the edge direction is (-tz, tx)
@@ -134,7 +165,7 @@ export function createParked(ctx, vs) {
       while (s < lane.len - 14) {
         net.sample(lane, s, p);
         const nx = -p.tz, nz = p.tx;
-        const type = rng.weighted(PARKED_MIX);
+        const type = pickType();
         const spec = TYPES[type];
         const off = curb - 0.95 - 0.22;
         const x = p.x + nx * off, z = p.z + nz * off;

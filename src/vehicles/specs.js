@@ -189,7 +189,8 @@ const PALETTE_TYPES = new Set(['sedan', 'hatch', 'suv', 'pickup']);
 export function pickPaint(rng, type, avoid = null) {
   const spec = TYPES[type];
   if (!PALETTE_TYPES.has(type)) {
-    const i = rng.int(0, spec.colors.length - 1);
+    let i = rng.int(0, spec.colors.length - 1);
+    if (avoid && spec.colors.length > 1 && (Array.isArray(avoid) ? avoid : [avoid]).includes(`${type}:${i}`)) i = (i + 1) % spec.colors.length;
     const c = spec.colors[i];
     const metal = spec.metallic && rng.bool(0.6) ? spec.metallic + rng.float(-0.1, 0.2) : 0;
     return { paint: [c[0], c[1], c[2], metal], key: `${type}:${i}` };
@@ -199,7 +200,8 @@ export function pickPaint(rng, type, avoid = null) {
     let r = rng.next() * PALETTE_W;
     idx = 0;
     while (idx < CITY_PALETTE.length - 1 && r > CITY_PALETTE[idx][1]) r -= CITY_PALETTE[idx++][1];
-    if (`p${idx}` !== avoid) break;
+    const k = `p${idx}`;
+    if (!avoid || (Array.isArray(avoid) ? !avoid.includes(k) : k !== avoid)) break;
   }
   const [c, , mc] = CITY_PALETTE[idx];
   const jit = rng.float(0.92, 1.06);
@@ -208,5 +210,5 @@ export function pickPaint(rng, type, avoid = null) {
 }
 const PALETTE_W = CITY_PALETTE.reduce((a, c) => a + c[1], 0);
 /** Traffic mix weights (bus/duck/van are added by the traffic system with their own rules). */
-export const TRAFFIC_MIX = [['sedan', 30], ['hatch', 20], ['suv', 24], ['pickup', 8], ['taxi', 12], ['police', 2], ['van', 4], ['bus', 2]];
+export const TRAFFIC_MIX = [['sedan', 32], ['hatch', 22], ['suv', 26], ['pickup', 8], ['taxi', 7], ['police', 2], ['van', 4], ['bus', 2]];
 export const PARKED_MIX = [['sedan', 30], ['hatch', 26], ['suv', 26], ['pickup', 8], ['taxi', 3], ['police', 1], ['van', 3]];

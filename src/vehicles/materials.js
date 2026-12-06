@@ -24,7 +24,8 @@ function inject(shader, { vsHead = '', vsMain = '', fsHead = '', replace = [] })
 }
 
 export function createVehicleMaterials(ctx) {
-  const detail = detailAtlas();
+  const qn = ctx.quality?.name;
+  const detail = detailAtlas(qn === 'high' || qn === 'ultra' ? 2 : 1);
   const la = lightsAtlas();
   const mats = {};
 
@@ -64,14 +65,16 @@ diffuseColor.a = 1.0;`],
           ['fs', '#include <metalnessmap_fragment>', `#include <metalnessmap_fragment>
 metalnessFactor = vPaint.a * pMask;`],
           ['fs', '#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
-roughnessFactor = mix(0.55, roughnessFactor, pMask) + vPaint.a * 0.08 + dirtMask * 0.35;`],
+float pAge = smoothstep(0.45, 1.0, fract(vMisc.w * 0.618034 + 0.13));
+roughnessFactor = mix(0.55, roughnessFactor, pMask) + vPaint.a * 0.08 + dirtMask * 0.35 + pAge * 0.12 * pMask;`],
           ['fs', '#include <lights_physical_fragment>', `#include <lights_physical_fragment>
 #ifdef USE_CLEARCOAT
 material.clearcoat *= 1.0 - clamp(dirtMask, 0.0, 0.8) * 0.6;
 #ifdef USE_MAP
 material.clearcoat *= mix(1.0, smoothstep(0.06, 0.4, max(sampledDiffuseColor.r, max(sampledDiffuseColor.g, sampledDiffuseColor.b))), pMask);
 #endif
-material.clearcoatRoughness = clamp(material.clearcoatRoughness + dirtMask * 0.3, 0.0, 1.0);
+material.clearcoatRoughness = clamp(material.clearcoatRoughness + dirtMask * 0.3 + pAge * 0.07, 0.0, 1.0);
+material.clearcoat *= 1.0 - pAge * 0.25;
 // art-directed coat: a little more facing reflectance than a bare 1.5 IOR so the sky reads on roofs
 material.clearcoatF0 = vec3(0.065);
 #endif`],
@@ -143,10 +146,13 @@ gl_FragColor = vec4(outgoingLight, mix(diffuseColor.a, 0.98, vfres));`]],
   mats.detail = new THREE.MeshStandardMaterial({ map: detail.map, roughnessMap: detail.orm, metalnessMap: detail.orm, roughness: 1, metalness: 1, vertexColors: true, envMapIntensity: 1.0 });
   mats.detail.onBeforeCompile = (sh) => {
     inject(sh, {
-      vsHead: 'attribute vec4 aMisc;\n',
-      replace: [['vs', '#include <uv_vertex>', `#include <uv_vertex>
+      vsHead: 'attribute vec4 aMisc;\nattribute vec4 aLight;\n',
+      replace: [['vs', '#include <begin_vertex>', `#include <begin_vertex>
+if (uv.y > 1.5 && (mod(floor(aLight.w / 16.0), 2.0) > 0.5 || mod(floor(aLight.w / 32.0), 2.0) > 0.5)) transformed = vec3(0.0);`],
+      ['vs', '#include <uv_vertex>', `#include <uv_vertex>
 {
   vec2 dUv = uv;
+  if (dUv.y > 1.5) dUv.y -= 2.0;
   if (dUv.x > 1.5) {
     dUv.x -= 2.0;
     float pc = aMisc.x;

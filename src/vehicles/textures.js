@@ -43,7 +43,7 @@ const SW_DEF = {
   chrome: [[0.92, 0.93, 0.95], 0.08, 1],
   blackMatte: [[0.035, 0.037, 0.04], 0.7, 0],
   blackGloss: [[0.02, 0.02, 0.025], 0.18, 0],
-  rubber: [[0.055, 0.055, 0.058], 0.86, 0],
+  rubber: [[0.07, 0.07, 0.074], 0.84, 0],
   alu: [[0.72, 0.74, 0.77], 0.3, 1],
   caliper: [[0.6, 0.06, 0.05], 0.4, 0],
   tan: [[0.45, 0.32, 0.2], 0.6, 0],
@@ -75,12 +75,15 @@ export function plateText(i) {
   return forms[r.int(0, forms.length - 1)]();
 }
 
-let _detail = null;
-export function detailAtlas() {
-  if (_detail) return _detail;
+const _detail = {};
+/** Detail atlas; K = 2 draws the same 1024-unit layout at 2048 px (crisper plates / tyre text on desktop). */
+export function detailAtlas(K = 1) {
+  if (_detail[K]) return _detail[K];
   const S = 1024;
-  const c = canvas(S, S), o = canvas(S, S);
+  const c = canvas(S * K, S * K), o = canvas(S * K, S * K);
   const g = c.getContext('2d'), q = o.getContext('2d');
+  g.setTransform(K, 0, 0, K, 0, 0);
+  q.setTransform(K, 0, 0, K, 0, 0);
   const rect = (r) => [r[0] * S, (1 - r[3]) * S, (r[2] - r[0]) * S, (r[3] - r[1]) * S];
   const orm = (r, rough, metal) => {
     q.fillStyle = `rgb(255,${Math.round(rough * 255)},${Math.round(metal * 255)})`;
@@ -112,8 +115,11 @@ export function detailAtlas() {
     g.textAlign = 'center';
     g.textBaseline = 'middle';
     g.fillText('Massachusetts', x + w / 2, y + h * 0.2);
-    g.font = `700 ${Math.round(h * 0.52)}px "Barlow Condensed", "Arial Narrow", Arial, sans-serif`;
-    g.fillText(plateText(i), x + w / 2, y + h * 0.62, w * 0.9);
+    g.font = `800 ${Math.round(h * 0.54)}px "Barlow Condensed", "Arial Narrow", Arial, sans-serif`;
+    g.fillStyle = 'rgba(60,0,0,0.35)';
+    g.fillText(plateText(i), x + w / 2 + 1.2, y + h * 0.63 + 1.2, w * 0.88);
+    g.fillStyle = '#9c0d16';
+    g.fillText(plateText(i), x + w / 2, y + h * 0.62, w * 0.88);
     g.fillStyle = '#4a4a4a';
     for (const bx of [0.2, 0.8]) {
       g.beginPath();
@@ -199,11 +205,11 @@ export function detailAtlas() {
   {
     const [x, y, w, h] = rect(DETAIL.sidewall);
     const gr = g.createLinearGradient(0, y + h, 0, y);
-    gr.addColorStop(0, '#0d0d0e');
-    gr.addColorStop(0.25, '#1b1b1d');
-    gr.addColorStop(0.5, '#151516');
-    gr.addColorStop(0.8, '#202022');
-    gr.addColorStop(1, '#0b0b0c');
+    gr.addColorStop(0, '#1c1c1e');
+    gr.addColorStop(0.25, '#353538');
+    gr.addColorStop(0.5, '#2c2c2f');
+    gr.addColorStop(0.8, '#3a3a3d');
+    gr.addColorStop(1, '#19191b');
     g.fillStyle = gr;
     g.fillRect(x, y, w, h);
     // rim-protector ridge and bead ring (v ~ 0.08 / 0.16), shoulder ring (v ~ 0.9)
@@ -220,7 +226,7 @@ export function detailAtlas() {
     for (const [k, str] of [[0.25, 'HARBORLINE'], [0.75, 'HARBORLINE']]) {
       g.fillStyle = 'rgba(0,0,0,0.6)';
       g.fillText(str, x + w * k + 0.8, y + h * (1 - 0.58) + 0.8, w * 0.36);
-      g.fillStyle = 'rgba(118,118,124,0.9)';
+      g.fillStyle = 'rgba(150,150,156,0.92)';
       g.fillText(str, x + w * k, y + h * (1 - 0.58), w * 0.36);
     }
     g.font = `700 ${Math.round(h * 0.08)}px "Barlow Condensed", "Arial Narrow", Arial, sans-serif`;
@@ -323,8 +329,8 @@ export function detailAtlas() {
   map.anisotropy = 8;
   const ormT = new THREE.CanvasTexture(o);
   ormT.anisotropy = 8;
-  _detail = { map, orm: ormT };
-  return _detail;
+  _detail[K] = { map, orm: ormT };
+  return _detail[K];
 }
 
 // ---------------------------------------------------------------------------------------------

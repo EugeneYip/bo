@@ -232,6 +232,30 @@ function lensDisc(lights, det, cx, cy, R, zb, nz, uvRect, bulge, rimUV) {
   }
 }
 /** Rounded-rectangle outline points. */
+/**
+ * Seated driver silhouette (torso, thighs, arms on the wheel, head with hair). Its uvs carry v + 2 so the
+ * detail shader can drop it for parked / engine-off instances; seen through tinted glass it reads as a
+ * person at the wheel rather than an empty cabin.
+ */
+function addDriver(det, dx, sy, dz, handY, handZ, shirt, k = 1) {
+  const D = (uv) => [uv[0], uv[1] + 2];
+  const sh = D(shirt), skin = D(DSW.tan), hair = D(DSW.blackMatte), legs = D(DSW.fabric);
+  addBox(det, 0.36 * k, 0.44 * k, 0.22 * k, 0.08 * k, [dx, sy + 0.22 * k, dz + 0.17 * k], sh, new THREE.Euler(0.2, 0, 0));
+  addBox(det, 0.34 * k, 0.13 * k, 0.44 * k, 0.05 * k, [dx, sy + 0.07 * k, dz - 0.12 * k], legs);
+  addCyl(det, 0.045 * k, 0.05 * k, 0.1 * k, [dx, sy + 0.47 * k, dz + 0.2 * k], null, skin, 8);
+  const head = new THREE.SphereGeometry(0.1 * k, 12, 9);
+  _m.makeScale(0.88, 1.08, 1).setPosition(dx, sy + 0.6 * k, dz + 0.19 * k);
+  det.add(head, { matrix: _m, uv: skin, color: [0.92, 0.92, 0.92] });
+  _m.makeScale(0.93, 0.8, 1.04).setPosition(dx, sy + 0.635 * k, dz + 0.215 * k);
+  det.add(head, { matrix: _m, uv: hair });
+  head.dispose();
+  for (const s of [-1, 1]) {
+    const sx = dx + s * 0.18 * k, hx = dx + s * 0.15 * k;
+    const shY = sy + 0.38 * k, shZ = dz + 0.17 * k;
+    const ex = (sx + hx) / 2 + s * 0.05 * k, ey = (shY + handY) / 2 - 0.1 * k, ez = (shZ + handZ) / 2;
+    addTube(det, [[sx, shY, shZ], [ex, ey, ez], [hx, handY, handZ]], 0.042 * k, sh, 6);
+  }
+}
 function roundRect(cx, cy, w, h, r, n = 4) {
   const out = [];
   const c = [[cx + w / 2 - r, cy + h / 2 - r, 0], [cx - w / 2 + r, cy + h / 2 - r, Math.PI / 2], [cx - w / 2 + r, cy - h / 2 + r, Math.PI], [cx + w / 2 - r, cy - h / 2 + r, Math.PI * 1.5]];
@@ -317,13 +341,16 @@ export function buildModel(id, spec, detail = 1, liveryK = 1) {
     capHoles[1].push(roundRect(0, (cg.rear.y0 + cg.rear.y1) / 2, cg.rear.x * 2, cg.rear.y1 - cg.rear.y0, 0.1));
   }
   // cars and trucks emit their caps in the fascia section (grille, intake and plate openings)
+  const busRear = isBus ? { grille: roundRect(0, 1.3, 1.5, 0.5, 0.05, 3), plate: roundRect(0, 0.88, 0.4, 0.22, 0.03, 3) } : null;
   if (isBus || isBoat) {
     emitCap(paint, surf, 0, SWATCH.primary, capHoles[0]);
-    emitCap(paint, surf, 1, SWATCH.primary, capHoles[1]);
+    emitCap(paint, surf, 1, SWATCH.primary, busRear ? [...capHoles[1], busRear.grille, busRear.plate] : capHoles[1]);
   }
   for (const end of [0, 1]) {
     for (const h of capHoles[end]) {
-      const z = end === 0 ? -hz + 0.02 : hz - 0.02;
+      const inset = busRear && end === 1 ? 0.07 : 0.02;
+      if (inset > 0.02) recess(det, h, hz, -1, inset, DSW.blackGloss, 0.5);
+      const z = end === 0 ? -hz + 0.02 : hz - inset;
       emitFlat(glass, h, z, end === 0 ? -1 : 1, () => [0, 0]);
       // dark interior wall behind the cap glass is provided by the interior box
     }
@@ -372,6 +399,10 @@ export function buildModel(id, spec, detail = 1, liveryK = 1) {
     };
     seat(-0.37, frontD, 0.5);
     seat(0.37, frontD, 0.5);
+    {
+      const shirt = spec.livery === 'police' ? DSW.blue : spec.livery === 'taxi' ? DSW.interiorGray : isTruck ? DSW.steel : DSW.fabric;
+      addDriver(det, -0.37, floorY + 0.31, frontD - hz, belt - 0.0, cab.cowl - hz + 0.66, shirt, isTruck ? 1.05 : 1);
+    }
     addBox(det, 0.18, 0.2, 0.6, 0.04, [0, floorY + 0.18, frontD - hz - 0.05], DSW.blackMatte);
     if (spec.kind === 'car' && wins.length > 1 && !spec.bed) {
       const rearD = Math.min(frontD + 0.88, cab.deck - 0.45);
@@ -390,6 +421,9 @@ export function buildModel(id, spec, detail = 1, liveryK = 1) {
   if (isBus) {
     // driver area, rows of seats, poles
     addBox(det, 2.2, 0.5, 0.6, 0.1, [0, 1.25, -hz + 0.7], DSW.blackMatte);
+    addBox(det, 0.5, 0.12, 0.5, 0.04, [-0.75, 1.0, -hz + 1.55], DSW.blackMatte);
+    addBox(det, 0.48, 0.6, 0.1, 0.04, [-0.75, 1.36, -hz + 1.84], DSW.blackMatte, new THREE.Euler(0.15, 0, 0));
+    addDriver(det, -0.75, 1.06, -hz + 1.55, 1.42, -hz + 1.05, DSW.blue, 1.05);
     for (let d = 2.2; d < L - 1.2; d += 0.82) {
       if (d > 6.0 && d < 7.4) continue;
       for (const x of [-0.75, -0.3, 0.3, 0.75]) {
@@ -472,29 +506,20 @@ export function buildModel(id, spec, detail = 1, liveryK = 1) {
     const fOut = capOutline(surf, 0), rOut = capOutline(surf, 1);
     // ---- front: the grille opening and the lower intake are real holes in the fascia with
     // recessed, shadowed backs (mesh at the back, bars in front), the plate rides on a bracket
-    const fb0 = surf.params(0.12);
-    const hy1 = fb0.yBelt - (isTruck ? 0.06 : 0.035), hy0 = hy1 - (style === 'square' ? 0.2 : 0.13);
-    surf.point(0, tAtHeight(surf, 0.12, hy0), 1, _p);
-    const gy0 = _p.y;
-    surf.point(0, tAtHeight(surf, 0.12, hy1), 1, _p);
-    const gy1 = _p.y;
-    let gH = Math.max(0.08, (gy1 - gy0) * (isTruck || spec.grille === 'bars' ? 1.6 : 0.9));
-    let gY = gy1 - gH / 2 - 0.012;
-    let gb = gY - gH / 2, gt = gY + gH / 2;
-    const minB = fBot + 0.235;
-    if (gb < minB) {
-      gb = minB;
-      gt = Math.max(gt, gb + 0.07);
-    }
-    gt = Math.min(gt, fTop - 0.03);
-    gH = gt - gb;
-    gY = (gt + gb) / 2;
-    const gW = fitWidth(fOut, fcapW * (spec.grille === 'bars' ? 1.15 : 1.0), gb, gt, 0.04);
-    const grilleHole = roundRect(0, gY, gW, gH, Math.min(0.03, gH * 0.3), 3);
-    const iy0 = fBot + 0.05, iy1 = fBot + 0.14;
-    const iW = fitWidth(fOut, fcapW * 1.3, iy0, iy1, 0.06);
+    // headlight inner pieces sit at |x| > xinH on the cap; the grille stays inside them
+    surf.point(0, 0.3, 1, _p);
+    const xinH = Math.abs(_p.x) - 0.012 - (style === 'square' ? 0.2 : 0.17);
+    const fH = fTop - fBot;
+    const big = isTruck || style === 'square';
+    const gt = fTop - 0.024;
+    const gb = fBot + Math.max(0.19, fH * (big ? 0.4 : spec.grille === 'bars' ? 0.5 : 0.55));
+    const gH = gt - gb, gY = (gt + gb) / 2;
+    const gW = fitWidth(fOut, Math.min(fcapW * (spec.grille === 'bars' ? 1.2 : big ? 1.25 : 1.05), 2 * (xinH - 0.035)), gb, gt, 0.04);
+    const grilleHole = roundRect(0, gY, gW, gH, Math.min(0.035, gH * 0.3), 3);
+    const iy0 = fBot + 0.04, iy1 = Math.min(gb - 0.06, fBot + 0.18);
+    const iW = fitWidth(fOut, fcapW * 1.35, iy0, iy1, 0.06);
     const iY = (iy0 + iy1) / 2;
-    const intakeHole = roundRect(0, iY, iW, iy1 - iy0, 0.028, 3);
+    const intakeHole = roundRect(0, iY, iW, iy1 - iy0, 0.03, 3);
     emitCap(paint, surf, 0, SWATCH.primary, [...capHoles[0], grilleHole, intakeHole]);
     const zF = -hz;
     recess(det, grilleHole, zF, 1, 0.06, DSW.blackGloss, 0.5);
@@ -518,7 +543,7 @@ export function buildModel(id, spec, detail = 1, liveryK = 1) {
     // front splitter lip under the bumper
     addBox(det, fitWidth(fOut, fcapW * 2.0, fBot + 0.005, fBot + 0.03, 0.02), 0.03, 0.12, 0.012, [0, fBot + 0.01, zF + 0.04], DSW.blackMatte);
     // front plate on a bracket over the intake
-    const fPlateY = fBot + 0.14;
+    const fPlateY = Math.min(iY + 0.02, gb - 0.09);
     addBox(det, 0.325, 0.172, 0.024, 0.004, [0, fPlateY, zF - 0.008], DSW.blackMatte);
     capRect(det, 0, fPlateY, 0.305, 0.152, zF - 0.0205, -1, DETAIL.plate, true);
     // ---- rear: plate sits in a moulded recess with a lamp hood above it, finned diffuser below
@@ -577,8 +602,8 @@ export function buildModel(id, spec, detail = 1, liveryK = 1) {
       }
     }
     // tail lights: every model family gets its own rear fascia; lamps are raised lenses in rims
-    const rb = surf.params(L - 0.1);
-    const yT1 = rb.yBelt - (spec.bed ? 0.06 : 0.02), yT0 = yT1 - (style === 'square' ? 0.32 : spec.kind === 'car' && spec.L < 4.5 ? 0.17 : 0.12);
+    const rBelt = rear.cy + (rear.yBelt - rear.cy) * rear.ky;
+    const yT1 = rBelt - (spec.bed ? 0.05 : 0.03), yT0 = yT1 - (style === 'square' ? 0.32 : spec.kind === 'car' && spec.L < 4.5 ? 0.17 : 0.12);
     const rOutL = capOutline(surf, 1);
     const zR = hz;
     const tH = yT1 - yT0;
@@ -628,7 +653,7 @@ export function buildModel(id, spec, detail = 1, liveryK = 1) {
     } else if (rs === 'tall') {
       // SUV: tall corner lamps up the D-pillar line, wrapping onto the flanks
       wrap = true;
-      const y0 = yT0 - 0.06, y1 = Math.min(yT1 + 0.12, rTop - 0.05);
+      const y1 = yT1 + 0.01, y0 = y1 - 0.27;
       const xe = xEdge(y0, y1) - 0.014;
       stack(xe - 0.14, xe, y0, y1, 0.24, 0.4);
     } else {
@@ -658,7 +683,7 @@ export function buildModel(id, spec, detail = 1, liveryK = 1) {
     if (garnish) addBox(det, 2 * garnish.xi - 0.02, garnish.h, 0.012, 0.004, [0, garnish.y, zR + 0.004], garnish.uv);
     if (wrap) {
       // the main lens continues round the corner onto the flank, inside a dark rim
-      const w0 = lamps[0], tw0 = tAtHeight(surf, L - 0.1, w0.y0), tw1 = tAtHeight(surf, L - 0.1, w0.y1);
+      const w0 = lamps[0], tw0 = tAtHeight(surf, L - 0.002, w0.y0), tw1 = tAtHeight(surf, L - 0.002, w0.y1);
       const td = rs === 'tall' ? 0.16 : 0.26;
       emitPatch(det, surf, { d0: L - td - 0.012, d1: L - 0.001, t0: tw0 - 0.008, t1: tw1 + 0.008, nd: 10, nt: 3, offset: 0.002, uv: DSW.blackGloss });
       emitPatch(lights, surf, { d0: L - td, d1: L - 0.003, t0: tw0, t1: tw1, nd: 10, nt: 3, offset: 0.0055, uv: lightRect(TL), mirrorU: true });
@@ -681,16 +706,47 @@ export function buildModel(id, spec, detail = 1, liveryK = 1) {
     for (const side of [-1, 1]) {
       capRect(lights, side * 0.88, 0.75, 0.3, 0.16, fz, -1, lightRect(LBAND.head));
       capRect(lights, side * 0.88, 0.62, 0.3, 0.07, fz, -1, lightRect(LBAND.indF));
-      capRect(lights, side * 0.95, 1.05, 0.12, 0.5, rz, 1, lightRect(LBAND.tail));
-      capRect(lights, side * 0.95, 0.72, 0.12, 0.14, rz, 1, lightRect(LBAND.indR));
-      capRect(lights, side * 0.95, 0.56, 0.12, 0.12, rz, 1, lightRect(LBAND.reverse));
     }
     capRect(lights, 0, 2.68, 1.6, 0.26, fz, -1, lightRect(LBAND.special, 0.75, 1));
     capRect(det, 0, 0.62, 1.4, 0.22, fz - 0.002, -1, DETAIL.grille.mesh);
     capRect(det, 0, 0.62, 0.305, 0.152, fz - 0.01, -1, DETAIL.plate, true);
-    capRect(det, 0, 0.75, 0.305, 0.152, rz + 0.01, 1, DETAIL.plate, true);
     addBox(det, 2.5, 0.28, 0.12, 0.05, [0, 0.42, -hz + 0.02], DSW.blackMatte);
-    addBox(det, 2.5, 0.28, 0.12, 0.05, [0, 0.45, hz - 0.02], DSW.blackMatte);
+    // ---- rear: louvred engine grille in a recess, plate box, vertical rows of round lamps in black
+    // housings, wraparound bumper with a rubber top strip, route number sign, roof marker lamps
+    const zR = hz;
+    recess(det, busRear.grille, zR, -1, 0.06, DSW.blackMatte, 0.45);
+    capRect(det, 0, 1.3, 1.5, 0.5, zR - 0.058, 1, DETAIL.grille.mesh);
+    for (let y = 1.1; y <= 1.5; y += 0.057) addBox(det, 1.44, 0.012, 0.05, 0.004, [0, y, zR - 0.025], DSW.steel, new THREE.Euler(-0.5, 0, 0));
+    recess(det, busRear.plate, zR, -1, 0.03, DSW.blackMatte, 0.5);
+    emitFlat(det, busRear.plate, zR - 0.03, 1, () => DSW.blackMatte, 0.5);
+    capRect(det, 0, 0.88, 0.305, 0.152, zR - 0.022, 1, DETAIL.plate, true);
+    addBox(det, 0.26, 0.02, 0.03, 0.006, [0, 1.0, zR - 0.004], DSW.darkChrome);
+    for (const side of [-1, 1]) {
+      const hx = side * 0.98;
+      emitFlat(det, roundRect(hx, 1.33, 0.25, 0.96, 0.1, 4), zR + 0.0012, 1, () => DSW.blackGloss);
+      lensDisc(lights, det, hx, 1.69, 0.085, zR, 1, lightRect(LBAND.brake), 0.02, DSW.chrome);
+      lensDisc(lights, det, hx, 1.47, 0.085, zR, 1, lightRect(LBAND.tail), 0.02, DSW.chrome);
+      lensDisc(lights, det, hx, 1.25, 0.085, zR, 1, lightRect(LBAND.indR), 0.018, DSW.chrome);
+      lensDisc(lights, det, hx, 1.03, 0.07, zR, 1, lightRect(LBAND.reverse), 0.014, DSW.chrome);
+      lensDisc(lights, det, side * 1.02, 2.86, 0.035, zR, 1, lightRect(LBAND.tail), 0.01, DSW.blackGloss);
+      // bumper corner wraps + red reflectors
+      addBox(det, 0.22, 0.36, 0.6, 0.07, [side * 1.17, 0.5, zR - 0.22], DSW.blackMatte);
+      capRect(lights, side * 0.9, 0.52, 0.2, 0.05, zR + 0.141, 1, lightRect(LBAND.tail, 0.1, 0.4));
+    }
+    addBox(det, 2.42, 0.36, 0.22, 0.07, [0, 0.5, zR + 0.03], DSW.blackMatte);
+    addBox(det, 2.38, 0.04, 0.24, 0.015, [0, 0.69, zR + 0.03], DSW.rubber);
+    capRect(lights, 0, 2.72, 0.62, 0.17, rz, 1, lightRect(LBAND.special, 0.75, 1));
+    // ---- sides: rubber rub rails between the wheel arches, interior ceiling light strips
+    for (const side of [-1, 1]) {
+      for (const [d0, d1] of [[0.7, 1.9], [3.35, 7.85], [9.35, 11.8]]) {
+        addBox(det, 0.035, 0.07, d1 - d0, 0.015, [side * 1.287, 0.84, (d0 + d1) / 2 - hz], DSW.rubber);
+      }
+      const strip = new THREE.PlaneGeometry(0.1, L - 2.6);
+      strip.rotateX(Math.PI / 2);
+      _m.makeTranslation(side * 0.62, 2.84, 0.4);
+      lights.add(strip, { matrix: _m, uvRect: lightRect(LBAND.drl, 0.3, 0.7) });
+      strip.dispose();
+    }
     // big mirrors on arms
     for (const side of [-1, 1]) {
       addTube(det, [[side * 1.2, 2.3, -hz + 0.4], [side * 1.45, 2.4, -hz + 0.1], [side * 1.45, 2.1, -hz - 0.15]], 0.025, DSW.blackMatte);
