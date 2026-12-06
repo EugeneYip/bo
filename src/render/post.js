@@ -358,6 +358,7 @@ export function createPost(ctx) {
         const facing = -_cf.dot(ctx.sky.sunDir);
         const k = THREE.MathUtils.smoothstep(facing, 0.25, 0.85) * (1 - THREE.MathUtils.smoothstep(el, 6, 16)) * THREE.MathUtils.smoothstep(el, -3, 0.5) * (1 - n);
         gradeU.get('uExposure').value = 1 - 0.3 * k;
+        if (ctx.sky.envIntensity != null) scene.environmentIntensity = ctx.sky.envIntensity * (1 - 0.28 * k);
       }
     },
     render(dt) {

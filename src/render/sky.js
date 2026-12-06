@@ -178,7 +178,7 @@ export function createSky(ctx) {
       farSun.shadow.autoUpdate = false;
       farSun.shadow.bias = -0.0012;
       farSun.shadow.normalBias = 0.95;
-      farSun.shadow.radius = 1.2;
+      farSun.shadow.radius = 1.8;
       // the far map only draws big casters (buildings, landmarks, trees), see casterPolicy()
       if (!NO_CASTER_POLICY) farSun.shadow.camera.layers.set(FAR_CASTER_LAYER);
       scene.add(farSun, farSun.target);
@@ -536,10 +536,10 @@ export function createSky(ctx) {
     scene.fog.density = 0.00042 * fogScale * W.fogDensity * (1 + night * 0.4);
     FOG_UNIFORMS.wfbFogParams.x = (1 / 300) * W.fogFalloff;
     // sky fill in shadows: IBL is the only ambient term, keep it generous (shadows never crush)
-    // low golden sun: less sky fill so backlit skylines read as silhouettes with contrast
-    const lowSun = (1 - smooth(elDeg, 5, 14)) * smooth(elDeg, -3, 1);
-    scene.environmentIntensity = (2.6 - night * 1.05) * (1 - 0.28 * lowSun);
-    if (DBG.has('noenv')) scene.environmentIntensity = 0;
+    // (post.js trims it only while the camera looks into a low sun, so backlit skylines read as
+    // silhouettes while lanes and courtyards in shade keep their fill)
+    api.envIntensity = DBG.has('noenv') ? 0 : 2.6 - night * 1.05;
+    scene.environmentIntensity = api.envIntensity;
     FOG_UNIFORMS.wfbFogParams.y = 0;
     FOG_UNIFORMS.wfbFogParams.z = 1;
     FOG_UNIFORMS.wfbFogParams.w = W.fogDensity > 3 ? 1 : 0.92;

@@ -98,7 +98,7 @@ const FAR_SHADOW_FN = /* glsl */ `
 				float cascadeEnd = sunShadowCascade[ shadowIndex * SUN_LIGHT_CASCADES + SUN_LIGHT_CASCADES - 1 ].y;
 				float farW = smoothstep( cascadeEnd * 0.8, cascadeEnd, viewDepth );
 				if ( farW > 0.0 ) {
-					float sf = getShadow( directionalShadowMap[ 0 ], directionalLightShadows[ 0 ].shadowMapSize, directionalLightShadows[ 0 ].shadowIntensity, directionalLightShadows[ 0 ].shadowBias, directionalLightShadows[ 0 ].shadowRadius, vDirectionalShadowCoord[ 0 ] );
+					float sf = getSunShadowSmooth( directionalShadowMap[ 0 ], directionalLightShadows[ 0 ].shadowMapSize, directionalLightShadows[ 0 ].shadowIntensity, directionalLightShadows[ 0 ].shadowBias, directionalLightShadows[ 0 ].shadowRadius, vDirectionalShadowCoord[ 0 ] );
 					s = mix( s, sf, farW );
 				}
 			#endif
@@ -155,13 +155,14 @@ export function installShaderChunks() {
     sp = sp.replace('float getSunShadow(', SUN_SMOOTH_FN + '\n\t\tfloat getSunShadowCSM(');
     sp = sp.replace('float cascadeShadow = getShadow(', 'float cascadeShadow = getSunShadowSmooth(');
     // per-cascade bias: outer cascades have larger texels, so scale normal/depth bias with the
-    // cascade index (kills acne on pilasters, domes and other surfaces grazing the sun)
+    // cascade index (kills acne on pilasters, domes and other surfaces grazing the sun); the filter
+    // radius grows too, so long shadows in the outer cascade get a penumbra instead of hard bands
     sp = sp
       .replace(
         'sunShadowMatrix[ cascadeOffset + i ] * shadowWorldPosition',
         'sunShadowMatrix[ cascadeOffset + i ] * vec4( vSunShadowWorldPosition.xyz + vSunShadowWorldNormal * sunLightShadow.shadowNormalBias * ( 1.0 + float( i ) * 1.6 ), 1.0 )',
       )
-      .replace('sunLightShadow.shadowBias,\n\t\t\t\t\t\tsunLightShadow.shadowRadius', 'sunLightShadow.shadowBias * ( 1.0 + float( i ) ),\n\t\t\t\t\t\tsunLightShadow.shadowRadius');
+      .replace('sunLightShadow.shadowBias,\n\t\t\t\t\t\tsunLightShadow.shadowRadius', 'sunLightShadow.shadowBias * ( 1.0 + float( i ) ),\n\t\t\t\t\t\tsunLightShadow.shadowRadius * ( 1.0 + float( i ) * 0.9 )');
     // append before the final #endif of the USE_SHADOWMAP block
     const idx = sp.lastIndexOf('#endif');
     sp = sp.slice(0, idx) + FAR_SHADOW_FN + '\n' + sp.slice(idx);

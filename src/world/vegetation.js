@@ -1114,7 +1114,9 @@ void main() {`)
 	diffuseColor.rgb *= lawn;
 	#ifdef LAWN_MASK
 	// translucent tint over layout's grass texture: its detail shows through, the colour reads lush
-	diffuseColor.a = texture2D(tLawnMask, (lw - uMaskRect.xy) / uMaskRect.zw).r * mix(0.7, 0.55, ln3) * (1.0 - lpath);
+	// coverage varies at a scale far above the texture repeat, so the tiling of the base turf breaks up
+	float lcov = mix(0.5, 0.86, smoothstep(0.3, 0.75, ln1 * 0.6 + ln2 * 0.4));
+	diffuseColor.a = texture2D(tLawnMask, (lw - uMaskRect.xy) / uMaskRect.zw).r * lcov * mix(1.05, 0.9, ln3) * (1.0 - lpath);
 	#endif`)
       .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n\troughnessFactor = mix(0.97, 0.85, lpath) - stripe * 0.04;');
   };
@@ -1190,17 +1192,23 @@ const LITTER = ['#c8641e', '#9c3b1a', '#d9a52a', '#7a4a26', '#b8481f', '#a8561c'
         if (surfaceAt) {
           if (surfaceAt(mx, mz) !== 'grass' && surfaceAt(mx + 1.2, mz + 1.2) !== 'grass') continue;
         } else if (!coverParks.some((p) => pointInPoly(mx, mz, p.poly))) continue;
-        const n = dc < 10 ? 64 : dc < 17 ? 30 : 12;
+        // dense right around the player, thinning out quickly (the lawn tint carries the distance)
+        const n = dc < 7 ? 120 : dc < 12 ? 64 : dc < 18 ? 26 : 11;
         for (let i = 0; i < n && gi < coverCap; i++) {
           const x = (cx + hash2(cx * 31 + i, cz, 11)) * CELL, z = (cz + hash2(cx, cz * 31 + i, 12)) * CELL;
           if (surfaceAt ? surfaceAt(x, z) !== 'grass' : inWater(x, z) || roads.clearance(x, z) < 0.3 || PATHS.some((p) => distToSegment(x, z, p[0], p[1]) < 1.6)) continue;
           const fadeOut = THREE.MathUtils.smoothstep(R_GRASS - Math.hypot(x - focus.x, z - focus.z), 0, 6);
-          const sc = (0.8 + hash2(cx + i, cz - i, 13) * 0.55) * (dc < 10 ? 1 : 1.12) * (0.35 + 0.65 * fadeOut);
-          _q.setFromAxisAngle(UP, hash2(cx - i, cz + i, 14) * TAU);
-          _m.compose(_v1.set(x, groundY(x, z) + 0.01, z), _q, _v2.set(sc, sc * (0.7 + hash2(i, cx, 15) * 0.6), sc));
+          const sc = (0.75 + hash2(cx + i, cz - i, 13) * 0.6) * (dc < 10 ? 1 : 1.12) * (0.35 + 0.65 * fadeOut);
+          // no two clumps alike: random heading, tilt, mirroring and footprint stretch
+          _e.set((hash2(i, cz, 17) - 0.5) * 0.4, hash2(cx - i, cz + i, 14) * TAU, (hash2(cx, i, 18) - 0.5) * 0.4, 'YXZ');
+          _q.setFromEuler(_e);
+          const mir = hash2(cx + 3 * i, cz, 19) < 0.5 ? -1 : 1, st = 0.7 + hash2(cz, cx + i, 20) * 0.7;
+          _m.compose(_v1.set(x, groundY(x, z) + 0.01, z), _q, _v2.set(sc * st * mir, sc * (0.6 + hash2(i, cx, 15) * 0.8), sc / st));
           grassIM.setMatrixAt(gi, _m);
-          const dry = hash2(cx * 7 + i, cz * 3, 16);
-          grassIM.setColorAt(gi, col.setRGB(0.55 + dry * 0.35, 0.62 + dry * 0.12, 0.45 + dry * 0.05));
+          // patchy turf: drier straw clumps in sunny patches, lush deep green in others
+          const dry = hash2(cx * 7 + i, cz * 3, 16), patch = hash2(Math.floor(x / 5), Math.floor(z / 5), 21);
+          const d2 = dry * (0.45 + patch * 0.75);
+          grassIM.setColorAt(gi, col.setRGB(0.5 + d2 * 0.42, 0.6 + d2 * 0.14 + (1 - patch) * 0.06, 0.4 + d2 * 0.06));
           gi++;
         }
       }
@@ -1462,7 +1470,7 @@ function makeBladeClump(rng) {
       if (wk > 0) {
         pos.push(cx - fx * ww, cy, cz - fz * ww, cx + fx * ww, cy, cz + fz * ww);
         nor.push(0, 1, 0, 0, 1, 0);
-        shade.push(0.45 + t * 0.55, 0.45 + t * 0.55);
+        shade.push(0.3 + t * 0.7, 0.3 + t * 0.7);
       } else {
         pos.push(cx, cy, cz);
         nor.push(0, 1, 0);
@@ -1492,9 +1500,11 @@ function makeGrassMaterial(uniforms) {
 		vec3 gp = instanceMatrix[3].xyz;
 		float gust = sin(dot(gp.xz, vec2(0.13, 0.07)) - uWfbTime * 1.9) * 0.5 + 0.5;
 		float sway = (sin(uWfbTime * 2.6 + dot(gp.xz, vec2(1.7, 2.3))) * 0.35 + gust * 0.9) * uWfbWind;
-		float k = transformed.y * transformed.y * 1.6;
-		transformed.x += sway * k * 0.9;
-		transformed.z += sway * k * 0.45;
+		// blades bend in rolling gusts plus a quick per-blade flutter
+		float k = transformed.y * transformed.y * 3.4;
+		float flut = sin(uWfbTime * 7.0 + transformed.x * 53.0 + transformed.z * 41.0 + gp.x) * 0.25 * uWfbWind;
+		transformed.x += (sway + flut) * k * 0.9;
+		transformed.z += (sway * 0.5 - flut) * k * 0.5;
 	}`);
     shader.fragmentShader = shader.fragmentShader
       .replace('void main() {', 'varying float vBladeT;\nvoid main() {')
