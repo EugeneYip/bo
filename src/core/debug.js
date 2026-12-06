@@ -57,6 +57,26 @@ export function installDebug(ctx) {
         heapMB: performance.memory ? Math.round(performance.memory.usedJSHeapSize / 1048576) : null,
       };
     },
+    /** Frame pacing / hitch stats, warm-up results, adaptive resolution state, system errors. */
+    perf() {
+      const e = ctx.engine;
+      const w = e.monitor.window(600), c = e.monitor.window(600, 'cpu');
+      const r1 = (v) => Math.round(v * 10) / 10;
+      return {
+        frame: { mean: r1(w.mean), p50: r1(w.p50), p90: r1(w.p90), p99: r1(w.p99), max: r1(w.max) },
+        cpu: { mean: r1(c.mean), p90: r1(c.p90), max: r1(c.max) },
+        hitches: e.monitor.hitches,
+        bigHitches: e.monitor.bigHitches,
+        lastHitch: e.monitor.lastHitch,
+        droppedMs: Math.round(e.stats.droppedMs),
+        dynamicScale: e.dynamicScale,
+        pixelRatio: e.renderer.getPixelRatio(),
+        quality: { tier: ctx.quality.tier, source: ctx.quality.source, explicit: ctx.quality.explicit, auto: ctx.quality.auto, detected: ctx.quality.detected, gpu: ctx.quality.gpu },
+        adaptive: ctx.perf?.adaptive?.stats,
+        warmup: ctx.perf?.warmStats,
+        errors: Object.fromEntries([...e.errors].map(([k, v]) => [k, { count: v.count, first: v.first.split('\n').slice(0, 4).join(' | ') }])),
+      };
+    },
     views: Object.keys(VIEWS),
   };
   addEventListener('error', (e) => api.errors.push(String(e.message || e)));
