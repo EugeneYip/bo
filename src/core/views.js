@@ -106,9 +106,11 @@ export const VIEWS = {
   props_night: { camera: { pos: [-389, 1.7, 166], target: [-404, 3.6, 139], fov: 58 }, time: 21.2 },
   // [/streetprops]
   // [ui] views (title-screen postcard shots; the title animates between these)
-  menu_backbay: { camera: { pos: [-1070, 15.5, -455], target: [-710, 55, 125], fov: 44 }, time: 17.3 },
+  menu_backbay: { camera: { pos: [-900, 4.3, -326], target: [-736, 85, 221], fov: 46 }, time: 17.3 },
   menu_statehouse: { camera: { pos: [52, 4.3, -27], target: [60, 22, -195], fov: 50 }, time: 16.6 },
   menu_harbor: { camera: { pos: [1058, 7.7, -137], target: [810, 56, -287], fov: 46 }, time: 17.1 },
+  menu_zakim: { camera: { pos: [12, 4.8, -730], target: [406, 62, -541], fov: 50 }, time: 17.4 },
+  menu_longfellow: { camera: { pos: [-466, 4.7, -518], target: [-155, 39, -328], fov: 48 }, time: 17.5 },
   // [/ui]
   // [gameplay] views
   gp_meet: {

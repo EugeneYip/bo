@@ -1,12 +1,13 @@
 // Pause menu (Esc / P / Start): resume, map, settings, controls, return to title, plus a
 // "You are in <neighborhood>" card with a live locator map, objective and conditions.
 
-import { frag, setText, esc, fmtClock, fmtMoney } from './util.js';
+import { frag, setText, esc, fmtClock, fmtMoney, fmtDistance } from './util.js';
 import { logoHTML, ICONS, skylineSVG } from './brand.js';
 import { drawBase, drawLabels, drawObjective, drawWaypoint, drawPlayerArrow, project, PAL_CREAM } from './maprender.js';
 import { settingsPanel, controlsPanel } from './panels.js';
 import { AREA_INFO } from './data.js';
 import { postcard, sceneFor } from './postcards.js';
+import { renderStill, viewFor } from './stills.js';
 
 export function createPause(ui, ctx) {
   const items = [
@@ -14,12 +15,12 @@ export function createPause(ui, ctx) {
     ['map', 'City map', ICONS.map],
     ['settings', 'Settings', ICONS.gear],
     ['controls', 'Controls', ICONS.pad],
-    ['title', 'Return to title', ICONS.close],
+    ['title', 'Return to title', ICONS.home],
   ];
   const el = frag(`<div class="wf-pause" hidden>
     <div class="wf-pause-bg"></div>
     ${skylineSVG('wf-pause-sky')}
-    <div class="wf-pause-wrap">
+    <div class="wf-pause-wrap"><div class="wf-pause-row">
       <div class="wf-pause-col">
         <div class="wf-pause-top">${logoHTML('pz')}<span class="wf-paused-tag">Paused</span></div>
         <nav class="wf-pause-menu" aria-label="Pause menu">
@@ -40,13 +41,14 @@ export function createPause(ui, ctx) {
               <dt>Street</dt><dd class="street"></dd>
               <dt>Objective</dt><dd class="obj"></dd>
               <dt>Conditions</dt><dd class="cond"></dd>
+              <dt>Cash</dt><dd class="cash"></dd>
             </dl>
           </div>
           <div class="wf-where-prog"></div>
         </section>
         <div class="wf-pause-panel"></div>
       </div>
-    </div>
+    </div></div>
   </div>`);
   ui.root.append(el);
   const where = el.querySelector('.wf-where');
@@ -68,9 +70,10 @@ export function createPause(ui, ctx) {
     }
     const pl = ui.playerState();
     const data = ui.getMapData();
-    const v = { cx: pl.x, cz: pl.z, scale: Math.max(0.4, w / 1300), rot: 0, w, h, dpr };
-    drawBase(g, data, v, PAL_CREAM, { districtLines: true, trail: true, route: ui.route, highlight: pl.districtPath, highlightColor: 'rgba(181,56,42,0.12)', minRoadPx: 1.3 });
-    drawLabels(g, data, v, PAL_CREAM, { districtAlpha: 0.5, labelScale: 0.62, margin: 6 });
+    const v = { cx: pl.x, cz: pl.z, scale: Math.max(0.5, w / 450), rot: 0, w, h, dpr };
+    drawBase(g, data, v, PAL_CREAM, { lots: true, buildings: true, hatch: true, trail: true, route: ui.route, highlight: pl.districtPath, highlightColor: 'rgba(181,56,42,0.06)', minRoadPx: 1.6 });
+    const res = [{ x: w / 2 - 20, y: h / 2 - 20, w: 40, h: 40 }];
+    drawLabels(g, data, v, PAL_CREAM, { districts: false, labelScale: 0.9, margin: 8, exclude: res, avoidLines: ui.route?.length > 1 ? [ui.route] : [] });
     const P = { x: 0, y: 0 };
     if (ui.objectiveTarget) {
       project(v, ui.objectiveTarget.x, ui.objectiveTarget.z, P);
@@ -81,11 +84,18 @@ export function createPause(ui, ctx) {
       drawWaypoint(g, P.x, P.y, 10);
     }
     project(v, pl.x, pl.z, P);
+    g.save();
+    g.shadowColor = 'rgba(20,10,0,0.45)';
+    g.shadowBlur = 6;
     g.beginPath();
-    g.arc(P.x, P.y, 22, 0, Math.PI * 2);
-    g.fillStyle = 'rgba(181,56,42,0.16)';
+    g.arc(P.x, P.y, 14, 0, Math.PI * 2);
+    g.fillStyle = 'rgba(251,246,234,0.97)';
     g.fill();
-    drawPlayerArrow(g, P.x, P.y, 11, -pl.heading, '#f3ead7', '#b5382a');
+    g.restore();
+    g.lineWidth = 2.5;
+    g.strokeStyle = '#d9a845';
+    g.stroke();
+    drawPlayerArrow(g, P.x, P.y, 10, -pl.heading, '#16294a', '#060d18');
   }
 
   function fillCard() {
@@ -103,21 +113,38 @@ export function createPause(ui, ctx) {
     const hw = hb.clientWidth || 520, hh = hb.clientHeight || 170;
     const dpr = Math.min(2, devicePixelRatio || 1);
     const hrs = ctx.sky?.hours ?? 12;
-    const card = postcard(sceneFor(pl.areaId, pl.districtId), Math.round(hw), Math.round(hh), dpr, hrs < 6.5 || hrs > 19.5 ? 'night' : undefined);
+    const still = renderStill(ctx, viewFor(pl.areaId, pl.districtId, pl.x, pl.z), Math.round(hw), Math.round(hh));
+    const card = still || postcard(sceneFor(pl.areaId, pl.districtId), Math.round(hw), Math.round(hh), dpr, hrs < 6.5 || hrs > 19.5 ? 'night' : undefined);
     hero.width = card.width;
     hero.height = card.height;
     hero.getContext('2d').drawImage(card, 0, 0);
+    hero.parentElement.classList.toggle('live', !!still);
+    setText(where.querySelector('.cash'), `$${fmtMoney(ui.getMoney())}`);
     setText(where.querySelector('.est'), info.est || '');
     // progress tiles
     const pr = ui.progress?.snapshot();
     if (pr) {
-      const tile = (k, v, frac, extra = '') => `<div class="pg ${extra}"><span class="k">${k}</span><b class="v">${v}</b>${frac == null ? '' : `<i class="bar"><i style="width:${Math.round(frac * 100)}%"></i></i>`}</div>`;
-      const third = pr.medallions && pr.medallions.total ? tile('Medallions', `${pr.medallions.done}<small>/${pr.medallions.total}</small>`, pr.medallions.done / pr.medallions.total) : tile('Neighborhoods', `${pr.districts.done}<small>/${pr.districts.total}</small>`, pr.districts.done / pr.districts.total);
+      const units = ui.settings.get('units');
+      const tile = (k, done, total, sub, extra = '') =>
+        `<div class="pg ${extra}"><span class="k">${k}</span><b class="v">${done}<small> / ${total}</small></b><i class="bar"><i style="width:${total ? Math.round((done / total) * 100) : 0}%"></i></i><span class="sub">${esc(sub)}</span></div>`;
+      const cat = ctx.missions?.catalog || [];
+      const next = cat.find((m) => m.status === 'active' || m.status === 'available') || cat[0];
+      // nearest landmark not yet visited
+      let near = null, nd = Infinity;
+      for (const p of ui.getMapData()?.pois || []) {
+        if (p.type !== 'landmark' || ui.progress.hasLandmark?.(p.id)) continue;
+        const d = Math.hypot(p.x - pl.x, p.z - pl.z);
+        if (d < nd) {
+          nd = d;
+          near = p;
+        }
+      }
+      const med = pr.medallions && pr.medallions.total ? pr.medallions : null;
       where.querySelector('.wf-where-prog').innerHTML =
-        tile('Story', `${pr.missions.pct}<small>%</small>`, pr.missions.pct / 100, 'story') +
-        tile('Landmarks', `${pr.landmarks.done}<small>/${pr.landmarks.total}</small>`, pr.landmarks.done / pr.landmarks.total) +
-        third +
-        tile('Cash', `<small>$</small>${fmtMoney(ui.getMoney())}`, null, 'cash');
+        tile('Story', pr.missions.done, pr.missions.total, next ? `Next: ${next.title}` : 'Chapter 1', 'story') +
+        tile('Landmarks', pr.landmarks.done, pr.landmarks.total, near ? `${near.name} · ${fmtDistance(nd, units)}` : 'All visited') +
+        (med ? tile('Medallions', med.done, med.total, 'Hidden all over town') : '') +
+        tile('Neighborhoods', pr.districts.done, pr.districts.total, pl.area ? `Now: ${pl.area}` : 'Explore the city');
     }
     const dev = ctx.input?.lastDevice;
     el.querySelector('.hint').innerHTML =

@@ -24,9 +24,9 @@ export function createTitle(ui, ctx) {
     ['play', hasSave ? 'Continue' : 'Play', hasSave ? 'Pick up where you left off' : 'Story · Chapter 1: Welcome Home', true],
     ['free', 'Free Roam', 'Fifteen neighborhoods, no rules'],
     ['missions', 'Missions', 'Chapters & side jobs'],
-    ['settings', 'Settings'],
-    ['controls', 'Controls'],
-    ['credits', 'Credits'],
+    ['settings', 'Settings', 'Graphics, audio, accessibility'],
+    ['controls', 'Controls', 'Keyboard, gamepad and touch'],
+    ['credits', 'Credits', 'The people behind the city'],
   ];
   const el = frag(`<div class="wf-title" hidden>
     <div class="wf-title-shade"></div>
@@ -37,7 +37,7 @@ export function createTitle(ui, ctx) {
       <nav class="wf-title-menu" aria-label="Main menu">
         ${items
           .map(
-            ([id, label, sub, primary], i) => `<button type="button" data-nav data-act="${id}" class="wf-mi ${primary ? 'primary' : ''} ${i >= 3 ? 'minor' : ''}">
+            ([id, label, sub, primary], i) => `<button type="button" data-nav data-act="${id}" class="wf-mi ${primary ? 'primary' : ''}">
               <span class="n">${String(i + 1).padStart(2, '0')}</span>
               <span class="t"><b>${label}</b>${sub ? `<small>${sub}</small>` : ''}</span>
               ${primary ? `<span class="go">${ICONS.play}</span>` : ''}
@@ -86,6 +86,12 @@ export function createTitle(ui, ctx) {
       const dx = T[0] - P[0], dy = T[1] - P[1], dz = T[2] - P[2];
       const flat = Math.hypot(dx, dz) || 1;
       const pitch = Math.atan2(dy, flat), yaw = Math.atan2(dx, dz);
+      // the subject itself: nothing may stand in the first half of the line to the target
+      {
+        const len = Math.hypot(dx, dy, dz) || 1;
+        const ray = new RAPIER.Ray({ x: P[0], y: P[1], z: P[2] }, { x: dx / len, y: dy / len, z: dz / len });
+        if (world.castRay(ray, Math.min(len * 0.5, 220), true, undefined, VIEW_RAYS)) return true;
+      }
       for (const [off, need] of FAN) {
         const a = yaw + off, c = Math.cos(pitch);
         const ray = new RAPIER.Ray({ x: P[0], y: P[1], z: P[2] }, { x: Math.sin(a) * c, y: Math.sin(pitch), z: Math.cos(a) * c });
@@ -184,7 +190,7 @@ export function createTitle(ui, ctx) {
     else if (kind === 'credits') panel = creditsPanel();
     else if (kind === 'missions') panel = missionsPanel(ui, ctx, (id) => start('mission', id));
     sheetBody.replaceChildren(panel);
-    sheet.classList.toggle('wide', kind === 'missions');
+    sheet.classList.toggle('full', kind === 'missions');
     sheet.classList.add('open');
     el.classList.add('sheet-open');
     if (sheetScope) ui.nav.pop(sheetScope);
