@@ -1012,7 +1012,8 @@ export function planProps(ctx, opts = {}) {
             const cx0 = p.x - p.nx * 0.55, cz0 = p.z - p.nz * 0.55;
             const foot = [-1.85, 0, 1.85].map((t) => [cx0 + p.tx * t, cz0 + p.tz * t]);
             if (!free(cx0, cz0, 2.0) || !foot.every(([x, z]) => walkable(x, z, 0.7))) return;
-            const patio = [-2.2, 0, 2.2].flatMap((t) => [-0.9, 0.9].map((o) => [cx0 + p.tx * t + p.nx * o, cz0 + p.tz * t + p.nz * o]));
+            // corners of the tables-and-chairs footprint (arcades and facade setbacks read as lot behind it)
+            const patio = [-1.8, 0, 1.8].flatMap((t) => [-0.6, 0.45].map((o) => [cx0 + p.tx * t + p.nx * o, cz0 + p.tz * t + p.nz * o]));
             if (!patio.every(([x, z]) => onWalkway(x, z))) return;
             if (!fitsRect(rect('cafe', cx0, cz0, rot, 2.35, 0.95), 0.15)) return;
             occ.add(cx0, cz0, 2.0);
