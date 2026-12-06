@@ -155,14 +155,14 @@ export function createMinimap(ui, ctx, parent) {
       const nr = inner;
       const nx = R + Math.sin(na) * nr, ny = R - Math.cos(na) * nr;
       g.beginPath();
-      g.arc(nx, ny, R * 0.085, 0, Math.PI * 2);
+      g.arc(nx, ny, Math.max(8.5, R * 0.09), 0, Math.PI * 2);
       g.fillStyle = '#b5382a';
       g.fill();
       g.lineWidth = 1.2;
       g.strokeStyle = '#f3ead7';
       g.stroke();
       g.fillStyle = '#fbf6ea';
-      g.font = `700 ${Math.round(R * 0.1)}px "Barlow Condensed", sans-serif`;
+      g.font = `700 ${Math.max(11, Math.round(R * 0.12))}px "Barlow Condensed", sans-serif`;
       g.textAlign = 'center';
       g.textBaseline = 'middle';
       g.fillText('N', nx, ny + 0.5);

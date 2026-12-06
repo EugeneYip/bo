@@ -119,19 +119,19 @@ export const LANDMARK_SHORT = {
 // title.js); otherwise they fall back to the neighborhood the camera is in.
 export const TITLE_SHOTS = [
   {
-    id: 'sunset', lead: true, title: 'The Charles', sub: 'Sundown, looking upriver', area: 'The Charles', areaSub: 'Sundown, looking upriver', time: 17.7, dur: 14, fov: 50,
-    from: { pos: [-400, 5.5, -440], target: [-890, 26, -262] },
-    to: { pos: [-455, 6.5, -418], target: [-900, 27, -256] },
+    id: 'zakim', lead: true, landmark: 'zakim', title: 'The Zakim Bridge', sub: 'North Station from the Charles', area: 'West End', areaSub: 'North Station from the Charles', time: 17.4, dur: 14, fov: 50,
+    from: { pos: [-10, 4.5, -735], target: [400, 62, -545] },
+    to: { pos: [34, 5.2, -726], target: [412, 63, -538] },
   },
   {
-    id: 'zakim', landmark: 'zakim', title: 'Zakim Bridge', sub: 'North Station · golden hour', area: 'West End', areaSub: 'Golden hour · live in-engine', time: 17.75, dur: 13, fov: 48,
-    from: { pos: [-95, 10, -598], target: [190, 36, -680] },
-    to: { pos: [-40, 12, -622], target: [204, 42, -692] },
+    id: 'backbay', title: 'Back Bay', sub: 'Across the Charles at golden hour', area: 'Back Bay', areaSub: 'Across the Charles at golden hour', time: 17.3, dur: 13, fov: 46,
+    from: { pos: [-930, 4, -330], target: [-760, 85, 220] },
+    to: { pos: [-870, 4.6, -322], target: [-712, 86, 222] },
   },
   {
-    id: 'backbay', title: 'Back Bay', sub: 'Brownstone Boston at golden hour', area: 'Back Bay', areaSub: 'Brownstone Boston at golden hour', time: 17.3, dur: 13, fov: 44,
-    from: { pos: [-1180, 14, -440], target: [-780, 52, 110] },
-    to: { pos: [-960, 17, -470], target: [-640, 58, 140] },
+    id: 'longfellow', landmark: 'longfellow', title: 'The Longfellow', sub: 'Salt-and-pepper towers, Beacon Hill beyond', area: 'Beacon Hill', areaSub: 'From the river basin', time: 17.5, dur: 13, fov: 48,
+    from: { pos: [-480, 4.5, -528], target: [-160, 38, -330] },
+    to: { pos: [-452, 5, -508], target: [-150, 40, -326] },
   },
   {
     id: 'statehouse', landmark: 'statehouse', title: 'The State House', sub: 'Beacon Hill from the Common', area: 'Beacon Hill', areaSub: 'Late afternoon from the Common', time: 16.6, dur: 12, fov: 50,

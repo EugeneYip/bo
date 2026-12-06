@@ -153,7 +153,7 @@ export function createUI(ctx) {
     dlg: [], dlgT: 0, dlgCur: null, tipQ: [], tipT: 0, tipCur: null, tutorial: [],
     moneyShown: null, moneyTarget: null, deltaT: 0,
     routeT: 0, routeFor: '', day: 0, lastHours: null, pad: [], frozeSim: false, prevEnabled: true, expectUnlock: false,
-    speedShown: 0, speedTxtT: 0,
+    speedShown: 0, speedTxtT: 0, toastQ: [],
   };
   const tmpV = new Vector3(), tmpV2 = new Vector3();
   let screenW = innerWidth, screenH = innerHeight;
@@ -254,7 +254,8 @@ export function createUI(ctx) {
   }
   ctx.events.on('view:applied', () => ui.state === 'play' && resetLocation());
   function updateLocation(force) {
-    const p = playerPose();
+    const free = ctx.cameraOverride && !ctx.cameraOverride._title;
+    const p = free ? { x: ctx.engine.camera.position.x, z: ctx.engine.camera.position.z } : playerPose();
     // a jump of more than ~80 m between 5 Hz checks is a teleport, not travel
     if (!force && st.lastLocX != null && Math.hypot(p.x - st.lastLocX, p.z - st.lastLocZ) > 80) {
       st.lastLocX = p.x;
@@ -320,12 +321,24 @@ export function createUI(ctx) {
     while (el.toasts.children.length > 3) el.toasts.lastElementChild.remove();
     requestAnimationFrame(() => t.classList.add('in'));
     if (capture) t.classList.add('in');
-    setTimeout(() => {
-      t.classList.remove('in');
-      t.classList.add('out');
-      setTimeout(() => t.remove(), 400);
-    }, (opts.seconds || 3.2) * 1000);
+    // timed on the game clock (fixed-step dt), so paused / capture frames behave
+    st.toastQ.push({ el: t, left: opts.seconds || 3.2 });
   };
+  function tickToasts(dt) {
+    for (let i = st.toastQ.length - 1; i >= 0; i--) {
+      const q = st.toastQ[i];
+      q.left -= dt;
+      if (q.left <= 0 && !q.out) {
+        q.out = true;
+        q.el.classList.remove('in');
+        q.el.classList.add('out');
+      }
+      if (q.left <= -0.4 || !q.el.isConnected) {
+        q.el.remove();
+        st.toastQ.splice(i, 1);
+      }
+    }
+  }
 
   // In capture mode (screenshots for critics) transient help/story text is suppressed unless a
   // UI demo explicitly asks for it: ?uidemo=… shows dialogue, ?uidemo=tips also shows tips.
@@ -365,7 +378,7 @@ export function createUI(ctx) {
     if (opts.target !== undefined) ui.setObjectiveTarget(opts.target);
     if (!text) {
       ui.setObjectiveTarget(null);
-      toggleClass(el.obj, 'on', false);
+      el.obj.classList.remove('on');
       return;
     }
     setText(el.objTtl, opts.title || 'Objective');
@@ -400,8 +413,7 @@ export function createUI(ctx) {
     st.promptKey = k;
     st.promptText = text;
     st.promptAt = opts.at ? { x: opts.at.x, y: opts.at.y, z: opts.at.z } : null;
-    toggleClass(el.prompt, 'pinned', !!st.promptAt);
-    if (!st.promptAt) setStyle(el.prompt, 'transform', '');
+
     renderPrompt();
     toggleClass(el.prompt, 'on', true);
   };
@@ -851,8 +863,8 @@ export function createUI(ctx) {
       return false;
     }
   }
-  function placePrompt() {
-    const a = st.promptAt, cam = ctx.engine.camera;
+  function placePrompt(a) {
+    const cam = ctx.engine.camera;
     const gy = a.y ?? (ctx.world?.groundHeight?.(a.x, a.z) ?? 0) + 2.15;
     tmpV.set(a.x, gy, a.z);
     tmpV2.copy(tmpV).applyMatrix4(cam.matrixWorldInverse);
@@ -877,6 +889,7 @@ export function createUI(ctx) {
 
   ui.update = (dt) => {
     pumpStills();
+    if (st.toastQ.length) tickToasts(dt || 0);
     if (title.active) title.update(dt);
     if (ui.state === 'play' && ui.touchMode) touch.update(!!ctx.vehicles?.current);
   };
@@ -942,7 +955,17 @@ export function createUI(ctx) {
     updateMoney(dt);
     updateSpeedo(pose, dt);
     updateWorldMarker(pose);
-    if (st.promptAt) placePrompt();
+    if (st.promptKey) {
+      const talk = /^talk\b/i.test(st.promptText || '');
+      const tt = talk ? ctx.missions?.talkTarget : null;
+      const at = st.promptAt || (tt && typeof tt.x === 'number' ? tt : null);
+      toggleClass(el.prompt, 'pinned', !!at);
+      if (at) placePrompt(at);
+      else {
+        toggleClass(el.prompt, 'hid', talk); // a talk prompt with no one to talk to stays hidden
+        setStyle(el.prompt, 'transform', '');
+      }
+    }
     const mph = Math.abs(pose.vehicle?.speedMph ?? st.demoSpeed?.speedMph ?? 0);
     minimap.draw(
       {
