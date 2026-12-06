@@ -353,13 +353,14 @@ function drawAwning(g, x, y, S, kind) {
 
 /** Interior merchandise type from a shop's name and tagline. */
 function shopTypeOf(t) {
-  if (/Barber/.test(t)) return 7;
+  if (/Barber|Salon|Hair|Nails/.test(t)) return 7;
   if (/Book|Stationer|Paper/.test(t)) return 6;
   if (/Pharmacy|Optical|Hardware|Cleaners|EYE/.test(t)) return 5;
   if (/Antique|Silversmith|JEWELRY|Gallery/.test(t)) return 4;
   if (/Bakery|Forno|Sweets|BUNS|Bagels|Donuts|CANNOLI/.test(t)) return 3;
   if (/Florist|Market|PRODUCE|FLOWERS/.test(t)) return 2;
-  if (/Coffee|Café|Tea|Kettle|Gelat|Bar|Tavern|Pub|Ristorante|Osteria|Enoteca|Chowder|Fish|Oyster|Noodle|Dim Sum|Dumpling|Lantern|Jade/.test(t)) return 1;
+  if (/Tavern|Pub|Enoteca|WINE|ALES/.test(t)) return 8;
+  if (/Coffee|Café|Tea|Kettle|Gelat|Bar|Ristorante|Osteria|Chowder|Fish|Oyster|Noodle|Dim Sum|Dumpling|Lantern|Jade/.test(t)) return 1;
   return 0;
 }
 

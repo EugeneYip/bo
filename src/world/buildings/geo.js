@@ -360,7 +360,7 @@ export class FacadeBuffer extends BaseBuffer {
  * window rectangle are discarded in the shader).
  *   grid = [cellW, cellH, winW, winH]
  *   win  = [sillY, seed, kind, flags]
- *   win2 = [horizonY, litProbability, roomDepth, curtainProbability]
+ *   win2 = [horizonY, revealCm + litProbability, roomDepth, curtainProbability (shop glass: 1 + shop type)]
  */
 export class WindowBuffer extends BaseBuffer {
   constructor(n = 4096) {

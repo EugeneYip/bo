@@ -429,7 +429,8 @@ export function linkNeighbors(plans) {
 
 function winData(p, kind, pattern, frame, floorIdx, rd, extra = {}) {
   const W = [0, p.seed + floorIdx * 7.31 + (extra.seedOff || 0), kind, flagsOf(pattern, frame, extra.arch || 0, extra.solid || 0, extra.tint || 0)];
-  const W2 = [p.horizonY, extra.litP ?? p.litP, extra.depth ?? (kind === KIND.office ? 7 : kind === KIND.shop ? 6 : 4.5), p.curtainP];
+  // litP's integer part carries the reveal depth in cm (the window shader casts the reveal's sun shadow)
+  const W2 = [p.horizonY, Math.round(Math.min(rd || 0, 0.9) * 100) + Math.min(extra.litP ?? p.litP, 0.99), extra.depth ?? (kind === KIND.office ? 7 : kind === KIND.shop ? 6 : 4.5), p.curtainP];
   return { W, W2 };
 }
 
@@ -665,6 +666,17 @@ function windowUnit(E, p, F, s, row, fi, bayI, xa, xb, wy0, wy1, y0, y1, wallR) 
       }
     }
   }
+  // window air conditioners in some upper-floor apartment windows
+  if (kind === KIND.res && fi > 0 && !arch && !(s.boxes && row.box) && ww > 0.7 && hash2(p.index * 17 + bayI, fi, 71) < (p.acP ?? 0.07)) {
+    const ac = mat(L.PAINT, T(0.76, 0.75, 0.7), { grime: 0.5 });
+    const cx = (xa + xb) / 2 + (hash2(p.index * 17 + bayI, fi, 72) - 0.5) * (ww - 0.66) * 0.8;
+    const ay0 = wy0 + 0.03, ay1 = wy0 + 0.4;
+    f.box(F, cx - 0.31, cx + 0.31, ay0, ay1, -rd + 0.06, 0.3, ac, 1 | 2 | 4 | 8 | 16);
+    // dark louvered front grille and accordion side panels closing the sash gap
+    f.quadL(F, [[cx - 0.27, ay0 + 0.04, 0.302], [cx + 0.27, ay0 + 0.04, 0.302], [cx + 0.27, ay1 - 0.05, 0.302], [cx - 0.27, ay1 - 0.05, 0.302]], [0, 0, 1], withAO(ac, 0.45), [0, 0, 1, 0, 1, 1, 0, 1]);
+    f.box(F, xa + 0.04, xb - 0.04, ay0, ay1 + 0.02, -rd + 0.02, -rd + 0.05, mat(L.PAINT, T(0.6, 0.6, 0.58), { grime: 0.3 }), 16);
+    if (FINE) f.box(F, cx - 0.25, cx - 0.21, ay0 - 0.25, ay0, 0, 0.26, E.iron, 1 | 2 | 8 | 16);
+  }
   // window boxes
   if (s.boxes && row.box) {
     const bm = s.boxMat;
@@ -784,7 +796,8 @@ function storefront(E, p, F, xa, xb, y0, y1, opt) {
   const recess = 0.1 + kh(3) * 0.2;
   const glazing = [7, 6, 0, 4, 7][Math.floor(kh(4) * 5)];
   const bulkM = kh(5) < 0.45 ? withAO(trim, 0.9) : kh(5) < 0.75 ? mat(L.GRANITE, GRANITE[Math.floor(kh(6) * 4)], { grime: 0.35 }) : mat(L.POLISHED, T(0.25, 0.22, 0.2), { grime: 0.2 });
-  const stype = 1 + (opt.sign >= 0 && E.atlas.shopType ? E.atlas.shopType(opt.sign) : Math.floor(kh(7) * 8));
+  // unsigned storefronts: some sit empty (for lease), the rest pick any interior
+  const stype = 1 + (opt.sign >= 0 && E.atlas.shopType ? E.atlas.shopType(opt.sign) : kh(7) < 0.15 ? 9 : Math.floor(kh(8) * 9));
   const w = xb - xa;
   if (!lod0) {
     f.rect(F, xa, xb, fasciaB, y1, 0.1, trim);

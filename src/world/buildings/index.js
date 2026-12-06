@@ -22,9 +22,11 @@ const REGION = 4;
 
 const LOD0_DIST = { low: 150, medium: 210, high: 270, ultra: 380 };
 // LOD0 cells nearer than this get the fine detail pass (balusters, pickets, plants, dentils)
-const FINE_DIST = { low: 0, medium: 90, high: 125, ultra: 170 };
+const FINE_DIST = { low: 0, medium: 80, high: 105, ultra: 150 };
 // cells this close (camera to cell bounds) cast detailed facade shadows into the first cascade
-const NEAR_CAST_DIST = 25;
+// detailed facades cast into the near cascade only around the camera, and only at ultra;
+// elsewhere the shadow proxies and the analytic window-reveal shadow carry the look
+const NEAR_CAST_DIST = { low: 0, medium: 0, high: 0, ultra: 12 };
 
 export async function createBuildings(ctx, onProgress = () => {}) {
   const q = ctx.quality.settings;
@@ -255,7 +257,8 @@ export async function createBuildings(ctx, onProgress = () => {}) {
 
   // --- LOD0 streaming ---
   let lod0Dist = LOD0_DIST[tier] ?? 270;
-  let fineDist = FINE_DIST[tier] ?? 125;
+  let fineDist = FINE_DIST[tier] ?? 105;
+  let nearCast = NEAR_CAST_DIST[tier] ?? 0;
   let drawDist = q.drawDistance || 1100;
   const maxBuilt = tier === 'low' ? 16 : tier === 'medium' ? 26 : 40;
   let frame = 0;
@@ -305,7 +308,7 @@ export async function createBuildings(ctx, onProgress = () => {}) {
     for (const c of cells.values()) {
       const d = cellDist(c, cam);
       c.dist = d;
-      if (c.lod0?.userData.facade) c.lod0.userData.facade.castShadow = d < NEAR_CAST_DIST;
+      if (c.lod0?.userData.facade) c.lod0.userData.facade.castShadow = d < nearCast;
       const want = dbg !== 'lod1' && d < lod0Dist + (c.shown ? 25 : 0);
       c.want = want;
       c.wantFine = want && d < fineDist + (c.fine ? 15 : 0);
@@ -363,10 +366,9 @@ export async function createBuildings(ctx, onProgress = () => {}) {
     shared.uSkyZenith.value.setRGB(0.004 + 0.15 * day, 0.006 + 0.3 * day, 0.016 + 0.62 * day);
     if (fog) shared.uSkyZenith.value.lerp(tmpC.copy(fog).multiplyScalar(day), 0.2);
     shared.uGroundRefl.value.setRGB(0.05, 0.05, 0.052).multiplyScalar(0.15 + day);
-    if (fog) shared.uBounce.value.copy(fog).lerp(tmpC.setRGB(0.95, 0.82, 0.68), 0.5).multiplyScalar(0.02 + 0.3 * day * day);
-    else shared.uBounce.value.setRGB(0.3, 0.27, 0.23).multiplyScalar(0.02 + 0.3 * day * day);
     shared.uStreetGlow.value.setRGB(1.0, 0.68, 0.4).multiplyScalar(0.22 * night);
     shared.uOppColor.value.setRGB(0.3, 0.19, 0.14).multiplyScalar(0.2 + day * 0.8);
+    if (sky?.sunDir) shared.uSunDir.value.copy(sky.sunDir);
   }
 
   // initial LOD0 around spawn (camera may not be placed yet)
@@ -381,7 +383,8 @@ export async function createBuildings(ctx, onProgress = () => {}) {
 
   const unsubQ = ctx.quality.onChange?.((s) => {
     lod0Dist = LOD0_DIST[s.name] ?? 270;
-    fineDist = FINE_DIST[s.name] ?? 125;
+    fineDist = FINE_DIST[s.name] ?? 105;
+    nearCast = NEAR_CAST_DIST[s.name] ?? 0;
     drawDist = s.drawDistance || 1100;
     updateLOD(true);
   });
