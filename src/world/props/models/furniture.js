@@ -223,52 +223,115 @@ export function buildCafeTable(lod = 0) {
   return k.build();
 }
 
-/** Bistro chair (black metal); faces -z. */
+/** Bistro chair (black metal, slatted seat with real thickness); faces -z. */
 export function buildCafeChair(lod = 0) {
   const k = new Kit();
-  const m = surf(S.ironBlack, { color: 0x1a1b1c });
+  const V = (x, y, z) => new THREE.Vector3(x, y, z);
+  const m = surf(S.ironBlack, { color: 0x1d1e1f, rough: 0.42 });
+  const seatC = surf(m, { color: 0x2b2c2d, rough: 0.5 });
+  const rs = lod === 0 ? 8 : 5;
   const legs = [[-0.2, -0.2], [0.2, -0.2], [-0.19, 0.19], [0.19, 0.19]];
-  for (const [x, z] of legs) k.bar(new THREE.Vector3(x * 1.1, 0, z * 1.1), new THREE.Vector3(x, 0.45, z), 0.022, 0.022, m);
-  k.box(0.44, 0.03, 0.42, surf(m, { color: 0x2a2b2c }), 0, 0.46, 0);
+  for (const [x, z] of legs) k.rod(V(x * 1.12, 0, z * 1.12), V(x, 0.44, z), 0.015, m, rs);
+  // seat: rounded slab with a rolled front edge
+  k.extrude(roundRectShape(0.44, 0.42, 0.07), 0.04, seatC, T(0, 0.45, 0, [-Math.PI / 2, 0, 0]));
+  k.add(new THREE.CylinderGeometry(0.022, 0.022, 0.42, rs).rotateZ(Math.PI / 2), seatC, T(0, 0.45, -0.2));
+  // back posts + curved, thick backrest
+  for (const sx of [-1, 1]) k.rod(V(sx * 0.19, 0.44, 0.19), V(sx * 0.2, 0.88, 0.26), 0.015, m, rs);
+  const back = new THREE.CylinderGeometry(0.62, 0.62, 0.13, lod === 0 ? 10 : 4, 1, true, Math.PI - 0.36, 0.72);
+  const backIn = new THREE.CylinderGeometry(0.585, 0.585, 0.13, lod === 0 ? 10 : 4, 1, true, Math.PI - 0.36, 0.72);
+  backIn.index.array.reverse();
+  const bn = backIn.attributes.normal.array;
+  for (let i = 0; i < bn.length; i++) bn[i] = -bn[i];
+  k.add(back, m, T(0, 0.8, 0.86, [-0.15, 0, 0]));
+  k.add(backIn, m, T(0, 0.8, 0.86, [-0.15, 0, 0]));
+  k.box(0.43, 0.022, 0.04, m, 0, 0.865, 0.255, [-0.15, 0, 0]);
+  k.box(0.43, 0.022, 0.04, m, 0, 0.735, 0.235, [-0.15, 0, 0]);
   if (lod === 0) {
-    for (let i = 0; i < 5; i++) k.box(0.4, 0.008, 0.02, m, 0, 0.478, -0.18 + i * 0.09);
+    // seat slats + leg stretchers
+    for (let i = 0; i < 5; i++) k.box(0.4, 0.012, 0.055, seatC, 0, 0.476, -0.16 + i * 0.08);
+    for (let i = 0; i < 4; i++) {
+      const [x0, z0] = legs[i], [x1, z1] = legs[(i + 1) % 4];
+      k.rod(V(x0 * 1.06, 0.2, z0 * 1.06), V(x1 * 1.06, 0.2, z1 * 1.06), 0.008, m, 5);
+    }
   }
-  k.bar(new THREE.Vector3(-0.19, 0.46, 0.19), new THREE.Vector3(-0.2, 0.86, 0.25), 0.022, 0.022, m);
-  k.bar(new THREE.Vector3(0.19, 0.46, 0.19), new THREE.Vector3(0.2, 0.86, 0.25), 0.022, 0.022, m);
-  k.box(0.42, 0.12, 0.02, m, 0, 0.8, 0.24, [-0.15, 0, 0]);
-  if (lod === 0) k.box(0.42, 0.03, 0.02, m, 0, 0.64, 0.22, [-0.15, 0, 0]);
   return k.build();
 }
 
-/** Café umbrella: octagonal canopy with alternating panels, on a pole. */
+/** Cafe umbrella: eight curved canvas panels with ribs, stretchers and a scalloped valance. */
 export function buildUmbrella(lod = 0, palette = [0x24452f, 0xe9e1cc]) {
   const k = new Kit();
-  k.cyl(0.02, 0.02, 2.35, S.woodRaw, 6, 0, 0);
-  k.cyl(0.2, 0.22, 0.08, S.ironBlack, 8, 0, -0.06);
-  const R = 1.25, sides = 8, hTop = 2.45, hRim = 2.05;
+  const V = (x, y, z) => new THREE.Vector3(x, y, z);
+  const hi = lod === 0;
+  k.cyl(0.024, 0.024, 2.42, S.woodRaw, hi ? 10 : 6, 0, 0);
+  k.cyl(0.2, 0.23, 0.08, S.ironBlack, hi ? 16 : 8, 0, -0.06);
+  k.cyl(0.045, 0.045, 0.14, S.woodRaw, hi ? 10 : 6, 0, 1.52); // runner
+  const R = 1.3, sides = 8, hTop = 2.5, hRim = 2.02;
+  const nr = hi ? 5 : 2, nc = hi ? 4 : 1;
+  const ribs = [];
+  for (let i = 0; i <= sides; i++) {
+    const a = (i / sides) * Math.PI * 2;
+    ribs.push([Math.sin(a), Math.cos(a)]);
+  }
+  const canopyAt = (i, t, u) => {
+    const [x0, z0] = ribs[i], [x1, z1] = ribs[i + 1];
+    const sag = 0.05 * t * Math.sin(Math.PI * u); // canvas sags between the ribs
+    const dx = x0 + (x1 - x0) * u, dz = z0 + (z1 - z0) * u;
+    const y = hTop - (hTop - hRim) * Math.pow(t, 0.8) - sag;
+    return [dx * R * t, y, dz * R * t];
+  };
   for (let i = 0; i < sides; i++) {
-    const a0 = (i / sides) * Math.PI * 2, a1 = ((i + 1) / sides) * Math.PI * 2;
-    const g = new THREE.BufferGeometry();
-    const p = [0, hTop, 0, Math.sin(a0) * R, hRim, Math.cos(a0) * R, Math.sin(a1) * R, hRim, Math.cos(a1) * R];
-    // double-sided panel (outside + underside)
-    const pos = new Float32Array([...p, p[0], p[1] - 0.01, p[2], p[6], p[7] - 0.01, p[8], p[3], p[4] - 0.01, p[5]]);
-    g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-    g.setIndex([0, 1, 2, 3, 4, 5]);
-    g.computeVertexNormals();
-    k.add(g, { color: palette[i % 2], rough: 0.85, metal: 0, grime: 0.4 });
-    if (lod === 0) {
-      // valance flap
-      const fx0 = Math.sin(a0) * R, fz0 = Math.cos(a0) * R, fx1 = Math.sin(a1) * R, fz1 = Math.cos(a1) * R;
-      const v = new THREE.BufferGeometry();
-      const q = [fx0, hRim, fz0, fx1, hRim, fz1, fx1, hRim - 0.16, fz1, fx0, hRim - 0.16, fz0];
-      const vp = new Float32Array([...q, ...q]);
-      v.setAttribute('position', new THREE.BufferAttribute(vp, 3));
-      v.setIndex([0, 2, 1, 0, 3, 2, 4, 5, 6, 4, 6, 7]);
-      v.computeVertexNormals();
-      k.add(v, { color: palette[(i + 1) % 2], rough: 0.85, grime: 0.4 });
+    const col = palette[i % 2];
+    const pos = [], idx = [];
+    for (let r = 0; r <= nr; r++) {
+      for (let c = 0; c <= nc; c++) pos.push(...canopyAt(i, Math.max(r / nr, 0.02), c / nc));
+    }
+    const W = nc + 1;
+    for (let r = 0; r < nr; r++) {
+      for (let c = 0; c < nc; c++) {
+        const a = r * W + c, b = a + 1, d = a + W, e = d + 1;
+        idx.push(a, d, b, b, d, e);
+      }
+    }
+    const top = new THREE.BufferGeometry();
+    top.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    top.setIndex(idx);
+    top.computeVertexNormals();
+    const under = top.clone();
+    under.translate(0, -0.012, 0);
+    under.index.array.reverse();
+    under.computeVertexNormals();
+    k.add(top, { color: col, rough: 0.85, metal: 0, grime: 0.4 });
+    k.add(under, { color: col, rough: 0.9, metal: 0, grime: 0.5 });
+    // scalloped valance hanging from the rim
+    const ns = hi ? 8 : 2;
+    const vp = [], vi = [];
+    for (let s = 0; s <= ns; s++) {
+      const u = s / ns;
+      const [x, y, z] = canopyAt(i, 1, u);
+      const drop = 0.13 + (hi ? 0.035 * Math.abs(Math.sin(Math.PI * u * 2)) : 0);
+      vp.push(x, y + 0.005, z, x * 1.015, y - drop, z * 1.015);
+    }
+    for (let s = 0; s < ns; s++) {
+      const a = s * 2;
+      vi.push(a, a + 2, a + 1, a + 1, a + 2, a + 3);
+      vi.push(a, a + 1, a + 2, a + 1, a + 3, a + 2);
+    }
+    const val = new THREE.BufferGeometry();
+    val.setAttribute('position', new THREE.Float32BufferAttribute(vp, 3));
+    val.setIndex(vi);
+    val.computeVertexNormals();
+    k.add(val, { color: palette[(i + 1) % 2], rough: 0.85, grime: 0.4 });
+    if (hi) {
+      // rib under the canvas + stretcher from the runner
+      const [rx, rz] = ribs[i];
+      k.rod(V(0, hTop - 0.06, 0), V(rx * R * 0.99, hRim - 0.03, rz * R * 0.99), 0.008, S.woodRaw, 4);
+      const t = 0.5, y = hTop - (hTop - hRim) * Math.pow(t, 0.8) - 0.03;
+      k.rod(V(rx * 0.05, 1.58, rz * 0.05), V(rx * R * t, y, rz * R * t), 0.006, S.woodRaw, 4);
+      k.sphere(0.014, S.woodRaw, 5, 4, rx * R * 0.99, hRim - 0.035, rz * R * 0.99);
     }
   }
-  k.sphere(0.04, S.woodRaw, 6, 4, 0, hTop + 0.03);
+  k.cyl(0.07, 0.05, 0.07, S.woodRaw, hi ? 10 : 6, 0, hTop - 0.06);
+  k.sphere(0.045, S.woodRaw, hi ? 8 : 6, hi ? 6 : 4, 0, hTop + 0.06);
   return k.build();
 }
 

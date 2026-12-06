@@ -74,15 +74,30 @@ export function buildFencePost(lod = 0) {
   return k.build();
 }
 
-/** Granite gate pillar with a cap (park entrances). */
+/** Granite gate pier (park entrances): ashlar shaft, moulded base and cap, ball finial. */
 export function buildGatePillar(lod = 0) {
   const k = new Kit();
-  const g = surf(S.granite, { color: 0xa5a39e });
-  k.boxB(0.75, 0.3, 0.75, g, 0, -0.15, 0);
-  k.boxB(0.62, 2.0, 0.62, g, 0, 0.15, 0);
-  k.boxB(0.78, 0.14, 0.78, surf(g, { color: 0xa59f95 }), 0, 2.15, 0);
-  k.add(new THREE.ConeGeometry(0.5, 0.28, 4).rotateY(Math.PI / 4), g, T(0, 2.43, 0));
-  if (lod === 0) for (let i = 1; i < 4; i++) k.box(0.64, 0.025, 0.64, surf(g, { color: 0x8a847a }), 0, 0.15 + i * 0.5, 0);
+  const g = surf(S.graniteBlock, { color: 0xaaa69f, grime: 4.75 });
+  const trim = surf(S.granite, { color: 0xb3afa7 });
+  const dark = surf(S.graniteDark, { color: 0x75726d, grime: 2.8 });
+  k.boxB(0.84, 0.32, 0.84, dark, 0, -0.15, 0); // plinth, weathered where it meets the ground
+  k.boxB(0.72, 0.1, 0.72, trim, 0, 0.17, 0);
+  k.boxB(0.62, 1.8, 0.62, g, 0, 0.27, 0);
+  k.boxB(0.64, 0.035, 0.64, dark, 0, 2.03, 0); // shadow line under the cap
+  k.boxB(0.72, 0.08, 0.72, trim, 0, 2.06, 0);
+  k.boxB(0.86, 0.14, 0.86, trim, 0, 2.14, 0);
+  k.add(new THREE.ConeGeometry(0.58, 0.2, 4).rotateY(Math.PI / 4), trim, T(0, 2.38, 0));
+  k.cyl(0.07, 0.1, 0.1, trim, lod === 0 ? 10 : 6, 0, 2.44);
+  k.sphere(0.14, trim, lod === 0 ? 14 : 8, lod === 0 ? 10 : 6, 0, 2.66);
+  if (lod === 0) {
+    // sunk panel on each face
+    for (let f = 0; f < 4; f++) {
+      const a = (f * Math.PI) / 2, sx = Math.round(Math.sin(a)), sz = Math.round(Math.cos(a));
+      const o = 0.312;
+      for (const yy of [0.62, 1.72]) k.box(sz ? 0.4 : 0.03, 0.05, sz ? 0.03 : 0.4, trim, sx * o, yy, sz * o);
+      for (const s of [-1, 1]) k.box(sz ? 0.05 : 0.03, 1.1, sz ? 0.03 : 0.05, trim, sx * o + Math.abs(sz) * s * 0.18, 1.17, sz * o + Math.abs(sx) * s * 0.18);
+    }
+  }
   return k.build();
 }
 

@@ -123,6 +123,8 @@ export function planProps(ctx, opts = {}) {
     .map((v) => v.player || v.vehicle)
     .filter(Boolean)
     .map((p) => ({ x: p.x, z: p.z, bx: Math.sin(p.heading || 0) * 6, bz: Math.cos(p.heading || 0) * 6 }));
+  // fixed-camera views: nothing may stand where the lens is
+  for (const v of Object.values(VIEWS)) if (v.camera?.pos) occ.add(v.camera.pos[0], v.camera.pos[2], 0.9);
   const nearView = (x, z, r = 3) =>
     viewKeep.some((v) => {
       const t = Math.max(0, Math.min(1, ((x - v.x) * v.bx + (z - v.z) * v.bz) / 36));
