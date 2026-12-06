@@ -10,6 +10,7 @@ import {
   VignetteEffect,
   FXAAEffect,
   Effect,
+  EffectAttribute,
   BlendFunction,
 } from 'postprocessing';
 import { N8AOPostPass } from 'n8ao';
@@ -19,7 +20,7 @@ import { N8AOPostPass } from 'n8ao';
 //   EffectPass(bloom, grade: AgX tone map + warm autumn grade + dither, vignette) -> SMAA/FXAA
 // Replaces ctx.engine.renderFn. Contract:
 //   ctx.post.composer               the EffectComposer
-//   ctx.post.setEnabled(name, bool) name in 'ao' | 'bloom' | 'vignette' | 'smaa' | 'grade'
+//   ctx.post.setEnabled(name, bool) name in 'ao' | 'bloom' | 'vignette' | 'smaa' | 'grade' | 'sharpen'
 //   ctx.post.grade                  grade uniforms (exposure, saturation, contrast, warmth, ...)
 //   ctx.post.addPass(pass, slot)    slot 'afterAO' (default) — passes that need scene colour/depth
 //   ctx.post.ao / bloom             the underlying effect objects (tuning)
@@ -36,6 +37,8 @@ uniform float uWarmth;
 uniform float uBlackLift;
 uniform float uCurve;
 uniform float uVibrance;
+uniform sampler2D tMeter;
+uniform vec4 uMeter; // key (log2 luminance), strength, min gain, max gain
 
 const mat3 LIN_SRGB_TO_REC2020 = mat3(
 	vec3(0.6274, 0.0691, 0.0164),
@@ -83,8 +86,13 @@ float gHash(vec2 p) {
 }
 void mainImage(const in vec4 inputColor, const in vec2 uv, out vec4 outputColor) {
 	vec3 c = max(inputColor.rgb, 0.0) * uExposure;
-	// white balance toward a warm afternoon
-	c *= mix(vec3(1.0), vec3(1.07, 1.0, 0.9), uWarmth);
+	// auto exposure: a frame that sits in street-level shade is opened up toward the key a sunlit
+	// frame is graded for (partial compensation, so shade still reads as shade)
+	float meterLog = texture2D(tMeter, vec2(0.5)).r;
+	c *= clamp(exp2((uMeter.x - meterLog) * uMeter.y), uMeter.z, uMeter.w);
+	// white balance toward a warm afternoon on sunlit surfaces; shade stays neutral (not brown)
+	float l0 = dot(c, vec3(0.2126, 0.7152, 0.0722));
+	c *= mix(vec3(1.0), vec3(1.07, 1.0, 0.9), uWarmth * smoothstep(0.03, 0.3, l0));
 	c = agx(c);
 	// gentle filmic S-curve around mid grey (AgX already has a soft toe and shoulder)
 	c = mix(c, c * c * (3.0 - 2.0 * c), uCurve);
@@ -93,7 +101,7 @@ void mainImage(const in vec4 inputColor, const in vec2 uv, out vec4 outputColor)
 	c *= mix(vec3(1.0), uShadowTint, 1.0 - smoothstep(0.0, 0.42, l));
 	c *= mix(vec3(1.0), uHighTint, smoothstep(0.3, 0.95, l));
 	// lifted, slightly blue blacks: shadows keep detail instead of crushing
-	c += uBlackLift * (1.0 - c) * vec3(1.0, 0.97, 0.92);
+	c += uBlackLift * (1.0 - c) * vec3(0.97, 0.99, 1.03);
 	// vibrance: lift muted colours more than already-saturated ones (controlled saturation)
 	float mx = max(c.r, max(c.g, c.b)), mn = min(c.r, min(c.g, c.b));
 	l = dot(c, vec3(0.2126, 0.7152, 0.0722));
@@ -114,9 +122,192 @@ class GradeEffect extends Effect {
         ['uShadowTint', new THREE.Uniform(new THREE.Vector3(0.95, 1.0, 1.06))],
         ['uHighTint', new THREE.Uniform(new THREE.Vector3(1.04, 1.0, 0.94))],
         ['uWarmth', new THREE.Uniform(0.5)],
-        ['uBlackLift', new THREE.Uniform(0.032)],
-        ['uCurve', new THREE.Uniform(0.32)],
+        ['uBlackLift', new THREE.Uniform(0.005)],
+        ['uCurve', new THREE.Uniform(0.28)],
         ['uVibrance', new THREE.Uniform(0.22)],
+        ['tMeter', new THREE.Uniform(null)],
+        // key = metered log2 luminance of a sunlit street frame (gain 1); shade frames open up
+        ['uMeter', new THREE.Uniform(new THREE.Vector4(-3.85, 0.8, 0.95, 2.0))],
+      ]),
+    });
+    this.meter = new ExposureMeter();
+    this.uniforms.get('tMeter').value = this.meter.texture;
+  }
+  update(renderer, inputBuffer, deltaTime) {
+    this.meter.update(renderer, inputBuffer, deltaTime);
+    this.uniforms.get('tMeter').value = this.meter.texture;
+  }
+}
+
+// Exposure meter: the frame's log-average luminance (centre and street-level weighted, so a bright
+// sky band doesn't dominate) reduced through a 64x64 mip chain, then eased over time in a 1x1
+// target. Capture mode (zero delta time) meters the current frame directly.
+const METER_VERT = /* glsl */ `
+varying vec2 vUv;
+void main() {
+	vUv = uv;
+	gl_Position = vec4(position.xy, 0.0, 1.0);
+}`;
+class ExposureMeter {
+  constructor() {
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute([-1, -1, 0, 3, -1, 0, -1, 3, 0], 3));
+    geo.setAttribute('uv', new THREE.Float32BufferAttribute([0, 0, 2, 0, 0, 2], 2));
+    this.camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+    this.lumRT = new THREE.WebGLRenderTarget(64, 64, { type: THREE.HalfFloatType, depthBuffer: false, minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter, generateMipmaps: true });
+    const opt = { type: THREE.HalfFloatType, depthBuffer: false, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, generateMipmaps: false };
+    this.adapt = [new THREE.WebGLRenderTarget(1, 1, opt), new THREE.WebGLRenderTarget(1, 1, opt)];
+    this.lumMat = new THREE.ShaderMaterial({
+      uniforms: { tIn: { value: null } },
+      vertexShader: METER_VERT,
+      fragmentShader: /* glsl */ `
+uniform sampler2D tIn;
+varying vec2 vUv;
+float lumAt(vec2 uv) { return dot(texture2D(tIn, uv).rgb, vec3(0.2126, 0.7152, 0.0722)); }
+void main() {
+	vec2 o = vec2(0.25 / 64.0);
+	float l = 0.25 * (lumAt(vUv + vec2(-o.x, -o.y)) + lumAt(vUv + vec2(o.x, -o.y)) + lumAt(vUv + vec2(-o.x, o.y)) + lumAt(vUv + vec2(o.x, o.y)));
+	l = clamp(l, 0.002, 6.0);
+	vec2 d = (vUv - vec2(0.5, 0.4)) * vec2(1.5, 1.9);
+	float w = exp(-dot(d, d) * 1.6) + 0.08;
+	gl_FragColor = vec4(log2(l) * w, w, 0.0, 1.0);
+}`,
+      depthTest: false,
+      depthWrite: false,
+    });
+    this.adaptMat = new THREE.ShaderMaterial({
+      uniforms: { tLum: { value: this.lumRT.texture }, tPrev: { value: null }, uBlend: { value: 1 } },
+      vertexShader: METER_VERT,
+      fragmentShader: /* glsl */ `
+uniform sampler2D tLum;
+uniform sampler2D tPrev;
+uniform float uBlend;
+varying vec2 vUv;
+void main() {
+	vec4 m = textureLod(tLum, vec2(0.5), 6.0);
+	float cur = m.x / max(m.y, 1e-4);
+	float prev = texture2D(tPrev, vec2(0.5)).r;
+	gl_FragColor = vec4(mix(prev, cur, uBlend), 0.0, 0.0, 1.0);
+}`,
+      depthTest: false,
+      depthWrite: false,
+    });
+    this.mesh = new THREE.Mesh(geo, this.lumMat);
+    this.mesh.frustumCulled = false;
+    this.i = 0;
+    this.first = true;
+    this.enabled = true;
+  }
+  get texture() {
+    return this.adapt[this.i].texture;
+  }
+  update(renderer, inputBuffer, dt) {
+    if (!this.enabled) return;
+    const prevRT = renderer.getRenderTarget();
+    this.lumMat.uniforms.tIn.value = inputBuffer.texture;
+    this.mesh.material = this.lumMat;
+    renderer.setRenderTarget(this.lumRT);
+    renderer.render(this.mesh, this.camera);
+    const src = this.adapt[this.i], dst = this.adapt[1 - this.i];
+    this.adaptMat.uniforms.tPrev.value = src.texture;
+    // eye-like adaptation in play (about a second), instant for single-frame captures
+    this.adaptMat.uniforms.uBlend.value = this.first || !(dt > 0) ? 1 : 1 - Math.exp(-dt * 1.6);
+    this.mesh.material = this.adaptMat;
+    renderer.setRenderTarget(dst);
+    renderer.render(this.mesh, this.camera);
+    this.i = 1 - this.i;
+    this.first = false;
+    renderer.setRenderTarget(prevRT);
+  }
+  read(renderer) {
+    const buf = new Uint16Array(4);
+    renderer.readRenderTargetPixels(this.adapt[this.i], 0, 0, 1, 1, buf);
+    return THREE.DataUtils.fromHalfFloat(buf[0]);
+  }
+}
+
+// Sun shafts (high / ultra): a single-pass radial march from each pixel toward the sun's screen
+// position over the depth buffer; open sky near the sun (depth at the far plane, above the
+// horizon) scatters light along the ray, so shafts stream through foliage and past cornices.
+const SHAFT_FRAG = /* glsl */ `
+uniform vec2 uSunUv;
+uniform float uStrength;
+uniform vec3 uShaftColor;
+uniform float uAspect;
+uniform vec3 uHz;
+void mainImage(const in vec4 inputColor, const in vec2 uv, const in float depth, out vec4 outputColor) {
+	outputColor = vec4(0.0);
+	if (uStrength <= 0.0) return;
+	const int N = 26;
+	vec2 d = (uSunUv - uv) / float(N);
+	float j = fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453);
+	vec2 p = uv + d * j;
+	float acc = 0.0, w = 1.0;
+	for (int i = 0; i < N; i++) {
+		float sky = step(0.99999, readDepth(p)) * step(0.0, dot(vec3(p, 1.0), uHz));
+		float r = length((uSunUv - p) * vec2(uAspect, 1.0));
+		acc += sky * w * exp(-r * 7.0);
+		w *= 0.965;
+		p += d;
+	}
+	float fall = exp(-length((uSunUv - uv) * vec2(uAspect, 1.0)) * 3.2);
+	outputColor = vec4(uShaftColor * (acc / float(N)) * fall * uStrength, 0.0);
+}`;
+
+// Contrast-adaptive sharpening (after AA): restores the crispness MSAA/SMAA soften, strongest on
+// low-contrast detail (far signs, cars), backing off on edges that are already hard.
+const SHARPEN_FRAG = /* glsl */ `
+uniform float uSharp;
+uniform float uClarity;
+const vec3 LUMW = vec3(0.2126, 0.7152, 0.0722);
+void mainImage(const in vec4 inputColor, const in vec2 uv, out vec4 outputColor) {
+	vec3 a = texture2D(inputBuffer, uv + vec2(0.0, -texelSize.y)).rgb;
+	vec3 b = texture2D(inputBuffer, uv + vec2(-texelSize.x, 0.0)).rgb;
+	vec3 c = inputColor.rgb;
+	vec3 d = texture2D(inputBuffer, uv + vec2(texelSize.x, 0.0)).rgb;
+	vec3 e = texture2D(inputBuffer, uv + vec2(0.0, texelSize.y)).rgb;
+	vec3 mn = min(min(min(a, b), min(d, e)), c);
+	vec3 mx = max(max(max(a, b), max(d, e)), c);
+	vec3 amp = sqrt(clamp(min(mn, 1.0 - mx) / max(mx, 1e-4), 0.0, 1.0));
+	vec3 w = -amp * mix(0.125, 0.2, uSharp);
+	vec3 s = clamp((c + (a + b + d + e) * w) / (1.0 + 4.0 * w), 0.0, 1.0);
+	// clarity: a wide, luminance-only unsharp mask brings up local contrast in the mid tones
+	// (clamped, and faded out in deep shadow and highlights, so no halos and no crushed blacks)
+	vec2 o = texelSize * 3.5, o2 = texelSize * 2.5;
+	vec3 wa = texture2D(inputBuffer, uv + vec2(o.x, 0.0)).rgb + texture2D(inputBuffer, uv - vec2(o.x, 0.0)).rgb +
+		texture2D(inputBuffer, uv + vec2(0.0, o.y)).rgb + texture2D(inputBuffer, uv - vec2(0.0, o.y)).rgb +
+		texture2D(inputBuffer, uv + o2).rgb + texture2D(inputBuffer, uv - o2).rgb +
+		texture2D(inputBuffer, uv + vec2(o2.x, -o2.y)).rgb + texture2D(inputBuffer, uv + vec2(-o2.x, o2.y)).rgb;
+	float lc = dot(s, LUMW), lw = dot(wa, LUMW) * 0.125;
+	float dl = clamp(lc - lw, -0.05, 0.05) * uClarity * smoothstep(0.03, 0.16, lc) * (1.0 - smoothstep(0.6, 0.92, lc));
+	s = clamp(s * ((lc + dl) / max(lc, 1e-3)), 0.0, 1.0);
+	outputColor = vec4(s, inputColor.a);
+}`;
+
+class SharpenEffect extends Effect {
+  constructor() {
+    super('SharpenEffect', SHARPEN_FRAG, {
+      blendFunction: BlendFunction.SRC,
+      attributes: EffectAttribute.CONVOLUTION,
+      uniforms: new Map([
+        ['uSharp', new THREE.Uniform(0.6)],
+        ['uClarity', new THREE.Uniform(0.7)],
+      ]),
+    });
+  }
+}
+
+class SunShaftsEffect extends Effect {
+  constructor() {
+    super('SunShaftsEffect', SHAFT_FRAG, {
+      blendFunction: BlendFunction.ADD,
+      attributes: EffectAttribute.DEPTH,
+      uniforms: new Map([
+        ['uSunUv', new THREE.Uniform(new THREE.Vector2(0.5, 0.5))],
+        ['uStrength', new THREE.Uniform(0)],
+        ['uShaftColor', new THREE.Uniform(new THREE.Vector3(1, 0.8, 0.6))],
+        ['uAspect', new THREE.Uniform(16 / 9)],
+        ['uHz', new THREE.Uniform(new THREE.Vector3())],
       ]),
     });
   }
@@ -138,7 +329,7 @@ export function createPost(ctx) {
   const ao = new N8AOPostPass(scene, camera, size.x, size.y);
   ao.configuration.aoRadius = 2.2;
   ao.configuration.distanceFalloff = 1.0;
-  ao.configuration.intensity = 1.35;
+  ao.configuration.intensity = 1.55;
   ao.configuration.color = new THREE.Color(0.02, 0.025, 0.04);
   ao.configuration.gammaCorrection = false;
 
@@ -151,12 +342,23 @@ export function createPost(ctx) {
     levels: 7,
   });
   const grade = new GradeEffect();
+  const shafts = new SunShaftsEffect();
+  const sharpen = new SharpenEffect();
+  let sharpPass = null;
+  const shaftU = shafts.uniforms;
+  let shaftsOn = false;
   const vignette = new VignetteEffect({ offset: 0.35, darkness: 0.3 });
   const smaa = new SMAAEffect({ preset: SMAAPreset.HIGH, edgeDetectionMode: EdgeDetectionMode.COLOR });
   const fxaa = new FXAAEffect();
 
   const extra = { afterAO: [] };
-  const enabled = { ao: true, bloom: true, vignette: true, smaa: true, grade: true };
+  const enabled = { ao: true, bloom: true, vignette: true, smaa: true, grade: true, sharpen: true };
+  // debug: ?postoff=ao,bloom disables passes for A/B captures
+  const urlQ = typeof location !== 'undefined' ? new URLSearchParams(location.search) : new URLSearchParams();
+  for (const k of (urlQ.get('postoff') || '').split(',')) if (k in enabled) enabled[k] = false;
+  // ?postoff=meter freezes auto exposure at unity gain; ?shadowprofile reports the metered log2 luminance
+  if ((urlQ.get('postoff') || '').split(',').includes('meter')) grade.uniforms.get('uMeter').value.set(0, 0, 1, 1);
+  const meterProfile = urlQ.has('shadowprofile');
   let mainPass = null, aaPass = null;
 
   // detach an EffectPass without disposing the (reused) effects
@@ -173,6 +375,8 @@ export function createPost(ctx) {
     composer.removeAllPasses();
     releasePass(mainPass);
     releasePass(aaPass);
+    releasePass(sharpPass);
+    sharpPass = null;
     composer.addPass(renderPass);
     if (s.ao && enabled.ao) {
       const hi = s.name === 'high' || s.name === 'ultra';
@@ -182,6 +386,8 @@ export function createPost(ctx) {
     }
     for (const p of extra.afterAO) composer.addPass(p);
     const fx = [];
+    shaftsOn = s.name === 'high' || s.name === 'ultra';
+    if (shaftsOn) fx.push(shafts);
     if (s.bloom && enabled.bloom) fx.push(bloom);
     fx.push(grade);
     if (enabled.vignette) fx.push(vignette);
@@ -191,10 +397,38 @@ export function createPost(ctx) {
       aaPass = new EffectPass(camera, s.smaa ? smaa : fxaa);
       composer.addPass(aaPass);
     } else aaPass = null;
+    if (s.name !== 'low' && enabled.sharpen) {
+      sharpen.uniforms.get('uSharp').value = s.name === 'medium' ? 0.4 : 0.6;
+      sharpen.uniforms.get('uClarity').value = s.name === 'medium' ? 0.45 : 0.7;
+      sharpPass = new EffectPass(camera, sharpen);
+      composer.addPass(sharpPass);
+    }
     composer.setSize(undefined, undefined, false);
   }
 
   const gradeU = grade.uniforms;
+  const _sv = new THREE.Vector3(), _cf = new THREE.Vector3(), _cr = new THREE.Vector3(), _cu = new THREE.Vector3();
+  function updateShafts(el, n) {
+    if (!shaftsOn || !ctx.sky) return;
+    const sd = ctx.sky.sunDir;
+    camera.matrixWorld.extractBasis(_cr, _cu, _cf);
+    _cf.negate();
+    const facing = sd.dot(_cf);
+    const overcast = ctx.sky.weather?.overcast ?? 0;
+    // strongest with a low sun in front of the camera; gone at night, overcast, or sun behind
+    const k = THREE.MathUtils.smoothstep(facing, 0.05, 0.45) * THREE.MathUtils.smoothstep(el, -1.5, 2) * (1 - THREE.MathUtils.smoothstep(el, 25, 55) * 0.6) * (1 - n) * (1 - Math.min(1, overcast * 1.4));
+    shaftU.get('uStrength').value = k;
+    if (k <= 0) return;
+    _sv.copy(camera.position).addScaledVector(sd, 1000).project(camera);
+    shaftU.get('uSunUv').value.set(_sv.x * 0.5 + 0.5, _sv.y * 0.5 + 0.5);
+    shaftU.get('uAspect').value = camera.aspect;
+    const ty = Math.tan(THREE.MathUtils.degToRad(camera.fov) * 0.5), tx = ty * camera.aspect;
+    // view-ray height (sign only) as a linear function of uv: above the horizon = sky candidate
+    const ay = _cr.y * tx, by = _cu.y * ty;
+    shaftU.get('uHz').value.set(2 * ay, 2 * by, _cf.y - ay - by);
+    const c = ctx.sky.sunColor;
+    shaftU.get('uShaftColor').value.set(c.r, c.g, c.b).multiplyScalar(0.34);
+  }
   const api = {
     name: 'post',
     composer,
@@ -228,16 +462,29 @@ export function createPost(ctx) {
       rebuild();
     },
     update() {
+      if (meterProfile) ctx.engine.stats.meterLog2 = +grade.meter.read(renderer).toFixed(3);
       // time-of-day grade: warm golden afternoon, neutral-cool night
       const n = ctx.sky?.nightFactor ?? 0;
       const el = ctx.sky?.sunElevation ?? 30;
       const golden = THREE.MathUtils.smoothstep(el, -2, 4) * (1 - THREE.MathUtils.smoothstep(el, 14, 30));
       gradeU.get('uWarmth').value = 0.35 + golden * 0.45 - n * 0.35;
       api.grade.highTint.set(1.04 + golden * 0.04, 1.0, 0.94 - golden * 0.05).lerp(new THREE.Vector3(1.02, 1.0, 0.97), n);
-      api.grade.shadowTint.set(1.0, 1.0, 1.0).lerp(new THREE.Vector3(0.94, 0.98, 1.07), n);
+      api.grade.shadowTint.set(0.98, 1.0, 1.03).lerp(new THREE.Vector3(0.94, 0.98, 1.07), n);
       gradeU.get('uSaturation').value = 1.04 + golden * 0.04 - n * 0.06;
-      bloom.intensity = 0.42 + n * 0.6;
-      bloom.luminanceMaterial.threshold = 1.25 - n * 0.45;
+      // daytime: only the sun disc and true hot spots bloom (no halos on sunlit clear-coat)
+      // low golden sun: higher threshold and less spread, so the disc doesn't wash a third of the frame
+      bloom.intensity = (0.24 - golden * 0.08) * (1 - n) + n;
+      bloom.luminanceMaterial.threshold = (3.2 + golden * 1.6) * (1 - n) + n * 0.85;
+      updateShafts(el, n);
+      // metering: looking into a low sun, expose for the bright sky so the skyline reads as a
+      // contrasty silhouette and the sunset keeps its colour (instead of a washed haze)
+      if (ctx.sky) {
+        camera.matrixWorld.extractBasis(_cr, _cu, _cf);
+        const facing = -_cf.dot(ctx.sky.sunDir);
+        const k = THREE.MathUtils.smoothstep(facing, 0.25, 0.85) * (1 - THREE.MathUtils.smoothstep(el, 6, 16)) * THREE.MathUtils.smoothstep(el, -3, 0.5) * (1 - n);
+        gradeU.get('uExposure').value = 1 - 0.3 * k;
+        if (ctx.sky.envIntensity != null) scene.environmentIntensity = ctx.sky.envIntensity * (1 - 0.28 * k);
+      }
     },
     render(dt) {
       composer.render(dt);
