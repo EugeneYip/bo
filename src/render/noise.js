@@ -87,9 +87,16 @@ export function getWaveNormalTexture() {
   const N = 256;
   const h = new Float32Array(N * N);
   // integer wave vectors keep the field periodic over the tile
-  const waves = [
-    [3, 1, 0.9], [-2, 3, 0.7], [5, -2, 0.45], [1, 6, 0.35], [-7, -3, 0.25], [9, 4, 0.18], [-4, 11, 0.12], [13, -7, 0.08], [-15, 9, 0.06],
-  ];
+  // a broad directional spectrum (deterministic) instead of a few regular crests: many short
+  // wave trains in scattered directions so the tile has no dominant, visibly repeating lines
+  const waves = [];
+  for (let k = 0; k < 26; k++) {
+    const mag = 3 + Math.pow(hash2(k, 3, 901), 1.6) * 22;
+    const ang = 0.35 + (hash2(k, 5, 902) - 0.5) * 2.6 + (k % 3 === 0 ? Math.PI * hash2(k, 7, 903) : 0);
+    const kx = Math.round(Math.cos(ang) * mag), ky = Math.round(Math.sin(ang) * mag);
+    if (kx === 0 && ky === 0) continue;
+    waves.push([kx, ky, 0.9 * Math.pow(Math.hypot(kx, ky) / 3, -1.05) * (0.7 + 0.6 * hash2(k, 9, 904))]);
+  }
   for (let y = 0; y < N; y++) {
     for (let x = 0; x < N; x++) {
       const u = x / N, v = y / N;
@@ -101,7 +108,7 @@ export function getWaveNormalTexture() {
         const c = Math.sin(ph);
         s += a * (c > 0 ? Math.pow(c, 1.4) : -Math.pow(-c, 0.8) * 0.8);
       }
-      s += (tileFbm(u * 16, v * 16, 16, 4, 77) - 0.5) * 0.9;
+      s += (tileFbm(u * 16, v * 16, 16, 4, 77) - 0.5) * 1.3 + (tileFbm(u * 32, v * 32, 32, 3, 78) - 0.5) * 0.35;
       h[y * N + x] = s;
     }
   }
@@ -133,7 +140,7 @@ export function getWaveNormalTexture() {
   tex.magFilter = THREE.LinearFilter;
   tex.minFilter = THREE.LinearMipmapLinearFilter;
   tex.generateMipmaps = true;
-  tex.anisotropy = 4;
+  tex.anisotropy = 8;
   tex.colorSpace = THREE.NoColorSpace;
   tex.needsUpdate = true;
   tex.name = 'wfb-waves';
