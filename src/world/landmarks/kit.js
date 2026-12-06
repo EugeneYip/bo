@@ -264,6 +264,13 @@ export class LandmarkBuilder {
         const half = lit ? [0, 0, 0.5, 1] : [0.5, 0, 1, 1];
         const sh = openingPath(hl, true);
         this.pane(sh, winMat, { ...o.xf, z: -recess, tier: o.paneTier || 'base', uvRect: half, ao: false });
+        if (!o.xf && o.blinds !== false && winMat !== 'door' && this.rand() < (o.blindRatio ?? 0.55)) {
+          // roller shade drawn part-way down behind the glass: per-window variation
+          const top = hl.arch === true ? hl.y + hl.h - hl.w / 2 : hl.arch === 'seg' ? hl.y + hl.h - hl.w * 0.15 : hl.y + hl.h;
+          const bh = (top - hl.y) * (0.12 + this.rand() * 0.6);
+          const tint = BLIND_TINTS[Math.floor(this.rand() * BLIND_TINTS.length)];
+          this.box(hl.w - 0.08, bh, 0.01, 'blind', { x: hl.x, y0: top - bh, z: -recess + 0.035, tier: 'near', tint, ao: false });
+        }
       }
       if (o.trim) {
         const tr = o.trim;
@@ -635,6 +642,7 @@ export function flatGeo(verts) {
   return g;
 }
 
+const BLIND_TINTS = [0xf4eee0, 0xe6dcc6, 0xffffff, 0xd8ccb6, 0xc8b89c, 0xe9e4da];
 const columnCache = new Map();
 /** Shaft radius at height fraction t: entasis (slight swell low, taper to 0.84 r at the neck). */
 function entasis(r, t) {
