@@ -271,7 +271,35 @@ export async function createBuildings(ctx, onProgress = () => {}) {
   const dbg = ctx.params?.get('bld') || ''; // debug: 'lod0' hides far LOD, 'lod1' disables near LOD
 
   function buildCell(c, fine = false) {
-    const E = emitList(c.plans, true, fine);
+    finishCell(c, fine, emitList(c.plans, true, fine));
+  }
+  // [perf] incremental LOD0 builds: one cell is emitted a few buildings per frame within a small
+  // budget (a whole cell took 40-160 ms in one frame), then turned into meshes when complete.
+  let job = null; // { c, fine, E, i }
+  let lodDirty = false;
+  function pumpJob(budget) {
+    const t0 = performance.now();
+    while (job && performance.now() - t0 < budget) {
+      const { c, E } = job;
+      const list = c.plans;
+      while (job.i < list.length && performance.now() - t0 < budget) {
+        const p = list[job.i++];
+        E.f.cell = E.w.cell = E.s.cell = p.cell;
+        try {
+          emitBuilding(p, E);
+        } catch (e) {
+          stats.failed++;
+          if (!stats.firstError) stats.firstError = String(e.stack || e);
+        }
+      }
+      if (job.i >= list.length) {
+        finishCell(c, job.fine, E);
+        job = null;
+        lodDirty = true; // show it and start the next cell on the next pass
+      }
+    }
+  }
+  function finishCell(c, fine, E) {
     const g = toGroup(E, false);
     if (c.lod0) {
       // detail-tier swap: replace in place, keeping visibility
@@ -305,7 +333,8 @@ export async function createBuildings(ctx, onProgress = () => {}) {
   function updateLOD(force) {
     const cam = ctx.engine.camera.position;
     const capture = ctx.engine.paused;
-    if (!force && cam.distanceToSquared(lastCam) < 16 && frame % 20 !== 0) return;
+    if (!force && !lodDirty && cam.distanceToSquared(lastCam) < 16 && frame % 20 !== 0) return;
+    lodDirty = false;
     lastCam.copy(cam);
     const need = [];
     for (const c of cells.values()) {
@@ -320,11 +349,12 @@ export async function createBuildings(ctx, onProgress = () => {}) {
     // missing cells first, then detail upgrades, then downgrades; nearest first within each
     const rank = (c) => (!c.lod0 ? 0 : c.wantFine ? 1 : 2);
     need.sort((a, b) => rank(a) - rank(b) || a.dist - b.dist);
-    const budget = capture ? Infinity : 7;
-    const tStart = performance.now();
-    for (const c of need) {
-      if (performance.now() - tStart > budget) break;
-      buildCell(c, c.wantFine);
+    if (capture) {
+      job = null;
+      for (const c of need) buildCell(c, c.wantFine);
+    } else {
+      if (job && (!job.c.want || job.fine !== job.c.wantFine)) job = null; // stale: cancel
+      if (!job && need.length) job = { c: need[0], fine: need[0].wantFine, E: makeE(true, need[0].wantFine), i: 0 };
     }
     for (const c of cells.values()) {
       const show = c.want && !!c.lod0;
@@ -407,6 +437,7 @@ export async function createBuildings(ctx, onProgress = () => {}) {
       frame++;
       updateUniforms();
       updateLOD(frame < 3);
+      if (job) pumpJob(3);
     },
     /** debug: { visibleLod0Cells, lod0Tris, lod1Tris } */
     info() {
