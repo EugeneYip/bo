@@ -681,11 +681,14 @@ export function planProps(ctx, opts = {}) {
     const s = slide(s0, 1.0);
     if (!s) continue;
     const by = walkY(s.x, s.z);
-    put('bench', s.x, by, s.z, s.rot ?? 0, { knock: true });
-    // characters sit on placed benches: report where it actually stands
+    put('bench', s.x, by, s.z, s.rot ?? 0, { knock: true, slot: s0 });
+    // characters sit on placed benches: report where it actually stands (seat faces local -z).
+    // placed turns false while the bench is knocked over (physics.js) and back once it is restored.
     s0.x = s.x;
     s0.z = s.z;
     s0.y = by;
+    s0.rot = s.rot ?? 0;
+    s0.heading = s0.rot;
     s0.seatH = 0.45;
     s0.placed = true;
     occ.add(s.x, s.z, 1.0);

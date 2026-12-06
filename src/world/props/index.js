@@ -153,7 +153,7 @@ export async function createProps(ctx, onProgress = () => {}) {
     layer.distScale = lodScale;
     for (const it of list) {
       const id = layer.add(compose(it.x, it.y, it.z, it.rot, it.s, it.pitch), o.state ? { iState: 0 } : null);
-      if (it.knock) knockables.push({ layer: key, id });
+      if (it.knock) knockables.push({ layer: key, id, slot: it.slot || null });
     }
     layer.build(scene);
     layers[key] = layer;
