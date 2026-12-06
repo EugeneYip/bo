@@ -553,8 +553,9 @@ export function ashlarMap() {
           g.fillRect(xx + J / 2, y + ch - J / 2 - 3, b.w - J, 3);
         });
       }
+      // few, faint blotches: large-scale weathering comes from the non-repeating world-space shader noise
       for (let i = 0; i < 110; i++) {
-        const x = rnd() * S, y = rnd() * S, r = 40 + rnd() * 220, a = 0.04 + rnd() * 0.07;
+        const x = rnd() * S, y = rnd() * S, r = 40 + rnd() * 220, a = (0.04 + rnd() * 0.07) * 0.35;
         for (const ox of [-S, 0, S]) for (const oy of [-S, 0, S]) {
           const gr = g.createRadialGradient(x + ox, y + oy, 0, x + ox, y + oy, r);
           gr.addColorStop(0, `rgba(85,75,62,${a})`);
@@ -617,7 +618,20 @@ export function goldLeafMaps() {
         fill(g, c);
       }
     }, { repeat: true, srgb: false });
-    return { map, roughnessMap };
+    // grooves: lift lines, panel joints, tie holes
+    const N = 512, k = N / S;
+    const hc = document.createElement('canvas');
+    hc.width = hc.height = N;
+    const hg = hc.getContext('2d');
+    hg.fillStyle = '#fff';
+    hg.fillRect(0, 0, N, N);
+    hg.fillStyle = '#555';
+    for (let j = 0; j < 5; j++) hg.fillRect(0, ((j * S) / 5) * k, N, 2);
+    hg.fillStyle = '#999';
+    for (let i = 0; i < 4; i++) hg.fillRect(((i * S) / 4) * k, 0, 1, N);
+    hg.fillStyle = '#444';
+    for (let i = 0; i < 10; i++) for (let j = 0; j < 10; j++) hg.fillRect((((i + 0.5) * S) / 10) * k - 1, (((j + 0.5) * S) / 10) * k - 1, 2, 2);
+    return { map, roughnessMap, normalMap: heightToNormal(hc, 1.8) };
   });
 }
 
@@ -626,7 +640,7 @@ export function formConcreteMaps() {
   return cached('formconc', () => {
     const S = 1024, rnd = mulberry32(4242);
     const streaks = [];
-    for (let i = 0; i < 60; i++) streaks.push({ x: rnd() * S, w: 2 + rnd() * 10, h: 80 + rnd() * 520, y: rnd() * S, a: 0.03 + rnd() * 0.07 });
+    for (let i = 0; i < 95; i++) streaks.push({ x: rnd() * S, w: 2 + rnd() * 12, h: 120 + rnd() * 640, y: rnd() * S, a: 0.05 + rnd() * 0.12 });
     const streak = (g, s, col) => {
       const grd = g.createLinearGradient(0, s.y, 0, s.y + s.h);
       grd.addColorStop(0, col(1));
@@ -656,10 +670,24 @@ export function formConcreteMaps() {
       }
       // horizontal lift lines (one every 1.2 m at 6 m per tile) and faint board grain
       for (let j = 0; j < 5; j++) {
-        g.fillStyle = 'rgba(90,94,100,0.13)';
-        g.fillRect(0, (j * S) / 5, S, 2);
-        g.fillStyle = 'rgba(255,255,255,0.10)';
-        g.fillRect(0, (j * S) / 5 + 2, S, 1);
+        g.fillStyle = 'rgba(80,84,92,0.3)';
+        g.fillRect(0, (j * S) / 5, S, 3);
+        g.fillStyle = 'rgba(255,255,255,0.14)';
+        g.fillRect(0, (j * S) / 5 + 3, S, 2);
+        // slight tone shift per pour
+        g.fillStyle = `rgba(${rnd() < 0.5 ? '120,124,132' : '255,255,255'},${0.03 + rnd() * 0.04})`;
+        g.fillRect(0, (j * S) / 5 + 5, S, S / 5 - 5);
+      }
+      // vertical formwork panel joints (1.5 m) and tie holes on a 0.6 m grid
+      for (let i = 0; i < 4; i++) {
+        g.fillStyle = 'rgba(90,94,100,0.14)';
+        g.fillRect((i * S) / 4, 0, 2, S);
+      }
+      for (let i = 0; i < 10; i++) for (let j = 0; j < 10; j++) {
+        g.fillStyle = 'rgba(70,72,78,0.28)';
+        g.beginPath();
+        g.arc(((i + 0.5) * S) / 10, ((j + 0.5) * S) / 10, 2.6, 0, Math.PI * 2);
+        g.fill();
       }
       for (let y = 0; y < S; y += 9 + rnd() * 8) {
         g.fillStyle = `rgba(110,112,118,${0.015 + rnd() * 0.025})`;
@@ -751,5 +779,61 @@ export function carvedTextMaps(names, { w = 4096, h = 160, base = '#ece6da', ink
     hg.filter = 'blur(2.5px)';
     drawText(hg, '#000');
     return { map, normalMap: heightToNormal(hc, 2.6) };
+  });
+}
+
+/** Soft occlusion gradient (black, alpha 1 at the top edge falling to 0 at the bottom) for crease
+ * darkening under cornices, entablatures and at contact lines. */
+export function aoGradient() {
+  return cached('aograd', () => canvasTex(4, 128, (g, w, h) => {
+    const img = g.createImageData(w, h);
+    for (let y = 0; y < h; y++) {
+      const t = 1 - y / (h - 1);
+      const a = Math.round(255 * Math.pow(t, 2.2));
+      for (let x = 0; x < w; x++) {
+        const i = (y * w + x) * 4;
+        img.data[i] = img.data[i + 1] = img.data[i + 2] = 0;
+        img.data[i + 3] = a;
+      }
+    }
+    g.putImageData(img, 0, 0);
+  }, { mips: true }));
+}
+
+/** Dome shell stone: 8 courses x 4 staggered blocks per tile, very low-contrast joints and per-block
+ * tone (a subtle panel pattern, not an "igloo"). Multiply with the material colour. {map, normalMap} */
+export function domeStoneMaps() {
+  return cached('domestone', () => {
+    const S = 1024, courses = 8, per = 4, ch = S / courses, bw = S / per, J = 3;
+    const rnd = mulberry32(4242);
+    const blocks = [];
+    for (let r = 0; r < courses; r++) {
+      const off = (r % 2) * bw * 0.5 + (rnd() - 0.5) * bw * 0.2;
+      for (let i = -1; i <= per; i++) blocks.push({ x: off + i * bw, r, v: rnd() });
+    }
+    const map = canvasTex(S, S, (g) => {
+      g.fillStyle = '#c9c4ba';
+      g.fillRect(0, 0, S, S);
+      for (const b of blocks) {
+        const v = 236 + b.v * 14;
+        g.fillStyle = `rgb(${v | 0},${(v - 3) | 0},${(v - 8) | 0})`;
+        g.fillRect(b.x + J / 2, b.r * ch + J / 2, bw - J, ch - J);
+        g.fillStyle = 'rgba(80,70,60,0.06)';
+        g.fillRect(b.x + J / 2, b.r * ch + ch - J / 2 - 6, bw - J, 6);
+      }
+      for (let i = 0; i < 9000; i++) {
+        g.fillStyle = rnd() < 0.5 ? 'rgba(90,80,70,0.05)' : 'rgba(255,255,255,0.06)';
+        g.fillRect(rnd() * S, rnd() * S, 1 + rnd() * 3, 1 + rnd() * 2);
+      }
+    }, { repeat: true });
+    const N = 512, k = N / S;
+    const hc = document.createElement('canvas');
+    hc.width = hc.height = N;
+    const hg = hc.getContext('2d');
+    hg.fillStyle = '#000';
+    hg.fillRect(0, 0, N, N);
+    hg.fillStyle = '#d8d8d8';
+    for (const b of blocks) hg.fillRect(b.x * k + 1, b.r * ch * k + 1, bw * k - 2, ch * k - 2);
+    return { map, normalMap: heightToNormal(hc, 1.6) };
   });
 }
