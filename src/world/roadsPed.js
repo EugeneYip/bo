@@ -7,6 +7,8 @@ import { RNG, hash2 } from '../core/rng.js';
 // Pedestrian network (sidewalks, crosswalks, bridge walkways, park paths), street furniture
 // slots and the Freedom Trail.
 
+// downtown / Back Bay pits get cast-iron grates; elsewhere open mulch beds
+const GRATE_DISTRICTS = new Set(['backbay', 'downtown', 'theatre', 'govcenter', 'copley', 'financial', 'seaport', 'chinatown']);
 const TREE_DISTRICTS = new Set(['backbay', 'southend', 'cambridge', 'fenway', 'kenmore', 'charlestown', 'chinatown', 'seaport', 'copley', 'downtown', 'govcenter', 'theatre', 'westend']);
 const COMMERCIAL = new Set(['downtown', 'financial', 'govcenter', 'copley', 'theatre', 'chinatown', 'seaport', 'kenmore', 'northend', 'backbay']);
 
@@ -231,7 +233,7 @@ export function buildSlots(g, streetInfo, bridgeInfo, { districtAt, isWater, blo
         const empty = hash2(Math.round(p.x * 10), Math.round(p.z * 10), 57) < 0.08;
         if (put('tree', p.x, p.z, p.rot, 2.0, { edge: e.id, pit: true, empty })) {
           const f = edgeFrame(e, s);
-          decalRect(bat.get('decal:over', p.x, p.z, 'decal'), { x: p.x, z: p.z, y: CURB + 0.004, tx: f.tx, tz: f.tz, nx: f.nx, nz: f.nz }, 0, 0, 1.1, 1.1, DECAL.treepit, [1, 1, 1, 1]);
+          decalRect(bat.get('decal:over', p.x, p.z, 'decal'), { x: p.x, z: p.z, y: CURB + 0.004, tx: f.tx, tz: f.tz, nx: f.nx, nz: f.nz }, 0, 0, 1.1, 1.1, GRATE_DISTRICTS.has(did) ? DECAL.grate : DECAL.treepit, [1, 1, 1, 1]);
           // cast-iron frame, then a soldier-course (brick walks) or granite surround
           const fr = { x: p.x, z: p.z, tx: f.tx, tz: f.tz, nx: f.nx, nz: f.nz };
           squareRing(bat.get('curb', p.x, p.z), fr, 0.55, 0.62, CURB + 0.02, 1, null, [0.2, 0.21, 0.2, 1]);
