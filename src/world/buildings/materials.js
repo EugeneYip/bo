@@ -127,18 +127,23 @@ mat3 bTangentFrame(vec3 eye_pos, vec3 surf_norm, vec2 uv) {
       )
       .replace(
         '#include <map_fragment>',
-        `// slight negative LOD bias keeps brick and stone crisp at street level
-vec2 bdx = dFdx(vTexUv) * 0.7, bdy = dFdy(vTexUv) * 0.7;
+        `// per-building identity from the vertex tint (drives brick scale, mortar tone and weathering)
+float bId = fract(sin(dot(vColor.rgb, vec3(12.9898, 78.233, 37.719))) * 43758.5453);
+bool brickL = vLayer < 0.5 || vLayer > 15.5;
+// brick: every building gets its own brick size and coursing offset, so neighbors never line up
+vec2 tUv = brickL ? vTexUv * (0.84 + 0.32 * fract(bId * 3.71)) + vec2(fract(bId * 11.3), 0.0) : vTexUv;
+// slight negative LOD bias keeps brick and stone crisp at street level
+vec2 bdx = dFdx(tUv) * 0.7, bdy = dFdy(tUv) * 0.7;
 vec4 texA, texB;
 bool photoL = vLayer < 3.5 || vLayer > 15.5;
 float pl = vLayer > 15.5 ? vLayer - 12.0 : vLayer;
 if (photoL) {
-  texA = textureGrad(uPhotoA, vec3(vTexUv, pl), bdx, bdy);
-  texB = textureGrad(uPhotoB, vec3(vTexUv, pl), bdx, bdy);
+  texA = textureGrad(uPhotoA, vec3(tUv, pl), bdx, bdy);
+  texB = textureGrad(uPhotoB, vec3(tUv, pl), bdx, bdy);
   // anti-tiling: a second, half-tile-shifted sample blended in irregular patches (courses stay aligned)
   float tb = smoothstep(0.42, 0.58, bNoise(vUvM * vec2(0.37, 0.53) + 3.7));
   if (tb > 0.0) {
-    vec4 texA2 = textureGrad(uPhotoA, vec3(vTexUv + vec2(0.5, 0.0), pl), bdx, bdy);
+    vec4 texA2 = textureGrad(uPhotoA, vec3(tUv + vec2(0.5, 0.0), pl), bdx, bdy);
     texA = mix(texA, texA2, tb);
   }
 } else {
@@ -148,9 +153,6 @@ if (photoL) {
 vec3 alb = texA.rgb;
 float bLum = dot(alb, vec3(0.299, 0.587, 0.114));
 alb = mix(alb, vec3(bLum) * 1.35, vMatP.y);
-// per-building identity from the vertex tint (drives mortar tone and weathering character)
-float bId = fract(sin(dot(vColor.rgb, vec3(12.9898, 78.233, 37.719))) * 43758.5453);
-bool brickL = vLayer < 0.5 || vLayer > 15.5;
 float bMortar = 0.0;
 if (brickL) {
   // mortar: AO grooves pick up a per-building mortar colour (light lime, grey cement or dark tuck)
@@ -158,6 +160,13 @@ if (brickL) {
   bMortar = mortar;
   vec3 mortC = bId < 0.45 ? vec3(0.62, 0.58, 0.52) : (bId < 0.8 ? vec3(0.42, 0.41, 0.4) : vec3(0.2, 0.17, 0.15));
   alb = mix(alb, mortC * 0.5, mortar * 0.55);
+  // scans with a regular coursing: course-to-course tone drift, and a darker header course
+  // every sixth course on some walls (common bond)
+  if (vLayer < 0.5 || abs(vLayer - 17.0) < 0.5) {
+    float course = floor(tUv.y * (vLayer < 0.5 ? 14.0 : 16.0));
+    alb *= 0.94 + 0.12 * bHash(vec2(course, bId * 91.0));
+    if (bId > 0.6 && mod(course, 6.0) < 0.5) alb *= vec3(0.84, 0.8, 0.82);
+  }
 }
 // macro variation: breaks texture repetition over several metres (fading, patch repairs, soot)
 float macroA = bNoise(vUvM * vec2(0.23, 0.31) + bId * 17.0);
@@ -174,12 +183,17 @@ float gA = vMatP.w;
 float streak = bNoise(vec2(vUvM.x * 2.7, vWPos.y * 0.11)) * bNoise(vec2(vUvM.x * 0.61 + 3.1, vWPos.y * 0.045 + 1.7));
 float blot = bNoise(vec2(vUvM.x * 0.13, vWPos.y * 0.09) + vWPos.xz * 0.02);
 float splash = 1.0 - smoothstep(0.0, 1.3, vWPos.y);
-float dirt = min(gA, 0.75) * (smoothstep(0.25, 0.75, streak) * 0.32 + blot * 0.16 + splash * 0.22);
+float baseD = 1.0 - smoothstep(0.0, 3.8, vWPos.y);
+// some walls were cleaned recently, others carry decades of soot
+float dirtK = 0.65 + 0.8 * fract(bId * 5.31);
+vec3 gNf = normalize(cross(dFdx(vWPos), dFdy(vWPos)));
+float vertF = 1.0 - smoothstep(0.45, 0.8, abs(gNf.y));
+float dirt = min(gA, 0.75) * dirtK * (smoothstep(0.25, 0.75, streak) * 0.36 * vertF + blot * 0.16 + splash * 0.3 + baseD * 0.14);
 // rain drips: zones under sills and cornices carry grime > 0.75 at their top edge (per-vertex)
-float dripZ = smoothstep(0.62, 1.0, gA);
+float dripZ = smoothstep(0.62, 1.0, gA) * vertF;
 if (dripZ > 0.0) {
   float dn = bNoise(vec2(vUvM.x * 13.0, vWPos.y * 0.6)) * 0.7 + bNoise(vec2(vUvM.x * 31.0, vWPos.y * 1.7)) * 0.3;
-  dirt += dripZ * smoothstep(0.38, 0.72, dn) * 0.55;
+  dirt += dripZ * (smoothstep(0.38, 0.72, dn) * 0.7 + 0.22) * dirtK; // streaks plus a soot band under cornices and sills
 }
 alb *= 1.0 - min(dirt, 0.8);
 alb *= 1.0 - uWet * 0.3;
@@ -282,6 +296,18 @@ uniform vec3 uSunDir;
 
 float bandCov(float e, float h, float w) { return clamp((min(e + 0.5 * w, h) - max(e - 0.5 * w, -h)) / w, 0.0, 1.0); }
 float wh(vec2 p) { p = fract(p * vec2(443.897, 441.423)); p += dot(p, p.yx + 19.19); return fract((p.x + p.y) * p.x); }
+float wn(vec2 p) {
+  vec2 i = floor(p), f = fract(p);
+  f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(wh(i), wh(i + vec2(1.0, 0.0)), f.x), mix(wh(i + vec2(0.0, 1.0)), wh(i + vec2(1.0, 1.0)), f.x), f.y);
+}
+vec3 bloomC(float t) {
+  if (t < 0.25) return vec3(0.78, 0.36, 0.5);
+  if (t < 0.45) return vec3(0.85, 0.74, 0.3);
+  if (t < 0.65) return vec3(0.86, 0.85, 0.8);
+  if (t < 0.8) return vec3(0.68, 0.16, 0.15);
+  return vec3(0.55, 0.4, 0.7);
+}
 vec3 wallPalette(float t) {
   if (t < 0.18) return vec3(0.80, 0.74, 0.62);
   if (t < 0.34) return vec3(0.84, 0.83, 0.79);
@@ -293,10 +319,26 @@ vec3 wallPalette(float t) {
   if (t < 0.92) return vec3(0.86, 0.76, 0.48);
   return vec3(0.55, 0.22, 0.20);
 }
-// shop interiors: 0 boutique, 1 cafe, 2 florist, 3 bakery, 4 gallery, 5 pharmacy, 6 bookshop, 7 barber
+// shop interiors: 0 boutique, 1 cafe, 2 florist, 3 bakery, 4 gallery, 5 pharmacy, 6 bookshop,
+// 7 barber / salon, 8 bar, 9 empty, 10 optical
 vec3 shopWallC(vec2 w, float sv, vec3 base, vec2 sd) {
   vec3 col = base;
-  if (sv < 0.5) {
+  if (sv > 9.5) {
+    // optician: white walls lined with thin glass shelves, a row of eyeglass frames on each
+    col = vec3(0.86, 0.86, 0.84);
+    if (w.y > 0.95 && w.y < 2.15) {
+      float sh = fract((w.y - 0.95) / 0.24);
+      float fx = fract(w.x / 0.19), fi = wh(floor(vec2(w.x / 0.19, (w.y - 0.95) / 0.24)) + sd);
+      if (sh < 0.05) col = vec3(0.62, 0.7, 0.7);
+      else if (sh > 0.25 && sh < 0.55 && fi < 0.85) {
+        // two lenses and a bridge
+        vec2 q = vec2(fx - 0.5, (sh - 0.4) * 0.24 / 0.19);
+        float lens = abs(length(vec2(abs(q.x) - 0.2, q.y) * vec2(1.0, 1.4)) - 0.15);
+        if (lens < 0.035 || (abs(q.x) < 0.06 && abs(q.y - 0.03) < 0.015)) col = fi < 0.4 ? vec3(0.05) : (fi < 0.6 ? vec3(0.35, 0.18, 0.08) : vec3(0.55, 0.45, 0.25));
+      }
+    }
+    if (w.y < 0.9) col = w.y > 0.86 ? vec3(0.75) : vec3(0.93, 0.93, 0.92);
+  } else if (sv < 0.5) {
     if (w.y > 0.8 && w.y < 1.76) {
       float gi = floor(w.x / 0.11);
       float h = wh(vec2(gi, 3.0) + sd);
@@ -316,10 +358,22 @@ vec3 shopWallC(vec2 w, float sv, vec3 base, vec2 sd) {
       if (w.y > 1.41 && w.y < 1.44) col = vec3(0.3, 0.2, 0.12);
     }
   } else if (sv < 2.5) {
-    float n = wh(floor(w * vec2(10.0, 8.0)) + sd);
-    col = mix(vec3(0.1, 0.22, 0.08), vec3(0.28, 0.42, 0.18), n);
-    if (n > 0.78) col = n > 0.9 ? vec3(0.9, 0.35, 0.5) : vec3(0.95, 0.85, 0.3);
-    if (w.y < 0.45) col = vec3(0.22, 0.24, 0.25);
+    // florist: tiered wooden shelves of potted plants and bunches
+    col = base * 0.8;
+    if (w.y > 0.4 && w.y < 2.4) {
+      float row = floor((w.y - 0.4) / 0.5), sh = fract((w.y - 0.4) / 0.5);
+      float px = w.x / 0.34 + row * 0.37, cx = fract(px) - 0.5;
+      float pid = wh(vec2(floor(px), row) + sd);
+      float r = length(vec2(cx, (sh - 0.62) * 0.5 / 0.34));
+      if (sh < 0.05) col = vec3(0.3, 0.21, 0.13);
+      else if (sh < 0.3 && abs(cx) < 0.22 - sh * 0.25) col = vec3(0.48, 0.25, 0.15) * (0.8 + 0.3 * step(0.0, cx));
+      else if (r < 0.34 + 0.08 * (wn(w * 22.0) - 0.5)) {
+        float lf = wn(w * 30.0 + pid * 7.0);
+        col = mix(vec3(0.07, 0.16, 0.06), vec3(0.18, 0.3, 0.11), lf);
+        if (pid > 0.45 && wn(w * 26.0 + 3.1) > 0.58) col = bloomC(fract(pid * 3.7)) * 0.8;
+      }
+    }
+    if (w.y < 0.4) col = vec3(0.22, 0.24, 0.25);
   } else if (sv < 3.5) {
     float sh = fract(w.y / 0.38);
     if (w.y > 0.4 && w.y < 2.1) {
@@ -423,6 +477,14 @@ const WINDOW_FRAG_MAIN = /* glsl */ `
   vec3 T = normalize(cross(vec3(0.0, 1.0, 0.0), N));
   vec3 V = normalize(vWPos - cameraPosition);
   vec2 wuv = wp / vec2(winW, winH);
+  // sash color: mostly the building's paint, with the odd replacement window in white vinyl or bronze
+  vec3 frameC = framePalette(frameIdx);
+  float fvar = wh(cid + sd + 51.7);
+  if (kind < 0.5 && fvar < 0.1) frameC = vec3(0.84, 0.84, 0.81);
+  else if (kind < 0.5 && fvar < 0.14) frameC = vec3(0.12, 0.1, 0.08);
+  // a few double-hung windows stand open: the lower sash is pushed up behind the upper one
+  bool openW = kind < 0.5 && pattern > 0.5 && pattern < 3.5 && wh(cid + sd + 57.3) < 0.07;
+  float openY = winH * 0.44;
 
   // ---- frame & muntins ----
   // coverage of frame and muntins, box-filtered over the pixel footprint so they never alias
@@ -434,6 +496,7 @@ const WINDOW_FRAG_MAIN = /* glsl */ `
   float mw = 0.022;
   float barCov = bandCov(abs(edge - fw * 0.5), fw * 0.5, pxw);
   if (pattern > 0.5 && pattern < 3.5) barCov = max(barCov, bandCov(abs(wp.y - winH * 0.5), 0.035, pxw));
+  if (openW) barCov = max(barCov, bandCov(abs(wp.y - openY), 0.03, pxw));
   if (pattern > 1.5 && pattern < 2.5) barCov = max(barCov, bandCov(abs(wp.x - winW * 0.5), mw, pxw));
   if (pattern > 2.5 && pattern < 3.5) {
     float gx = fract(wuv.x * 3.0), gy = fract(wuv.y * 4.0);
@@ -464,6 +527,7 @@ const WINDOW_FRAG_MAIN = /* glsl */ `
     }
   }
   bool crisp = pxw < fw * 0.45;
+  float farN = smoothstep(0.05, 0.2, pxw / max(min(winW, winH), 0.3));
 #ifdef BLD_LOD1
   // distant punched windows hand off to the facade's filtered window grid (see the facade shader)
   if (solidSp < 0.5 && pxw > 0.6) discard;
@@ -505,20 +569,21 @@ const WINDOW_FRAG_MAIN = /* glsl */ `
   if (shop || resto) lit = uNight > 0.02 || q4 < 0.85;
   if (hall) lit = uNight > 0.15 || q4 < 0.3;
   // shop type: storefronts pass it in vWin2.w (1 + type, curtains are unused on shop glass)
-  float sv = vWin2.w > 0.99 ? floor(vWin2.w + 0.01) - 1.0 : floor(wh(vec2(seed, 17.0)) * 10.0);
+  float sv = vWin2.w > 0.99 ? floor(vWin2.w + 0.01) - 1.0 : floor(wh(vec2(seed, 17.0)) * 11.0);
   // lamp color per room: warm incandescent, neutral, or cool LED
   vec3 lampC = q2 < 0.45 ? vec3(1.0, 0.7, 0.42) : (q2 < 0.8 ? vec3(1.0, 0.85, 0.66) : vec3(0.9, 0.95, 1.0));
   if (office) lampC = q2 < 0.7 ? vec3(0.85, 0.93, 1.0) : vec3(1.0, 0.93, 0.82);
-  if (shop) lampC = sv > 3.5 && sv < 5.5 ? vec3(0.95, 0.97, 1.0) : (sv == 1.0 || sv == 3.0 || sv == 8.0 ? vec3(1.0, 0.76, 0.5) : vec3(1.0, 0.88, 0.72));
+  if (shop) lampC = (sv > 3.5 && sv < 5.5) || sv > 9.5 ? vec3(0.95, 0.97, 1.0) : (sv == 1.0 || sv == 3.0 || sv == 8.0 ? vec3(1.0, 0.76, 0.5) : vec3(1.0, 0.88, 0.72));
   float lampI = lit ? (office ? 0.95 : (shop ? 1.1 : (resto ? 1.0 : 0.9))) * (0.7 + 0.45 * q3) : 0.0;
-  if (shop || hall) lampI *= mix(0.45, 1.0, uNight); // shop lighting reads modest against daylight
-  if (shop && sv > 8.5) lampI = 0.0; // empty unit, lights off
+  if (shop || hall) lampI *= mix(0.7, 1.0, uNight); // shop lighting reads modest against daylight
+  if (shop && sv > 8.5 && sv < 9.5) lampI = 0.0; // empty unit, lights off
+  if (shop && sv > 9.5) lampI = max(lampI, 0.8); // opticians keep the shop brightly lit
   vec3 lampP = vec3(RW * (0.35 + 0.3 * q3), RH - 0.15, D * 0.45);
 
   // ---- surfaces ----
   vec3 wallC = wallPalette(q0);
   if (office) wallC = vec3(0.78, 0.78, 0.76);
-  if (shop) wallC = sv > 3.5 && sv < 5.5 ? vec3(0.82, 0.82, 0.8) : wallPalette(fract(seed * 0.37)) * 0.75 + 0.05;
+  if (shop) wallC = (sv > 3.5 && sv < 5.5) || sv > 9.5 ? vec3(0.82, 0.82, 0.8) : wallPalette(fract(seed * 0.37)) * 0.75 + 0.05;
   if (hall) wallC = vec3(0.42, 0.38, 0.34);
   vec3 col;
   float isCeil = 0.0;
@@ -555,7 +620,7 @@ const WINDOW_FRAG_MAIN = /* glsl */ `
     vec2 fl = H.xz;
     if (office) col = vec3(0.28, 0.29, 0.31);
     else if (hall || (shop && (sv == 5.0 || sv == 7.0))) col = vec3(0.52, 0.5, 0.47) * (0.85 + 0.3 * wh(floor(fl * 40.0))) * (fract(fl.x / 1.2) < 0.015 || fract(fl.y / 1.2) < 0.015 ? 0.6 : 1.0);
-    else if (shop) col = sv == 4.0 || sv == 9.0 ? vec3(0.62, 0.6, 0.57) : vec3(0.36, 0.24, 0.14) * (0.75 + 0.4 * wh(vec2(floor(fl.x / 0.16), floor(fl.y / 1.1 + floor(fl.x / 0.16) * 0.37))));
+    else if (shop) col = sv == 4.0 || sv == 9.0 ? vec3(0.62, 0.6, 0.57) : sv == 10.0 ? vec3(0.78, 0.78, 0.76) : vec3(0.36, 0.24, 0.14) * (0.75 + 0.4 * wh(vec2(floor(fl.x / 0.16), floor(fl.y / 1.1 + floor(fl.x / 0.16) * 0.37))));
     else {
       float plank = wh(vec2(floor(fl.x / 0.14), floor(fl.y / 1.2 + floor(fl.x / 0.14) * 0.37)));
       col = vec3(0.42, 0.27, 0.15) * (0.75 + 0.4 * plank);
@@ -605,6 +670,8 @@ const WINDOW_FRAG_MAIN = /* glsl */ `
           if ((Fp.y > 0.42 && Fp.y < 0.62 && abs(cx) < 0.26) || (Fp.y > 0.62 && Fp.y < 1.18 && abs(cx) < 0.2) || (Fp.y < 0.42 && abs(cx) < 0.05)) { fc = Fp.y < 0.42 ? vec3(0.6) : vec3(0.32, 0.05, 0.04); hitF = true; }
         } else if (sv == 8.0) { // bar counter
           if (Fp.y < 1.08) { fc = Fp.y > 1.02 ? vec3(0.32, 0.2, 0.1) : vec3(0.1, 0.06, 0.04); hitF = true; }
+        } else if (sv == 10.0) { // optician: white fitting tables
+          if (Fp.y < 0.76 && (Fp.y > 0.72 || abs(fract(u / 1.4) - 0.5) > 0.44)) { fc = vec3(0.9, 0.9, 0.88); hitF = true; }
         } else if (sv == 9.0) { // empty unit: nothing but a stepladder
           float lx = abs(u - fx0 - 0.4);
           if (Fp.y < 1.6 && abs(lx - 0.22 * (1.0 - Fp.y / 1.6)) < 0.025) { fc = vec3(0.5, 0.5, 0.48); hitF = true; }
@@ -629,6 +696,18 @@ const WINDOW_FRAG_MAIN = /* glsl */ `
     }
   }
 
+  if (shop && sv != 9.0) {
+    float tc = D * 0.8 * inv.z;
+    if (tc < t) {
+      vec3 Cp = P + d * tc;
+      float cx0 = q2 < 0.5 ? RW * 0.08 : RW * 0.52, cx1 = cx0 + RW * 0.4;
+      if (Cp.x > cx0 && Cp.x < cx1 && Cp.y < 1.25) {
+        if (Cp.y < 0.96) { col = mix(vec3(0.16, 0.1, 0.06), wallC * 0.6, step(0.5, q3)) * (0.85 + 0.15 * step(0.5, fract(Cp.x / 0.6))); H = Cp; t = tc; }
+        else if (Cp.y < 1.02) { col = vec3(0.7, 0.68, 0.64); H = Cp; t = tc; }
+        else if (abs(Cp.x - cx0 - 0.5) < 0.18) { col = vec3(0.08); H = Cp; t = tc; if (lit) col += lampC * 0.15; }
+      }
+    }
+  }
   // shop display window: mannequins / display stands just behind the glass
   if (shop) {
     float tz2 = 0.75 * inv.z;
@@ -648,10 +727,13 @@ const WINDOW_FRAG_MAIN = /* glsl */ `
         float b = floor(Q.x / 0.42);
         float top = 0.62 + 0.4 * wh(vec2(b, 1.0) + sd);
         if (Q.y < 0.34 && abs(fract(Q.x / 0.42) - 0.5) < 0.36) { dc = vec3(0.35, 0.37, 0.38); hitD = true; }
-        else if (Q.y < top && Q.y > 0.3) {
-          float n = wh(floor(Q.xy * vec2(14.0, 12.0)) + sd);
-          dc = n < 0.45 ? vec3(0.12, 0.3, 0.1) : wallPalette(fract(wh(vec2(b, 3.0) + sd) * 3.7)) * 1.1 + 0.05;
-          hitD = n > 0.12 || Q.y < top - 0.15;
+        else if (Q.y < top + 0.12 && Q.y > 0.3) {
+          // a bunch per bucket: stems below, a rounded head of blooms and leaves on top
+          float cx = fract(Q.x / 0.42) - 0.5;
+          float head = length(vec2(cx, (Q.y - top + 0.06) * 0.42 / 0.5));
+          float n = wn(Q.xy * 28.0 + b * 3.3);
+          if (head < 0.2 + 0.05 * (n - 0.5)) { dc = n > 0.45 ? bloomC(wh(vec2(b, 3.0) + sd)) * 0.85 : vec3(0.1, 0.22, 0.08); hitD = true; }
+          else if (Q.y < top - 0.05 && abs(cx) < 0.12 && fract(Q.x / 0.035) < 0.4) { dc = vec3(0.16, 0.28, 0.1); hitD = true; }
         }
       } else if (sv == 3.0) { // bakery case
         if (Q.y < 0.55) { dc = vec3(0.3, 0.2, 0.12); hitD = true; }
@@ -677,11 +759,12 @@ const WINDOW_FRAG_MAIN = /* glsl */ `
   }
   // light: daylight falling off with depth + lamps
   float depthF = clamp(H.z / D, 0.0, 1.0);
-  vec3 dayL = vec3(1.0, 0.97, 0.93) * uDayLight * (shop ? 0.32 : (office ? 0.24 : 0.22)) * (1.0 - 0.85 * depthF);
+  vec3 dayL = vec3(1.0, 0.97, 0.93) * uDayLight * (shop ? 0.32 : (office ? 0.24 : 0.3)) * (1.0 - 0.7 * depthF);
   vec3 dl = lampP - H;
   float dist2 = dot(dl, dl);
   vec3 lampL = lampC * lampI * (0.2 + 1.1 / (1.0 + 0.35 * dist2));
   if (office && lit) lampL = lampC * lampI * 0.85;
+  if (shop && lit) lampL = lampC * lampI * (0.5 + 0.6 / (1.0 + 0.2 * dist2)); // rows of downlights, not one bulb
   vec3 room = col * (dayL * (isCeil > 0.5 ? 0.55 : 1.0) + lampL + vec3(0.004, 0.005, 0.008));
   // ceiling fixtures
   if (lit && isCeil > 0.5) {
@@ -698,6 +781,8 @@ const WINDOW_FRAG_MAIN = /* glsl */ `
   float cover = 0.0;
   vec3 curC = curtainPalette(r1);
   float ctype = r2 < vWin2.w * 0.7 ? floor(r3 * 4.0) + 1.0 : 0.0;
+  // some floors share one tenant's window shades or blinds, each pulled to its own height
+  if (!office && rf < 0.22 && r2 < 0.85) ctype = rf < 0.11 ? 2.0 : 3.0;
   if (office) ctype = r2 < 0.35 ? 3.0 : 0.0;
   if (shop || hall || resto) ctype = 0.0;
   if (ctype > 0.5 && ctype < 1.5) {
@@ -735,12 +820,14 @@ const WINDOW_FRAG_MAIN = /* glsl */ `
     interior = mix(interior, mix(vec3(0.08, 0.15, 0.06), vec3(0.18, 0.26, 0.1), wh(floor(q * 30.0) + sd)) * plL, leaf * (1.0 - pot));
   }
   interior /= 1.0 + 0.35 * max(interior.r, max(interior.g, interior.b)); // keep lit rooms from clipping to white
+  // far windows (a few pixels wide) settle to one even tone by day so rooms never read as colored noise
+  if (!(lit && uNight > 0.3)) interior = mix(interior, vec3(0.012, 0.013, 0.015) + vec3(0.025, 0.024, 0.022) * uDayLight, farN);
 
   // ---- glass reflection ----
   // per-pane normal jitter (old crown glass is wavy, curtain-wall panels are slightly out of plane)
   float paneId = office ? 0.0 : step(0.5, wuv.y);
   float j1 = wh(cid + sd + paneId * 13.1 + 21.7), j2 = wh(cid + sd + paneId * 7.3 + 33.1);
-  float jitter = office ? 0.018 : 0.045;
+  float jitter = (office ? 0.018 : 0.045) * (1.0 - farN);
   vec3 Np = normalize(N + T * (j1 - 0.5) * jitter + vec3(0.0, (j2 - 0.5) * jitter, 0.0));
   if (!office) Np = normalize(Np + T * sin(wp.y * 7.0 + j1 * 6.283) * 0.003);
   vec3 R = reflect(V, Np);
@@ -762,8 +849,10 @@ const WINDOW_FRAG_MAIN = /* glsl */ `
     float sc = 16.0 + 20.0 * wh(vec2(colId, 7.7));
     vec2 fu = vec2(az * sc, tanUp * sc * 1.25);
     float wpat = step(0.42, fract(fu.x)) * step(0.32, fract(fu.y));
-    vec3 b = fac * (0.12 + 0.6 * uDayLight) * mix(vec3(1.0), vec3(0.2, 0.23, 0.3), wpat);
-    b += wpat * uNight * vec3(1.0, 0.7, 0.4) * 0.5 * step(0.62, wh(floor(fu) + colId));
+    vec3 facN = mix(vec3(dot(fac, vec3(0.333))), fac, 0.45);
+    float wk = (shop ? 0.0 : 0.55) * (1.0 - farN);
+    vec3 b = facN * (0.1 + 0.5 * uDayLight) * mix(1.0, 0.45, wpat * wk);
+    b += wpat * wk * uNight * vec3(1.0, 0.7, 0.4) * 0.6 * step(0.62, wh(floor(fu) + colId));
     refl = mix(envC, b, smoothstep(skyline, skyline - 0.05, tanUp) * 0.9);
   }
   if (R.y < 0.0) refl = mix(refl, uGroundRefl, smoothstep(0.0, -0.25, R.y));
@@ -781,14 +870,29 @@ const WINDOW_FRAG_MAIN = /* glsl */ `
   // the window reveal and lintel shade the top of the pane from the sky
   float revealOcc = mix(0.55, 1.0, smoothstep(1.0, 0.82, wuv.y));
   Fr = min(1.0, Fr * 1.15);
+  if (!office) {
+    Fr = min(Fr, shop ? 0.7 : 0.6);
+    float gv = wh(cid + sd + 63.1);
+    gtint = gv < 0.25 ? vec3(0.9, 1.0, 0.95) : gv < 0.5 ? vec3(0.93, 0.97, 1.05) : gv < 0.62 ? vec3(1.05, 0.98, 0.88) : vec3(1.0);
+    refl *= 0.78 + 0.44 * wh(cid + sd + 67.7) * (1.0 - farN);
+  } else if (solidSp > 0.5) {
+    // curtain walls catch a brighter sky higher up and the darker city lower down
+    refl *= mix(0.78, 1.15, smoothstep(8.0, 140.0, vWPos.y));
+  }
   // curtain-wall panels sit slightly out of plane: reflections vary panel to panel
   if (office) refl *= 0.8 + 0.4 * j1;
   vec3 glass = interior * gtint * 0.85 * (1.0 - Fr) + refl * revealOcc * Fr * mix(vec3(1.0), gtint * 1.35, office ? 0.6 : 0.0);
-  vec3 mulC = framePalette(frameIdx) * (uSkyHorizon * 0.8 + vec3(0.3) * uDayLight);
-  if (!inWin) {
-    // opaque spandrel panel behind glass: dark glass, or a light fritted / metal panel on some towers
+  if (openW && wp.y < openY - 0.03) glass = interior; // open sash: no pane in front of the room
+  vec3 mulC = frameC * (uSkyHorizon * 0.8 + vec3(0.3) * uDayLight);
+  if (solidSp > 0.5) {
+    // opaque spandrel panel behind glass: dark glass, or a light fritted / metal panel on some towers.
+    // Vision glass and spandrel are blended by their pixel coverage, so distant curtain walls resolve
+    // to an even floor banding instead of aliasing into moire.
     bool lightSp = (tintIdx > 0.5 && tintIdx < 1.5) || tintIdx > 3.5;
-    glass = (lightSp ? mulC * 0.85 : vec3(0.012) * gtint) + refl * Fr * gtint * (lightSp ? 0.6 : 1.3);
+    vec3 spC = (lightSp ? mulC * 0.85 : vec3(0.012) * gtint) + refl * Fr * gtint * (lightSp ? 0.6 : 1.3);
+    float vcx = bandCov(abs(wp.x - winW * 0.5), winW * 0.5, max(fwidth(wp.x), 1e-4));
+    float vcy = bandCov(abs(wp.y - winH * 0.5), winH * 0.5, max(fwidth(wp.y), 1e-4));
+    glass = mix(spC, glass, crisp ? float(inWin) : vcx * vcy);
   }
 #ifdef BLD_LOD1
   if (pattern > 7.5) {
@@ -816,7 +920,7 @@ const WINDOW_FRAG_MAIN = /* glsl */ `
   glass *= mix(1.0, 0.72, smoothstep(fw + 0.05, fw, edge) * float(inWin));
   glass *= 1.0 - 0.25 * revSh * uDayLight;
   if (bar > 0.5) {
-    diffuseColor.rgb = framePalette(frameIdx) * mix(1.0, 0.3, revSh);
+    diffuseColor.rgb = frameC * mix(1.0, 0.3, revSh) * (edge < fw ? mix(0.7, 1.06, smoothstep(fw, fw * 0.3, edge)) : 0.92);
     roughnessFactor = 0.55;
     metalnessFactor = frameIdx > 5.5 && frameIdx < 6.5 ? 0.6 : 0.0;
     // light leaking onto the bars at night
@@ -895,7 +999,7 @@ export function createSignMaterial(atlas, shared, { lod1 = false } = {}) {
       .replace('#include <project_vertex>', `#include <project_vertex>\n${CELL_HIDE}`);
     s.fragmentShader = s.fragmentShader
       .replace('#include <common>', '#include <common>\nuniform float uSignGlow;\nvarying float vGlow;')
-      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += diffuseColor.rgb * vGlow * uSignGlow;');
+      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += diffuseColor.rgb * (vGlow * uSignGlow + step(0.9, vGlow) * 0.18); // lit cabinets glow faintly by day too');
   };
   m.customProgramCacheKey = () => (lod1 ? 'bld-sign-1' : 'bld-sign-0');
   return m;
