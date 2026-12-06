@@ -41,7 +41,7 @@ export const VIEWS = {
   // [/layout]
   // [buildings] views
   // level, street-height cameras with a natural focal length
-  bld_beaconhill_facade: { camera: { pos: [108, 1.7, -284], target: [122, 4.5, -268], fov: 50 }, time: 15.5 },
+  bld_beaconhill_facade: { camera: { pos: [100, 1.7, -279.4], target: [124, 4.8, -270], fov: 50 }, time: 15.5 },
   bld_fidi_canyon: { camera: { pos: [620, 1.8, -62], target: [621, 10, 40], fov: 52 }, time: 16.0 },
   bld_newbury_storefronts: { camera: { pos: [-671, 1.7, 33.4], target: [-648, 3.2, 29.6], fov: 50 }, time: 16.5 },
   bld_newbury_clarendon: { camera: { pos: [-555, 1.7, 41], target: [-595, 5, 33], fov: 50 }, time: 16.0 },

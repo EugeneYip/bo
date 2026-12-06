@@ -2298,6 +2298,7 @@ export function emitBuilding(p, E) {
   else if (p.fam === 'block') emitBlock(p, E);
   else emitTower(p, E);
   if (E.px) shadowProxy(p, E.px);
+  if (E.pxFar) shadowProxy(p, E.pxFar);
 }
 
 /**

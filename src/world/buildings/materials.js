@@ -294,6 +294,18 @@ uniform vec3 uGroundRefl;
 uniform vec3 uOppColor;
 uniform vec3 uSunDir;
 
+float wn(vec2 p) {
+  vec2 i = floor(p), f = fract(p);
+  f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(wh(i), wh(i + vec2(1.0, 0.0)), f.x), mix(wh(i + vec2(0.0, 1.0)), wh(i + vec2(1.0, 1.0)), f.x), f.y);
+}
+vec3 bloomC(float t) {
+  if (t < 0.25) return vec3(0.78, 0.36, 0.5);
+  if (t < 0.45) return vec3(0.85, 0.74, 0.3);
+  if (t < 0.65) return vec3(0.86, 0.85, 0.8);
+  if (t < 0.8) return vec3(0.68, 0.16, 0.15);
+  return vec3(0.55, 0.4, 0.7);
+}
 float bandCov(float e, float h, float w) { return clamp((min(e + 0.5 * w, h) - max(e - 0.5 * w, -h)) / w, 0.0, 1.0); }
 float wh(vec2 p) { p = fract(p * vec2(443.897, 441.423)); p += dot(p, p.yx + 19.19); return fract((p.x + p.y) * p.x); }
 vec3 wallPalette(float t) {
@@ -346,10 +358,22 @@ vec3 shopWallC(vec2 w, float sv, vec3 base, vec2 sd) {
       if (w.y > 1.41 && w.y < 1.44) col = vec3(0.3, 0.2, 0.12);
     }
   } else if (sv < 2.5) {
-    float n = wh(floor(w * vec2(10.0, 8.0)) + sd);
-    col = mix(vec3(0.1, 0.22, 0.08), vec3(0.28, 0.42, 0.18), n);
-    if (n > 0.78) col = n > 0.9 ? vec3(0.9, 0.35, 0.5) : vec3(0.95, 0.85, 0.3);
-    if (w.y < 0.45) col = vec3(0.22, 0.24, 0.25);
+    // florist: tiered wooden shelves of potted plants and bunches
+    col = base * 0.8;
+    if (w.y > 0.4 && w.y < 2.4) {
+      float row = floor((w.y - 0.4) / 0.5), sh = fract((w.y - 0.4) / 0.5);
+      float px = w.x / 0.34 + row * 0.37, cx = fract(px) - 0.5;
+      float pid = wh(vec2(floor(px), row) + sd);
+      float r = length(vec2(cx, (sh - 0.62) * 0.5 / 0.34));
+      if (sh < 0.05) col = vec3(0.3, 0.21, 0.13);
+      else if (sh < 0.3 && abs(cx) < 0.22 - sh * 0.25) col = vec3(0.48, 0.25, 0.15) * (0.8 + 0.3 * step(0.0, cx));
+      else if (r < 0.34 + 0.08 * (wn(w * 22.0) - 0.5)) {
+        float lf = wn(w * 30.0 + pid * 7.0);
+        col = mix(vec3(0.07, 0.16, 0.06), vec3(0.18, 0.3, 0.11), lf);
+        if (pid > 0.45 && wn(w * 26.0 + 3.1) > 0.58) col = bloomC(fract(pid * 3.7)) * 0.8;
+      }
+    }
+    if (w.y < 0.4) col = vec3(0.22, 0.24, 0.25);
   } else if (sv < 3.5) {
     float sh = fract(w.y / 0.38);
     if (w.y > 0.4 && w.y < 2.1) {
@@ -703,10 +727,13 @@ const WINDOW_FRAG_MAIN = /* glsl */ `
         float b = floor(Q.x / 0.42);
         float top = 0.62 + 0.4 * wh(vec2(b, 1.0) + sd);
         if (Q.y < 0.34 && abs(fract(Q.x / 0.42) - 0.5) < 0.36) { dc = vec3(0.35, 0.37, 0.38); hitD = true; }
-        else if (Q.y < top && Q.y > 0.3) {
-          float n = wh(floor(Q.xy * vec2(14.0, 12.0)) + sd);
-          dc = n < 0.45 ? vec3(0.12, 0.3, 0.1) : wallPalette(fract(wh(vec2(b, 3.0) + sd) * 3.7)) * 1.1 + 0.05;
-          hitD = n > 0.12 || Q.y < top - 0.15;
+        else if (Q.y < top + 0.12 && Q.y > 0.3) {
+          // a bunch per bucket: stems below, a rounded head of blooms and leaves on top
+          float cx = fract(Q.x / 0.42) - 0.5;
+          float head = length(vec2(cx, (Q.y - top + 0.06) * 0.42 / 0.5));
+          float n = wn(Q.xy * 28.0 + b * 3.3);
+          if (head < 0.2 + 0.05 * (n - 0.5)) { dc = n > 0.45 ? bloomC(wh(vec2(b, 3.0) + sd)) * 0.85 : vec3(0.1, 0.22, 0.08); hitD = true; }
+          else if (Q.y < top - 0.05 && abs(cx) < 0.12 && fract(Q.x / 0.035) < 0.4) { dc = vec3(0.16, 0.28, 0.1); hitD = true; }
         }
       } else if (sv == 3.0) { // bakery case
         if (Q.y < 0.55) { dc = vec3(0.3, 0.2, 0.12); hitD = true; }
@@ -857,10 +884,15 @@ const WINDOW_FRAG_MAIN = /* glsl */ `
   vec3 glass = interior * gtint * 0.85 * (1.0 - Fr) + refl * revealOcc * Fr * mix(vec3(1.0), gtint * 1.35, office ? 0.6 : 0.0);
   if (openW && wp.y < openY - 0.03) glass = interior; // open sash: no pane in front of the room
   vec3 mulC = frameC * (uSkyHorizon * 0.8 + vec3(0.3) * uDayLight);
-  if (!inWin) {
-    // opaque spandrel panel behind glass: dark glass, or a light fritted / metal panel on some towers
+  if (solidSp > 0.5) {
+    // opaque spandrel panel behind glass: dark glass, or a light fritted / metal panel on some towers.
+    // Vision glass and spandrel are blended by their pixel coverage, so distant curtain walls resolve
+    // to an even floor banding instead of aliasing into moire.
     bool lightSp = (tintIdx > 0.5 && tintIdx < 1.5) || tintIdx > 3.5;
-    glass = (lightSp ? mulC * 0.85 : vec3(0.012) * gtint) + refl * Fr * gtint * (lightSp ? 0.6 : 1.3);
+    vec3 spC = (lightSp ? mulC * 0.85 : vec3(0.012) * gtint) + refl * Fr * gtint * (lightSp ? 0.6 : 1.3);
+    float vcx = bandCov(abs(wp.x - winW * 0.5), winW * 0.5, max(fwidth(wp.x), 1e-4));
+    float vcy = bandCov(abs(wp.y - winH * 0.5), winH * 0.5, max(fwidth(wp.y), 1e-4));
+    glass = mix(spC, glass, crisp ? float(inWin) : vcx * vcy);
   }
 #ifdef BLD_LOD1
   if (pattern > 7.5) {

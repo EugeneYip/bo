@@ -494,6 +494,8 @@ export class ProxyBuffer {
   constructor(n = 4096) {
     this.pos = new Grow(Float32Array, n * 3);
     this.idx = new Grow(Uint32Array, n * 3);
+    this.cellA = new Grow(Uint16Array, n);
+    this.cell = 0;
     this.vcount = 0;
   }
   get tris() {
@@ -505,6 +507,8 @@ export class ProxyBuffer {
     a.a[a.n++] = F.px(p[0], p[2]);
     a.a[a.n++] = F.oy + p[1];
     a.a[a.n++] = F.pz(p[0], p[2]);
+    this.cellA.reserve(1);
+    this.cellA.a[this.cellA.n++] = this.cell;
     return this.vcount++;
   }
   _t(a, b, c) {
@@ -537,6 +541,7 @@ export class ProxyBuffer {
   geometry() {
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.BufferAttribute(this.pos.out(), 3));
+    g.setAttribute('aCell', new THREE.BufferAttribute(this.cellA.out(), 1));
     g.setIndex(new THREE.BufferAttribute(this.idx.out(), 1));
     g.computeBoundingSphere();
     return g;
