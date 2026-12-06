@@ -393,8 +393,8 @@ function buildCrown(sp, rng, lod) {
   const pos = [], nor = [], uv = [], col = [], idx = [];
   const center = new THREE.Vector3(0, sp.cy, 0);
   // near crowns: more, smaller clusters (reads as foliage, not cardboard); far: few big cards
-  const n = Math.round(sp.clusters * (lod === 2 ? 0.22 : lod ? 0.55 : 1.35));
-  const cardScale = lod === 2 ? 1.75 : lod ? 1.12 : 0.8;
+  const n = Math.round(sp.clusters * (lod === 2 ? 0.3 : lod ? 0.55 : 1.35));
+  const cardScale = lod === 2 ? 1.55 : lod ? 1.12 : 0.8;
   const tw = 1 / ATLAS_COLS, th = 1 / ATLAS_ROWS;
   const tu = (sp.tile % ATLAS_COLS) * tw, tv = 1 - (Math.floor(sp.tile / ATLAS_COLS) + 1) * th; // canvas y down -> uv y up
   const pushCard = (p, normal, up, w, h, shade, outward) => {
@@ -582,6 +582,15 @@ void RE_Direct_Leaf( const in IncidentLight directLight, const in vec3 geometryP
 }
 #undef RE_Direct
 #define RE_Direct RE_Direct_Leaf`,
+  );
+  // skylight through the canopy: leaves in shade still glow with light transmitted from the sky
+  // behind them (no flat near-black cut-outs under a building's shadow)
+  shader.fragmentShader = shader.fragmentShader.replace(
+    '#include <lights_fragment_maps>',
+    `#include <lights_fragment_maps>
+	#if defined( USE_ENVMAP ) && defined( RE_IndirectDiffuse )
+	reflectedLight.indirectDiffuse += BRDF_Lambert( material.diffuseColor ) * ( material.diffuseColor * 1.6 + 0.3 ) * getIBLIrradiance( - geometryNormal ) * 0.45;
+	#endif`,
   );
 };
 
@@ -1153,6 +1162,7 @@ void main() {`)
   grassIM.name = 'grass-blades';
   litterIM.name = 'leaf-litter';
   const coverParks = PARKS.filter((p) => p.kind !== 'plaza');
+  const groundClass = ctx.world?.groundClassAt;
   const surfaceAt = ctx.world?.surfaceAt;
   const treeGrid = new Map();
   const TG = 24;
@@ -1257,7 +1267,8 @@ const LITTER = ['#c8641e', '#9c3b1a', '#d9a52a', '#7a4a26', '#b8481f', '#a8561c'
                 x = ccx - gut.nz * u + gut.nx * v;
                 z = ccz + gut.nx * u + gut.nz * v;
               }
-              if (!street && (inWater(x, z) || roads.clearance(x, z) < 0.2)) continue;
+              // park trees drop leaves on lawns and footpaths alike (only carriageways and water stay clear)
+              if (!street && (inWater(x, z) || (groundClass ? groundClass(x, z) === 'road' || groundClass(x, z) === 'water' : roads.clearance(x, z) < 0.2))) continue;
               if (street && Math.abs(groundY(x, z) + 0.02 - cy) > 0.05) continue; // stay on the same surface
               const sc = 0.6 + hash2(t.seed, k, 23) * 0.9;
               // lying flat (only a slight tilt), any heading

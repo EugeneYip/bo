@@ -425,6 +425,8 @@ export function createSky(ctx) {
       const isBuildings = top.name === 'buildings', isLandmarks = top.name === 'landmarks';
       top.traverse((o) => {
         if (!(o.isMesh || o.isInstancedMesh || o.isBatchedMesh) || !o.castShadow || o.userData.wfbCaster) return;
+        // debug: ?skydbg=notreeshadow / nobldshadow isolate shadow casters
+        if ((DBG.has('notreeshadow') && /^trees-/.test(o.name)) || (DBG.has('nobldshadow') && isBuildings)) return void (o.castShadow = false);
         if (o.userData.shadowClass) return applyCaster(o, o.userData.shadowClass);
         // buildings: detailed LOD0 facades cast into the first cascade only, coarse LOD1 blocks everywhere else
         if (isBuildings && o.customDepthMaterial) {
