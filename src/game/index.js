@@ -429,7 +429,7 @@ export function createGameplay(ctx) {
     if (!g) return;
     if (g.money != null) store.data.money = g.money;
     if (g.mission) {
-      const run = game.director.debugStart(g.mission, g.step || 0);
+      const run = game.director.debugStart(g.mission, g.step || 0, g.seed);
       if (run && g.elapsed) run.stepT = g.elapsed;
       if (run && g.timeLeft != null && run.timer) run.timer.left = g.timeLeft;
       if (run && g.raceClock != null) run.raceClock = g.raceClock;
@@ -515,7 +515,7 @@ export function createGameplay(ctx) {
       hud.update(dt);
       // prompt arbitration: mission > transit > shop
       let top = null;
-      for (const o of ['view', 'mission', 'transit', 'shop']) {
+      for (const o of ['view', 'mission', 'collect', 'transit', 'shop']) {
         if (prompts.has(o)) {
           top = o;
           break;
@@ -523,7 +523,7 @@ export function createGameplay(ctx) {
       }
       game.promptOwner = top;
       const pr = top && !hud.menuOpen && game.live ? prompts.get(top) : null;
-      hud.prompt(pr?.[0], pr?.[1]); // ctx.ui.prompt when present
+      hud.prompt(pr?.[0], pr?.[1], pr?.[3]); // ctx.ui.prompt when present (pr[3]: pin to a world point)
       if (hud.menuOpen) audio.duck(0.6);
       // distance stats
       const p = game.pos();

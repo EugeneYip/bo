@@ -89,7 +89,7 @@ export const MISSIONS = [
     autoStart: true,
     next: 'coffee_run',
     nextDelay: 1.2,
-    cast: [{ id: 'dot', at: PLACES.meetDot, act: 'phone' }],
+    cast: [{ id: 'dot', name: 'Dot', at: PLACES.meetDot, act: 'phone' }],
     steps: [
       {
         type: 'goto', at: PLACES.meetDot, radius: 5, icon: 'person', label: 'Dot',
@@ -123,7 +123,7 @@ export const MISSIONS = [
     reward: 40,
     next: 'back_bay',
     nextDelay: 1.2,
-    cast: [{ id: 'dot', at: PLACES.meetDot, act: 'none' }],
+    cast: [{ id: 'dot', name: 'Dot', at: PLACES.meetDot, act: 'none' }],
     steps: [
       {
         type: 'shop', shop: 'tremont_coffee', category: 'coffee',

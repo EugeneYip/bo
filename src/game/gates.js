@@ -7,7 +7,7 @@
 //   gates.update(dt)  (per frame)
 import * as THREE from 'three';
 
-const PYLON_H = 3.6;
+const PYLON_H = 6.0; // tall enough that the banner clears box trucks and buses passing under it
 const CURTAIN_FS = /* glsl */ `
 uniform vec3 uColor; uniform float uFlash; uniform float uTime; uniform float uFade;
 varying vec2 vUv;
@@ -62,6 +62,17 @@ export function createGates(ctx) {
     g.stroke();
   });
   chevTex.colorSpace = THREE.NoColorSpace;
+  // painted start/finish style line across the road at each gate: two rows of checks (alpha mask)
+  const lineTex = canvasTex(256, 16, (g, w, h) => {
+    g.fillStyle = '#000';
+    g.fillRect(0, 0, w, h);
+    g.fillStyle = '#fff';
+    for (let x = 0; x < w; x += 8) {
+      g.fillRect(x, (x / 8) & 1 ? 0 : 8, 8, 8);
+    }
+  });
+  lineTex.colorSpace = THREE.NoColorSpace;
+  const lineGeo = new THREE.PlaneGeometry(1, 1.0).rotateX(-Math.PI / 2);
   const chevGeo = new THREE.PlaneGeometry(2.6, 2.6).rotateX(-Math.PI / 2);
   const live = new Set();
   let time = 0;
@@ -120,19 +131,31 @@ export function createGates(ctx) {
       g.add(p, c);
     }
     const bTex = bannerTexture(label, color, finish);
-    const bannerMat = new THREE.MeshStandardMaterial({ map: bTex, emissive: 0xffffff, emissiveMap: bTex, emissiveIntensity: 0.35, roughness: 0.8, side: THREE.DoubleSide });
+    // the banner glows (lit sign), its lower edge about 4.5 m up
+    const bannerMat = new THREE.MeshStandardMaterial({ map: bTex, emissive: 0xffffff, emissiveMap: bTex, emissiveIntensity: 0.95, roughness: 0.8, side: THREE.DoubleSide });
     const banner = new THREE.Mesh(unitPlane, bannerMat);
-    banner.scale.set(halfWidth * 2, Math.min(1.1, halfWidth * 0.14), 1);
-    banner.position.y = PYLON_H - 0.75;
+    const bh = Math.min(1.35, halfWidth * 0.16);
+    banner.scale.set(halfWidth * 2, bh, 1);
+    banner.position.y = PYLON_H - 0.55 - bh / 2;
     banner.castShadow = true;
+    const lineMat = new THREE.MeshStandardMaterial({
+      color: finish ? 0xf2efe8 : col.clone().lerp(new THREE.Color(0xffffff), 0.55), emissive: finish ? 0xffffff : col, emissiveIntensity: finish ? 0.12 : 0.3,
+      alphaMap: lineTex, transparent: true, opacity: 0.85, depthWrite: false, roughness: 0.7, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4,
+    });
+    const line = new THREE.Mesh(lineGeo, lineMat);
+    line.scale.set(halfWidth * 2, 1, 1);
+    line.position.y = 0.03;
+    line.receiveShadow = true;
+    line.renderOrder = 3;
+    g.add(line);
     const curtainMat = new THREE.ShaderMaterial({
       uniforms: { uColor: { value: col }, uFlash: { value: 0 }, uTime: { value: 0 }, uFade: { value: 1 } },
       vertexShader: CURTAIN_VS, fragmentShader: CURTAIN_FS,
       transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, toneMapped: false,
     });
     const curtain = new THREE.Mesh(unitPlane, curtainMat);
-    curtain.scale.set(halfWidth * 2, PYLON_H - 1.2, 1);
-    curtain.position.y = (PYLON_H - 1.2) / 2;
+    curtain.scale.set(halfWidth * 2, banner.position.y - bh / 2, 1);
+    curtain.position.y = (banner.position.y - bh / 2) / 2;
     curtain.renderOrder = 6;
     g.add(banner, curtain);
     scene.add(g);
@@ -147,7 +170,7 @@ export function createGates(ctx) {
         if (!live.has(gate)) return;
         live.delete(gate);
         scene.remove(g);
-        for (const m of [pylonMat, capMat, bannerMat, curtainMat]) m.dispose();
+        for (const m of [pylonMat, capMat, bannerMat, curtainMat, lineMat]) m.dispose();
         bTex.dispose();
       },
       tick(dt) {

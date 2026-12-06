@@ -17,7 +17,7 @@ export const VIEWS = {
   commave_mall: { player: { x: -650, z: -60, heading: -1.5708 }, time: 16.8 },
   beaconhill_lane: { player: { x: -90, z: -230, heading: 1.5708 }, time: 15.0 },
   northend_street: { player: { x: 600, z: -470, heading: -0.8 }, time: 17.0 },
-  drive_boylston: { vehicle: { x: -300, z: 145, heading: -1.5708, model: 'sedan', speed: 12 }, time: 16.0 },
+  drive_boylston: { vehicle: { x: -300, z: 145, heading: -1.5708, model: 'sedan', speed: 12 }, time: 16.0, gameplay: { mission: 'job_sals', step: 1, seed: 7, timeLeft: 104 } },
   night_newbury: { player: { x: -560, z: 33, heading: -1.5708 }, time: 21.0 },
 
   // Landmark / postcard views (free camera)
@@ -120,7 +120,7 @@ export const VIEWS = {
     gameplay: { mission: 'welcome_home', step: 0, say: [['Dot (on the phone)', "Hon? It's Dot. You out of Park Street yet? Ten years — I can't believe it."]] },
   },
   // walking up to Dot (on the phone) on the Frog Pond path; the objective ring sits at her feet
-  gp_marker: { player: { x: 89.5, z: 13.5, heading: 0.35 }, time: 16.4, gameplay: { mission: 'welcome_home', step: 0 } },
+  gp_marker: { player: { x: 92.0, z: 6.0, heading: 0.95 }, time: 16.4, gameplay: { mission: 'welcome_home', step: 0 } },
   gp_drive: {
     vehicle: { x: 241, z: -12, heading: 0, model: 'sedan', speed: 12 }, player: { x: 241, z: -12, heading: 0 }, time: 16.8,
     gameplay: { mission: 'back_bay', step: 1, say: [['Dot', "Left on Boylston. And use your blinker, this isn't a demolition derby."]] },
@@ -140,10 +140,9 @@ export const VIEWS = {
     gameplay: { mission: 'duck_tour', step: 1, rideAt: 0.36, clearDialogue: true, say: [['Dot', 'Coming up on the Longfellow Bridge. See the towers? Everybody calls them the salt and pepper shakers.']] },
   },
   gp_medallion: {
-    // a bronze trail plaque (medal_30) in the brick sidewalk of a sunny Beacon Hill street, the
-    // player strolling toward it past gas lamps and rowhouse stoops
-    player: { x: -111.4, z: -233.8, heading: -1.5708 }, time: 15.0,
-    camera: { pos: [-105.0, 0.95, -232.5], target: [-112.5, 0.4, -234.6], fov: 48 },
+    // play camera with the HUD: the player walks up Mount Vernon Street's sidewalk toward a bronze
+    // trail plaque (medal_30) set in a granite stone, close enough for the pickup prompt
+    player: { x: -105.0, z: -235.0, heading: 1.5708 }, time: 15.0,
     gameplay: {},
   },
   // [/gameplay]

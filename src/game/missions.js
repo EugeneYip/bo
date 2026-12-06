@@ -62,7 +62,10 @@ export function createMissionDirector(game, defs) {
       // story characters in place before the first step (e.g. Dot waiting by the Frog Pond)
       for (const c of def.cast || []) {
         const at = resolve(c.at, game, run);
-        if (at) game.cast?.claim(c.id, { ...at, heading: c.heading ?? at.heading ?? 0, act: c.act });
+        if (!at) continue;
+        const h = game.cast?.claim(c.id, { ...at, heading: c.heading ?? at.heading ?? 0, act: c.act });
+        // a name tag over the character (fades out past ~40 m) so "meet Dot" has someone to find
+        if (h && c.name) (run.castMarks ||= []).push(markers.add({ x: at.x, z: at.z, y: (h.position?.y ?? 0) + 0.15, iconHeight: 2.0, nametag: true, label: c.name, color: def.color || '#ffb547', kind: 'npc', ring: false, beam: false, minimap: false, maxDistance: 40 }));
       }
       ctx.events.emit('mission:start', run);
       gotoStep(opts.step || 0, opts);
@@ -70,8 +73,8 @@ export function createMissionDirector(game, defs) {
       return run;
     },
     /** Jump straight to a step (debug / capture views). */
-    debugStart(id, step = 0) {
-      return director.start(id, { step, silent: true, debug: true });
+    debugStart(id, step = 0, seed) {
+      return director.start(id, { step, silent: true, debug: true, seed });
     },
     completeStep() {
       if (run) nextStep();
@@ -270,6 +273,7 @@ export function createMissionDirector(game, defs) {
     if (!run) return;
     if (run.step) exitStep(run.step);
     for (const c of run.def.cast || []) game.cast?.release(c.id);
+    for (const m of run.castMarks || []) m.remove();
     run.def.cleanup?.(game, run);
     run = null;
     hud.timer(null);
@@ -349,7 +353,7 @@ export function createMissionDirector(game, defs) {
           const npc = run.data.npc;
           const c = (run.data.conv = game.canConverse(npc, step.npc.range || 6));
           director.talkTarget = { name: npc.name, x: npc.x, y: npc.y ?? 0, z: npc.z, inRange: c === 'ok' };
-          game.requestPrompt(c === 'ok' ? ['F', `Talk to ${npc.name}`, 'mission'] : null, 'mission');
+          game.requestPrompt(c === 'ok' ? ['F', `Talk to ${npc.name}`, 'mission', { x: npc.x, y: (npc.y ?? 0) + 2.1, z: npc.z }] : null, 'mission');
           if (c !== 'ok') {
             run.data.ready = 0;
             return false;
