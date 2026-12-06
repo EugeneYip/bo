@@ -146,7 +146,7 @@ function makeCrackTexture(aniso) {
   };
   walk('rgb(255,0,0)', 1.6, 70, [10, 40]);
   walk('rgb(150,0,0)', 1.0, 120, [4, 16]);
-  walk('rgb(0,255,0)', 4.5, 22, [12, 50]); // tar-sealed cracks
+  walk('rgb(0,255,0)', 4.5, 44, [12, 50]); // tar-sealed cracks
   const img = g.getImageData(0, 0, S, S);
   for (let i = 0; i < S * S; i++) {
     const x = i % S, y = (i / S) | 0;
@@ -279,8 +279,8 @@ function makeDecalAtlas(aniso) {
       g.fillRect(14, 14, C - 28, C - 28);
       noiseFill(14, 14, C - 28, C - 28, [tone + 10, tone + 10, tone + 10], 18);
     });
-  patch(DECAL.patch, 42);
-  patch(DECAL.patch2, 58);
+  patch(DECAL.patch, 34);
+  patch(DECAL.patch2, 96);
   // arrows (white paint; tinted by vertex colour)
   const arrow = (k, kinds) =>
     cell(k, (g) => {
@@ -534,7 +534,7 @@ function makeWoodTexture(aniso) {
 // readable at gameplay distance instead of mip-blurring into a smear).
 
 const PAVER_RED = [
-  [168, 72, 52], [152, 62, 46], [178, 86, 62], [140, 58, 44], [160, 78, 58], [132, 66, 52], [184, 96, 70], [146, 70, 56],
+  [160, 76, 58], [146, 66, 52], [170, 90, 68], [134, 62, 50], [154, 82, 64], [124, 68, 56], [176, 100, 76], [140, 74, 60], [112, 62, 52], [158, 92, 76],
 ];
 
 /** Height field -> tangent-space normal map canvas (OpenGL convention, canvas y down). */
@@ -861,10 +861,10 @@ function injectGround(mat, opts) {
             float patchM = w1.g * ${patchAmt.toFixed(2)};
             diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * mix(0.55, 0.78, w2.r), smoothstep(0.33, 0.45, patchM));
             vec4 ck = texture2D(uCrack, wp / 23.0);
-            vec4 ck2 = texture2D(uCrack, wp / 61.0 + vec2(0.5, 0.2));
+            vec4 ck2 = texture2D(uCrack, mat2(0.8, -0.6, 0.6, 0.8) * wp / 41.0 + vec2(0.5, 0.2));
             float crackM = max(ck.r, ck2.r * 0.8) * smoothstep(0.35, 0.65, w1.b) * ${crackAmt.toFixed(2)};
             diffuseColor.rgb *= 1.0 - crackM * 0.75;
-            float seal = max(ck.g, ck2.g) * smoothstep(0.32, 0.6, w2.b) * ${crackAmt.toFixed(2)};
+            float seal = max(ck.g, ck2.g) * smoothstep(0.18, 0.42, w2.b) * ${crackAmt.toFixed(2)};
             diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.035, 0.035, 0.04), seal * 0.85);
             diffuseColor.rgb *= 1.0 - ck.b * 0.08;
           #endif
@@ -872,12 +872,18 @@ function injectGround(mat, opts) {
             if (vLane.y > 0.5 && vLane.x > 0.0 && vLane.x < vLane.z) {
               float f = fract(vLane.x / vLane.y) - 0.5;
               float d = abs(f) * vLane.y;
-              float oil = exp(-pow(d / 0.42, 2.0));
-              float tyre = exp(-pow((d - 0.9) / 0.3, 2.0));
+              float oil = exp(-pow(d / 0.5, 2.0));
+              float tyre = exp(-pow((d - 0.9) / 0.36, 2.0));
               // oil drips centred in the lane (blotchy along the lane), polished tyre tracks
-              float drip = smoothstep(0.35, 0.75, texture2D(uWear, wp / 2.1 + vec2(0.4, 0.1)).b);
-              diffuseColor.rgb *= 1.0 - oil * (0.24 + 0.4 * drip) * (0.7 + w2.b * 0.5);
-              diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * 1.3 + 0.026, tyre * 0.75);
+              float drip = smoothstep(0.3, 0.7, texture2D(uWear, wp / 2.1 + vec2(0.4, 0.1)).b);
+              diffuseColor.rgb *= 1.0 - oil * (0.28 + 0.42 * drip) * (0.7 + w2.b * 0.5);
+              diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * 1.38 + 0.03, tyre * 0.8);
+              // tar-sealed longitudinal paving joint just off each lane line (wobbly, with gaps)
+              float wob = (texture2D(uWear, wp / 6.0 + vec2(0.2, 0.9)).r - 0.5) * 0.2;
+              float jd = abs(d - vLane.y * 0.5 + 0.16 + wob);
+              float jw = 0.035 + fwidth(d) * 0.75;
+              float joint = (1.0 - smoothstep(jw * 0.5, jw, jd)) * smoothstep(0.35, 0.6, w2.g * 0.8 + w1.r * 0.5);
+              diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.028, 0.028, 0.032), joint * 0.85);
             }
           #endif
           float wet = uWet;
@@ -960,7 +966,7 @@ export function createMaterials(ctx) {
     });
 
   const asphalt = std(asphaltSet, { color: new THREE.Color(0.78, 0.78, 0.8), normalScale: new THREE.Vector2(0.9, 0.9) });
-  injectGround(asphalt, { wear, crack, lane: true, wetUniform, macroTint: [0.72, 1.15] });
+  injectGround(asphalt, { wear, crack, lane: true, wetUniform, macroTint: [0.7, 1.16], midVar: 0.17 });
   const dust = makeDustTexture(aniso);
   const path = new THREE.MeshStandardMaterial({ map: dust, normalMap: asphaltSet.normalMap, normalScale: new THREE.Vector2(0.45, 0.45), roughness: 0.96, metalness: 0 });
   injectGround(path, { wear, crack, wetUniform, macroTint: [0.86, 1.08], crackAmt: 0, patchAmt: 0, puddles: 0.9, midVar: 0.08 });

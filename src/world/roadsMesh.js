@@ -652,8 +652,16 @@ export function buildStreets(g, blocksData, bat, { districtAt, mats, quality }) 
         const f = edgeFrame(e, s);
         const w = rng.float(1.2, Math.min(4, e.width * 0.4)), l = rng.float(1.5, 6);
         const off = rng.float(-e.width / 2 + w / 2, e.width / 2 - w / 2);
-        const t = rng.bool(0.35) ? rng.float(1.15, 1.4) : rng.float(0.7, 0.95); // sun-bleached old vs fresh dark patches
+        const t = rng.float(0.88, 1.1); // patch: fresh dark, patch2: sun-bleached old
         decalRect(bat.get('decal:under', f.x, f.z, 'decal'), f, off, 0, w, l, rng.bool() ? DECAL.patch : DECAL.patch2, [t, t, t * 0.98, rng.float(0.85, 1)], 1);
+      }
+      // utility trench patches: long narrow strips along a lane
+      for (let s = s0 + rng.float(10, 50); s < s1 - 6; s += rng.float(40, 90) / dens) {
+        const l = Math.min(rng.float(8, 28), s1 - s - 2);
+        const f = edgeFrame(e, s + l / 2);
+        const off = rng.pick(lanesOff) + rng.float(-1.2, 1.2);
+        const t = rng.float(0.88, 1.1);
+        decalRect(bat.get('decal:under', f.x, f.z, 'decal'), f, off, 0, rng.float(0.7, 1.1), l, rng.bool() ? DECAL.patch : DECAL.patch2, [t, t, t * 0.98, 0.95], 1);
       }
       // oil stains in parking lanes
       if (e.parking) {
