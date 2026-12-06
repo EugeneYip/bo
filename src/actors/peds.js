@@ -1266,8 +1266,11 @@ export async function createPeds(ctx) {
       }
     }
     if (camNear(p)) {
-      for (const [qx, qz, rr] of [[CAM.x, CAM.z, 1.4], CAM.seg ? [CAM.qx, CAM.qz, 1.1] : null]) {
-        if (rr == null) continue;
+      // [perf] was `for (const [qx, qz, rr] of [[...], CAM.seg ? [...] : null])`: destructuring the
+      // null entry threw "object null is not iterable" every frame a pedestrian stood near the
+      // camera with no camera->player segment (e.g. driving), which aborted the frame (scene froze)
+      for (let k = 0, n = CAM.seg ? 2 : 1; k < n; k++) {
+        const qx = k ? CAM.qx : CAM.x, qz = k ? CAM.qz : CAM.z, rr = k ? 1.1 : 1.4;
         const ox = p.x - qx, oz = p.z - qz, dd = Math.hypot(ox, oz);
         if (dd < rr && dd > 1e-4) {
           sx += (ox / dd) * (rr - dd) * 3;
