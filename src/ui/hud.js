@@ -121,7 +121,7 @@ export function createUI(ctx) {
     <div class="wf-prompt"><span class="k"></span><span class="t"></span></div>
     <div class="wf-sub"><span class="ph">${ICONS.phone}</span><b class="who"></b><span class="line"></span></div>
     <div class="wf-speedo"><div class="dial">${speedoSVG()}</div><div class="read"><b class="v">0</b><small class="u">MPH</small><span class="gear">D</span></div><div class="wf-limit"><small>Speed<br>limit</small><b>25</b></div><div class="wf-carname"></div></div>
-    <div class="wf-wmark"><span class="dia"></span><span class="d"></span><span class="arrow"></span></div>
+    <div class="wf-wmark"><span class="ring"></span><span class="stem"></span><span class="dia"></span><span class="d"></span><span class="arrow"></span></div>
     <div class="wf-lockhint">${ICONS.target}<span>Click to steer the camera</span></div>
   </div>`);
   root.append(hud);
@@ -135,7 +135,7 @@ export function createUI(ctx) {
     prompt: $('.wf-prompt'), promptK: $('.wf-prompt .k'), promptT: $('.wf-prompt .t'),
     sub: $('.wf-sub'), subWho: $('.wf-sub .who'), subLine: $('.wf-sub .line'), subPh: $('.wf-sub .ph'),
     speedo: $('.wf-speedo'), speedFill: $('.wf-speedo .fill'), needle: $('.wf-speedo .needle'), speedV: $('.wf-speedo .v'), speedU: $('.wf-speedo .u'), gear: $('.wf-speedo .gear'), limit: $('.wf-limit'), limitV: $('.wf-limit b'), carName: $('.wf-carname'),
-    wmark: $('.wf-wmark'), wmarkD: $('.wf-wmark .d'), wmarkArrow: $('.wf-wmark .arrow'),
+    wmark: $('.wf-wmark'), wmarkD: $('.wf-wmark .d'), wmarkRing: $('.wf-wmark .ring'), wmarkStem: $('.wf-wmark .stem'), wmarkArrow: $('.wf-wmark .arrow'),
     lockhint: $('.wf-lockhint'),
   };
   const minimap = createMinimap(ui, ctx, $('.wf-bl'));
@@ -830,7 +830,11 @@ export function createUI(ctx) {
     const cam = ctx.engine.camera;
     cam.updateMatrixWorld();
     const gy = ctx.world?.groundHeight?.(dest.x, dest.z) ?? 0;
-    tmpV.set(dest.x, gy + 1.8, dest.z);
+    // the beacon floats above head and car height, tied to the ground by a stem and a ring
+    const lift = near < 260 ? 3.4 : 2.2;
+    tmpV.set(dest.x, gy, dest.z).project(cam);
+    const gxs = (tmpV.x * 0.5 + 0.5) * screenW, gys = (-tmpV.y * 0.5 + 0.5) * screenH;
+    tmpV.set(dest.x, gy + lift, dest.z);
     tmpV2.copy(tmpV).applyMatrix4(cam.matrixWorldInverse);
     const behind = tmpV2.z > 0;
     tmpV.project(cam);
@@ -852,7 +856,18 @@ export function createUI(ctx) {
       y = cy + dy * k;
       ang = Math.atan2(dy, dx);
     }
-    st.wmPos = wmWorld.set(dest.x, gy + 2.4, dest.z);
+    st.wmPos = wmWorld.set(dest.x, gy + lift, dest.z);
+    // ground anchor: only when the spot itself is on screen, near enough to read and not hidden
+    const anchor = !off && !st.wmOcc && near < 240 && gys > y + 8 && gys < screenH;
+    toggleClass(el.wmark, 'anch', anchor);
+    if (anchor) {
+      const ppm = screenH / (2 * near * Math.tan(((cam.fov || 55) * Math.PI) / 360)); // pixels per meter there
+      const rw = clamp(ppm * 3.4, 16, 90), rh = rw * clamp(0.18 + (cam.position.y - gy) / (near + 1) * 2.2, 0.2, 0.6);
+      setStyle(el.wmarkStem, 'height', `${Math.max(0, gys - y - 4).toFixed(0)}px`);
+      setStyle(el.wmarkRing, 'transform', `translate(${(gxs - x - rw / 2).toFixed(0)}px, ${(gys - y - rh / 2).toFixed(0)}px)`);
+      setStyle(el.wmarkRing, 'width', `${rw.toFixed(0)}px`);
+      setStyle(el.wmarkRing, 'height', `${rh.toFixed(0)}px`);
+    }
     toggleClass(el.wmark, 'on', true);
     toggleClass(el.wmark, 'edge', off);
     toggleClass(el.wmark, 'occ', !off && !!st.wmOcc);

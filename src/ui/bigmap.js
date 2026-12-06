@@ -201,7 +201,7 @@ export function createBigMap(ui, ctx) {
     const avoidLines = [];
     if (layers.trail && data.trailPts) avoidLines.push(data.trailPts);
     if (layers.route && ui.route?.length > 1) avoidLines.push(ui.route);
-    const boxes = drawLabels(g, data, view, PAL_CREAM, { districts: layers.districts, waterLabel: 'rgba(243,234,215,0.7)', exclude: exclude.concat(reserve), margin: 18, avoidLines });
+    const boxes = drawLabels(g, data, view, PAL_CREAM, { districts: layers.districts, districtHalo: 'rgba(236,226,203,0.85)', waterLabel: 'rgba(243,234,215,0.7)', exclude: exclude.concat(reserve), margin: 18, avoidLines });
     const freeBox = (x, y, w, h) => {
       if (x < 18 || y < 18 || x + w > view.w - 18 || y + h > view.h - 18) return false;
       for (const b of boxes) if (x < b.x + b.w && x + w > b.x && y < b.y + b.h && y + h > b.y) return false;

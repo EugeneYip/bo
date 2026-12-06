@@ -17,7 +17,7 @@ export const PAL_NAVY = {
 export const PAL_CREAM = {
   bg: '#ece2cb', lot: '#ded0b0', lotEdge: '#cfbe99', park: '#b2c38c', parkEdge: '#93a86c', plaza: '#dccdaf', water: '#1c3858', shore: '#3a6189',
   roadCase: '#b3a07c', lane: '#f6efe0', street: '#fffcf3', avenue: '#fbe6ae', avenueCase: '#c09a5a', boulevard: '#fbe6ae',
-  median: '#9fb57a', highway: '#e7b24a', highwayCase: '#8e3526', bridge: '#fbe6ae', bridgeCase: '#8a7650', trail: 'rgba(156,74,56,0.78)', route: '#2a6fe0', routeCase: '#ffffff', routeEdge: 'rgba(20,40,80,0.35)',
+  median: '#9fb57a', highway: '#e7b24a', highwayCase: '#8e3526', bridge: '#fbe6ae', bridgeCase: '#8a7650', trail: '#b0402e', route: '#2a6fe0', routeCase: '#ffffff', routeEdge: 'rgba(20,40,80,0.35)',
   bldg: '#d4c3a0', bldgEdge: 'rgba(150,128,90,0.45)', hatch: 'rgba(150,126,86,0.16)', foam: 'rgba(236,244,250,0.5)',
   district: 'rgba(15,29,51,0.18)', label: '#14233a',
 };
@@ -27,6 +27,42 @@ export const PAL_MINI = {
   bg: '#e3d7bc', lot: '#d5c5a3', lotEdge: null, park: '#a6bc82', parkEdge: null, plaza: '#d8c8a8', water: '#2a5582', shore: '#4a76a2',
   roadCase: '#a8936c', foam: 'rgba(236,244,250,0.45)', hatch: null,
 };
+
+/** Near-straight runs of a street polyline (cached): labels sit on runs, not on short raw segments. */
+export function streetRuns(st) {
+  if (st._runs) return st._runs;
+  const runs = [];
+  const pts = st.pts;
+  let a = pts[0], ra = null, len = 0;
+  for (let i = 1; i < pts.length; i++) {
+    const p = pts[i - 1], q = pts[i];
+    const ang = Math.atan2(q.z - p.z, q.x - p.x);
+    const sl = Math.hypot(q.x - p.x, q.z - p.z);
+    if (ra === null) ra = ang;
+    let d = Math.abs(ang - ra);
+    if (d > Math.PI) d = Math.PI * 2 - d;
+    if (d > 0.2 && len > 0) {
+      runs.push({ a, b: p, len });
+      a = p;
+      ra = ang;
+      len = 0;
+    }
+    len += sl;
+  }
+  runs.push({ a, b: pts[pts.length - 1], len });
+  runs.sort((x, y) => y.len - x.len);
+  st._runs = runs;
+  return runs;
+}
+
+const ABBR = [[/^Massachusetts Avenue$/, 'Mass Ave'], [/ Avenue$/, ' Ave'], [/ Street$/, ' St'], [/ Boulevard$/, ' Blvd'], [/ Drive$/, ' Dr'], [/ Road$/, ' Rd'], [/^Leonard P\. Zakim Bridge$/, 'Zakim Bridge']];
+export function abbrStreet(name) {
+  for (const [re, to] of ABBR) if (re.test(name)) return name.replace(re, to);
+  return name;
+}
+
+// the downtown / Back Bay network that should always find a label first
+const MAIN_STREETS = ['Storrow Drive', 'Commonwealth Avenue', 'Massachusetts Avenue', 'Tremont Street', 'Washington Street', 'Cambridge Street', 'Atlantic Avenue', 'Boylston Street', 'Newbury Street', 'Beacon Street', 'Congress Street', 'State Street', 'Summer Street', 'Court Street', 'Hanover Street', 'Charles Street', 'Huntington Avenue', 'Columbus Avenue', 'Seaport Boulevard', 'Memorial Drive'];
 
 const CLASS_ORDER = ['lane', 'street', 'avenue', 'boulevard', 'highway', 'bridge'];
 
@@ -89,7 +125,11 @@ export function buildMapData(ctx) {
   }
   // major roads claim label space first
   const RANK = { highway: 0, boulevard: 1, avenue: 2, bridge: 3, street: 4, lane: 5 };
-  data.streets.sort((a, b) => (RANK[a.cls] ?? 4) - (RANK[b.cls] ?? 4));
+  const pri = (st) => {
+    const i = MAIN_STREETS.indexOf(st.name);
+    return i >= 0 ? i - 100 : RANK[st.cls] ?? 4;
+  };
+  data.streets.sort((a, b) => pri(a) - pri(b));
 
   for (const w of WATER) addSmoothPoly(data.water, w.poly);
   for (const p of PARKS) {
@@ -344,9 +384,9 @@ export function drawBase(g, data, v, pal, opt = {}) {
   if (opt.trail !== false) {
     // Freedom Trail: muted brick dashes, quieter than the route
     g.strokeStyle = pal.trail;
-    g.lineWidth = Math.max(3 / s, 2.4);
-    g.setLineDash([7 / s, 4.5 / s]);
-    g.lineCap = 'butt';
+    g.lineWidth = Math.max(4.2 / s, 2.6);
+    g.setLineDash([0.001, 8.5 / s]);
+    g.lineCap = 'round';
     g.stroke(data.trail);
     g.setLineDash([]);
     g.lineCap = 'round';
@@ -356,14 +396,14 @@ export function drawBase(g, data, v, pal, opt = {}) {
     addLine(p, opt.route);
     if (pal.routeEdge) {
       g.strokeStyle = pal.routeEdge;
-      g.lineWidth = 11 / s;
+      g.lineWidth = 13.5 / s;
       g.stroke(p);
     }
     g.strokeStyle = pal.routeCase;
-    g.lineWidth = 8.5 / s;
+    g.lineWidth = 10.5 / s;
     g.stroke(p);
     g.strokeStyle = pal.route;
-    g.lineWidth = 5 / s;
+    g.lineWidth = 6.5 / s;
     g.stroke(p);
   }
   g.setTransform(v.dpr, 0, 0, v.dpr, 0, 0);
@@ -502,6 +542,19 @@ export function drawLabels(g, data, v, pal, opt = {}) {
           let x = _p.x + ox * w, y = _p.y + oy * f;
           if (m && lo < hi) x = Math.min(hi, Math.max(lo, x));
           if (!free(x - w / 2, y - f / 2, w, f)) continue;
+          if (opt.districtHalo) {
+            const ga = g.globalAlpha;
+            g.globalAlpha = 0.9;
+            g.strokeStyle = opt.districtHalo;
+            g.lineWidth = Math.max(4, f * 0.32);
+            g.lineJoin = 'round';
+            g.fillStyle = 'rgba(0,0,0,0)';
+            g._wfStroke = true;
+            drawTracked(g, name, x, y, f * 0.28);
+            g._wfStroke = false;
+            g.globalAlpha = ga;
+            g.fillStyle = opt.districtColor || pal.label;
+          }
           drawTracked(g, name, x, y, f * 0.28);
           placed = true;
           break;
@@ -524,12 +577,33 @@ export function drawLabels(g, data, v, pal, opt = {}) {
       project(v, p.x, p.z, _p);
       if (!onScreen(_p.x, _p.y)) continue;
       const w = g.measureText(p.name).width;
+      if (!p._bb && p.poly) {
+        let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
+        for (const q of p.poly) {
+          const qx = q.x ?? q[0], qz = q.z ?? q[1];
+          x0 = Math.min(x0, qx); x1 = Math.max(x1, qx); z0 = Math.min(z0, qz); z1 = Math.max(z1, qz);
+        }
+        p._bb = { w: x1 - x0, h: z1 - z0 };
+      }
+      // a long north-south strip (the Greenway) reads along its length, off the cross streets
+      const tall = !v.rot && p._bb && p._bb.h > p._bb.w * 2.6 && p._bb.w * s < w;
+      if (tall) {
+        if (!free(_p.x - 8, _p.y - w / 2, 16, w)) continue;
+        g.save();
+        g.translate(_p.x, _p.y);
+        g.rotate(-Math.PI / 2);
+        g.fillText(p.name, 0, 0);
+        g.restore();
+        continue;
+      }
       // keep park names on grass, not over ponds, so every park label reads the same
       let ok = false;
-      for (const dy of [0, -16, 16, -30, 30]) {
+      for (const dy of [0, -16, 16, -30, 30, -44, 44]) {
         const y = _p.y + dy;
-        if (overWater(_p.x - w / 2, y) || overWater(_p.x + w / 2, y) || overWater(_p.x, y)) continue;
-        if (!free(_p.x - w / 2, y - 8, w, 16)) continue;
+        let wet = false;
+        for (const fx of [-0.5, -0.25, 0, 0.25, 0.5]) for (const fy of [-6, 0, 6]) if (!wet && overWater(_p.x + fx * w, y + fy)) wet = true;
+        if (wet) continue;
+        if (!free(_p.x - w / 2 - 3, y - 9, w + 6, 18)) continue;
         _p.y = y;
         ok = true;
         break;
@@ -539,50 +613,61 @@ export function drawLabels(g, data, v, pal, opt = {}) {
     }
   }
 
-  // streets along their longest visible segment
+  // streets along their longest straight runs; full name first, short form ("Tremont St") if it only fits that way
   if (s > 0.5) {
     const fs = Math.round(Math.max(12, Math.min(14.5, 12 + s * 0.9) * (opt.labelScale || 1)));
     g.font = `600 ${fs}px Inter, system-ui, sans-serif`;
     const used = new Map(); // name -> placed spots (one label per name unless far apart)
     g.textAlign = 'center';
     g.lineJoin = 'round';
+    const widthOf = new Map();
+    const tw = (t) => {
+      let w = widthOf.get(t);
+      if (w == null) widthOf.set(t, (w = g.measureText(t).width + 14));
+      return w;
+    };
     for (const st of data.streets) {
       if (st.cls === 'lane' && s < 1.6) continue;
       if (st.cls === 'street' && s < 0.42) continue;
-      // candidate: midpoint of each segment long enough for the text
-      const tw = g.measureText(st.name).width + 16;
-      let placed = 0;
-      const maxPer = s > 1.6 ? 3 : 1;
+      const maxPer = s > 1.6 ? 3 : st.cls === 'highway' || st.cls === 'boulevard' ? 2 : 1;
       const spots = used.get(st.name) || [];
       if (spots.length >= maxPer) continue;
-      for (let i = 1; i < st.pts.length && spots.length < maxPer; i++) {
-        const a = st.pts[i - 1], b = st.pts[i];
-        const len = Math.hypot(b.x - a.x, b.z - a.z) * s;
-        if (len < tw * 1.3) continue;
-        const segs = Math.max(1, Math.floor(len / Math.max(520, tw * 3)));
+      const short = abbrStreet(st.name);
+      for (const run of streetRuns(st)) {
+        if (spots.length >= maxPer) break;
+        const a = run.a, b = run.b;
+        const len = run.len * s;
+        let text = st.name;
+        if (len < tw(text) * 1.15) text = short;
+        if (len < tw(text) * 1.1) continue;
+        const w = tw(text);
+        const segs = Math.max(1, Math.floor(len / Math.max(520, w * 3)));
         for (let k = 0; k < segs && spots.length < maxPer; k++) {
-          const t = (k + 0.5) / segs;
-          project(v, a.x + (b.x - a.x) * t, a.z + (b.z - a.z) * t, _p);
-          if (!onScreen(_p.x, _p.y, -Math.max(10, m))) continue;
-          let ang = Math.atan2(b.z - a.z, b.x - a.x) + v.rot;
-          if (ang > Math.PI / 2) ang -= Math.PI;
-          if (ang < -Math.PI / 2) ang += Math.PI;
-          const bw = Math.abs(Math.cos(ang)) * tw + Math.abs(Math.sin(ang)) * fs;
-          const bh = Math.abs(Math.sin(ang)) * tw + Math.abs(Math.cos(ang)) * fs;
-          if (spots.some((q) => Math.hypot(q.x - _p.x, q.y - _p.y) < Math.max(420, v.w * 0.4))) continue;
-          if (!free(_p.x - bw / 2, _p.y - bh / 2, bw, bh)) continue;
-          spots.push({ x: _p.x, y: _p.y });
-          used.set(st.name, spots);
-          g.save();
-          g.translate(_p.x, _p.y);
-          g.rotate(ang);
-          g.strokeStyle = opt.streetHalo || 'rgba(255,252,243,0.9)';
-          g.lineWidth = 3.5;
-          g.strokeText(st.name, 0, 0.5);
-          g.fillStyle = opt.streetColor || '#4a4232';
-          g.fillText(st.name, 0, 0.5);
-          g.restore();
-          placed++;
+          // try the middle of the run first, then a little either side
+          for (const t0 of [0.5, 0.32, 0.68]) {
+            const t = (k + t0) / segs;
+            project(v, a.x + (b.x - a.x) * t, a.z + (b.z - a.z) * t, _p);
+            if (!onScreen(_p.x, _p.y, -Math.max(10, m))) continue;
+            let ang = Math.atan2(b.z - a.z, b.x - a.x) + v.rot;
+            if (ang > Math.PI / 2) ang -= Math.PI;
+            if (ang < -Math.PI / 2) ang += Math.PI;
+            const bw = Math.abs(Math.cos(ang)) * w + Math.abs(Math.sin(ang)) * fs;
+            const bh = Math.abs(Math.sin(ang)) * w + Math.abs(Math.cos(ang)) * fs;
+            if (spots.some((q) => Math.hypot(q.x - _p.x, q.y - _p.y) < Math.max(420, v.w * 0.4))) break;
+            if (!free(_p.x - bw / 2, _p.y - bh / 2, bw, bh)) continue;
+            spots.push({ x: _p.x, y: _p.y });
+            used.set(st.name, spots);
+            g.save();
+            g.translate(_p.x, _p.y);
+            g.rotate(ang);
+            g.strokeStyle = opt.streetHalo || 'rgba(255,252,243,0.92)';
+            g.lineWidth = 3.5;
+            g.strokeText(text, 0, 0.5);
+            g.fillStyle = opt.streetColor || '#3f3726';
+            g.fillText(text, 0, 0.5);
+            g.restore();
+            break;
+          }
         }
       }
     }

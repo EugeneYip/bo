@@ -2,7 +2,7 @@
 // geometry (see maprender.js) in the full map's cream language. Street name sits above it,
 // health/stamina bars below.
 
-import { drawBase, poiSprite, drawObjective, drawWaypoint, drawPlayerArrow, PAL_MINI } from './maprender.js';
+import { drawBase, poiSprite, drawObjective, drawWaypoint, drawPlayerArrow, PAL_MINI, streetRuns, abbrStreet } from './maprender.js';
 import { frag, setText, setStyle, toggleClass, clamp } from './util.js';
 import { ICONS } from './brand.js';
 
@@ -20,6 +20,10 @@ export function createMinimap(ui, ctx, parent) {
   const hpBar = meters.querySelector('.hp i'), stBar = meters.querySelector('.st i');
 
   let size = 0, dpr = 1, range = 120;
+  const widthOf = new Map();
+  let lastNames = new Set();
+  const cand = [];
+  const boxes = [];
   const view = { cx: 0, cz: 0, scale: 1, rot: 0, w: 0, h: 0, dpr: 1 };
   const P = { x: 0, y: 0 };
 
@@ -50,6 +54,84 @@ export function createMinimap(ui, ctx, parent) {
     P.x = size / 2 + (dx / d) * R;
     P.y = size / 2 + (dy / d) * R;
     return true;
+  }
+
+  /**
+   * Up to three street names inside the disc, upright along their roads: the longest visible
+   * straight runs win, with a bonus for names shown last frame so labels do not flicker.
+   */
+  function drawStreetNames(data, R, inner) {
+    const fs = Math.round(clamp(size * 0.064, 12, 14));
+    g.font = `600 ${fs}px Inter, system-ui, sans-serif`;
+    const rr = inner * 0.86, rr2 = rr * rr;
+    cand.length = 0;
+    for (const st of data.streets) {
+      if (st.cls === 'lane') continue;
+      const text = abbrStreet(st.name);
+      let tw = widthOf.get(text);
+      if (tw == null) widthOf.set(text, (tw = g.measureText(text).width + 10));
+      for (const run of streetRuns(st)) {
+        if (run.len * view.scale < tw) break; // runs are sorted longest first
+        toScreen(run.a.x, run.a.z);
+        const ax = P.x - R, ay = P.y - R;
+        toScreen(run.b.x, run.b.z);
+        const bx = P.x - R, by = P.y - R;
+        // clip the run to the inner circle
+        const dx = bx - ax, dy = by - ay;
+        const A = dx * dx + dy * dy, B = 2 * (ax * dx + ay * dy), C = ax * ax + ay * ay - rr2;
+        const disc = B * B - 4 * A * C;
+        if (disc <= 0 || A < 1) continue;
+        const sq = Math.sqrt(disc);
+        const t0 = Math.max(0, (-B - sq) / (2 * A)), t1 = Math.min(1, (-B + sq) / (2 * A));
+        const vis = (t1 - t0) * Math.sqrt(A);
+        if (vis < tw + 6) continue;
+        const tm = (t0 + t1) / 2;
+        let mx = ax + dx * tm, my = ay + dy * tm;
+        // keep the player arrow clear: slide along the run away from the center
+        if (mx * mx + my * my < 26 * 26) {
+          const ux = dx / Math.sqrt(A), uy = dy / Math.sqrt(A);
+          const side = mx * ux + my * uy >= 0 ? 1 : -1;
+          const shift = Math.min((vis - tw) / 2, 30);
+          mx += ux * shift * side;
+          my += uy * shift * side;
+        }
+        const score = vis + (lastNames.has(text) ? 60 : 0) + (st.cls === 'highway' || st.cls === 'boulevard' ? 25 : st.cls === 'avenue' ? 12 : 0);
+        cand.push({ text, tw, x: mx + R, y: my + R, ang: Math.atan2(dy, dx), score });
+        break;
+      }
+    }
+    cand.sort((a, b) => b.score - a.score);
+    boxes.length = 0;
+    boxes.push({ x: R - 16, y: R - 16, w: 32, h: 32 });
+    const shown = new Set();
+    for (const c of cand) {
+      if (shown.size >= 3) break;
+      if (shown.has(c.text)) continue;
+      let ang = c.ang;
+      if (ang > Math.PI / 2) ang -= Math.PI;
+      if (ang < -Math.PI / 2) ang += Math.PI;
+      const bw = Math.abs(Math.cos(ang)) * c.tw + Math.abs(Math.sin(ang)) * fs;
+      const bh = Math.abs(Math.sin(ang)) * c.tw + Math.abs(Math.cos(ang)) * fs;
+      const x0 = c.x - bw / 2, y0 = c.y - bh / 2;
+      let hit = false;
+      for (const b of boxes) if (x0 < b.x + b.w && x0 + bw > b.x && y0 < b.y + b.h && y0 + bh > b.y) hit = true;
+      if (hit) continue;
+      boxes.push({ x: x0, y: y0, w: bw, h: bh });
+      shown.add(c.text);
+      g.save();
+      g.translate(c.x, c.y);
+      g.rotate(ang);
+      g.textAlign = 'center';
+      g.textBaseline = 'middle';
+      g.lineJoin = 'round';
+      g.lineWidth = 3.5;
+      g.strokeStyle = 'rgba(250,245,232,0.95)';
+      g.strokeText(c.text, 0, 0.5);
+      g.fillStyle = '#3a3122';
+      g.fillText(c.text, 0, 0.5);
+      g.restore();
+    }
+    lastNames = shown;
   }
 
   const mm = {
@@ -93,6 +175,7 @@ export function createMinimap(ui, ctx, parent) {
       vg.addColorStop(1, 'rgba(40,28,8,0.2)');
       g.fillStyle = vg;
       g.fillRect(0, 0, size, size);
+      drawStreetNames(data, R, inner);
 
       // POIs (upright icons)
       const icon = Math.round(clamp(size * 0.075, 11, 18));

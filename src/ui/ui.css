@@ -247,7 +247,13 @@
 /* world-space objective / waypoint marker */
 .wf-wmark { position: absolute; left: 0; top: 0; display: none; will-change: transform; }
 .wf-wmark.on { display: block; }
-.wf-wmark.occ .dia { opacity: 0.45; transform: rotate(45deg) scale(0.8); }
+.wf-wmark.occ .dia { opacity: 0.35; transform: rotate(45deg) scale(0.75); }
+.wf-wmark .ring, .wf-wmark .stem { position: absolute; left: 0; top: 0; display: none; pointer-events: none; }
+.wf-wmark.anch .ring, .wf-wmark.anch .stem { display: block; }
+.wf-wmark .stem { left: -1px; top: 0.55em; width: 2px; background: linear-gradient(180deg, rgba(255, 244, 223, 0.95), rgba(210, 73, 58, 0.55) 70%, rgba(210, 73, 58, 0)); box-shadow: 0 0 6px rgba(210, 73, 58, 0.45); }
+.wf-wmark .ring { border-radius: 50%; border: 2px solid rgba(232, 92, 72, 0.95); background: radial-gradient(closest-side, rgba(210, 73, 58, 0.42), rgba(210, 73, 58, 0.12) 70%, rgba(210, 73, 58, 0)); box-shadow: 0 0 0 1px rgba(255, 244, 223, 0.55), 0 0 12px rgba(210, 73, 58, 0.55); }
+.wf-wmark.wp .ring { border-color: rgba(240, 199, 102, 0.95); background: radial-gradient(closest-side, rgba(240, 199, 102, 0.4), rgba(240, 199, 102, 0)); box-shadow: 0 0 0 1px rgba(255, 244, 223, 0.5), 0 0 12px rgba(240, 199, 102, 0.5); }
+.wf-wmark.wp .stem { background: linear-gradient(180deg, rgba(255, 244, 223, 0.95), rgba(240, 199, 102, 0.55) 70%, rgba(240, 199, 102, 0)); }
 .wf-wmark.occ .dia::after { display: none; }
 .wf-wmark.wp.occ .dia { transform: rotate(-45deg) scale(0.8); }
 .wf-wmark .dia { position: absolute; left: -0.42em; top: -0.42em; width: 0.84em; height: 0.84em; margin: 0; box-shadow: 0 0 0 0.16em var(--cream), 0 0.2em 0.6em rgba(0, 0, 0, 0.5); }
@@ -531,7 +537,7 @@
 .sw-route::before { content: ''; width: 1.2em; height: 0.42em; border-radius: 0.2em; background: #2a6fe0; box-shadow: 0 0 0 0.1em #fff, 0 0 0 0.16em rgba(20, 40, 80, 0.35); }
 .sw-waypoint::before { content: ''; width: 0.75em; height: 0.75em; background: var(--gold); border-radius: 50% 50% 50% 0; transform: rotate(-45deg); box-shadow: 0 0 0 0.12em var(--cream); }
 .sw-objective::before { content: ''; width: 0.62em; height: 0.62em; background: var(--brick-hi); transform: rotate(45deg); box-shadow: 0 0 0 0.13em var(--cream); }
-.sw-trail::before { content: ''; width: 1.2em; height: 0.2em; background: linear-gradient(90deg, rgba(214, 112, 90, 0.95) 0 60%, transparent 60%) 0 0 / 0.42em 100% repeat-x; }
+.sw-trail::before { content: ''; width: 1.25em; height: 0.3em; background: radial-gradient(circle, #c4473a 0 48%, transparent 52%) 0 0 / 0.42em 100% repeat-x; }
 .sw-transit::before { content: ''; width: 1.2em; height: 0.24em; background: linear-gradient(90deg, #d0402f 0 33%, #2f8f5b 33% 66%, #2f6db5 66%); }
 .sw-districts::before { content: ''; width: 1em; height: 0.8em; border: 1.5px dashed rgba(243, 234, 215, 0.7); }
 .wf-map-zoom { position: absolute; right: calc(var(--padR) + 0.8em); bottom: 5.4em; display: flex; flex-direction: column; gap: 0.5em; }
