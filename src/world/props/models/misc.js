@@ -101,28 +101,38 @@ export function buildGatePillar(lod = 0) {
   return k.build();
 }
 
-/** Curbside pile of tied plastic trash bags (about 1.1 x 0.7 m). */
+/** Curbside pile of tied plastic trash bags (about 1.2 x 0.8 m). */
 export function buildTrashBags(lod = 0) {
   const k = new Kit();
+  // x, z, radius, color, seed, lean
   const bags = [
-    [-0.32, 0.05, 0.3, 0x141516, 0.0], [0.08, -0.08, 0.34, 0x18191a, 1.1], [0.42, 0.12, 0.26, 0xd9d9d2, 2.3],
-    [-0.05, 0.22, 0.24, 0x1c1d1e, 3.4], [0.2, 0.15, 0.22, 0x101112, 4.6],
+    [-0.34, 0.06, 0.36, 0x121314, 0.0, 0.12], [0.12, -0.1, 0.4, 0x17181a, 1.1, -0.08], [0.5, 0.16, 0.3, 0xe2e2da, 2.3, 0.2],
+    [-0.02, 0.3, 0.29, 0x1b1c1e, 3.4, -0.15], [0.28, 0.36, 0.26, 0x2b4a2e, 4.6, 0.1],
   ];
   const n = lod === 0 ? bags.length : 3;
   for (let b = 0; b < n; b++) {
-    const [x, z, r, col, seed] = bags[b];
-    const g = new THREE.SphereGeometry(r, lod === 0 ? 10 : 6, lod === 0 ? 8 : 4);
+    const [x, z, r, col, seed, lean] = bags[b];
+    const g = new THREE.SphereGeometry(r, lod === 0 ? 14 : 7, lod === 0 ? 11 : 5);
     const p = g.attributes.position;
     for (let i = 0; i < p.count; i++) {
       const vx = p.getX(i), vy = p.getY(i), vz = p.getZ(i);
-      // lumpy, settled bag: flattened bottom, creases from a cheap deterministic wobble
-      const w = 1 + 0.12 * Math.sin(vx * 17 + seed) * Math.cos(vz * 13 + seed * 2) + 0.06 * Math.sin(vy * 23 + seed);
-      p.setXYZ(i, vx * w * 1.05, Math.max(vy * 0.85, -r * 0.55) * w, vz * w);
+      const u = vy / r; // -1 bottom .. 1 top
+      // sack: wide settled bottom, tapering shoulders gathered into the tied neck
+      const taper = u > 0.35 ? 1 - Math.pow((u - 0.35) / 0.65, 1.6) * 0.82 : 1 + (0.35 - u) * 0.12;
+      const crease = 1 + 0.07 * Math.sin(Math.atan2(vz, vx) * 5 + seed) * (1 - Math.abs(u)) + 0.04 * Math.sin(vy * 19 + seed);
+      const yy = (u < -0.55 ? -0.55 * r + (vy + 0.55 * r) * 0.35 : vy) * 1.05;
+      p.setXYZ(i, vx * taper * crease, yy, vz * taper * crease);
     }
     g.computeVertexNormals();
-    const bag = col > 0x808080 ? { color: col, rough: 0.55, metal: 0, grime: 0.7 } : { color: col, rough: 0.28, metal: 0, grime: 0.5 };
-    k.add(g, bag, T(x, r * 0.55, z));
-    if (lod === 0) k.add(new THREE.ConeGeometry(r * 0.22, r * 0.5, 5), bag, T(x, r * 1.25, z));
+    const bag = col > 0xc00000 ? { color: col, rough: 0.5, metal: 0, grime: 0.6 } : { color: col, rough: 0.2, metal: 0, grime: 0.45 };
+    const base = r * 0.55;
+    k.add(g, bag, T(x, base, z, [lean, seed, lean * 0.5]));
+    if (lod === 0) {
+      // twisted neck and the two tie ears
+      const ny = base + r * 1.08;
+      k.add(new THREE.CylinderGeometry(r * 0.05, r * 0.12, r * 0.28, 6), bag, T(x + lean * r * 0.9, ny, z, [lean, 0, 0]));
+      for (const s of [-1, 1]) k.add(new THREE.ConeGeometry(r * 0.08, r * 0.3, 5), bag, T(x + lean * r + s * r * 0.1, ny + r * 0.18, z, [lean, 0, s * 0.9]));
+    }
   }
   return k.build();
 }

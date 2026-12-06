@@ -124,13 +124,20 @@ export function planProps(ctx, opts = {}) {
   const viewKeep = Object.values(VIEWS)
     .map((v) => v.player || v.vehicle)
     .filter(Boolean)
-    .map((p) => ({ x: p.x, z: p.z, bx: Math.sin(p.heading || 0) * 6, bz: Math.cos(p.heading || 0) * 6 }));
+    .map((p) => ({ x: p.x, z: p.z, bx: Math.sin(p.heading || 0) * 6, bz: Math.cos(p.heading || 0) * 6, pad: 0 }));
+  // fixed-camera views: the near part of the frustum (6 m ahead of the lens) is kept wider
+  for (const v of Object.values(VIEWS)) {
+    if (!v.camera?.pos || !v.camera?.target) continue;
+    const [cx, , cz] = v.camera.pos, [tx, , tz] = v.camera.target;
+    const L = Math.hypot(tx - cx, tz - cz) || 1;
+    viewKeep.push({ x: cx, z: cz, bx: ((tx - cx) / L) * 6, bz: ((tz - cz) / L) * 6, pad: 1.0 });
+  }
   // fixed-camera views: nothing may stand where the lens is
   for (const v of Object.values(VIEWS)) if (v.camera?.pos) occ.add(v.camera.pos[0], v.camera.pos[2], 0.9);
   const nearView = (x, z, r = 3) =>
     viewKeep.some((v) => {
       const t = Math.max(0, Math.min(1, ((x - v.x) * v.bx + (z - v.z) * v.bz) / 36));
-      return Math.hypot(x - v.x - v.bx * t, z - v.z - v.bz * t) < r;
+      return Math.hypot(x - v.x - v.bx * t, z - v.z - v.bz * t) < r + v.pad;
     });
   const district = (x, z) => world.districtAt?.(x, z)?.id || null;
   const inPark = (x, z, ids = null) => PARKS.some((p) => (!ids || ids.includes(p.id)) && pointInPoly(x, z, p.poly));
@@ -443,20 +450,28 @@ export function planProps(ctx, opts = {}) {
             occ.add(x, z, 1.0);
           }
         }
-        if (i < pts.length - 1) ends.push({ x: b.x, z: b.z, tx, tz });
+        // both block ends, with the direction pointing into this block
+        ends.push({ x: a.x, z: a.z, tx, tz }, { x: b.x, z: b.z, tx: -tx, tz: -tz });
       }
     }
-    ends.sort((p, q) => Math.hypot(p.x - mallView.x, p.z - mallView.z) - Math.hypot(q.x - mallView.x, q.z - mallView.z));
-    ends.slice(0, 3).forEach((e, i) => {
-      const s = i === 1 ? 1 : -1; // set back into the block, alternating sides of the crossing
-      const x = e.x + e.tx * s * 9.5, z = e.z + e.tz * s * 9.5;
-      if (!occ.free(x, z, 1.2) || nearView(x, z, 2)) return;
+    // statue positions: 9.5 m into a block from a crossing, nearest to the mall view, one per crossing
+    const cand = ends.map((e) => ({ ...e, sx: e.x + e.tx * 9.5, sz: e.z + e.tz * 9.5 }));
+    cand.sort((p, q) => Math.hypot(p.sx - mallView.x, p.sz - mallView.z) - Math.hypot(q.sx - mallView.x, q.sz - mallView.z));
+    const usedX = [];
+    let placedStatues = 0;
+    for (const e of cand) {
+      if (placedStatues >= 3) break;
+      if (usedX.some((u) => Math.hypot(u.x - e.x, u.z - e.z) < 20)) continue;
+      const x = e.sx, z = e.sz;
+      if (!occ.free(x, z, 1.2) || nearView(x, z, 2) || nearIntersection(x, z, 4)) continue;
+      usedX.push({ x: e.x, z: e.z });
+      placedStatues++;
       const y = walkY(x, z);
-      const rot = faceRot(-e.tx * s, -e.tz * s); // looks toward the cross street
+      const rot = faceRot(-e.tx, -e.tz); // looks toward the cross street
       put('statue', x, y, z, rot);
       box(x, y + 1.2, z, 0.95, 1.4, 0.95, rot);
       occ.add(x, z, 1.4);
-    });
+    }
   }
 
   // ---------------------------------------------------------------- intersections: names, stops, corner furniture
