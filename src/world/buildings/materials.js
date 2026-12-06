@@ -294,6 +294,8 @@ uniform vec3 uGroundRefl;
 uniform vec3 uOppColor;
 uniform vec3 uSunDir;
 
+float bandCov(float e, float h, float w) { return clamp((min(e + 0.5 * w, h) - max(e - 0.5 * w, -h)) / w, 0.0, 1.0); }
+float wh(vec2 p) { p = fract(p * vec2(443.897, 441.423)); p += dot(p, p.yx + 19.19); return fract((p.x + p.y) * p.x); }
 float wn(vec2 p) {
   vec2 i = floor(p), f = fract(p);
   f = f * f * (3.0 - 2.0 * f);
@@ -306,8 +308,6 @@ vec3 bloomC(float t) {
   if (t < 0.8) return vec3(0.68, 0.16, 0.15);
   return vec3(0.55, 0.4, 0.7);
 }
-float bandCov(float e, float h, float w) { return clamp((min(e + 0.5 * w, h) - max(e - 0.5 * w, -h)) / w, 0.0, 1.0); }
-float wh(vec2 p) { p = fract(p * vec2(443.897, 441.423)); p += dot(p, p.yx + 19.19); return fract((p.x + p.y) * p.x); }
 vec3 wallPalette(float t) {
   if (t < 0.18) return vec3(0.80, 0.74, 0.62);
   if (t < 0.34) return vec3(0.84, 0.83, 0.79);
