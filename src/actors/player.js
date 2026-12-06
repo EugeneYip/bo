@@ -9,7 +9,7 @@ import { createSkinnedHumanMaterial } from './humanmat.js';
 import {
   Pose, animRig, locomotion, gaitParams, blendPose, applyLook, clamp, smooth,
   clipPhone, clipCall, clipTalk, clipWave, clipCoffee, clipPhoto, clipSit, clipDrive, clipAir,
-  clipDown, clipGetUp, clipEnterVehicle, UPPER_MASK, ARMS_MASK, RIGHT_ARM_MASK,
+  clipDown, clipGetUp, clipEnterVehicle, clipPockets, clipCrossed, UPPER_MASK, ARMS_MASK, RIGHT_ARM_MASK,
 } from './anim.js';
 
 // The player: a procedural, skinned protagonist (navy field jacket, jeans, white sneakers) on the
@@ -132,6 +132,7 @@ export async function createPlayer(ctx) {
       player.position.set(x, y, z);
       player.heading = heading;
       player.velocity.set(0, 0, 0);
+      anim.stillT = 0;
       rigidBody.setNextKinematicTranslation({ x, y: y + halfHeight + radius, z });
       rigidBody.setTranslation({ x, y: y + halfHeight + radius, z }, true);
       object.position.copy(player.position);
@@ -396,6 +397,24 @@ export async function createPlayer(ctx) {
     if (anim.air > 0.01) {
       clipAir(tmp, ar, player.velocity.y, anim.idleT);
       blendPose(pose, pose, tmp, anim.air);
+    }
+    // idle stances while standing still: hands in pockets, a free look around, arms folded,
+    // one hand in a pocket (cycled, cross-faded)
+    const still = v < 0.05 && player.grounded && !action && anim.air < 0.05;
+    anim.stillT = still ? (anim.stillT || 0) + dt : 0;
+    {
+      const cyc = 10, k = anim.stillT - 0.3;
+      if (k > 0) {
+        const ph = k % cyc, vi = Math.floor(k / cyc) % 4;
+        const w = smooth(0, 0.6, ph) * (1 - smooth(cyc - 0.6, cyc, ph));
+        if (vi !== 1 && w > 0.001) {
+          over.copy(pose);
+          if (vi === 0) clipPockets(over, anim.idleT, 0);
+          else if (vi === 2) clipCrossed(over, anim.idleT);
+          else clipPockets(over, anim.idleT, 0, 1);
+          blendPose(pose, pose, over, w, ARMS_MASK);
+        }
+      }
     }
     // actions
     if (action) {

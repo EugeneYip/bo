@@ -423,7 +423,7 @@ export function locomotion(pose, ar, st) {
       const s = (t - D) / (1 - D);
       const e = 0.5 - 0.5 * Math.cos(Math.PI * s);
       z = (0.5 - e) * D * S;
-      lift = Math.pow(Math.sin(Math.PI * Math.min(1, s * 1.08)), 0.9) * lerp(0.075, 0.2 + 0.08 * sprint, run) * H * smooth(0.3, 1.3, v);
+      lift = Math.pow(Math.sin(Math.PI * Math.min(1, s * 1.08)), 1.1) * lerp(0.075, 0.155 + 0.025 * sprint, run) * H * smooth(0.3, 1.3, v);
       pitch = lerp(-lerp(0.5, 0.9, run), lerp(0.22, 0.0, run), smooth(0.1, 0.85, s));
       toe = (1 - smooth(0, 0.35, s)) * 0.3;
     }
@@ -458,8 +458,9 @@ export function locomotion(pose, ar, st) {
   pose.e(B.hips, -0.02 * run, pelvisYaw, roll + shift * 1.5);
   // spine counter-rotation, lean
   const twist = -pelvisYaw * 0.85;
-  pose.e(B.spine, -lean * 0.45 + breathe * 0.006 * idle, twist, -roll * 0.6 - (st.turnLean || 0) * 0.5 - shift * 1.3);
-  pose.e(B.chest, -lean * 0.45 - breathe * 0.012 * idle - (style.slouch || 0), twist + shift * 0.6, -roll * 0.3 - shift * 0.7);
+  const armYaw = Math.cos(2 * Math.PI * phi) * lerp(0.04, 0.11, run) * move; // shoulders follow the forward arm
+  pose.e(B.spine, -lean * 0.45 + breathe * 0.006 * idle, twist + armYaw * 0.4, -roll * 0.6 - (st.turnLean || 0) * 0.5 - shift * 1.3);
+  pose.e(B.chest, -lean * 0.45 - breathe * 0.012 * idle - (style.slouch || 0), twist + shift * 0.6 + armYaw * 0.7, -roll * 0.3 - shift * 0.7);
   pose.e(B.neck, lean * 0.35 + (style.slouch || 0) * 0.6 + (style.stoop || 0) * 0.4, -twist * 0.6 + glance * 0.4, roll * 0.3);
   pose.e(B.head, lean * 0.3 + (style.slouch || 0) * 0.4 + (style.stoop || 0) * 0.5 + nod, -twist * 0.5 + glance * 0.6, roll * 0.3 - shift * 0.8);
   // ---- arms
@@ -512,9 +513,46 @@ export function clipTalk(pose, t, seed = 0) {
   pose.e(B.chest, -0.02, 0.05 * a, 0);
 }
 export function clipListen(pose, t, seed = 0) {
-  setArm(pose, 1, 0.05, 0.12, 0.3, 0.3, 0, 0.3);
-  setArm(pose, -1, 0.05, 0.12, 0.3, 0.3, 0, 0.3);
+  const v = Math.floor(Math.abs(seed) * 7.3) % 3;
+  if (v === 0) clipPockets(pose, t, 0);
+  else if (v === 1) clipCrossed(pose, t);
+  else {
+    clipPockets(pose, t, 0, 1);
+    setArm(pose, -1, 0.06, 0.1, 0.42, -0.3, 0.12, 0.15, 0, 0.1);
+  }
   pose.e(B.head, -0.03 + 0.04 * Math.max(0, Math.sin(t * 1.9 + seed)), 0.05 * Math.sin(t * 0.4 + seed), 0.06);
+}
+/** Hands in the front trouser pockets (jacket = 1: in the coat's side pockets). only: 1 right, -1 left. */
+export function clipPockets(pose, t, jacket = 0, only = 0) {
+  const b = Math.sin(t * 0.7) * 0.025;
+  for (const side of [-1, 1]) {
+    if (only && side !== only) continue;
+    if (jacket) setArm(pose, side, -0.3 + b * side, 0.4, 1.36, 0.22, 0.1, 0.55, 0.02, 0.7);
+    else setArm(pose, side, -0.21 + b * side, 0.3, 1.25, 0.07, 0.25, 0.55, 0.03, 0.76);
+  }
+}
+/** Arms folded across the chest. */
+export function clipCrossed(pose, t) {
+  const b = Math.sin(t * 0.9) * 0.02;
+  setArm(pose, 1, 0.375 + b, -0.156, 1.652, -0.627, 0.1, 0.45, 0.04, 1.252);
+  setArm(pose, -1, 0.303 + b, -0.059, 1.689, 0.225, 0.1, 0.45, 0.04, 1.385);
+  pose.e(B.chest, 0.03, 0, 0);
+}
+/** Hands clasped behind the back (strollers, elders). */
+export function clipBehind(pose, t) {
+  setArm(pose, 1, -0.353, 0.15, 1.066, 1.596, 0.1, 0.5, 0.02, 1.5);
+  setArm(pose, -1, -0.353, 0.15, 1.066, 1.596, 0.1, 0.5, 0.02, 1.5);
+  pose.e(B.chest, 0.02, 0, 0);
+  pose.e(B.head, 0.04, Math.sin(t * 0.3) * 0.2, 0);
+}
+/** Seated pigeon feeding: dip into the bag on the lap, toss crumbs forward every few seconds. */
+export function clipFeed(pose, t) {
+  const c = (t % 3.2) / 3.2;
+  const toss = smooth(0.55, 0.7, c) * (1 - smooth(0.75, 0.95, c));
+  setArm(pose, 1, lerp(0.55, 0.95, toss), lerp(0.12, 0.2, toss), lerp(1.2, 0.45, toss), lerp(0.9, 0.3, toss), lerp(0.4, -0.3, toss), lerp(0.7, 0.05, toss), 0, 0.3);
+  setArm(pose, -1, 0.6, 0.12, 1.25, 1.0, 0.3, 0.6, 0, 0.35);
+  pose.e(B.neck, -0.18, 0, 0);
+  pose.e(B.head, -0.22 + 0.1 * toss, Math.sin(t * 0.4) * 0.25, 0);
 }
 export function clipWave(pose, t) {
   setArm(pose, 1, 0.35, 1.45, 1.55, 1.2, -0.1, 0.05);

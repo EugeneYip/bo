@@ -21,6 +21,7 @@ function hairlineY(x, z, style) {
   else if (a < 1.75) y = 0.072 + 0.012 * smoothstep(1.35, 1.75, a); // over the ear
   else y = 0.084 - 0.095 * smoothstep(1.75, 2.6, a); // behind the ear -> nape
   if (style === 'balding') y = Math.max(y, a < 1.9 ? 0.155 - 0.05 * smoothstep(1.2, 1.9, a) : y);
+  if (a < 1.3) y -= (0.0045 * Math.max(0, Math.sin(a * 11 + 0.7)) + 0.0025 * Math.max(0, Math.sin(a * 23 + 2.1))) * (1 - smoothstep(0.9, 1.3, a));
   return y;
 }
 
@@ -33,7 +34,7 @@ export function buildHead(spec, lod = 0) {
   const H0 = rig.v(B.head);
   const f = spec.sex === 'f';
   const hero = lod === 'hero';
-  const h = hero ? 0.0045 : [0.0115, 0.02, 0.04][lod];
+  const h = hero ? 0.0042 : [0.0105, 0.02, 0.04][lod];
   const S = f ? 0.95 : 1;
   // ---- skull & face (head-local, metres)
   const P = [];
@@ -92,7 +93,18 @@ export function buildHead(spec, lod = 0) {
   // ---- hair
   const style = spec.hair;
   const top = ellipsoid(0, 0.15 * S, -0.008, 0.068 * S, 0.05 * S, 0.084 * S);
-  const shell = (o) => (x, y, z) => smin(cranium(x, y, z), top(x, y, z), 0.04) - o;
+  const clumpAmp = hero ? 0.0024 : lod === 0 ? 0.0012 : 0;
+  const clumps = (x, y, z, vertical) => {
+    if (!clumpAmp) return 0;
+    const u = vertical ? Math.atan2(x, z) * 30 : Math.atan2(x, y - 0.02) * 21;
+    const w = u + 1.6 * noise3(x * 45, y * 45, z * 45);
+    const r = 1 - Math.abs(Math.sin(w));
+    return clumpAmp * (0.5 - r * r);
+  };
+  const shell = (o, vertical = false) => (x, y, z) => {
+    const taper = smoothstep(0.0, 0.024, y - hairlineY(x, z, style));
+    return smin(cranium(x, y, z), top(x, y, z), 0.04) - o * (0.25 + 0.75 * taper) + clumps(x, y, z, vertical) * taper;
+  };
   const mask = (x, y, z, st = style) => hairlineY(x, z, st) - y;
   const noisy = (x, y, z, amp, fq) => amp * noise3(x * fq, y * fq, z * fq);
   const hairLayers = [];
@@ -117,7 +129,7 @@ export function buildHead(spec, lod = 0) {
     const len = style === 'long' ? 0.22 : 0.1;
     const back = ellipsoid(0, 0.07 - len * 0.5, 0.045, 0.085 * S, 0.12 + len * 0.5, 0.075 * S);
     const sides = [ellipsoid(-0.072 * S, 0.06 - len * 0.35, 0.0, 0.026, 0.09 + len * 0.4, 0.06), ellipsoid(0.072 * S, 0.06 - len * 0.35, 0.0, 0.026, 0.09 + len * 0.4, 0.06)];
-    const s1 = shell(0.011);
+    const s1 = shell(0.011, true);
     const bangs = style === 'bob' ? ellipsoid(0, 0.135, -0.075, 0.06, 0.028, 0.03) : null;
     add((x, y, z) => {
       let d = Math.max(s1(x, y, z), mask(x, y, z) - 0.008);
@@ -146,7 +158,7 @@ export function buildHead(spec, lod = 0) {
   }
   // headwear
   if (style === 'cap') {
-    const crown = shell(0.015);
+    const crown = (x, y, z) => smin(cranium(x, y, z), top(x, y, z), 0.04) - 0.015;
     const brim = ellipsoid(0, 0.124 * S, -0.128 * S, 0.074, 0.0065, 0.068, 0.12);
     const capD = (x, y, z) => {
       const c = Math.max(crown(x, y, z), 0.104 - 0.2 * z - y);
