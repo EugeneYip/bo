@@ -42,7 +42,7 @@ export const VIEWS = {
   // [buildings] views
   bld_beaconhill_facade: { camera: { pos: [113, 1.8, -278.4], target: [122, 7, -268] }, time: 15.5 },
   bld_fidi_canyon: { camera: { pos: [620, 2.2, -62], target: [621, 62, 40] }, time: 16.0 },
-  bld_newbury_storefronts: { camera: { pos: [-689, 1.7, 32.3], target: [-667, 2.9, 29.2] }, time: 16.5 },
+  bld_newbury_storefronts: { camera: { pos: [-671, 1.7, 33.4], target: [-648, 2.7, 29.6] }, time: 16.5 },
   // [/buildings]
   // [landmarks] views
   lm_statehouse_close: { camera: { pos: [52, 3, -146], target: [75, 21, -196], fov: 58 }, time: 16.6 },
