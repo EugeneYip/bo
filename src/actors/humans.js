@@ -47,6 +47,10 @@ export const HEAD_ARCHETYPES = [
   { sex: 'f', hair: 'beanie' },
 ];
 
+// far LOD shares a handful of heads: index into HEAD_ARCHETYPES -> representative
+export const FAR_HEADS = [0, 6, 8, 10];
+const FAR_OF = HEAD_ARCHETYPES.map((h) => (h.sex === 'm' ? (h.hair === 'cap' || h.hair === 'beanie' ? 1 : 0) : ['bun', 'bob', 'beanie'].includes(h.hair) ? 3 : 2));
+
 let _lib = null;
 let _player = null;
 
@@ -136,11 +140,14 @@ function startLibrary() {
   const heads0 = HEAD_ARCHETYPES.map((s) => geo(pool.run('head', s, 0)));
   const bodies1 = BODY_ARCHETYPES.map((s) => geo(pool.run('body', s, 1)));
   const heads1 = HEAD_ARCHETYPES.map((s) => geo(pool.run('head', s, 1)));
-  _lib = Promise.all([Promise.all(bodies0), Promise.all(bodies1), Promise.all(heads0), Promise.all(heads1)]).then(([b0, b1, h0, h1]) => {
+  const bodies2 = BODY_ARCHETYPES.map((s) => geo(pool.run('body', s, 2)));
+  const heads2 = FAR_HEADS.map((i) => geo(pool.run('head', HEAD_ARCHETYPES[i], 2)));
+  _lib = Promise.all([bodies0, bodies1, bodies2, heads0, heads1, heads2].map((a) => Promise.all(a))).then(([b0, b1, b2, h0, h1, h2]) => {
     pool.dispose();
     return {
-      bodies: BODY_ARCHETYPES.map((spec, i) => ({ spec, rig: makeRig(spec.type), lod: [b0[i], b1[i]] })),
-      heads: HEAD_ARCHETYPES.map((spec, i) => ({ spec, lod: [h0[i], h1[i]] })),
+      bodies: BODY_ARCHETYPES.map((spec, i) => ({ spec, rig: makeRig(spec.type), lod: [b0[i], b1[i], b2[i]] })),
+      heads: HEAD_ARCHETYPES.map((spec, i) => ({ spec, lod: [h0[i], h1[i]], far: FAR_OF[i] })),
+      farHeads: h2,
     };
   });
 }

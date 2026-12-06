@@ -52,7 +52,36 @@ export function createCrowdRenderer(scene, lib, maxRows, opts = {}) {
 
   const bodyMeshes = lib.bodies.map((b) => b.lod.map((g, lod) => makeMesh(g, matFor(b.spec.type), lod, `crowd_${b.spec.id}_${lod}`)));
   const headMeshes = lib.heads.map((h, i) => h.lod.map((g, lod) => makeMesh(g, headMat, lod, `crowd_head${i}_${lod}`)));
-  const all = [...bodyMeshes.flat(), ...headMeshes.flat()];
+  const farHeads = lib.farHeads.map((g, i) => makeMesh(g, headMat, 2, `crowd_farhead${i}`));
+  const all = [...bodyMeshes.flat(), ...headMeshes.flat(), ...farHeads];
+
+  // contact shadows: one soft blob per character, a single instanced draw
+  const blobTex = (() => {
+    const N = 64, d = new Uint8Array(N * N * 4);
+    for (let y = 0; y < N; y++) {
+      for (let x = 0; x < N; x++) {
+        const u = (x + 0.5) / N * 2 - 1, v = (y + 0.5) / N * 2 - 1;
+        const r = Math.sqrt(u * u + v * v);
+        const a = Math.max(0, 1 - r);
+        d[(y * N + x) * 4 + 3] = Math.round(255 * a * a * (3 - 2 * a));
+      }
+    }
+    const t = new THREE.DataTexture(d, N, N, THREE.RGBAFormat);
+    t.magFilter = t.minFilter = THREE.LinearFilter;
+    t.needsUpdate = true;
+    return t;
+  })();
+  const blobGeo = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
+  const blobMat = new THREE.MeshBasicMaterial({ color: 0x000000, map: blobTex, transparent: true, opacity: 0.5, depthWrite: false, toneMapped: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
+  const blobs = new THREE.InstancedMesh(blobGeo, blobMat, maxRows + 2);
+  blobs.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+  blobs.frustumCulled = false;
+  blobs.count = 0;
+  blobs.renderOrder = 1;
+  blobs.name = 'crowd_contact_shadows';
+  group.add(blobs);
+  const _bm = new THREE.Matrix4();
+  let nb = 0;
 
   return {
     tex,
@@ -63,12 +92,20 @@ export function createCrowdRenderer(scene, lib, maxRows, opts = {}) {
     boneOffset: (row) => (row * ROW_W + ROW.BONES) * 4,
     begin() {
       for (const m of all) m.n = 0;
+      nb = 0;
     },
     add(row, body, head, lod) {
       const b = bodyMeshes[body][lod];
       b.rows[b.n++] = row;
-      const h = headMeshes[head][lod];
+      const h = lod < 2 ? headMeshes[head][lod] : farHeads[lib.heads[head].far];
       h.rows[h.n++] = row;
+    },
+    /** Contact shadow at the feet: elliptical blob (sx across, sz along the heading). */
+    blob(x, y, z, heading, sx, sz) {
+      if (nb >= maxRows + 2) return;
+      const c = Math.cos(heading), s = Math.sin(heading);
+      _bm.set(c * sx, 0, s * sz, x, 0, 1, 0, y + 0.012, -s * sx, 0, c * sz, z, 0, 0, 0, 1);
+      blobs.setMatrixAt(nb++, _bm);
     },
     end(rowsUsed) {
       let tris = 0, calls = 0;
@@ -84,6 +121,8 @@ export function createCrowdRenderer(scene, lib, maxRows, opts = {}) {
           calls++;
         }
       }
+      blobs.count = nb;
+      if (nb) blobs.instanceMatrix.needsUpdate = true;
       if (rowsUsed > 0) {
         // upload only the rows in use
         tex.needsUpdate = true;
@@ -101,6 +140,9 @@ export function createCrowdRenderer(scene, lib, maxRows, opts = {}) {
       headMat.mat.dispose();
       headMat.depth.dispose();
       tex.dispose();
+      blobGeo.dispose();
+      blobMat.dispose();
+      blobTex.dispose();
     },
   };
 }

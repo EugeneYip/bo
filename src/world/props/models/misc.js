@@ -7,18 +7,33 @@ const iron = S.ironBlack;
 
 /** Fence panel spanning x in [-1.2, 1.2] (scale x per instance), spear-top pickets on a granite curb. */
 export const FENCE_PANEL = 2.4;
-export function buildFencePanel(lod = 0) {
+// variant 0: true panel (slightly uneven picket spacing); variant 1: old, repaired panel with a
+// bent picket, a lost spear, a replacement picket and a sagging top rail.
+const PICKET_JITTER = [0.01, -0.012, 0.006, 0.014, -0.004, -0.01, 0.012, -0.015, 0.003, 0.009, -0.007, 0.015, -0.011, 0.004, -0.002, 0.011, -0.013, 0.007];
+export function buildFencePanel(lod = 0, variant = 0) {
   const k = new Kit();
   const L = FENCE_PANEL;
-  k.boxB(L, 0.4, 0.34, surf(S.granite, { color: 0x9c9a95 }), 0, -0.2, 0);
+  const worn = variant === 1;
+  k.boxB(L, 0.4, 0.34, surf(S.graniteBlock, { color: 0xa19e98 }), 0, -0.2, 0);
   const ry = lod === 2 ? [0.32, 1.02] : [0.3, 0.98];
-  for (const y of ry) k.box(L, 0.045, 0.03, iron, 0, y, 0);
+  for (const y of ry) {
+    if (worn && y > 0.9 && lod === 0) {
+      k.box(L / 2, 0.045, 0.03, iron, -L / 4, y, 0);
+      k.box(L / 2, 0.045, 0.03, iron, L / 4, y - 0.02, 0, [0, 0, -0.016]);
+    } else k.box(L, 0.045, 0.03, iron, 0, y, 0);
+  }
   const n = lod === 0 ? 18 : lod === 1 ? 12 : 8;
+  const rust = surf(iron, { color: 0x3a2f28, rough: 0.7 });
   for (let i = 0; i < n; i++) {
-    const x = -L / 2 + (L / n) * (i + 0.5);
+    const x = -L / 2 + (L / n) * (i + 0.5) + (lod === 0 ? PICKET_JITTER[i % PICKET_JITTER.length] * (variant ? 1.0 : 0.7) : 0);
     const pw = lod === 0 ? 0.022 : 0.03;
-    k.box(pw, 0.98, pw, iron, x, 0.2 + 0.49, 0);
-    if (lod === 0) k.add(new THREE.ConeGeometry(0.03, 0.12, 4).rotateY(Math.PI / 4), iron, T(x, 1.24, 0));
+    const bent = worn && lod === 0 && i === 11;
+    const replaced = worn && lod === 0 && i === 4;
+    const lost = worn && lod === 0 && i === 15;
+    const top = bent ? 1.238 : 1.24;
+    k.box(pw, 0.98, pw, replaced ? rust : iron, x, 0.2 + 0.49, 0, bent ? [0.09, 0, 0.07] : null);
+    if (lost) continue;
+    if (lod === 0) k.add(new THREE.ConeGeometry(0.03, 0.12, 4).rotateY(Math.PI / 4), replaced ? rust : iron, T(x - (bent ? 0.038 : 0), top, bent ? 0.049 : 0, bent ? [0.09, 0, 0.07] : null));
     else if (lod === 1) k.add(new THREE.ConeGeometry(0.035, 0.1, 3), iron, T(x, 1.22, 0));
   }
   if (lod === 0) {
@@ -28,6 +43,24 @@ export function buildFencePanel(lod = 0) {
       k.torus(0.045, 0.008, iron, 3, 10, x, 0.38, 0, null);
     }
   }
+  return k.build();
+}
+
+/** Wrought-iron gate leaf (1.5 m) hinged at x = 0, extending along +x; swung open per instance. */
+export function buildGateLeaf(lod = 0) {
+  const k = new Kit();
+  const L = 1.5;
+  for (const y of [0.15, 0.55, 1.45]) k.box(L, 0.045, 0.035, iron, L / 2, y, 0);
+  k.boxB(0.06, 1.7, 0.06, iron, 0.03, 0.05, 0);
+  k.boxB(0.05, 1.55, 0.05, iron, L - 0.03, 0.05, 0);
+  const n = lod === 0 ? 12 : 6;
+  for (let i = 1; i < n; i++) {
+    const x = (L / n) * i;
+    const top = 1.55 + Math.sin((i / n) * Math.PI) * 0.22; // arched top line
+    k.box(0.02, top - 0.12, 0.02, iron, x, 0.12 + (top - 0.12) / 2, 0);
+    if (lod === 0) k.add(new THREE.ConeGeometry(0.028, 0.1, 4).rotateY(Math.PI / 4), iron, T(x, top + 0.04, 0));
+  }
+  if (lod === 0) for (let i = 1; i < n; i += 2) k.torus(0.07, 0.01, iron, 3, 12, (L / n) * (i + 0.5), 1.0, 0, null);
   return k.build();
 }
 
@@ -41,15 +74,30 @@ export function buildFencePost(lod = 0) {
   return k.build();
 }
 
-/** Granite gate pillar with a cap (park entrances). */
+/** Granite gate pier (park entrances): ashlar shaft, moulded base and cap, ball finial. */
 export function buildGatePillar(lod = 0) {
   const k = new Kit();
-  const g = surf(S.granite, { color: 0xa5a39e });
-  k.boxB(0.75, 0.3, 0.75, g, 0, -0.15, 0);
-  k.boxB(0.62, 2.0, 0.62, g, 0, 0.15, 0);
-  k.boxB(0.78, 0.14, 0.78, surf(g, { color: 0xa59f95 }), 0, 2.15, 0);
-  k.add(new THREE.ConeGeometry(0.5, 0.28, 4).rotateY(Math.PI / 4), g, T(0, 2.43, 0));
-  if (lod === 0) for (let i = 1; i < 4; i++) k.box(0.64, 0.025, 0.64, surf(g, { color: 0x8a847a }), 0, 0.15 + i * 0.5, 0);
+  const g = surf(S.graniteBlock, { color: 0xaaa69f, grime: 4.75 });
+  const trim = surf(S.granite, { color: 0xb3afa7 });
+  const dark = surf(S.graniteDark, { color: 0x75726d, grime: 2.8 });
+  k.boxB(0.84, 0.32, 0.84, dark, 0, -0.15, 0); // plinth, weathered where it meets the ground
+  k.boxB(0.72, 0.1, 0.72, trim, 0, 0.17, 0);
+  k.boxB(0.62, 1.8, 0.62, g, 0, 0.27, 0);
+  k.boxB(0.64, 0.035, 0.64, dark, 0, 2.03, 0); // shadow line under the cap
+  k.boxB(0.72, 0.08, 0.72, trim, 0, 2.06, 0);
+  k.boxB(0.86, 0.14, 0.86, trim, 0, 2.14, 0);
+  k.add(new THREE.ConeGeometry(0.58, 0.2, 4).rotateY(Math.PI / 4), trim, T(0, 2.38, 0));
+  k.cyl(0.07, 0.1, 0.1, trim, lod === 0 ? 10 : 6, 0, 2.44);
+  k.sphere(0.14, trim, lod === 0 ? 14 : 8, lod === 0 ? 10 : 6, 0, 2.66);
+  if (lod === 0) {
+    // sunk panel on each face
+    for (let f = 0; f < 4; f++) {
+      const a = (f * Math.PI) / 2, sx = Math.round(Math.sin(a)), sz = Math.round(Math.cos(a));
+      const o = 0.312;
+      for (const yy of [0.62, 1.72]) k.box(sz ? 0.4 : 0.03, 0.05, sz ? 0.03 : 0.4, trim, sx * o, yy, sz * o);
+      for (const s of [-1, 1]) k.box(sz ? 0.05 : 0.03, 1.1, sz ? 0.03 : 0.05, trim, sx * o + Math.abs(sz) * s * 0.18, 1.17, sz * o + Math.abs(sx) * s * 0.18);
+    }
+  }
   return k.build();
 }
 
