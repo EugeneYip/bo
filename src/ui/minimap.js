@@ -1,32 +1,22 @@
 // Circular minimap that rotates with the camera. Vector-drawn every frame from cached Path2D
-// geometry (see maprender.js); health/stamina arcs hug its lower rim.
+// geometry (see maprender.js). Street name sits above it, health/stamina bars below.
 
 import { drawBase, poiSprite, drawObjective, drawWaypoint, drawPlayerArrow, PAL_NAVY } from './maprender.js';
-import { frag, setText, setStyle, toggleClass, fmtDistance, clamp } from './util.js';
+import { frag, setText, setStyle, toggleClass, clamp } from './util.js';
 import { ICONS } from './brand.js';
 
-const ARC_HEALTH = 'M83.33 194.54 A96 96 0 0 1 4.93 113.36';
-const ARC_STAMINA = 'M116.67 194.54 A96 96 0 0 0 195.07 113.36';
-
 export function createMinimap(ui, ctx, parent) {
-  const el = frag(`<div class="wf-mini">
-    <canvas class="wf-mini-canvas"></canvas>
-    <svg class="wf-mini-arcs" viewBox="0 0 200 200" aria-hidden="true">
-      <path class="trk" d="${ARC_HEALTH}" pathLength="100"/>
-      <path class="trk" d="${ARC_STAMINA}" pathLength="100"/>
-      <path class="hp" d="${ARC_HEALTH}" pathLength="100" stroke-dasharray="100 100"/>
-      <path class="st" d="${ARC_STAMINA}" pathLength="100" stroke-dasharray="100 100"/>
-    </svg>
-    <span class="wf-mini-ico hp">${ICONS.heart}</span>
-    <span class="wf-mini-ico st">${ICONS.bolt}</span>
-    <div class="wf-mini-dist"><i></i><span></span></div>
-  </div>`);
+  // street block locked above the disc, health / stamina meters as labeled bars below it
   const loc = frag(`<div class="wf-loc"><b></b><span></span></div>`);
-  parent.append(el, loc);
+  const el = frag(`<div class="wf-mini"><canvas class="wf-mini-canvas"></canvas></div>`);
+  const meters = frag(`<div class="wf-meters">
+    <div class="wf-meter hp" title="Health"><span class="ic">${ICONS.heart}</span><span class="bar"><i></i></span></div>
+    <div class="wf-meter st" title="Stamina"><span class="ic">${ICONS.bolt}</span><span class="bar"><i></i></span></div>
+  </div>`);
+  parent.append(loc, el, meters);
   const canvas = el.querySelector('canvas');
   const g = canvas.getContext('2d');
-  const hpArc = el.querySelector('path.hp'), stArc = el.querySelector('path.st');
-  const distEl = el.querySelector('.wf-mini-dist'), distTxt = distEl.querySelector('span'), distDot = distEl.querySelector('i');
+  const hpBar = meters.querySelector('.hp i'), stBar = meters.querySelector('.st i');
 
   let size = 0, dpr = 1, range = 120;
   const view = { cx: 0, cz: 0, scale: 1, rot: 0, w: 0, h: 0, dpr: 1 };
@@ -69,17 +59,15 @@ export function createMinimap(ui, ctx, parent) {
       setText(loc.querySelector('b'), street || '');
       setText(loc.querySelector('span'), area || '');
     },
-    setBars(hp, st) {
-      setStyle(hpArc, 'strokeDasharray', `${(clamp(hp, 0, 1) * 100).toFixed(1)} 100`);
-      setStyle(stArc, 'strokeDasharray', `${(clamp(st, 0, 1) * 100).toFixed(1)} 100`);
-      toggleClass(el, 'low-hp', hp < 0.3);
-      toggleClass(el, 'tired', st < 0.25);
+    setBars(hp, st, driving) {
+      setStyle(hpBar, 'transform', `scaleX(${clamp(hp, 0, 1).toFixed(3)})`);
+      setStyle(stBar, 'transform', `scaleX(${clamp(st, 0, 1).toFixed(3)})`);
+      toggleClass(meters, 'low-hp', hp < 0.3);
+      toggleClass(meters, 'tired', st < 0.25);
+      toggleClass(meters, 'driving', !!driving);
     },
-    setDistance(text, kind) {
-      toggleClass(distEl, 'on', !!text);
-      if (text) setText(distTxt, text);
-      toggleClass(distDot, 'wp', kind === 'waypoint');
-    },
+    // distance lives in the objective panel only (one number, shown once)
+    setDistance() {},
     draw(s, data) {
       if (!size) resize();
       if (!data || !size) return;
