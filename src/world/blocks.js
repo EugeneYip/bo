@@ -9,7 +9,7 @@
 //   { poly:[4 x {x,z}], front:{a,b}, normal:{x,z} (unit, lot -> street), center:{x,z}, width, depth,
 //     yaw (facade normal = (sin yaw, cos yaw), i.e. local +z faces the street, same as the placeholder),
 //     district, style, floors, street, block, corner:boolean, edge }
-import { pointInPoly, polyArea, polyBounds, offsetPolylineMiter, slicePolyline, convexOverlap, closestOnPolyline, polyAreaCentroid, dedupe } from './geom.js';
+import { pointInPoly, polyArea, polyBounds, offsetPolylineMiter, slicePolyline, convexOverlap, polyAreaCentroid, dedupe, distToSegment } from './geom.js';
 import { curbHalf, sideWalkWidth } from './roads.js';
 import { RNG } from '../core/rng.js';
 
@@ -222,6 +222,35 @@ export function buildBlocks(g, { districts, parks, water, landmarks }) {
   return { blocks, lots, faces };
 }
 
+/** True when `poly` comes within the deck half-width + 6 m of any elevated bridge centerline. */
+const deckSamples = new WeakMap();
+function underDeck(poly, bridgeEdges) {
+  const bb = polyBounds(poly);
+  for (const be of bridgeEdges) {
+    if (!be.bridge.deck) continue;
+    const lim = curbHalf(be) + 6;
+    let S = deckSamples.get(be);
+    if (!S) {
+      S = [];
+      for (let i = 0; i + 1 < be.pts.length; i++) {
+        const a = be.pts[i], b = be.pts[i + 1];
+        const n = Math.max(1, Math.ceil(Math.hypot(b.x - a.x, b.z - a.z) / 2));
+        for (let k = 0; k <= n; k++) S.push({ x: a.x + (b.x - a.x) * (k / n), z: a.z + (b.z - a.z) * (k / n) });
+      }
+      deckSamples.set(be, S);
+    }
+    for (const s of S) {
+      if (s.x < bb.minX - lim || s.x > bb.maxX + lim || s.z < bb.minZ - lim || s.z > bb.maxZ + lim) continue;
+      if (pointInPoly(s.x, s.z, poly)) return true;
+      for (let i = 0; i < poly.length; i++) {
+        const a = poly[i], b = poly[(i + 1) % poly.length];
+        if (distToSegment(s.x, s.z, a.x, a.z, b.x, b.z).d < lim) return true;
+      }
+    }
+  }
+  return false;
+}
+
 function subdivide(g, blk, f, prop, d0, districts, parks, fps, bridgeEdges, inWater, lots) {
   const out = [];
   const rng = new RNG(`block-${Math.round(blk.center.x)}-${Math.round(blk.center.z)}`);
@@ -295,19 +324,9 @@ function subdivide(g, blk, f, prop, d0, districts, parks, fps, bridgeEdges, inWa
         const cx = (a.x + b.x) / 2 + inx * dep / 2, cz = (a.z + b.z) / 2 + inz * dep / 2;
         if (blocked({ x: cx, z: cz }) || poly.some(blocked)) continue;
         if (fps.some((fp) => convexOverlap(poly, fp.rect, 0.5))) continue;
-        let bad = false;
-        for (const be of bridgeEdges) {
-          if (!be.bridge.deck) continue;
-          const lim = curbHalf(be) + 5;
-          for (const q of [...poly, { x: cx, z: cz }]) {
-            if (closestOnPolyline(be.pts, q.x, q.z).d < lim) {
-              bad = true;
-              break;
-            }
-          }
-          if (bad) break;
-        }
-        if (bad) continue;
+        // keep a clear corridor under every elevated deck: the lot must not overlap the deck
+        // footprint (plus margin) anywhere, not only at its corners
+        if (underDeck(poly, bridgeEdges)) continue;
         if (out.some((l) => convexOverlap(poly, l.poly, -0.08))) continue;
         placed = { poly, dep, cx, cz };
         break;

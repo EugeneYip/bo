@@ -1,6 +1,6 @@
 import { offsetPolylineMiter, slicePolyline, locate, lerpAt, cumLengths, pointInPoly, distToSegment, polyBounds } from './geom.js';
 import { edgeFrame } from './roads.js';
-import { addRows, decalRect, paintPolyline, squareRing, CURB } from './roadsMesh.js';
+import { addRows, decalRect, paintPolyline, squareRing, raisedRing, CURB } from './roadsMesh.js';
 import { DECAL } from './roadsConst.js';
 import { RNG, hash2 } from '../core/rng.js';
 
@@ -227,14 +227,16 @@ export function buildSlots(g, streetInfo, bridgeInfo, { districtAt, isWater, blo
       for (let s = ends0 + 3 + hash2(e.id, st.side, 5) * 4; s < ends1 - 2; s += step) {
         const p = at(s, 0.95);
         if (!free(p.x, p.z, 2.2)) continue;
-        if (put('tree', p.x, p.z, p.rot, 2.0, { edge: e.id, pit: true })) {
+        // a few pits stay empty (recently removed trees): slot.empty tells vegetation to leave it
+        const empty = hash2(Math.round(p.x * 10), Math.round(p.z * 10), 57) < 0.08;
+        if (put('tree', p.x, p.z, p.rot, 2.0, { edge: e.id, pit: true, empty })) {
           const f = edgeFrame(e, s);
-          decalRect(bat.get('decal:over', p.x, p.z, 'decal'), { x: p.x, z: p.z, y: CURB + 0.004, tx: f.tx, tz: f.tz, nx: f.nx, nz: f.nz }, 0, 0, 1.25, 1.25, DECAL.treepit, [1, 1, 1, 1]);
+          decalRect(bat.get('decal:over', p.x, p.z, 'decal'), { x: p.x, z: p.z, y: CURB + 0.004, tx: f.tx, tz: f.tz, nx: f.nx, nz: f.nz }, 0, 0, 1.1, 1.1, DECAL.treepit, [1, 1, 1, 1]);
           // cast-iron frame, then a soldier-course (brick walks) or granite surround
           const fr = { x: p.x, z: p.z, tx: f.tx, tz: f.tz, nx: f.nx, nz: f.nz };
-          squareRing(bat.get('curb', p.x, p.z), fr, 0.6, 0.67, CURB + 0.012, 1, null, [0.2, 0.21, 0.2, 1]);
-          if (st.mat === 'brick') squareRing(bat.get('soldier', p.x, p.z), fr, 0.67, 0.87, CURB + 0.002, 1.6, 1);
-          else squareRing(bat.get('curb', p.x, p.z), fr, 0.67, 0.8, CURB + 0.01, 1.2, null, [0.95, 0.95, 0.94, 1]);
+          squareRing(bat.get('curb', p.x, p.z), fr, 0.55, 0.62, CURB + 0.02, 1, null, [0.2, 0.21, 0.2, 1]);
+          raisedRing(bat.get('curb', p.x, p.z), fr, 0.62, 0.74, CURB, 0.06, [1.02, 1.02, 1.0, 1]);
+          if (st.mat === 'brick') squareRing(bat.get('soldier', p.x, p.z), fr, 0.74, 0.94, CURB + 0.002, 1.6, 1);
         }
       }
     } else if (st.mat === 'grass' && st.sw >= 2.5) {
