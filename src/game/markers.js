@@ -40,14 +40,12 @@ function ringTexture() {
   g.fillStyle = '#000';
   g.fillRect(0, 0, 256, 256);
   const grd = g.createRadialGradient(128, 128, 0, 128, 128, 128);
-  grd.addColorStop(0, 'rgba(255,255,255,0.05)');
-  grd.addColorStop(0.62, 'rgba(255,255,255,0.03)');
-  grd.addColorStop(0.64, 'rgba(255,255,255,0.22)');
-  grd.addColorStop(0.66, 'rgba(255,255,255,0.03)');
-  grd.addColorStop(0.86, 'rgba(255,255,255,0.0)');
-  grd.addColorStop(0.9, 'rgba(255,255,255,0.85)');
-  grd.addColorStop(0.95, 'rgba(255,255,255,0.85)');
-  grd.addColorStop(0.985, 'rgba(255,255,255,0)');
+  grd.addColorStop(0, 'rgba(255,255,255,0.10)');
+  grd.addColorStop(0.55, 'rgba(255,255,255,0.08)');
+  grd.addColorStop(0.72, 'rgba(255,255,255,0.22)');
+  grd.addColorStop(0.8, 'rgba(255,255,255,0.75)');
+  grd.addColorStop(0.9, 'rgba(255,255,255,0.95)');
+  grd.addColorStop(0.95, 'rgba(255,255,255,0.6)');
   grd.addColorStop(1, 'rgba(255,255,255,0)');
   g.fillStyle = grd;
   g.fillRect(0, 0, 256, 256);
@@ -57,7 +55,7 @@ function ringTexture() {
 }
 
 function makeRingMat(color) {
-  const tint = new THREE.Color(color).lerp(new THREE.Color(0xfff4e6), 0.3);
+  const tint = new THREE.Color(color).lerp(new THREE.Color(0xfff4e6), 0.15);
   return new THREE.MeshStandardMaterial({
     color: tint, emissive: tint, emissiveIntensity: 0.15, roughness: 0.85, metalness: 0,
     alphaMap: ringTexture(), transparent: true, opacity: 0.85, depthWrite: false,
@@ -109,6 +107,8 @@ export function createMarkers(ctx, hud) {
       iconHeight: opts.iconHeight ?? 3.2, minimap: opts.minimap !== false, visible: true, maxDistance: opts.maxDistance ?? Infinity,
       group: null, el: null, mats: [], _lbl: '', _dist: 0,
       facing: !!opts.facing, // interaction icons: only while the camera looks toward the spot
+      nametag: !!opts.nametag,
+      fadeRange: opts.fadeRange || 0, // meters over which a name tag fades out toward maxDistance // a floating name ("Dot") above a character instead of an icon badge
     };
     if (opts.ring !== false || opts.beam) {
       const g = new THREE.Group();
@@ -155,7 +155,18 @@ export function createMarkers(ctx, hud) {
       m.mapId = `gp-${++mapSeq}`;
       ctx.ui.addMapMarker(m.mapId, { x: m.x, z: m.z, type: opts.mapMarker, name: m.label, color: m.color });
     }
-    if (opts.icon !== null && opts.badge !== false) {
+    if (opts.nametag) {
+      const el = document.createElement('div');
+      el.className = 'mk nt';
+      el.style.setProperty('--c', m.color);
+      el.innerHTML = `<div class="ntl"></div><div class="ntd"></div>`;
+      m.lblEl = el.querySelector('.ntl');
+      m.lblEl.textContent = m.label;
+      m.arrowEl = el.querySelector('.ntd');
+      el.style.opacity = '0';
+      hud.markerLayer.appendChild(el);
+      m.el = el;
+    } else if (opts.icon !== null && opts.badge !== false) {
       const el = document.createElement('div');
       el.className = `mk${m.small ? ' small' : ''}`;
       el.style.setProperty('--c', m.color);
@@ -228,8 +239,9 @@ export function createMarkers(ctx, hud) {
         if (m.ringMat) {
           // slow, shallow breathing; brighter only by a hair so it never reads as a neon hoop
           const b = 0.5 + 0.5 * Math.sin(time * 1.8 + m.x * 0.1);
-          m.ringMat.emissiveIntensity = 0.08 + 0.12 * b;
-          m.ringMat.opacity = 0.72 + 0.16 * b;
+          m.ringMat.emissiveIntensity = 0.25 + 0.3 * b;
+          m.ringMat.opacity = 0.7 + 0.25 * b;
+          m.ring.scale.setScalar(m.radius * (0.97 + 0.03 * b));
         }
         for (const mt of m.mats) if (mt.uniforms) mt.uniforms.uTime.value = time;
       }
@@ -255,6 +267,19 @@ export function createMarkers(ctx, hud) {
         }
         const baseY = m.y ?? groundY(m.x, m.z);
         _v.set(m.x, baseY + m.iconHeight, m.z);
+        if (m.nametag) {
+          // name tag: on screen only (no edge clamping), fading out toward its max distance
+          const tx = _v.x - camera.position.x, ty = _v.y - camera.position.y, tz = _v.z - camera.position.z;
+          _v.project(camera);
+          const sx = (_v.x * 0.5 + 0.5) * W, sy = (-_v.y * 0.5 + 0.5) * H;
+          const front = tx * _f.x + ty * _f.y + tz * _f.z > 0;
+          const fade = Math.min(1, Math.max(0, (m.maxDistance - d) / (m.fadeRange || 12)));
+          const op = front && sx > 0 && sx < W && sy > 0 && sy < H ? fade.toFixed(2) : '0';
+          if (m.el.style.opacity !== op) m.el.style.opacity = op;
+          m.el.style.transform = `translate3d(${(sx - 60).toFixed(1)}px, ${(sy - 30).toFixed(1)}px, 0)`;
+          m._dist = d;
+          continue;
+        }
         const toX = _v.x - camera.position.x, toY = _v.y - camera.position.y, toZ = _v.z - camera.position.z;
         const behind = toX * _f.x + toY * _f.y + toZ * _f.z < 0;
         _v.project(camera);

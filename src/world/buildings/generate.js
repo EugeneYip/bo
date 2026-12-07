@@ -10,7 +10,16 @@ import { LAYER as L, isBrick } from './textures.js';
 // Styles: brownstone, federal_brick (rowhouses), tenement, brick_commercial, classic_commercial,
 // civic, campus (block buildings), skyscraper, highrise, glass_modern, midrise_modern (towers).
 
-const DIST = new Map(DISTRICTS.map((d) => [d.id, d]));
+// Storey ranges from the City of Boston / Cambridge open-data height guide (src/world/geo/
+// buildings_guide.json, ODC-PDDL), trimmed to the districts the map data over-builds: Copley reads
+// as 4-5 storey blocks with a few towers, not 8-40 storeys. Ranges are only ever lowered here.
+const GUIDE_FLOORS = { copley: [4, 16], financial: [11, 30], westend: [5, 15], seaport: [7, 17], cambridge: [3, 5] };
+const DIST = new Map(
+  DISTRICTS.map((d) => {
+    const g = GUIDE_FLOORS[d.id];
+    return [d.id, g && d.floors ? { ...d, floors: [Math.min(d.floors[0], g[0]), Math.min(d.floors[1], g[1])] } : d];
+  }),
+);
 // Fine detail (balusters, pickets, plants, dentils, chimney pots) is only emitted for LOD0 cells
 // near the camera; mid-distance LOD0 cells skip it. Set per building by emitBuilding().
 let FINE = true;
