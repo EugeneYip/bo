@@ -46,6 +46,76 @@ const DBG = new Set(typeof location !== 'undefined' ? (new URLSearchParams(locat
 // cascade, where railings, awnings and leaves cast at street level, ~1.6x the texel density.
 const _lo = new THREE.Matrix4(), _vl = new THREE.Matrix4(), _ld = new THREE.Vector3(), _up = new THREE.Vector3(), _ce = new THREE.Vector3();
 const _nc = [0, 1, 2, 3].map(() => new THREE.Vector3()), _fc = [0, 1, 2, 3].map(() => new THREE.Vector3()), _cc = [...Array(8)].map(() => new THREE.Vector3());
+// [perf] Per-cascade caster cull. The stock cascade box is the bounding sphere of the view-frustum
+// slice, so each pass also drew casters behind the camera and (for the far cascade) the casters of
+// the near cascade's ground. A caster can only darken a receiver inside the slice if its light-space
+// footprint (the disk of its bounding sphere seen from the sun) overlaps the slice's light-space
+// footprint (the convex hull of the slice's 8 corners), grown by the PCF kernel + normal bias. The
+// test is exact up to that margin, so it changes no pixel; it only drops draws that were invisible.
+const _cs = new THREE.Sphere();
+class CascadeFrustum extends THREE.Frustum {
+  constructor() {
+    super();
+    this.en = new Float64Array(24); // per hull edge: outward normal x, y and offset
+    this.ne = 0; // 0 = no footprint test (plain frustum)
+    this.ax = new Float64Array(6); // light-space x and y axes in world space
+    this.margin = 0;
+  }
+  intersectsObject(object) {
+    let bs;
+    if (object.boundingSphere !== undefined) {
+      if (object.boundingSphere === null) object.computeBoundingSphere();
+      bs = object.boundingSphere;
+    } else {
+      const g = object.geometry;
+      if (g.boundingSphere === null) g.computeBoundingSphere();
+      bs = g.boundingSphere;
+    }
+    _cs.copy(bs).applyMatrix4(object.matrixWorld);
+    if (!this.intersectsSphere(_cs)) return false;
+    const n = this.ne;
+    if (n === 0) return true;
+    const a = this.ax, c = _cs.center, e = this.en;
+    const x = c.x * a[0] + c.y * a[1] + c.z * a[2], y = c.x * a[3] + c.y * a[4] + c.z * a[5];
+    const r = _cs.radius + this.margin;
+    for (let k = 0; k < n; k += 3) if (e[k] * x + e[k + 1] * y - e[k + 2] > r) return false;
+    return true;
+  }
+}
+// convex hull (gift wrapping, counter-clockwise) of the 8 light-space slice corners -> edge planes
+function setFootprint(fr, pts, lo) {
+  fr.ne = 0;
+  if (!(fr instanceof CascadeFrustum)) return;
+  const m = lo.elements;
+  fr.ax[0] = m[0]; fr.ax[1] = m[1]; fr.ax[2] = m[2];
+  fr.ax[3] = m[4]; fr.ax[4] = m[5]; fr.ax[5] = m[6];
+  let s = 0;
+  for (let j = 1; j < 8; j++) if (pts[j].x < pts[s].x || (pts[j].x === pts[s].x && pts[j].y < pts[s].y)) s = j;
+  let p = s, ne = 0;
+  for (let guard = 0; guard < 9; guard++) {
+    let q = p === 0 ? 1 : 0;
+    const px = pts[p].x, py = pts[p].y;
+    for (let j = 0; j < 8; j++) {
+      if (j === p) continue;
+      const qx = pts[q].x - px, qy = pts[q].y - py, jx = pts[j].x - px, jy = pts[j].y - py;
+      const cr = qx * jy - qy * jx;
+      if (cr < 0 || (cr === 0 && jx * jx + jy * jy > qx * qx + qy * qy)) q = j;
+    }
+    const dx = pts[q].x - px, dy = pts[q].y - py, L = Math.hypot(dx, dy);
+    if (L > 1e-6) {
+      const nx = dy / L, ny = -dx / L;
+      fr.en[ne] = nx;
+      fr.en[ne + 1] = ny;
+      fr.en[ne + 2] = nx * px + ny * py;
+      ne += 3;
+    }
+    p = q;
+    if (p === s) {
+      fr.ne = ne >= 9 ? ne : 0; // a closed hull with at least 3 edges, else no test
+      return;
+    }
+  }
+}
 function fitSunCascades(sh, light, viewCamera, lambda) {
   if (viewCamera === undefined) return;
   const N = sh._cameras.length, fade = 0.1;
@@ -97,6 +167,9 @@ function fitSunCascades(sh, light, viewCamera, lambda) {
       minZ = Math.min(minZ, _cc[j].z);
     }
     let radius = Math.sqrt(r2);
+    setFootprint(sh._frustums[i], _cc, _lo);
+    // PCF kernel (radius + 2 texels of the cascade) + normal bias + slack
+    sh._frustums[i].margin = ((sh.radius + 2) * 2 * radius) / Math.max(1, res) + sh.normalBias + 0.25;
     if (res > 1) {
       radius /= 1 - 1 / res;
       const tx = (2 * radius) / resX, ty = (2 * radius) / resY;
@@ -160,7 +233,10 @@ export function createSky(ctx) {
   sun.shadow.bias = -0.00012;
   sun.shadow.normalBias = 0.07;
   sun.shadow.radius = 1.2;
-  if (typeof sun.shadow._updateMatrix === 'function' && sun.shadow._cascadeSplits) sun.shadow.updateMatrices = (light, vc) => fitSunCascades(sun.shadow, light, vc, 0.68);
+  if (typeof sun.shadow._updateMatrix === 'function' && sun.shadow._cascadeSplits) {
+    sun.shadow.updateMatrices = (light, vc) => fitSunCascades(sun.shadow, light, vc, 0.68);
+    if (!NO_CASTER_POLICY && !DBG.has('nofootprint') && Array.isArray(sun.shadow._frustums)) sun.shadow._frustums = sun.shadow._frustums.map(() => new CascadeFrustum());
+  }
   // cascades render layer 0 (default) + layer 5 (shadow-only proxies, e.g. simplified tree crowns)
   sun.shadow.camera.layers.set(0);
   sun.shadow.camera.layers.enable(5);
@@ -265,13 +341,15 @@ export function createSky(ctx) {
       dome.matrix.makeTranslation(camera.position.x, camera.position.y, camera.position.z);
       dome.matrixWorld.copy(dome.matrix);
       updateFarShadow();
+      if (!NO_CASTER_POLICY) updateLowSun();
       if (envDirty) regenerateEnv();
       // keep classifying new shadow casters
       if (!NO_CASTER_POLICY && (ctx.engine.time - casterScanT > 1.5 || casterScanT < 0)) casterPolicy();
     },
     /**
      * Shadow caster class for an object tree: 'all' (cascades + far map), 'cascades' (near
-     * cascades only), 'near' (first cascade only, for crowds / small instanced props), 'none'.
+     * cascades only), 'near' (first cascade only, for crowds / small instanced props), 'lowsun'
+     * (cascades, only while the sun is below ~14 degrees: thin ground-hugging casters), 'none'.
      */
     setShadowCasting(root, mode) {
       root.traverse((o) => {
@@ -405,7 +483,31 @@ export function createSky(ctx) {
       pa.apply(this, a);
     };
   }
+  // [perf] 'lowsun' casters (curbs): their shadow is a few centimetres wide under a high sun, where
+  // contact AO already darkens the gutter (pixel diff <= 0.01% of pixels by > 8/255 above 14
+  // degrees), so they only cast while the sun is low; ~200-270k shadow triangles per street view
+  const lowSunCasters = [];
+  let lowSunOn = true;
+  function updateLowSun() {
+    const el = api.sunElevation;
+    const want = lowSunOn ? el > -3.5 && el < 15 : el > -2.5 && el < 13;
+    if (want === lowSunOn) return;
+    lowSunOn = want;
+    for (let i = lowSunCasters.length - 1; i >= 0; i--) {
+      const o = lowSunCasters[i];
+      if (!o.parent) lowSunCasters.splice(i, 1);
+      else o.castShadow = want;
+    }
+  }
   function applyCaster(o, mode) {
+    if (mode === 'lowsun') {
+      if (!o.userData.wfbLowSun) {
+        o.userData.wfbLowSun = true;
+        lowSunCasters.push(o);
+      }
+      o.castShadow = lowSunOn;
+      mode = 'cascades';
+    }
     o.userData.wfbCaster = mode;
     if (mode === 'none') {
       o.castShadow = false;

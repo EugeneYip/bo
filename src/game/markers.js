@@ -87,6 +87,20 @@ export function createMarkers(ctx, hud) {
   const ringGeo = new THREE.PlaneGeometry(2, 2).rotateX(-Math.PI / 2);
   const wallGeo = new THREE.CylinderGeometry(1, 1, 1, 48, 1, true).translate(0, 0.5, 0);
   const beamGeo = new THREE.PlaneGeometry(1, 1).translate(0, 0.5, 0);
+  // [perf] hidden prototypes of the marker materials: the load-time warm-up compiles their programs
+  // (the first objective ring compiled a shader mid-game, ~20 ms)
+  {
+    const warm = new THREE.Group();
+    warm.name = 'marker-warmup';
+    const ring = new THREE.Mesh(ringGeo, makeRingMat('#ffffff'));
+    ring.receiveShadow = true;
+    warm.add(ring, new THREE.Mesh(wallGeo, makeMat(WALL_FS, '#ffffff')), new THREE.Mesh(beamGeo, makeMat(BEAM_FS, '#ffffff')));
+    for (const o of warm.children) {
+      o.visible = false;
+      o.castShadow = false;
+    }
+    scene.add(warm);
+  }
   const list = new Set();
   let time = 0;
 

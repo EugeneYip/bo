@@ -8,16 +8,27 @@
 const WALK = 9; // seconds of steady WALK at the start of a phase
 const STATE_NAMES = ['red', 'yellow', 'green'];
 
-/** Active phase index and seconds into it (time inside the cycle, layout formula). */
+/**
+ * Active phase index and seconds into it (time inside the cycle, layout formula).
+ * [perf] Returns one shared scratch object (read it before the next call): this runs for every
+ * signal and pedestrian head every frame and a fresh object each time was ~2.4 MB/s of garbage.
+ */
+const _phase = { i: 0, v: 0 };
 function activePhase(sig, t) {
   let u = (((t + (sig.offset || 0)) % sig.cycle) + sig.cycle) % sig.cycle;
   for (let i = 0; i < sig.phases.length; i++) {
     const p = sig.phases[i];
     const len = p.green + p.yellow + sig.allRed;
-    if (u < len) return { i, v: u };
+    if (u < len) {
+      _phase.i = i;
+      _phase.v = u;
+      return _phase;
+    }
     u -= len;
   }
-  return { i: 0, v: 0 };
+  _phase.i = 0;
+  _phase.v = 0;
+  return _phase;
 }
 
 /** 0 red, 1 yellow, 2 green for phase `p`. */
