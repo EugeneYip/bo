@@ -64,7 +64,7 @@ export const VIEWS = {
   lm_fenway_aerial: { camera: { pos: [-1360, 95, 360], target: [-1495, 0, 228], fov: 55 }, time: 17.0 },
   lm_kenmore: { camera: { pos: [-1470, 3, -62], target: [-1405, 34, -122], fov: 55 }, time: 19.4 },
   lm_customhouse: { camera: { pos: [678, 3, -152], target: [735, 85, -212], fov: 62 }, time: 16.8 },
-  lm_oldnorth: { camera: { pos: [788, 7, -712], target: [739, 28, -642], fov: 42 }, time: 16.5 },
+  lm_oldnorth: { camera: { pos: [674.3, 4.5, -594.3], target: [747.8, 24, -631.1], fov: 48 }, time: 16.5 }, // down Salem St from the SW: sunlit nave elevation, raycast-clear sightline
   lm_hancock: { camera: { pos: [-612, 2, 232], target: [-550, 140, 292], fov: 62 }, time: 16.0 },
   lm_pru: { camera: { pos: [-850, 4, 112], target: [-930, 120, 197], fov: 60 }, time: 16.4 },
   lm_bpl: { camera: { pos: [-668, 3, 168], target: [-750, 13, 196], fov: 58 }, time: 16.2 },
