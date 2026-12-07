@@ -26,7 +26,7 @@ export function createPause(ui, ctx) {
         <nav class="wf-pause-menu" aria-label="Pause menu">
           ${items.map(([id, l, ic]) => `<button type="button" data-nav data-act="${id}" class="wf-pi"><span class="ic">${ic}</span><b>${l}</b><i class="chev"></i></button>`).join('')}
         </nav>
-        <div class="wf-pause-foot"><span class="hint"></span>${MAP_CREDIT ? `<p class="wf-credit">${esc(MAP_CREDIT)}</p>` : ''}</div>
+        <div class="wf-pause-foot"><span class="hint"></span>${MAP_CREDIT ? `<p class="wf-credit">${esc(MAP_CREDIT).replace(/\(([^)]*)\)/g, '<span class="nw">($1)</span>')}</p>` : ''}</div>
       </div>
       <div class="wf-pause-stage">
         <section class="wf-where">

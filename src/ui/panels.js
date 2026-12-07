@@ -2,7 +2,7 @@
 
 import { frag, esc } from './util.js';
 import { key, ICONS, logoHTML } from './brand.js';
-import { FALLBACK_CHAPTERS, MISSION_ART } from './data.js';
+import { FALLBACK_CHAPTERS, MISSION_ART, MAP_CREDIT } from './data.js';
 import { postcard } from './postcards.js';
 import { requestStill } from './stills.js';
 import { QUALITY_PRESETS } from '../core/quality.js';
@@ -338,6 +338,7 @@ export function creditsPanel() {
         <dt>Technology</dt><dd>Three.js · Rapier physics · Vite</dd>
         <dt>Typefaces</dt><dd>Inter &amp; Barlow Condensed (SIL Open Font License)</dd>
         <dt>Textures</dt><dd>Poly Haven (CC0)</dd>
+        ${MAP_CREDIT ? `<dt>Map data</dt><dd>${esc(MAP_CREDIT.replace(/^Map reference data:\s*/, ""))}</dd>` : ""}
       </dl>
       <p class="fine">Places are lovingly fictionalized. Not affiliated with any city agency, transit authority, team or brand.</p>
     </div>

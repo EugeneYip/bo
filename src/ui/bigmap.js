@@ -41,7 +41,7 @@ export function createBigMap(ui, ctx) {
         <div class="wf-map-compass" aria-hidden="true"><svg viewBox="0 0 64 64"><circle cx="32" cy="32" r="30" fill="#0f1d33" stroke="#d9a845" stroke-width="1.6"/><circle cx="32" cy="32" r="23.5" fill="none" stroke="rgba(243,234,215,.28)" stroke-dasharray="1.5 3.2"/><text x="32" y="15.2" text-anchor="middle" font-family="Barlow Condensed, Arial Narrow, sans-serif" font-weight="800" font-size="11" fill="#f3ead7">N</text><path d="M32 18 L37.5 32 L32 29 L26.5 32 Z" fill="#d9a845"/><path d="M32 50 L26.5 32 L32 35 L37.5 32 Z" fill="rgba(243,234,215,.55)"/><path d="M57 32 L32 35 L32 29 Z M7 32 L32 29 L32 35 Z" fill="rgba(243,234,215,.4)"/><circle cx="32" cy="32" r="2.6" fill="#f3ead7"/></svg></div>
         <div class="wf-map-scale"><small>Scale</small><i></i><span></span></div>
       </div>
-      ${MAP_CREDIT ? `<p class="wf-credit">${esc(MAP_CREDIT)}</p>` : ''}
+      ${MAP_CREDIT ? `<p class="wf-credit">${esc(MAP_CREDIT).replace(/\(([^)]*)\)/g, '<span class="nw">($1)</span>')}</p>` : ''}
     </aside>
     <div class="wf-map-zoom">
       <button type="button" class="wf-iconbtn" data-z="1" aria-label="Zoom in">${ICONS.plus}</button>
