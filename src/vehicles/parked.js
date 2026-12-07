@@ -132,7 +132,9 @@ export function createParked(ctx, vs) {
       const cum = [0];
       for (let i = 1; i < pts.length; i++) cum.push(cum[i - 1] + Math.hypot(pts[i].x - pts[i - 1].x, pts[i].z - pts[i - 1].z));
       const len = cum[cum.length - 1];
-      const sb = oneSide ? 4 : 7; // lanes: cars park closer to the corners, as on Beacon Hill
+      // clear of the corners: cars turning in or out (and a wide-swinging player) sweep the first ~15 m
+      // past the junction mouth; Beacon Hill lanes are slow and park closer
+      const sb = oneSide ? 4 : 13;
       const s0 = (e.setA || 0) + sb, s1 = len - (e.setB || 0) - sb;
       if (s1 - s0 < 6) continue;
       const curbOff = e.width / 2 - 1.12;
@@ -281,6 +283,13 @@ export function createParked(ctx, vs) {
       lastF = { x: f.x, z: f.z };
       if (timer > 0 && !force && !jumped) return;
       timer = 0.35;
+      // the live quality setting caps the kerb fill; trafficCount 0 (tests, drive checks) means no
+      // ambient cars at all, so the kerbs are emptied too
+      const cap = Math.min(maxCars, Math.round((ctx.quality.settings.trafficCount ?? 30) * 1.7));
+      if (cap <= 0) {
+        for (const car of [...live]) despawn(car);
+        return;
+      }
       // beyond R a parked car is fully dissolved (see fadeNear), so removing it is never visible
       for (const car of [...live]) {
         const d = Math.hypot(car.x - f.x, car.z - f.z);
@@ -310,7 +319,7 @@ export function createParked(ctx, vs) {
       cands.sort((a, b) => a[0] - b[0]);
       const pv = vs.current;
       for (const [d, s] of cands) {
-        if (live.size >= maxCars) break;
+        if (live.size >= cap) break;
         if (pv && Math.hypot(s.x - pv.x, s.z - pv.z) < 7) continue;
         // slots are picked up just beyond R (fully dissolved) and fade in as they near; inside the band
         // a slot appears only while still dissolved (>=99.7% at 0.99R), or out of view
