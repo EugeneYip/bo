@@ -136,7 +136,8 @@ float cloudField(vec2 p, float ds) {
 	float b = cloudBase(p);
 	// billowy margins: fine eroding detail at a screen-relative scale, so big clouds overhead get
 	// crisp cauliflower edges too (instead of soft, smudged fringes)
-	return b + (cloudDetail(p * ds) - 0.5) * 0.62;
+	// (shape-scale billows keep each cloud coherent; the fine screen-scale layer only crisps edges)
+	return b + (cloudDetail(p * 4.8) - 0.5) * 0.5 + (cloudDetail(p * ds + 5.3) - 0.5) * 0.16;
 }
 vec4 cumulus(vec3 dir, float cosSun) {
 	if (dir.y <= 0.0) return vec4(0.0);
@@ -145,7 +146,7 @@ vec4 cumulus(vec3 dir, float cosSun) {
 	vec2 hd0 = dir.xz / max(length(dir.xz), 1e-4);
 	vec2 p = hd0 * 0.3 * pow(dir.y + 0.1, -0.7) + uWind * uTime;
 	float fw = max(length(fwidth(p)), 1e-5);
-	float n = cloudField(p, clamp(0.05 / fw, 4.8, 36.0));
+	float n = cloudField(p, clamp(0.05 / fw, 9.0, 40.0));
 	// clouds bank up toward the horizon (long sight lines through the layer)
 	float lo = 1.0 - uCloudCover - 0.05 * (1.0 - smoothstep(0.03, 0.32, dir.y));
 	float d = smoothstep(lo, lo + 0.065 + uOvercast * 0.5, n);
