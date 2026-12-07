@@ -186,6 +186,17 @@ export function planProps(ctx, opts = {}) {
     }
     return false;
   };
+  // signal poles stand at the corner: step one that falls inside a turn connector's swept path
+  // back from the junction (arms and heads are built from the moved position)
+  const clearPole = (x, z, cx, cz) => {
+    if (!inGraphLane(x, z, 0.35)) return { x, z };
+    const L = Math.hypot(x - cx, z - cz) || 1, ux = (x - cx) / L, uz = (z - cz) / L;
+    for (let d = 0.25; d <= 4; d += 0.25) {
+      const qx = x + ux * d, qz = z + uz * d;
+      if (!inGraphLane(qx, qz, 0.35) && !(lotGrid.size && inLot(qx, qz))) return { x: qx, z: qz };
+    }
+    return null; // no clear spot on this corner: the junction keeps its other poles
+  };
   const inDriveLane = (x, z, pad = 0.15) => {
     if (inGraphLane(x, z, pad)) return true;
     const n = roads.nearest(x, z, (r) => !r.bridge && r.type !== 'highway', 30);
@@ -300,7 +311,8 @@ export function planProps(ctx, opts = {}) {
       interOf.set(n.it, rec);
     }
     if (rec.poles.some((p) => Math.hypot(p.x - s.x, p.z - s.z) < 4)) continue;
-    rec.poles.push({ x: s.x, z: s.z });
+    const q = clearPole(s.x, s.z, rec.x, rec.z);
+    if (q) rec.poles.push(q);
   }
   for (const rec of intersections) {
     const C = rec;
@@ -400,7 +412,8 @@ export function planProps(ctx, opts = {}) {
         byNode.set(node.id, rec);
       }
       if (rec.poles.some((q) => Math.hypot(q.x - s.x, q.z - s.z) < 3)) continue;
-      rec.poles.push({ x: s.x, z: s.z, used: false, built: false });
+      const q = clearPole(s.x, s.z, rec.x, rec.z);
+      if (q) rec.poles.push({ ...q, used: false, built: false });
     }
     const perpArm = (rec, arm) => {
       let best = null, bd = 0.35;
@@ -1385,8 +1398,9 @@ export function planProps(ctx, opts = {}) {
   // would orphan other geometry (wires, signal arms, canopies) are kept and counted.
   const OVERHEAD = new Set(['signalArm', 'signalHead', 'pedHead', 'wireSpan']);
   const FIXED = new Set(['signalPole', 'utilityPole', 'utilityPoleT', 'headhouse', 'entrance', 'shelterFrame', 'shelterGlass', 'statue']);
+  const CARRIERS = new Set(['signPost', 'namePost', 'pylon', 'aframe', 'newsrowA', 'newsrowB', 'mailbox', 'barricade', 'signStand']); // carry sign faces
   const laneAudit = { checked: 0, removed: {}, staticInLane: {}, ex: [] };
-  const goneAt = [];
+  const goneAt = [], goneCol = [];
   for (const [layer, list] of Object.entries(inst)) {
     if (OVERHEAD.has(layer)) continue;
     const r = FOOT[layer] ? Math.min(0.6, Math.max(FOOT[layer][0], FOOT[layer][1])) : 0.15;
@@ -1403,16 +1417,18 @@ export function planProps(ctx, opts = {}) {
         keep.push(it);
       } else {
         laneAudit.removed[layer] = (laneAudit.removed[layer] || 0) + 1;
-        goneAt.push(it.x, it.z);
+        if (CARRIERS.has(layer)) goneAt.push(it.x, it.z);
+        else goneCol.push(it.x, it.z);
       }
     }
     inst[layer] = keep;
   }
   // sign faces and panels mounted on removed posts / boxes
-  const orphan = (q, rr = 0.95) => {
-    for (let i = 0; i < goneAt.length; i += 2) if (Math.hypot(q.x - goneAt[i], q.z - goneAt[i + 1]) < rr) return true;
+  const orphan = (q, rr = 0.95, list = goneAt) => {
+    for (let i = 0; i < list.length; i += 2) if (Math.hypot(q.x - list[i], q.z - list[i + 1]) < rr) return true;
     return false;
   };
+  const orphanCol = (c) => orphan(c, 0.3) || orphan(c, 0.3, goneCol);
   if (goneAt.length) {
     const n0 = signs.length + panels.length;
     for (const L of [signs, panels]) {
@@ -1424,7 +1440,7 @@ export function planProps(ctx, opts = {}) {
   }
   // colliders: the vehicles' lane volume is ~0.85 of the lane width; test the whole footprint
   const colliderInLane = (c) => {
-    if (c.kind === 'cyl') return inGraphLane(c.x, c.z, (c.r || 0.1) + 0.05, c.y) || inDriveLane(c.x, c.z, c.r || 0.1) || (goneAt.length > 0 && orphan(c, 0.3));
+    if (c.kind === 'cyl') return inGraphLane(c.x, c.z, (c.r || 0.1) + 0.05, c.y) || inDriveLane(c.x, c.z, c.r || 0.1) || orphanCol(c);
     if (c.kind === 'box') {
       const cs = Math.cos(c.rot || 0), sn = Math.sin(c.rot || 0);
       for (const [u, v] of [[0, 0], [1, 1], [1, -1], [-1, 1], [-1, -1], [1, 0], [-1, 0], [0, 1], [0, -1]]) {
@@ -1432,7 +1448,7 @@ export function planProps(ctx, opts = {}) {
         const x = c.x + lx * cs + lz * sn, z = c.z - lx * sn + lz * cs;
         if (inGraphLane(x, z, 0.05, c.y) || inDriveLane(x, z, 0)) return true;
       }
-      return goneAt.length > 0 && orphan(c, 0.3);
+      return orphanCol(c);
     }
     return inDriveLane(c.x, c.z, 0);
   };
