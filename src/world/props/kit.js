@@ -20,6 +20,7 @@ export const CH = {
   PANEL: 7, // backlit panels (shelter ads, kiosks, station signs): glow at night, faint by day
   GLASS: 8, // clear/tinted glass (high gloss, slightly see-through look)
   SCREEN: 9, // small always-on screens/LEDs
+  FILM: 10, // glossy plastic film (trash bags): a thin sky sheen along the folds, no tint
 };
 
 const _m = new THREE.Matrix4();
@@ -73,7 +74,7 @@ export const S = {
   pole: { color: 0x5b4836, rough: 0.9, metal: 0, grime: 1 }, // creosoted utility pole
   glassClear: { color: 0x8fa3ad, rough: 0.05, metal: 0.1, grime: 0.15, ch: CH.GLASS },
   glassDark: { color: 0x1d262b, rough: 0.06, metal: 0.2, grime: 0.15, ch: CH.GLASS },
-  lampGlass: { color: 0xfaf4e6, rough: 0.22, metal: 0, grime: 0.15, ch: CH.LAMP },
+  lampGlass: { color: 0xfaf4e6, rough: 0.1, metal: 0, grime: 0.1, ch: CH.LAMP },
   white: { color: 0xe9e7e1, rough: 0.5, metal: 0, grime: 0.6 },
   orange: { color: 0xf0561a, rough: 0.55, metal: 0, grime: 0.6 },
   red: { color: 0xa3161a, rough: 0.4, metal: 0.05, grime: 0.8 },

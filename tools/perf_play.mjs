@@ -104,20 +104,35 @@ await page.addInitScript((NODRAW) => {
       }
     };
   };
-  const texBytes = (a, is3D) => {
-    if (a.length >= (is3D ? 10 : 9) && typeof a[3] === 'number') return a[3] * a[4] * (is3D ? a[5] : 1) * 4;
-    const src = a[a.length - 1];
-    if (src && typeof src === 'object') return (src.width || src.videoWidth || 0) * (src.height || src.videoHeight || 0) * 4 || src.byteLength || 0;
-    return 0;
+  // texImage* with no pixel source only allocates storage (render targets): counted as alloc, not upload
+  const srcBytes = (src) => (src && typeof src === 'object' ? (src.width || src.videoWidth || 0) * (src.height || src.videoHeight || 0) * 4 || src.byteLength || 0 : 0);
+  const texImgBytes = (a, is3D) => {
+    const n = a.length;
+    if (n >= (is3D ? 10 : 9) && typeof a[3] === 'number') {
+      const b = a[3] * a[4] * (is3D ? a[5] : 1) * 4;
+      return a[n - 1] == null ? [0, b] : [b, 0];
+    }
+    return [srcBytes(a[n - 1]), 0];
+  };
+  // texSubImage2D(target, level, x, y, w, h, format, type, pixels) | (target, level, x, y, format, type, source)
+  const texSubBytes = (a, is3D) => {
+    const n = a.length, wi = is3D ? 5 : 4;
+    if (n >= (is3D ? 11 : 9) && typeof a[wi] === 'number') return a[wi] * a[wi + 1] * (is3D ? a[7] : 1) * 4;
+    return srcBytes(a[n - 1]);
+  };
+  // the call sites of big uploads / allocations (mapped through source maps in the analysis)
+  P.bigUploads = [];
+  const note = (kind, bytes) => {
+    if (bytes >= 2097152 && P.bigUploads.length < 300) P.bigUploads.push({ t: performance.now(), kind, MB: +(bytes / 1048576).toFixed(2), stack: String(new Error().stack).split('\n').slice(3, 14).join('\n') });
   };
   for (const proto of [WebGL2RenderingContext.prototype, WebGLRenderingContext.prototype]) {
     timed(proto, 'compileShader', () => C.compile++);
     timed(proto, 'linkProgram', () => C.link++);
     for (const n of ['getProgramParameter', 'getShaderParameter', 'getProgramInfoLog', 'getShaderInfoLog', 'getActiveUniform', 'getActiveAttrib', 'getUniformLocation', 'getAttribLocation']) timed(proto, n, (a, ms) => { C.syncMs += ms; C.syncN++; });
-    for (const n of ['texImage2D', 'texSubImage2D']) timed(proto, n, (a, ms) => { C.texN++; C.texMs += ms; C.texBytes += texBytes(a, false); });
-    for (const n of ['texImage3D', 'texSubImage3D']) timed(proto, n, (a, ms) => { C.texN++; C.texMs += ms; C.texBytes += texBytes(a, true); });
+    for (const [n, is3D] of [['texImage2D', false], ['texImage3D', true]]) timed(proto, n, (a, ms) => { const [up, al] = texImgBytes(a, is3D); C.texN++; C.texMs += ms; C.texBytes += up; C.allocBytes += al; note(up ? n : `${n}(alloc)`, up || al); });
+    for (const [n, is3D] of [['texSubImage2D', false], ['texSubImage3D', true]]) timed(proto, n, (a, ms) => { const b = texSubBytes(a, is3D); C.texN++; C.texMs += ms; C.texBytes += b; note(n, b); });
     for (const n of ['compressedTexImage2D', 'compressedTexSubImage2D']) timed(proto, n, (a, ms) => { C.texN++; C.texMs += ms; C.texBytes += a[a.length - 1]?.byteLength || 0; });
-    timed(proto, 'texStorage2D', (a) => { C.allocBytes += a[3] * a[4] * 4; });
+    timed(proto, 'texStorage2D', (a) => { C.allocBytes += a[3] * a[4] * 4; note('texStorage2D(alloc)', a[3] * a[4] * 4); });
     timed(proto, 'bufferData', (a, ms) => { C.bufN++; C.bufMs += ms; C.bufBytes += typeof a[1] === 'number' ? a[1] : a[1]?.byteLength || 0; });
     timed(proto, 'bufferSubData', (a, ms) => { C.bufN++; C.bufMs += ms; C.bufBytes += a[4] ? a[4] * (a[2]?.BYTES_PER_ELEMENT || 1) : a[2]?.byteLength || 0; });
     if (NODRAW) {
@@ -331,7 +346,19 @@ await page.evaluate(() => {
           }
           const diff = [];
           if (best) for (let j = 0; j < Math.max(best.ot.length, kt.length) && diff.length < 12; j++) if (best.ot[j] !== kt[j]) diff.push(`${j}:${String(best.ot[j]).slice(0, 40)}->${String(kt[j]).slice(0, 40)}`);
-          P.newPrograms.push({ t: s, name: pr.name, key: k.slice(0, 160), vs: best ? best.o.name : null, diff });
+          // who draws with it: objects whose material currently holds this program
+          const users = [];
+          window.__game.ctx.engine.scene.traverse((o) => {
+            if (users.length >= 4 || !o.material) return;
+            for (const m of Array.isArray(o.material) ? o.material : [o.material]) {
+              if (r.properties.get(m).currentProgram !== pr) continue;
+              let top = o;
+              while (top.parent && top.parent.type !== 'Scene') top = top.parent;
+              users.push(`${top.name || top.type}/${o.name || o.type}${o.isInstancedMesh ? `[${o.count}]` : ''}`);
+              break;
+            }
+          });
+          P.newPrograms.push({ t: s, name: pr.name, key: k.slice(0, 160), vs: best ? best.o.name : null, diff, users });
         }
         progSeen = new Set(r.info.programs.map((p) => p.id));
       }
@@ -680,7 +707,25 @@ const allocSeconds = (Date.now() - allocT0) / 1000;
 // ------------------------------------------------------------------ collect
 const data = await page.evaluate(() => {
   const P = window.__perf;
-  return { rapier: P.rapier, pending: P.pending, newPrograms: P.newPrograms, raf: P.raf, longtasks: P.longtasks, frames: P.frames, slow: P.slow, sysTotals: P.sysTotals, samples: P.samples, events: P.events, resets: P.driver.resets, gameErrors: window.__game.errors };
+  // materials with more than one program variant (drawn in several states: thrash candidates)
+  const variants = [];
+  const props = window.__game.ctx.engine.renderer.properties;
+  const flags = new Map();
+  window.__game.ctx.engine.scene.traverse((o) => {
+    if (!o.material) return;
+    for (const m of Array.isArray(o.material) ? o.material : [o.material]) {
+      let f = flags.get(m);
+      if (!f) flags.set(m, (f = new Set()));
+      f.add(`${o.isInstancedMesh ? 'inst' : o.isBatchedMesh ? 'batch' : o.isSkinnedMesh ? 'skin' : 'mesh'}${o.receiveShadow ? '+rs' : ''}${o.geometry?.morphAttributes?.position ? '+morph' : ''}`);
+    }
+  });
+  for (const [m, f] of flags) {
+    const n = props.get(m).programs?.size || 0;
+    if (n > 1 || f.size > 1) variants.push({ name: m.name || m.type, programs: n, states: [...f].join(' ') });
+  }
+  variants.sort((a, b) => b.programs - a.programs);
+  const adaptiveLog = (window.__game.ctx.engine.systems || []).find((x) => x.name === 'adaptiveQuality')?.stats?.log || [];
+  return { adaptiveLog, variants: variants.slice(0, 40), bigUploads: P.bigUploads, rapier: P.rapier, pending: P.pending, newPrograms: P.newPrograms, raf: P.raf, longtasks: P.longtasks, frames: P.frames, slow: P.slow, sysTotals: P.sysTotals, samples: P.samples, events: P.events, resets: P.driver.resets, gameErrors: window.__game.errors };
 });
 await browser.close();
 release();
@@ -810,7 +855,18 @@ for (const pr of profiles) {
     offs.push(mid - (mStart + 4));
   }
   const off = offs.length ? offs.reduce((a, b) => a + b, 0) / offs.length : null;
-  profIndex.push({ label: pr.label, p, byId, parent, timesMs: Array.from(times, (x) => x / 1000 - (off ?? 0)), calibrated: off != null, calibSpread: offs.length > 1 ? Math.abs(offs[0] - offs[1]) : null });
+  // garbage-collector time on the main thread: total, per second, longest uninterrupted run
+  let gcUs = 0, run = 0, maxRun = 0;
+  for (let i = 0; i < p.samples.length - 1; i++) {
+    const dtUs = p.timeDeltas[i + 1];
+    if (byId.get(p.samples[i]).callFrame.functionName === '(garbage collector)') {
+      gcUs += dtUs;
+      run += dtUs;
+      if (run > maxRun) maxRun = run;
+    } else run = 0;
+  }
+  pr.gc = { ms: Math.round(gcUs / 100) / 10, msPerSec: Math.round((gcUs / Math.max(1, p.endTime - p.startTime)) * 10000) / 10, maxRunMs: Math.round(maxRun / 100) / 10 };
+  profIndex.push({ label: pr.label, gc: pr.gc, p, byId, parent, timesMs: Array.from(times, (x) => x / 1000 - (off ?? 0)), calibrated: off != null, calibSpread: offs.length > 1 ? Math.abs(offs[0] - offs[1]) : null });
 }
 function attribute(t0, t1) {
   const self = new Map(), app = new Map();
@@ -951,6 +1007,34 @@ const tabReturn = (() => {
   return { frames: after.length, maxDt: r1(Math.max(0, ...after.slice(1))), maxTick: r1(Math.max(0, ...t.map((f) => f[1]))), maxSimDt: r1(Math.max(0, ...t.map((f) => f[2] * 1000))) };
 })();
 
+// big texture uploads / allocations by call site (source-mapped JS stacks)
+function mapStack(stack) {
+  const out = [];
+  for (const line of String(stack).split('\n')) {
+    const m = /(https?:\/\/[^\s)]+):(\d+):(\d+)/.exec(line);
+    if (!m) continue;
+    const c = getConsumer(m[1]);
+    const pos = c ? c.originalPositionFor({ line: +m[2], column: +m[3] - 1 }) : null;
+    if (pos && pos.source) {
+      const src = pos.source.replace(/^.*?(src\/|node_modules\/)/, '$1');
+      if (src.startsWith('src/')) out.push(`${src}:${pos.line}`);
+    }
+  }
+  return out;
+}
+const bigUploadSites = (() => {
+  const g = new Map();
+  for (const u of data.bigUploads || []) {
+    if (u.t < tStart) continue;
+    const frames = mapStack(u.stack);
+    const key = `${u.kind} <- ${frames.slice(0, 3).join(' < ') || '(no src frame)'}`;
+    const e = g.get(key) || { key, n: 0, MB: 0, first: r1((u.t - tStart) / 1000), phase: phaseAt(u.t) };
+    e.n++;
+    e.MB = +(e.MB + u.MB).toFixed(1);
+    g.set(key, e);
+  }
+  return [...g.values()].sort((a, b) => b.MB - a.MB).slice(0, 20);
+})();
 const report = {
   url,
   viewport: [W, H],
@@ -982,16 +1066,19 @@ const report = {
     return { bodies: [mn('bodies'), mx('bodies')], colliders: [mn('colliders'), mx('colliders')], active: [mn('active'), mx('active')] };
   })(),
   pendingAfterLoad: data.pending,
-  newProgramsAfterStart: data.newPrograms.filter((p) => p.t >= tStart).map((p) => ({ at: r1((p.t - tStart) / 1000), phase: phaseAt(p.t), name: p.name, key: p.key, vs: p.vs, diff: p.diff })),
+  adaptiveLog: data.adaptiveLog,
+  newProgramsAfterStart: data.newPrograms.filter((p) => p.t >= tStart).map((p) => ({ at: r1((p.t - tStart) / 1000), phase: phaseAt(p.t), name: p.name, key: p.key, vs: p.vs, diff: p.diff, users: p.users })),
   runtime: {
     programsStart: s0?.programs, programsEnd: sl?.programs, texturesStart: s0?.textures, texturesEnd: sl?.textures, geometriesStart: s0?.geometries, geometriesEnd: sl?.geometries,
     framesWithNewPrograms: progFrames, framesWithNewTextures: texFrames.slice(0, 60), newTextureFrameCount: texFrames.length,
   },
   alloc: allocTop,
+  bigUploadSites,
+  materialVariants: data.variants,
   heap: { minMB: Math.min(...heap), maxMB: Math.max(...heap), gcDropsOver8MB: gcDrops },
   longTasks: { count: data.longtasks.length, over100: data.longtasks.filter((l) => l[1] > 100).length, over250: data.longtasks.filter((l) => l[1] > 250).length },
   driverResets: data.resets,
-  profiles: profIndex.map((p) => ({ label: p.label, samples: p.p.samples.length, calibrated: p.calibrated, calibSpreadMs: p.calibSpread && r1(p.calibSpread) })),
+  profiles: profIndex.map((p) => ({ label: p.label, gc: p.gc, samples: p.p.samples.length, calibrated: p.calibrated, calibSpreadMs: p.calibSpread && r1(p.calibSpread) })),
   pageErrors,
   consoleErrors: consoleErrors.slice(0, 80),
   consoleErrorCount: consoleErrors.length,
@@ -1024,7 +1111,9 @@ if (tabReturn) L.push(`tab return: max dt ${tabReturn.maxDt} ms, max tick ${tabR
 L.push(`pending after load: ${data.pending.materialsWithoutProgram}/${data.pending.materials} materials without a program, ${data.pending.texturesNotUploaded}/${data.pending.textures} textures not uploaded (${data.pending.notUploadedMB} MB), ${data.pending.pointLights} point/spot lights`);
 L.push(`scene: ${data.pending.objects} objects, ${data.pending.meshes} meshes; physics: ${JSON.stringify(data.pending.physics)}`);
 L.push(`programs compiled during play: ${report.newProgramsAfterStart.map((p) => `${p.at}s ${p.name}`).join(', ')}`);
-for (const p of report.newProgramsAfterStart) L.push(`  ${p.at}s ${p.name || '(unnamed)'} vs ${p.vs || '-'}: ${(p.diff || []).join(' ')}`);
+L.push(`GC on the main thread (CPU profile): ${report.profiles.map((p) => `${p.label} ${p.gc.ms} ms (${p.gc.msPerSec} ms/s, longest ${p.gc.maxRunMs} ms)`).join('; ')}`);
+L.push(`adaptive resolution changes: ${(report.adaptiveLog || []).map((e) => JSON.stringify(e)).join(' ') || 'none'}`);
+for (const p of report.newProgramsAfterStart) L.push(`  ${p.at}s ${p.name || '(unnamed)'} vs ${p.vs || '-'}: ${(p.diff || []).join(' ')}  used by ${(p.users || []).join(', ') || '?'}`);
 L.push(`errors: page ${pageErrors.length}, console ${consoleErrors.length}, game ${data.gameErrors.length}   driver resets ${data.resets}`);
 for (const e of pageErrors.slice(0, 5)) L.push(`  PAGEERROR ${e.text.split('\n').slice(0, 3).join(' | ')}`);
 for (const e of consoleErrors.slice(0, 5)) L.push(`  CONSOLE ${e.type} ${e.text.slice(0, 200)}`);
@@ -1052,6 +1141,8 @@ L.push('top steady-state self time:');
 for (const [k, v] of report.topCausesSelf.slice(0, 10)) L.push(`  ${String(v).padStart(7)}  ${k}`);
 L.push('');
 L.push(`GPU proxy: median ${medCalls} calls / ${(medTris / 1e6).toFixed(2)}M tris per frame (incl. shadow passes), max ${report.gpu.maxCalls} / ${(report.gpu.maxTris / 1e6).toFixed(2)}M, ${gpuSpikes.length} spike frames`);
+for (const u of bigUploadSites.slice(0, 10)) L.push(`  big upload ${u.MB} MB x${u.n} from ${u.first}s (${u.phase}): ${u.key}`);
+L.push(`materials with several program variants: ${(data.variants || []).slice(0, 12).map((v) => `${v.name} ${v.programs}p [${v.states}]`).join('; ')}`);
 L.push(`uploads after start: textures ${uploads.texMB} MB (${uploads.texMs} ms main thread), buffers ${uploads.bufMB} MB (${uploads.bufMs} ms), RT alloc ${uploads.allocMB} MB, program links ${uploads.linksAfterStart} (sync wait ${uploads.syncMs} ms)`);
 L.push('');
 L.push(`main-thread hitches (tick >= ${r1(tickThresh)} ms; median ${r1(medTick)}): ${tickHitches.length} total, ${report.tickHitchCount.steady} steady-state`);

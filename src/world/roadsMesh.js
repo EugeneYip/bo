@@ -13,7 +13,7 @@ export const CURB = 0.15;
 export const CROSSWALK_W = 3.2;
 export const CURB_TOP_W = 0.2, CURB_BEVEL = 0.02, GUTTER_W = 0.5;
 const COLORED = new Set(['curb', 'gutter', 'wall', 'timber']);
-const BRICK_DISTRICTS = new Set(['backbay', 'beaconhill', 'northend', 'charlestown', 'govcenter', 'downtown', 'theatre', 'southend']);
+export const BRICK_DISTRICTS = new Set(['backbay', 'beaconhill', 'northend', 'charlestown', 'govcenter', 'downtown', 'theatre', 'southend']);
 
 // ---------------------------------------------------------------------------------------------
 export class Batcher {
@@ -567,9 +567,15 @@ export function buildStreets(g, blocksData, bat, { districtAt, mats, quality }) 
       }
       if (e.oneway) {
         for (let k = 1; k < per; k++) line(-(per * lay.laneW) / 2 + lay.laneW * k, 0.12, W, [3, 6]);
-        if (e.type !== 'street') {
+        if (e.type === 'highway' || e.type === 'bridge' || e.type === 'ramp') {
           line(-(per * lay.laneW) / 2 - 0.15, 0.12, Y);
           line((per * lay.laneW) / 2 + 0.15, 0.12, W);
+        } else if (e.type !== 'street') {
+          // city one-ways: no edge line hugging the gutter, only lines that set off a parking lane
+          if ((per * lay.laneW) / 2 + 0.15 < hw - 1.6) {
+            line(-(per * lay.laneW) / 2 - 0.15, 0.12, W);
+            line((per * lay.laneW) / 2 + 0.15, 0.12, W);
+          }
         } else if (lay.park && (per * lay.laneW) / 2 + 0.15 < hw - 1.6) {
           // parking-lane lines: the travel lanes read as a street, not an open lot
           line(-(per * lay.laneW) / 2 - 0.1, 0.1, W);
@@ -732,7 +738,7 @@ export function buildStreets(g, blocksData, bat, { districtAt, mats, quality }) 
         const f = edgeFrame(e, s);
         const w = rng.float(1.2, Math.min(4, e.width * 0.4)), l = rng.float(1.5, 6);
         const off = rng.float(-e.width / 2 + w / 2, e.width / 2 - w / 2);
-        const t = rng.float(0.88, 1.1); // patch: fresh dark, patch2: sun-bleached old
+        const t = rng.bool(0.5) ? rng.float(0.8, 0.9) : rng.float(1.1, 1.26); // fresh dark or sun-bleached old
         decalRect(bat.get('decal:under', f.x, f.z, 'decal'), f, off, 0, w, l, rng.bool() ? DECAL.patch : DECAL.patch2, [t, t, t * 0.98, rng.float(0.85, 1)], 1);
       }
       // utility trench patches: long narrow strips along a lane
@@ -740,7 +746,7 @@ export function buildStreets(g, blocksData, bat, { districtAt, mats, quality }) 
         const l = Math.min(rng.float(8, 28), s1 - s - 2);
         const f = edgeFrame(e, s + l / 2);
         const off = rng.pick(lanesOff) + rng.float(-1.2, 1.2);
-        const t = rng.float(0.88, 1.1);
+        const t = rng.bool(0.5) ? rng.float(0.82, 0.92) : rng.float(1.08, 1.22);
         decalRect(bat.get('decal:under', f.x, f.z, 'decal'), f, off, 0, rng.float(0.7, 1.1), l, rng.bool() ? DECAL.patch : DECAL.patch2, [t, t, t * 0.98, 0.95], 1);
       }
       // oil stains in parking lanes
@@ -957,7 +963,7 @@ function curbProfile(b, pts, ys, inner, innerYs, facing, s) {
       setCol(b, v + 3, 0.86);
     }
   }
-  const lit = [1.36, 1.36, 1.32, 1];
+  const lit = [1.2, 1.2, 1.16, 1];
   const vb = b.pos.length / 3;
   addRows(b, [
     pts.map((p, i) => ({ x: p.x, y: Math.max(0, ys[i] - CURB_BEVEL), z: p.z, u: cum[i] / TILE.curb, v: 0, c: [0.98, 0.98, 0.97, 1] })),

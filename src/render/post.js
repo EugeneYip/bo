@@ -97,16 +97,16 @@ void mainImage(const in vec4 inputColor, const in vec2 uv, out vec4 outputColor)
 	// gentle filmic S-curve around mid grey (AgX already has a soft toe and shoulder)
 	c = mix(c, c * c * (3.0 - 2.0 * c), uCurve);
 	// toe lift: shadow detail opens up (deep shade under trees) while true black stays black
-	c += 0.3 * c * pow(1.0 - c, vec3(5.0));
+	c += 0.22 * c * pow(1.0 - c, vec3(5.0));
 	// highlight shoulder: sunlit pale surfaces roll off instead of clipping to flat tan
 	c = c - 0.18 * max(c - 0.78, 0.0) * max(c - 0.78, 0.0) / 0.22;
 	// hue care: sickly yellow-greens toward a deeper olive, autumn reds less neon
 	{
 		float yg = smoothstep(0.02, 0.12, c.g - c.b) * smoothstep(0.1, 0.0, abs(c.r - c.g * 0.92));
 		c = mix(c, vec3(c.r * 0.97, c.g * 0.92, c.b * 0.98), yg * 0.6);
-		float rd = smoothstep(0.12, 0.35, c.r - max(c.g, c.b));
+		float rd = smoothstep(0.08, 0.32, c.r - max(c.g, c.b));
 		float lr = dot(c, vec3(0.2126, 0.7152, 0.0722));
-		c = mix(c, lr + (c - lr) * 0.82, rd);
+		c = mix(c, lr + (c - lr) * 0.76, rd);
 	}
 	// split toning: cool shadows, amber highlights (weights fade to neutral in the mids)
 	float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
@@ -429,9 +429,11 @@ export function createPost(ctx) {
     const overcast = ctx.sky.weather?.overcast ?? 0;
     // strongest with a low sun in front of the camera; gone at night, overcast, or sun behind
     const k = THREE.MathUtils.smoothstep(facing, 0.05, 0.45) * THREE.MathUtils.smoothstep(el, -1.5, 2) * (1 - THREE.MathUtils.smoothstep(el, 25, 55) * 0.6) * (1 - n) * (1 - Math.min(1, overcast * 1.4));
-    shaftU.get('uStrength').value = k;
-    if (k <= 0) return;
+    if (k <= 0) return void (shaftU.get('uStrength').value = 0);
     _sv.copy(camera.position).addScaledVector(sd, 1000).project(camera);
+    // a sun just outside the frame must not leave a glow blob (a ghost) pinned to the frame edge
+    const off = Math.max(Math.abs(_sv.x), Math.abs(_sv.y)) - 1;
+    shaftU.get('uStrength').value = k * (1 - THREE.MathUtils.smoothstep(off, -0.15, 0.3));
     shaftU.get('uSunUv').value.set(_sv.x * 0.5 + 0.5, _sv.y * 0.5 + 0.5);
     shaftU.get('uAspect').value = camera.aspect;
     const ty = Math.tan(THREE.MathUtils.degToRad(camera.fov) * 0.5), tx = ty * camera.aspect;

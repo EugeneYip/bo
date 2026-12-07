@@ -13,6 +13,9 @@ const frame3 = surf(S.ironBlack, { color: 0x262b29 });
 
 /** Headhouse footprint w x d (x, z), entrance arch on the -z face. */
 export const HEADHOUSE = { w: 4.2, d: 6.2, h: 3.4 };
+// stair opening in the floor (local x0, x1, z0, z1 at height y): the stair well below grade is a
+// separate portal mesh (buildHeadhouseWell) seen only through this rectangle
+export const HEADHOUSE_WELL = { x0: -0.98, x1: 0.98, z0: -HEADHOUSE.d / 2 + 0.45 + 0.2, z1: HEADHOUSE.d / 2 - 0.45 - 0.03, y: 0.155, run: 0.3, rise: 0.17 };
 
 export function buildHeadhouse(lod = 0) {
   const k = new Kit();
@@ -27,6 +30,9 @@ export function buildHeadhouse(lod = 0) {
   const slate = { color: 0x3d4249, rough: 0.78, metal: 0.05, grime: 0.8 };
   const roof = (z0, rTop, rBot, hh, mat) =>
     k.add(new THREE.CylinderGeometry(rTop, rBot, hh, 4, 1).rotateY(Math.PI / 4).scale(1, 1, d / w).translate(0, z0 + hh / 2, 0), mat);
+  // granite paving apron (wider at the entrance) with a darker contact band at the plinth
+  const apron = surf(S.granite, { color: 0x99958d });
+  k.boxB(w + 1.2, 0.04, d + 1.2 + 1.0, apron, 0, -0.01, -0.5);
   if (lod === 2) {
     k.boxB(w + 0.2, baseH + 0.2, d + 0.2, dark, 0, -0.2, 0);
     k.boxB(w, friezeY - baseH, d, iron, 0, baseH, 0);
@@ -34,8 +40,15 @@ export function buildHeadhouse(lod = 0) {
     roof(h + 0.2, 0.3, w * 0.74, 1.5, slate);
     return k.build();
   }
-  // plinth and granite dado (side and back walls up to the sill)
-  k.boxB(w + 0.2, 0.35, d + 0.2, dark, 0, -0.2, 0);
+  for (const [bw, c] of [[0.34, 0x6b675f], [0.16, 0x4c4944]]) k.boxB(w + 0.2 + bw * 2, 0.044, d + 0.2 + bw * 2, { color: c, rough: 0.9, metal: 0, grime: 0.9 }, 0, -0.008, 0);
+  // plinth as a ring around the stair opening, granite dado (side and back walls up to the sill)
+  {
+    const W = HEADHOUSE_WELL, X = (w + 0.2) / 2, Z = (d + 0.2) / 2;
+    k.boxB(X + W.x0, 0.35, d + 0.2, dark, (-X + W.x0) / 2, -0.2, 0);
+    k.boxB(X - W.x1, 0.35, d + 0.2, dark, (X + W.x1) / 2, -0.2, 0);
+    k.boxB(W.x1 - W.x0, 0.35, W.z0 + Z, dark, 0, -0.2, (-Z + W.z0) / 2);
+    k.boxB(W.x1 - W.x0, 0.35, Z - W.z1, dark, 0, -0.2, (Z + W.z1) / 2);
+  }
   k.boxB(t, baseH - 0.15, d, stone, -w / 2 + t / 2, 0.15, 0);
   k.boxB(t, baseH - 0.15, d, stone, w / 2 - t / 2, 0.15, 0);
   k.boxB(w, baseH - 0.15, t, stone, 0, 0.15, d / 2 - t / 2);
@@ -114,21 +127,38 @@ export function buildHeadhouse(lod = 0) {
   k.add(new THREE.TorusGeometry(ow / 2 + 0.06, 0.07, 4, lod === 0 ? 18 : 8, Math.PI), iron, T(0, 0.15 + oh, -d / 2 - 0.03));
   for (const sx of [-1, 1]) k.box(0.12, oh, 0.1, iron, sx * (ow / 2 + 0.06), 0.15 + oh / 2, -d / 2 - 0.03);
   k.box(0.3, 0.4, 0.16, trimStone, 0, 0.15 + oh + ow / 2 + 0.12, -d / 2 - 0.05);
-  if (lod === 0) {
-    k.box(ow, 0.05, 0.04, iron, 0, 0.15 + oh, -d / 2 + 0.02);
-    for (let i = 1; i < 8; i++) {
-      const a = (i / 8) * Math.PI;
-      k.rod(new THREE.Vector3(0, 0.15 + oh, -d / 2 + 0.02), new THREE.Vector3(Math.cos(a) * ow * 0.47, 0.15 + oh + Math.sin(a) * ow * 0.47, -d / 2 + 0.02), 0.012, iron, 4);
+  {
+    // fanlight set back into the arch reveal: recessed glass, transom, rim and hub rings and
+    // radial bars standing proud of the glass
+    const fy = 0.15 + oh, fz = -d / 2 + 0.24;
+    k.add(new THREE.CircleGeometry(ow / 2, lod === 0 ? 18 : 8, 0, Math.PI), S.glassDark, T(0, fy, fz + 0.03, [0, Math.PI, 0]));
+    k.box(ow, 0.09, 0.1, iron, 0, fy, fz);
+    if (lod === 0) {
+      k.add(new THREE.TorusGeometry(ow / 2 - 0.03, 0.035, 5, 18, Math.PI), iron, T(0, fy, fz));
+      k.add(new THREE.TorusGeometry(ow * 0.29, 0.016, 4, 14, Math.PI), ironHi, T(0, fy, fz - 0.005));
+      k.add(new THREE.TorusGeometry(0.17, 0.03, 5, 10, Math.PI), iron, T(0, fy, fz - 0.01));
+      for (let i = 1; i < 8; i++) {
+        const a = (i / 8) * Math.PI, c = Math.cos(a), sn = Math.sin(a);
+        const r0 = 0.17, r1 = ow / 2 - 0.05, rl = r1 - r0;
+        k.box(0.03, rl, 0.05, iron, c * (r0 + rl / 2), fy + sn * (r0 + rl / 2), fz - 0.005, [0, 0, a - Math.PI / 2]);
+      }
     }
   }
   // stone tablet carrying the station name panel above the arch
   k.box(HEADHOUSE_SIGNS.panel.w + 0.14, HEADHOUSE_SIGNS.panel.h + 0.12, 0.24, trimStone, 0, HEADHOUSE_SIGNS.panel.y, -d / 2 - 0.1);
   // iron lamp brackets with globes on the front piers
   for (const sx of [-1, 1]) {
-    const lx = sx * (w / 2 - pierW / 2 + 0.03), lz = -d / 2 - 0.05;
-    k.box(0.05, 0.05, 0.36, iron, lx, 2.3, lz - 0.15);
-    k.cyl(0.05, 0.08, 0.12, iron, 8, lx, 2.1, lz - 0.3);
-    k.sphere(0.13, S.lampGlass, lod === 0 ? 12 : 6, lod === 0 ? 8 : 4, lx, 2.08, lz - 0.3);
+    // back plate, scrolled bracket arm with a brace, fitter, upright globe and finial
+    const lx = sx * (w / 2 - pierW / 2 + 0.03), lz = -d / 2 - 0.03;
+    const V = (y, z) => new THREE.Vector3(lx, y, lz - z);
+    k.box(0.15, 0.3, 0.03, iron, lx, 2.25, lz - 0.015);
+    k.rod(V(2.33, 0.02), V(2.36, 0.42), 0.022, iron, 6);
+    k.rod(V(2.13, 0.02), V(2.3, 0.28), 0.016, iron, 5);
+    if (lod === 0) k.add(new THREE.TorusGeometry(0.06, 0.012, 4, 10), iron, T(lx, 2.24, lz - 0.17, [0, Math.PI / 2, 0]));
+    k.cyl(0.045, 0.06, 0.1, iron, 8, lx, 2.36, lz - 0.42);
+    k.sphere(0.145, S.lampGlass, lod === 0 ? 14 : 6, lod === 0 ? 10 : 4, lx, 2.58, lz - 0.42, [1, 1.12, 1]);
+    k.cyl(0.03, 0.06, 0.05, iron, 8, lx, 2.73, lz - 0.42);
+    k.sphere(0.025, iron, 6, 4, lx, 2.8, lz - 0.42);
   }
   if (lod === 0) {
     // folding iron gates parked open inside the arch
@@ -158,29 +188,99 @@ export function buildHeadhouse(lod = 0) {
   k.cyl(0.012, 0.012, 0.6, frame3, 6, 0, 2.35, -d / 2 + t + 0.6);
   k.sphere(0.16, S.lampGlass, lod === 0 ? 12 : 6, lod === 0 ? 8 : 4, 0, 2.25, -d / 2 + t + 0.6);
   // interior: ceiling, cream-tiled stair walls receding to a lit landing, dark descending treads
-  k.boxB(w - 2 * t, 0.06, d - 2 * t, { color: 0x1a1714, rough: 1, grime: 0 }, 0, friezeY - 0.2, 0);
+  // lit soffit and softly glowing tile walls; the stair itself is the well portal mesh
+  k.boxB(w - 2 * t, 0.06, d - 2 * t, { color: 0x5a5246, ch: CH.PANEL, rough: 0.9, grime: 0 }, 0, friezeY - 0.2, 0);
   for (const sx of [-1, 1]) {
-    k.box(0.04, 2.0, d - 2 * t - 0.05, { color: 0xcfc6b2, rough: 0.35, grime: 0.4 }, sx * (ow / 2 + 0.05), 0.15 + 1.0, 0);
+    k.box(0.04, 2.0, d - 2 * t - 0.05, { color: 0xb9b09c, ch: CH.PANEL, rough: 0.35, grime: 0.4 }, sx * (ow / 2 + 0.05), 0.15 + 1.0, 0);
     k.box(0.05, 0.08, d - 2 * t - 0.05, { color: 0x2f5a3c, rough: 0.4, grime: 0.3 }, sx * (ow / 2 + 0.04), 0.15 + 1.25, 0);
-  }
-  k.boxB(w - 2 * t, 0.02, d - 2 * t, { color: 0x0b0a09, rough: 1, grime: 0 }, 0, 0.16, 0);
-  for (let i = 0; i < (lod === 0 ? 8 : 3); i++) {
-    const z = -d / 2 + t + 0.3 + i * 0.55;
-    const shade = Math.max(0x08, 0x34 - i * 0x06);
-    const c = (shade << 16) | (shade << 8) | shade;
-    k.box(ow - 0.1, 0.02, 0.32, { color: c, rough: 0.9, grime: 0.3 }, 0, 0.17 + 0.001 * i, z);
-    if (lod === 0) k.box(ow - 0.1, 0.022, 0.04, { color: 0xb8961e, rough: 0.6, grime: 0.6 }, 0, 0.172, z - 0.14);
   }
   // warm-lit tiled back wall with a system map at the foot of the stairs
   k.box(ow, 2.1, 0.02, { color: 0x2e261c, ch: CH.PANEL, rough: 0.6, grime: 0 }, 0, 0.17 + 1.05, d / 2 - t - 0.012);
   k.box(1.1, 0.75, 0.04, { color: 0x9a8f78, ch: CH.PANEL, rough: 0.5, grime: 0 }, 0, 1.35, d / 2 - t - 0.04);
-  // brass handrails into the stairs
-  if (lod === 0) {
-    for (const sx of [-1, 1]) {
-      k.rod(new THREE.Vector3(sx * (ow / 2 - 0.08), 1.0, -d / 2 + t), new THREE.Vector3(sx * (ow / 2 - 0.08), 0.4, d / 2 - t - 0.5), 0.025, S.brass, 6);
+  return k.build();
+}
+
+/**
+ * Stair well below a headhouse floor (local coords, entrance at -z): cream subway-tile walls, stone
+ * treads with yellow nosings down to a lit landing, brass handrails, a system map on the back wall.
+ * Plain triangles with baked warm interior light in vertex colours and an aTile flag (1 = tiled
+ * wall); drawn through the floor opening by the props' well portal material.
+ */
+export function buildHeadhouseWell() {
+  const W = HEADHOUSE_WELL;
+  const n = Math.floor((W.z1 - W.z0 - 1.3) / W.run);
+  const yBot = W.y - n * W.rise, yDeep = yBot - 0.3;
+  const pos = [], col = [], tile = [];
+  const c = new THREE.Color();
+  const light = (y, z) => {
+    // warm fittings along the stair, brighter at the landing, a little daylight at the top
+    const depth = Math.min(1, Math.max(0, (W.y - y) / 2.4));
+    const land = Math.exp(-((z - (W.z1 - 0.6)) ** 2) / 1.2 - (y - (yBot + 1.4)) ** 2 / 2.5);
+    const top = Math.exp(-((z - W.z0) ** 2) / 1.5);
+    return 0.62 - 0.22 * depth + 0.4 * land + 0.22 * top;
+  };
+  const vtx = (x, y, z, hex, t, lit) => {
+    c.setHex(hex);
+    const L = lit ? light(y, z) : 1;
+    pos.push(x, y, z);
+    col.push(c.r * L * 1.02, c.g * L * 0.97, c.b * L * 0.88);
+    tile.push(t);
+  };
+  const quad = (a, b, cc, d, hex, t = 0, lit = true) => {
+    for (const q of [a, b, cc, a, cc, d]) vtx(q[0], q[1], q[2], hex, t, lit);
+  };
+  // side walls (subdivided so the baked light varies along them)
+  const zs = [], ys = [];
+  for (let i = 0; i <= 12; i++) zs.push(W.z0 + ((W.z1 - W.z0) * i) / 12);
+  for (let j = 0; j <= 5; j++) ys.push(yDeep + ((W.y - yDeep) * j) / 5);
+  for (const x of [W.x0, W.x1]) {
+    for (let i = 0; i < 12; i++) {
+      for (let j = 0; j < 5; j++) quad([x, ys[j], zs[i]], [x, ys[j], zs[i + 1]], [x, ys[j + 1], zs[i + 1]], [x, ys[j + 1], zs[i]], 0xd9d0bc, 1);
     }
   }
-  return k.build();
+  // back wall and the granite lip at the top of the stair
+  for (let j = 0; j < 5; j++) quad([W.x0, ys[j], W.z1], [W.x1, ys[j], W.z1], [W.x1, ys[j + 1], W.z1], [W.x0, ys[j + 1], W.z1], 0xd9d0bc, 1);
+  quad([W.x0, W.y - W.rise, W.z0], [W.x1, W.y - W.rise, W.z0], [W.x1, W.y, W.z0], [W.x0, W.y, W.z0], 0x77746f, 0);
+  // granite treads, yellow nosing on each drop edge, risers
+  for (let i = 0; i < n; i++) {
+    const y = W.y - (i + 1) * W.rise, za = W.z0 + i * W.run, zb = za + W.run;
+    quad([W.x0, y, za], [W.x1, y, za], [W.x1, y, zb], [W.x0, y, zb], 0x8c8880, 0);
+    quad([W.x0 + 0.06, y + 0.015, zb - 0.035], [W.x1 - 0.06, y + 0.015, zb - 0.035], [W.x1 - 0.06, y + 0.015, zb], [W.x0 + 0.06, y + 0.015, zb], 0x9c8432, 0);
+    quad([W.x0, y - W.rise, zb], [W.x1, y - W.rise, zb], [W.x1, y, zb], [W.x0, y, zb], 0x6e6a63, 0);
+  }
+  const zl = W.z0 + n * W.run;
+  quad([W.x0, yBot, zl], [W.x1, yBot, zl], [W.x1, yBot, W.z1], [W.x0, yBot, W.z1], 0x7d796f, 0);
+  // system map on the back wall above the landing: framed pale panel with coloured lines
+  const my = yBot + 1.45, mz = W.z1 - 0.01;
+  quad([-0.62, my - 0.42, mz], [0.62, my - 0.42, mz], [0.62, my + 0.42, mz], [-0.62, my + 0.42, mz], 0x3b3328, 0, false);
+  quad([-0.56, my - 0.36, mz - 0.02], [0.56, my - 0.36, mz - 0.02], [0.56, my + 0.36, mz - 0.02], [-0.56, my + 0.36, mz - 0.02], 0xf0ebdc, 0, false);
+  const line = (x0, y0, x1, y1, hex) => {
+    const dx = x1 - x0, dy = y1 - y0, L = Math.hypot(dx, dy), ox = (-dy / L) * 0.03, oy = (dx / L) * 0.03;
+    quad([x0 - ox, my + y0 - oy, mz - 0.04], [x1 - ox, my + y1 - oy, mz - 0.04], [x1 + ox, my + y1 + oy, mz - 0.04], [x0 + ox, my + y0 + oy, mz - 0.04], hex, 0, false);
+  };
+  line(-0.5, 0.05, 0.5, -0.02, 0xda291c);
+  line(-0.48, -0.25, 0.1, 0.0, 0x00843d);
+  line(0.1, 0.0, 0.42, 0.3, 0x00843d);
+  line(-0.2, 0.32, 0.25, -0.32, 0xed8b00);
+  line(-0.5, 0.22, 0.05, 0.12, 0x003da5);
+  // brass handrails on both walls: down the slope, then level along the landing
+  const rail = (x) => {
+    const pts = [[W.z0 - 0.2, W.y + 0.9], [zl, yBot + 0.9], [W.z1 - 0.1, yBot + 0.9]];
+    for (let i = 1; i < pts.length; i++) {
+      const [za, ya] = pts[i - 1], [zb, yb] = pts[i];
+      quad([x, ya - 0.025, za], [x, yb - 0.025, zb], [x, yb + 0.025, zb], [x, ya + 0.025, za], 0xb08d3e, 0);
+    }
+  };
+  rail(W.x0 + 0.07);
+  rail(W.x1 - 0.07);
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  g.setAttribute('aTile', new THREE.Float32BufferAttribute(tile, 1));
+  g.computeBoundingBox();
+  g.computeBoundingSphere();
+  g.userData.stair = { n, yBot, zl, z0: W.z0, run: W.run, rise: W.rise, y: W.y };
+  return g;
 }
 
 /** Headhouse sign mounts (panel layer): station panel above the arch, roundels on the sides. */

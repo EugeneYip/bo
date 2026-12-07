@@ -9,7 +9,7 @@ import { createSkinnedHumanMaterial } from './humanmat.js';
 import {
   Pose, animRig, locomotion, gaitParams, blendPose, applyLook, clamp, smooth,
   clipPhone, clipCall, clipTalk, clipWave, clipCoffee, clipPhoto, clipSit, clipDrive, clipAir,
-  clipDown, clipGetUp, clipEnterVehicle, clipPockets, clipCrossed, UPPER_MASK, ARMS_MASK, RIGHT_ARM_MASK,
+  clipDown, clipGetUp, clipEnterVehicle, clipPockets, clipCrossed, IDLE_FIT, UPPER_MASK, ARMS_MASK, RIGHT_ARM_MASK,
 } from './anim.js';
 
 // The player: a procedural, skinned protagonist (navy field jacket, jeans, white sneakers) on the
@@ -46,7 +46,7 @@ export function buildPlayerMesh(gen) {
   gen.head.dispose();
   const pal = PLAYER_PALETTE.map((h, i) => {
     const c = new THREE.Color(h);
-    return new THREE.Vector4(c.r, c.g, c.b, i === 1 ? 1 : 1);
+    return new THREE.Vector4(c.r, c.g, c.b, i === 1 ? 1.12 : 1); // hair alpha: stubble face variant, a hint of a smile
   });
   const rig = gen.rig;
   const mat = createSkinnedHumanMaterial(pal, rig.v(B.head));
@@ -85,6 +85,7 @@ export async function createPlayer(ctx) {
   object.add(built.mesh);
   scene.add(object);
   const ar = animRig(built.rig);
+  ar.idle = IDLE_FIT.player;
   const boneMap = Object.fromEntries(built.bones.map((b) => [b.name, b]));
   const hipsBind = new THREE.Vector3().copy(built.bones[B.hips].position);
 
@@ -401,17 +402,19 @@ export async function createPlayer(ctx) {
     // idle stances while standing still: hands in pockets, a free look around, arms folded,
     // one hand in a pocket (cycled, cross-faded)
     const still = v < 0.05 && player.grounded && !action && anim.air < 0.05;
+    // which stance comes first depends on where the player stops, so not every stop starts alike
+    if (still && !anim.stillT) anim.idle0 = ((((Math.round(player.position.x) * 73856093) ^ (Math.round(player.position.z) * 19349663)) >>> 0) % 4) * 10;
     anim.stillT = still ? (anim.stillT || 0) + dt : 0;
     {
-      const cyc = 10, k = anim.stillT - 0.3;
+      const cyc = 10, k = anim.stillT - 0.3 + (anim.stillT > 0.3 ? anim.idle0 || 0 : 0);
       if (k > 0) {
         const ph = k % cyc, vi = Math.floor(k / cyc) % 4;
         const w = smooth(0, 0.6, ph) * (1 - smooth(cyc - 0.6, cyc, ph));
         if (vi !== 1 && w > 0.001) {
           over.copy(pose);
-          if (vi === 0) clipPockets(over, anim.idleT, 0);
-          else if (vi === 2) clipCrossed(over, anim.idleT);
-          else clipPockets(over, anim.idleT, 0, 1);
+          if (vi === 0) clipPockets(over, anim.idleT, ar.idle);
+          else if (vi === 2) clipCrossed(over, anim.idleT, ar.idle);
+          else clipPockets(over, anim.idleT, ar.idle, 1);
           blendPose(pose, pose, over, w, ARMS_MASK);
         }
       }

@@ -46,6 +46,76 @@ const DBG = new Set(typeof location !== 'undefined' ? (new URLSearchParams(locat
 // cascade, where railings, awnings and leaves cast at street level, ~1.6x the texel density.
 const _lo = new THREE.Matrix4(), _vl = new THREE.Matrix4(), _ld = new THREE.Vector3(), _up = new THREE.Vector3(), _ce = new THREE.Vector3();
 const _nc = [0, 1, 2, 3].map(() => new THREE.Vector3()), _fc = [0, 1, 2, 3].map(() => new THREE.Vector3()), _cc = [...Array(8)].map(() => new THREE.Vector3());
+// [perf] Per-cascade caster cull. The stock cascade box is the bounding sphere of the view-frustum
+// slice, so each pass also drew casters behind the camera and (for the far cascade) the casters of
+// the near cascade's ground. A caster can only darken a receiver inside the slice if its light-space
+// footprint (the disk of its bounding sphere seen from the sun) overlaps the slice's light-space
+// footprint (the convex hull of the slice's 8 corners), grown by the PCF kernel + normal bias. The
+// test is exact up to that margin, so it changes no pixel; it only drops draws that were invisible.
+const _cs = new THREE.Sphere();
+class CascadeFrustum extends THREE.Frustum {
+  constructor() {
+    super();
+    this.en = new Float64Array(24); // per hull edge: outward normal x, y and offset
+    this.ne = 0; // 0 = no footprint test (plain frustum)
+    this.ax = new Float64Array(6); // light-space x and y axes in world space
+    this.margin = 0;
+  }
+  intersectsObject(object) {
+    let bs;
+    if (object.boundingSphere !== undefined) {
+      if (object.boundingSphere === null) object.computeBoundingSphere();
+      bs = object.boundingSphere;
+    } else {
+      const g = object.geometry;
+      if (g.boundingSphere === null) g.computeBoundingSphere();
+      bs = g.boundingSphere;
+    }
+    _cs.copy(bs).applyMatrix4(object.matrixWorld);
+    if (!this.intersectsSphere(_cs)) return false;
+    const n = this.ne;
+    if (n === 0) return true;
+    const a = this.ax, c = _cs.center, e = this.en;
+    const x = c.x * a[0] + c.y * a[1] + c.z * a[2], y = c.x * a[3] + c.y * a[4] + c.z * a[5];
+    const r = _cs.radius + this.margin;
+    for (let k = 0; k < n; k += 3) if (e[k] * x + e[k + 1] * y - e[k + 2] > r) return false;
+    return true;
+  }
+}
+// convex hull (gift wrapping, counter-clockwise) of the 8 light-space slice corners -> edge planes
+function setFootprint(fr, pts, lo) {
+  fr.ne = 0;
+  if (!(fr instanceof CascadeFrustum)) return;
+  const m = lo.elements;
+  fr.ax[0] = m[0]; fr.ax[1] = m[1]; fr.ax[2] = m[2];
+  fr.ax[3] = m[4]; fr.ax[4] = m[5]; fr.ax[5] = m[6];
+  let s = 0;
+  for (let j = 1; j < 8; j++) if (pts[j].x < pts[s].x || (pts[j].x === pts[s].x && pts[j].y < pts[s].y)) s = j;
+  let p = s, ne = 0;
+  for (let guard = 0; guard < 9; guard++) {
+    let q = p === 0 ? 1 : 0;
+    const px = pts[p].x, py = pts[p].y;
+    for (let j = 0; j < 8; j++) {
+      if (j === p) continue;
+      const qx = pts[q].x - px, qy = pts[q].y - py, jx = pts[j].x - px, jy = pts[j].y - py;
+      const cr = qx * jy - qy * jx;
+      if (cr < 0 || (cr === 0 && jx * jx + jy * jy > qx * qx + qy * qy)) q = j;
+    }
+    const dx = pts[q].x - px, dy = pts[q].y - py, L = Math.hypot(dx, dy);
+    if (L > 1e-6) {
+      const nx = dy / L, ny = -dx / L;
+      fr.en[ne] = nx;
+      fr.en[ne + 1] = ny;
+      fr.en[ne + 2] = nx * px + ny * py;
+      ne += 3;
+    }
+    p = q;
+    if (p === s) {
+      fr.ne = ne >= 9 ? ne : 0; // a closed hull with at least 3 edges, else no test
+      return;
+    }
+  }
+}
 function fitSunCascades(sh, light, viewCamera, lambda) {
   if (viewCamera === undefined) return;
   const N = sh._cameras.length, fade = 0.1;
@@ -97,6 +167,9 @@ function fitSunCascades(sh, light, viewCamera, lambda) {
       minZ = Math.min(minZ, _cc[j].z);
     }
     let radius = Math.sqrt(r2);
+    setFootprint(sh._frustums[i], _cc, _lo);
+    // PCF kernel (radius + 2 texels of the cascade) + normal bias + slack
+    sh._frustums[i].margin = ((sh.radius + 2) * 2 * radius) / Math.max(1, res) + sh.normalBias + 0.25;
     if (res > 1) {
       radius /= 1 - 1 / res;
       const tx = (2 * radius) / resX, ty = (2 * radius) / resY;
@@ -159,8 +232,11 @@ export function createSky(ctx) {
   sun.castShadow = true;
   sun.shadow.bias = -0.00012;
   sun.shadow.normalBias = 0.07;
-  sun.shadow.radius = 1.6;
-  if (typeof sun.shadow._updateMatrix === 'function' && sun.shadow._cascadeSplits) sun.shadow.updateMatrices = (light, vc) => fitSunCascades(sun.shadow, light, vc, 0.68);
+  sun.shadow.radius = 1.2;
+  if (typeof sun.shadow._updateMatrix === 'function' && sun.shadow._cascadeSplits) {
+    sun.shadow.updateMatrices = (light, vc) => fitSunCascades(sun.shadow, light, vc, 0.68);
+    if (!NO_CASTER_POLICY && !DBG.has('nofootprint') && Array.isArray(sun.shadow._frustums)) sun.shadow._frustums = sun.shadow._frustums.map(() => new CascadeFrustum());
+  }
   // cascades render layer 0 (default) + layer 5 (shadow-only proxies, e.g. simplified tree crowns)
   sun.shadow.camera.layers.set(0);
   sun.shadow.camera.layers.enable(5);
@@ -265,13 +341,15 @@ export function createSky(ctx) {
       dome.matrix.makeTranslation(camera.position.x, camera.position.y, camera.position.z);
       dome.matrixWorld.copy(dome.matrix);
       updateFarShadow();
+      if (!NO_CASTER_POLICY) updateLowSun();
       if (envDirty) regenerateEnv();
       // keep classifying new shadow casters
       if (!NO_CASTER_POLICY && (ctx.engine.time - casterScanT > 1.5 || casterScanT < 0)) casterPolicy();
     },
     /**
      * Shadow caster class for an object tree: 'all' (cascades + far map), 'cascades' (near
-     * cascades only), 'near' (first cascade only, for crowds / small instanced props), 'none'.
+     * cascades only), 'near' (first cascade only, for crowds / small instanced props), 'lowsun'
+     * (cascades, only while the sun is below ~14 degrees: thin ground-hugging casters), 'none'.
      */
     setShadowCasting(root, mode) {
       root.traverse((o) => {
@@ -405,7 +483,31 @@ export function createSky(ctx) {
       pa.apply(this, a);
     };
   }
+  // [perf] 'lowsun' casters (curbs): their shadow is a few centimetres wide under a high sun, where
+  // contact AO already darkens the gutter (pixel diff <= 0.01% of pixels by > 8/255 above 14
+  // degrees), so they only cast while the sun is low; ~200-270k shadow triangles per street view
+  const lowSunCasters = [];
+  let lowSunOn = true;
+  function updateLowSun() {
+    const el = api.sunElevation;
+    const want = lowSunOn ? el > -3.5 && el < 15 : el > -2.5 && el < 13;
+    if (want === lowSunOn) return;
+    lowSunOn = want;
+    for (let i = lowSunCasters.length - 1; i >= 0; i--) {
+      const o = lowSunCasters[i];
+      if (!o.parent) lowSunCasters.splice(i, 1);
+      else o.castShadow = want;
+    }
+  }
   function applyCaster(o, mode) {
+    if (mode === 'lowsun') {
+      if (!o.userData.wfbLowSun) {
+        o.userData.wfbLowSun = true;
+        lowSunCasters.push(o);
+      }
+      o.castShadow = lowSunOn;
+      mode = 'cascades';
+    }
     o.userData.wfbCaster = mode;
     if (mode === 'none') {
       o.castShadow = false;
@@ -489,9 +591,9 @@ export function createSky(ctx) {
     // keep a little saturation headroom so low sun reads golden, not neon
     const sunCol = new THREE.Color(tint[0], tint[1], tint[2]);
     const horizonFade = smooth(elDeg, -1.2, 1.5);
-    const sunI = SUN_E * Tl * exposure * horizonFade * Math.max(0.04, 1 - W.overcast * 1.05);
+    const sunI = SUN_E * 1.1 * Tl * exposure * horizonFade * Math.max(0.04, 1 - W.overcast * 1.05);
     api.sunColor.copy(sunCol).multiplyScalar(sunI);
-    uniforms.uSunDisc.value.setRGB(T[0], T[1], T[2]).multiplyScalar(SUN_E * exposure * 150 * horizonFade);
+    uniforms.uSunDisc.value.setRGB(T[0], T[1], T[2]).multiplyScalar(SUN_E * exposure * 30 * horizonFade); // (a bright, soft disc: not a clipped sprite that smears the bloom)
 
     // moon light
     const moonUp = smooth(api.moonDir.y, -0.02, 0.15);
@@ -535,10 +637,11 @@ export function createSky(ctx) {
     // light haze: the skyline at 0.5-1.5 km keeps its contrast and silhouette
     scene.fog.density = 0.00032 * fogScale * W.fogDensity * (1 + night * 0.4);
     FOG_UNIFORMS.wfbFogParams.x = (1 / 300) * W.fogFalloff;
-    // sky fill in shadows: IBL is the only ambient term, keep it generous (shadows never crush)
+    // sky fill in shadows: IBL is the only ambient term; generous enough that shade never crushes
+    // (the exposure meter opens up shaded frames), low enough that sun shadows keep a clear ~3:1
     // (post.js trims it only while the camera looks into a low sun, so backlit skylines read as
     // silhouettes while lanes and courtyards in shade keep their fill)
-    api.envIntensity = DBG.has('noenv') ? 0 : 3.0 - night * 1.4;
+    api.envIntensity = DBG.has('noenv') ? 0 : 2.0 - night * 0.6;
     scene.environmentIntensity = api.envIntensity;
     FOG_UNIFORMS.wfbFogParams.y = 0;
     FOG_UNIFORMS.wfbFogParams.z = 1;
@@ -583,12 +686,12 @@ export function createSky(ctx) {
     const sunIrr = api.sunColor.clone().multiplyScalar(Math.max(sd.y, 0));
     if (useMoon) sunIrr.setRGB(0.62, 0.72, 1).multiplyScalar(moonI * Math.max(api.moonDir.y, 0));
     // city ground (asphalt, concrete, brick): fairly neutral, so the bounce never browns the shade
-    uniforms.uGround.value.setRGB(0.37, 0.34, 0.3).multiply(sunIrr.clone().add(amb.clone().multiplyScalar(0.9))).multiplyScalar(1 / Math.PI);
+    uniforms.uGround.value.setRGB(0.3, 0.28, 0.25).multiply(sunIrr.clone().add(amb.clone().multiplyScalar(0.9))).multiplyScalar(1 / Math.PI);
     // facade bounce: walls take the low sun almost head-on (cos of elevation), about half are lit
     // (half desaturated: a golden sun still leaves the shade fill close to neutral)
     const sl = api.sunColor.r * 0.2126 + api.sunColor.g * 0.7152 + api.sunColor.b * 0.0722;
     const facadeIrr = api.sunColor.clone().lerp(new THREE.Color(sl, sl, sl), 0.5).multiplyScalar(Math.cos(el) * smooth(elDeg, -1, 4) * (1 - W.overcast * 0.85));
-    uniforms.uBounce.value.setRGB(0.33, 0.3, 0.26).multiply(facadeIrr).multiplyScalar(0.28 / Math.PI);
+    uniforms.uBounce.value.setRGB(0.33, 0.3, 0.26).multiply(facadeIrr).multiplyScalar(0.22 / Math.PI);
 
     // environment regeneration thresholds
     if (force || lastEnv.dir.angleTo(sd) > 0.8 * DEG || Math.abs(lastEnv.night - night) > 0.04 || Math.abs(lastEnv.cover - W.cover) > 0.03 || Math.abs(lastEnv.overcast - W.overcast) > 0.03) {
