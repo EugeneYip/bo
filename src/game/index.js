@@ -213,7 +213,7 @@ export function createGameplay(ctx) {
       api.waypoint = p;
       if (prev === p || (prev && p && prev.x === p.x && prev.z === p.z)) return;
       // objective target (not the player's own map waypoint): drives the UI's GPS route + badge
-      if (typeof ctx.ui?.setObjectiveTarget === 'function') ctx.ui.setObjectiveTarget(p ? { x: p.x, z: p.z } : null);
+      if (typeof ctx.ui?.setObjectiveTarget === 'function') ctx.ui.setObjectiveTarget(p ? { x: p.x, z: p.z, ...(p.person ? { label: p.label || '', person: true } : {}) } : null);
       ctx.events.emit('waypoint:changed', p);
     },
     countdown(run) {

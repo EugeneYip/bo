@@ -65,7 +65,7 @@ export function createMissionDirector(game, defs) {
         if (!at) continue;
         const h = game.cast?.claim(c.id, { ...at, heading: c.heading ?? at.heading ?? 0, act: c.act });
         // a name tag over the character (fades out past ~40 m) so "meet Dot" has someone to find
-        if (h && c.name) (run.castMarks ||= []).push(markers.add({ x: at.x, z: at.z, y: (h.position?.y ?? 0) + 0.15, iconHeight: 1.85, nametag: true, label: c.name, color: def.color || '#ffb547', kind: 'npc', ring: false, beam: false, minimap: false, maxDistance: 40 }));
+        if (h && c.name) (run.castMarks ||= []).push(markers.add({ x: at.x, z: at.z, y: (h.position?.y ?? 0) + 0.15, iconHeight: 1.85, nametag: true, label: c.name, color: def.color || '#ffb547', kind: 'npc', ring: false, beam: false, minimap: false, ...(typeof ctx.ui?.setObjectiveTarget === 'function' ? { maxDistance: 7.5, fadeRange: 1.5 } : { maxDistance: 40 }) }));
       }
       ctx.events.emit('mission:start', run);
       gotoStep(opts.step || 0, opts);
@@ -317,7 +317,7 @@ export function createMissionDirector(game, defs) {
       badge: typeof ctx.ui?.setObjectiveTarget !== 'function', ...extra,
     });
     run.marks.push(m);
-    game.setWaypoint({ x: at.x, z: at.z, label: m.label, color: m.color });
+    game.setWaypoint({ x: at.x, z: at.z, label: m.label, color: m.color, person: step.icon === 'person' });
     return m;
   }
 

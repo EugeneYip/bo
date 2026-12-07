@@ -107,7 +107,8 @@ export function createMarkers(ctx, hud) {
       iconHeight: opts.iconHeight ?? 3.2, minimap: opts.minimap !== false, visible: true, maxDistance: opts.maxDistance ?? Infinity,
       group: null, el: null, mats: [], _lbl: '', _dist: 0,
       facing: !!opts.facing, // interaction icons: only while the camera looks toward the spot
-      nametag: !!opts.nametag, // a floating name ("Dot") above a character instead of an icon badge
+      nametag: !!opts.nametag,
+      fadeRange: opts.fadeRange || 0, // meters over which a name tag fades out toward maxDistance // a floating name ("Dot") above a character instead of an icon badge
     };
     if (opts.ring !== false || opts.beam) {
       const g = new THREE.Group();
@@ -272,7 +273,7 @@ export function createMarkers(ctx, hud) {
           _v.project(camera);
           const sx = (_v.x * 0.5 + 0.5) * W, sy = (-_v.y * 0.5 + 0.5) * H;
           const front = tx * _f.x + ty * _f.y + tz * _f.z > 0;
-          const fade = Math.min(1, Math.max(0, (m.maxDistance - d) / 12));
+          const fade = Math.min(1, Math.max(0, (m.maxDistance - d) / (m.fadeRange || 12)));
           const op = front && sx > 0 && sx < W && sy > 0 && sy < H ? fade.toFixed(2) : '0';
           if (m.el.style.opacity !== op) m.el.style.opacity = op;
           m.el.style.transform = `translate3d(${(sx - 60).toFixed(1)}px, ${(sy - 30).toFixed(1)}px, 0)`;
