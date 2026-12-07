@@ -135,7 +135,12 @@ function startLibrary() {
   // biggest jobs first so the worker pool packs well
   const heroBody = geo(pool.run('body', PLAYER_SPEC, 'hero'));
   const heroHead = geo(pool.run('head', PLAYER_HEAD, 'hero'));
-  _player = Promise.all([heroBody, heroHead]).then(([body, head]) => ({ body, head, rig: makeRig(PLAYER_SPEC.type) }));
+  // crowd-mid resolution copy of the player: casts the player's shadow (the hero mesh only receives)
+  const shBody = geo(pool.run('body', PLAYER_SPEC, 1));
+  const shHead = geo(pool.run('head', PLAYER_HEAD, 1));
+  _player = Promise.all([heroBody, heroHead, shBody, shHead]).then(([body, head, shadowBody, shadowHead]) => ({
+    body, head, shadowBody, shadowHead, rig: makeRig(PLAYER_SPEC.type),
+  }));
   const bodies0 = BODY_ARCHETYPES.map((s) => geo(pool.run('body', s, 0)));
   const heads0 = HEAD_ARCHETYPES.map((s) => geo(pool.run('head', s, 0)));
   const bodies1 = BODY_ARCHETYPES.map((s) => geo(pool.run('body', s, 1)));
@@ -158,7 +163,7 @@ export function humanLibrary() {
   return _lib;
 }
 
-/** Promise of { body, head, rig } hero-resolution geometries for the player. */
+/** Promise of { body, head, rig } hero-resolution geometries for the player, plus { shadowBody, shadowHead } at crowd LOD1. */
 export function playerGeometry() {
   if (!_player) startLibrary();
   return _player;
