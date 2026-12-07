@@ -9,9 +9,9 @@ const sedanBody = {
   belt: [[0, 0.66], [0.3, 0.802], [0.8, 0.848], [1.52, 0.912], [3.0, 0.968], [4.1, 1.004], [4.64, 0.99], [4.82, 0.938]],
   bottom: [[0, 0.28], [0.2, 0.218], [0.5, 0.188], [4.2, 0.2], [4.5, 0.335], [4.82, 0.405]],
   halfW: [[0, 0.8], [0.2, 0.872], [0.6, 0.9], [1.0, 0.91], [2.6, 0.916], [3.8, 0.912], [4.5, 0.892], [4.82, 0.84]],
-  roofHalfW: 0.69, ghFull: 0.45, shoulder: 0.052, bulge: 0.012, roll: 0.028, rocker: 0.065, roofR: 0.08,
+  roofHalfW: 0.69, ghFull: 0.45, shoulder: 0.052, bulge: 0.007, roll: 0.028, rocker: 0.065, roofR: 0.08,
   crownRoof: 0.035, crownHood: 0.016, endF: 0.11, endR: 0.11, kmin: 0.92, endFy: 0.045, endRy: 0.05, kminY: 0.93,
-  archGap: 0.055, flare: 0.014,
+  archGap: 0.055, flare: 0.009,
 };
 // upright fleet notchback (taxi / police): boxy ends, tall glass, flat hood and deck
 const notchBody = {
@@ -25,7 +25,7 @@ const notchBody = {
 };
 export const TYPES = {
   sedan: {
-    label: 'Commonwealth GT', kind: 'car', L: 4.82, wheelR: 0.345, wheelW: 0.24, track: 1.58, axles: [0.92, 3.79],
+    label: 'Commonwealth GT', kind: 'car', L: 4.82, wheelR: 0.345, wheelW: 0.24, track: 1.58, axles: [0.85, 3.79],
     body: sedanBody,
     cabin: { cowl: 1.52, wsTop: 2.2, roofEnd: 3.5, deck: 4.1 },
     windows: [{ d0: [1.8, 1.7], d1: [2.79, 2.78] }, { d0: [2.905, 2.895], d1: [3.8, 3.55] }],

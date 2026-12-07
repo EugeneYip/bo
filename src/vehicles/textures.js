@@ -241,19 +241,27 @@ export function detailAtlas(K = 1) {
     g.fillRect(x, y + h * (1 - 0.92), w, h * 0.02);
     // moulded lettering wraps the circumference (u = angle): invented tyre brand + size, twice
     g.save();
-    g.font = `800 ${Math.round(h * 0.15)}px "Barlow Condensed", "Arial Narrow", Arial, sans-serif`;
+    // u runs round the circumference (~19x the scale of v), so a word ~22 cm long spans ~12% of u
+    g.font = `800 ${Math.round(h * 0.27)}px "Barlow Condensed", "Arial Narrow", Arial, sans-serif`;
     g.textBaseline = 'middle';
     g.textAlign = 'center';
-    for (const [k, str] of [[0.25, 'HARBORLINE'], [0.75, 'HARBORLINE']]) {
-      g.fillStyle = 'rgba(0,0,0,0.6)';
-      g.fillText(str, x + w * k + 0.8, y + h * (1 - 0.58) + 0.8, w * 0.36);
-      g.fillStyle = 'rgba(150,150,156,0.92)';
-      g.fillText(str, x + w * k, y + h * (1 - 0.58), w * 0.36);
+    for (const k of [0.08, 0.58]) {
+      g.fillStyle = 'rgba(0,0,0,0.7)';
+      g.fillText('HARBORLINE', x + w * k + 0.6, y + h * (1 - 0.56) + 1.2, w * 0.12);
+      g.fillStyle = 'rgba(176,176,182,0.95)';
+      g.fillText('HARBORLINE', x + w * k, y + h * (1 - 0.56), w * 0.12);
     }
-    g.font = `700 ${Math.round(h * 0.08)}px "Barlow Condensed", "Arial Narrow", Arial, sans-serif`;
-    for (const k of [0.0, 0.5]) {
-      g.fillStyle = 'rgba(100,100,106,0.85)';
-      g.fillText('225/45 R18  94V  ALL SEASON', x + w * (k + 0.25), y + h * (1 - 0.4), w * 0.4);
+    g.font = `700 ${Math.round(h * 0.13)}px "Barlow Condensed", "Arial Narrow", Arial, sans-serif`;
+    for (const k of [0.27, 0.77]) {
+      g.fillStyle = 'rgba(0,0,0,0.55)';
+      g.fillText('225/45 R18 94V', x + w * k + 0.5, y + h * (1 - 0.5) + 0.8, w * 0.09);
+      g.fillStyle = 'rgba(128,128,134,0.9)';
+      g.fillText('225/45 R18 94V', x + w * k, y + h * (1 - 0.5), w * 0.09);
+    }
+    // moulded sidewall ribs (fine radial lines) catch the light between the words
+    for (let k = 0; k < 96; k++) {
+      g.fillStyle = k % 2 ? 'rgba(70,70,76,0.35)' : 'rgba(10,10,12,0.35)';
+      g.fillRect(x + (k * w) / 96, y + h * (1 - 0.86), w / 192, h * 0.08);
     }
     g.restore();
     orm(DETAIL.sidewall, 0.85, 0);
@@ -475,21 +483,21 @@ export function lightsAtlas() {
   {
     const [x, y, w, h] = band(3);
     const gr = g.createLinearGradient(0, y, 0, y + h);
-    gr.addColorStop(0, '#3a0406');
-    gr.addColorStop(0.5, '#6c090c');
-    gr.addColorStop(1, '#300405');
+    gr.addColorStop(0, '#1a0103');
+    gr.addColorStop(0.5, '#3c0205');
+    gr.addColorStop(1, '#160103');
     g.fillStyle = gr;
     g.fillRect(x, y, w, h);
     for (let k = 0; k < 10; k++) {
-      g.fillStyle = 'rgba(255,90,90,0.1)';
+      g.fillStyle = 'rgba(120,6,10,0.22)';
       g.fillRect(x, y + h * (0.1 + k * 0.085), w, h * 0.02);
     }
     for (let k = 0; k < 48; k++) {
       g.fillStyle = 'rgba(20,0,0,0.18)';
       g.fillRect((k * w) / 48, y, 2, h);
     }
-    // light-guide channels read through the unlit lens as paler red lines
-    g.fillStyle = 'rgba(255,120,110,0.38)';
+    // light-guide channels read through the unlit lens as slightly richer red lines (never pale)
+    g.fillStyle = 'rgba(150,8,12,0.45)';
     g.fillRect(x, y + h * 0.15, w, h * 0.09);
     g.fillRect(x, y + h * 0.76, w, h * 0.07);
     g.fillRect(x, y + h * 0.15, w * 0.03, h * 0.68);

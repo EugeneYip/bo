@@ -98,18 +98,20 @@ material.clearcoat *= mix(1.0, smoothstep(0.06, 0.4, max(sampledDiffuseColor.r, 
 material.clearcoatRoughness = clamp(material.clearcoatRoughness + dirtMask * 0.3 + pAge * 0.07, 0.0, 1.0);
 material.clearcoat *= 1.0 - pAge * 0.25;
 // art-directed coat: a little more facing reflectance than a bare 1.5 IOR so the sky reads on roofs
-material.clearcoatF0 = vec3(0.075);
+material.clearcoatF0 = vec3(0.065);
 #endif`],
-          // sun glints: cap the direct specular lobes (clear coat + base) below the bloom threshold so a
-          // car in direct sun reads glossy without blowing out into a glare blob
+          // sun glints: the base coat's broad lobe is mostly hidden under the clear coat (a wide white
+          // smear reads as plastic); the clear coat keeps a tight, bright glint, capped below the
+          // bloom threshold so a car in direct sun never blows out into a glare blob
           ['fs', '#include <lights_fragment_end>', `#include <lights_fragment_end>
 {
   const vec3 LUM = vec3(0.2126, 0.7152, 0.0722);
+  reflectedLight.directSpecular *= mix(1.0, 0.22 + 0.3 * vPaint.a, pMask);
   float bsL = dot(reflectedLight.directSpecular, LUM);
-  reflectedLight.directSpecular *= min(1.0, 0.8 / max(bsL, 1e-4));
+  reflectedLight.directSpecular *= min(1.0, 0.3 / max(bsL, 1e-4));
   #ifdef USE_CLEARCOAT
   float ccL = dot(clearcoatSpecularDirect, LUM);
-  clearcoatSpecularDirect *= min(1.0, 1.6 / max(ccL, 1e-4));
+  clearcoatSpecularDirect *= min(1.0, 2.2 / max(ccL, 1e-4));
   #endif
 }`],
           // ground occlusion: reflections that point below the horizon see dark asphalt, not sky
@@ -117,14 +119,15 @@ material.clearcoatF0 = vec3(0.075);
 {
   vec3 gRw = inverseTransformDirection(reflect(-geometryViewDir, geometryNormal), viewMatrix);
   float gOcc = clamp(1.0 + gRw.y * 2.2, 0.1, 1.0);
-  radiance *= gOcc;
+  // the base coat's own sheen stays faint: the street reads in the clear coat above it
+  radiance *= gOcc * mix(1.0, 0.45, pMask);
   #ifdef USE_CLEARCOAT
   #ifdef ENVMAP_TYPE_PMREM
   if (uCCEnvOn > 0.5) {
     vec3 ccR = reflect(-geometryViewDir, geometryClearcoatNormal);
     ccR = normalize(mix(ccR, geometryClearcoatNormal, pow4(material.clearcoatRoughness)));
     ccR = inverseTransformDirection(ccR, viewMatrix);
-    clearcoatRadiance = textureLod(uCCEnv, envMapRotation * ccR, roughnessToMip(material.clearcoatRoughness)).rgb * envMapIntensity * 2.2;
+    clearcoatRadiance = textureLod(uCCEnv, envMapRotation * ccR, roughnessToMip(material.clearcoatRoughness)).rgb * envMapIntensity * 1.5;
   } else
   #endif
   clearcoatRadiance *= gOcc;
@@ -205,7 +208,7 @@ if (uv.y > 1.5 && (mod(floor(aLight.w / 16.0), 2.0) > 0.5 || mod(floor(aLight.w 
   mats.wheel = new THREE.MeshStandardMaterial({ map: detail.map, roughnessMap: detail.orm, metalnessMap: detail.orm, roughness: 1, metalness: 1, vertexColors: true });
 
   // ---- lamps: lens base colour + emissive pattern scaled per lamp type and instance state
-  mats.lights = new THREE.MeshStandardMaterial({ map: la.map, emissiveMap: la.emissive, emissive: 0xffffff, roughness: 0.16, metalness: 0.0, envMapIntensity: 0.55 });
+  mats.lights = new THREE.MeshStandardMaterial({ map: la.map, emissiveMap: la.emissive, emissive: 0xffffff, roughness: 0.06, metalness: 0.0, envMapIntensity: 1.2 });
   mats.lights.onBeforeCompile = (sh) => {
     inject(sh, {
       vsHead: 'attribute vec4 aLight;\nattribute vec4 aMisc;\nvarying vec4 vLight;\nvarying float vSideX;\nvarying float vFade;\n',
@@ -227,8 +230,8 @@ if (vFade > 0.001 && fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.067110
   else if (band < 1.5) k = 2.4;
   else if (band < 2.5) k = myInd * 6.0;
   // tail lamps are dark red lenses by day: they light with the headlamps, or as brake lamps
-  else if (band < 3.5) k = head * 2.8 + brake * 3.0;
-  else if (band < 4.5) k = brake * 4.0;
+  else if (band < 3.5) k = head * 2.0 + brake * 4.2;
+  else if (band < 4.5) k = brake * 6.0;
   else if (band < 5.5) k = rev * 3.5;
   else if (band < 6.5) k = myInd * 6.0;
   else {
@@ -242,10 +245,10 @@ if (vFade > 0.001 && fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.067110
   totalEmissiveRadiance *= k;
   // red lamps: the lens itself glows faintly around the bulb cores (ribs / reflector cups read lit)
   if (band > 2.5 && band < 4.5) {
-    float lensK = band < 3.5 ? (off > 0.5 ? 0.0 : head * 0.9 + brake * 1.0) : brake * 1.2;
+    float lensK = band < 3.5 ? (off > 0.5 ? 0.0 : head * 0.8 + brake * 1.6) : brake * 1.8;
     totalEmissiveRadiance += diffuseColor.rgb * lensK;
-    // keep red lamps red through the filmic tone curve (bright reds drift toward orange)
-    totalEmissiveRadiance *= vec3(1.0, 0.26, 0.3);
+    // keep red lamps red through the filmic tone curve (bright reds drift toward salmon / orange)
+    totalEmissiveRadiance *= vec3(1.0, 0.12, 0.13);
   }
 }`]],
     });
@@ -272,6 +275,37 @@ diffuseColor.rgb = mix(diffuseColor.rgb, vPaint.rgb, tintM);`]],
   // headlight pools on the road at dusk / night (additive; per-instance colour carries the strength)
   mats.beam = new THREE.MeshBasicMaterial({ map: beamTexture(), color: 0xffe7c6, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, fog: false, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 });
   mats.blob = new THREE.MeshBasicMaterial({ map: blobTexture(), color: 0x000000, transparent: true, opacity: 0.92, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
+
+  // lamp glow: a soft camera-facing halo over each lit lamp (brake, tail, head / DRL), so lamps read
+  // as light sources by day too, where the bloom threshold sits above any lamp
+  mats.glow = new THREE.ShaderMaterial({
+    vertexShader: `varying vec3 vC;
+varying vec2 vUv;
+void main() {
+  vec4 c = modelViewMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0);
+  float s = length(instanceMatrix[0].xyz);
+  c.xyz += normalize(-c.xyz) * min(0.35, s * 0.6);
+  c.xy += position.xy * s;
+  vC = vec3(1.0);
+#ifdef USE_INSTANCING_COLOR
+  vC = instanceColor;
+#endif
+  vUv = uv;
+  gl_Position = projectionMatrix * c;
+}`,
+    fragmentShader: `varying vec3 vC;
+varying vec2 vUv;
+void main() {
+  vec2 p = vUv * 2.0 - 1.0;
+  float r2 = dot(p, p);
+  if (r2 > 1.0) discard;
+  float a = (exp(-r2 * 14.0) * 0.75 + exp(-r2 * 3.5) * 0.25) * (1.0 - r2);
+  gl_FragColor = vec4(vC * a, 1.0);
+}`,
+    transparent: true,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+  });
 
   // wheels keep the brighter atmosphere probe (their rims face the ground half of the street probe)
   mats.envTargets = [mats.glass, mats.detail, mats.lights, mats.lod1];
@@ -400,9 +434,96 @@ export function createVehicleEnv(ctx, materials) {
     pm = pmrem.fromCubemap(cubeRT.texture, pm);
   }
 
+  // ---- local reflection probe: the real street (facades, shopfronts, trees, sky) captured around the
+  // subject car, so clear coat and glass mirror what actually stands there. A view cut or a teleport
+  // captures all six faces at once (and once more as the streamed scene settles); while driving, one
+  // face per frame as the car moves on. Vehicles are hidden from their own probe.
+  const LQ = ctx.quality.settings.name;
+  const locOn = LQ !== 'low';
+  const locRT = locOn ? new THREE.WebGLCubeRenderTarget(256, { type: THREE.HalfFloatType, generateMipmaps: false }) : null;
+  const locCam = locOn ? new THREE.CubeCamera(0.35, LQ === 'medium' ? 160 : 240, locRT) : null;
+  let locPM = null;
+  const loc = { ok: false, x: 0, z: 0, h: -99, face: -1, again: 0, step: LQ === 'medium' ? 70 : 40 };
+  const withCapture = (hide, fn) => {
+    const prevAuto = renderer.shadowMap.autoUpdate, prevNeed = renderer.shadowMap.needsUpdate;
+    renderer.shadowMap.autoUpdate = false;
+    renderer.shadowMap.needsUpdate = false;
+    const vis = hide ? hide.visible : true, ac = renderer.autoClear;
+    if (hide) hide.visible = false;
+    // the sky comes from the atmosphere's own probe (no sun disc: a PMREM'd disc would wash every
+    // rough reflection white); the dome is hidden for the capture
+    const sc = ctx.engine.scene, dome = sc.getObjectByName('sky-dome'), bg = sc.background, env = ctx.sky?.envCube;
+    const dv = dome ? dome.visible : false;
+    if (env) {
+      if (dome) dome.visible = false;
+      sc.background = env;
+    }
+    renderer.autoClear = true;
+    fn();
+    renderer.autoClear = ac;
+    if (env) {
+      if (dome) dome.visible = dv;
+      sc.background = bg;
+    }
+    if (hide) hide.visible = vis;
+    renderer.shadowMap.autoUpdate = prevAuto;
+    renderer.shadowMap.needsUpdate = prevNeed;
+  };
+  const locFull = (p, hide) => {
+    loc.x = p.x;
+    loc.z = p.z;
+    loc.h = ctx.sky?.hours ?? 16;
+    loc.face = -1;
+    locCam.position.set(p.x, p.y, p.z);
+    locCam.updateMatrixWorld();
+    withCapture(hide, () => locCam.update(renderer, ctx.engine.scene));
+    locPM = pmrem.fromCubemap(locRT.texture, locPM);
+    loc.ok = true;
+  };
+  const locFace = (hide) => {
+    if (locCam.coordinateSystem !== renderer.coordinateSystem) {
+      locCam.coordinateSystem = renderer.coordinateSystem;
+      locCam.updateCoordinateSystem();
+    }
+    const rt = renderer.getRenderTarget(), rf = renderer.getActiveCubeFace(), rm = renderer.getActiveMipmapLevel();
+    withCapture(hide, () => {
+      renderer.setRenderTarget(locRT, loc.face);
+      renderer.render(ctx.engine.scene, locCam.children[loc.face]);
+    });
+    renderer.setRenderTarget(rt, rf, rm);
+    if (++loc.face === 6) {
+      loc.face = -1;
+      locPM = pmrem.fromCubemap(locRT.texture, locPM);
+    }
+  };
+
   const extra = new Set();
   const api = {
     texture: null,
+    /** Keep the local probe on the subject: p = {x, y, z}; cut = a view change or teleport. */
+    local(p, dt, cut, hide) {
+      if (!locOn || !p) return;
+      if (cut || !loc.ok) {
+        locFull(p, hide);
+        loc.again = 0.6;
+        return;
+      }
+      if (loc.again > 0 && (loc.again -= dt) <= 0) {
+        locFull(p, hide);
+        return;
+      }
+      if (loc.face < 0) {
+        const h = ctx.sky?.hours ?? 16;
+        if (Math.hypot(p.x - loc.x, p.z - loc.z) < loc.step && Math.abs(h - loc.h) < 0.2) return;
+        loc.x = p.x;
+        loc.z = p.z;
+        loc.h = h;
+        loc.face = 0;
+        locCam.position.set(p.x, p.y, p.z);
+        locCam.updateMatrixWorld();
+      }
+      locFace(hide);
+    },
     register(m) {
       extra.add(m);
       if (api.texture) m.envMap = api.texture;
@@ -429,7 +550,7 @@ export function createVehicleEnv(ctx, materials) {
         last.src = src;
         build();
       }
-      const target = pm.texture;
+      const target = loc.ok && locPM ? locPM.texture : pm.texture;
       materials.ccEnv.uCCEnv.value = target;
       materials.ccEnv.uCCEnvOn.value = 1;
       const envI = ctx.engine.scene.environment ? ctx.engine.scene.environmentIntensity ?? 1 : 1;
@@ -447,6 +568,8 @@ export function createVehicleEnv(ctx, materials) {
     },
     dispose() {
       pm?.dispose();
+      locPM?.dispose();
+      locRT?.dispose();
       cubeRT.dispose();
       ftex.dispose();
       ringGeo.dispose();

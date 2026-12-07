@@ -122,8 +122,9 @@ export function createTraffic(ctx, vs) {
     for (const k of keepOut) if (Math.hypot(x - k.x, z - k.z) < k.r + pad) return true;
     return false;
   };
-  // fixed capture cameras: no car queues or parks right beside the lens, where a wide lens stretches
-  // a car at the frame edge into an apparent diagonal; the lane straight ahead stays open
+  // fixed capture cameras: only the lens footprint itself (and the camera's own lane just ahead) is kept
+  // clear, plus anything that would stand between the lens and a close subject; near and mid-ground
+  // traffic otherwise fills the frame as it would on the street
   const lens = { on: false, x: 0, z: 0, fx: 1, fz: 0, td: 99, key: '' };
   const updLens = () => {
     const ov = ctx.cameraOverride;
@@ -153,7 +154,7 @@ export function createTraffic(ctx, vs) {
       lens.key = key;
       for (const car of [...cars]) {
         const half = car.spec.L / 2;
-        if (Math.hypot(car.x - lens.x, car.z - lens.z) < 6 + half || lensSide(car.x, car.z) || lensLine(car.x, car.z, half)) despawn(car, 'lens');
+        if (lensFoot(car.x, car.z, half) || lensLine(car.x, car.z, half)) despawn(car, 'lens');
       }
     }
   };
@@ -162,12 +163,15 @@ export function createTraffic(ctx, vs) {
     if (lens.td > 30) return false;
     const dx = x - lens.x, dz = z - lens.z;
     const lf = dx * lens.fx + dz * lens.fz, ll = Math.abs(-dx * lens.fz + dz * lens.fx);
-    return lf > -2 && lf < lens.td + 2 + pad && ll < 2.4 + pad * 0.5;
+    return lf > 0.5 && lf < lens.td - 1.2 && ll < 1.1 + pad * 0.3;
   };
-  const lensSide = (x, z) => {
+  // the lens footprint (~3 m) and the camera's own lane for a few metres ahead (a tailgate there
+  // would fill the frame); every other lane runs right up past the camera
+  const lensFoot = (x, z, half = 2.4) => {
     const dx = x - lens.x, dz = z - lens.z;
+    if (Math.hypot(dx, dz) < 3 + half * 0.6) return true;
     const lf = dx * lens.fx + dz * lens.fz, ll = Math.abs(-dx * lens.fz + dz * lens.fx);
-    return ll < 9 && lf > -30 && (lf < 2 || (lf < 12 && ll > 1.8));
+    return ll < 1.9 && lf > -half - 3 && lf < 6 + half;
   };
   const pathBlocked = (path) => {
     if (!keepOut.size || !path || !path.pts) return false;
@@ -253,6 +257,9 @@ export function createTraffic(ctx, vs) {
     car.idmT = ht < 0.12 ? r.float(0.8, 1.05) : ht > 0.85 ? r.float(2.0, 2.9) : r.float(1.1, 1.9);
     // dusk: drivers switch their lamps on at slightly different sun heights
     car.lampEl = r.float(3, 9);
+    // by day some drivers run dipped headlamps anyway (auto lamps, habit, dull light)
+    car.dayLamp = r.next();
+    car.fadeIn = 0;
     car.acc = 0;
     car.wait = 0;
     car.honk = 0;
@@ -277,7 +284,7 @@ export function createTraffic(ctx, vs) {
     if (car.lcT > 0) return;
     car.lcT = car.rng.float(3, 12);
     const lane = car.seg.lane;
-    if (!lane || car.lcD > 0 || car.v < 4 || car.type === 'bus' || !car.rng.bool(0.7)) return;
+    if (!lane || car.lcD > 0 || car.v < 5 || car.type === 'bus' || !car.rng.bool(0.7)) return;
     const opts = [lane.nbrIn, lane.nbrOut].filter((l) => l && usable.has(l) && laneOk(l) && !(keepOut.size && pathBlocked(l)));
     if (!opts.length) return;
     const nl = opts[Math.floor(car.rng.next() * opts.length)];
@@ -292,13 +299,16 @@ export function createTraffic(ctx, vs) {
     const tl = Math.hypot(_pk.tx, _pk.tz) || 1, rx = -_pk.tz / tl, rz = _pk.tx / tl;
     const lat = (car.x - _pk.x) * rx + (car.z - _pk.z) * rz;
     if (Math.abs(lat) < 1.5 || Math.abs(lat) > 5.5) return;
-    if (lens.on && lensSide(_pk.x, _pk.z)) return;
+    // the move is spread over distance, not time: the nose never turns more than ~7 deg off the lane
+    const lcDist = clamp(Math.abs(lat) * 1.5 / 0.12, 26, 60);
+    if (nl.len - s < lcDist + 12) return;
+    if (lens.on && lensFoot(_pk.x, _pk.z, half)) return;
     car.seg = makeSeg(nl);
     car.s = s;
     car.lat = lat;
     car.lc0 = lat - lateralFor(car.seg);
     car.lcU = 0;
-    car.lcD = clamp(Math.abs(lat) / 1.25, 2.4, 4.0);
+    car.lcD = lcDist;
     car.lcSide = lat < 0 ? 2 : 1;
     planNext(car);
   }
@@ -357,7 +367,7 @@ export function createTraffic(ctx, vs) {
     const lat0 = car.lat;
     if (car.lcD > 0) {
       // lane change: an S-curve from the old lane's line onto the new one
-      car.lcU += dt / car.lcD;
+      car.lcU += (car.v * dt) / car.lcD;
       const u = Math.min(1, car.lcU);
       car.lat = latT + car.lc0 * (1 - u * u * (3 - 2 * u));
       if (u >= 1) car.lcD = 0;
@@ -369,7 +379,7 @@ export function createTraffic(ctx, vs) {
     let yawT = Math.atan2(-hx, -hz);
     // heading follows the lateral drift (a lane change turns the nose, it does not slide sideways)
     if (dt && car.v > 1) {
-      const lr = clamp((car.lat - lat0) / dt, -3, 3), fx = hx / hl, fz = hz / hl;
+      const lr = clamp((car.lat - lat0) / dt, -0.13 * car.v, 0.13 * car.v), fx = hx / hl, fz = hz / hl;
       yawT = Math.atan2(-(fx * car.v + nx * lr), -(fz * car.v + nz * lr));
     }
     car.yaw = yawT;
@@ -448,7 +458,11 @@ export function createTraffic(ctx, vs) {
       const car = spawnAt(lane, s, type, lane.speed * rng.float(0.7, 0.95));
       car.far = true;
       farCount++;
-      if (!initial) logEv('spawn', car, 'far');
+      // a top-up dissolves in (dithered) in case the hidden test was too kind on a long sightline
+      if (!initial) {
+        car.fadeIn = 1;
+        logEv('spawn', car, 'far');
+      }
       return car;
     }
     return null;
@@ -508,7 +522,7 @@ export function createTraffic(ctx, vs) {
       }
       if (ctx.player?.active && Math.hypot(_p.x - ctx.player.position.x, _p.z - ctx.player.position.z) < 6) continue;
       // never right against the lens of a fixed camera (scripted views)
-      if (lens.on && (Math.hypot(_p.x - lens.x, _p.z - lens.z) < 9 || lensSide(_p.x, _p.z) || lensLine(_p.x, _p.z, half))) continue;
+      if (lens.on && (lensFoot(_p.x, _p.z, half) || lensLine(_p.x, _p.z, half))) continue;
       if (clashAt(lane, half, v0)) continue;
       if (keepOut.size && (pathBlocked(lane) || inKeepOut(_p.x, _p.z, half + 2))) continue;
       if (vs.parkedNear && vs.parkedNear(_p.x, _p.z, 3.0)) continue;
@@ -517,7 +531,10 @@ export function createTraffic(ctx, vs) {
         if (Math.hypot(_p.x - cp.x, _p.z - cp.z) < MIN_HIDDEN_D || !hiddenAt(_p.x, _p.y || 0, _p.z, TYPES[type].L, _p.tx, _p.tz)) continue;
       }
       const car = spawnAt(lane, s, type, v0);
-      if (!near) logEv('spawn', car, 'local');
+      if (!near) {
+        car.fadeIn = 1;
+        logEv('spawn', car, 'local');
+      }
       return car;
     }
     return null;
@@ -617,8 +634,8 @@ export function createTraffic(ctx, vs) {
       const dx = car.x - lens.x, dz = car.z - lens.z;
       const lf = dx * lens.fx + dz * lens.fz, ll = Math.abs(-dx * lens.fz + dz * lens.fx);
       const hx = -Math.sin(car.yaw), hz = -Math.cos(car.yaw);
-      if (ll < 9 && lf < 2 && lf > -60 && hx * lens.fx + hz * lens.fz > 0.7) {
-        const g = -2.5 - (lf + half);
+      if (ll < 1.9 && lf < 2 && lf > -60 && hx * lens.fx + hz * lens.fz > 0.7) {
+        const g = -3 - (lf + half);
         if (g > -0.5 && g < gap) {
           gap = Math.max(0.01, g);
           vLead = 0;
@@ -739,8 +756,12 @@ export function createTraffic(ctx, vs) {
 
   function lights(car) {
     const el = ctx.sky ? ctx.sky.sunElevation : 45;
-    const head = el < (car.lampEl ?? 5) || (ctx.weather?.wetness || 0) > 0.6 ? 1 : 0;
-    const brake = car.acc < -0.8 || car.v < 0.25 ? 1 : 0;
+    const w = ctx.weather;
+    const dull = w && w.current && w.current !== 'clear' ? 1 : 0;
+    const share = 0.24 + dull * 0.4 + (el < 22 ? 0.18 : 0);
+    const head = el < (car.lampEl ?? 5) || (w?.wetness || 0) > 0.6 || (car.dayLamp ?? 1) < share ? 1 : 0;
+    // brake lamps: on the pedal while slowing, and held while stopped or creeping in a queue
+    const brake = car.acc < -0.45 || car.v < 1.2 ? 1 : 0;
     const blinkOn = (time * 1.6 + car.blink) % 1 < 0.5;
     const ind = car.indicator && blinkOn ? car.indicator : 0;
     let misc = 0;
@@ -890,6 +911,7 @@ export function createTraffic(ctx, vs) {
         if (car.lcD > 0 && car.lcU < 0.6) car.indicator = car.lcSide;
         place(car, dt);
         lights(car);
+        if (car.fadeIn > 0) car.fadeIn = Math.max(0, car.fadeIn - dt);
         // wheel visuals
         car.wheelSpin = (car.wheelSpin || 0) + (car.v / car.spec.wheelR) * dt;
         car.setWheels(car.wheelSpin, car.steerVis);

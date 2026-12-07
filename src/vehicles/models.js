@@ -107,6 +107,40 @@ function quadN(geo, P, n, uv, color = 1) {
   }
 }
 /** Side walls of an opening cut in an end cap: outline at z0, walls run `depth` inward (s = +1 / -1). */
+/** Dark housing walls round a (d, t) opening in the body, from the surface down to depth `dep`. */
+function pocketWalls(geo, surf, d0, d1, t0, t1, dep, uv, color = 0.55) {
+  const loop = [];
+  const nd = 7, nt = 3;
+  for (let i = 0; i < nd; i++) loop.push([lerp(d0, d1, i / nd), t0]);
+  for (let i = 0; i < nt; i++) loop.push([d1, lerp(t0, t1, i / nt)]);
+  for (let i = 0; i < nd; i++) loop.push([lerp(d1, d0, i / nd), t1]);
+  for (let i = 0; i < nt; i++) loop.push([d0, lerp(t1, t0, i / nt)]);
+  const e1 = new THREE.Vector3(), e2 = new THREE.Vector3(), fn = new THREE.Vector3(), mid = new THREE.Vector3(), cen = new THREE.Vector3();
+  for (const side of [-1, 1]) {
+    surf.point((d0 + d1) / 2, (t0 + t1) / 2, side, cen);
+    surf.normal((d0 + d1) / 2, (t0 + t1) / 2, side, _n);
+    cen.addScaledVector(_n, -dep * 0.5);
+    const outer = [], inner = [];
+    for (const [d, t] of loop) {
+      surf.point(d, t, side, _p);
+      surf.normal(d, t, side, _n);
+      outer.push(_p.clone());
+      inner.push(_p.clone().addScaledVector(_n, -dep));
+    }
+    for (let k = 0; k < loop.length; k++) {
+      const k2 = (k + 1) % loop.length;
+      const a = outer[k], b = outer[k2], c = inner[k2], d = inner[k];
+      fn.crossVectors(e1.subVectors(b, a), e2.subVectors(d, a)).normalize();
+      mid.copy(a).add(b).add(c).add(d).multiplyScalar(0.25);
+      const flip = fn.dot(e1.subVectors(cen, mid)) < 0;
+      if (flip) fn.negate();
+      const v = [a, b, c, d].map((q) => geo.vert(q.x, q.y, q.z, fn.x, fn.y, fn.z, uv[0], uv[1], color, color, color));
+      if (flip) geo.quad(v[0], v[3], v[2], v[1]);
+      else geo.quad(v[0], v[1], v[2], v[3]);
+    }
+  }
+}
+
 function recess(geo, outline, z0, s, depth, uv, color = 0.6) {
   let cx = 0, cy = 0;
   for (const [x, y] of outline) {
@@ -305,6 +339,23 @@ export function buildModel(id, spec, detail = 1, liveryK = 1) {
   if (spec.deck) {
     extra.push(spec.deck.d0, spec.deck.d1);
     holes.push({ d0: spec.deck.d0, d1: spec.deck.d1, t0: T.gh0, t1: 1 });
+  }
+  // headlamp pocket: the lamp sits in a real opening in the fender corner, inset behind the paint
+  // inside dark housing walls (not a decal on the surface); the opening is snapped to the body grid
+  // and body-colour fillers close it down to the lamp's own outline
+  let pocket = null;
+  if (!isBus && !isBoat) {
+    const fb = surf.params(0.12), st = spec.lightsStyle;
+    const yH1 = fb.yBelt - (isTruck ? 0.06 : 0.035), yH0 = yH1 - (st === 'square' ? 0.2 : 0.13);
+    const tH0 = tAtHeight(surf, 0.12, yH0), tH1 = tAtHeight(surf, 0.12, yH1);
+    const ts = surf.tSamples;
+    let tA = ts[0], tB = ts[ts.length - 1];
+    for (const t of ts) if (t <= tH0 + 1e-4) tA = t;
+    for (let j = ts.length - 1; j >= 0; j--) if (ts[j] >= tH1 - 1e-4) tB = ts[j];
+    const dE = isTruck ? 0.315 : 0.42;
+    pocket = { tH0, tH1, tA, tB, dE };
+    extra.push(dE);
+    holes.push({ d0: -1, d1: dE, t0: tA, t1: tB });
   }
   const stations = surf.stations(extra);
   const ao = (d, t) => 0.5 + 0.5 * smooth(T.rockerIn, T.side + 0.14, t);
@@ -541,17 +592,18 @@ export function buildModel(id, spec, detail = 1, liveryK = 1) {
     // slat grilles: a visible mesh at the back of the opening, dark-chrome blades in front of it
     capRect(det, 0, gY, gW, gH, zF + 0.058, -1, spec.grille === 'slats' ? DETAIL.grille.honey : grilleR);
     if (spec.grille === 'slats' || spec.grille === 'bars') {
-      const n = spec.grille === 'bars' ? 2 : 4;
+      const n = spec.grille === 'bars' ? 2 : 5;
       for (let k = 1; k <= n; k++) {
         addBox(det, gW - 0.012, spec.grille === 'bars' ? 0.032 : 0.018, 0.026, 0.006, [0, gb + (gH * k) / (n + 1), zF + 0.016], spec.grille === 'bars' ? DSW.chrome : DSW.darkChrome);
       }
     }
     // opening surround: thin dark-chrome (or chrome for bar grilles) lip proud of the fascia
     {
-      const sur = DSW[spec.grille === 'bars' ? 'chrome' : 'darkChrome'];
-      addBox(det, gW + 0.03, 0.014, 0.012, 0.005, [0, gt + 0.004, zF - 0.002], sur);
-      addBox(det, gW + 0.03, 0.012, 0.012, 0.005, [0, gb - 0.004, zF - 0.002], sur);
-      for (const sx of [-1, 1]) addBox(det, 0.012, gH + 0.02, 0.012, 0.005, [sx * (gW / 2 + 0.004), gY, zF - 0.002], sur);
+      // a bright, proud lip catches the street in its reflection: the opening reads as a moulded frame
+      const sur = DSW.chrome;
+      addBox(det, gW + 0.034, 0.018, 0.02, 0.007, [0, gt + 0.005, zF - 0.004], sur);
+      addBox(det, gW + 0.034, 0.016, 0.02, 0.007, [0, gb - 0.005, zF - 0.004], sur);
+      for (const sx of [-1, 1]) addBox(det, 0.016, gH + 0.026, 0.02, 0.007, [sx * (gW / 2 + 0.006), gY, zF - 0.004], sur);
     }
     }
     recess(det, intakeHole, zF, 1, 0.075, DSW.blackMatte, 0.45);
@@ -591,44 +643,48 @@ export function buildModel(id, spec, detail = 1, liveryK = 1) {
     }
   }
 
-  // headlights and tail lights as lens patches on the rounded corners + flat inner pieces on the caps
+  // headlights in pockets on the rounded corners; tail lights as raised lenses on the rear caps
+  const glowPts = {};
   if (!isBus) {
-    const hd = isTruck ? 0.32 : 0.42;
-    const fb = surf.params(0.12);
-    const yH1 = fb.yBelt - (isTruck ? 0.06 : 0.035), yH0 = yH1 - (style === 'square' ? 0.2 : isBoat ? 0.14 : 0.13);
-    const tH0 = tAtHeight(surf, 0.12, yH0), tH1 = tAtHeight(surf, 0.12, yH1);
-    const sweep = style === 'sleek' ? 0.12 : 0.03;
-    const hdF = (t) => lerp(hd, hd - sweep, (t - tH0) / (tH1 - tH0));
-    // indicator strip (bottom 22%), main lamp, DRL strip on top
-    const tI = lerp(tH0, tH1, 0.22), tD = lerp(tH0, tH1, 0.89);
-    emitPatch(lights, surf, { d0: 0, d1: hdF, t0: tH0, t1: tI, nd: 5, nt: 1, offset: 0.003, uv: lightRect(LBAND.indF), mirrorU: true });
-    emitPatch(lights, surf, { d0: 0, d1: hdF, t0: tI, t1: tD, nd: 6, nt: 2, offset: 0.003, uv: lightRect(LBAND.head), mirrorU: true });
-    emitPatch(lights, surf, { d0: 0, d1: hdF, t0: tD, t1: tH1, nd: 6, nt: 1, offset: 0.003, uv: lightRect(LBAND.drl), mirrorU: true });
-    // inner flat pieces on the front cap
-    if (!isBoat) {
-      for (const side of [-1, 1]) {
-        surf.point(0, tI, side, _p);
-        const yI = _p.y, xe = Math.abs(_p.x) - 0.012;
-        surf.point(0, tH1, side, _p);
-        const yTopL = _p.y, xeT = Math.min(xe, Math.abs(_p.x) - 0.012);
-        const xin = xe - (style === 'square' ? 0.2 : 0.17);
-        const sx = side;
-        emitFlat(lights, [[sx * xin, yI], [sx * xe, yI], [sx * xeT, yTopL], [sx * Math.min(xin + 0.02, xeT - 0.04), yTopL]], fz, -1, (x, y) => {
-          const u = (Math.abs(x) - xin) / (xe - xin);
-          const r = lightRect(LBAND.head);
-          return [lerp(r[0], r[2], u * 0.3), lerp(r[1], r[3], (y - yI) / (yTopL - yI))];
-        });
-      }
+    if (!pocket) {
+      // amphibious boat: lamp lenses on the bow corners
+      const fb = surf.params(0.12);
+      const yH1 = fb.yBelt - 0.035, yH0 = yH1 - 0.14;
+      emitPatch(lights, surf, { d0: 0, d1: 0.42, t0: tAtHeight(surf, 0.12, yH0), t1: tAtHeight(surf, 0.12, yH1), nd: 6, nt: 2, offset: 0.003, uv: lightRect(LBAND.head), mirrorU: true });
+    } else {
+    const { tH0, tH1, tA, tB, dE } = pocket;
+    const dep = isTruck ? 0.03 : 0.036;
+    if (tH0 > tA + 1e-4) emitPatch(paint, surf, { d0: 0, d1: dE, t0: tA, t1: tH0, nd: 9, uv: 'livery' });
+    if (tB > tH1 + 1e-4) emitPatch(paint, surf, { d0: 0, d1: dE, t0: tH1, t1: tB, nd: 9, uv: 'livery' });
+    // inside the housing: indicator strip (bottom 22%), the reflector / projector lamp, DRL guide on top
+    const tI = lerp(tH0, tH1, 0.22), tD = lerp(tH0, tH1, 0.86);
+    emitPatch(lights, surf, { d0: 0.003, d1: dE - 0.004, t0: tH0, t1: tI, nd: 6, nt: 1, offset: -dep, uv: lightRect(LBAND.indF), mirrorU: true });
+    emitPatch(lights, surf, { d0: 0.003, d1: dE - 0.004, t0: tI, t1: tD, nd: 7, nt: 2, offset: -dep, uv: lightRect(LBAND.head), mirrorU: true });
+    emitPatch(lights, surf, { d0: 0.003, d1: dE - 0.004, t0: tD, t1: tH1, nd: 7, nt: 1, offset: -dep * 0.55, uv: lightRect(LBAND.drl), mirrorU: true });
+    pocketWalls(det, surf, 0, dE, tH0, tH1, dep, DSW.blackGloss);
+    surf.point(dE * 0.4, (tI + tD) / 2, 1, _p);
+    surf.normal(dE * 0.4, (tI + tD) / 2, 1, _n);
+    glowPts.head = [Math.abs(_p.x), _p.y, _p.z - 0.01];
     }
     // tail lights: every model family gets its own rear fascia; lamps are raised lenses in rims
     const rBelt = rear.cy + (rear.yBelt - rear.cy) * rear.ky;
     // box trucks carry their lamps low on the rear frame; sleek sedans get deep lamps, not strips
-    const yT1 = spec.box ? 1.22 : rBelt - (spec.bed ? 0.05 : 0.03);
-    const yT0 = yT1 - (spec.box ? 0.3 : style === 'square' ? 0.32 : spec.kind === 'car' && spec.L < 4.5 ? 0.17 : (spec.rearStyle || style) === 'sleek' ? 0.165 : 0.12);
+    let yT1 = spec.box ? 1.22 : rBelt - (spec.bed ? 0.05 : 0.03);
+    let yT0 = yT1 - (spec.box ? 0.3 : style === 'square' ? 0.32 : spec.kind === 'car' && spec.L < 4.5 ? 0.17 : (spec.rearStyle || style) === 'sleek' ? 0.165 : 0.12);
     const rOutL = capOutline(surf, 1);
     const zR = hz;
     const tH = yT1 - yT0;
-    const xEdge = (y0, y1) => Math.min(capHalfWidthAt(rOutL, y0), capHalfWidthAt(rOutL, y1));
+    // a deck that rounds over right at the belt (the notchback cab): drop the lamps to where the rear
+    // panel is still full width, or they slide inboard and stack up over the plate
+    if (!spec.box) {
+      let wMax = 0;
+      for (let y = rBot + 0.06; y < rTop - 0.01; y += 0.02) wMax = Math.max(wMax, capHalfWidthAt(rOutL, y));
+      let s = 0;
+      while (s < 0.3 && capHalfWidthAt(rOutL, yT1 - s) < wMax * 0.88) s += 0.01;
+      yT1 -= s;
+      yT0 -= s;
+    }
+    const xEdge = (y0, y1) => Math.min(capHalfWidthAt(rOutL, Math.max(y0, rBot + 0.1)), capHalfWidthAt(rOutL, y1));
     const rs = spec.rearStyle || style;
     const TL = LBAND.tail, IR = LBAND.indR, RV = LBAND.reverse;
     const lamps = [];
@@ -689,6 +745,10 @@ export function buildModel(id, spec, detail = 1, liveryK = 1) {
       // vans: tall vertical lamps
       const xe = xEdge(yT0, yT1) - 0.016;
       stack(xe - (spec.kind === 'car' ? 0.17 : 0.14), xe, yT0, yT1, 0.28, 0.44);
+    }
+    {
+      const tl = lamps.find((l) => l.band === TL);
+      if (tl) glowPts.tail = tl.disc ? [tl.cx, tl.cy, zR + 0.02] : [(tl.x0 + tl.x1) / 2, (tl.y0 + tl.y1) / 2, zR + 0.02];
     }
     if (housing) {
       for (const side of [-1, 1]) {
@@ -1010,7 +1070,7 @@ export function buildModel(id, spec, detail = 1, liveryK = 1) {
   const lod1 = buildLod1(spec, wins);
   const dims = { L, W: surf.params(L / 2).w * 2, H: surf.params(cab ? (cab.wsTop + cab.roofEnd) / 2 : L / 2).yTop + 0.04 };
   if (isBoat) dims.H = 3.25;
-  return { id, spec, lod0, lod1, wheels, dims, livery: liveryTexture(spec, id, liveryK), surf };
+  return { id, spec, lod0, lod1, wheels, dims, livery: liveryTexture(spec, id, liveryK), surf, glow: glowPts.tail || glowPts.head ? glowPts : null };
 }
 
 function buildLod1(spec, wins) {
@@ -1117,7 +1177,7 @@ function buildLod1(spec, wins) {
       const cyl = new THREE.CylinderGeometry(spec.wheelR, spec.wheelR, spec.wheelW, 10, 1, false);
       cyl.rotateZ(Math.PI / 2);
       _m.makeTranslation(side * (spec.track / 2), spec.wheelR, spec.axles[i] - hz);
-      geo.add(cyl, { matrix: _m, color: [0.06, 0.06, 0.065] });
+      geo.add(cyl, { matrix: _m, color: [0.035, 0.035, 0.038] });
       // rim face at a distance: bright lip, mid-grey spoke field, dark hub (reads as an alloy, not a disc)
       _q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), side * Math.PI / 2);
       _m.makeRotationFromQuaternion(_q).setPosition(side * (spec.track / 2 + spec.wheelW / 2 + 0.003), spec.wheelR, spec.axles[i] - hz);
