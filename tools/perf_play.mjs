@@ -605,6 +605,7 @@ async function profStart() {
 async function profStop(label, markerStart) {
   if (!PROFILE) return;
   const t1 = await page.evaluate(() => window.__perfMarker(8));
+  await new Promise((r) => setTimeout(r, 300)); // let the profiler's sample processor catch up (end marker)
   const { profile } = await cdp.send('Profiler.stop');
   profiles.push({ label, profile, markers: [markerStart, t1] });
 }
@@ -855,23 +856,36 @@ for (const pr of profiles) {
     t += p.timeDeltas[i];
     times[i] = t;
   }
-  // calibrate against the busy-loop markers (__perfMarker at known performance.now())
-  const offs = [];
-  for (const [mi, mStart] of pr.markers.entries()) {
-    if (mStart == null) continue;
-    const inMarker = [];
-    for (let i = 0; i < p.samples.length; i++) {
-      let id = p.samples[i], hit = false;
-      while (id != null) {
-        const n = byId.get(id);
-        if (n.callFrame.functionName === '__perfMarker') { hit = true; break; }
-        id = parent.get(id);
+  // calibrate against the busy-loop markers (__perfMarker at known performance.now()). The marker
+  // samples are split into clusters; the first belongs to the start marker and the last to the end
+  // marker only if they are distinct clusters near the profile's start / end (a missing end cluster
+  // used to be matched to the start one: offsets off by half the phase, i.e. 40-90 s for foot/drive).
+  const inMarker = [];
+  for (let i = 0; i < p.samples.length; i++) {
+    let id = p.samples[i];
+    while (id != null) {
+      const n = byId.get(id);
+      if (n.callFrame.functionName === '__perfMarker') {
+        inMarker.push(times[i]);
+        break;
       }
-      if (hit) inMarker.push(times[i]);
+      id = parent.get(id);
     }
-    if (!inMarker.length) continue;
-    // first marker is at the start of the profile, second at the end: take the matching cluster
-    const cluster = mi === 0 ? inMarker.filter((x) => x - inMarker[0] < 50000) : inMarker.filter((x) => inMarker[inMarker.length - 1] - x < 50000);
+  }
+  inMarker.sort((a, b) => a - b);
+  const clusters = [];
+  for (const x of inMarker) {
+    const c = clusters[clusters.length - 1];
+    if (c && x - c[c.length - 1] < 50000) c.push(x);
+    else clusters.push([x]);
+  }
+  const pStart = times[0] ?? p.startTime, pEnd = times[times.length - 1] ?? p.endTime;
+  const nearStart = (c) => c[0] - pStart < pEnd - c[c.length - 1];
+  const offs = [];
+  const pick = [clusters.find(nearStart), [...clusters].reverse().find((c) => !nearStart(c))];
+  for (const [mi, mStart] of pr.markers.entries()) {
+    const cluster = pick[mi];
+    if (mStart == null || !cluster) continue;
     const mid = (cluster[0] + cluster[cluster.length - 1]) / 2 / 1000;
     offs.push(mid - (mStart + 4));
   }
