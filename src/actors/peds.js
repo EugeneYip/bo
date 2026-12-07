@@ -1077,7 +1077,8 @@ export async function createPeds(ctx) {
   function fillStateHouse(fx, fz) {
     if (!SHL) return;
     const ox = SHL.pos.x, oz = SHL.pos.z;
-    if (Math.hypot(fx - ox, fz - (oz + 24)) > 58) {
+    if (Math.hypot(fx - ox, fz - (oz + 24)) > 150) {
+      for (const [q, st] of shStamps) if (q.active && q.shStamp === st) deactivate(q);
       shStamps = [];
       return;
     }
@@ -2346,7 +2347,7 @@ export async function createPeds(ctx) {
         }
         for (const p of [...active]) {
           const d = Math.hypot(p.x - fx, p.z - fz);
-          if (!p.named && (d > SPAWN_R + 14 || (d > SPAWN_R + 4 && !inView(p.x, p.z, 200)))) deactivate(p);
+          if (!p.named && !p.shStamp && (d > SPAWN_R + 14 || (d > SPAWN_R + 4 && !inView(p.x, p.z, 200)))) deactivate(p);
         }
         fillCafes(fx, fz, true);
         fillStateHouse(fx, fz);
@@ -2367,7 +2368,7 @@ export async function createPeds(ctx) {
         p.lookTimer = Math.max(0, (p.lookTimer || 0) - dt);
         const d = Math.hypot(p.x - c.x, p.z - c.z);
         p.accum += dt;
-        if (d > cullD) continue;
+        if (d > (p.shStamp ? 175 : cullD)) continue; // the State House stair reads from across the Common
         _sph.center.set(p.x, p.y + 0.9, p.z);
         _sph.radius = d < lod0D ? 3.5 : 1.3; // generous near the camera so off-screen shadows stay
         if (!_fr.intersectsSphere(_sph)) continue;
