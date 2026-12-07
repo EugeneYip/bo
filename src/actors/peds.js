@@ -55,7 +55,7 @@ const HOTSPOTS = [
   { x: 330, z: 15, r: 150, w: 1.8 }, // Downtown Crossing
   { x: 225, z: -110, r: 120, w: 1.6 }, // Park Street
   { x: -650, z: 196, r: 120, w: 1.5 }, // Copley Square
-  { x: 40, z: -150, r: 200, w: 1.7 }, // Boylston Street through the Theatre District
+  { x: 40, z: 150, r: 200, w: 1.7 }, // Boylston Street through the Theatre District
 ];
 const PARK_DENSITY = { common: 0.13, publicgarden: 0.1, greenway: 0.07, esplanade: 0.05, copleysq: 0.08, cityhallplaza: 0.05 };
 const PAIR_GAP = 0.8; // shoulder-to-shoulder spacing of companions walking abreast
