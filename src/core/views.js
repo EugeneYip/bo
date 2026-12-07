@@ -35,7 +35,8 @@ export const VIEWS = {
   // Specialist-owned extra views: add yours ONLY inside your own section (keeps merges clean).
   // [layout] views
   layout_crosswalk: { camera: { pos: [-429, 1.7, 151], target: [-398, 0.4, 139.5], fov: 62 }, time: 15.8 },
-  layout_curb_close: { camera: { pos: [-419.5, 1.5, 150.4], target: [-410, 0.0, 147.9], fov: 60 }, time: 15.8 },
+  layout_curb_close: { camera: { pos: [-436.6, 1.35, 144.6], target: [-440.8, 0.05, 147.8], fov: 58 }, time: 15.8 },
+  layout_curb_drive: { camera: { pos: [-452, 2.4, 143.4], target: [-478, 0.2, 147.3], fov: 62 }, time: 15.8 },
   layout_treepit_close: { camera: { pos: [-428.6, 1.55, 151.7], target: [-431.75, 0.05, 148.95], fov: 60 }, time: 15.8 },
   layout_beacon_check: { camera: { pos: [80.4, 1.45, -231.6], target: [77.9, 0.1, -235.0], fov: 60 }, time: 16.3 },
   layout_common_check: { camera: { pos: [163, 1.7, -14], target: [140, 0.2, 5], fov: 62 }, time: 16.3 },
@@ -58,13 +59,13 @@ export const VIEWS = {
   lm_statehouse_night: { camera: { pos: [40, 6, -120], target: [75, 24, -200], fov: 55 }, time: 21.2 },
   lm_zakim_close: { camera: { pos: [118, 6, -556], target: [200, 40, -690], fov: 60 }, time: 16.8 },
   lm_zakim_dusk: { camera: { pos: [96, 9, -548], target: [200, 44, -700], fov: 58 }, time: 18.1 },
-  lm_zakim_north: { camera: { pos: [128, 6, -818], target: [204, 42, -700], fov: 56 }, time: 17.7 },
-  lm_zakim_night: { camera: { pos: [-60, 8, -520], target: [200, 50, -700] }, time: 21.0 },
+  lm_zakim_north: { camera: { pos: [118, 4, -640], target: [210, 40, -760], fov: 54 }, time: 17.7 }, // inverted-Y legs read from the river, SW
+  lm_zakim_night: { camera: { pos: [118, 4, -640], target: [210, 40, -760], fov: 54 }, time: 21.0 },
   lm_fenway_inside: { camera: { pos: [-1550, 14, 262], target: [-1481, 8, 165], fov: 62 }, time: 19.1 },
   lm_fenway_aerial: { camera: { pos: [-1360, 95, 360], target: [-1495, 0, 228], fov: 55 }, time: 17.0 },
   lm_kenmore: { camera: { pos: [-1470, 3, -62], target: [-1405, 34, -122], fov: 55 }, time: 19.4 },
   lm_customhouse: { camera: { pos: [678, 3, -152], target: [735, 85, -212], fov: 62 }, time: 16.8 },
-  lm_oldnorth: { camera: { pos: [788, 7, -712], target: [739, 28, -642], fov: 42 }, time: 16.5 },
+  lm_oldnorth: { camera: { pos: [674.3, 4.5, -594.3], target: [747.8, 24, -631.1], fov: 48 }, time: 16.5 }, // down Salem St from the SW: sunlit nave elevation, raycast-clear sightline
   lm_hancock: { camera: { pos: [-612, 2, 232], target: [-550, 140, 292], fov: 62 }, time: 16.0 },
   lm_pru: { camera: { pos: [-850, 4, 112], target: [-930, 120, 197], fov: 60 }, time: 16.4 },
   lm_bpl: { camera: { pos: [-668, 3, 168], target: [-750, 13, 196], fov: 58 }, time: 16.2 },
@@ -120,7 +121,7 @@ export const VIEWS = {
   menu_backbay: { camera: { pos: [-900, 4.3, -326], target: [-736, 85, 221], fov: 46 }, time: 17.3 },
   menu_statehouse: { camera: { pos: [52, 4.3, -27], target: [60, 22, -195], fov: 50 }, time: 16.6 },
   menu_harbor: { camera: { pos: [1058, 7.7, -137], target: [810, 56, -287], fov: 46 }, time: 17.1 },
-  menu_zakim: { camera: { pos: [12, 4.8, -730], target: [406, 62, -541], fov: 50 }, time: 17.4 },
+  menu_zakim: { camera: { pos: [-5, 5.2, -766], target: [417, 63, -694], fov: 50 }, time: 18.75 },
   menu_longfellow: { camera: { pos: [-466, 4.7, -518], target: [-155, 39, -328], fov: 48 }, time: 17.5 },
   // [/ui]
   // [gameplay] views
@@ -156,6 +157,14 @@ export const VIEWS = {
     gameplay: {},
   },
   // [/gameplay]
+  // [geodata] views (bridge re-aims: ground-level approaches at driver eye height, plus aerials)
+  geo_harvard_south: { camera: { pos: [-1196, 1.5, -185], target: [-1149, 5, -417], fov: 60 }, time: 16.0 },
+  geo_harvard_north: { camera: { pos: [-1093, 1.5, -640], target: [-1148, 5, -419], fov: 60 }, time: 16.0 },
+  geo_charlestown_south: { camera: { pos: [478, 1.5, -470], target: [497, 4, -680], fov: 60 }, time: 16.0 },
+  geo_charlestown_north: { camera: { pos: [282, 1.5, -862], target: [430, 5, -757], fov: 60 }, time: 16.0 },
+  geo_charlestown_aerial: { camera: { pos: [640, 190, -470], target: [400, 0, -760], fov: 55 }, time: 15.5 },
+  geo_harvard_aerial: { camera: { pos: [-980, 230, -290], target: [-1150, 0, -560], fov: 55 }, time: 15.5 },
+  // [/geodata]
 };
 
 export const DEFAULT_SHOT_VIEWS = ['spawn', 'newbury_shops', 'statehouse', 'downtown_skyline', 'drive_boylston', 'night_newbury'];

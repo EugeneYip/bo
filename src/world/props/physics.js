@@ -79,8 +79,17 @@ export function createPropPhysics(ctx, layers, knockables, opts = {}) {
 
   const active = [];
   const ownBodies = new Set();
+  const fixedBodies = new Set();
   const lastPos = new Map();
   let stepN = 0;
+
+  // the prop's contact blob stays under the resting instance only
+  function blob(item, hide) {
+    const c = layers.contact, ci = layers[item.layer].contactOf?.[item.id];
+    if (!c || ci == null || ci < 0) return;
+    c.hidden[ci] = hide;
+    c.needsRefresh = true;
+  }
 
   function activate(item, time) {
     if (active.length >= maxActive) {
@@ -114,6 +123,7 @@ export function createPropPhysics(ctx, layers, knockables, opts = {}) {
     ownBodies.add(body.handle);
     layers[item.layer].hidden[item.id] = 1;
     layers[item.layer].needsRefresh = true;
+    blob(item, 1);
     active.push(item);
   }
 
@@ -127,6 +137,7 @@ export function createPropPhysics(ctx, layers, knockables, opts = {}) {
     if (item.slot) item.slot.placed = true;
     layers[item.layer].hidden[item.id] = 0;
     layers[item.layer].needsRefresh = true;
+    blob(item, 0);
     const i = active.indexOf(item);
     if (i >= 0) active.splice(i, 1);
   }
@@ -159,7 +170,14 @@ export function createPropPhysics(ctx, layers, knockables, opts = {}) {
       if (stepN % 2 === 0 && items.length) {
         // find fast movers (vehicles: heavy dynamic bodies; any kinematic body: player / AI)
         world.bodies.forEach((b) => {
-          if (ownBodies.has(b.handle)) return;
+          // [perf] the city has thousands of fixed bodies: remember them (a fixed body never changes
+          // type) instead of two wasm calls per body every other step
+          const h = b.handle;
+          if (ownBodies.has(h) || fixedBodies.has(h)) return;
+          if (b.isFixed()) {
+            fixedBodies.add(h);
+            return;
+          }
           const dynamic = b.isDynamic();
           if (!dynamic && !b.isKinematic()) return;
           if (dynamic && b.mass() < 250) return;

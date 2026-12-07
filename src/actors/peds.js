@@ -1246,6 +1246,9 @@ export async function createPeds(ctx) {
   const GRID = 2.5;
   const grid = new Map();
   function buildGrid() {
+    // [perf] cells were never removed: every cell a pedestrian ever stood in stayed in the map and
+    // was walked every frame, so the cost grew with distance travelled. Start over now and then.
+    if (grid.size > 4 * active.length + 64) grid.clear();
     for (const arr of grid.values()) arr.length = 0;
     for (const p of active) {
       const key = ckey(Math.floor(p.x / GRID), Math.floor(p.z / GRID));
@@ -1484,8 +1487,10 @@ export async function createPeds(ctx) {
       }
     }
     if (camNear(p)) {
-      // (a null entry here used to throw "not iterable" every frame while driving past peds)
-      for (const [qx, qz, rr] of CAM.seg ? [[CAM.x, CAM.z, 1.4], [CAM.qx, CAM.qz, 1.1]] : [[CAM.x, CAM.z, 1.4]]) {
+      // (a null entry here used to throw "not iterable" every frame while driving past peds, which
+      // aborted the frame: the scene froze). Index loop: no per-pedestrian array allocation.
+      for (let k = 0, n = CAM.seg ? 2 : 1; k < n; k++) {
+        const qx = k ? CAM.qx : CAM.x, qz = k ? CAM.qz : CAM.z, rr = k ? 1.1 : 1.4;
         const ox = p.x - qx, oz = p.z - qz, dd = Math.hypot(ox, oz);
         if (dd < rr && dd > 1e-4) {
           sx += (ox / dd) * (rr - dd) * 3;

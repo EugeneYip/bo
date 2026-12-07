@@ -9,7 +9,8 @@ const TWR = 7.4; // tower width
 
 export default function build(b) {
   const L = b.lib;
-  const brick = L.variant('brickOld', 'on_brick', { flood: { color: 0xffd7a6, intensity: 0.9, y0: 0, y1: 26, top: 0.3 } });
+  // weathered 1723 brick: browner, less saturated, sooty, with strong mortar relief
+  const brick = L.variant('brickOld', 'on_brick', { rgb: [1.0, 0.9, 0.84], sat: 0.68, macro: 0.32, grime: 0.42, normalScale: 1.5, rough: 0.94, flood: { color: 0xffd7a6, intensity: 0.9, y0: 0, y1: 26, top: 0.3 } });
   const white = L.variant('whitePaint', 'on_white', { grime: 0.06, flood: { color: 0xfff2dc, intensity: 1.4, y0: 20, y1: 60, top: 0.8 } });
   L.define('on_void', { color: 0x16130f, rough: 0.95, ao: false });
   L.variant('slate', 'on_slate', { color: 0xa9afb6, scale: 1.7, normalScale: 1.5, macro: 0.14 });
@@ -142,6 +143,41 @@ export default function build(b) {
   });
   // front steps
   b.box(4, 0.3, 1.2, 'granite', { y0: 0, z: tz + TW / 2 + 0.6 });
+  // ---------------------------------------------------------------- churchyard (keeps the nave in view)
+  // north-east: memorial garden (brick paths, lawn beds, clipped box hedges) behind a low brick wall
+  // with railings on Salem Street; south-west: brick-paved yard. Footprint widened to hold these.
+  L.define('on_lawn', { pbr: 'leafy_grass', arm: true, scale: 2.4, rgb: [0.72, 0.98, 0.5], macro: 0.25, ao: false });
+  L.define('on_hedge', { pbr: 'leafy_grass', arm: true, scale: 1.2, rgb: [0.38, 0.56, 0.27], macro: 0.3, normalScale: 2.0, ao: false });
+  L.variant('brickOld', 'on_pave', { scale: 2.6, rgb: [0.9, 0.8, 0.74], sat: 0.7, grime: 0.1, macro: 0.2, normalScale: 0.8 });
+  for (const sd of [-1, 1]) {
+    const xa = sd * 8.6, xb = sd * 23.4, xm = (xa + xb) / 2, wd = Math.abs(xb - xa);
+    b.box(wd, 0.08, 32, 'on_pave', { x: xm, y0: 0.15, z: -1 });
+    if (sd < 0) {
+      for (const [bz, bd] of [[-10, 11], [4.5, 10]]) {
+        b.box(wd - 4, 0.12, bd, 'on_lawn', { x: xm, y0: 0.2, z: bz });
+        for (const ex of [-1, 1]) b.box(0.6, 0.75, bd + 0.6, 'on_hedge', { x: xm + ex * ((wd - 4) / 2 + 0.3), y0: 0.2, z: bz });
+        for (const ez of [-1, 1]) b.box(wd - 2.8, 0.75, 0.6, 'on_hedge', { x: xm, y0: 0.2, z: bz + ez * (bd / 2 + 0.3) });
+      }
+      // benches along the central path
+      b.inTier('near', () => {
+        for (const bz of [-2.5, 11.5]) {
+          b.box(2.0, 0.08, 0.5, 'woodDark', { x: xm, y0: 0.62, z: bz });
+          for (const ex of [-0.85, 0.85]) b.box(0.08, 0.45, 0.45, 'iron', { x: xm + ex, y0: 0.2, z: bz });
+        }
+      });
+    }
+    // boundary: low brick wall with granite coping + iron railing on Salem Street, taller wall behind
+    b.box(wd, 0.9, 0.4, brick, { x: xm, y0: 0.15, z: 15.0 });
+    b.box(wd + 0.1, 0.1, 0.52, 'graniteWarm', { x: xm, y0: 1.05, z: 15.0 });
+    b.inTier('near', () => {
+      for (let x = Math.min(xa, xb) + 0.2; x < Math.max(xa, xb) - 0.2; x += 0.14) b.box(0.035, 0.95, 0.035, 'iron', { x, y0: 1.15, z: 15.0 });
+      b.box(wd, 0.05, 0.06, 'iron', { x: xm, y0: 2.05, z: 15.0 });
+    });
+    b.box(0.4, 2.1, 32, brick, { x: xb - sd * 0.2, y0: 0.15, z: -1 });
+    b.box(0.52, 0.1, 32.1, 'graniteWarm', { x: xb - sd * 0.2, y0: 2.25, z: -1 });
+    b.solid(wd, 1.9, 0.4, { x: xm, z: 15.0 });
+    b.solid(0.4, 2.2, 32, { x: xb - sd * 0.2, z: -1 });
+  }
   return { lod: { near: 120, mid: 700, cull: 2400 } };
 }
 

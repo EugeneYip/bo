@@ -554,29 +554,80 @@ function drawAll(g, put, streets, stations) {
     ['BRUNCH', 'lobster benny', 'mimosas'],
     ['CHOWDER', 'clam chowda', 'cup  \u2022  bowl'],
   ];
+  const CHALK_ACC = ['#f6bd4a', '#94dcd3', '#f59a9a', '#f7e483'];
   CHALK.forEach((lines, i) => {
     const r = put(`chalk${i}`, 160, 228);
-    g.fillStyle = '#1d2621';
+    // dusty slate (lighter than a fresh board so the face reads in shade) with wiped haze
+    g.fillStyle = '#3a4a43';
     g.fillRect(r.x - 3, r.y - 3, r.w + 6, r.h + 6);
-    g.fillStyle = 'rgba(255,255,255,0.05)';
-    for (let k = 0; k < 40; k++) g.fillRect(r.x + ((k * 37) % r.w), r.y + ((k * 53) % r.h), 18, 3);
-    g.fillStyle = '#f4f1e6';
+    g.save();
+    g.beginPath();
+    g.rect(r.x, r.y, r.w, r.h);
+    g.clip();
+    for (let k = 0; k < 7; k++) {
+      const cx = r.x + ((k * 47 + i * 23) % r.w), cy = r.y + ((k * 71 + i * 37) % r.h);
+      const gr = g.createRadialGradient(cx, cy, 0, cx, cy, 46);
+      gr.addColorStop(0, 'rgba(232,238,230,0.12)');
+      gr.addColorStop(1, 'rgba(232,238,230,0)');
+      g.fillStyle = gr;
+      g.fillRect(r.x, r.y, r.w, r.h);
+    }
+    g.lineCap = 'round';
+    g.strokeStyle = 'rgba(232,238,230,0.07)';
+    g.lineWidth = 10;
+    for (let k = 0; k < 6; k++) {
+      const y0 = r.y + 18 + k * 37 + ((k * 13) % 9);
+      g.beginPath();
+      g.moveTo(r.x + 8 + ((k * 29) % 26), y0);
+      g.quadraticCurveTo(r.x + r.w / 2, y0 - 9 + (k % 3) * 9, r.x + r.w - 10, y0 + 5);
+      g.stroke();
+    }
+    // hand-drawn chalk border
+    g.strokeStyle = 'rgba(246,243,232,0.7)';
+    g.lineWidth = 2;
+    g.setLineDash([7, 4]);
+    g.strokeRect(r.x + 8, r.y + 8, r.w - 16, r.h - 16);
+    g.setLineDash([]);
     g.textAlign = 'center';
     g.textBaseline = 'middle';
-    fitFont(g, lines[0], r.w - 24, 40, 700);
-    g.fillText(lines[0], r.x + r.w / 2, r.y + 52);
-    g.fillStyle = ['#f2b33d', '#8fd0c9', '#f28a8a', '#f5e17a'][i];
-    fitFont(g, lines[1], r.w - 24, 28, 600);
-    g.fillText(lines[1], r.x + r.w / 2, r.y + 112);
-    g.fillStyle = '#f4f1e6';
-    fitFont(g, lines[2], r.w - 24, 24, 600);
-    g.fillText(lines[2], r.x + r.w / 2, r.y + 158);
-    g.strokeStyle = '#f4f1e6';
-    g.lineWidth = 2;
+    // chalk lettering: a soft offset pass under the crisp one gives a dusty edge
+    const chalk = (t, y, size, color, weight) => {
+      fitFont(g, t, r.w - 28, size, weight);
+      g.fillStyle = color;
+      g.globalAlpha = 0.35;
+      g.fillText(t, r.x + r.w / 2 + 1.2, y + 1.2);
+      g.globalAlpha = 1;
+      g.fillText(t, r.x + r.w / 2, y);
+    };
+    chalk(lines[0], r.y + 48, 46, '#fdfaf0', 800);
+    g.strokeStyle = CHALK_ACC[i];
+    g.lineWidth = 3;
     g.beginPath();
-    g.moveTo(r.x + 30, r.y + 188);
-    g.lineTo(r.x + r.w - 30, r.y + 188);
+    g.moveTo(r.x + 24, r.y + 76);
+    g.quadraticCurveTo(r.x + r.w / 2, r.y + 88, r.x + r.w - 24, r.y + 74);
     g.stroke();
+    chalk(lines[1], r.y + 114, 30, CHALK_ACC[i], 700);
+    chalk(lines[2], r.y + 156, 26, '#fdfaf0', 700);
+    // a little star and an arrow pointing at the door
+    g.fillStyle = CHALK_ACC[(i + 1) % 4];
+    for (const [sx, sy] of [[24, 192]]) {
+      g.beginPath();
+      for (let k = 0; k < 10; k++) {
+        const a = (k / 10) * Math.PI * 2 - Math.PI / 2, rr = k % 2 ? 2.6 : 6.5;
+        g.lineTo(r.x + sx + Math.cos(a) * rr, r.y + sy + Math.sin(a) * rr);
+      }
+      g.fill();
+    }
+    g.strokeStyle = '#fdfaf0';
+    g.lineWidth = 3;
+    g.beginPath();
+    g.moveTo(r.x + 40, r.y + 192);
+    g.lineTo(r.x + r.w - 46, r.y + 192);
+    g.moveTo(r.x + r.w - 58, r.y + 183);
+    g.lineTo(r.x + r.w - 44, r.y + 192);
+    g.lineTo(r.x + r.w - 58, r.y + 201);
+    g.stroke();
+    g.restore();
   });
   // --- posters (bus shelters, kiosks) ---
   // drawn at 2x (about 330 px per meter on the shelter panel)

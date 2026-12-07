@@ -72,7 +72,7 @@ export const ROADS = [
   { name: 'Gloucester Street', type: 'street', pts: line([-1000, -140], [-1000, 170]) },
   { name: 'Hereford Street', type: 'street', pts: line([-1100, -140], [-1100, 170]) },
   { name: 'Massachusetts Avenue', type: 'avenue', pts: line([-1200, -470], [-1200, 213]) },
-  { name: 'Harvard Bridge', type: 'bridge', pts: line([-1200, 213], [-1200, 612]), bridge: { deck: 7 } },
+  { name: 'Harvard Bridge', type: 'bridge', pts: line([-1200, 213], [-1100, 612.7]), bridge: { deck: 7 } }, // lands on Memorial Dr at MIT's west side (real Mass Ave x Memorial Dr, geodata)
 
   // ---------------- Kenmore / Fenway ----------------
   { name: 'Brookline Avenue', type: 'avenue', pts: line([-1450, 72], [-1522, -55], [-1560, -175], [-1610, -332], [-1640, -480]) },
@@ -98,8 +98,8 @@ export const ROADS = [
   { name: 'New Sudbury Street', type: 'street', pts: line([300, 335], [318, 440], [375, 470], [430, 465], [472, 411]) },
   { name: 'Court Street', type: 'street', pts: line([300, 335], [350, 232]) },
   { name: 'Leonard P. Zakim Bridge', type: 'bridge', pts: line([190, 512], [195, 600], [205, 700], [215, 840]), bridge: { deck: 9, mainSpan: [610, 780] }, width: 24, lanes: 6, sidewalk: [0, 0] }, // level cable-stayed span between the towers; towers, stays and girders by landmarks/zakim.js
-  { name: 'North Washington Street', type: 'avenue', pts: line([472, 411], [480, 498]) },
-  { name: 'Charlestown Bridge', type: 'bridge', pts: line([480, 498], [497, 640], [518, 840]), bridge: { deck: 8 } },
+  { name: 'North Washington Street', type: 'avenue', pts: line([472, 411], [480, 498], [497, 640]) }, // at grade to the bank; the bridge starts there
+  { name: 'Charlestown Bridge', type: 'bridge', pts: line([497, 640], [503, 680], [490, 715], [300, 845]), bridge: { deck: 8 } }, // NW across the river to City Square (Water St x Main St), beside the Zakim landing (geodata)
 
   // ---------------- Downtown / Financial District ----------------
   { name: 'Washington Street', type: 'street', pts: line([330, -470], [330, -405], [330, -330], [330, -255], [330, -140], [334, -20], [342, 120], [350, 232]) },
@@ -144,10 +144,10 @@ export const ROADS = [
   { name: 'D Street', type: 'street', pts: line([1150, -132], [1150, -480]) },
 
   // ---------------- Cambridge (north bank) ----------------
-  { name: 'Memorial Drive', type: 'highway', pts: line([-1720, 612], [-1200, 612], [-640, 616], [-500, 630]) },
+  { name: 'Memorial Drive', type: 'highway', pts: line([-1720, 612], [-1200, 612], [-1100, 612.7], [-640, 616], [-500, 630]) },
   { name: 'Land Boulevard', type: 'avenue', pts: line([-500, 630], [-420, 680], [-350, 752], [-250, 822], [-120, 880], [110, 930]) },
-  { name: 'Massachusetts Avenue', type: 'avenue', pts: line([-1200, 612], [-1200, 760], [-1200, 900], [-1250, 1100]) },
-  { name: 'Main Street', type: 'street', pts: line([-500, 630], [-600, 700], [-660, 760], [-700, 800], [-1200, 900]) },
+  { name: 'Massachusetts Avenue', type: 'avenue', pts: line([-1100, 612.7], [-1072, 700], [-1072, 760], [-1110, 900], [-1250, 1100]) }, // past MIT's west side, then NW to Central Sq
+  { name: 'Main Street', type: 'street', pts: line([-500, 630], [-600, 700], [-660, 760], [-700, 800], [-1110, 900]) },
   { name: 'Vassar Street', type: 'street', pts: line([-1500, 760], [-1200, 760], [-760, 760], [-660, 760]) },
   { name: 'Ames Street', type: 'street', pts: line([-760, 616], [-760, 760]) },
 
@@ -340,7 +340,7 @@ export const LANDMARKS = [
   { id: 'quincymarket', name: 'Quincy Market', pos: P(645, 296), rot: 0, footprint: { w: 150, d: 64 } },
   { id: 'cityhall', name: 'Boston City Hall', pos: P(390, 418), rot: 0, footprint: { w: 66, d: 58 } },
   { id: 'customhouse', name: 'Custom House Tower', pos: P(735, 212), rot: 0, footprint: { w: 46, d: 46 } },
-  { id: 'oldnorthchurch', name: 'Old North Church', pos: P(745.7, 633.2), rot: -2.356, footprint: { w: 21, d: 34 } },
+  { id: 'oldnorthchurch', name: 'Old North Church', pos: P(745.7, 633.2), rot: -2.356, footprint: { w: 47, d: 34 } }, // churchyard on both sides keeps the nave in view
   { id: 'tdgarden', name: 'Arena at North Station', pos: P(335, 556), rot: 0, footprint: { w: 132, d: 76 } },
   { id: 'zakim', name: 'Leonard P. Zakim Bunker Hill Memorial Bridge', pos: { x: ZAKIM_MID.x, z: ZAKIM_MID.z }, rot: ZAKIM_MID.rot, footprint: { w: 44, d: 170 }, deck: 14 },
   { id: 'longfellow', name: 'Longfellow Bridge', pos: { x: LONGFELLOW_MID.x, z: LONGFELLOW_MID.z }, rot: LONGFELLOW_MID.rot, footprint: { w: 40, d: 40 }, deck: 9 },
