@@ -154,6 +154,10 @@ vec3 waveN(vec2 p, float dist, float fp) {
 	vec2 w1b = texture2D(tWaves, mat2(0.94, 0.34, -0.34, 0.94) * qw * 0.021 + vec2(0.37, 0.71) + uTime * vec2(0.003, 0.009)).xy * 2.0 - 1.0;
 	w1 = mix(w1, w1b, smoothstep(0.3, 0.7, texture2D(tNoise, p * 0.0036 + 0.17).b));
 	vec2 w2 = texture2D(tWaves, mat2(0.97, -0.24, 0.24, 0.97) * qw * 0.071 + uTime * vec2(0.004, 0.02)).xy * 2.0 - 1.0;
+	// (the mid swell too: a third, differently rotated and scaled sample under its own mask, so
+	// the 14 m ripple tile never lines up across the river)
+	vec2 w2b = texture2D(tWaves, mat2(0.53, 0.85, -0.85, 0.53) * qw * 0.059 + vec2(0.61, 0.13) + uTime * vec2(-0.012, 0.016)).xy * 2.0 - 1.0;
+	w2 = mix(w2, mat2(0.53, -0.85, 0.85, 0.53) * w2b, smoothstep(0.3, 0.7, texture2D(tNoise, p * 0.0081 - 0.29).r));
 	w1 = mat2(0.6, 0.8, -0.8, 0.6) * w1;
 	w2 = mat2(0.6, 0.8, -0.8, 0.6) * w2;
 	vec2 w3 = texture2D(tWaves, q3 * 0.19 + uTime * vec2(0.024, -0.031)).xy * 2.0 - 1.0;
@@ -277,6 +281,10 @@ void main() {
 	float sunUp = max(uSunDir.y, 0.0);
 	vec3 lightIn = uAmbient * 0.9 + uSunColor * (0.25 + 0.75 * sunUp) * 0.35;
 	vec3 body = mix(uShallow, uDeep, 1.0 - exp(-depthEst * 0.35)) * lightIn;
+	// angle colour: looking down into the water the in-scattered light is a clear blue-green;
+	// toward grazing the body darkens and the reflection takes over (no flat murky brown)
+	float steep = smoothstep(0.2, 0.85, NdV);
+	body *= mix(vec3(0.85, 0.92, 0.95), vec3(0.95, 1.45, 1.6), steep) * mix(0.85, 1.15, texture2D(tNoise, vWorld.xz * 0.0063 + 0.41).g);
 	// refraction of the real bed when it is close below the surface
 	float thick = max(sceneZ - waterZ, 0.0);
 	vec3 refr = texture2D(tScene, clamp(suv + N.xz * 0.025 / (1.0 + dist * 0.02), 0.001, 0.999)).rgb;
@@ -300,7 +308,7 @@ void main() {
 	float foam = band * mix(0.35, 1.0, lap) * smoothstep(0.3, 0.85, texture2D(tNoise, vWorld.xz * 0.12 + uTime * 0.02).a * 0.7 + texture2D(tNoise, vWorld.xz * 0.04 - uTime * 0.01).r * 0.3 + band * 0.25);
 	// contact foam / wet churn where the surface meets quay walls, piles, rocks and hulls (from the
 	// depth difference, so it follows the real geometry instead of the coarse shore field)
-	float contact = (1.0 - smoothstep(0.04, 0.7 + dist * 0.004, thick)) * step(0.001, thick);
+	float contact = (1.0 - smoothstep(0.04, 1.1 + dist * 0.009, thick)) * step(0.001, thick);
 	foam = max(foam, contact * (0.45 + 0.55 * texture2D(tNoise, vWorld.xz * 0.35 + uTime * 0.05).a));
 	foam *= 1.0 - vPond * 0.6;
 	col = mix(col, (uAmbient * 1.2 + uSunColor * sunUp * 0.5) * 0.8, clamp(foam, 0.0, 1.0) * 0.6);
@@ -315,7 +323,7 @@ void main() {
 		float integ = abs(k) > 1e-3 ? (1.0 - exp(-k)) / k : 1.0 - 0.5 * k;
 		float od = fogDensity * exp(-fb * h0) * fdist * integ;
 		float ff = (1.0 - exp(-od)) * (wfbFogParams.w > 0.0 ? wfbFogParams.w : 1.0);
-		float hz = 0.36 * (1.0 - exp(-max(dist - 60.0, 0.0) / 280.0)) * min(fogDensity * 3000.0, 3.0);
+		float hz = 0.5 * (1.0 - exp(-max(dist - 40.0, 0.0) / 430.0)) * exp(-max(cameraPosition.y, 0.0) / 150.0) * min(fogDensity * 3000.0, 3.0);
 		ff = 1.0 - (1.0 - ff) * (1.0 - hz);
 		ff = max(ff, smoothstep(700.0, 3200.0, dist) * 0.8);
 		float fmu = max(dot(rd, wfbFogSunDir), 0.0);

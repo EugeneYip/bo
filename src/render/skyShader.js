@@ -405,7 +405,7 @@ void main() {
 	// low sun): lift it toward a moderately saturated sky blue, more so as the sun gets low
 	float lowSunZ = (1.0 - smoothstep(0.08, 0.55, uSunDir.y)) * (1.0 - uNight);
 	float zl = dot(col, vec3(0.2126, 0.7152, 0.0722));
-	float zk = (0.28 + 0.27 * lowSunZ) * smoothstep(0.1, 0.85, up) * (1.0 - uNight);
+	float zk = (0.28 + 0.27 * lowSunZ) * smoothstep(0.04, 0.7, up) * (1.0 - uNight) * (1.0 - uOvercast);
 	#ifdef ENV_MODE
 	// (the lighting capture only takes the cleaner hue, not the lift: a brighter dome would flood
 	// the shade with fill and wash the sun shadows out)
@@ -417,22 +417,35 @@ void main() {
 	// band at the horizon
 	vec2 hdz = normalize(dir.xz + vec2(1e-5));
 	float sunSide = max(dot(hdz, normalize(uSunDir.xz + vec2(1e-5))), 0.0);
+	// clear-air low sky away from the sun is a pale, cool blue (the single-scattering LUT runs
+	// beige there); the sun side keeps its warm glow
+	{
+		float lc = dot(col, vec3(0.2126, 0.7152, 0.0722));
+		float coolS = 0.55 * (1.0 - uOvercast) * (1.0 - uNight) * (1.0 - 0.75 * sunSide * sunSide * lowSunZ) * (1.0 - smoothstep(0.0, 0.55, up));
+		#ifdef ENV_MODE
+		coolS *= 0.5;
+		#endif
+		col = mix(col, lc * vec3(0.86, 0.99, 1.2), coolS);
+	}
 	#ifndef ENV_MODE
-	col += uHorizonSun * (0.16 * sunSide * sunSide * pow(1.0 - up, 1.5)) * lowSunZ;
+	// sunset bands: a warm wash over the sun-side sky and a deeper orange band just above the horizon
+	col += uHorizonSun * (0.16 * sunSide * sunSide * pow(1.0 - up, 1.5) + 0.45 * sunSide * sunSide * sunSide * exp(-up * 10.0)) * lowSunZ;
 	#endif
 
 	#ifndef ENV_MODE
 	// sun disc with limb darkening + tight aureole
-	float sunR = 0.0085;
+	float sunR = 0.01;
 	float sd = acos(clamp(cosSun, -1.0, 1.0));
 	float disc = smoothstep(sunR * 1.2, sunR * 0.6, sd);
 	float limb = sqrt(max(0.0, 1.0 - (sd / sunR) * (sd / sunR)));
 	col += uSunDisc * disc * (0.45 + 0.55 * limb) * (1.0 - uOvercast);
 	col += uSunDisc * 0.006 * exp(-sd * 90.0) * (1.0 - uOvercast);
-	// modest glare around the disc
-	col += uSunDisc * 0.0009 * exp(-sd * 38.0) * (1.0 - uOvercast);
+	// glare around the disc: a bright core that blooms and a wide glow (a low sun in haze is a
+	// blazing patch of sky, not a small hard disc)
+	float lowG = 1.0 - smoothstep(0.05, 0.35, uSunDir.y);
+	col += uSunDisc * (0.0009 + 0.0026 * lowG) * exp(-sd * 34.0) * (1.0 - uOvercast);
 	// soft halo: the sky brightens broadly around the sun (forward scattering by haze)
-	col += uSunDisc * (0.0012 * exp(-sd * 16.0) + 0.00025 * exp(-sd * 4.5)) * (1.0 - uOvercast * 0.7);
+	col += uSunDisc * ((0.0012 + 0.0016 * lowG) * exp(-sd * 13.0) + 0.00025 * exp(-sd * 4.5)) * (1.0 - uOvercast * 0.7);
 	// stars
 	if (uStars > 0.001 && dir.y > 0.0) col += stars(dir) * uStars * smoothstep(0.0, 0.25, dir.y);
 	// moon disc
