@@ -692,6 +692,9 @@ export function buildLanes(g) {
         const cross = ax * og.it.d.z - az * og.it.d.x; // >0: turning right (x east, z south)
         const dot = ax * og.it.d.x + az * og.it.d.z;
         const ang = Math.atan2(cross, dot);
+        // hairpins (> 135 deg) across an acute corner are not legal turns: their short connector would
+        // cut through the corner island / railing end. Keep one only if the lane has no other exit.
+        if (!uturn && Math.abs(ang) > 2.36 && outgoing.some((o) => o !== og && o.ids.length && !(o.it.edge === inc.it.edge && o.it.out === inc.it.out))) continue;
         const turn = uturn ? 'uturn' : Math.abs(ang) < 0.6 ? 'straight' : ang > 0 ? 'right' : 'left';
         const nOut = og.ids.length;
         const pairs = [];
