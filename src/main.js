@@ -54,7 +54,9 @@ import { createGameplay } from './game/index.js';
 //   ?capture=1       screenshot mode (no fades, preserveDrawingBuffer)
 //   ?time=<hour>     time of day
 //   ?hud=0           hide HUD
-//   ?quality=<tier>  low | medium | high | ultra
+//   ?quality=<tier>  low | medium | high | ultra (explicit: adaptive quality never overrides it)
+//   ?noadapt         no adaptive resolution (it never runs with ?paused / ?capture either)
+//   ?nowarm / ?warm=1  skip the load-time GPU warm-up in play / force it in paused mode
 
 const params = new URLSearchParams(location.search);
 
@@ -158,7 +160,10 @@ async function boot() {
   ctx.perf = { monitor: ctx.engine.monitor, warmer: createWarmer(ctx), adaptive: createAdaptive(ctx) };
   ctx.perf.warm = (object) => ctx.perf.warmer.warm(object);
   ctx.engine.add(ctx.perf.adaptive, 990);
-  if (!params.has('nowarm')) ctx.perf.warmStats = await ctx.perf.warmer.run((p) => progress(0.97 + p * 0.03, 'Warming up the city'));
+  // capture/paused mode renders frames on demand (no real-time hitches to avoid): skip the warm-up
+  // there (8-18 s on SwiftShader) unless ?warm=1; ?nowarm skips it in play
+  const warm = params.has('warm') || (!params.has('nowarm') && !params.has('paused'));
+  if (warm) ctx.perf.warmStats = await ctx.perf.warmer.run((p) => progress(0.97 + p * 0.03, 'Warming up the city'));
   // --- [/perf] ---
 
   if (params.has('paused')) {
