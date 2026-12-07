@@ -17,11 +17,14 @@ export default function build(b) {
   // dome: smooth pale limestone (no block coursing); drum and attic in slightly different stone
   const dome = 'mit_dome';
   const dsm = domeStoneMaps();
-  L.define('mit_dome', { mapTex: dsm.map, normalTex: dsm.normalMap, normalScale: 0.55, scale: 7.2, color: 0xeee9df, rough: 0.84, macro: 0.12, grime: 0.12, flood: { color: 0xf2f6ff, intensity: 1.7, y0: 24, y1: 52, top: 1.0 } });
-  const drum = L.variant('limestone', 'mit_drum', { color: 0xe8e1d3, grime: 0.12, flood: { color: 0xf2f6ff, intensity: 1.5, y0: 24, y1: 40, top: 0.8 } });
+  L.define('mit_dome', { mapTex: dsm.map, normalTex: dsm.normalMap, normalScale: 0.7, scale: 7.2, color: 0xc4c4bb, rough: 0.88, macro: 0.32, grime: 0.42, flood: { color: 0xf2f6ff, intensity: 1.7, y0: 24, y1: 52, top: 1.0 } });
+  const drum = L.variant('limestone', 'mit_drum', { color: 0xd6d2c6, grime: 0.3, macro: 0.22, flood: { color: 0xf2f6ff, intensity: 1.5, y0: 24, y1: 40, top: 0.8 } });
   const attic = L.variant('marble', 'mit_attic', { color: 0xefe9de, rough: 0.7, grime: 0.16, flood: { color: 0xfff0dc, intensity: 0.85, y0: 0, y1: 30, top: 0.4 } });
   L.variant('limestone', 'mit_step', { color: 0xd9d3c7, grime: 0.08 });
-  const names = carvedTextMaps(NAMES, { w: 4096, h: 160, fill: 0.74, base: '#ece6da', ink: '#9a9080' });
+  // wings: warmer, more weathered courses; portico columns: smooth, paler dressed stone
+  const wing = L.variant('limestone', 'mit_wing', { rgb: [0.97, 0.93, 0.86], macro: 0.3, courseVar: 0.12, grime: 0.36, flood: { color: 0xfff0dc, intensity: 0.85, y0: 0, y1: 30, top: 0.4 } });
+  const colStone = L.variant('marble', 'mit_col', { color: 0xf1ece2, rough: 0.66, grime: 0.18, macro: 0.1, flood: { color: 0xfff0dc, intensity: 0.85, y0: 0, y1: 30, top: 0.4 } });
+  const names = carvedTextMaps(NAMES, { w: 4096, h: 160, fill: 0.74, base: '#ece6da', ink: '#6f6556' });
   L.define('mit_names', { mapTex: names.map, normalTex: names.normalMap, uv: 'keep', color: 0xefe9de, rough: 0.72, macro: 0.08, grime: 0.16, flood: { color: 0xfff0dc, intensity: 0.85, y0: 0, y1: 30, top: 0.4 } });
   L.define('mit_bronze', { color: 0x4f3d2b, metal: 0.55, rough: 0.48, macro: 0.08 });
   L.define('mit_lawn', { pbr: 'leafy_grass', arm: true, scale: 3.2, rgb: [0.74, 1.0, 0.52], macro: 0.34, ao: false });
@@ -29,7 +32,7 @@ export default function build(b) {
   // ---------------------------------------------------------------- ranges around the court
   // north range (behind the dome), east and west wings along the court
   block(b, stone, 0, -48, 196, 28, H, [0, 1, 2, 3]);
-  for (const s of [-1, 1]) block(b, stone, s * 58, 12, 28, 92, H, [0, 1, 2, 3]);
+  for (const s of [-1, 1]) block(b, wing, s * 58, 12, 28, 92, H, [0, 1, 2, 3]);
 
   // ---------------------------------------------------------------- dome building + portico
   const DZ = -44;
@@ -48,7 +51,7 @@ export default function build(b) {
   });
   // five stepped rings (Pantheon-style) with small drip edges, then the smooth shell
   const dy = y0 + 5.9;
-  const STEP_N = 5, STEP_IN = 0.6, STEP_H = 0.95;
+  const STEP_N = 5, STEP_IN = 0.75, STEP_H = 0.95;
   for (let k = 0; k < STEP_N; k++) {
     const r = 17.9 - k * STEP_IN, y = k * STEP_H;
     const g = b.lathe([[r, y], [r, y + STEP_H - 0.12], [r + 0.08, y + STEP_H - 0.06], [r + 0.04, y + STEP_H], [r - STEP_IN, y + STEP_H]], drum, { y: dy, z: DZ, seg: 64 });
@@ -56,7 +59,7 @@ export default function build(b) {
     const col = g.attributes.color, pp = g.attributes.position;
     for (let i = 0; i < pp.count; i++) {
       const ly = pp.getY(i) - dy - y;
-      const kk = ly < STEP_H - 0.13 ? 0.74 + 0.18 * (ly / STEP_H) : 1.0;
+      const kk = ly < STEP_H - 0.13 ? 0.58 + 0.2 * (ly / STEP_H) : 1.08;
       col.setXYZ(i, col.getX(i) * kk, col.getY(i) * kk, col.getZ(i) * kk);
     }
   }
@@ -79,13 +82,14 @@ export default function build(b) {
   for (let i = 0; i < 12; i++) {
     const D = 12.6 - i * 0.42; // top step (stylobate) runs under both column rows
     b.box(46, 0.2, D, 'mit_step', { y0: i * 0.2, z: FZ + D / 2 });
-    b.quad(46, 0.15, 'mit_step', { y: i * 0.2 + 0.08, z: FZ + D + 0.004, tint: 0x8f8b84 });
+    b.quad(46, 0.15, 'mit_step', { y: i * 0.2 + 0.08, z: FZ + D + 0.004, tint: 0x77736c });
+    b.aoStrip(46, 0.14, { y: i * 0.2 + 0.155, z: FZ + D + 0.008, k: 0.6 });
     b.box(46.02, 0.045, 0.05, 'mit_step', { y0: i * 0.2 + 0.155, z: FZ + D + 0.025, tint: 0xf4f1ea, tier: 'mid' });
   }
   b.collider(0, 1.2, FZ + 6.3, 23, 1.2, 6.3);
   const CZ = FZ + 6.6, cy = 2.4, ch = 15.2;
-  b.colonnade(10, -20.25, 20.25, CZ, cy, ch, 0.98, stone, { order: 'ionic' });
-  b.colonnade(10, -20.25, 20.25, FZ + 2.4, cy, ch, 0.98, stone, { order: 'ionic', tier: 'mid', proxy: false });
+  b.colonnade(10, -20.25, 20.25, CZ, cy, ch, 0.98, colStone, { order: 'ionic' });
+  b.colonnade(10, -20.25, 20.25, FZ + 2.4, cy, ch, 0.98, colStone, { order: 'ionic', tier: 'mid', proxy: false });
   for (let i = 0; i < 10; i++) b.collider(-20.25 + i * 4.5, cy + ch / 2, CZ, 0.98, ch / 2, 0.98);
   // portico back wall: tall bronze-framed entrance and windows, in shadow
   b.at({ y: cy, z: FZ + 0.32 }, () => {
@@ -122,7 +126,7 @@ export default function build(b) {
   for (const s of [-1, 1]) {
     for (let i = 0; i < 11; i++) {
       const x = s * (2.5 + (i + 0.5) * (40.5 / 11));
-      b.box(40.5 / 11, 0.08, 87, 'mit_lawn', { x, y0: 0.16, z: 18.5, tint: (i + (s > 0 ? 1 : 0)) % 2 ? 0xffffff : 0xe2e9d6 });
+      b.box(40.5 / 11, 0.08, 87, 'mit_lawn', { x, y0: 0.16, z: 18.5, tint: (i + (s > 0 ? 1 : 0)) % 2 ? 0xffffff : 0xeef2e8 });
     }
   }
   // clipped hedges along the wing foundations
@@ -134,6 +138,7 @@ export default function build(b) {
   b.box(5, 0.1, 87, 'granite', { y0: 0.17, z: 18.5 });
   for (const s of [-1, 1]) b.box(0.35, 0.16, 87, 'granite', { x: s * 2.7, y0: 0.17, z: 18.5, tier: 'mid' });
   b.box(86.4, 0.16, 0.35, 'granite', { y0: 0.17, z: 62 - 0.2, tier: 'mid' });
+  courtFurniture(b, FZ);
   return { lod: { near: 150, mid: 900, cull: 3200 } };
 }
 
@@ -197,14 +202,54 @@ function facade(b, stone, len, h) {
   // giant pilasters with base and capital
   for (let i = 0; i <= nb; i++) {
     const x = -len / 2 + step * i;
-    b.box(1.1, 12.4, 0.35, stone, { x, y0: 5.7, z: 0.15, tier: 'mid' });
-    b.box(1.4, 0.5, 0.5, stone, { x, y0: 5.7, z: 0.2, tier: 'mid' });
-    b.box(1.45, 0.6, 0.55, stone, { x, y0: 17.4, z: 0.22, tier: 'mid' });
+    b.box(1.3, 12.4, 0.7, stone, { x, y0: 5.7, z: 0.33, tier: 'mid' });
+    b.box(1.6, 0.5, 0.85, stone, { x, y0: 5.7, z: 0.4, tier: 'mid' });
+    b.box(1.7, 0.6, 0.9, stone, { x, y0: 17.4, z: 0.42, tier: 'mid' });
+    b.box(1.45, 0.25, 0.8, stone, { x, y0: 17.15, z: 0.38, tier: 'mid' });
     // parapet pedestal over each pilaster
     b.box(1.2, 1.95, 0.9, stone, { x, y0: h, z: -0.05, tier: 'mid' });
   }
   // modillions under the crown moulding
   b.inTier('mid', () => {
     for (let x = -len / 2 + 0.5; x < len / 2 - 0.3; x += 0.95) b.box(0.24, 0.3, 0.75, stone, { x, y0: h - 1.12, z: 0.62 });
+  });
+}
+
+/** Killian Court furniture: lamp standards along the walk, benches facing the lawn, bike racks by the steps. */
+function courtFurniture(b, FZ) {
+  const L = b.lib;
+  L.define('mit_iron', { color: 0x1d1f21, metal: 0.6, rough: 0.5 });
+  L.define('mit_bench', { color: 0x6b4a2e, rough: 0.8 });
+  L.define('mit_globe', { color: 0xf4efe2, emissive: 0xffe2b0, emIntensity: 2.2, emDay: 0.05, rough: 0.3 });
+  b.inTier('near', () => {
+    for (const s of [-1, 1]) {
+      for (let k = 0; k < 5; k++) {
+        const x = s * 3.4, z = 4 + k * 12.5;
+        b.cyl(0.2, 0.5, 'mit_iron', { x, y0: 0.27, z, seg: 8 });
+        b.cyl(0.07, 3.6, 'mit_iron', { x, y0: 0.7, z, seg: 6, r2: 0.05 });
+        b.cyl(0.14, 0.18, 'mit_iron', { x, y0: 4.25, z, seg: 8 });
+        b.sphere(0.28, 'mit_globe', { x, y: 4.7, z, seg: 10, rings: 8 });
+        // bench beside every other lamp, facing the walk
+        if (k % 2 === 0) {
+          const bx = s * 5.0, bz = z + 6;
+          b.box(0.45, 0.06, 1.9, 'mit_bench', { x: bx, y0: 0.66, z: bz });
+          b.box(0.06, 0.42, 1.9, 'mit_bench', { x: bx + s * 0.24, y0: 0.72, z: bz, rz: s * 0.15 });
+          for (const e of [-0.85, 0.85]) b.box(0.5, 0.42, 0.06, 'mit_iron', { x: bx, y0: 0.26, z: bz + e });
+        }
+      }
+    }
+    // bike racks with parked bikes on granite pads, either side of the portico steps
+    for (const s of [-1, 1]) b.box(6.4, 0.1, 2.6, 'granite', { x: s * 28.8, y0: 0.2, z: FZ + 9.5 });
+    for (const s of [-1, 1]) {
+      for (let k = 0; k < 6; k++) {
+        const x = s * (26.5 + k * 0.9), z = FZ + 9.5;
+        b.add(new THREE.TorusGeometry(0.38, 0.03, 4, 12, Math.PI), 'mit_iron', { x, y: 0.25, z, ry: Math.PI / 2 });
+        if (k % 3 !== 1) {
+          for (const wz of [-0.55, 0.55]) b.add(new THREE.TorusGeometry(0.33, 0.025, 4, 14), 'mit_iron', { x: x + 0.12, y: 0.6, z: z + wz, ry: Math.PI / 2 });
+          b.box(0.04, 0.04, 1.0, 'white', { x: x + 0.12, y: 0.82, z, rx: 0.12, tint: [0x3a5f8a, 0x8a2f2a, 0x2f2f2f, 0x5e7a3a][k % 4] });
+          b.box(0.04, 0.5, 0.04, 'mit_iron', { x: x + 0.12, y0: 0.6, z: z - 0.3 });
+        }
+      }
+    }
   });
 }
