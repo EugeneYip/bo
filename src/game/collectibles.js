@@ -442,16 +442,17 @@ export function createCollectibles(game) {
         for (let i = 0; i < items.length; i++) if (items[i].vis) nearList.push(i);
       }
       // drive over it to grab it; on foot step onto it or press F when the prompt shows
-      const pick = game.inVehicle() ? 3.2 : 1.0;
+      const pick = game.inVehicle() ? 3.2 : 0.6;
       const breathe = 0.85 + 0.15 * Math.sin(time * 1.6);
       // pool, shimmer and glint are play affordances: plain landmark/street captures only show the plaque
       const live = game.live ? 1 : 0;
       // a soft shimmer washes over every plaque in reach about every 3 s (one shared material: cheap)
       const sweep = Math.max(0, Math.sin(time * 2.1)) ** 10;
       cap.emissiveIntensity = 0.3 + 0.6 * sweep * live;
-      ctx.engine.camera.getWorldDirection(fwd);
+      const cam = ctx.engine.camera;
+      cam.getWorldDirection(fwd);
       const onFoot = live && !game.inVehicle() && !game.ride.active;
-      let promptIt = null, promptD = 3.6;
+      let promptIt = null, promptD = 3.0;
       for (const i of nearList) {
         const it = items[i];
         if (found.has(it.id)) continue;
@@ -467,8 +468,9 @@ export function createCollectibles(game) {
           api.collect(it.id);
           continue;
         }
-        // world prompt: within reach and roughly in view (or right underfoot)
-        if (onFoot && d < promptD && (d < 1.6 || ((it.x - p.x) * fwd.x + (it.z - p.z) * fwd.z) / d > 0.3)) {
+        // world prompt: within reach of the player and in front of the camera
+        const cx = it.x - cam.position.x, cz = it.z - cam.position.z;
+        if (onFoot && d < promptD && (cx * fwd.x + cz * fwd.z) / (Math.hypot(cx, cz) || 1) > 0.5) {
           promptD = d;
           promptIt = it;
         }

@@ -433,6 +433,7 @@ export function createGameplay(ctx) {
       if (run && g.elapsed) run.stepT = g.elapsed;
       if (run && g.timeLeft != null && run.timer) run.timer.left = g.timeLeft;
       if (run && g.raceClock != null) run.raceClock = g.raceClock;
+      if (run) run.noDamageUntil = run.t + 3;
       if (run && g.damage != null) {
         run.damage = g.damage;
         run.meter = 1 - g.damage;

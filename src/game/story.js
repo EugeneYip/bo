@@ -62,7 +62,7 @@ const STORROW = [xz(-198, 420), xz(-215, 362), xz(-238, 310), xz(-275, 255), xz(
 export function storrowCheckpoints() {
   const pts = [];
   const n = 9;
-  for (let i = 1; i <= n; i++) pts.push(alongPolyline(STORROW, i / n, 2.8));
+  for (let i = 1; i <= n; i++) pts.push(alongPolyline(STORROW, i / n, 6.0));
   return pts;
 }
 export const storrowStart = () => alongPolyline(STORROW, 18 / polylineLength(STORROW), 2.8);
@@ -92,7 +92,7 @@ export const MISSIONS = [
     cast: [{ id: 'dot', name: 'Dot', at: PLACES.meetDot, act: 'phone' }],
     steps: [
       {
-        type: 'goto', at: PLACES.meetDot, radius: 5, icon: 'person', label: 'Dot',
+        type: 'goto', at: PLACES.meetDot, radius: 3.5, icon: 'person', label: 'Dot',
         objective: 'Meet Dot by the Frog Pond on the Common',
         // a phone call: Dot isn't in sight yet, so nothing here pretends she can see you
         say: [
@@ -325,7 +325,7 @@ export const MISSIONS = [
       },
       { type: 'custom', objective: 'Get ready…', enter: (game, run) => game.countdown(run), update: (game, run) => run.data.goTime === true },
       {
-        type: 'checkpoints', points: storrowCheckpoints, radius: 13, inVehicle: true, raceClock: true, failAfter: 95,
+        type: 'checkpoints', points: storrowCheckpoints, radius: 13, gateHalfWidth: 5.8, inVehicle: true, raceClock: true, failAfter: 95,
         raceGoal: `GOLD ${MEDALS.gold}s · SILVER ${MEDALS.silver}s · BRONZE ${MEDALS.bronze}s`,
         objective: 'Race west along Storrow Drive to Mass Ave', failText: 'Kevin was already at the finish',
         say: [say('Kevin', 'And remember — trucks that try Storrow get their roofs peeled off. Keep it low. Go!', 5)],
@@ -529,7 +529,7 @@ export const MISSIONS = [
       { type: 'vehicle', spawn: () => ({ ...storrowStart(), model: 'sports' }), label: 'Hatchback', prompt: 'Get in', objective: "Get in Kevin's hatchback", allowCurrent: true, checkpoint: true },
       { type: 'custom', objective: 'Get ready…', enter: (game, run) => game.countdown(run), update: (game, run) => run.data.goTime === true },
       {
-        type: 'checkpoints', points: storrowCheckpoints, radius: 13, inVehicle: true, raceClock: true, failAfter: 95,
+        type: 'checkpoints', points: storrowCheckpoints, radius: 13, gateHalfWidth: 5.8, inVehicle: true, raceClock: true, failAfter: 95,
         raceGoal: `GOLD ${MEDALS.gold}s`, objective: 'Beat your best time on Storrow Drive', failText: 'Too slow',
         onComplete(game, run) {
           const t = run.results.time;

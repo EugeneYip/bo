@@ -123,7 +123,7 @@ export const VIEWS = {
     gameplay: { mission: 'welcome_home', step: 0, say: [['Dot (on the phone)', "Hon? It's Dot. You out of Park Street yet? Ten years — I can't believe it."]] },
   },
   // walking up to Dot (on the phone) on the Frog Pond path; the objective ring sits at her feet
-  gp_marker: { player: { x: 92.0, z: 6.0, heading: 0.95 }, time: 16.4, gameplay: { mission: 'welcome_home', step: 0 } },
+  gp_marker: { player: { x: 89.8, z: 5.8, heading: 0.68 }, time: 16.4, gameplay: { mission: 'welcome_home', step: 0 } },
   gp_drive: {
     vehicle: { x: 241, z: -12, heading: 0, model: 'sedan', speed: 12 }, player: { x: 241, z: -12, heading: 0 }, time: 16.8,
     gameplay: { mission: 'back_bay', step: 1, say: [['Dot', "Left on Boylston. And use your blinker, this isn't a demolition derby."]] },
@@ -135,17 +135,18 @@ export const VIEWS = {
   gp_coffee: { player: { x: 242.5, z: 2, heading: -1.57 }, time: 16.4, gameplay: { mission: 'coffee_run', step: 0, shopMenu: 'tremont_coffee' } },
   gp_transit: { player: { x: 202, z: -127, heading: 2.4 }, time: 16.4, gameplay: { transitMenu: 'park_street' } },
   gp_race: {
-    vehicle: { x: -217.6, z: -363.1, heading: 2.726, model: 'hatch', speed: 22 }, player: { x: -217.6, z: -363.1, heading: 2.726 }, time: 17.4,
-    gameplay: { mission: 'storrow_sprint', step: 3, raceClock: 7.4, clearDialogue: true },
+    vehicle: { x: -222.5, z: -352.1, heading: 2.726, model: 'hatch', speed: 22 }, player: { x: -222.5, z: -352.1, heading: 2.726 }, time: 17.4,
+    gameplay: { mission: 'storrow_sprint', step: 3, raceClock: 8.5, clearDialogue: true },
   },
   gp_duck: {
     player: { x: -80, z: -532, heading: 0 }, time: 17.8,
     gameplay: { mission: 'duck_tour', step: 1, rideAt: 0.36, clearDialogue: true, say: [['Dot', 'Coming up on the Longfellow Bridge. See the towers? Everybody calls them the salt and pepper shakers.']] },
   },
   gp_medallion: {
-    // play camera with the HUD: the player walks up Mount Vernon Street's sidewalk toward a bronze
-    // trail plaque (medal_30) set in a granite stone, close enough for the pickup prompt
-    player: { x: -105.0, z: -235.0, heading: 1.5708 }, time: 15.0,
+    // play camera with the HUD: the player has just stepped past a bronze trail plaque (medal_30)
+    // set in a granite stone in Mount Vernon Street's brick sidewalk; it sits in the foreground,
+    // between camera and player, with the pickup prompt pinned above it
+    player: { x: -108.3, z: -235.02, heading: 1.5708 }, time: 15.0,
     gameplay: {},
   },
   // [/gameplay]
