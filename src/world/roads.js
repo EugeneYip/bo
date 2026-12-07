@@ -562,33 +562,36 @@ function buildJunctionPolygon(g, n) {
 }
 
 // ---------------------------------------------------------------------------------------------
-// Bridge deck profile: smooth ramps at both ends.
+// Bridge deck profile — the single source for deck heights (meshes, lane heights, colliders, ped
+// walkways, quay walls and QA all sample this). Approaches climb on a constant grade between
+// parabolic vertical curves, so there is no steep middle (a smoothstep peaks at 1.5x its mean
+// grade) and no kink at either end; the deck meets the junction surface at grade at the setbacks.
+//   low bridges: each ramp is BRIDGE_RAMP_PER_M x deck long (20 x 9 m = 180 m) -> peak grade
+//     ~6.25 %. Low bridges land close to the bank (real abutments are 15-35 m from a junction), so
+//     most of the rise happens over the water. Short edges share their length between the two
+//     ramps (still monotonic up to a smooth crest, never a hump).
+//   bridge.flat ([s0, s1], from mainSpan): level main span, approaches fill the rest (Zakim).
+export const BRIDGE_RAMP_PER_M = 20;
+const VC = 0.2; // share of each ramp spent in the parabolic vertical curves (top and bottom)
+function bridgeEase(t) {
+  t = Math.max(0, Math.min(1, t));
+  const m = 1 / (1 - VC);
+  if (t < VC) return (m * t * t) / (2 * VC);
+  if (t > 1 - VC) return 1 - (m * (1 - t) * (1 - t)) / (2 * VC);
+  return m * (t - VC / 2);
+}
 export function deckHeight(e, s) {
   if (!e.bridge || !e.bridge.deck) return 0;
   const D = e.bridge.deck;
+  const lo = e.setA || 0, hi = e.length - (e.setB || 0); // meet the junctions at grade
   if (e.bridge.flat) {
-    // level main span; approaches climb on a constant grade with parabolic vertical curves
     const [fa, fb] = e.bridge.flat;
-    const ease = (t) => {
-      t = Math.max(0, Math.min(1, t));
-      const b = 0.2, m = 1 / (1 - b);
-      if (t < b) return (m * t * t) / (2 * b);
-      if (t > 1 - b) return 1 - (m * (1 - t) * (1 - t)) / (2 * b);
-      return m * (t - b / 2);
-    };
-    const lo = e.setA || 0, hi = e.length - (e.setB || 0); // meet the junctions at grade
-    if (s <= fa) return D * ease((s - lo) / Math.max(1, fa - lo));
-    if (s >= fb) return D * ease((hi - s) / Math.max(1, hi - fb));
+    if (s <= fa) return D * bridgeEase((s - lo) / Math.max(1, fa - lo));
+    if (s >= fb) return D * bridgeEase((hi - s) / Math.max(1, hi - fb));
     return D;
   }
-  // ramps start at the junction setbacks so the deck meets the junction surface at grade (no step)
-  const lo = e.setA || 0, hi = e.length - (e.setB || 0);
-  const ramp = Math.min((hi - lo) * 0.42, Math.max(30, D * 9));
-  const sm = (x) => {
-    const t = Math.max(0, Math.min(1, x));
-    return t * t * (3 - 2 * t);
-  };
-  return D * Math.min(sm((s - lo) / ramp), sm((hi - s) / ramp));
+  const ramp = Math.max(1, Math.min((hi - lo) / 2, Math.max(30, D * BRIDGE_RAMP_PER_M)));
+  return D * Math.min(bridgeEase((s - lo) / ramp), bridgeEase((hi - s) / ramp));
 }
 
 /** Lane layout across an edge: offsets (positive = right of canonical direction). */
