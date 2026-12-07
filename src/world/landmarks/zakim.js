@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { ROADS } from '../mapdata.js';
+import { deckHeight, onStreet } from '../roads.js';
 import { flatGeo } from './kit.js';
 import { canvasTex } from './textures.js';
 
@@ -30,29 +31,22 @@ function roadPointAt(n) {
   return pts[n < 600 ? 0 : pts.length - 1];
 }
 
-/** Fallback deck profile (mirrors roads.deckHeight for a single-edge bridge) when no world is built. */
+/** Fallback deck profile when no world is built: roads.deckHeight on the bare road polyline. */
 function profileFallback(D) {
-  const pts = roadDef().pts;
+  const R = roadDef(), pts = R.pts;
   const cum = [0];
   for (let i = 1; i < pts.length; i++) cum.push(cum[i - 1] + Math.hypot(pts[i].x - pts[i - 1].x, pts[i].z - pts[i - 1].z));
-  const L = cum[cum.length - 1];
-  const ramp = Math.min(L * 0.42, Math.max(30, D * 9));
-  const sm = (x) => {
-    const t = Math.max(0, Math.min(1, x));
-    return t * t * (3 - 2 * t);
-  };
-  return (n) => {
-    let s = 0;
+  const sAt = (n) => {
     for (let i = 1; i < pts.length; i++) {
       const a = pts[i - 1], c = pts[i];
       const t = (-n - a.z) / (c.z - a.z);
-      if (t >= 0 && t <= 1) {
-        s = cum[i - 1] + t * (cum[i] - cum[i - 1]);
-        break;
-      }
+      if (t >= 0 && t <= 1) return cum[i - 1] + t * (cum[i] - cum[i - 1]);
     }
-    return D * Math.min(sm(s / ramp), sm((L - s) / ramp));
+    return n < 600 ? 0 : cum[cum.length - 1];
   };
+  const ms = R.bridge?.mainSpan;
+  const e = { bridge: { deck: D, flat: ms ? [sAt(ms[0]), sAt(ms[1])] : null }, setA: 0, setB: 0, length: cum[cum.length - 1] };
+  return (n) => deckHeight(e, sAt(n));
 }
 
 /** Tapering prism with chamfered vertical edges between two rectangles {x, y, z, w, d}. */
@@ -187,7 +181,9 @@ export default function build(b, def, ctx) {
   // ---------------------------------------------------------------- deck structure (pitched 5 m segments)
   const TN = [625, 770];
   const STEP = 5;
-  const n0 = Math.ceil(N0 + 8), n1 = Math.floor(N1 - 8);
+  // start past the landing junction's mouth (its setback), where turning lanes join the deck
+  const setA = world?.roadGraph?.edges.find((e) => e.name === ROAD)?.setA ?? 0;
+  const n0 = Math.ceil(N0 + Math.max(8, setA + 1)), n1 = Math.floor(N1 - 8);
   for (let n = n0; n < n1 - 0.01; n += STEP) {
     const n2 = Math.min(n1, n + STEP);
     const ya = deckY(n), yc = deckY(n2);
@@ -242,6 +238,8 @@ export default function build(b, def, ctx) {
     if (n > TN[0] - 14 && n < TN[1] + 14) continue;
     const y = deckY(n);
     if (y < 4.5) continue;
+    const pw = roadPointAt(n); // no pier in a street the deck flies over (Causeway St)
+    if (world?.roadGraph && onStreet(world.roadGraph, pw.x, pw.z, 9)) continue;
     const r = road(n);
     const base = n > 601 && n < 804 ? WATER - 1 : -0.5;
     b.at({ x: r.x, z: r.z, ry: Math.atan2(r.dx, r.dz) }, () => {

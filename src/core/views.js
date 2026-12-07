@@ -162,6 +162,10 @@ export const VIEWS = {
   geo_charlestown_north: { camera: { pos: [282, 1.5, -862], target: [430, 5, -757], fov: 60 }, time: 16.0 },
   geo_charlestown_aerial: { camera: { pos: [640, 190, -470], target: [400, 0, -760], fov: 55 }, time: 15.5 },
   geo_harvard_aerial: { camera: { pos: [-980, 230, -290], target: [-1150, 0, -560], fov: 55 }, time: 15.5 },
+  geo_zakim_south: { camera: { pos: [180, 1.6, -318], target: [190, 7, -520], fov: 60 }, time: 16.0 },
+  geo_zakim_causeway: { camera: { pos: [140, 1.6, -519], target: [240, 5, -506], fov: 60 }, time: 16.0 },
+  geo_zakim_north: { camera: { pos: [85, 1.6, -990], target: [190, 6, -850], fov: 60 }, time: 16.0 },
+  geo_zakim_aerial: { camera: { pos: [520, 300, -560], target: [170, 0, -640], fov: 60 }, time: 15.5 },
   // [/geodata]
 };
 
