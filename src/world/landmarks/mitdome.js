@@ -29,7 +29,7 @@ export default function build(b) {
   // ---------------------------------------------------------------- ranges around the court
   // north range (behind the dome), east and west wings along the court
   block(b, stone, 0, -48, 196, 28, H, [0, 1, 2, 3]);
-  for (const s of [-1, 1]) block(b, stone, s * 58, 12, 28, 92, H, [0, 1, 2, 3]);
+  for (const s of [-1, 1]) block(b, stone, s * 58, 10, 28, 88, H, [0, 1, 2, 3]); // south ends stop short of Memorial Drive
 
   // ---------------------------------------------------------------- dome building + portico
   const DZ = -44;
@@ -122,18 +122,18 @@ export default function build(b) {
   for (const s of [-1, 1]) {
     for (let i = 0; i < 11; i++) {
       const x = s * (2.5 + (i + 0.5) * (40.5 / 11));
-      b.box(40.5 / 11, 0.08, 87, 'mit_lawn', { x, y0: 0.16, z: 18.5, tint: (i + (s > 0 ? 1 : 0)) % 2 ? 0xffffff : 0xe2e9d6 });
+      b.box(40.5 / 11, 0.08, 79, 'mit_lawn', { x, y0: 0.16, z: 14.5, tint: (i + (s > 0 ? 1 : 0)) % 2 ? 0xffffff : 0xe2e9d6 });
     }
   }
   // clipped hedges along the wing foundations
   L.define('mit_hedge', { pbr: 'leafy_grass', arm: true, scale: 1.4, rgb: [0.42, 0.62, 0.3], macro: 0.3, normalScale: 2.0, ao: false });
   for (const s of [-1, 1]) {
-    b.box(1.3, 1.0, 76, 'mit_hedge', { x: s * 43.2, y0: 0.16, z: 19 });
-    b.box(1.5, 0.12, 76.2, 'mit_hedge', { x: s * 43.2, y0: 1.1, z: 19, tint: 0xd8e8c8, tier: 'mid' });
+    b.box(1.3, 1.0, 70, 'mit_hedge', { x: s * 43.2, y0: 0.16, z: 17 });
+    b.box(1.5, 0.12, 70.2, 'mit_hedge', { x: s * 43.2, y0: 1.1, z: 17, tint: 0xd8e8c8, tier: 'mid' });
   }
-  b.box(5, 0.1, 87, 'granite', { y0: 0.17, z: 18.5 });
-  for (const s of [-1, 1]) b.box(0.35, 0.16, 87, 'granite', { x: s * 2.7, y0: 0.17, z: 18.5, tier: 'mid' });
-  b.box(86.4, 0.16, 0.35, 'granite', { y0: 0.17, z: 62 - 0.2, tier: 'mid' });
+  b.box(5, 0.1, 79, 'granite', { y0: 0.17, z: 14.5 });
+  for (const s of [-1, 1]) b.box(0.35, 0.16, 79, 'granite', { x: s * 2.7, y0: 0.17, z: 14.5, tier: 'mid' });
+  b.box(86.4, 0.16, 0.35, 'granite', { y0: 0.17, z: 54 - 0.2, tier: 'mid' });
   return { lod: { near: 150, mid: 900, cull: 3200 } };
 }
 

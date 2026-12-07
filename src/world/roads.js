@@ -633,6 +633,17 @@ export function laneLayout(e) {
 }
 
 /** Build driving lanes + intersection connectors. */
+/** Polyline with extra points inserted so no segment is longer than `step` (originals kept). */
+function resample(pts, step) {
+  const out = [pts[0]];
+  for (let i = 1; i < pts.length; i++) {
+    const a = pts[i - 1], b = pts[i];
+    const k = Math.max(1, Math.ceil(Math.hypot(b.x - a.x, b.z - a.z) / step));
+    for (let j = 1; j <= k; j++) out.push({ x: a.x + ((b.x - a.x) * j) / k, z: a.z + ((b.z - a.z) * j) / k });
+  }
+  return out;
+}
+
 export function buildLanes(g) {
   const lanes = [];
   for (const e of g.edges) {
@@ -643,7 +654,10 @@ export function buildLanes(g) {
     e.lanesBack = [];
     const s0 = e.setA, s1 = e.length - e.setB;
     if (s1 - s0 < 0.5) continue;
-    const base = slicePolyline(e.pts, e.cum, s0, s1);
+    let base = slicePolyline(e.pts, e.cum, s0, s1);
+    // bridge decks and their ramps: resample every <= 6 m so each lane point carries the deck profile
+    // (traffic would otherwise interpolate straight between the two end heights)
+    if (e.bridge && e.bridge.deck) base = resample(base, 6);
     const mk = (off, dir, k) => {
       const pts = offsetPolylineMiter(base, off, 2);
       const seq = dir > 0 ? pts : pts.reverse();
@@ -693,6 +707,9 @@ export function buildLanes(g) {
         const cross = ax * og.it.d.z - az * og.it.d.x; // >0: turning right (x east, z south)
         const dot = ax * og.it.d.x + az * og.it.d.z;
         const ang = Math.atan2(cross, dot);
+        // hairpins (> 135 deg) across an acute corner are not legal turns: their short connector would
+        // cut through the corner island / railing end. Keep one only if the lane has no other exit.
+        if (!uturn && Math.abs(ang) > 2.36 && outgoing.some((o) => o !== og && o.ids.length && !(o.it.edge === inc.it.edge && o.it.out === inc.it.out))) continue;
         const turn = uturn ? 'uturn' : Math.abs(ang) < 0.6 ? 'straight' : ang > 0 ? 'right' : 'left';
         const nOut = og.ids.length;
         const pairs = [];

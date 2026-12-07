@@ -325,6 +325,20 @@ export function buildSlots(g, streetInfo, bridgeInfo, { districtAt, isWater, blo
         put('parkTree', px, pz, rng.float(0, Math.PI * 2), 3, { park: p.id });
       }
     }
+    // planted rows (e.g. the Esplanade allee): one tree every `every` m along the row
+    for (const row of p.treeRows || []) {
+      const cum = cumLengths(row.pts);
+      const tot = cum[cum.length - 1];
+      let i = 0;
+      for (let s = row.every / 2; s < tot; s += row.every) {
+        while (i < row.pts.length - 2 && cum[i + 1] < s) i++;
+        const t = (s - cum[i]) / Math.max(1e-6, cum[i + 1] - cum[i]);
+        const px = row.pts[i].x + (row.pts[i + 1].x - row.pts[i].x) * t + rng.float(-0.6, 0.6);
+        const pz = row.pts[i].z + (row.pts[i + 1].z - row.pts[i].z) * t + rng.float(-0.6, 0.6);
+        if (!pointInPoly(px, pz, p.poly) || isWater(px, pz)) continue;
+        put('parkTree', px, pz, rng.float(0, Math.PI * 2), 3, { park: p.id, row: true });
+      }
+    }
   }
   void blocks;
   void lots;
