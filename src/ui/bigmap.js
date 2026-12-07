@@ -6,6 +6,7 @@ import { WORLD_BOUNDS } from '../world/mapdata.js';
 import { buildMapData, drawBase, drawLabels, poiSprite, drawObjective, drawWaypoint, drawPlayerArrow, project, unproject, PAL_CREAM } from './maprender.js';
 import { frag, setText, clamp, fmtDistance, fmtClock, fmtMoney, esc } from './util.js';
 import { ICONS, key } from './brand.js';
+import { MAP_CREDIT } from './data.js';
 
 const LAYERS = [
   ['you', 'You', 'you'],
@@ -32,16 +33,21 @@ export function createBigMap(ui, ctx) {
     <div class="wf-map-you"><i></i></div>
     <header class="wf-map-head">
       <div class="ttl"><span class="wf-eyebrow">City map</span><h1>Boston</h1><span class="sub"></span></div>
-      <div class="stat"><span class="clock"></span><span class="money"><i>$</i><b></b></span><button type="button" class="wf-iconbtn x" aria-label="Close map">${ICONS.close}</button></div>
     </header>
-    <aside class="wf-map-legend"><div class="lh"><b>Legend</b><small>Click to show or hide</small></div><ul></ul></aside>
+    <aside class="wf-map-side">
+      <div class="stat"><span class="clock"></span><span class="money"><i>$</i><b></b></span><button type="button" class="wf-iconbtn x" aria-label="Close map">${ICONS.close}</button></div>
+      <div class="wf-map-legend"><div class="lh"><b>Legend</b><small>Click to show or hide</small></div><ul></ul></div>
+      <div class="wf-map-key">
+        <div class="wf-map-compass" aria-hidden="true"><svg viewBox="0 0 64 64"><circle cx="32" cy="32" r="30" fill="#0f1d33" stroke="#d9a845" stroke-width="1.6"/><circle cx="32" cy="32" r="23.5" fill="none" stroke="rgba(243,234,215,.28)" stroke-dasharray="1.5 3.2"/><text x="32" y="15.2" text-anchor="middle" font-family="Barlow Condensed, Arial Narrow, sans-serif" font-weight="800" font-size="11" fill="#f3ead7">N</text><path d="M32 18 L37.5 32 L32 29 L26.5 32 Z" fill="#d9a845"/><path d="M32 50 L26.5 32 L32 35 L37.5 32 Z" fill="rgba(243,234,215,.55)"/><path d="M57 32 L32 35 L32 29 Z M7 32 L32 29 L32 35 Z" fill="rgba(243,234,215,.4)"/><circle cx="32" cy="32" r="2.6" fill="#f3ead7"/></svg></div>
+        <div class="wf-map-scale"><small>Scale</small><i></i><span></span></div>
+      </div>
+      ${MAP_CREDIT ? `<p class="wf-credit">${esc(MAP_CREDIT).replace(/\(([^)]*)\)/g, '<span class="nw">($1)</span>')}</p>` : ''}
+    </aside>
     <div class="wf-map-zoom">
       <button type="button" class="wf-iconbtn" data-z="1" aria-label="Zoom in">${ICONS.plus}</button>
       <button type="button" class="wf-iconbtn" data-z="-1" aria-label="Zoom out">${ICONS.minus}</button>
       <button type="button" class="wf-iconbtn" data-z="0" aria-label="Center on me">${ICONS.target}</button>
     </div>
-    <div class="wf-map-compass" aria-hidden="true"><svg viewBox="0 0 64 64"><circle cx="32" cy="32" r="30" fill="#0f1d33" stroke="#d9a845" stroke-width="1.6"/><circle cx="32" cy="32" r="23.5" fill="none" stroke="rgba(243,234,215,.28)" stroke-dasharray="1.5 3.2"/><text x="32" y="15.2" text-anchor="middle" font-family="Barlow Condensed, Arial Narrow, sans-serif" font-weight="800" font-size="11" fill="#f3ead7">N</text><path d="M32 18 L37.5 32 L32 29 L26.5 32 Z" fill="#d9a845"/><path d="M32 50 L26.5 32 L32 35 L37.5 32 Z" fill="rgba(243,234,215,.55)"/><path d="M57 32 L32 35 L32 29 Z M7 32 L32 29 L32 35 Z" fill="rgba(243,234,215,.4)"/><circle cx="32" cy="32" r="2.6" fill="#f3ead7"/></svg></div>
-    <div class="wf-map-scale"><i></i><span></span></div>
     <div class="wf-map-cross"></div>
     <footer class="wf-map-keys">
       <span>${key('W')}${key('A')}${key('S')}${key('D')}<em>Pan · drag</em></span>
@@ -113,7 +119,7 @@ export function createBigMap(ui, ctx) {
   function measureChrome() {
     const base = el.getBoundingClientRect();
     exclude = [];
-    for (const sel of ['.wf-map-head .ttl', '.wf-map-head .stat', '.wf-map-legend', '.wf-map-zoom', '.wf-map-compass', '.wf-map-scale', '.wf-map-keys']) {
+    for (const sel of ['.wf-map-head .ttl', '.wf-map-zoom', '.wf-map-keys']) {
       const n = el.querySelector(sel);
       if (!n || n.offsetParent === null) continue;
       const r = n.getBoundingClientRect();
@@ -128,7 +134,7 @@ export function createBigMap(ui, ctx) {
   };
 
   function resize() {
-    const w = el.clientWidth || innerWidth, h = el.clientHeight || innerHeight;
+    const w = canvas.clientWidth || el.clientWidth || innerWidth, h = canvas.clientHeight || el.clientHeight || innerHeight;
     view.dpr = Math.min(2, devicePixelRatio || 1);
     view.w = w;
     view.h = h;
@@ -178,7 +184,7 @@ export function createBigMap(ui, ctx) {
     // so street and neighborhood labels flow around them instead of over them
     hits = [];
     const s = view.scale;
-    const icon = Math.round(clamp(14 + s * 5, 17, 26));
+    const icon = Math.round(clamp(16 + s * 5, 19, 28));
     const placed = [];
     for (const p of data.pois) {
       if (!layers[layerOf(p)]) continue;
@@ -201,7 +207,7 @@ export function createBigMap(ui, ctx) {
     const avoidLines = [];
     if (layers.trail && data.trailPts) avoidLines.push(data.trailPts);
     if (layers.route && ui.route?.length > 1) avoidLines.push(ui.route);
-    const boxes = drawLabels(g, data, view, PAL_CREAM, { districts: layers.districts, waterLabel: 'rgba(243,234,215,0.7)', exclude: exclude.concat(reserve), margin: 18, avoidLines });
+    const boxes = drawLabels(g, data, view, PAL_CREAM, { districts: layers.districts, districtHalo: 'rgba(236,226,203,0.85)', waterLabel: 'rgba(243,234,215,0.7)', exclude: exclude.concat(reserve), margin: 18, avoidLines });
     const freeBox = (x, y, w, h) => {
       if (x < 18 || y < 18 || x + w > view.w - 18 || y + h > view.h - 18) return false;
       for (const b of boxes) if (x < b.x + b.w && x + w > b.x && y < b.y + b.h && y + h > b.y) return false;

@@ -115,7 +115,7 @@ export const VIEWS = {
   menu_backbay: { camera: { pos: [-900, 4.3, -326], target: [-736, 85, 221], fov: 46 }, time: 17.3 },
   menu_statehouse: { camera: { pos: [52, 4.3, -27], target: [60, 22, -195], fov: 50 }, time: 16.6 },
   menu_harbor: { camera: { pos: [1058, 7.7, -137], target: [810, 56, -287], fov: 46 }, time: 17.1 },
-  menu_zakim: { camera: { pos: [12, 4.8, -730], target: [406, 62, -541], fov: 50 }, time: 17.4 },
+  menu_zakim: { camera: { pos: [-5, 5.2, -766], target: [417, 63, -694], fov: 50 }, time: 18.75 },
   menu_longfellow: { camera: { pos: [-466, 4.7, -518], target: [-155, 39, -328], fov: 48 }, time: 17.5 },
   // [/ui]
   // [gameplay] views
