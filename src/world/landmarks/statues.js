@@ -1,0 +1,126 @@
+import * as THREE from 'three';
+
+// Generic bronze statuary shared by the landmarks (no likenesses): a walking horse and rider with
+// muscle masses and jointed legs, a standing figure in a long coat, and moulded granite pedestals
+// with framed bronze tablets. Built from ellipsoids and joint-to-joint tubes so silhouettes read from
+// across a plaza. Local frame: figure faces +z, stands on y = 0.
+
+const V = (x, y, z) => new THREE.Vector3(x, y, z);
+const sph = new THREE.SphereGeometry(1, 14, 10);
+const sphLo = new THREE.SphereGeometry(1, 10, 8);
+
+function kit(b, m) {
+  const ell = (rx, ry, rz, o, lo) => b.add(lo ? sphLo : sph, m, { ...o, sx: rx, sy: ry, sz: rz });
+  // limb segment between two joints with a ball at each end (tapering is done by the joint radii)
+  const seg = (a, c, r0, r1 = r0) => {
+    b.tube([a, c], (r0 + r1) / 2, m, { radial: 8, segments: 1 });
+    ell(r1 * 1.05, r1 * 1.05, r1 * 1.05, { x: c.x, y: c.y, z: c.z }, true);
+  };
+  const chain = (pts, radii) => {
+    ell(radii[0], radii[0], radii[0], { x: pts[0].x, y: pts[0].y, z: pts[0].z }, true);
+    for (let i = 1; i < pts.length; i++) seg(pts[i - 1], pts[i], radii[i - 1], radii[i]);
+  };
+  return { ell, seg, chain };
+}
+
+/** Walking horse (near fore raised) and rider, about 2.9 m nose to tail and 2.75 m to the hat.
+ * o.hat: 'tricorn' | 'slouch'; o.arm: 'raised' | 'reins'. */
+export function equestrian(b, m, o = {}) {
+  const { ell, chain } = kit(b, m);
+  b.inTier(o.tier || 'mid', () => {
+    // ---- horse body: barrel, chest, shoulders, withers, croup and quarters
+    ell(0.4, 0.45, 0.86, { y: 1.27, z: -0.02 });
+    ell(0.35, 0.42, 0.36, { y: 1.33, z: 0.7 });
+    for (const s of [-1, 1]) {
+      ell(0.12, 0.36, 0.27, { x: s * 0.27, y: 1.3, z: 0.58, rx: -0.35 }); // shoulder
+      ell(0.2, 0.33, 0.36, { x: s * 0.17, y: 1.36, z: -0.7 }); // quarters
+      ell(0.1, 0.3, 0.22, { x: s * 0.26, y: 1.08, z: -0.78, rx: 0.3 }); // thigh
+    }
+    ell(0.17, 0.16, 0.32, { y: 1.62, z: 0.45 }); // withers
+    ell(0.33, 0.24, 0.42, { y: 1.54, z: -0.62 }); // croup
+    // ---- neck (thick base, arched crest), head nose-down from the poll, ears, mane, tail
+    ell(0.26, 0.38, 0.36, { y: 1.66, z: 0.92, rx: 0.75 });
+    ell(0.16, 0.36, 0.2, { y: 2.0, z: 1.12, rx: 0.5 });
+    ell(0.06, 0.34, 0.12, { y: 2.06, z: 1.02, rx: 0.5 }); // mane crest
+    ell(0.12, 0.16, 0.18, { y: 2.22, z: 1.3, rx: 0.4 }); // jowl / poll
+    ell(0.1, 0.12, 0.3, { y: 2.06, z: 1.5, rx: 0.95 }); // face
+    ell(0.1, 0.1, 0.12, { y: 1.86, z: 1.64 }); // muzzle
+    for (const s of [-1, 1]) b.add(new THREE.ConeGeometry(0.04, 0.16, 5), m, { x: s * 0.07, y: 2.42, z: 1.26, rx: -0.25 });
+    b.tube([V(0, 1.6, -1.02), V(0, 1.42, -1.2), V(0, 1.0, -1.26), V(0, 0.7, -1.18)], 0.075, m, { radial: 7, segments: 8 });
+    ell(0.1, 0.32, 0.1, { y: 0.92, z: -1.24 }); // tail switch
+    // ---- legs: off fore and both hinds planted, near fore lifted and folded
+    const leg = (x, pts) => chain(pts.map(([y, z]) => V(x, y, z)), [0.13, 0.1, 0.065, 0.07, 0.085]);
+    leg(0.2, [[1.05, 0.66], [0.55, 0.68], [0.17, 0.66], [0.1, 0.68], [0.04, 0.71]]); // off fore
+    leg(-0.2, [[1.05, 0.66], [0.66, 0.86], [0.66, 0.6], [0.58, 0.54], [0.52, 0.5]]); // near fore lifted
+    for (const [x, dz] of [[0.2, 0], [-0.2, -0.12]]) {
+      chain([V(x, 1.05, -0.64 + dz), V(x, 0.58, -0.86 + dz), V(x, 0.16, -0.8 + dz), V(x, 0.09, -0.76 + dz), V(x, 0.04, -0.73 + dz)], [0.15, 0.09, 0.065, 0.07, 0.085]);
+    }
+    // ---- rider: saddle cloth, seat, coat skirt over the barrel, legs in boots, torso, arms, head, hat
+    b.box(0.86, 0.04, 0.78, m, { y: 1.71, z: -0.05 });
+    ell(0.22, 0.14, 0.2, { y: 1.83, z: -0.06 });
+    b.add(new THREE.ConeGeometry(0.42, 0.5, 12, 1, true), m, { y: 1.88, z: -0.08, sz: 1.15 });
+    for (const s of [-1, 1]) chain([V(s * 0.15, 1.86, -0.04), V(s * 0.34, 1.58, 0.2), V(s * 0.31, 1.18, 0.1), V(s * 0.3, 1.12, 0.26)], [0.1, 0.085, 0.07, 0.06]);
+    ell(0.22, 0.3, 0.16, { y: 2.2, z: -0.06, rx: -0.08 });
+    ell(0.24, 0.1, 0.15, { y: 2.42, z: -0.06 }); // shoulders
+    ell(0.07, 0.08, 0.07, { y: 2.56, z: -0.04 }); // neck
+    ell(0.11, 0.13, 0.12, { y: 2.68, z: -0.02 });
+    chain([V(0.23, 2.42, -0.06), V(0.3, 2.14, 0.08), V(0.17, 2.02, 0.34)], [0.065, 0.055, 0.05]); // reins hand
+    if (o.arm === 'reins') chain([V(-0.23, 2.42, -0.06), V(-0.3, 2.14, 0.08), V(-0.15, 2.02, 0.34)], [0.065, 0.055, 0.05]);
+    else chain([V(-0.23, 2.42, -0.06), V(-0.42, 2.28, 0.14), V(-0.5, 2.5, 0.36)], [0.065, 0.055, 0.05]);
+    if (o.hat === 'slouch') {
+      b.cyl(0.25, 0.03, m, { y0: 2.76, z: -0.02, seg: 14 });
+      b.cyl(0.12, 0.13, m, { y0: 2.78, z: -0.02, seg: 12, r2: 0.1 });
+    } else {
+      b.add(new THREE.CylinderGeometry(0.27, 0.22, 0.08, 3), m, { y: 2.8, z: -0.02, ry: Math.PI });
+      ell(0.12, 0.08, 0.12, { y: 2.84, z: -0.02 });
+    }
+  });
+}
+
+/** Standing figure in a long coat, about 2.5 m (heroic scale); o.pose 'book' | 'speaker'. */
+export function standingFigure(b, m, o = {}) {
+  const { ell, chain } = kit(b, m);
+  b.inTier(o.tier || 'mid', () => {
+    for (const s of [-1, 1]) {
+      chain([V(s * 0.13, 1.05, s * 0.04), V(s * 0.14, 0.55, s * 0.08 + 0.02), V(s * 0.14, 0.1, s * 0.1)], [0.1, 0.075, 0.06]);
+      ell(0.08, 0.05, 0.16, { x: s * 0.14, y: 0.05, z: s * 0.1 + 0.08 }); // shoe
+    }
+    b.lathe([[0.2, 2.0], [0.27, 1.7], [0.32, 1.2], [0.37, 0.62], [0.36, 0.58]], m, { y: 0, seg: 16, sz: 0.8 }); // coat
+    ell(0.24, 0.32, 0.17, { y: 1.75 });
+    ell(0.27, 0.1, 0.16, { y: 2.02 }); // shoulders
+    ell(0.08, 0.09, 0.08, { y: 2.14 });
+    ell(0.115, 0.14, 0.13, { y: 2.28, z: 0.01 });
+    chain([V(0.26, 2.0, 0), V(0.32, 1.66, 0.06), V(0.3, 1.38, 0.22)], [0.075, 0.062, 0.055]);
+    if (o.pose === 'speaker') chain([V(-0.26, 2.0, 0), V(-0.42, 1.8, 0.2), V(-0.5, 1.9, 0.5)], [0.075, 0.062, 0.055]);
+    else {
+      chain([V(-0.26, 2.0, 0), V(-0.32, 1.66, 0.08), V(-0.2, 1.48, 0.24)], [0.075, 0.062, 0.055]);
+      b.box(0.24, 0.3, 0.05, m, { x: -0.18, y: 1.5, z: 0.3, rx: -0.3 }); // book
+    }
+  });
+}
+
+/** Moulded granite pedestal: plinth, base moulding, die with a framed bronze tablet on +z (and -z if
+ * o.back), cap moulding. Returns the top height. w x d = die size, h = die height. */
+export function pedestal(b, w, d, h, stone, bronze, o = {}) {
+  let y = o.y0 ?? 0;
+  b.box(w + 0.9, 0.32, d + 0.9, stone, { y0: y, tint: 0xd6d3cc });
+  y += 0.32;
+  b.box(w + 0.46, 0.22, d + 0.46, stone, { y0: y });
+  b.box(w + 0.28, 0.12, d + 0.28, stone, { y0: y + 0.22 });
+  y += 0.34;
+  b.box(w, h, d, stone, { y0: y });
+  for (const s of o.back ? [-1, 1] : [1]) {
+    const tw = Math.min(w * 0.62, 1.5), th = Math.min(h * 0.45, 0.9), z = s * (d / 2 + 0.012);
+    b.at({ z, ry: s > 0 ? 0 : Math.PI, y: y + h * 0.52 }, () => {
+      b.box(tw + 0.1, th + 0.1, 0.035, bronze, {});
+      b.box(tw - 0.06, th - 0.06, 0.02, bronze, { z: 0.02, tint: 0x8a8a8a });
+      for (let k = 0; k < 4; k++) b.box(tw * (k === 0 ? 0.6 : 0.78), 0.035, 0.012, bronze, { y: th * 0.28 - k * th * 0.17, z: 0.034, tint: 0xcfcfcf });
+    });
+  }
+  y += h;
+  b.box(w + 0.16, 0.1, d + 0.16, stone, { y0: y });
+  b.box(w + 0.36, 0.2, d + 0.36, stone, { y0: y + 0.1, tint: 0xe4e1da });
+  y += 0.3;
+  b.aoStrip(w, 0.5, { y: y - 0.3, z: d / 2 + 0.005, k: 0.5 });
+  return y;
+}

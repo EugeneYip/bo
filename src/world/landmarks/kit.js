@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { RNG } from '../../core/rng.js';
-import { fluteMaps, aoGradient } from './textures.js';
+import { fluteMaps, aoGradient, streakTex, aoShapeTex } from './textures.js';
 
 // Landmark construction kit.
 //
@@ -218,6 +218,24 @@ export class LandmarkBuilder {
     this.lib.define(name, { mapTex: aoGradient(), color: 0x000000, transparent: true, opacity: q / 20, rough: 1, uv: 'keep', ao: false, vertexColors: false, castShadow: false, receiveShadow: false });
     return this.quad(w, h, name, { ...o, y: (o.y ?? 0) - h / 2, tier: o.tier || 'mid' });
   }
+  /** Wash-down staining hanging from o.y (top edge) on a +z facing wall: w x h quad, o.k strength
+   * (4 levels), o.seed shifts the streak pattern so neighbouring stains differ. */
+  stain(w, h, o = {}) {
+    const q = Math.max(1, Math.min(4, Math.round((o.k ?? 0.5) * 4)));
+    const name = 'stain_' + q;
+    this.lib.define(name, { mapTex: streakTex(), color: 0x120c07, transparent: true, opacity: q / 4, rough: 1, uv: 'keep', ao: false, vertexColors: false, castShadow: false, receiveShadow: false });
+    this._stainSeed = (this._stainSeed || 0) + 1;
+    const u0 = ((o.seed ?? this._stainSeed) * 0.618034) % 1;
+    return this.quad(w, h, name, { ...o, y: (o.y ?? 0) - h / 2, uvRect: [u0, 0, u0 + w / 4, 1], tier: o.tier || 'mid' });
+  }
+  /** Soft contact occlusion, centred at (o.x, o.y, o.z), facing +z: kind 'band' (vertical, on the wall
+   * behind a column) or 'blob' (radial; pass rx: -PI / 2 to lay it on a floor). o.k strength. */
+  aoShape(kind, w, h, o = {}) {
+    const q = Math.max(1, Math.min(5, Math.round((o.k ?? 0.5) * 5)));
+    const name = `ao_${kind}_${q}`;
+    this.lib.define(name, { mapTex: aoShapeTex(kind), color: 0x000000, transparent: true, opacity: q / 5, rough: 1, uv: 'keep', ao: false, vertexColors: false, castShadow: false, receiveShadow: false });
+    return this.quad(w, h, name, { ...o, tier: o.tier || 'mid' });
+  }
   /** Gable roof: ridge along x, width w (x), depth d (z), rise h, base at y0. */
   gable(w, d, h, mat, o = {}) {
     return this.add(gableRoof(w, d, h), mat, { ...o, y: o.y0 ?? o.y ?? 0 });
@@ -419,7 +437,8 @@ export class LandmarkBuilder {
       const mat = this.lib.get(matName);
       const mesh = new THREE.Mesh(merged, mat);
       const mdef = this.lib.def(matName);
-      mesh.castShadow = mdef.castShadow !== false;
+      // near-tier detail (balusters, muntins, spears, blinds) is sub-texel in the shadow map: skip it
+      mesh.castShadow = mdef.castShadow !== false && tier !== 'near';
       mesh.receiveShadow = mdef.receiveShadow !== false;
       mesh.name = `${name}:${matName}:${tier}`;
       mesh.matrixAutoUpdate = false;

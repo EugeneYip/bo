@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { loadPBR } from '../../core/assets.js';
-import { windowAtlas, noiseNormal, patinaMap, fallbackSkyEquirect, louverTexture, brickMaps, ashlarMap, goldLeafMaps, formConcreteMaps } from './textures.js';
+import { windowAtlas, noiseNormal, patinaMap, fallbackSkyEquirect, louverTexture, brickMaps, ashlarMap, goldLeafMaps, formConcreteMaps, gildMaps } from './textures.js';
 
 // Landmark material library. One shared instance per material name; builders refer to materials by
 // name and may register landmark-specific variants with lib.define(name, def).
@@ -134,6 +134,12 @@ export function createMaterialLibrary(ctx) {
         const gm = goldLeafMaps();
         p.map = gm.map;
         p.roughnessMap = gm.roughnessMap;
+      } else if (d.proc === 'gild') {
+        const gm = gildMaps();
+        p.map = gm.map;
+        p.roughnessMap = gm.roughnessMap;
+        p.normalMap = gm.normalMap;
+        p.normalScale = new THREE.Vector2(d.normalScale ?? 0.6, d.normalScale ?? 0.6);
       } else if (d.proc === 'formconc') {
         const cm = formConcreteMaps();
         p.map = cm.map;
@@ -244,6 +250,8 @@ uniform float uLmGrime;
 uniform float uLmEmDay;
 uniform float uLmSat;
 uniform vec2 uLmCourse;
+uniform vec2 uLmSoil;
+uniform vec4 uLmPatina;
 float lmHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 float lmNoise(vec2 p) {
   vec2 i = floor(p), f = fract(p);
@@ -265,6 +273,8 @@ function patch(m, d) {
     uLmGrime: { value: d.grime ?? 0 },
     uLmEmDay: { value: d.emDay ?? (d.win ? 0 : 1) },
     uLmSat: { value: d.sat ?? 1 },
+    uLmSoil: { value: new THREE.Vector2(d.soilY ?? 0, d.soilH ?? 3.5) },
+    uLmPatina: { value: new THREE.Vector4(...new THREE.Color(d.patina?.color ?? 0x4f8a73).toArray(), d.patina?.amount ?? 0) },
     uLmCourse: { value: new THREE.Vector2(d.courses ?? (d.proc === 'ashlar' ? 16 : 0), d.courseVar ?? (d.proc === 'ashlar' ? 0.07 : 0)) },
     uLmMinW: { value: new THREE.Vector2(d.minPx ?? 0, d.baseR ?? 0) },
   };
@@ -292,7 +302,8 @@ function patch(m, d) {
     shader.fragmentShader = FRAG_HEAD + shader.fragmentShader
       .replace(
         '#include <color_fragment>',
-        `#include <color_fragment>
+        `float lmPat = 0.0;
+        #include <color_fragment>
         {
           float n1 = lmNoise(vLmW.xz * 0.045 + vLmW.y * 0.06);
           float n2 = lmNoise(vLmW.xy * 0.23 + vLmW.zx * 0.17);
@@ -312,10 +323,28 @@ function patch(m, d) {
             float s1 = lmNoise(vec2(hz * 0.85, vLmW.y * 0.045));
             float s2 = lmNoise(vec2(hz * 2.7 + 3.1, vLmW.y * 0.11));
             float streak = smoothstep(0.52, 0.92, s1 * 0.6 + s2 * 0.4);
-            float soil = 1.0 - smoothstep(0.0, 3.5, vLmW.y);
-            diffuseColor.rgb *= 1.0 - uLmGrime * (0.75 * streak + 0.55 * soil * (0.6 + 0.4 * n2));
+            float soil = 1.0 - smoothstep(uLmSoil.x, uLmSoil.x + uLmSoil.y, vLmW.y);
+            // large soft stains (damp patches, soot shadows) so a long wall never reads as one clean tile
+            float bl = smoothstep(0.55, 0.9, lmNoise(vec2(hz * 0.13 + 7.0, vLmW.y * 0.19 + 3.0)) * 0.7 + n2 * 0.3);
+            diffuseColor.rgb *= 1.0 - uLmGrime * (0.75 * streak + 0.55 * soil * (0.6 + 0.4 * n2) + 0.32 * bl);
           }
+          #ifndef FLAT_SHADED
+          if (uLmPatina.a > 0.0) {
+            // bronze: verdigris collects on up-facing surfaces and runs down in streaks; the rest stays dark
+            vec3 nWp = inverseTransformDirection(normalize(vNormal), viewMatrix);
+            float pn = lmNoise(vLmW.xz * 3.1 + vLmW.y * 2.3) * 0.6 + lmNoise(vLmW.xy * 9.0 + vLmW.z * 4.0) * 0.4;
+            float up = smoothstep(-0.05, 0.75, nWp.y);
+            lmPat = uLmPatina.a * clamp(up * (0.45 + 0.8 * pn) + 0.3 * (pn - 0.45), 0.0, 1.0);
+            diffuseColor.rgb = mix(diffuseColor.rgb, uLmPatina.rgb, lmPat);
+          }
+          #endif
         }`,
+      )
+      .replace(
+        '#include <metalnessmap_fragment>',
+        `#include <metalnessmap_fragment>
+        roughnessFactor = mix(roughnessFactor, 0.82, lmPat);
+        metalnessFactor = mix(metalnessFactor, 0.08, lmPat);`,
       )
       .replace(
         '#include <emissivemap_fragment>',
