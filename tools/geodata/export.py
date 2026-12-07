@@ -18,10 +18,10 @@ LICENSE = ('Derived from City of Boston open data (Boston Street Segments / SAM,
            'Hydrography) and City of Cambridge GIS open data (Street Centerline, Buildings), all under the Open Data Commons Public '
            'Domain Dedication and License (ODC-PDDL 1.0). Transformed into the Wicked Fast: Boston game frame. No OpenStreetMap data. '
            'See docs/DATA_SOURCES.md.')
-ATTRIBUTION = 'Map data: City of Boston and City of Cambridge open data (ODC-PDDL)'
+ATTRIBUTION = 'Map reference data: City of Boston and City of Cambridge open data (ODC-PDDL)'
 CLASSES = ['motorway', 'primary', 'secondary', 'tertiary', 'local', 'ramp', 'alley', 'service', 'footway']
 LEVELS = ['ground', 'bridge', 'ramp', 'tunnel']
-# Proposed vertical rule (see docs/DATA_SOURCES.md / tools/geodata/README.md)
+# Proposed vertical rule; the justification is written into buildings_guide.json (vertical_rule.why)
 H_KNEE, H_FACTOR = 20.0, 0.8
 
 
@@ -118,7 +118,7 @@ def export_water_parks(W, out):
     return write(out, 'water_parks.json', doc)
 
 
-def export_buildings(W, game, out, cell=25.0):
+def export_buildings(W, game, out, cell=25.0, grain=None):
     wb = game['WORLD_BOUNDS']
     x0, z0 = wb['minX'], -1150.0  # include the river/Cambridge/Charlestown strip north of WORLD_BOUNDS
     x1, z1 = wb['maxX'], wb['maxZ']
@@ -186,6 +186,13 @@ def export_buildings(W, game, out, cell=25.0):
                                  'floor counts and street walls at street level, compressing towers by 0.8 keeps the skyline readable over the '
                                  'compressed plan (tower spacing shrinks 0.59x, heights 0.8x: slenderness exaggerated 1.36x instead of 1.7x at full height). '
                                  'Floor height ~3.5 m residential, ~3.8-4 m office.'},
+        'districts': [{'id': g['id'], 'name': g['district'], 'height_median_m_real': g['height_median_m_real'],
+                       'height_p90_m_real': g['height_p90_m_real'],
+                       'floors_suggested': [max(1, round(game_height(g['height_median_m_real']) / 3.6)),
+                                            max(1, round(game_height(g['height_p90_m_real']) / 3.6))],
+                       'floors_in_mapdata': g['game_floors']} for g in (grain or []) if g.get('height_median_m_real')],
+        'districts_notes': 'per DISTRICTS polygon: median and 90th-percentile real roof height of the buildings inside '
+                           '(warped frame); floors_suggested = [median, p90] after vertical_rule at 3.6 m per floor.',
         'towers': tw, 'towers_notes': 'all real buildings >= 60 m (Boston BLD_ID / Cambridge bldgid groups); x/z = centroid of the tall parts; '
                                       'h_real includes rooftop structures where the source does (e.g. antennas)'})
     return write(out, 'buildings_guide.json', doc)
@@ -202,7 +209,7 @@ def export_transform(info, anchors, sim, tps, out):
                 'centres': [[round(float(v), 3) for v in c] for c in tps.src], 'weights': [[float(v) for v in w] for w in tps.W]},
         'fit': info,
         'anchors': [{'id': a['id'], 'label': a['label'], 'tier': a['tier'], 'game': {'x': round(float(a['game'][0]), 1), 'z': round(float(-a['game'][1]), 1)},
-                     'similarity_residual_m': round(a['res_m'], 1)} for a in anchors]})
+                     'similarity_residual_m': round(a['res_m'], 1), 'how': a['how']} for a in anchors]})
     return write(out, 'transform.json', doc)
 
 
@@ -215,7 +222,8 @@ def write(out, name, doc):
     return n
 
 
-def export_geo(W, data, game, info, anchors, sim, tps, out):
+def export_geo(W, data, game, info, anchors, sim, tps, out, grain=None):
     os.makedirs(out, exist_ok=True)
-    tot = export_streets(W, out) + export_water_parks(W, out) + export_buildings(W, game, out) + export_transform(info, anchors, sim, tps, out)
+    tot = (export_streets(W, out) + export_water_parks(W, out) + export_buildings(W, game, out, grain=grain)
+           + export_transform(info, anchors, sim, tps, out))
     print(f'  total {tot / 1024:.0f} KB')

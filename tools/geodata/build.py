@@ -135,7 +135,7 @@ def main():
     print('rendering ...')
     R.render_all(W, Ws, game, anchors, disc, args.out_shots, tps=tps, sim=sim)
     print('exporting ...')
-    E.export_geo(W, data, game, info, anchors, sim, tps, args.out_geo)
+    E.export_geo(W, data, game, info, anchors, sim, tps, args.out_geo, grain=disc['grain'])
     C.write_report(info, anchors, disc, data, args.out_report)
     print('done')
 

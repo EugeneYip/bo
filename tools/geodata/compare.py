@@ -277,6 +277,37 @@ def intersection_offsets(groads, streets, game):
         for a in range(len(names)):
             for b in range(a + 1, len(names)):
                 by_pair[(names[a], names[b])].append(n['p'])
+    named = collections.defaultdict(list)
+    for s in streets:
+        if s['name']:
+            named[norm(s['name'])].append(s)
+
+    def grade_separated(na, nb, p, within):
+        """Nearest point within `within` m where real streets A and B cross without a junction node.
+
+        The SAM network is noded at every at-grade junction, so two segments whose interiors cross
+        (away from their end points) pass over/under each other. Same-name pairs are skipped."""
+        best = None
+        if set(na) & set(nb):
+            return None
+        for x in na:
+            for y in nb:
+                for s in named.get(x, []):
+                    if np.hypot(*(s['pts'] - p).T).min() > within + 150:
+                        continue
+                    for t in named.get(y, []):
+                        if s['level'] == t['level'] or s['src'] != 'boston' or t['src'] != 'boston':
+                            continue
+                        ends = np.array([s['pts'][0], s['pts'][-1], t['pts'][0], t['pts'][-1]])
+                        for c in intersections(s['pts'], t['pts']):
+                            c = np.asarray(c, float)
+                            if np.hypot(*(ends - c).T).min() < 6:
+                                continue
+                            dd = math.hypot(*(c - p))
+                            if dd < within and (best is None or dd < best[0]):
+                                best = (dd, c, s['level'], t['level'])
+        return best
+
     rows, items = [], []
     for A, B, p, ta, tb in game_intersections(groads):
         na = [norm(x) for x in ALIASES.get(A, [A])]
@@ -285,12 +316,24 @@ def intersection_offsets(groads, streets, game):
         for x in na:
             for y in nb:
                 cand += by_pair.get(tuple(sorted((x, y))), [])
-        if not cand:
+        cand = np.array(cand) if cand else np.zeros((0, 2))
+        d = np.hypot(*(cand - p).T) if len(cand) else np.array([1e9])
+        k = int(np.argmin(d))
+        gs = grade_separated(na, nb, p, min(float(d[k]), 150.0))
+        if gs is not None:
+            # the real streets cross here without meeting: an at-grade game junction is a structural difference
+            dd, c, la, lb = gs
+            w = max(GAME_CLASS_W.get(ta, 0.8), GAME_CLASS_W.get(tb, 0.8))
+            rows.append({'a': A, 'b': B, 'game': gz(p), 'real': gz(c), 'offset_m': round(dd, 1), 'grade_separated': [la, lb],
+                         'note': f'real streets cross here without meeting ({A}: {la}, {B}: {lb})'})
+            items.append({'category': 'intersection_offset', 'score': CAT_BASE['intersection_offset'] * w + (10 + sev(dd, 150) * 0.5) * w,
+                          'where': gz(p), 'district': district_of(p, game),
+                          'title': f'{A} x {B}: at-grade junction in the game, grade-separated in reality ({la} / {lb}), {dd:.0f} m away',
+                          'metrics': rows[-1]})
+            continue
+        if not len(cand):
             rows.append({'a': A, 'b': B, 'game': gz(p), 'real': None, 'offset_m': None, 'note': 'these streets do not meet in the reference data'})
             continue
-        cand = np.array(cand)
-        d = np.hypot(*(cand - p).T)
-        k = int(np.argmin(d))
         if d[k] > 300:
             rows.append({'a': A, 'b': B, 'game': gz(p), 'real': None, 'offset_m': None, 'nearest_real_m': round(float(d[k]))})
             continue

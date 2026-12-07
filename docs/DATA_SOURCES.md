@@ -23,16 +23,32 @@ credit the publishers as a courtesy. The derived files in `src/world/geo/` carry
 
 Two published coordinates are used **only as seeds** to pick a building out of the data: Fenway Park
 (42.3465 N, 71.0975 W) and the MIT Great Dome (42.35961 N, 71.09213 W). The anchor itself is the
-footprint of the building found in the data.
+footprint of the building found in the data. One anchor has no polygon in any dataset used: the
+**USS Constitution** (a ship at Pier 1, Charlestown Navy Yard). Its anchor is its published berth
+coordinate (42.3725 N, 71.0561 W), its `how` field in
+`src/world/geo/transform.json` says so, and it is a soft anchor (low weight) in the warp.
+
+## Derived files
+
+| File | Content | Size |
+|---|---|---|
+| `src/world/geo/streets.json` | centrelines in the game frame (anchor-locked warp), class, name, one-way, level; delta-encoded ints, 0.1 m | ~135 KB |
+| `src/world/geo/water_parks.json` | water and open-space polygons in the game frame | ~47 KB |
+| `src/world/geo/buildings_guide.json` | 25 m grid of coverage and median/max real height, towers >= 60 m with real and game heights, vertical rule | ~91 KB |
+| `src/world/geo/transform.json` | projection, similarity, thin-plate-spline warp, anchors with residuals | ~9 KB |
+| `tools/geodata/report/discrepancies.json` | ranked discrepancies between `mapdata.js` and the reference | ~0.5 MB |
+| `tools/geodata/mapdata.proposed.js` (+ `.diff`) | proposed, **not applied** edits to `mapdata.js` | |
+
+These files contain no raw attributes, only geometry, names and the classes we derived.
 
 ### Considered and not used
 
 * **OpenStreetMap** (© OpenStreetMap contributors, ODbL 1.0). This was the preferred source, but
-  during this work Overpass was unavailable: overpass-api.de reset every connection, and the
+  during this work (three attempts on 2026-12-06, with backoff) Overpass was unavailable: overpass-api.de reset every connection, and the
   kumi.systems and private.coffee mirrors returned a server-side database error (`osm3s_osm_base`
   missing). The OSM usage policy forbids bulk downloads from api.openstreetmap.org, and Geofabrik
   was unreachable. **No OSM data is in this repository.** If OSM data is added later, ODbL applies:
-  * credit "© OpenStreetMap contributors" in the UI;
+  * credit "© OpenStreetMap contributors" in the UI, linking to https://www.openstreetmap.org/copyright;
   * mark every derived file "Contains information from OpenStreetMap, which is made available under
     the ODbL 1.0";
   * offer the derived database (`src/world/geo/*.json`) under ODbL 1.0.
