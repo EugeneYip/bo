@@ -85,7 +85,14 @@ export function createCameraRig(ctx) {
       const phys = ctx.physics;
       if (phys) {
         const { RAPIER, world } = phys;
-        const ray = new RAPIER.Ray({ x: rig.focus.x, y: rig.focus.y, z: rig.focus.z }, { x: _dir.x, y: _dir.y, z: _dir.z });
+        // one reusable ray (no per-frame allocation)
+        const ray = (rig._ray ||= new RAPIER.Ray({ x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: 1 }));
+        ray.origin.x = rig.focus.x;
+        ray.origin.y = rig.focus.y;
+        ray.origin.z = rig.focus.z;
+        ray.dir.x = _dir.x;
+        ray.dir.y = _dir.y;
+        ray.dir.z = _dir.z;
         // Only solid architecture (GROUP.STATIC) blocks the camera; thin props, peds and cars do not.
         let hit = world.castRay(ray, dist + 0.3, true, undefined, CAMERA_RAY_GROUPS, undefined, t.rigidBody || undefined);
         // A focus point embedded in a collider (an overhanging or misplaced block) reports a hit at 0

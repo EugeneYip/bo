@@ -5,3 +5,8 @@ dist/
 .DS_Store
 .vite/
 .claude/
+__pycache__/
+*.pyc
+# geodata: raw downloads live outside the repo; never commit them
+tools/geodata/raw/
+*.geojson
