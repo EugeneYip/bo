@@ -533,6 +533,12 @@ export function buildStreets(g, blocksData, bat, { districtAt, mats, quality }) 
     edging(bat.get('curb', mid.x, mid.z), pr, pr.map(() => CURB), 1);
     bleedStrip(bat, offsetPolylineMiter(pl, -0.18, 2), pl.map(() => CURB), -1);
     bleedStrip(bat, offsetPolylineMiter(pr, 0.18, 2), pr.map(() => CURB), 1);
+    // soiled margins and leaves drifted against the granite along both edges of the dust
+    const py = pl.map(() => CURB + 0.004);
+    bleedStrip(bat, pl, py, 1, 0.45, 0.36, true);
+    bleedStrip(bat, pr, py, -1, 0.45, 0.36, true);
+    leafScatter(bat, pl, py, 1, `ml-${e.id}-L`, { every: [2.5, 7], off: 0.22, p: 0.6, dens: quality.propDensity ?? 1 });
+    leafScatter(bat, pr, py, -1, `ml-${e.id}-R`, { every: [2.5, 7], off: 0.22, p: 0.6, dens: quality.propDensity ?? 1 });
     e.mall = { a0, a1, half, path: pw };
   }
 

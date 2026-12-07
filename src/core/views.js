@@ -35,8 +35,8 @@ export const VIEWS = {
   // Specialist-owned extra views: add yours ONLY inside your own section (keeps merges clean).
   // [layout] views
   layout_crosswalk: { camera: { pos: [-429, 1.7, 151], target: [-398, 0.4, 139.5], fov: 62 }, time: 15.8 },
-  layout_curb_close: { camera: { pos: [-452.5, 1.45, 150.6], target: [-458.5, 0.0, 147.7], fov: 60 }, time: 15.8 },
-  layout_curb_drive: { camera: { pos: [-436, 2.4, 143.5], target: [-462, 0.2, 147.0], fov: 62 }, time: 15.8 },
+  layout_curb_close: { camera: { pos: [-436.6, 1.35, 144.6], target: [-440.8, 0.05, 147.8], fov: 58 }, time: 15.8 },
+  layout_curb_drive: { camera: { pos: [-452, 2.4, 143.4], target: [-478, 0.2, 147.3], fov: 62 }, time: 15.8 },
   layout_treepit_close: { camera: { pos: [-428.6, 1.55, 151.7], target: [-431.75, 0.05, 148.95], fov: 60 }, time: 15.8 },
   layout_beacon_check: { camera: { pos: [80.4, 1.45, -231.6], target: [77.9, 0.1, -235.0], fov: 60 }, time: 16.3 },
   layout_common_check: { camera: { pos: [163, 1.7, -14], target: [140, 0.2, 5], fov: 62 }, time: 16.3 },
