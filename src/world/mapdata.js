@@ -98,10 +98,10 @@ export const ROADS = [
   { name: 'New Sudbury Street', type: 'street', pts: line([300, 335], [318, 440], [375, 470], [430, 465], [472, 411]) },
   { name: 'Court Street', type: 'street', pts: line([300, 335], [350, 232]) },
   // I-93: lands at Cambridge St x Bowdoin St and flies over Causeway St (no junction, like the real
-  // viaduct) so each approach can climb ~180 m at ~6 %; the north end swings NW over City Square onto
-  // Rutherford Ave. Level cable-stayed span between the towers; towers, stays and girders by
+  // viaduct) so each approach can climb ~180 m at ~6 %; the north end swings NW (8-10 deg per vertex,
+  // so the landmark's 5 m deck segments follow it) over City Square onto Rutherford Ave. Level cable-stayed span between the towers; towers, stays and girders by
   // landmarks/zakim.js (northings must stay monotonic for it).
-  { name: 'Leonard P. Zakim Bridge', type: 'bridge', pts: line([180, 335.6], [190, 512], [195, 600], [205, 700], [212, 800], [206, 848], [170, 888], [110, 930]), bridge: { deck: 9, mainSpan: [610, 780] }, width: 24, lanes: 6, sidewalk: [0, 0] },
+  { name: 'Leonard P. Zakim Bridge', type: 'bridge', pts: line([180, 335.6], [190, 512], [195, 600], [205, 700], [212, 800], [211.5, 814], [209.1, 827.8], [204.8, 841.1], [198.6, 853.7], [190.8, 865.3], [181.4, 875.7], [110, 930]), bridge: { deck: 9, mainSpan: [610, 780] }, width: 24, lanes: 6, sidewalk: [0, 0] },
   { name: 'North Washington Street', type: 'avenue', pts: line([472, 411], [480, 498], [497, 640]) }, // at grade to the bank; the bridge starts there
   { name: 'Charlestown Bridge', type: 'bridge', pts: line([497, 640], [503, 680], [490, 715], [300, 845]), bridge: { deck: 8 } }, // NW across the river to City Square (Water St x Main St), beside the Zakim landing (geodata)
 
@@ -252,7 +252,7 @@ export const PARKS = [
   // riverside lawn at the Zakim's north landing (the land wedge between the bank, Land Blvd and the
   // deck's NW swing onto Rutherford Ave), kept 12 m clear of the deck so park trees never reach it
   {
-    id: 'reverepark', name: 'Paul Revere Park', kind: 'park', poly: poly([10, 814], [184, 807], [181, 836], [152, 867], [92, 910], [10, 905]),
+    id: 'reverepark', name: 'Paul Revere Park', kind: 'park', poly: poly([10, 814], [184, 807], [179, 836], [150, 867], [92, 910], [10, 905]),
     paths: [{ w: 3.5, pts: line([12, 818], [100, 815], [183, 811]) }, { w: 3, pts: line([100, 815], [124, 850], [140, 868]) }],
   },
 ];

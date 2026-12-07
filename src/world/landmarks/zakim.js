@@ -180,7 +180,9 @@ export default function build(b, def, ctx) {
   // ---------------------------------------------------------------- deck structure (pitched 5 m segments)
   const TN = [625, 770];
   const STEP = 5;
-  const n0 = Math.ceil(N0 + 8), n1 = Math.floor(N1 - 8);
+  // start past the landing junction's mouth (its setback), where turning lanes join the deck
+  const setA = world?.roadGraph?.edges.find((e) => e.name === ROAD)?.setA ?? 0;
+  const n0 = Math.ceil(N0 + Math.max(8, setA + 1)), n1 = Math.floor(N1 - 8);
   for (let n = n0; n < n1 - 0.01; n += STEP) {
     const n2 = Math.min(n1, n + STEP);
     const ya = deckY(n), yc = deckY(n2);
