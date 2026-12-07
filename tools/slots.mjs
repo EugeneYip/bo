@@ -14,8 +14,43 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
-const DIR = path.join(os.tmpdir(), 'wfb-browser-slots');
+const DIR = process.env.WFB_SLOTS_DIR || path.join(os.tmpdir(), 'wfb-browser-slots'); // override only for tests
+const QDIR = path.join(DIR, 'queue');
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+/** Indices of slots that are free now (missing, or held by a dead process). */
+function freeSlots(max) {
+  const out = [];
+  for (let i = 0; i < max; i++) {
+    const slot = path.join(DIR, `slot${i}`);
+    if (!fs.existsSync(slot)) out.push(i);
+    else {
+      try {
+        const o = JSON.parse(fs.readFileSync(path.join(slot, 'owner.json'), 'utf8'));
+        if (!alive(o.pid)) out.push(i);
+      } catch {
+        /* being written: treat as taken */
+      }
+    }
+  }
+  return out;
+}
+
+/** Position of `ticket` among live waiting tickets, oldest first (dead waiters' tickets are removed). */
+function queueRank(ticket) {
+  const mine = path.basename(ticket);
+  const live = [];
+  for (const name of fs.readdirSync(QDIR).sort()) {
+    const pid = +name.split('-')[1];
+    if (name !== mine && !alive(pid)) {
+      fs.rmSync(path.join(QDIR, name), { force: true });
+      continue;
+    }
+    live.push(name);
+  }
+  const r = live.indexOf(mine);
+  return r < 0 ? 0 : r;
+}
 
 function memAvailableMB() {
   try {
@@ -63,14 +98,24 @@ export async function acquireBrowserSlot({ label = path.basename(process.argv[1]
   max = max ?? (+process.env.WFB_MAX_BROWSERS || 3);
   minFreeMB = minFreeMB ?? (+process.env.WFB_MIN_FREE_MB || 2600);
   if (process.env.WFB_NO_SLOTS) return () => {};
-  fs.mkdirSync(DIR, { recursive: true });
+  fs.mkdirSync(QDIR, { recursive: true });
   const t0 = Date.now();
+  // First-come, first-served: every waiter holds a ticket named by its arrival time; only the
+  // oldest live tickets (as many as there are free slots) may take a slot, so long waiters are
+  // never starved by newcomers that happen to poll at the right moment.
+  const ticket = path.join(QDIR, `${String(t0).padStart(14, '0')}-${process.pid}-${Math.random().toString(36).slice(2, 6)}`);
+  fs.writeFileSync(ticket, JSON.stringify({ pid: process.pid, label }));
+  const dropTicket = () => fs.rmSync(ticket, { force: true });
+  process.once('exit', dropTicket);
   let told = false;
   for (;;) {
-    if (memAvailableMB() >= minFreeMB) {
-      for (let i = 0; i < max; i++) {
+    const free = freeSlots(max);
+    const rank = queueRank(ticket);
+    if (rank < free.length && memAvailableMB() >= minFreeMB) {
+      for (const i of free) {
         const slot = tryTake(i, label);
         if (slot) {
+          dropTicket();
           if (told) console.error(`[slots] got browser slot after ${((Date.now() - t0) / 1000).toFixed(0)} s`);
           let done = false;
           const release = () => {
@@ -89,6 +134,7 @@ export async function acquireBrowserSlot({ label = path.basename(process.argv[1]
       }
     }
     if (Date.now() - t0 > timeoutMs) {
+      dropTicket();
       console.error('[slots] timed out waiting for a browser slot; continuing anyway');
       return () => {};
     }
