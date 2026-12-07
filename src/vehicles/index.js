@@ -9,6 +9,11 @@ import { createParked } from './parked.js';
 import { createTraffic } from './traffic.js';
 import { createEffects } from './effects.js';
 import { clamp, lerp, wrapAngle } from './curves.js';
+import { plateCode, PLATE_CODES } from './textures.js';
+
+// the player's own car: a fixed code from the top of the plate range, which the per-car counter never
+// reaches, so it is stable between sessions / views and never shared with traffic or parked cars
+const PLAYER_PLATE = plateCode(PLATE_CODES - 4712);
 
 // Vehicles: procedural models + instanced fleet renderer, player driving (enter/exit, chase camera,
 // effects, audio events), parked cars and AI traffic.
@@ -26,13 +31,15 @@ import { clamp, lerp, wrapAngle } from './curves.js';
 
 const _v = new THREE.Vector3(), _v2 = new THREE.Vector3(), _q = new THREE.Quaternion(), _s1 = new THREE.Vector3(1, 1, 1);
 const _frustum = new THREE.Frustum(), _pm = new THREE.Matrix4(), _sphere = new THREE.Sphere();
+const smooth01 = (x) => (x <= 0 ? 0 : x >= 1 ? 1 : x * x * (3 - 2 * x));
 const HERO_PAINT = [0.5, 0.025, 0.035, 0.75];
 
 export function createVehicles(ctx) {
   const t0 = performance.now();
   const q = ctx.quality.settings;
   const models = {};
-  for (const id of TYPE_IDS) models[id] = buildModel(id, TYPES[id], 1);
+  const liveryK = q.name === 'high' || q.name === 'ultra' ? 2 : 1;
+  for (const id of TYPE_IDS) models[id] = buildModel(id, TYPES[id], 1, liveryK);
   const buildMs = performance.now() - t0;
 
   const mats = createVehicleMaterials(ctx);
@@ -47,8 +54,11 @@ export function createVehicles(ctx) {
   const cars = new Set();
   const colliderMap = new Map();
   let seed = 1;
+  let plateN = 0;
 
   const vs = {
+    /** A licence plate code no live car shares (textures.js plateCode). */
+    nextPlate: () => plateCode(plateN++),
     models,
     net,
     current: null,
@@ -78,7 +88,7 @@ export function createVehicles(ctx) {
           return vel.set(-Math.sin(car.yaw) * sp, 0, -Math.cos(car.yaw) * sp);
         },
         paint: opts.paint ? [...opts.paint] : [0.7, 0.7, 0.72, 0.4],
-        misc: [opts.plate ?? 0, opts.dirt ?? 0, 0, seed++ % 1000],
+        misc: [opts.plate ?? vs.nextPlate(), opts.dirt ?? 0, 0, seed++ % 1000],
         light: [0, 0, 0, 0],
         matrix: new THREE.Matrix4(),
         quat: new THREE.Quaternion(),
@@ -123,6 +133,18 @@ export function createVehicles(ctx) {
       for (const c of [...car.body.colliders, ...car.body.wheelColliders]) colliderMap.delete(c.handle);
     },
     parkedNear: (x, z, r) => parked.near(x, z, r),
+    /** Could the camera see a car at (x, z)? (frustum with margin, inside the car draw distance) */
+    visibleAt(x, z, L = 5) {
+      const cam = ctx.engine.camera;
+      const d = Math.hypot(x - cam.position.x, z - cam.position.z);
+      if (d > Math.min(q.drawDistance ?? 800, 420) + L) return false;
+      cam.updateMatrixWorld();
+      _pm.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse);
+      _frustum.setFromProjectionMatrix(_pm);
+      _sphere.center.set(x, 1, z);
+      _sphere.radius = L * 0.6 + 4;
+      return _frustum.intersectsSphere(_sphere);
+    },
     /** Obstacles for traffic: player (on foot or driving), loose/wrecked cars, pedestrians near traffic. */
     obstacles() {
       const out = [];
@@ -207,7 +229,7 @@ export function createVehicles(ctx) {
     if (vs.current) exitPlayerVehicle(true);
     const type = TYPES[model] ? model : 'sedan';
     const spec = TYPES[type];
-    const car = vs.makeCar(type, { paint: paint || (type === 'sedan' ? HERO_PAINT : [...spec.colors[0], spec.metallic]), plate: 3, dirt: 0.22 });
+    const car = vs.makeCar(type, { paint: paint || (type === 'sedan' ? HERO_PAINT : [...spec.colors[0], spec.metallic]), plate: vs.playerPlate ?? PLAYER_PLATE, dirt: 0.22 });
     car.spawned = true;
     car.x = x;
     car.z = z;
@@ -531,9 +553,10 @@ export function createVehicles(ctx) {
         // lamps
         if (vs.current) {
           const night = ctx.sky ? ctx.sky.nightFactor : 0;
-          const head = night > 0.45 || (ctx.weather?.wetness || 0) > 0.6 ? 1 : 0;
+          const head = (ctx.sky ? ctx.sky.sunElevation < 7 : false) || (ctx.weather?.wetness || 0) > 0.6 ? 1 : 0;
           const brakeLit = b.braking > 0.05 || (Math.abs(car.speed) < 0.3 && (b.throttleApplied < 0.05)) ? 1 : 0;
           car.light[0] = head;
+          car.beamK = 1 - 0.7 * night; // the real headlight spot takes over at night
           car.light[1] = brakeLit;
           car.light[2] = 0;
           car.light[3] = (b.reversing && car.speed < 0.5 ? 1 : 0) | (car.type === 'taxi' ? 8 : 0);
@@ -568,6 +591,7 @@ export function createVehicles(ctx) {
       const maxD = Math.min(q.drawDistance ?? 800, 420);
       fleet.begin();
       const cx = cam.position.x, cz = cam.position.z;
+      const fadeFar0 = maxD - 45;
       for (const c of cars) {
         if (c.body && c.body.mode === 'kinematic') {
           // pose already set by traffic
@@ -580,6 +604,12 @@ export function createVehicles(ctx) {
         _sphere.radius = c.spec.L * 0.55 + 6;
         if (!_frustum.intersectsSphere(_sphere)) continue;
         c.lod = c === vs.current || d < lod0D ? 0 : 1;
+        // dithered dissolve at the edge of the car draw distance (and the parked-car range), so cars
+        // never pop in or out of existence at a range boundary
+        let fade = d > fadeFar0 ? smooth01((d - fadeFar0) / 45) : 0;
+        if (c.fadeNear) fade = Math.max(fade, smooth01((d - c.fadeNear * 0.8) / (c.fadeNear * 0.2)));
+        c.misc[2] = fade;
+        if (fade > 0.995) continue;
         fleet.draw(c);
       }
       fleet.end();
@@ -640,7 +670,7 @@ export function createVehicles(ctx) {
     /** Spawn a stationary display car (used by views / missions). */
     spawnParked({ x, z, heading = 0, model = 'sedan', paint }) {
       const type = TYPES[model] ? model : 'sedan';
-      const c = vs.makeCar(type, { paint: paint || [...TYPES[type].colors[0], TYPES[type].metallic], plate: 5 });
+      const c = vs.makeCar(type, { paint: paint || [...TYPES[type].colors[0], TYPES[type].metallic] });
       c.x = x;
       c.z = z;
       c.y = ctx.world?.groundHeight ? ctx.world.groundHeight(x, z) : 0;
