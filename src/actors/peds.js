@@ -409,6 +409,8 @@ export async function createPeds(ctx) {
     let m = p.optBase;
     if (p.act === 'phone' || p.act === 'photo') m |= bit(OPT.PHONE);
     if (p.act === 'coffee') m |= bit(OPT.CUP);
+    // seated: the backpack comes off (it would push through the backrest or read as worn in front)
+    if (p.state === 'sit') m &= ~bit(OPT.BACKPACK);
     if (p.mask !== m) {
       p.mask = m;
       data[p.row * ROW_W * 4 + ROW.MISC * 4] = m;
@@ -2250,20 +2252,21 @@ export async function createPeds(ctx) {
         _sph.radius = d < lod0D ? 3.5 : 1.3; // generous near the camera so off-screen shadows stay
         if (!_fr.intersectsSphere(_sph)) continue;
         if (p.state === 'down') renderer.blob(p.x, p.y, p.z, p.heading, 0.75 * p.scale, 1.15 * p.scale, 0.5);
-        else if (p.state !== 'sit') renderer.blob(p.x, p.y, p.z, p.heading, 0.72 * p.scale, 0.6 * p.scale, 0.4);
+        else if (p.state !== 'sit') renderer.blob(p.x, p.y, p.z, p.heading, 0.7 * p.scale, 0.6 * p.scale, 0.42);
         const interval = d < 14 ? 0 : d < 28 ? 1 / 30 : d < 45 ? 1 / 20 : d < 70 ? 1 / 12 : 1 / 8;
         if (p.accum >= interval || !p.animated) {
           animate(p, Math.min(p.accum, 0.25));
           p.accum = 0;
           p.animated = true;
         }
+        writeMask(p); // cheap compare; picks up sit/stand prop changes
         writeXform(data, p.row * ROW_W * 4, p.x, p.y, p.z, p.heading, p.scale);
         if (d < 40 && p.state !== 'down' && p.animated) feetShadows(p);
         renderer.add(p.row, p.body, p.head, d < lod0D ? 0 : d < lod1D ? 1 : 2);
       }
       if (pl && pl.object?.visible !== false) {
         const gy = pl.position.y;
-        renderer.blob(pl.position.x, gy, pl.position.z, pl.heading, 0.74, 0.62, 0.42);
+        renderer.blob(pl.position.x, gy, pl.position.z, pl.heading, 0.72, 0.62, 0.45);
         const bn = pl.bones;
         if (bn && bn.foot_L && bn.toe_L && pl.grounded !== false) {
           for (const [f, t] of [[bn.foot_L, bn.toe_L], [bn.foot_R, bn.toe_R]]) {

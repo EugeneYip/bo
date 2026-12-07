@@ -81,8 +81,8 @@ export function createCrowdRenderer(scene, lib, maxRows, opts = {}) {
       varying float vA;
       varying float vD;
       void main() {
-        float q = max(0.0, 1.0 - dot(vUv, vUv));
-        float a = q * sqrt(q) * vA * (1.0 - smoothstep(32.0, 60.0, vD));
+        // dark core with a soft rim: flat to 20% of the radius, then a smooth fade to the edge
+        float a = (1.0 - smoothstep(0.2, 1.0, length(vUv))) * vA * (1.0 - smoothstep(32.0, 60.0, vD));
         if (a < 0.004) discard;
         gl_FragColor = vec4(0.0, 0.0, 0.0, a);
       }`,
@@ -96,7 +96,7 @@ export function createCrowdRenderer(scene, lib, maxRows, opts = {}) {
   blobs.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
   blobs.frustumCulled = false;
   blobs.count = 0;
-  blobs.renderOrder = 1;
+  blobs.renderOrder = 5; // after the ground decal and marking layers (order 1-2), which would paint over it
   blobs.name = 'crowd_contact_shadows';
   group.add(blobs);
   const _bm = new THREE.Matrix4();
@@ -129,8 +129,8 @@ export function createCrowdRenderer(scene, lib, maxRows, opts = {}) {
     },
     /** Pad under one foot (ground position x/z, foot `lift` in meters above its resting height). */
     foot(x, y, z, heading, lift, scale = 1) {
-      const a = 0.5 * (1 - Math.min(1, Math.max(0, lift) / 0.13));
-      if (a > 0.03) this.blob(x, y, z, heading, 0.16 * scale, 0.32 * scale, a);
+      const a = 0.62 * (1 - Math.min(1, Math.max(0, lift) / 0.13));
+      if (a > 0.03) this.blob(x, y, z, heading, 0.15 * scale, 0.31 * scale, a);
     },
     end(rowsUsed) {
       let tris = 0, calls = 0;
