@@ -132,7 +132,8 @@ export function createParked(ctx, vs) {
       const cum = [0];
       for (let i = 1; i < pts.length; i++) cum.push(cum[i - 1] + Math.hypot(pts[i].x - pts[i - 1].x, pts[i].z - pts[i - 1].z));
       const len = cum[cum.length - 1];
-      const s0 = (e.setA || 0) + 7, s1 = len - (e.setB || 0) - 7;
+      const sb = oneSide ? 4 : 7; // lanes: cars park closer to the corners, as on Beacon Hill
+      const s0 = (e.setA || 0) + sb, s1 = len - (e.setB || 0) - sb;
       if (s1 - s0 < 6) continue;
       const curbOff = e.width / 2 - 1.12;
       for (const side of oneSide ? [rng.bool() ? 1 : -1] : [1, -1]) {
@@ -156,7 +157,7 @@ export function createParked(ctx, vs) {
             const yaw = Math.atan2(-tx * heading, -tz * heading) + rng.float(-0.025, 0.025);
             addSlot(x, z, yaw, type);
           }
-          s += L + rng.float(0.8, 3.4) + (rng.bool(0.1) ? rng.float(5, 12) : 0);
+          s += L + (oneSide ? rng.float(0.6, 2.0) : rng.float(0.8, 3.4)) + (rng.bool(oneSide ? 0.05 : 0.1) ? rng.float(5, 12) : 0);
         }
       }
     }
