@@ -158,6 +158,49 @@ function makeCrackTexture(aniso) {
 }
 
 /** Speckled granite (curbs, copings, walls). */
+/**
+ * Curb stone wear, painted into the rows the curb geometry samples (canvas y, flipY): the face
+ * (v 0.47-0.64 -> y 182-276) gets grime rising from the gutter and splash streaks, the top
+ * (v 0-0.17 -> y 425-512) a scuffed band, and both arrises get chips of lighter broken granite.
+ */
+function curbWear(g, S) {
+  const rng = new RNG('curb-wear');
+  const gr = g.createLinearGradient(0, 205, 0, 276);
+  gr.addColorStop(0, 'rgba(40,36,30,0)');
+  gr.addColorStop(1, 'rgba(40,36,30,0.5)');
+  g.fillStyle = gr;
+  g.fillRect(0, 205, S, 71);
+  for (let i = 0; i < 420; i++) {
+    const L = rng.float(8, 62);
+    g.fillStyle = rng.bool(0.8) ? `rgba(38,34,28,${rng.float(0.06, 0.22)})` : `rgba(205,200,192,${rng.float(0.05, 0.16)})`;
+    g.fillRect(rng.float(0, S), 276 - L, rng.float(1, 3.5), L);
+  }
+  const chips = (y0, y1, n, dy) => {
+    for (let i = 0; i < n; i++) {
+      const x = rng.float(0, S), y = rng.float(y0, y1), r = rng.float(2, 7), a = rng.float(-0.3, 0.3);
+      g.fillStyle = 'rgba(52,48,44,0.55)';
+      g.beginPath();
+      g.ellipse(x + 1, y + dy, r * 1.6, r * 0.7, a, 0, Math.PI * 2);
+      g.fill();
+      const v = rng.int(-12, 12);
+      g.fillStyle = `rgba(${200 + v},${196 + v},${188 + v},0.85)`;
+      g.beginPath();
+      g.ellipse(x, y, r * 1.4, r * 0.55, a, 0, Math.PI * 2);
+      g.fill();
+    }
+  };
+  chips(180, 191, 80, -1.5);
+  chips(495, 508, 80, 1.5);
+  g.fillStyle = 'rgba(235,232,226,0.1)';
+  g.fillRect(0, 452, S, 40);
+  for (let i = 0; i < 70; i++) {
+    g.fillStyle = rng.bool(0.5) ? `rgba(120,70,40,${rng.float(0.1, 0.25)})` : `rgba(40,38,36,${rng.float(0.3, 0.6)})`;
+    g.beginPath();
+    g.arc(rng.float(0, S), rng.float(430, 500), rng.float(1, 3.5), 0, Math.PI * 2);
+    g.fill();
+  }
+}
+
 function makeGraniteTexture(aniso, { base = [150, 148, 144], blocks = false, joints = false } = {}) {
   const S = 512;
   const c = canvas(S);
@@ -209,6 +252,7 @@ function makeGraniteTexture(aniso, { base = [150, 148, 144], blocks = false, joi
     g.fillStyle = 'rgba(60,56,52,0.35)';
     g.fillRect(3, 0, 6, S);
     g.fillRect(S - 9, 0, 6, S);
+    curbWear(g, S);
   }
   return canvasTexture(c, { srgb: true, aniso });
 }
@@ -273,11 +317,24 @@ function makeDecalAtlas(aniso) {
   });
   // storm drain grate (rectangular, bars)
   cell(DECAL.drain, (g) => {
-    g.fillStyle = '#5c5a56';
-    g.fillRect(8, 60, C - 16, C - 120);
-    g.fillStyle = '#121110';
-    for (let x = 22; x < C - 22; x += 20) g.fillRect(x, 72, 10, C - 144);
-    noiseFill(8, 60, C - 16, C - 120, [90, 80, 70], 30);
+    // catch basin: grime halo, cast-iron frame, bike-safe bars across the flow over a black well
+    const gh = g.createRadialGradient(C / 2, C / 2, 30, C / 2, C / 2, C * 0.72);
+    gh.addColorStop(0, 'rgba(28,26,24,0.6)');
+    gh.addColorStop(1, 'rgba(28,26,24,0)');
+    g.fillStyle = gh;
+    g.fillRect(0, 0, C, C);
+    g.fillStyle = '#5e5b56';
+    g.fillRect(22, 14, C - 44, C - 28);
+    noiseFill(22, 14, C - 44, C - 28, [92, 84, 74], 26);
+    noiseFill(22, 14, C - 44, C - 28, [112, 72, 44], 18);
+    g.fillStyle = '#060606';
+    g.fillRect(34, 26, C - 68, C - 52);
+    g.fillStyle = '#3c3a36';
+    for (let y = 26; y < C - 26; y += 15) g.fillRect(34, y, C - 68, 5);
+    g.fillRect(C / 2 - 4, 26, 8, C - 52);
+    g.strokeStyle = 'rgba(14,13,12,0.9)';
+    g.lineWidth = 3;
+    g.strokeRect(22, 14, C - 44, C - 28);
   });
   // utility patch: darker fresh asphalt with tar seam
   const patch = (k, tone) =>
@@ -416,19 +473,80 @@ function makeDecalAtlas(aniso) {
     }
   });
   cell(DECAL.grate, (g) => {
-    g.fillStyle = '#3e3c39';
-    g.fillRect(10, 10, C - 20, C - 20);
-    g.fillStyle = '#0d0c0b';
-    for (let x = 24; x < C - 20; x += 18) for (let y = 24; y < C - 20; y += 18) g.fillRect(x, y, 10, 10);
-  });
-  cell(DECAL.hatch, (g) => {
-    g.strokeStyle = '#fff';
-    g.lineWidth = 22;
-    for (let x = -C; x < C * 2; x += 64) {
+    // cast-iron tree grate: mulch showing through concentric slots, radial ribs, open centre
+    const m = C / 2;
+    g.fillStyle = '#34302c';
+    g.fillRect(4, 4, C - 8, C - 8);
+    noiseFill(4, 4, C - 8, C - 8, [70, 62, 54], 22);
+    noiseFill(4, 4, C - 8, C - 8, [110, 70, 44], 16);
+    g.strokeStyle = '#1c140d';
+    g.lineWidth = 6;
+    for (let r = 46; r < 180; r += 13) {
       g.beginPath();
-      g.moveTo(x, C);
-      g.lineTo(x + C, 0);
+      g.arc(m, m, r, 0, Math.PI * 2);
       g.stroke();
+    }
+    g.strokeStyle = '#3a3531';
+    g.lineWidth = 8;
+    for (let k = 0; k < 12; k++) {
+      const a = (k * Math.PI) / 6 + 0.26;
+      g.beginPath();
+      g.moveTo(m + Math.cos(a) * 42, m + Math.sin(a) * 42);
+      g.lineTo(m + Math.cos(a) * 190, m + Math.sin(a) * 190);
+      g.stroke();
+    }
+    g.strokeStyle = 'rgba(150,96,56,0.3)';
+    g.lineWidth = 2;
+    for (let r = 52; r < 180; r += 13) {
+      g.beginPath();
+      g.arc(m, m, r, 0, Math.PI * 2);
+      g.stroke();
+    }
+    g.fillStyle = '#4a3826';
+    g.beginPath();
+    g.arc(m, m, 40, 0, Math.PI * 2);
+    g.fill();
+    for (let i = 0; i < 260; i++) {
+      const a = rng.float(0, Math.PI * 2), r = rng.float(0, 38), v = rng.float(-26, 26);
+      g.fillStyle = `rgba(${96 + v},${72 + v},${48 + v},0.8)`;
+      g.fillRect(m + Math.cos(a) * r, m + Math.sin(a) * r, rng.float(1.5, 4), rng.float(1, 2.5));
+    }
+    g.strokeStyle = '#46423d';
+    g.lineWidth = 9;
+    g.strokeRect(6, 6, C - 12, C - 12);
+  });
+  cell(DECAL.leaves, (g) => {
+    // fallen leaves drifted against an edge (dense toward the right of the cell); drawn squashed
+    // along v because the decal is stretched ~1.6x along its length
+    const cols = [[120, 72, 34], [168, 92, 30], [186, 140, 52], [96, 60, 34], [140, 52, 28], [74, 56, 38], [150, 116, 60]];
+    const gs = g.createLinearGradient(C, 0, C * 0.55, 0);
+    gs.addColorStop(0, 'rgba(36,28,18,0.32)');
+    gs.addColorStop(1, 'rgba(36,28,18,0)');
+    g.fillStyle = gs;
+    g.fillRect(0, 8, C, C - 16);
+    for (let i = 0; i < 90; i++) {
+      const t = rng.float(0, 1);
+      const x = C - 12 - t * t * (C - 30), y = rng.float(16, C - 16), r = rng.float(8, 16), a = rng.float(0, Math.PI * 2);
+      const c = rng.pick(cols), v = rng.float(-16, 14);
+      g.save();
+      g.translate(x, y);
+      g.scale(1, 0.62);
+      g.rotate(a);
+      g.fillStyle = 'rgba(20,16,10,0.4)';
+      g.beginPath();
+      g.ellipse(1.5, 2.2, r, r * 0.5, 0, 0, Math.PI * 2);
+      g.fill();
+      g.fillStyle = `rgb(${c[0] + v},${c[1] + v},${c[2] + v * 0.6})`;
+      g.beginPath();
+      g.ellipse(0, 0, r, r * 0.46, 0, 0, Math.PI * 2);
+      g.fill();
+      g.strokeStyle = 'rgba(48,30,16,0.55)';
+      g.lineWidth = 1;
+      g.beginPath();
+      g.moveTo(-r * 1.15, 0);
+      g.lineTo(r, 0);
+      g.stroke();
+      g.restore();
     }
   });
   return canvasTexture(c, { srgb: true, repeat: false, aniso });
@@ -505,11 +623,11 @@ function makeDustTexture(aniso) {
     g.fillRect(rng.float(0, N), rng.float(0, N), rng.float(1, 2), rng.float(1, 2));
   }
   // pebbles: light quartz, grey and dark stones, each with a contact shadow and relief
-  for (let i = 0; i < 2800; i++) {
-    const x = rng.float(0, N), y = rng.float(0, N), r = rng.float(1.6, 5.2);
+  for (let i = 0; i < 5200; i++) {
+    const x = rng.float(0, N), y = rng.float(0, N), r = rng.float(0.9, 2.8);
     const kind = rng.float(0, 1);
     const v = rng.float(-18, 18);
-    const col = kind < 0.45 ? `rgb(${196 + v},${188 + v},${174 + v})` : kind < 0.8 ? `rgb(${128 + v},${124 + v},${118 + v})` : `rgb(${84 + v},${78 + v},${70 + v})`;
+    const col = kind < 0.3 ? `rgb(${190 + v},${182 + v},${168 + v})` : kind < 0.78 ? `rgb(${128 + v},${124 + v},${118 + v})` : `rgb(${84 + v},${78 + v},${70 + v})`;
     dot(x + 0.9, y + 1.1, r * 1.05, 'rgba(60,50,38,0.5)');
     dot(x, y, r, col);
     dot(x - r * 0.3, y - r * 0.3, r * 0.4, 'rgba(255,250,240,0.18)');
@@ -527,7 +645,7 @@ function makeDustTexture(aniso) {
 
 /** Basket-weave clay pavers for plazas: 20 cm cells of two bricks, alternating direction (1.6 m repeat). */
 function makeBasketTextures(aniso) {
-  const N = 1024, C = 128, J = 5;
+  const N = 1024, C = 128, J = 7;
   const bricks = [];
   for (let j = 0; j < 8; j++) {
     for (let i = 0; i < 8; i++) {
@@ -574,7 +692,7 @@ function makeWoodTexture(aniso) {
 // readable at gameplay distance instead of mip-blurring into a smear).
 
 const PAVER_RED = [
-  [142, 82, 68], [128, 74, 64], [150, 94, 80], [116, 72, 68], [134, 96, 88], [106, 68, 62], [154, 104, 88], [122, 86, 84], [98, 66, 62], [138, 88, 74], [120, 92, 92], [146, 100, 92],
+  [138, 86, 74], [128, 80, 70], [136, 92, 82], [122, 80, 74], [132, 92, 86], [118, 78, 70], [140, 96, 84], [126, 86, 82], [114, 76, 70], [134, 88, 78], [124, 88, 86], [138, 94, 88],
 ];
 
 /** Height field -> tangent-space normal map canvas (OpenGL convention, canvas y down). */
@@ -605,7 +723,7 @@ function normalFromHeight(hgt, W, H, strength) {
  * Brick units drawn into a W x H tile: bricks = [{x, y, w, h}] in px (x wraps). Returns
  * { map, normal } textures. Per-brick colour from the palette, worn arrises, sand joints.
  */
-function brickUnits(W, H, bricks, { seed, palette = PAVER_RED, joint = [96, 88, 78], chamfer = 4, aniso }) {
+function brickUnits(W, H, bricks, { seed, palette = PAVER_RED, joint = [70, 64, 57], chamfer = 5, aniso }) {
   const c = canvas(W, H);
   const g = c.getContext('2d');
   const rng = new RNG(seed);
@@ -619,8 +737,8 @@ function brickUnits(W, H, bricks, { seed, palette = PAVER_RED, joint = [96, 88, 
   const hgt = new Float32Array(W * H);
   for (const b of bricks) {
     const p = palette[rng.int(0, palette.length - 1)];
-    const t = rng.float(-10, 10);
-    const dark = rng.bool(0.07) ? 0.78 : 1; // the odd burnt brick
+    const t = rng.float(-6, 6);
+    const dark = rng.bool(0.04) ? 0.86 : 1; // the odd burnt brick
     const col = [p[0] * dark + t, p[1] * dark + t * 0.6, p[2] * dark + t * 0.5].map((v) => Math.round(Math.max(0, Math.min(255, v))));
     for (const dx of [0, W, -W]) {
       const X = b.x + dx;
@@ -633,12 +751,12 @@ function brickUnits(W, H, bricks, { seed, palette = PAVER_RED, joint = [96, 88, 
       const gr = g.createRadialGradient(X + b.w / 2, b.y + b.h / 2, 1, X + b.w / 2, b.y + b.h / 2, Math.max(b.w, b.h) * 0.62);
       gr.addColorStop(0, 'rgba(255,225,205,0.10)');
       gr.addColorStop(0.7, 'rgba(255,225,205,0.0)');
-      gr.addColorStop(1, 'rgba(45,20,14,0.30)');
+      gr.addColorStop(1, 'rgba(45,20,14,0.22)');
       g.fillStyle = gr;
       g.fillRect(X, b.y, b.w, b.h);
-      for (let i = 0; i < (b.w * b.h) / 14; i++) {
-        const v = rng.float(-34, 26);
-        g.fillStyle = `rgba(${col[0] + v},${col[1] + v * 0.7},${col[2] + v * 0.6},${rng.float(0.25, 0.6)})`;
+      for (let i = 0; i < (b.w * b.h) / 24; i++) {
+        const v = rng.float(-22, 16);
+        g.fillStyle = `rgba(${col[0] + v},${col[1] + v * 0.7},${col[2] + v * 0.6},${rng.float(0.2, 0.45)})`;
         g.fillRect(X + rng.float(1, b.w - 2), b.y + rng.float(1, b.h - 2), rng.float(1, 2.5), rng.float(1, 2.5));
       }
     }
@@ -655,13 +773,13 @@ function brickUnits(W, H, bricks, { seed, palette = PAVER_RED, joint = [96, 88, 
     }
   }
   const map = canvasTexture(c, { srgb: true, aniso });
-  const normal = canvasTexture(normalFromHeight(hgt, W, H, 1.6), { aniso });
+  const normal = canvasTexture(normalFromHeight(hgt, W, H, 2.4), { aniso });
   return { map, normal };
 }
 
 /** Clay pavers in running bond, 20 x 10 cm with ~8 mm joints: one repeat = 1.6 m (TILE.brick). */
 function makePaverTextures(aniso) {
-  const N = 1024, BL = N / 8, BW = N / 16, J = 5;
+  const N = 1024, BL = N / 8, BW = N / 16, J = 7;
   const rng = new RNG('paver-layout');
   const bricks = [];
   for (let r = 0; r < 16; r++) {
@@ -673,7 +791,7 @@ function makePaverTextures(aniso) {
 
 /** Soldier course border: bricks across the band, 10 cm wide along u (16 per 1.6 m), 20 cm across v. */
 function makeSoldierTextures(aniso) {
-  const W = 1024, H = 128, BW = W / 16, J = 5;
+  const W = 1024, H = 128, BW = W / 16, J = 7;
   const bricks = [];
   for (let k = 0; k < 16; k++) bricks.push({ x: k * BW + J / 2, y: J / 2 + 2, w: BW - J, h: H - J - 4 });
   return brickUnits(W, H, bricks, { seed: 'soldier', aniso, palette: PAVER_RED.map((p) => p.map((v) => v * 0.92)) });
@@ -719,14 +837,14 @@ function makeSlabTextures(aniso) {
         g.restore();
       }
       // chewing gum, drips and hairline cracks
-      for (let i = 0; i < 80; i++) {
+      for (let i = 0; i < 50; i++) {
         g.fillStyle = rng.bool(0.7) ? `rgba(46,43,40,${rng.float(0.45, 0.8)})` : `rgba(212,208,200,${rng.float(0.35, 0.6)})`;
         g.beginPath();
         g.arc(x0 + rng.float(6, S - 6), y0 + rng.float(6, S - 6), rng.float(1.2, 3.4), 0, Math.PI * 2);
         g.fill();
       }
-      if (rng.bool(0.65)) {
-        g.strokeStyle = 'rgba(50,46,42,0.8)';
+      if (rng.bool(0.3)) {
+        g.strokeStyle = 'rgba(50,46,42,0.5)';
         g.lineWidth = 1.2;
         let x = x0 + rng.float(30, S - 30), y = y0 + (rng.bool() ? 8 : S - 8), a = y < y0 + S / 2 ? Math.PI / 2 : -Math.PI / 2;
         g.beginPath();
@@ -741,7 +859,7 @@ function makeSlabTextures(aniso) {
       }
       // tooled margins (smooth, slightly lighter band) and the joint groove
       const M = 16;
-      g.fillStyle = 'rgba(205,200,192,0.35)';
+      g.fillStyle = 'rgba(205,200,192,0.25)';
       g.fillRect(x0, y0, S, M);
       g.fillRect(x0, y0 + S - M, S, M);
       g.fillRect(x0, y0, M, S);
@@ -749,22 +867,23 @@ function makeSlabTextures(aniso) {
     }
   }
   // joints (shared, wrap around the tile edges)
-  g.fillStyle = 'rgb(38,35,32)';
-  for (const p of [0, S]) {
-    g.fillRect(p - 4, 0, 8, N);
-    g.fillRect(0, p - 4, N, 8);
+  // tooled joint: a soft grey groove with a narrow dark core
+  for (const [col, hw] of [['rgba(112,108,101,0.85)', 4], ['rgb(72,68,62)', 1.5]]) {
+    g.fillStyle = col;
+    for (const p of [0, S, N]) {
+      g.fillRect(p - hw, 0, hw * 2, N);
+      g.fillRect(0, p - hw, N, hw * 2);
+    }
   }
-  g.fillRect(N - 4, 0, 4, N);
-  g.fillRect(0, N - 4, N, 4);
   for (let y = 0; y < N; y++) {
     for (let x = 0; x < N; x++) {
       const dx = Math.min(Math.abs(x - 0), Math.abs(x - S), Math.abs(x - N)), dy = Math.min(Math.abs(y - 0), Math.abs(y - S), Math.abs(y - N));
       const d = Math.min(dx, dy);
-      hgt[y * N + x] = d < 4 ? 0 : d < 9 ? ((d - 4) / 5) : 1;
+      hgt[y * N + x] = d < 2 ? 0.1 : d < 7 ? 0.1 + 0.9 * ((d - 2) / 5) : 1;
     }
   }
   const map = canvasTexture(c, { srgb: true, aniso });
-  const normal = canvasTexture(normalFromHeight(hgt, N, N, 2.4), { aniso });
+  const normal = canvasTexture(normalFromHeight(hgt, N, N, 1.7), { aniso });
   return { map, normal };
 }
 
@@ -847,16 +966,21 @@ function injectGround(mat, opts) {
   if (grass) mat.defines.GRASS = '';
   if (brick) mat.defines.BRICK = '';
   if (slabs) mat.defines.SLABS = '';
-  if (opts.shuffle) mat.defines.PAVER_SHUFFLE = '';
+  const shuf = opts.shuffle === 'basket' ? 'wfbBasket' : opts.shuffle === 'dust' ? 'wfbDust' : opts.shuffle ? 'wfbPaver' : null;
+  if (shuf) mat.defines[{ wfbPaver: 'PAVER_SHUFFLE', wfbBasket: 'BASKET_SHUFFLE', wfbDust: 'DUST_SHUFFLE' }[shuf]] = '';
+  const dual = !!opts.dual;
+  if (dual) mat.defines.DUAL_SAMPLE = '';
   if (detail) mat.defines.DETAIL_N = '';
   const gs = Math.pow(2, bias).toFixed(3);
-  const mapSample = slabs ? `textureGrad( map, wfbSlab( vMapUv ).xy, dFdx( vMapUv ) * ${gs}, dFdy( vMapUv ) * ${gs} )` : opts.shuffle ? `textureGrad( map, wfbPaver( vMapUv ), dFdx( vMapUv ) * ${gs}, dFdy( vMapUv ) * ${gs} )` : bias ? `texture2D( map, vMapUv, ${bias.toFixed(2)} )` : 'texture2D( map, vMapUv )';
+  const mapSample = slabs ? `textureGrad( map, wfbSlab( vMapUv ).xy, dFdx( vMapUv ) * ${gs}, dFdy( vMapUv ) * ${gs} )` : shuf ? `textureGrad( map, ${shuf}( vMapUv ), dFdx( vMapUv ) * ${gs}, dFdy( vMapUv ) * ${gs} )` : bias ? `texture2D( map, vMapUv, ${bias.toFixed(2)} )` : 'texture2D( map, vMapUv )';
   const nLine = slabs
     ? `vec4 wsl = wfbSlab( vNormalMapUv ); vec3 mapN = textureGrad( normalMap, wsl.xy, dFdx( vNormalMapUv ) * ${gs}, dFdy( vNormalMapUv ) * ${gs} ).xyz * 2.0 - 1.0; mapN.xy *= wsl.zw;`
-    : opts.shuffle
-      ? `vec3 mapN = textureGrad( normalMap, wfbPaver( vNormalMapUv ), dFdx( vNormalMapUv ) * ${gs}, dFdy( vNormalMapUv ) * ${gs} ).xyz * 2.0 - 1.0;`
-      : `vec3 mapN = texture2D( normalMap, vNormalMapUv${bias ? `, ${(bias * 0.7).toFixed(2)}` : ''} ).xyz * 2.0 - 1.0;`;
-  mat.customProgramCacheKey = () => `wfb-ground-${lane}-${grass}-${brick}-${slabs}-${!!opts.shuffle}-${bias}-${!!detail}-${crackAmt}-${patchAmt}-${macroTint.join(',')}-${puddles}-${midVar}`;
+    : shuf
+      ? `vec3 mapN = textureGrad( normalMap, ${shuf}( vNormalMapUv ), dFdx( vNormalMapUv ) * ${gs}, dFdy( vNormalMapUv ) * ${gs} ).xyz * 2.0 - 1.0;`
+      : dual
+        ? `vec3 mapN = texture2D( normalMap, vNormalMapUv ).xyz * 2.0 - 1.0; vec3 mapN2 = texture2D( normalMap, mat2(0.8, -0.6, 0.6, 0.8) * vNormalMapUv * 0.37 + 0.31 ).xyz * 2.0 - 1.0; mapN2.xy = vec2(0.8 * mapN2.x - 0.6 * mapN2.y, 0.6 * mapN2.x + 0.8 * mapN2.y); mapN = normalize(mix(mapN, mapN2, 0.5));`
+        : `vec3 mapN = texture2D( normalMap, vNormalMapUv${bias ? `, ${(bias * 0.7).toFixed(2)}` : ''} ).xyz * 2.0 - 1.0;`;
+  mat.customProgramCacheKey = () => `wfb-ground-${lane}-${grass}-${brick}-${slabs}-${shuf}-${dual}-${bias}-${!!detail}-${crackAmt}-${patchAmt}-${macroTint.join(',')}-${puddles}-${midVar}`;
   mat.onBeforeCompile = (sh) => {
     sh.uniforms.uWear = { value: wear };
     sh.uniforms.uCrack = { value: crack };
@@ -910,6 +1034,25 @@ function injectGround(mat, opts) {
           return vec2(uv.x + shift, (src + fract(uv.y * 16.0)) / 16.0);
         }
         #endif
+        #ifdef BASKET_SHUFFLE
+        // basket weave (8 x 8 cells of 20 cm per repeat): each 40 cm block of 2 x 2 cells comes from a
+        // random block of the tile, so the weave never repeats
+        vec2 wfbBasket(vec2 uv) {
+          vec2 b = floor(uv * 4.0);
+          float h = fract(sin(dot(b, vec2(12.9898, 78.233))) * 43758.5453);
+          vec2 src = floor(vec2(fract(h * 3.7), fract(h * 9.1)) * 4.0);
+          return (src + fract(uv * 4.0)) * 0.25;
+        }
+        #endif
+        #ifdef DUST_SHUFFLE
+        // stone dust: each 1.5 m along the path samples a random window of the tile (ruts run along u
+        // and stay continuous because v is untouched)
+        vec2 wfbDust(vec2 uv) {
+          float c = floor(uv.x * 2.0);
+          float h = fract(sin(c * 12.9898 + floor(uv.y) * 78.233) * 43758.5453);
+          return vec2(uv.x + h * 7.31, uv.y);
+        }
+        #endif
         #ifdef SLABS
         // per-slab variant: one of the four slabs in the texture, mirrored at random (no visible repeat)
         vec4 wfbSlab(vec2 uv) {
@@ -926,16 +1069,16 @@ function injectGround(mat, opts) {
       )
       .replace(
         '#include <map_fragment>',
-        `${bias || slabs ? THREE.ShaderChunk.map_fragment.replace('texture2D( map, vMapUv )', mapSample) : '#include <map_fragment>'}
+        `${bias || slabs || shuf ? THREE.ShaderChunk.map_fragment.replace('texture2D( map, vMapUv )', mapSample) : '#include <map_fragment>'}
         #ifdef SLABS
         {
           // per-slab tone; a few replaced (newer, darker) and cracked slabs
           vec2 sid = floor(vMapUv * 2.0);
           float hs = fract(sin(dot(sid, vec2(12.9898, 78.233))) * 43758.5453);
           float hs2 = fract(hs * 7.31), hs3 = fract(hs * 17.3);
-          diffuseColor.rgb *= mix(0.8, 1.14, hs) * mix(vec3(1.04, 1.0, 0.94), vec3(0.96, 0.99, 1.04), hs2);
-          if (hs3 < 0.07) diffuseColor.rgb *= vec3(0.8, 0.82, 0.85);
-          else if (hs3 < 0.17) diffuseColor.rgb *= 1.0 - texture2D(uCrack, fract(vMapUv * 2.0) * 0.45 + sid * 0.31).r * 0.65;
+          diffuseColor.rgb *= mix(0.88, 1.1, hs) * mix(vec3(1.04, 1.0, 0.95), vec3(0.96, 0.99, 1.04), hs2);
+          if (hs3 < 0.06) diffuseColor.rgb *= vec3(0.84, 0.86, 0.88);
+          else if (hs3 < 0.13) diffuseColor.rgb *= 1.0 - texture2D(uCrack, fract(vMapUv * 2.0) * 0.45 + sid * 0.31).r * 0.5;
         }
         #endif
         {
@@ -952,6 +1095,8 @@ function injectGround(mat, opts) {
           float midF = 1.0 - smoothstep(0.08, 0.5, length(fwidth(wp)));
           diffuseColor.rgb *= mix(1.0, mix(${(1 - midVar).toFixed(3)}, ${(1 + midVar).toFixed(3)}, w3.r * 0.6 + w4.g * 0.4), midF);
           #ifdef BRICK
+            // macro layer (20-60 m): sun-faded vs. weathered darker areas, so the field never reads uniform
+            diffuseColor.rgb *= mix(vec3(0.88, 0.9, 0.93), vec3(1.08, 1.04, 1.0), texture2D(uWear, wp / 29.0 + vec2(0.37, 0.11)).g);
             diffuseColor.rgb *= mix(vec3(1.07, 0.97, 0.9), vec3(0.9, 0.97, 1.05), w4.r);
             diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.78, 0.8, 0.84) + vec3(0.03), smoothstep(0.62, 0.8, w3.b) * 0.5);
             // reset areas: rectangles of newer brick (utility cuts) and darker stained zones
@@ -960,8 +1105,8 @@ function injectGround(mat, opts) {
               float rh = fract(sin(dot(rc, vec2(41.3, 289.1))) * 15731.7);
               vec2 rf = fract(wp / vec2(3.7, 2.9));
               float rbox = step(0.12, rf.x) * step(rf.x, 0.78) * step(0.15, rf.y) * step(rf.y, 0.85);
-              if (rh < 0.08) diffuseColor.rgb *= mix(vec3(1.0), vec3(1.14, 0.98, 0.9), rbox);
-              else if (rh > 0.92) diffuseColor.rgb *= mix(vec3(1.0), vec3(0.76, 0.74, 0.76), rbox);
+              if (rh < 0.05) diffuseColor.rgb *= mix(vec3(1.0), vec3(1.1, 0.98, 0.92), rbox);
+              else if (rh > 0.95) diffuseColor.rgb *= mix(vec3(1.0), vec3(0.82, 0.8, 0.82), rbox);
             }
           #endif
           #ifdef GRASS
@@ -1024,7 +1169,10 @@ function injectGround(mat, opts) {
       )
       .replace(
         '#include <roughnessmap_fragment>',
-        `#include <roughnessmap_fragment>
+        `${dual ? THREE.ShaderChunk.roughnessmap_fragment.replace('vec4 texelRoughness = texture2D( roughnessMap, vRoughnessMapUv );', 'vec4 texelRoughness = mix( texture2D( roughnessMap, vRoughnessMapUv ), texture2D( roughnessMap, mat2(0.8, -0.6, 0.6, 0.8) * vRoughnessMapUv * 0.37 + 0.31 ), 0.5 );') : '#include <roughnessmap_fragment>'}
+        #ifdef DUAL_SAMPLE
+          roughnessFactor *= mix(0.86, 1.12, texture2D(uWear, vWPos.xz / 53.0 + vec2(0.21, 0.63)).g);
+        #endif
         #ifdef GRASS
           // turf scatters light: no dusty-concrete sheen when looking toward the sun
           roughnessFactor = max(roughnessFactor, 0.93);
@@ -1109,18 +1257,18 @@ export function createMaterials(ctx) {
     });
 
   const asphalt = std(asphaltSet, { color: new THREE.Color(0.78, 0.78, 0.8), normalScale: new THREE.Vector2(0.9, 0.9) });
-  injectGround(asphalt, { wear, crack, lane: true, wetUniform, macroTint: [0.7, 1.16], midVar: 0.17 });
+  injectGround(asphalt, { wear, crack, lane: true, wetUniform, macroTint: [0.7, 1.16], midVar: 0.17, dual: true });
   const dust = makeDustTexture(anisoHi);
   const path = new THREE.MeshStandardMaterial({ map: dust.map, normalMap: dust.normal, normalScale: new THREE.Vector2(1, 1), roughness: 0.95, metalness: 0 });
-  injectGround(path, { wear, crack, wetUniform, macroTint: [0.84, 1.1], crackAmt: 0, patchAmt: 0, puddles: 0.9, midVar: 0.12, bias: -0.5 });
+  injectGround(path, { wear, crack, wetUniform, macroTint: [0.84, 1.1], crackAmt: 0, patchAmt: 0, puddles: 0.9, midVar: 0.12, bias: -0.35, shuffle: 'dust' });
   const parking = std(asphaltSet, { color: new THREE.Color(0.7, 0.7, 0.72) });
-  injectGround(parking, { wear, crack, wetUniform, macroTint: [0.75, 1.12], patchAmt: 1.4 });
+  injectGround(parking, { wear, crack, wetUniform, macroTint: [0.75, 1.12], patchAmt: 1.4, dual: true });
   const brick = new THREE.MeshStandardMaterial({ map: pavers.map, normalMap: pavers.normal, normalScale: new THREE.Vector2(1, 1), roughness: 0.84, metalness: 0, color: new THREE.Color(1.02, 0.99, 0.98) });
-  injectGround(brick, { wear, crack, wetUniform, macroTint: [0.86, 1.1], crackAmt: 0, patchAmt: 0, puddles: 0.6, midVar: 0.12, brick: true, bias: -0.6, detail: asphaltSet.normalMap, shuffle: true });
+  injectGround(brick, { wear, crack, wetUniform, macroTint: [0.86, 1.1], crackAmt: 0, patchAmt: 0, puddles: 0.6, midVar: 0.12, brick: true, bias: -0.25, detail: asphaltSet.normalMap, shuffle: true });
   const plaza = new THREE.MeshStandardMaterial({ map: basket.map, normalMap: basket.normal, roughness: 0.84, metalness: 0, color: new THREE.Color(1.02, 0.98, 0.96) });
-  injectGround(plaza, { wear, crack, wetUniform, macroTint: [0.85, 1.1], crackAmt: 0, patchAmt: 0, puddles: 0.6, midVar: 0.12, brick: true, bias: -0.6, detail: asphaltSet.normalMap });
+  injectGround(plaza, { wear, crack, wetUniform, macroTint: [0.85, 1.1], crackAmt: 0, patchAmt: 0, puddles: 0.6, midVar: 0.12, brick: true, bias: -0.25, detail: asphaltSet.normalMap, shuffle: 'basket' });
   const concrete = new THREE.MeshStandardMaterial({ map: slabTex.map, normalMap: slabTex.normal, normalScale: new THREE.Vector2(0.9, 0.9), roughness: 0.9, metalness: 0, color: new THREE.Color(0.98, 0.97, 0.95) });
-  injectGround(concrete, { wear, crack, wetUniform, macroTint: [0.82, 1.1], crackAmt: 0.35, patchAmt: 0, puddles: 0.5, slabs: true, bias: -0.5, detail: asphaltSet.normalMap });
+  injectGround(concrete, { wear, crack, wetUniform, macroTint: [0.82, 1.1], crackAmt: 0.35, patchAmt: 0, puddles: 0.5, slabs: true, bias: -0.25, detail: asphaltSet.normalMap });
   const yard = std(concreteSet, { color: new THREE.Color(0.7, 0.68, 0.64) });
   injectGround(yard, { wear, crack, wetUniform, macroTint: [0.7, 1.1], crackAmt: 0.6, patchAmt: 0.5 });
   const cobble = std(cobbleSet, { color: new THREE.Color(1.12, 1.07, 1.02), normalScale: new THREE.Vector2(1.7, 1.7) });
@@ -1130,8 +1278,8 @@ export function createMaterials(ctx) {
   const terrain = std(grassSet, { color: new THREE.Color(0.7, 0.78, 0.62) });
   injectGround(terrain, { wear, crack, wetUniform, grass: true, macroTint: [0.7, 1.15], puddles: 0 });
   const curb = new THREE.MeshStandardMaterial({ map: curbGranite, roughness: 0.72, metalness: 0, color: new THREE.Color(1.08, 1.07, 1.04), vertexColors: true });
-  // gutter pan: lighter poured concrete in 1.5 m bays, read as a band against the asphalt
-  const gutter = new THREE.MeshStandardMaterial({ map: slabTex.map, normalMap: slabTex.normal, normalScale: new THREE.Vector2(0.8, 0.8), roughness: 0.88, metalness: 0, color: new THREE.Color(1.14, 1.12, 1.08), vertexColors: true });
+  // gutter pan: warm poured concrete in 1.5 m bays, a mid tone between the asphalt and the granite
+  const gutter = new THREE.MeshStandardMaterial({ map: slabTex.map, normalMap: slabTex.normal, normalScale: new THREE.Vector2(0.8, 0.8), roughness: 0.88, metalness: 0, color: new THREE.Color(1.02, 0.99, 0.94), vertexColors: true });
   injectGround(gutter, { wear, crack, wetUniform, macroTint: [0.82, 1.08], crackAmt: 0.3, patchAmt: 0, puddles: 1.0, midVar: 0.08, slabs: true, bias: -0.5 });
   const wall = new THREE.MeshStandardMaterial({ map: ashlar, roughness: 0.9, metalness: 0, vertexColors: true });
   const bridgeConcrete = new THREE.MeshStandardMaterial({ map: granite, color: new THREE.Color(0.9, 0.88, 0.84), roughness: 0.92 });
@@ -1141,7 +1289,7 @@ export function createMaterials(ctx) {
   const woodTex = makeWoodTexture(aniso);
   // soldier-course brick borders, tactile warning pads, soil / worn-turf bleed along path edges
   const soldier = new THREE.MeshStandardMaterial({ map: soldierTex.map, normalMap: soldierTex.normal, roughness: 0.84, metalness: 0, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -6 });
-  injectGround(soldier, { wear, crack, wetUniform, macroTint: [0.88, 1.08], crackAmt: 0, patchAmt: 0, puddles: 0.6, midVar: 0.1, brick: true, bias: -0.6 });
+  injectGround(soldier, { wear, crack, wetUniform, macroTint: [0.88, 1.08], crackAmt: 0, patchAmt: 0, puddles: 0.6, midVar: 0.1, brick: true, bias: -0.25 });
   const tactile = new THREE.MeshStandardMaterial({ map: tactileTex, roughness: 0.62, metalness: 0, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -6 });
   const bleed = new THREE.MeshStandardMaterial({ color: new THREE.Color(0.075, 0.06, 0.035), alphaMap: bleedTex, vertexColors: true, transparent: true, depthWrite: false, roughness: 1, metalness: 0, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -6 });
   const wood = new THREE.MeshStandardMaterial({ map: woodTex, roughness: 0.85, metalness: 0 });

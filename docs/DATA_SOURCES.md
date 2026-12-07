@@ -37,9 +37,12 @@ coordinate (42.3725 N, 71.0561 W), its `how` field in
 | `src/world/geo/buildings_guide.json` | 25 m grid of coverage and median/max real height, towers >= 60 m with real and game heights, vertical rule | ~91 KB |
 | `src/world/geo/transform.json` | projection, similarity, thin-plate-spline warp, anchors with residuals | ~9 KB |
 | `tools/geodata/report/discrepancies.json` | ranked discrepancies between `mapdata.js` and the reference | ~0.5 MB |
-| `tools/geodata/mapdata.proposed.js` (+ `.diff`) | proposed, **not applied** edits to `mapdata.js` | |
 
 These files contain no raw attributes, only geometry, names and the classes we derived.
+
+The report and the derived files describe `mapdata.js` as it was before the bridge re-aims (Charlestown
+Bridge to City Square, Harvard Bridge and Cambridge Mass Ave to MIT's west side). Those edits came from
+the report, and rerunning `tools/geodata/run.sh` measures the current map.
 
 ### Considered and not used
 

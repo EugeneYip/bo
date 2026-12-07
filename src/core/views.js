@@ -17,7 +17,7 @@ export const VIEWS = {
   commave_mall: { player: { x: -650, z: -60, heading: -1.5708 }, time: 16.8 },
   beaconhill_lane: { player: { x: -90, z: -230, heading: 1.5708 }, time: 15.0 },
   northend_street: { player: { x: 600, z: -470, heading: -0.8 }, time: 17.0 },
-  drive_boylston: { vehicle: { x: -300, z: 145, heading: -1.5708, model: 'sedan', speed: 12 }, time: 16.0 },
+  drive_boylston: { vehicle: { x: -300, z: 145, heading: -1.5708, model: 'sedan', speed: 12 }, time: 16.0, gameplay: { mission: 'job_sals', step: 1, seed: 7, timeLeft: 104 } },
   night_newbury: { player: { x: -560, z: 33, heading: -1.5708 }, time: 21.0 },
 
   // Landmark / postcard views (free camera)
@@ -35,7 +35,8 @@ export const VIEWS = {
   // Specialist-owned extra views: add yours ONLY inside your own section (keeps merges clean).
   // [layout] views
   layout_crosswalk: { camera: { pos: [-429, 1.7, 151], target: [-398, 0.4, 139.5], fov: 62 }, time: 15.8 },
-  layout_curb_close: { camera: { pos: [-419.5, 1.5, 150.4], target: [-410, 0.0, 147.9], fov: 60 }, time: 15.8 },
+  layout_curb_close: { camera: { pos: [-436.6, 1.35, 144.6], target: [-440.8, 0.05, 147.8], fov: 58 }, time: 15.8 },
+  layout_curb_drive: { camera: { pos: [-452, 2.4, 143.4], target: [-478, 0.2, 147.3], fov: 62 }, time: 15.8 },
   layout_treepit_close: { camera: { pos: [-428.6, 1.55, 151.7], target: [-431.75, 0.05, 148.95], fov: 60 }, time: 15.8 },
   layout_beacon_check: { camera: { pos: [80.4, 1.45, -231.6], target: [77.9, 0.1, -235.0], fov: 60 }, time: 16.3 },
   layout_common_check: { camera: { pos: [163, 1.7, -14], target: [140, 0.2, 5], fov: 62 }, time: 16.3 },
@@ -114,7 +115,7 @@ export const VIEWS = {
   menu_backbay: { camera: { pos: [-900, 4.3, -326], target: [-736, 85, 221], fov: 46 }, time: 17.3 },
   menu_statehouse: { camera: { pos: [52, 4.3, -27], target: [60, 22, -195], fov: 50 }, time: 16.6 },
   menu_harbor: { camera: { pos: [1058, 7.7, -137], target: [810, 56, -287], fov: 46 }, time: 17.1 },
-  menu_zakim: { camera: { pos: [12, 4.8, -730], target: [406, 62, -541], fov: 50 }, time: 17.4 },
+  menu_zakim: { camera: { pos: [-5, 5.2, -766], target: [417, 63, -694], fov: 50 }, time: 18.75 },
   menu_longfellow: { camera: { pos: [-466, 4.7, -518], target: [-155, 39, -328], fov: 48 }, time: 17.5 },
   // [/ui]
   // [gameplay] views
@@ -123,7 +124,7 @@ export const VIEWS = {
     gameplay: { mission: 'welcome_home', step: 0, say: [['Dot (on the phone)', "Hon? It's Dot. You out of Park Street yet? Ten years — I can't believe it."]] },
   },
   // walking up to Dot (on the phone) on the Frog Pond path; the objective ring sits at her feet
-  gp_marker: { player: { x: 89.5, z: 13.5, heading: 0.35 }, time: 16.4, gameplay: { mission: 'welcome_home', step: 0 } },
+  gp_marker: { player: { x: 89.8, z: 5.8, heading: 0.68 }, time: 16.4, gameplay: { mission: 'welcome_home', step: 0 } },
   gp_drive: {
     vehicle: { x: 241, z: -12, heading: 0, model: 'sedan', speed: 12 }, player: { x: 241, z: -12, heading: 0 }, time: 16.8,
     gameplay: { mission: 'back_bay', step: 1, say: [['Dot', "Left on Boylston. And use your blinker, this isn't a demolition derby."]] },
@@ -135,21 +136,29 @@ export const VIEWS = {
   gp_coffee: { player: { x: 242.5, z: 2, heading: -1.57 }, time: 16.4, gameplay: { mission: 'coffee_run', step: 0, shopMenu: 'tremont_coffee' } },
   gp_transit: { player: { x: 202, z: -127, heading: 2.4 }, time: 16.4, gameplay: { transitMenu: 'park_street' } },
   gp_race: {
-    vehicle: { x: -217.6, z: -363.1, heading: 2.726, model: 'hatch', speed: 22 }, player: { x: -217.6, z: -363.1, heading: 2.726 }, time: 17.4,
-    gameplay: { mission: 'storrow_sprint', step: 3, raceClock: 7.4, clearDialogue: true },
+    vehicle: { x: -222.5, z: -352.1, heading: 2.726, model: 'hatch', speed: 22 }, player: { x: -222.5, z: -352.1, heading: 2.726 }, time: 17.4,
+    gameplay: { mission: 'storrow_sprint', step: 3, raceClock: 8.5, clearDialogue: true },
   },
   gp_duck: {
     player: { x: -80, z: -532, heading: 0 }, time: 17.8,
     gameplay: { mission: 'duck_tour', step: 1, rideAt: 0.36, clearDialogue: true, say: [['Dot', 'Coming up on the Longfellow Bridge. See the towers? Everybody calls them the salt and pepper shakers.']] },
   },
   gp_medallion: {
-    // a bronze trail plaque (medal_30) in the brick sidewalk of a sunny Beacon Hill street, the
-    // player strolling toward it past gas lamps and rowhouse stoops
-    player: { x: -111.4, z: -233.8, heading: -1.5708 }, time: 15.0,
-    camera: { pos: [-105.0, 0.95, -232.5], target: [-112.5, 0.4, -234.6], fov: 48 },
+    // play camera with the HUD: the player has just stepped past a bronze trail plaque (medal_30)
+    // set in a granite stone in Mount Vernon Street's brick sidewalk; it sits in the foreground,
+    // between camera and player, with the pickup prompt pinned above it
+    player: { x: -108.3, z: -235.02, heading: 1.5708 }, time: 15.0,
     gameplay: {},
   },
   // [/gameplay]
+  // [geodata] views (bridge re-aims: ground-level approaches at driver eye height, plus aerials)
+  geo_harvard_south: { camera: { pos: [-1196, 1.5, -185], target: [-1149, 5, -417], fov: 60 }, time: 16.0 },
+  geo_harvard_north: { camera: { pos: [-1093, 1.5, -640], target: [-1148, 5, -419], fov: 60 }, time: 16.0 },
+  geo_charlestown_south: { camera: { pos: [478, 1.5, -470], target: [497, 4, -680], fov: 60 }, time: 16.0 },
+  geo_charlestown_north: { camera: { pos: [282, 1.5, -862], target: [430, 5, -757], fov: 60 }, time: 16.0 },
+  geo_charlestown_aerial: { camera: { pos: [640, 190, -470], target: [400, 0, -760], fov: 55 }, time: 15.5 },
+  geo_harvard_aerial: { camera: { pos: [-980, 230, -290], target: [-1150, 0, -560], fov: 55 }, time: 15.5 },
+  // [/geodata]
 };
 
 export const DEFAULT_SHOT_VIEWS = ['spawn', 'newbury_shops', 'statehouse', 'downtown_skyline', 'drive_boylston', 'night_newbury'];

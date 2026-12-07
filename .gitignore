@@ -1,10 +1,11 @@
-node_modules/
+node_modules
 dist/
 .shots/
 *.log
 .DS_Store
 .vite/
 .claude/
+.qa/
 __pycache__/
 *.pyc
 # geodata: raw downloads live outside the repo; never commit them

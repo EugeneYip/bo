@@ -112,22 +112,36 @@ const TALL_SHADOW = new Set(['acorn', 'gaslamp', 'signalPole', 'signalArm', 'uti
 const CONTACT = {
   bench: 1.15, compactor: 1.35, compactorBlue: 1.35, mailbox: 1.5, newsrowA: 1.15, newsrowB: 1.15, planter: 1.1, cafeTable: 1.5,
   aframe: 1.4, hydrant: 1.7, trashBags: 1.15, fireAlarm: 1.7, paystation: 1.4, bikeKiosk: 1.2,
+  bikeHoop: 1.3, bike: 0.95, dockPost: 1.5, cafeChair: 1.25, meter: 2.2, statue: 1.15,
 };
+// tall, thin occluders that dither out between the camera and the player (bins, benches and
+// other low furniture never do)
+const FADE_LAYERS = new Set(['acorn', 'gaslamp', 'signalPole', 'signPost', 'namePost', 'utilityPole', 'utilityPoleT', 'pylon', 'bollard', 'fencePost']);
 let _contactMat = null;
 function contactMaterial() {
   if (_contactMat) return _contactMat;
+  // contact occlusion hugging the footprint (a rectangle about 0.68 of the quad): dense
+  // at the base line, gone within a few centimeters to a couple of decimeters outside it
+  const N = 128;
   const c = document.createElement('canvas');
-  c.width = c.height = 64;
+  c.width = c.height = N;
   const g = c.getContext('2d');
-  const grd = g.createRadialGradient(32, 32, 4, 32, 32, 32);
-  grd.addColorStop(0, 'rgba(255,255,255,1)');
-  grd.addColorStop(0.45, 'rgba(255,255,255,0.75)');
-  grd.addColorStop(1, 'rgba(255,255,255,0)');
-  g.fillStyle = grd;
-  g.fillRect(0, 0, 64, 64);
+  const img = g.createImageData(N, N);
+  for (let j = 0; j < N; j++) {
+    for (let i = 0; i < N; i++) {
+      const px = Math.abs((i + 0.5) / N - 0.5), pz = Math.abs((j + 0.5) / N - 0.5);
+      const qx = Math.max(px - 0.34, 0), qz = Math.max(pz - 0.34, 0);
+      const d = Math.hypot(qx, qz); // distance outside a rectangle with rounded outer corners
+      const a = Math.pow(1 - Math.min(1, d / 0.15), 1.8);
+      const o = (j * N + i) * 4;
+      img.data[o] = img.data[o + 1] = img.data[o + 2] = Math.round(255 * a);
+      img.data[o + 3] = 255;
+    }
+  }
+  g.putImageData(img, 0, 0);
   const tex = new THREE.CanvasTexture(c);
   _contactMat = new THREE.MeshBasicMaterial({
-    color: 0x000000, transparent: true, opacity: 0.5, alphaMap: tex, depthWrite: false, fog: false,
+    color: 0x000000, transparent: true, opacity: 0.42, alphaMap: tex, depthWrite: false, fog: false,
     polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2, name: 'prop-contact',
   });
   return _contactMat;
@@ -157,6 +171,7 @@ export async function createProps(ctx, onProgress = () => {}) {
     base: createPropMaterial({ name: 'prop' }),
     state: createPropMaterial({ state: true, name: 'prop-signal' }),
     glass: createPropMaterial({ transparent: true, name: 'prop-glass' }),
+    pole: createPropMaterial({ fade: true, name: 'prop-pole' }),
     sign: createSignMaterial(atlas.texture),
     panel: createPanelMaterial(atlas.texture),
     pool: createLightPoolMaterial(),
@@ -175,7 +190,7 @@ export async function createProps(ctx, onProgress = () => {}) {
     const layer = new PropLayer({
       name: key,
       lods,
-      material: o.glass ? mats.glass : o.state ? mats.state : mats.base,
+      material: o.glass ? mats.glass : o.state ? mats.state : FADE_LAYERS.has(key) ? mats.pole : mats.base,
       maxDist: far,
       attrs: o.state ? { iState: 1 } : null,
       castShadow: o.shadow ?? true,
@@ -219,8 +234,10 @@ export async function createProps(ctx, onProgress = () => {}) {
       if (!g.boundingBox) g.computeBoundingBox();
       const bb = g.boundingBox;
       const lx = (bb.min.x + bb.max.x) / 2, lz = (bb.min.z + bb.max.z) / 2;
-      const sx = (bb.max.x - bb.min.x) * f, sz = (bb.max.z - bb.min.z) * f;
+      const sx = Math.max(0.32, (bb.max.x - bb.min.x) * f), sz = Math.max(0.32, (bb.max.z - bb.min.z) * f);
+      L.contactOf = new Int32Array(L.count);
       for (let i = 0; i < L.count; i++) {
+        L.contactOf[i] = layer.count;
         const e = L.mats.subarray(i * 16, i * 16 + 16);
         const rot = Math.atan2(e[8], e[10]);
         const kx = Math.hypot(e[0], e[1], e[2]), kz = Math.hypot(e[8], e[9], e[10]); // instance scale
@@ -350,6 +367,8 @@ export async function createProps(ctx, onProgress = () => {}) {
     atlas,
     signals,
     lamps: plan.lamps,
+    /** placement check: props found in drive lanes (knockables are dropped, static ones counted) */
+    laneAudit: plan.laneAudit,
     physics,
     obstaclesNear: queries.obstaclesNear,
     /** Posted speed limit (mph) of the road nearest (x, z): 25 on city streets (Boston default). */
@@ -371,6 +390,10 @@ export async function createProps(ctx, onProgress = () => {}) {
     lateUpdate() {
       const night = ctx.sky?.nightFactor ?? 0;
       PROP_UNIFORMS.uNight.value = night;
+      // globes switch on as the sun drops below about 7 degrees and are fully lit just after sunset
+      const sunEl = ctx.sky?.sunDir ? (Math.asin(Math.max(-1, Math.min(1, ctx.sky.sunDir.y))) * 180) / Math.PI : 90;
+      const dusk = 1 - THREE.MathUtils.smoothstep(sunEl, -1.5, 7);
+      PROP_UNIFORMS.uLamp.value = Math.max(night, dusk * 0.85);
       PROP_UNIFORMS.uTime.value = ctx.engine.time;
       // occluder fade toward the followed player/vehicle (third-person boom only)
       const f = ctx.focus;
