@@ -330,7 +330,12 @@ async function pageAudit(o) {
     if (!shape) shapes.set(key, (shape = new RAPIER.Cuboid(hwBox, 1.6, Math.max(0.3, S.hl))));
     const a = Math.atan2(S.tx, S.tz);
     const rot = { x: 0, y: Math.sin(a / 2), z: 0, w: Math.cos(a / 2) };
-    world.intersectionsWithShape({ x: S.x, y: ybase + 1.9, z: S.z }, rot, shape, (c) => {
+    // the box is not pitched: on a ramp lift it by grade x half-length so its ends stay above the deck
+    const P0 = samples[si - 1] && samples[si - 1].lane === S.lane ? samples[si - 1] : S;
+    const P1 = samples[si + 1] && samples[si + 1].lane === S.lane ? samples[si + 1] : S;
+    const run = Math.hypot(P1.x - P0.x, P1.z - P0.z);
+    const lift = run > 0.1 ? Math.min(1, (Math.abs(P1.yE - P0.yE) / run) * Math.max(0.3, S.hl)) : 0;
+    world.intersectionsWithShape({ x: S.x, y: ybase + 1.9 + lift, z: S.z }, rot, shape, (c) => {
       const ci = colInfo(c);
       if (ci.phase === 'vehicles' || ci.phase === 'characters' || ci.phase === 'gameplay' || ci.phase === 'runtime') return true;
       const ob = { si, h: c.handle };
