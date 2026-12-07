@@ -512,6 +512,10 @@
 @keyframes wfSheen { 0% { left: -45%; } 55%, 100% { left: 110%; } }
 .capture .wf-pi.on::after, .capture .wf-pi:focus::after { animation: none; left: 58%; }
 .wf-pause-foot { padding-top: 1.2em; }
+/* data credits: present and legible, never loud */
+.wf-credit { margin: 0; font: 500 max(var(--fmin), 0.74em)/1.35 var(--text); letter-spacing: 0.01em; color: rgba(243, 234, 215, 0.56); }
+.wf-pause-foot .wf-credit { margin-top: 1.1em; max-width: 24em; }
+.wf-map-side .wf-credit { margin-top: -0.3em; }
 .wf-pause-foot .hint { display: flex; flex-wrap: wrap; gap: 0.6em 1.3em; font: 500 max(var(--fmin), 0.95em)/1 var(--text); color: rgba(243, 234, 215, 0.9); }
 .wf-pause-foot .hint span { display: inline-flex; align-items: center; gap: 0.45em; }
 .wf-pause-foot .wf-key { font-size: 0.95em; margin: 0; }

@@ -56,7 +56,7 @@ export function createProgress(ctx) {
       const catalog = Array.isArray(cat) && cat.length ? cat : FALLBACK_CHAPTERS;
       const story = catalog === cat ? cat.filter((m) => (m.kind ? m.kind === 'story' : (m.district || 'Story') === 'Story')) : catalog;
       const counts = ctx.missions?.counts;
-      const mTotal = ext?.total ?? counts?.story ?? story.length;
+      const mTotal = counts?.story ?? ext?.total ?? story.length;
       const fromCat = catalog === cat ? story.filter((m) => m.status === 'complete').length : 0;
       const mDone = Math.min(mTotal, ext?.done ?? Math.max(fromCat, sets.missions.size));
       const col = ctx.missions?.collectibles || ctx.collectibles;
