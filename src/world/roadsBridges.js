@@ -147,6 +147,8 @@ export function buildBridges(g, bat) {
     if (D >= 3) {
       const span = e.length > 300 ? 42 : 34;
       for (let s = span / 2; s < cc[cc.length - 1] - 6; s += span) {
+        // no intermediate piers under a cable-stayed main span
+        if (e.bridge.flat && s0 + s > e.bridge.flat[0] - 4 && s0 + s < e.bridge.flat[1] + 4) continue;
         let k = 1;
         while (k < cc.length - 1 && cc[k] < s) k++;
         const t = (s - cc[k - 1]) / (cc[k] - cc[k - 1] || 1);

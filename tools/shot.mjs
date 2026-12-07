@@ -11,6 +11,7 @@ import { createServer } from 'vite';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { acquireBrowserSlot } from './slots.mjs';
 
 // Playwright is pre-installed globally in this environment; resolve it via CommonJS (honours NODE_PATH).
 const require = createRequire(import.meta.url);
@@ -38,6 +39,8 @@ if (!base) {
   base = server.resolvedUrls.local[0];
 }
 
+// Machine-wide cap on concurrent headless browsers (each ~2.3 GB); see tools/slots.mjs.
+const releaseSlot = await acquireBrowserSlot({ label: `shot ${path.relative(root, out)}` });
 const browser = await chromium.launch({
   args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist', '--disable-gpu-sandbox'],
 });
@@ -102,4 +105,5 @@ if (report.errors.length || consoleErrors.length) {
 }
 console.log(`load ${report.loadMs}ms → ${out}`);
 await browser.close();
+releaseSlot();
 if (server) await server.close();
