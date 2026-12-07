@@ -429,9 +429,11 @@ export function createPost(ctx) {
     const overcast = ctx.sky.weather?.overcast ?? 0;
     // strongest with a low sun in front of the camera; gone at night, overcast, or sun behind
     const k = THREE.MathUtils.smoothstep(facing, 0.05, 0.45) * THREE.MathUtils.smoothstep(el, -1.5, 2) * (1 - THREE.MathUtils.smoothstep(el, 25, 55) * 0.6) * (1 - n) * (1 - Math.min(1, overcast * 1.4));
-    shaftU.get('uStrength').value = k;
-    if (k <= 0) return;
+    if (k <= 0) return void (shaftU.get('uStrength').value = 0);
     _sv.copy(camera.position).addScaledVector(sd, 1000).project(camera);
+    // a sun just outside the frame must not leave a glow blob (a ghost) pinned to the frame edge
+    const off = Math.max(Math.abs(_sv.x), Math.abs(_sv.y)) - 1;
+    shaftU.get('uStrength').value = k * (1 - THREE.MathUtils.smoothstep(off, -0.15, 0.3));
     shaftU.get('uSunUv').value.set(_sv.x * 0.5 + 0.5, _sv.y * 0.5 + 0.5);
     shaftU.get('uAspect').value = camera.aspect;
     const ty = Math.tan(THREE.MathUtils.degToRad(camera.fov) * 0.5), tx = ty * camera.aspect;

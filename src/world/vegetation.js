@@ -1119,9 +1119,17 @@ void main() {`)
 	vec3 lawn = mix(vec3(0.1, 0.225, 0.048), vec3(0.2, 0.235, 0.075), smoothstep(0.45, 0.72, ln1) * 0.75);
 	lawn = mix(lawn, vec3(0.045, 0.115, 0.03), smoothstep(0.55, 0.8, ln2) * 0.5);
 	lawn *= 0.86 + 0.28 * ln3;
-	// mowing stripes
+	// big, soft drifts of lighter and darker turf (wear, drainage, shade): the far field never reads
+	// as one flat green plane
+	float ln0 = texture2D(tLawnNoise, lw * 0.0017 + 0.27).r;
+	lawn *= 0.84 + 0.32 * smoothstep(0.25, 0.75, ln0);
+	// faint mowing stripes, gone with distance (they read as hard bands across a far lawn)
+	float lawnD = length(cameraPosition - vLawnW);
 	float stripe = smoothstep(0.42, 0.58, abs(fract(dot(lw, vec2(0.83, 0.56)) / 10.0) * 2.0 - 1.0));
-	lawn *= mix(0.92, 1.08, stripe);
+	lawn *= mix(1.0, mix(0.96, 1.04, stripe), 1.0 - smoothstep(25.0, 90.0, lawnD));
+	// grazing sheen: seen low across a lawn, the blade sides and tips lift and cool the colour
+	float lawnG = 1.0 - abs(normalize(cameraPosition - vLawnW).y);
+	lawn = mix(lawn, lawn * vec3(1.2, 1.22, 1.15) + vec3(0.012, 0.016, 0.01), lawnG * lawnG * lawnG * 0.6);
 	// fallen leaves scattered on the turf
 	float lleaf = smoothstep(0.62, 0.74, texture2D(tLawnNoise, lw * 0.85 + 0.13).b * (0.6 + ln1 * 0.8));
 	lawn = mix(lawn, mix(vec3(0.36, 0.1, 0.025), vec3(0.42, 0.24, 0.04), ln3), lleaf * 0.55);
@@ -1198,6 +1206,11 @@ void main() {`)
 const LITTER = ['#c8641e', '#9c3b1a', '#d9a52a', '#7a4a26', '#b8481f', '#a8561c'].map((h) => new THREE.Color(h));
   const isStreetTree = new Set(trees.filter((t) => t.street));
 
+  function nearTrunk(x, z) {
+    const list = treeGrid.get(Math.floor(x / TG) * 100003 + Math.floor(z / TG));
+    if (list) for (const t of list) if ((t.x - x) * (t.x - x) + (t.z - z) * (t.z - z) < 2.6) return true;
+    return false;
+  }
   function rebuildCover(focus) {
     lastCover.copy(focus);
     let gi = 0, li = 0;
@@ -1213,7 +1226,9 @@ const LITTER = ['#c8641e', '#9c3b1a', '#d9a52a', '#7a4a26', '#b8481f', '#a8561c'
           if (surfaceAt(mx, mz) !== 'grass' && surfaceAt(mx + 1.2, mz + 1.2) !== 'grass') continue;
         } else if (!coverParks.some((p) => pointInPoly(mx, mz, p.poly))) continue;
         // dense right around the player, thinning out quickly (the lawn tint carries the distance)
-        const n = dc < 7 ? 90 : dc < 12 ? 48 : dc < 18 ? 22 : 9;
+        // (mown park turf: the lawn shader carries the open field, blade clumps stay short and
+        // sparse there; taller, unmown fringes only along paths, paving and around tree trunks)
+        const n = dc < 7 ? 70 : dc < 12 ? 36 : dc < 18 ? 16 : 7;
         for (let i = 0; i < n && gi < coverCap; i++) {
           const x = (cx + hash2(cx * 31 + i, cz, 11)) * CELL, z = (cz + hash2(cx, cz * 31 + i, 12)) * CELL;
           if (surfaceAt ? surfaceAt(x, z) !== 'grass' : inWater(x, z) || roads.clearance(x, z) < 0.3 || PATHS.some((p) => distToSegment(x, z, p[0], p[1]) < 1.6)) continue;
@@ -1222,6 +1237,9 @@ const LITTER = ['#c8641e', '#9c3b1a', '#d9a52a', '#7a4a26', '#b8481f', '#a8561c'
           let edge = 1;
           if (surfaceAt) for (const [ox, oz] of EDGE_TAPS) if (surfaceAt(x + ox, z + oz) !== 'grass') edge -= 0.3;
           if (edge < 1 && hash2(cx + 5 * i, cz - 2 * i, 22) > edge + 0.15) continue;
+          const fringe = edge < 1 || nearTrunk(x, z);
+          if (!fringe && hash2(cx * 13 + i, cz * 7 - i, 23) > 0.42) continue;
+          const mownH = fringe ? 1 : 0.3 + hash2(cx - 7 * i, cz + 3 * i, 24) * 0.12;
           const sc = (0.75 + hash2(cx + i, cz - i, 13) * 0.6) * (dc < 10 ? 1 : 1.12) * (0.35 + 0.65 * fadeOut) * (0.55 + 0.45 * Math.max(edge, 0));
           // no two clumps alike: random heading, tilt, mirroring and footprint stretch
           _e.set((hash2(i, cz, 17) - 0.5) * 0.4, hash2(cx - i, cz + i, 14) * TAU, (hash2(cx, i, 18) - 0.5) * 0.4, 'YXZ');
@@ -1229,7 +1247,7 @@ const LITTER = ['#c8641e', '#9c3b1a', '#d9a52a', '#7a4a26', '#b8481f', '#a8561c'
           const mir = hash2(cx + 3 * i, cz, 19) < 0.5 ? -1 : 1, st = 0.7 + hash2(cz, cx + i, 20) * 0.7;
           // farther clumps get broader, softer blades (thin sub-pixel blades alias into spikes)
           const wb = 1 + THREE.MathUtils.smoothstep(dc, 8, 22) * 0.8;
-          _m.compose(_v1.set(x, groundY(x, z) + 0.01, z), _q, _v2.set(sc * st * mir * wb, sc * (0.55 + hash2(i, cx, 15) * 0.6), (sc / st) * wb));
+          _m.compose(_v1.set(x, groundY(x, z) + 0.01, z), _q, _v2.set(sc * st * mir * wb, sc * (0.55 + hash2(i, cx, 15) * 0.6) * mownH, (sc / st) * wb));
           grassIM.setMatrixAt(gi, _m);
           // patchy turf: drier straw clumps in sunny patches, lush deep green in others
           const dry = hash2(cx * 7 + i, cz * 3, 16), patch = hash2(Math.floor(x / 5), Math.floor(z / 5), 21);

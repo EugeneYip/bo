@@ -91,7 +91,7 @@ float hash13(vec3 p) {
 
 vec3 horizonFog(vec3 dir) {
 	float mu = max(dot(dir, uSunDir), 0.0);
-	return uHorizon + uHorizonSun * (pow(mu, 4.0) * 0.42 + pow(mu, 32.0) * 1.2);
+	return uHorizon + uHorizonSun * (pow(mu, 4.0) * 0.3 + pow(mu, 32.0) * 1.2);
 }
 
 // fair-weather cumulus / stratocumulus layer; returns rgb (premultiplied) + alpha.
@@ -277,12 +277,12 @@ void main() {
 	// sun disc with limb darkening + tight aureole
 	float sunR = 0.0085;
 	float sd = acos(clamp(cosSun, -1.0, 1.0));
-	float disc = smoothstep(sunR, sunR * 0.85, sd);
+	float disc = smoothstep(sunR * 1.2, sunR * 0.6, sd);
 	float limb = sqrt(max(0.0, 1.0 - (sd / sunR) * (sd / sunR)));
 	col += uSunDisc * disc * (0.45 + 0.55 * limb) * (1.0 - uOvercast);
-	col += uSunDisc * 0.0025 * exp(-sd * 90.0) * (1.0 - uOvercast);
+	col += uSunDisc * 0.0075 * exp(-sd * 90.0) * (1.0 - uOvercast);
 	// soft halo: the sky brightens broadly around the sun (forward scattering by haze)
-	col += uSunDisc * (0.00045 * exp(-sd * 16.0) + 0.00009 * exp(-sd * 4.5)) * (1.0 - uOvercast * 0.7);
+	col += uSunDisc * (0.00225 * exp(-sd * 16.0) + 0.00045 * exp(-sd * 4.5)) * (1.0 - uOvercast * 0.7);
 	// stars
 	if (uStars > 0.001 && dir.y > 0.0) col += stars(dir) * uStars * smoothstep(0.0, 0.25, dir.y);
 	// moon disc
@@ -316,7 +316,7 @@ void main() {
 
 	#ifdef ENV_MODE
 	// image-based lighting: a little toward neutral, open shade keeps a cool sky-blue fill (never brown)
-	col = mix(col, vec3(dot(col, vec3(0.2126, 0.7152, 0.0722))), 0.24);
+	col = mix(col, vec3(dot(col, vec3(0.2126, 0.7152, 0.0722))), 0.3);
 	#endif
 	if (dir.y < 0.0) {
 		#ifdef ENV_MODE

@@ -491,7 +491,7 @@ export function createSky(ctx) {
     const horizonFade = smooth(elDeg, -1.2, 1.5);
     const sunI = SUN_E * Tl * exposure * horizonFade * Math.max(0.04, 1 - W.overcast * 1.05);
     api.sunColor.copy(sunCol).multiplyScalar(sunI);
-    uniforms.uSunDisc.value.setRGB(T[0], T[1], T[2]).multiplyScalar(SUN_E * exposure * 150 * horizonFade);
+    uniforms.uSunDisc.value.setRGB(T[0], T[1], T[2]).multiplyScalar(SUN_E * exposure * 30 * horizonFade); // (a bright, soft disc: not a clipped sprite that smears the bloom)
 
     // moon light
     const moonUp = smooth(api.moonDir.y, -0.02, 0.15);
