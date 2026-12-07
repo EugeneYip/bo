@@ -163,23 +163,25 @@ export const TYPE_IDS = Object.keys(TYPES);
  * some burgundy / green / beige, the occasional bright colour). [rgb, weight, metallic chance]
  */
 export const CITY_PALETTE = [
-  [[0.84, 0.85, 0.86], 13, 0.3], // white
-  [[0.93, 0.93, 0.91], 5, 0.0], // bright white
-  [[0.56, 0.58, 0.61], 12, 1.0], // silver
-  [[0.42, 0.44, 0.47], 6, 1.0], // light grey metallic
-  [[0.2, 0.21, 0.23], 9, 0.9], // dark grey
-  [[0.035, 0.037, 0.042], 12, 0.6], // black
-  [[0.04, 0.07, 0.17], 8, 0.9], // dark blue
-  [[0.1, 0.18, 0.36], 4, 0.8], // mid blue
-  [[0.27, 0.035, 0.05], 6, 0.9], // burgundy
-  [[0.06, 0.13, 0.1], 3, 0.8], // dark green
-  [[0.46, 0.41, 0.33], 3, 0.7], // beige / champagne
-  [[0.17, 0.12, 0.09], 2, 0.8], // brown
-  [[0.6, 0.05, 0.05], 4, 0.4], // red
-  [[0.85, 0.4, 0.06], 1, 0.3], // orange
+  [[0.84, 0.85, 0.86], 7, 0.3], // white
+  [[0.93, 0.93, 0.91], 3, 0.0], // bright white
+  [[0.56, 0.58, 0.61], 7, 1.0], // silver
+  [[0.42, 0.44, 0.47], 5, 1.0], // light grey metallic
+  [[0.2, 0.21, 0.23], 8, 0.9], // dark grey
+  [[0.035, 0.037, 0.042], 11, 0.6], // black
+  [[0.04, 0.07, 0.17], 9, 0.9], // dark blue
+  [[0.1, 0.18, 0.36], 7, 0.8], // mid blue
+  [[0.27, 0.035, 0.05], 8, 0.9], // burgundy
+  [[0.06, 0.13, 0.1], 5, 0.8], // dark green
+  [[0.46, 0.41, 0.33], 4, 0.7], // beige / champagne
+  [[0.17, 0.12, 0.09], 3, 0.8], // brown
+  [[0.6, 0.05, 0.05], 6, 0.4], // red
+  [[0.85, 0.4, 0.06], 2, 0.3], // orange
   [[0.92, 0.72, 0.08], 1, 0.2], // yellow
-  [[0.22, 0.45, 0.66], 2, 0.6], // sky blue
-  [[0.34, 0.5, 0.24], 1, 0.4], // green
+  [[0.22, 0.45, 0.66], 4, 0.6], // sky blue
+  [[0.34, 0.5, 0.24], 2, 0.4], // green
+  [[0.04, 0.26, 0.28], 3, 0.8], // teal
+  [[0.2, 0.06, 0.2], 2, 0.9], // plum
 ];
 const PALETTE_TYPES = new Set(['sedan', 'hatch', 'suv', 'pickup']);
 /**
@@ -200,13 +202,13 @@ export function pickPaint(rng, type, avoid = null) {
     let r = rng.next() * PALETTE_W;
     idx = 0;
     while (idx < CITY_PALETTE.length - 1 && r > CITY_PALETTE[idx][1]) r -= CITY_PALETTE[idx++][1];
-    const k = `p${idx}`;
+    const k = idx <= 3 ? 'pL' : `p${idx}`; // white / silver / light grey read alike: one family
     if (!avoid || (Array.isArray(avoid) ? !avoid.includes(k) : k !== avoid)) break;
   }
   const [c, , mc] = CITY_PALETTE[idx];
   const jit = rng.float(0.92, 1.06);
   const metal = rng.bool(mc) ? rng.float(0.45, 0.8) : rng.float(0, 0.08);
-  return { paint: [Math.min(1, c[0] * jit), Math.min(1, c[1] * jit), Math.min(1, c[2] * jit), metal], key: `p${idx}` };
+  return { paint: [Math.min(1, c[0] * jit), Math.min(1, c[1] * jit), Math.min(1, c[2] * jit), metal], key: idx <= 3 ? 'pL' : `p${idx}` };
 }
 const PALETTE_W = CITY_PALETTE.reduce((a, c) => a + c[1], 0);
 /** Traffic mix weights (bus/duck/van are added by the traffic system with their own rules). */
