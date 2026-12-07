@@ -370,8 +370,44 @@ export function createVehicles(ctx) {
     } else car.groundY = ctx.world?.groundHeight ? ctx.world.groundHeight(t.x, t.z) : 0;
   }
 
+  // [perf] render interpolation for the player's car: the body moves in 60 Hz steps, frames come
+  // at any rate, so frames with 0 or 2 steps made the car (and the chase camera) judder. Render
+  // lerp(previous step, latest step, engine.alpha) instead.
+  const interp = { car: null, p: new THREE.Vector3(), c: new THREE.Vector3(), pq: new THREE.Quaternion(), cq: new THREE.Quaternion() };
+  function recordStep() {
+    const car = vs.current;
+    if (!car || !car.body || car.body.mode !== 'drive') {
+      interp.car = null;
+      return;
+    }
+    const t = car.body.body.translation(), r = car.body.body.rotation();
+    if (interp.car !== car || Math.abs(t.x - interp.c.x) + Math.abs(t.z - interp.c.z) > 6) {
+      interp.car = car;
+      interp.c.set(t.x, t.y, t.z);
+      interp.cq.set(r.x, r.y, r.z, r.w);
+    }
+    interp.p.copy(interp.c);
+    interp.pq.copy(interp.cq);
+    interp.c.set(t.x, t.y, t.z);
+    interp.cq.set(r.x, r.y, r.z, r.w);
+  }
+  function applyInterp(car) {
+    if (interp.car !== car) return;
+    const a = Math.max(0, Math.min(1, ctx.engine.alpha ?? 1));
+    if (a >= 0.999) return;
+    _v.lerpVectors(interp.p, interp.c, a);
+    car.x = _v.x;
+    car.y = _v.y;
+    car.z = _v.z;
+    car.quat.slerpQuaternions(interp.pq, interp.cq, a);
+    car.matrix.compose(_v, car.quat, _s1);
+    _v2.set(0, 0, -1).applyQuaternion(car.quat);
+    car.yaw = Math.atan2(-_v2.x, -_v2.z);
+  }
+
   const system = {
     name: 'vehicles',
+    postPhysics: recordStep,
     fixedUpdate(dt) {
       simTime += dt;
       const car = vs.current;
@@ -394,6 +430,7 @@ export function createVehicles(ctx) {
       for (const c of cars) if (c.body && c.body.mode === 'parked' && !c.body.body.isSleeping()) syncFromBody(c);
       if (car) {
         syncFromBody(car);
+        applyInterp(car);
         const b = car.body;
         car.speedMph = Math.abs(car.speed) * 2.23694;
         // camera heading: blend toward the travel direction when sliding forward
