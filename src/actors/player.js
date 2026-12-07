@@ -66,10 +66,25 @@ export function buildPlayerMesh(gen) {
   mesh.updateMatrixWorld(true);
   const skeleton = new THREE.Skeleton(bones);
   mesh.bind(skeleton);
-  mesh.castShadow = true;
   mesh.receiveShadow = true;
   mesh.frustumCulled = false;
-  return { mesh, bones, rig, material: mat, uniforms: mat.userData.uniforms };
+  // Shadow caster: a crowd-LOD1 copy (~5k tris instead of ~93k) skinned to the same skeleton, drawn
+  // only by the sun's shadow cascades (layer 5), like the crowd's shadow proxies in crowd.js.
+  mesh.castShadow = !(gen.shadowBody && gen.shadowHead);
+  let shadow = null;
+  if (!mesh.castShadow) {
+    shadow = new THREE.SkinnedMesh(mergeGeometries([gen.shadowBody, gen.shadowHead]), mat);
+    gen.shadowBody.dispose();
+    gen.shadowHead.dispose();
+    shadow.name = 'player_shadow';
+    shadow.bind(skeleton, mesh.bindMatrix);
+    shadow.layers.set(5); // shadow passes only
+    shadow.castShadow = true;
+    shadow.receiveShadow = false;
+    shadow.frustumCulled = false;
+    mesh.add(shadow);
+  }
+  return { mesh, shadow, bones, rig, material: mat, uniforms: mat.userData.uniforms };
 }
 
 /** Resolves once the player's hero mesh has been sculpted (in a worker). */
@@ -391,7 +406,7 @@ export async function createPlayer(ctx) {
     // base locomotion
     const crouch = anim.land > 0 ? anim.land * 0.13 * Math.sin(Math.min(1, anim.land) * Math.PI * 0.5) : 0;
     anim.land = Math.max(0, anim.land - dt * 3.2);
-    locomotion(pose, ar, { phase: anim.phase, speed: v, idleT: anim.idleT, style: { swing: 1, bounce: 1, crouch }, turnLean: anim.turnLean, lean: 0, stepping: Math.max(anim.stepping, smooth(0.04, 0.5, v)) });
+    locomotion(pose, ar, { phase: anim.phase, speed: v, idleT: anim.idleT, style: { swing: 1.45, bounce: 1.1, elbow: 1.25, armOut: 0.03, crouch }, turnLean: anim.turnLean, lean: 0, stepping: Math.max(anim.stepping, smooth(0.04, 0.5, v)) });
     // air / landing
     const inAir = !player.grounded && airTime > 0.08;
     anim.air += ((inAir ? 1 : 0) - anim.air) * Math.min(1, dt * (inAir ? 10 : 14));
@@ -402,8 +417,8 @@ export async function createPlayer(ctx) {
     // idle stances while standing still: hands in pockets, a free look around, arms folded,
     // one hand in a pocket (cycled, cross-faded)
     const still = v < 0.05 && player.grounded && !action && anim.air < 0.05;
-    // which stance comes first depends on where the player stops, so not every stop starts alike
-    if (still && !anim.stillT) anim.idle0 = ((((Math.round(player.position.x) * 73856093) ^ (Math.round(player.position.z) * 19349663)) >>> 0) % 4) * 10;
+    // every stop opens on the relaxed look-around with its weight shift, then cycles the stances
+    if (still && !anim.stillT) anim.idle0 = 10;
     anim.stillT = still ? (anim.stillT || 0) + dt : 0;
     {
       const cyc = 10, k = anim.stillT - 0.3 + (anim.stillT > 0.3 ? anim.idle0 || 0 : 0);

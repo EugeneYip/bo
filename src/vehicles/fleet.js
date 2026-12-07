@@ -70,7 +70,9 @@ export class Fleet {
           mesh.instanceMatrix = attrs.matrix;
           mesh.count = 0;
           mesh.frustumCulled = false;
-          mesh.castShadow = shadows && name === 'body';
+          // far cars: the contact blob carries the grounding; a sun-shadow pass over every far instance
+          // (all cascades, no culling) cost more triangles than the cars themselves
+          mesh.castShadow = false;
           mesh.receiveShadow = name === 'body';
           mesh.name = `veh-${id}-lod1-${name}`;
           this.group.add(mesh);

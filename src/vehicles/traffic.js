@@ -122,6 +122,53 @@ export function createTraffic(ctx, vs) {
     for (const k of keepOut) if (Math.hypot(x - k.x, z - k.z) < k.r + pad) return true;
     return false;
   };
+  // fixed capture cameras: no car queues or parks right beside the lens, where a wide lens stretches
+  // a car at the frame edge into an apparent diagonal; the lane straight ahead stays open
+  const lens = { on: false, x: 0, z: 0, fx: 1, fz: 0, td: 99, key: '' };
+  const updLens = () => {
+    const ov = ctx.cameraOverride;
+    lens.on = !!(ov && ov.pos);
+    if (!lens.on) {
+      lens.key = '';
+      return;
+    }
+    lens.x = ov.pos[0];
+    lens.z = ov.pos[2];
+    let fx, fz;
+    if (ov.target) {
+      fx = ov.target[0] - ov.pos[0];
+      fz = ov.target[2] - ov.pos[2];
+    } else {
+      const e = ctx.engine.camera.matrixWorld.elements;
+      fx = -e[8];
+      fz = -e[10];
+    }
+    const fl = Math.hypot(fx, fz) || 1;
+    lens.fx = fx / fl;
+    lens.fz = fz / fl;
+    lens.td = ov.target ? fl : 99;
+    // a view / probe camera was just set up: clear what now sits on the lens or blocks a close subject
+    const key = ov.pos.join(',') + (ov.target ? '>' + ov.target.join(',') : '');
+    if (key !== lens.key) {
+      lens.key = key;
+      for (const car of [...cars]) {
+        const half = car.spec.L / 2;
+        if (Math.hypot(car.x - lens.x, car.z - lens.z) < 6 + half || lensSide(car.x, car.z) || lensLine(car.x, car.z, half)) despawn(car, 'lens');
+      }
+    }
+  };
+  // close subject (stairs, kerb, a car): nothing on the line of sight from the lens to it
+  const lensLine = (x, z, pad = 0) => {
+    if (lens.td > 30) return false;
+    const dx = x - lens.x, dz = z - lens.z;
+    const lf = dx * lens.fx + dz * lens.fz, ll = Math.abs(-dx * lens.fz + dz * lens.fx);
+    return lf > -2 && lf < lens.td + 2 + pad && ll < 2.4 + pad * 0.5;
+  };
+  const lensSide = (x, z) => {
+    const dx = x - lens.x, dz = z - lens.z;
+    const lf = dx * lens.fx + dz * lens.fz, ll = Math.abs(-dx * lens.fz + dz * lens.fx);
+    return ll < 9 && lf > -30 && (lf < 2 || (lf < 12 && ll > 1.8));
+  };
   const pathBlocked = (path) => {
     if (!keepOut.size || !path || !path.pts) return false;
     let b = blockedPath.get(path);
@@ -167,9 +214,13 @@ export function createTraffic(ctx, vs) {
     return { path: lane, lane, len: lane.len };
   }
 
+  // the last few paint families: a queue of traffic never repeats a colour family back to back
+  const recentPaint = [];
   function spawnAt(lane, s, type, v0 = null) {
     const r = new RNG(`tcar-${uid}`);
-    const pk = pickPaint(r, type);
+    const pk = pickPaint(r, type, recentPaint);
+    recentPaint.push(pk.key);
+    if (recentPaint.length > 3) recentPaint.shift();
     r.int(0, 7); // (keeps the paint / dirt sequence of earlier builds)
     const plate = vs.nextPlate(), dirt = r.float(0, 0.35);
     let car = pool.get(type)?.pop();
@@ -390,7 +441,7 @@ export function createTraffic(ctx, vs) {
           if (sq0 < 4 || sq0 < s - 60) continue;
           s = sq0;
           v0 = 0;
-          queueTail.set(lane, s - half - rng.float(1.6, 3.0));
+          queueTail.set(lane, s - half - rng.float(1.3, 4.2));
           net.sample(lane, s, _p);
         }
       }
@@ -411,10 +462,7 @@ export function createTraffic(ctx, vs) {
       }
       if (ctx.player?.active && Math.hypot(_p.x - ctx.player.position.x, _p.z - ctx.player.position.z) < 6) continue;
       // never right against the lens of a fixed camera (scripted views)
-      if (ctx.cameraOverride) {
-        const cp = ctx.engine.camera.position;
-        if (Math.hypot(_p.x - cp.x, _p.z - cp.z) < 9) continue;
-      }
+      if (lens.on && (Math.hypot(_p.x - lens.x, _p.z - lens.z) < 9 || lensSide(_p.x, _p.z) || lensLine(_p.x, _p.z, half))) continue;
       if (clashAt(lane, half, v0)) continue;
       if (keepOut.size && (pathBlocked(lane) || inKeepOut(_p.x, _p.z, half + 2))) continue;
       if (vs.parkedNear && vs.parkedNear(_p.x, _p.z, 3.0)) continue;
@@ -430,6 +478,7 @@ export function createTraffic(ctx, vs) {
   }
 
   // ------------------------------------------------------------------------------------------
+  const _corridor = new Float64Array(96); // up to 32 samples (look <= 48 m every 2.5 m needs 21)
   function think(car, dt, byPath, obstacles) {
     const spec = car.spec;
     const seg = car.seg;
@@ -516,6 +565,20 @@ export function createTraffic(ctx, vs) {
         }
       }
     }
+    // fixed capture camera: traffic coming up from behind the lens holds back out of frame rather
+    // than rolling past the lens and queueing at the frame edge
+    if (lens.on) {
+      const dx = car.x - lens.x, dz = car.z - lens.z;
+      const lf = dx * lens.fx + dz * lens.fz, ll = Math.abs(-dx * lens.fz + dz * lens.fx);
+      const hx = -Math.sin(car.yaw), hz = -Math.cos(car.yaw);
+      if (ll < 9 && lf < 2 && lf > -60 && hx * lens.fx + hz * lens.fz > 0.7) {
+        const g = -2.5 - (lf + half);
+        if (g > -0.5 && g < gap) {
+          gap = Math.max(0.01, g);
+          vLead = 0;
+        }
+      }
+    }
     // dead end: stop at the end of the lane
     if (!car.nextSeg) {
       const g = seg.len - car.s - half;
@@ -528,10 +591,14 @@ export function createTraffic(ctx, vs) {
     car.blockers.clear();
     const look = Math.min(48, 8 + car.v * 2.4);
     const hw = spec.L > 7 ? 1.35 : 1.0;
-    const pts = [];
-    for (let d = half; d <= look + half; d += 2.5) {
+    // [perf] corridor samples in a reused buffer (was a new growing array per car per step)
+    const pts = _corridor;
+    let nPts = 0;
+    for (let d = half; d <= look + half && nPts < pts.length; d += 2.5) {
       samplePath(car, d, _p);
-      pts.push(_p.x + 0, _p.z + 0, d);
+      pts[nPts++] = _p.x;
+      pts[nPts++] = _p.z;
+      pts[nPts++] = d;
     }
     let blockedByPlayer = false;
     // junction box: a car already in it always clears it (never stalls at an angle across the lanes);
@@ -563,7 +630,7 @@ export function createTraffic(ctx, vs) {
         crossing = true;
       }
       const rr = hw + o.r + 0.35;
-      for (let k = 0; k < pts.length; k += 3) {
+      for (let k = 0; k < nPts; k += 3) {
         const ex = pts[k] - o.x, ez = pts[k + 1] - o.z;
         if (ex * ex + ez * ez < rr * rr) {
           let g = pts[k + 2] - half - o.r;
@@ -699,6 +766,7 @@ export function createTraffic(ctx, vs) {
       // the subject itself (not the camera rig's lagging focus) so a teleport repopulates in the same
       // frame the new location first renders
       const ov = ctx.cameraOverride;
+      updLens();
       const f = ov ? { x: ov.pos[0], z: ov.pos[2] } : vs.current || (ctx.player?.active ? ctx.player.position : null) || ctx.focus || ctx.engine.camera.position;
       curF = f;
       // teleport / view change: repopulate around the new focus

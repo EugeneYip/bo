@@ -69,15 +69,15 @@ const FOG_FRAGMENT = /* glsl */ `
 				fogOd = fogDensity * fogDist;
 			}
 			float fogFactor = 1.0 - exp( - fogOd );
-			// aerial perspective: a bounded haze that starts at ~150 m and builds over the next few
+			// aerial perspective: a bounded haze that starts at ~60 m and builds over the next few
 			// hundred metres (far trees and blocks lose contrast; the skyline keeps its silhouette)
-			float fogHz = 0.2 * ( 1.0 - exp( - max( length( vFogOffset ) - 150.0, 0.0 ) / 260.0 ) ) * exp( - max( cameraPosition.y + vFogOffset.y * 0.5, 0.0 ) / 260.0 );
+			float fogHz = 0.36 * ( 1.0 - exp( - max( length( vFogOffset ) - 60.0, 0.0 ) / 280.0 ) ) * exp( - max( cameraPosition.y + vFogOffset.y * 0.5, 0.0 ) / 260.0 );
 			fogFactor = 1.0 - ( 1.0 - fogFactor ) * ( 1.0 - fogHz * min( fogDensity * 3000.0, 3.0 ) );
 		#else
 			float fogFactor = smoothstep( fogNear, fogFar, fogDist );
 		#endif
 		float fogMu = max( dot( fogRd, wfbFogSunDir ), 0.0 );
-		float fogSun = ( pow( fogMu, 4.0 ) * 0.42 + pow( fogMu, 32.0 ) * 1.2 ) * wfbFogParams.z;
+		float fogSun = ( pow( fogMu, 4.0 ) * 0.3 + pow( fogMu, 32.0 ) * 1.2 ) * wfbFogParams.z;
 		vec3 fogCol = fogColor + wfbFogSunColor * fogSun;
 		fogFactor *= ( wfbFogParams.w > 0.0 ? wfbFogParams.w : 1.0 );
 		gl_FragColor.rgb = mix( gl_FragColor.rgb, fogCol, fogFactor );
@@ -166,12 +166,24 @@ export function installShaderChunks() {
         'sunShadowMatrix[ cascadeOffset + i ] * shadowWorldPosition',
         'sunShadowMatrix[ cascadeOffset + i ] * vec4( vSunShadowWorldPosition.xyz + vSunShadowWorldNormal * sunLightShadow.shadowNormalBias * ( 1.0 + float( i ) * 1.6 ), 1.0 )',
       )
-      .replace('sunLightShadow.shadowBias,\n\t\t\t\t\t\tsunLightShadow.shadowRadius', 'sunLightShadow.shadowBias * ( 1.0 + float( i ) ),\n\t\t\t\t\t\tsunLightShadow.shadowRadius * ( 1.0 + float( i ) * 0.9 )');
+      .replace('sunLightShadow.shadowBias,\n\t\t\t\t\t\tsunLightShadow.shadowRadius', 'sunLightShadow.shadowBias * ( 1.0 + float( i ) ),\n\t\t\t\t\t\tsunLightShadow.shadowRadius * ( 1.0 + float( i ) * 0.7 )');
     // append before the final #endif of the USE_SHADOWMAP block
     const idx = sp.lastIndexOf('#endif');
     sp = sp.slice(0, idx) + FAR_SHADOW_FN + '\n' + sp.slice(idx);
     C.shadowmap_pars_fragment = sp;
   }
+
+  // highlight care on every lit material: emissive sources (lamp globes, lit windows, signs) fall
+  // off toward their silhouettes instead of reading as flat discs, and any surface radiance above
+  // a knee is compressed smoothly (no hard white blobs, no clipped bloom smears from a hot
+  // emissive or a sun glint; the sky's sun disc is a separate shader and keeps its full range)
+  C.opaque_fragment = `
+#if defined( STANDARD ) || defined( PHONG ) || defined( LAMBERT ) || defined( TOON )
+	outgoingLight -= totalEmissiveRadiance * ( 0.45 * ( 1.0 - sqrt( clamp( abs( dot( normal, normalize( vViewPosition ) ) ), 0.0, 1.0 ) ) ) );
+	float wfbHi = max( max( outgoingLight.r, outgoingLight.g ), outgoingLight.b );
+	if ( wfbHi > 3.0 ) outgoingLight *= ( 3.0 + 5.0 * ( 1.0 - exp( - ( wfbHi - 3.0 ) / 5.0 ) ) ) / wfbHi;
+#endif
+${C.opaque_fragment}`;
 
   // zero-intensity directional lights (the far-shadow carrier) skip their shadow lookups
   C.lights_pars_begin = C.lights_pars_begin.replace(

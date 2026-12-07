@@ -102,16 +102,27 @@ vec3 aScatter(vec3 rd, vec3 sd) {
 
 // ---------------------------------------------------------------------------- CPU version
 const exp = Math.exp;
-function raySphere(ro, rd, r) {
+// [perf] the JS scattering runs every frame (sky.apply): scratch arrays instead of a few hundred
+// small arrays per call (~2.4 MB/s of garbage); same arithmetic, same results
+const _rs = [0, 0], _dn = [0, 0, 0], _q = [0, 0, 0], _odT = [0, 0, 0], _pv = [0, 0, 0], _dv = [0, 0, 0];
+function raySphere(ro, rd, r, out = [0, 0]) {
   const b = ro[0] * rd[0] + ro[1] * rd[1] + ro[2] * rd[2];
   const c = ro[0] * ro[0] + ro[1] * ro[1] + ro[2] * ro[2] - r * r;
   let d = b * b - c;
-  if (d < 0) return [-1, -1];
+  if (d < 0) {
+    out[0] = out[1] = -1;
+    return out;
+  }
   d = Math.sqrt(d);
-  return [-b - d, -b + d];
+  out[0] = -b - d;
+  out[1] = -b + d;
+  return out;
 }
-function density(h) {
-  return [exp(-h / ATMO.HR), exp(-h / ATMO.HM), Math.max(0, 1 - Math.abs(h - 25) / 15)];
+function density(h, out = [0, 0, 0]) {
+  out[0] = exp(-h / ATMO.HR);
+  out[1] = exp(-h / ATMO.HM);
+  out[2] = Math.max(0, 1 - Math.abs(h - 25) / 15);
+  return out;
 }
 function extinction(od, out) {
   const { betaR, betaMe, betaO } = ATMO;
@@ -119,19 +130,23 @@ function extinction(od, out) {
   return out;
 }
 function sunTransmittance(p, sd, out = [0, 0, 0]) {
-  const tg = raySphere(p, sd, ATMO.Rg);
+  const tg = raySphere(p, sd, ATMO.Rg, _rs);
   if (tg[0] > 0) {
     out[0] = out[1] = out[2] = 0;
     return out;
   }
-  const tTop = raySphere(p, sd, ATMO.Rt)[1];
+  const tTop = raySphere(p, sd, ATMO.Rt, _rs)[1];
   const LS = 8;
   const dt = tTop / LS;
-  const od = [0, 0, 0];
+  const od = _odT;
+  od[0] = od[1] = od[2] = 0;
   for (let j = 0; j < LS; j++) {
     const s = (j + 0.5) * dt;
-    const q = [p[0] + sd[0] * s, p[1] + sd[1] * s, p[2] + sd[2] * s];
-    const d = density(Math.hypot(q[0], q[1], q[2]) - ATMO.Rg);
+    const q = _q;
+    q[0] = p[0] + sd[0] * s;
+    q[1] = p[1] + sd[1] * s;
+    q[2] = p[2] + sd[2] * s;
+    const d = density(Math.hypot(q[0], q[1], q[2]) - ATMO.Rg, _dn);
     od[0] += d[0] * dt;
     od[1] += d[1] * dt;
     od[2] += d[2] * dt;
@@ -148,8 +163,8 @@ export function transmittanceJS(d) {
 export function scatterJS(rd, sd) {
   const ro = [0, ATMO.Rg + ATMO.camH, 0];
   const r = [rd.x, rd.y, rd.z], s = [sd.x, sd.y, sd.z];
-  let tMax = raySphere(ro, r, ATMO.Rt)[1];
-  const tg = raySphere(ro, r, ATMO.Rg);
+  let tMax = raySphere(ro, r, ATMO.Rt, _rs)[1];
+  const tg = raySphere(ro, r, ATMO.Rg, _rs);
   if (tg[0] > 0) tMax = tg[0];
   const VS = 16;
   const mu = r[0] * s[0] + r[1] * s[1] + r[2] * s[2];
@@ -166,9 +181,12 @@ export function scatterJS(rd, sd) {
     const dt = t - tPrev;
     const tm = tPrev + 0.5 * dt;
     tPrev = t;
-    const p = [ro[0] + r[0] * tm, ro[1] + r[1] * tm, ro[2] + r[2] * tm];
+    const p = _pv;
+    p[0] = ro[0] + r[0] * tm;
+    p[1] = ro[1] + r[1] * tm;
+    p[2] = ro[2] + r[2] * tm;
     const h = Math.hypot(p[0], p[1], p[2]) - ATMO.Rg;
-    const d = density(h);
+    const d = density(h, _dv);
     od[0] += d[0] * dt;
     od[1] += d[1] * dt;
     od[2] += d[2] * dt;
