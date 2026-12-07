@@ -1,9 +1,10 @@
 import * as THREE from 'three';
 import { RNG } from '../core/rng.js';
-import { TYPES, TRAFFIC_MIX } from './specs.js';
+import { TYPES, TRAFFIC_MIX, pickPaint } from './specs.js';
 import { signalState } from './lanes.js';
 import { clamp, lerp, wrapAngle } from './curves.js';
 import { VehicleBody } from './dynamics.js';
+import { GROUP, groups } from '../core/physics.js';
 
 // Traffic AI on the lane network: pooled spawn/despawn around ctx.focus, IDM car following, curve
 // speed limits, signals, yielding to cross traffic / the player / pedestrians, honking, indicators.
@@ -11,7 +12,10 @@ import { VehicleBody } from './dynamics.js';
 // away; a hard hit turns a car into a passive dynamic wreck.
 
 const _p = { x: 0, y: 0, z: 0, tx: 0, tz: 0 }, _p2 = { x: 0, y: 0, z: 0, tx: 0, tz: 0 };
+const _pk = { x: 0, y: 0, z: 0, tx: 0, tz: 0 };
 const _q = new THREE.Quaternion(), _e = new THREE.Euler(), _v = new THREE.Vector3(), _s = new THREE.Vector3(1, 1, 1);
+const _fr = new THREE.Frustum(), _pm = new THREE.Matrix4(), _sph = new THREE.Sphere();
+const OCCLUDE_GROUPS = groups(GROUP.CAMERA, GROUP.STATIC);
 
 export function createTraffic(ctx, vs) {
   const net = vs.net;
@@ -19,8 +23,10 @@ export function createTraffic(ctx, vs) {
   const cars = [];
   const S = ctx.quality.settings;
   // instanced LOD1 cars are cheap: run denser than the tier's nominal count, concentrated near the focus
-  const DENSITY = 1.6;
+  const DENSITY = 1.45;
   let target = Math.round((S.trafficCount ?? 30) * DENSITY);
+  let densityOverride = null;
+  const inBox = (seg) => !!seg && (seg.lane == null || seg.lane.junction != null);
   const R_SPAWN = Math.min(160, (S.drawDistance ?? 750) * 0.13 + 40);
   const R_DESPAWN = R_SPAWN * 1.3;
   const R_PHYS = 70;
@@ -30,6 +36,108 @@ export function createTraffic(ctx, vs) {
   let uid = 1;
 
   const usable = new Set(net.lanes.filter((l) => l.parking !== 'dedicated' && l.junction == null && l.len > 25 && l.type !== 'lane'));
+
+  // ambient arterial flow: highways and bridges (Storrow, Memorial, the Zakim and its approaches) carry
+  // traffic out to the car draw distance, not only around the player. Far cars run the same AI (no
+  // physics bodies out there) and draw as instanced LOD1, so they cost no extra draw calls.
+  const FAR_R = Math.min(420, (S.drawDistance ?? 750) * 0.5);
+  const farTarget = () => Math.round((ctx.quality.settings.trafficCount ?? 30) * 1.2);
+  const artSegs = [];
+  for (const l of usable) {
+    if (l.type !== 'highway' && l.type !== 'bridge' && !l.bridge) continue;
+    for (let i = 1; i < l.pts.length; i++) {
+      const a = l.pts[i - 1], b = l.pts[i], segL = l.cum[i] - l.cum[i - 1];
+      const n = Math.max(1, Math.ceil(segL / 22));
+      for (let k = 0; k < n; k++) {
+        const u = (k + 0.5) / n;
+        artSegs.push({ lane: l, s: l.cum[i - 1] + segL * u, x: a.x + (b.x - a.x) * u, y: a.y || 0, z: a.z + (b.z - a.z) * u });
+      }
+    }
+  }
+  let farCount = 0, farTimer = 0, farPopulate = 0;
+  const farCands = [];
+  const camFrustum = () => {
+    const cam = ctx.engine.camera;
+    const ov = ctx.cameraOverride;
+    if (ov) {
+      // scripted camera: use where it is going this frame (the camera system applies it after us)
+      cam.position.set(ov.pos[0], ov.pos[1], ov.pos[2]);
+      cam.lookAt(ov.target[0], ov.target[1], ov.target[2]);
+    }
+    cam.updateMatrixWorld();
+    _pm.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse);
+    _fr.setFromProjectionMatrix(_pm);
+    return cam.position;
+  };
+  const inView = (x, y, z, r = 6) => {
+    _sph.center.set(x, y + 1, z);
+    _sph.radius = r;
+    return _fr.intersectsSphere(_sph);
+  };
+
+  // ---- no visible pops: cars are only created or removed where the camera cannot see them --------
+  // hidden = beyond the car draw distance, outside the view frustum (with a margin), or behind solid
+  // architecture (two rays to the car's ends against the static colliders the camera also respects)
+  const renderMaxD = () => Math.min(ctx.quality.settings.drawDistance ?? 800, 420);
+  const MIN_HIDDEN_D = 26;
+  let _ray = null;
+  function occludedPt(cp, x, y, z) {
+    const phys = ctx.physics;
+    if (!phys || !phys.world || !phys.RAPIER) return false;
+    const dx = x - cp.x, dy = y - cp.y, dz = z - cp.z;
+    const d = Math.hypot(dx, dy, dz);
+    if (d < 1) return false;
+    if (!_ray) _ray = new phys.RAPIER.Ray({ x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: 1 });
+    _ray.origin.x = cp.x; _ray.origin.y = cp.y; _ray.origin.z = cp.z;
+    _ray.dir.x = dx / d; _ray.dir.y = dy / d; _ray.dir.z = dz / d;
+    const hit = phys.world.castRay(_ray, d, true, undefined, OCCLUDE_GROUPS);
+    // a hit at ~0 means the camera sits inside a collider: treat as visible (conservative)
+    return !!hit && hit.timeOfImpact > 0.3 && hit.timeOfImpact < d - 2.5;
+  }
+  /** True when a car of length L at (x, y, z) heading (tx, tz) cannot be seen this frame. */
+  function hiddenAt(x, y, z, L = 5, tx = 0, tz = 1) {
+    const cp = ctx.engine.camera.position;
+    const d = Math.hypot(x - cp.x, z - cp.z);
+    if (d > renderMaxD() + L) return true;
+    if (!inView(x, y, z, L * 0.6 + 4)) return true;
+    const h = L * 0.5;
+    return occludedPt(cp, x + tx * h, y + 1.3, z + tz * h) && occludedPt(cp, x - tx * h, y + 1.3, z - tz * h) && occludedPt(cp, x, y + 1.6, z);
+  }
+  const carHidden = (c) => hiddenAt(c.x, c.y, c.z, c.spec.L, -Math.sin(c.yaw), -Math.cos(c.yaw));
+  /** Optional spawn / despawn log for pop tests: ctx.traffic.log = [] turns it on. */
+  function logEv(ev, c, extra) {
+    if (!api.log) return;
+    const cp = ctx.engine.camera.position;
+    const d = Math.hypot(c.x - cp.x, c.z - cp.z);
+    const strictView = d < renderMaxD() && inView(c.x, c.y, c.z, c.spec.L * 0.55);
+    api.log.push({ t: +time.toFixed(2), ev, d: Math.round(d), inFrustum: strictView, occluded: strictView ? carHidden(c) : false, far: !!c.far, why: extra || '' });
+  }
+  // recycled car records (no per-spawn allocation)
+  const pool = new Map();
+  // ---- keep-out zones (race gates, mission set pieces): no spawns inside, no routing through, and
+  // cars stop short of a zone on their path; a car already inside drives out
+  const keepOut = new Set();
+  const blockedPath = new Map();
+  const inKeepOut = (x, z, pad = 0) => {
+    for (const k of keepOut) if (Math.hypot(x - k.x, z - k.z) < k.r + pad) return true;
+    return false;
+  };
+  const pathBlocked = (path) => {
+    if (!keepOut.size || !path || !path.pts) return false;
+    let b = blockedPath.get(path);
+    if (b !== undefined) return b;
+    b = false;
+    const P = path.pts;
+    for (let i = 1; i < P.length && !b; i++) {
+      const ax = P[i - 1].x, az = P[i - 1].z, dx = P[i].x - ax, dz = P[i].z - az, l2 = dx * dx + dz * dz || 1;
+      for (const k of keepOut) {
+        const u = Math.max(0, Math.min(1, ((k.x - ax) * dx + (k.z - az) * dz) / l2));
+        if (Math.hypot(ax + dx * u - k.x, az + dz * u - k.z) < k.r + 1.5) { b = true; break; }
+      }
+    }
+    blockedPath.set(path, b);
+    return b;
+  };
 
   function pickType(lane) {
     let t = rng.weighted(TRAFFIC_MIX);
@@ -45,7 +153,12 @@ export function createTraffic(ctx, vs) {
   function chooseNext(car, lane) {
     const opts = lane.next.map((id) => net.byId.get(id)).filter(Boolean);
     if (!opts.length) return null;
-    const good = opts.filter(laneOk);
+    let good = opts.filter(laneOk);
+    if (keepOut.size) {
+      const clear = (good.length ? good : opts).filter((nl) => !pathBlocked(nl) && !pathBlocked(net.connector(lane, nl)));
+      if (!clear.length) return null; // every way on runs through a keep-out zone: stop at the line
+      good = clear;
+    }
     const pool = good.length ? good : opts;
     return pool[Math.floor(car.rng.next() * pool.length)];
   }
@@ -54,18 +167,22 @@ export function createTraffic(ctx, vs) {
     return { path: lane, lane, len: lane.len };
   }
 
-  function spawnAt(lane, s, type) {
-    const spec = TYPES[type];
-    const model = vs.models[type];
-    const colors = spec.colors;
+  function spawnAt(lane, s, type, v0 = null) {
     const r = new RNG(`tcar-${uid}`);
-    const col = colors[r.int(0, colors.length - 1)];
-    const metal = r.bool(spec.metallic ? 0.7 : 0) ? spec.metallic + r.float(-0.1, 0.25) : 0.0;
-    const car = vs.makeCar(type, {
-      paint: [col[0], col[1], col[2], metal],
-      plate: r.int(0, 7),
-      dirt: r.float(0, 0.35),
-    });
+    const pk = pickPaint(r, type);
+    r.int(0, 7); // (keeps the paint / dirt sequence of earlier builds)
+    const plate = vs.nextPlate(), dirt = r.float(0, 0.35);
+    let car = pool.get(type)?.pop();
+    if (car) {
+      vs.cars.add(car);
+      for (let k = 0; k < 4; k++) car.paint[k] = pk.paint[k];
+      car.misc[0] = plate;
+      car.misc[1] = dirt;
+      car.misc[2] = 0;
+      car.light.fill(0);
+      car.body = null;
+      car.wheelSpin = 0;
+    } else car = vs.makeCar(type, { paint: pk.paint, plate, dirt });
     car.role = 'traffic';
     car.uid = uid++;
     car.rng = r;
@@ -73,12 +190,16 @@ export function createTraffic(ctx, vs) {
     car.prevSeg = null;
     car.nextSeg = null;
     car.s = s;
-    car.v = lane.speed * r.float(0.55, 0.9);
+    car.v = v0 ?? lane.speed * r.float(0.55, 0.9);
     car.vMul = r.float(0.82, 1.06) * (type === 'bus' || type === 'van' ? 0.85 : 1);
     // per-driver temperament: following distance, headway and launch vary so queues never look cloned
     car.idmA = car.spec.kind === 'car' ? r.float(1.6, 2.7) : r.float(1.0, 1.5);
-    car.idmS0 = r.float(1.5, 3.6);
-    car.idmT = r.float(0.85, 1.9);
+    car.idmS0 = r.float(1.6, 4.0);
+    // headway: most drivers 1.1-1.9 s, a few tailgaters and a few who hang well back
+    const ht = r.next();
+    car.idmT = ht < 0.12 ? r.float(0.8, 1.05) : ht > 0.85 ? r.float(2.0, 2.9) : r.float(1.1, 1.9);
+    // dusk: drivers switch their lamps on at slightly different sun heights
+    car.lampEl = r.float(3, 9);
     car.acc = 0;
     car.wait = 0;
     car.honk = 0;
@@ -174,33 +295,112 @@ export function createTraffic(ctx, vs) {
     car.matrix.compose(_v.set(x, gy, z), _q, _s);
   }
 
-  function despawn(car) {
+  function despawn(car, why = '') {
+    logEv('despawn', car, why);
     const i = cars.indexOf(car);
     if (i >= 0) cars.splice(i, 1);
+    if (car.far) farCount--;
+    car.far = false;
     if (car.body) {
+      vs.unregisterBody(car);
       car.body.dispose();
       car.body = null;
     }
     vs.releaseCar(car);
+    let p = pool.get(car.type);
+    if (!p) pool.set(car.type, (p = []));
+    if (p.length < 24) p.push(car);
   }
 
+  const queueTail = new Map();
+  function clashAt(lane, half, v0) {
+    // moving cars get a cruising headway plus a random extra, so spawns do not arrive as a clump
+    const cruise = 10 + (lane.speed || 10) * 0.9 + rng.float(0, 14);
+    for (const c of cars) {
+      const dx = c.x - _p.x, dz = c.z - _p.z;
+      if (Math.abs(dx) > 40 || Math.abs(dz) > 40) continue;
+      const lon = Math.abs(dx * _p.tx + dz * _p.tz), latd = Math.abs(-dx * _p.tz + dz * _p.tx);
+      // same lane: room for both cars plus a following gap; other lanes: just no overlap
+      const sameLane = c.seg.path === lane;
+      const need = c.spec.L / 2 + half + (sameLane ? (v0 === 0 && c.v < 0.5 ? 1.2 : cruise) : 1.0);
+      if ((sameLane || latd < 2.6) && lon < need) return true;
+    }
+    return false;
+  }
+  /** Far arterial spawn: in view on a teleport, otherwise far away or off screen so cars never pop close. */
+  function trySpawnFar(initial) {
+    if (!artSegs.length) return null;
+    const cp = camFrustum();
+    farCands.length = 0;
+    const r0 = initial ? R_SPAWN * 0.45 : R_SPAWN * 0.6;
+    for (const a of artSegs) {
+      const d = Math.hypot(a.x - cp.x, a.z - cp.z);
+      if (d < r0 || d > FAR_R) continue;
+      // populate: fill what the camera sees; afterwards: ahead but out of sight (or past the draw distance)
+      if (initial ? inView(a.x, a.y, a.z) : d > renderMaxD() + 6 || !inView(a.x, a.y, a.z, 9)) farCands.push(a);
+    }
+    for (let attempt = 0; attempt < 6 && farCands.length; attempt++) {
+      const a = farCands[Math.floor(rng.next() * farCands.length)];
+      const lane = a.lane;
+      const s = clamp(a.s + rng.float(-10, 10), 4, lane.len - 4);
+      if (keepOut.size && pathBlocked(lane)) continue;
+      const type = pickType(lane);
+      net.sample(lane, s, _p);
+      if (clashAt(lane, TYPES[type].L / 2, null)) continue;
+      if (!initial && !hiddenAt(_p.x, _p.y || 0, _p.z, TYPES[type].L, _p.tx, _p.tz)) continue;
+      const car = spawnAt(lane, s, type, lane.speed * rng.float(0.7, 0.95));
+      car.far = true;
+      farCount++;
+      if (!initial) logEv('spawn', car, 'far');
+      return car;
+    }
+    return null;
+  }
+  let curF = null;
   function trySpawn(near) {
-    const f = ctx.focus || ctx.engine.camera.position;
+    const f = curF || ctx.focus || ctx.engine.camera.position;
     // pick a random lane segment from the grid around the focus
-    const rMin = near ? 8 : R_SPAWN * 0.55, rMax = near ? Math.min(R_SPAWN * 0.9, 140) : R_SPAWN;
-    // favour the camera's view direction so the street ahead of the player looks busy
+    const rMin = near ? 8 : MIN_HIDDEN_D, rMax = near ? Math.min(R_SPAWN * 0.9, 140) : R_SPAWN;
+    // populate favours the view direction; top-ups go ahead round corners / behind buildings (they
+    // only pass the hidden test there) or off to the sides and behind, never into plain sight
     const me = ctx.engine.camera.matrixWorld.elements;
     const camAng = Math.atan2(-me[10], -me[8]);
+    if (!near) camFrustum();
     for (let attempt = 0; attempt < 12; attempt++) {
-      const ang = rng.bool(0.7) ? camAng + rng.float(-0.6, 0.6) : rng.float(0, Math.PI * 2);
+      const ang = rng.bool(near ? 0.7 : 0.5) ? camAng + rng.float(near ? -0.6 : -1.1, near ? 0.6 : 1.1) : rng.float(0, Math.PI * 2);
       const u = rng.next();
-      const rad = rMin + (rMax - rMin) * (near ? u * u : u);
+      const rad = near ? rMin + (rMax - rMin) * u * u : R_SPAWN * 0.45 + (rMax - R_SPAWN * 0.45) * u;
       const px = f.x + Math.cos(ang) * rad, pz = f.z + Math.sin(ang) * rad;
       const cands = net.near(px, pz, 30).filter(([l]) => usable.has(l));
       if (!cands.length) continue;
       const [lane, si] = cands[Math.floor(rng.next() * cands.length)];
-      const s = clamp(lane.cum[si - 1] + rng.float(0, lane.cum[si] - lane.cum[si - 1]), 4, lane.len - 4);
+      let s = clamp(lane.cum[si - 1] + rng.float(0, lane.cum[si] - lane.cum[si - 1]), 4, lane.len - 4);
+      const type = pickType(lane);
+      const half = TYPES[type].L / 2;
+      let v0 = null;
       net.sample(lane, s, _p);
+      // initial populate: a car that would face a red light joins the tidy queue at its stop line
+      const sigs = ctx.props?.signals;
+      if (near && sigs && typeof sigs.query === 'function') {
+        const sq = sigs.query(_p.x, _p.z, _p.tx, _p.tz, 70);
+        if (sq && sq.state !== 'green' && sq.distance < lane.len - s - 1) {
+          let tail = queueTail.get(lane);
+          if (tail === undefined) tail = s + sq.distance - 1.0;
+          const sq0 = tail - half;
+          if (sq0 < 4 || sq0 < s - 60) continue;
+          s = sq0;
+          v0 = 0;
+          queueTail.set(lane, s - half - rng.float(1.6, 3.0));
+          net.sample(lane, s, _p);
+        }
+      }
+      // a lane segment can run well past the sample ring: keep the car inside the live band, and never
+      // where it would at once be recycled (far behind), so top-ups do not churn spawn -> despawn
+      {
+        const fx = _p.x - f.x, fz = _p.z - f.z, fd = Math.hypot(fx, fz);
+        if (fd > R_SPAWN) continue;
+        if (!near && fd > R_SPAWN * 0.6 && fx * -me[8] + fz * -me[10] < -0.5 * fd) continue;
+      }
       // keep clear of the player and other cars
       const pv = vs.current;
       if (pv) {
@@ -210,14 +410,21 @@ export function createTraffic(ctx, vs) {
         if (d < 45 && dx * _p.tx + dz * _p.tz > 0.8 * d) continue;
       }
       if (ctx.player?.active && Math.hypot(_p.x - ctx.player.position.x, _p.z - ctx.player.position.z) < 6) continue;
-      let clash = false;
-      for (const c of cars) if (Math.abs(c.x - _p.x) < 14 && Math.abs(c.z - _p.z) < 14 && Math.hypot(c.x - _p.x, c.z - _p.z) < 13) {
-        clash = true;
-        break;
+      // never right against the lens of a fixed camera (scripted views)
+      if (ctx.cameraOverride) {
+        const cp = ctx.engine.camera.position;
+        if (Math.hypot(_p.x - cp.x, _p.z - cp.z) < 9) continue;
       }
-      if (clash) continue;
+      if (clashAt(lane, half, v0)) continue;
+      if (keepOut.size && (pathBlocked(lane) || inKeepOut(_p.x, _p.z, half + 2))) continue;
       if (vs.parkedNear && vs.parkedNear(_p.x, _p.z, 3.0)) continue;
-      return spawnAt(lane, s, pickType(lane));
+      if (!near) {
+        const cp = ctx.engine.camera.position;
+        if (Math.hypot(_p.x - cp.x, _p.z - cp.z) < MIN_HIDDEN_D || !hiddenAt(_p.x, _p.y || 0, _p.z, TYPES[type].L, _p.tx, _p.tz)) continue;
+      }
+      const car = spawnAt(lane, s, type, v0);
+      if (!near) logEv('spawn', car, 'local');
+      return car;
     }
     return null;
   }
@@ -295,6 +502,20 @@ export function createTraffic(ctx, vs) {
         vLead = 0;
       }
     }
+    // keep-out zone ahead on the path: stop short of it (a car already inside drives on out)
+    if (keepOut.size && !inKeepOut(car.x, car.z, half)) {
+      for (let ds = 4; ds <= 34; ds += 5) {
+        samplePath(car, ds, _pk);
+        if (inKeepOut(_pk.x, _pk.z, half + 1)) {
+          const g = ds - 4 - half;
+          if (g < gap) {
+            gap = Math.max(0.01, g);
+            vLead = 0;
+          }
+          break;
+        }
+      }
+    }
     // dead end: stop at the end of the lane
     if (!car.nextSeg) {
       const g = seg.len - car.s - half;
@@ -313,21 +534,44 @@ export function createTraffic(ctx, vs) {
       pts.push(_p.x + 0, _p.z + 0, d);
     }
     let blockedByPlayer = false;
+    // junction box: a car already in it always clears it (never stalls at an angle across the lanes);
+    // a car approaching it waits at the line while crossing traffic is in its way or its exit is full
+    const boxNow = inBox(seg);
+    const boxNext = !boxNow && inBox(car.nextSeg);
+    const toLine = seg.len - car.s - half - 0.8;
+    if (boxNext && toLine < 30) {
+      const exitList = car.nextSeg.lane == null ? byPath.get(car.nextSeg.to) : byPath.get(car.nextSeg.path);
+      if (exitList) for (const o of exitList) {
+        const room = o.s - o.spec.L / 2;
+        if (o.v < 2 && room < spec.L + 2.5 && toLine > -0.5 && toLine < gap) {
+          gap = Math.max(0.01, toLine);
+          vLead = 0;
+        }
+      }
+    }
     for (const o of obstacles) {
       if (o.car === car) continue;
       const dx = o.x - car.x, dz = o.z - car.z;
       if (dx * dx + dz * dz > (look + 12) * (look + 12)) continue;
+      let crossing = false;
       if (o.car && o.car.role === 'traffic') {
         // same-path leaders are handled by IDM; only consider crossing traffic
         if (o.car.seg.path === seg.path || (car.nextSeg && o.car.seg.path === car.nextSeg.path)) continue;
         const dyaw = Math.abs(wrapAngle(o.car.yaw - car.yaw));
         if (dyaw < 0.5) continue;
+        if (boxNow) continue;
+        crossing = true;
       }
       const rr = hw + o.r + 0.35;
       for (let k = 0; k < pts.length; k += 3) {
         const ex = pts[k] - o.x, ez = pts[k + 1] - o.z;
         if (ex * ex + ez * ez < rr * rr) {
-          const g = pts[k + 2] - half - o.r;
+          let g = pts[k + 2] - half - o.r;
+          // crossing traffic inside the junction: hold at the stop line, not halfway into the box
+          if (crossing && boxNext && pts[k + 2] > seg.len - car.s) {
+            if (toLine < -0.5) break;
+            g = Math.max(0.01, toLine);
+          }
           if (o.car && o.car.role === 'traffic') {
             car.blockers.add(o.car);
             // deadlock breaker: if it is also blocked by us, the lower id goes first
@@ -381,8 +625,8 @@ export function createTraffic(ctx, vs) {
   }
 
   function lights(car) {
-    const night = ctx.sky ? ctx.sky.nightFactor : 0;
-    const head = night > 0.45 || (ctx.weather?.wetness || 0) > 0.6 ? 1 : 0;
+    const el = ctx.sky ? ctx.sky.sunElevation : 45;
+    const head = el < (car.lampEl ?? 5) || (ctx.weather?.wetness || 0) > 0.6 ? 1 : 0;
     const brake = car.acc < -0.8 || car.v < 0.25 ? 1 : 0;
     const blinkOn = (time * 1.6 + car.blink) % 1 < 0.5;
     const ind = car.indicator && blinkOn ? car.indicator : 0;
@@ -406,16 +650,40 @@ export function createTraffic(ctx, vs) {
       return cars.length;
     },
     signalState: (node, heading, edgeId) => signalState(node, heading, sigTime(), edgeId, net.signalStateFn),
+    /** Persistent density override (target local car count); setDensity(null) restores the quality default. */
     setDensity(n) {
-      target = n;
+      densityOverride = n == null ? null : Math.max(0, Math.round(n));
+    },
+    /**
+     * Keep traffic out of a circle { x, z, r } (race gates, mission set pieces): nothing spawns inside,
+     * routes avoid it (a junction whose every exit crosses it becomes a stop line), cars stop short of
+     * it, and cars caught inside a new zone drive out or are recycled once unseen. Returns remove().
+     */
+    addKeepOut({ x, z, r }) {
+      const k = { x, z, r };
+      keepOut.add(k);
+      blockedPath.clear();
+      for (const car of cars) if (car.nextSeg && (pathBlocked(car.nextSeg.path) || pathBlocked(car.nextLane))) planNext(car);
+      return () => {
+        keepOut.delete(k);
+        blockedPath.clear();
+      };
+    },
+    clearKeepOuts() {
+      keepOut.clear();
+      blockedPath.clear();
     },
     /** Remove a traffic car from AI control (player takes it / it is wrecked). */
     release(car) {
       const i = cars.indexOf(car);
       if (i >= 0) cars.splice(i, 1);
+      if (car.far) farCount--;
+      car.far = false;
     },
+    log: null,
     clear() {
-      for (const c of [...cars]) despawn(c);
+      for (const c of [...cars]) despawn(c, 'clear');
+      farCount = 0;
     },
     fixedUpdate(dt) {
       // kinematic bodies follow the AI pose
@@ -427,28 +695,65 @@ export function createTraffic(ctx, vs) {
     update(dt) {
       if (!net.lanes.length) return;
       time += dt;
-      target = ctx.quality.settings.trafficCount ?? target;
-      const f = ctx.focus || ctx.engine.camera.position;
+      target = densityOverride ?? Math.round((ctx.quality.settings.trafficCount ?? 30) * DENSITY);
+      // the subject itself (not the camera rig's lagging focus) so a teleport repopulates in the same
+      // frame the new location first renders
+      const ov = ctx.cameraOverride;
+      const f = ov ? { x: ov.pos[0], z: ov.pos[2] } : vs.current || (ctx.player?.active ? ctx.player.position : null) || ctx.focus || ctx.engine.camera.position;
+      curF = f;
       // teleport / view change: repopulate around the new focus
       if (!lastFocus || Math.hypot(f.x - lastFocus.x, f.z - lastFocus.z) > 150) {
         api.clear();
+        queueTail.clear();
         for (let i = 0; i < target * 3 && cars.length < target; i++) trySpawn(true);
+        // far arterial fill needs the new camera: scripted views have it now, the chase rig next frame
+        farPopulate = ctx.cameraOverride ? 1 : 2;
         lastFocus = { x: f.x, z: f.z };
       }
       lastFocus.x = f.x;
       lastFocus.z = f.z;
-      // despawn far / stuck cars
+      // despawn far / stuck cars, but only where nobody can see them go
+      const ft = farTarget();
+      camFrustum();
+      const me = ctx.engine.camera.matrixWorld.elements;
       for (const car of [...cars]) {
         const d = Math.hypot(car.x - f.x, car.z - f.z);
-        if (d > R_DESPAWN || (!car.nextSeg && car.s >= car.seg.len - 0.5 && d > 40) || (car.wait > 40 && d > 50)) despawn(car);
-        // recycle cars well behind the camera so the budget stays in front of the player
-        else if (d > R_SPAWN * 0.6 && cars.length >= target) {
-          const me = ctx.engine.camera.matrixWorld.elements;
-          if ((car.x - f.x) * -me[8] + (car.z - f.z) * -me[10] < -0.5 * d) despawn(car);
+        if (car.far) {
+          // ambient arterial car: lives out to FAR_R; joins the local pool once it comes close
+          if (d < R_SPAWN * 0.5) {
+            car.far = false;
+            farCount--;
+            continue;
+          }
+          let why = '';
+          if (d > FAR_R * 1.15) why = 'range';
+          else if ((!car.nextSeg && car.s >= car.seg.len - 0.5) || car.wait > 40) why = 'stuck';
+          else if (farCount > ft) why = 'budget';
+          else if (d > R_SPAWN && rng.bool(dt * 0.05)) why = 'recycle';
+          if (why && carHidden(car)) despawn(car, why);
+          continue;
         }
+        let why = '';
+        if (d > R_DESPAWN) why = 'range';
+        else if ((!car.nextSeg && car.s >= car.seg.len - 0.5 && d > 40) || (car.wait > 40 && d > 50)) why = 'stuck';
+        // recycle cars well behind the camera so the budget is spent ahead of the player
+        else if (d > R_SPAWN * 0.6 && cars.length - farCount >= target && (car.x - f.x) * -me[8] + (car.z - f.z) * -me[10] < -0.5 * d) why = 'recycle';
+        else if (keepOut.size && inKeepOut(car.x, car.z, car.spec.L / 2)) why = 'keepout';
+        // over the (possibly overridden) budget: thin out wherever nobody is looking
+        else if (cars.length - farCount > target && d > MIN_HIDDEN_D) why = 'budget';
+        if (why && carHidden(car)) despawn(car, why);
+      }
+      if (farPopulate > 0 && --farPopulate === 0) {
+        const ftp = farTarget();
+        for (let i = 0; i < ftp * 2 && farCount < ftp; i++) trySpawnFar(true);
       }
       let budget = 3;
-      while (cars.length < target && budget-- > 0) trySpawn(false);
+      while (cars.length - farCount < target && budget-- > 0) trySpawn(false);
+      farTimer -= dt;
+      if (farCount < ft && farTimer <= 0) {
+        farTimer = 0.12;
+        trySpawnFar(false);
+      }
       if (dt <= 0) {
         for (const car of cars) {
           lights(car);
