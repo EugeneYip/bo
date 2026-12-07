@@ -32,7 +32,8 @@ const PLAYER_PLATE = plateCode(PLATE_CODES - 4712);
 const _v = new THREE.Vector3(), _v2 = new THREE.Vector3(), _q = new THREE.Quaternion(), _s1 = new THREE.Vector3(1, 1, 1);
 const _frustum = new THREE.Frustum(), _pm = new THREE.Matrix4(), _sphere = new THREE.Sphere();
 const smooth01 = (x) => (x <= 0 ? 0 : x >= 1 ? 1 : x * x * (3 - 2 * x));
-const HERO_PAINT = [0.5, 0.025, 0.035, 0.75];
+// candy red: a bright base with a light flake so the colour (not the reflection) carries it in daylight
+const HERO_PAINT = [0.66, 0.045, 0.05, 0.28];
 
 export function createVehicles(ctx) {
   const t0 = performance.now();
@@ -587,7 +588,7 @@ export function createVehicles(ctx) {
       cam.updateMatrixWorld();
       _pm.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse);
       _frustum.setFromProjectionMatrix(_pm);
-      const lod0D = q.name === 'low' ? 18 : q.name === 'medium' ? 28 : 40;
+      const lod0D = q.name === 'low' ? 20 : q.name === 'medium' ? 34 : 52;
       const maxD = Math.min(q.drawDistance ?? 800, 420);
       fleet.begin();
       const cx = cam.position.x, cz = cam.position.z;

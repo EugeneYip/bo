@@ -458,43 +458,59 @@ export function lightsAtlas() {
     bezel(y, h);
     bulbs(y, h, 3, '#ff8a10', 0.4);
   }
-  // tail: deep red lens, chrome reflector cups behind it, LED light guide + bulb cores
+  // tail: one continuous lens per lamp, no discrete bulbs. Deep red lens with fine optic ribs and
+  // facets; lit, a closed light-guide contour (top + bottom guides, end caps at u = 0 / 1) glows over
+  // an evenly lit lens. A round lamp (see lensDisc) maps the band radially: the guides become a halo.
   {
     const [x, y, w, h] = band(3);
     const gr = g.createLinearGradient(0, y, 0, y + h);
     gr.addColorStop(0, '#3a0406');
-    gr.addColorStop(0.5, '#7a0a0d');
-    gr.addColorStop(1, '#320405');
+    gr.addColorStop(0.5, '#6c090c');
+    gr.addColorStop(1, '#300405');
     g.fillStyle = gr;
     g.fillRect(x, y, w, h);
-    cups(y, h, 4, '#5a0709', '#c03a3a');
-    // horizontal optic ribs
     for (let k = 0; k < 10; k++) {
-      g.fillStyle = 'rgba(255,90,90,0.12)';
+      g.fillStyle = 'rgba(255,90,90,0.1)';
       g.fillRect(x, y + h * (0.1 + k * 0.085), w, h * 0.02);
     }
-    // dim inner glow over the whole lens (the bulbs light the cavity), brighter LED light guide
-    q.fillStyle = '#3c0604';
+    for (let k = 0; k < 48; k++) {
+      g.fillStyle = 'rgba(20,0,0,0.18)';
+      g.fillRect((k * w) / 48, y, 2, h);
+    }
+    // light-guide channels read through the unlit lens as paler red lines
+    g.fillStyle = 'rgba(255,120,110,0.38)';
+    g.fillRect(x, y + h * 0.15, w, h * 0.09);
+    g.fillRect(x, y + h * 0.76, w, h * 0.07);
+    g.fillRect(x, y + h * 0.15, w * 0.03, h * 0.68);
+    g.fillRect(x + w * 0.97, y + h * 0.15, w * 0.03, h * 0.68);
+    // emissive: evenly lit lens, brighter towards the middle, plus the guide contour
+    const eg = q.createLinearGradient(0, y + h * 0.08, 0, y + h * 0.92);
+    eg.addColorStop(0, '#3a0604');
+    eg.addColorStop(0.5, '#741008');
+    eg.addColorStop(1, '#3a0604');
+    q.fillStyle = eg;
     q.fillRect(x, y + h * 0.08, w, h * 0.84);
-    g.fillStyle = 'rgba(255,120,110,0.4)';
-    g.fillRect(x, y + h * 0.2, w, h * 0.08);
-    q.fillStyle = '#ff2a1c';
-    q.fillRect(x, y + h * 0.2, w, h * 0.08);
-    bulbs(y, h, 4, '#ff2016', 0.42);
+    q.fillStyle = '#ff3220';
+    q.fillRect(x, y + h * 0.15, w, h * 0.09);
+    q.fillStyle = '#e8261a';
+    q.fillRect(x, y + h * 0.76, w, h * 0.07);
+    q.fillRect(x, y + h * 0.15, w * 0.03, h * 0.68);
+    q.fillRect(x + w * 0.97, y + h * 0.15, w * 0.03, h * 0.68);
     bezel(y, h);
   }
-  // brake (centre high-mount): row of LEDs
+  // brake (centre high-mount): one continuous light guide behind a smoked lens
   {
     const [x, y, w, h] = band(4);
-    g.fillStyle = '#3c0406';
+    g.fillStyle = '#2a0305';
     g.fillRect(x, y, w, h);
-    for (let k = 0; k < 32; k++) {
-      const cx = ((k + 0.5) / 32) * w;
-      g.fillStyle = '#8a1214';
-      g.fillRect(cx - 6, y + h * 0.3, 12, h * 0.4);
-      q.fillStyle = '#ff2216';
-      q.fillRect(cx - 5, y + h * 0.32, 10, h * 0.36);
-    }
+    g.fillStyle = '#6a0c0e';
+    g.fillRect(x, y + h * 0.3, w, h * 0.4);
+    const eg = q.createLinearGradient(0, y + h * 0.2, 0, y + h * 0.8);
+    eg.addColorStop(0, 'rgba(255,30,20,0)');
+    eg.addColorStop(0.5, '#ff2418');
+    eg.addColorStop(1, 'rgba(255,30,20,0)');
+    q.fillStyle = eg;
+    q.fillRect(x, y + h * 0.2, w, h * 0.6);
   }
   // reverse: clear lens with a reflector bowl and one bulb
   {

@@ -59,7 +59,13 @@ export function createParked(ctx, vs) {
   for (const v of Object.values(VIEWS)) {
     if (v.player) keepClear.push([v.player.x, v.player.z, 6.5]);
     if (v.vehicle) keepClear.push([v.vehicle.x, v.vehicle.z, 7.5]);
-    if (v.camera) keepClear.push([v.camera.pos[0], v.camera.pos[2], 4.5]);
+    if (v.camera) {
+      // a fixed lens: keep the kerb beside it clear too, where a wide lens stretches a car at the
+      // frame edge into an apparent diagonal (or "jammed" against whatever is in the lane)
+      const [px, , pz] = v.camera.pos, t = v.camera.target || v.camera.pos;
+      const fl = Math.hypot(t[0] - px, t[2] - pz) || 1;
+      keepClear.push([px, pz, 4.5], [px + ((t[0] - px) / fl) * 4, pz + ((t[2] - pz) / fl) * 4, 7]);
+    }
   }
   const nearView = (x, z) => keepClear.some(([vx, vz, r]) => Math.abs(vx - x) < r && Math.abs(vz - z) < r && Math.hypot(vx - x, vz - z) < r);
   const overlaps = (x, z, L) => {
@@ -108,6 +114,14 @@ export function createParked(ctx, vs) {
         if (hit(o.x, o.z, o.r) || hit(o.x2, o.z2, o.r) || hit((o.x + o.x2) / 2, (o.z + o.z2) / 2, o.r)) return true;
       } else if (hit(o.x, o.z, o.r || 0.2)) return true;
     }
+    // solid props (meters, posts, racks, cones) sampled over the footprint: nothing may stand
+    // inside the body (a meter must never spear through a hood)
+    if (typeof props.solidAt === 'function') {
+      const hl = L / 2 + 0.1, hw = 1.0;
+      for (let a = -1; a <= 1; a += 0.5) {
+        for (const b of [-1, 0, 1]) if (props.solidAt(x + tx * hl * a - tz * hw * b, z + tz * hl * a + tx * hw * b)) return true;
+      }
+    }
     return false;
   };
   const okSpot = (x, z, tx, tz, L) => {
@@ -116,7 +130,9 @@ export function createParked(ctx, vs) {
     if (!onRoad(x, z)) return false;
     for (const [a, b] of [[1, 1], [1, -1], [-1, 1], [-1, -1]]) if (!onRoad(x + tx * hl * a - tz * hw * b, z + tz * hl * a + tx * hw * b)) return false;
     if (hydrantNear(x, z) || isWater(x, z) || nearView(x, z) || overlaps(x, z, L)) return false;
+    // street-props no-parking circles (hydrants, bus stops, docks, cafe kerbs, every roadwork zone)
     if (props && typeof props.parkingBlocked === 'function' && props.parkingBlocked(x, z, L / 2)) return false;
+    // and static obstacles / solid props under the footprint
     return !propHit(x, z, tx, tz, L);
   };
 

@@ -122,6 +122,33 @@ export function createTraffic(ctx, vs) {
     for (const k of keepOut) if (Math.hypot(x - k.x, z - k.z) < k.r + pad) return true;
     return false;
   };
+  // fixed capture cameras: no car queues or parks right beside the lens, where a wide lens stretches
+  // a car at the frame edge into an apparent diagonal; the lane straight ahead stays open
+  const lens = { on: false, x: 0, z: 0, fx: 1, fz: 0 };
+  const updLens = () => {
+    const ov = ctx.cameraOverride;
+    lens.on = !!(ov && ov.pos);
+    if (!lens.on) return;
+    lens.x = ov.pos[0];
+    lens.z = ov.pos[2];
+    let fx, fz;
+    if (ov.target) {
+      fx = ov.target[0] - ov.pos[0];
+      fz = ov.target[2] - ov.pos[2];
+    } else {
+      const e = ctx.engine.camera.matrixWorld.elements;
+      fx = -e[8];
+      fz = -e[10];
+    }
+    const fl = Math.hypot(fx, fz) || 1;
+    lens.fx = fx / fl;
+    lens.fz = fz / fl;
+  };
+  const lensSide = (x, z) => {
+    const dx = x - lens.x, dz = z - lens.z;
+    const lf = dx * lens.fx + dz * lens.fz, ll = Math.abs(-dx * lens.fz + dz * lens.fx);
+    return ll < 9 && lf > -30 && (lf < 2 || (lf < 12 && ll > 1.8));
+  };
   const pathBlocked = (path) => {
     if (!keepOut.size || !path || !path.pts) return false;
     let b = blockedPath.get(path);
@@ -167,9 +194,13 @@ export function createTraffic(ctx, vs) {
     return { path: lane, lane, len: lane.len };
   }
 
+  // the last few paint families: a queue of traffic never repeats a colour family back to back
+  const recentPaint = [];
   function spawnAt(lane, s, type, v0 = null) {
     const r = new RNG(`tcar-${uid}`);
-    const pk = pickPaint(r, type);
+    const pk = pickPaint(r, type, recentPaint);
+    recentPaint.push(pk.key);
+    if (recentPaint.length > 3) recentPaint.shift();
     r.int(0, 7); // (keeps the paint / dirt sequence of earlier builds)
     const plate = vs.nextPlate(), dirt = r.float(0, 0.35);
     let car = pool.get(type)?.pop();
@@ -390,7 +421,7 @@ export function createTraffic(ctx, vs) {
           if (sq0 < 4 || sq0 < s - 60) continue;
           s = sq0;
           v0 = 0;
-          queueTail.set(lane, s - half - rng.float(1.6, 3.0));
+          queueTail.set(lane, s - half - rng.float(1.3, 4.2));
           net.sample(lane, s, _p);
         }
       }
@@ -411,10 +442,7 @@ export function createTraffic(ctx, vs) {
       }
       if (ctx.player?.active && Math.hypot(_p.x - ctx.player.position.x, _p.z - ctx.player.position.z) < 6) continue;
       // never right against the lens of a fixed camera (scripted views)
-      if (ctx.cameraOverride) {
-        const cp = ctx.engine.camera.position;
-        if (Math.hypot(_p.x - cp.x, _p.z - cp.z) < 9) continue;
-      }
+      if (lens.on && (Math.hypot(_p.x - lens.x, _p.z - lens.z) < 9 || lensSide(_p.x, _p.z))) continue;
       if (clashAt(lane, half, v0)) continue;
       if (keepOut.size && (pathBlocked(lane) || inKeepOut(_p.x, _p.z, half + 2))) continue;
       if (vs.parkedNear && vs.parkedNear(_p.x, _p.z, 3.0)) continue;
@@ -513,6 +541,20 @@ export function createTraffic(ctx, vs) {
             vLead = 0;
           }
           break;
+        }
+      }
+    }
+    // fixed capture camera: traffic coming up from behind the lens holds back out of frame rather
+    // than rolling past the lens and queueing at the frame edge
+    if (lens.on) {
+      const dx = car.x - lens.x, dz = car.z - lens.z;
+      const lf = dx * lens.fx + dz * lens.fz, ll = Math.abs(-dx * lens.fz + dz * lens.fx);
+      const hx = -Math.sin(car.yaw), hz = -Math.cos(car.yaw);
+      if (ll < 9 && lf < 2 && lf > -60 && hx * lens.fx + hz * lens.fz > 0.7) {
+        const g = -2.5 - (lf + half);
+        if (g > -0.5 && g < gap) {
+          gap = Math.max(0.01, g);
+          vLead = 0;
         }
       }
     }
@@ -699,6 +741,7 @@ export function createTraffic(ctx, vs) {
       // the subject itself (not the camera rig's lagging focus) so a teleport repopulates in the same
       // frame the new location first renders
       const ov = ctx.cameraOverride;
+      updLens();
       const f = ov ? { x: ov.pos[0], z: ov.pos[2] } : vs.current || (ctx.player?.active ? ctx.player.position : null) || ctx.focus || ctx.engine.camera.position;
       curF = f;
       // teleport / view change: repopulate around the new focus
