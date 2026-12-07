@@ -54,17 +54,13 @@ export const VIEWS = {
   bld_common_statehouse: { camera: { pos: [155, 1.7, -95], target: [75, 22, -203], fov: 50 }, time: 16.6 },
   // [/buildings]
   // [landmarks] views
-  lm_statehouse_close: { camera: { pos: [75, 22, -102], target: [75, 25, -196], fov: 42 }, time: 16.6 },
-  lm_sh_a: { camera: { pos: [28, 4.2, -163], target: [80, 17, -203], fov: 56 }, time: 16.6 },
-  lm_mit_a: { camera: { pos: [-976, 5, -655], target: [-946, 21, -712], fov: 55 }, time: 16.5 },
-  lm_zk_a: { camera: { pos: [100, 5, -790], target: [205, 38, -690], fov: 55 }, time: 17.7 },
-  lm_zk_b: { camera: { pos: [120, 4, -745], target: [215, 40, -660], fov: 58 }, time: 17.7 },
+  lm_statehouse_close: { camera: { pos: [28, 4.2, -163], target: [80, 17, -203], fov: 56 }, time: 16.6 }, // three-quarter from Beacon St: east wing, stair, fence and lawn
   lm_bandstand: { camera: { pos: [122, 3.6, 106], target: [155, 5.5, 95], fov: 50 }, time: 16.5 },
   lm_statehouse_night: { camera: { pos: [40, 6, -120], target: [75, 24, -200], fov: 55 }, time: 21.2 },
   lm_zakim_close: { camera: { pos: [118, 6, -556], target: [200, 40, -690], fov: 60 }, time: 16.8 },
   lm_zakim_dusk: { camera: { pos: [96, 9, -548], target: [200, 44, -700], fov: 58 }, time: 18.1 },
-  lm_zakim_north: { camera: { pos: [118, 4, -640], target: [210, 40, -760], fov: 54 }, time: 17.7 }, // inverted-Y legs read from the river, SW
-  lm_zakim_night: { camera: { pos: [118, 4, -640], target: [210, 40, -760], fov: 54 }, time: 21.0 },
+  lm_zakim_north: { camera: { pos: [100, 5, -790], target: [205, 38, -690], fov: 55 }, time: 17.7 }, // from the Charlestown bank: both towers, arena and downtown behind
+  lm_zakim_night: { camera: { pos: [100, 5, -790], target: [205, 38, -690], fov: 55 }, time: 21.0 },
   lm_fenway_inside: { camera: { pos: [-1527.6, 14, 298.8], target: [-1487, 8, 187], fov: 62 }, time: 19.1 },
   lm_fenway_aerial: { camera: { pos: [-1318.4, 95, 342.6], target: [-1483.7, 0, 251.4], fov: 55 }, time: 17.0 },
   lm_kenmore: { camera: { pos: [-1470, 3, -62], target: [-1405, 34, -122], fov: 55 }, time: 19.4 },
@@ -78,7 +74,7 @@ export const VIEWS = {
   lm_longfellow: { camera: { pos: [-312, 11.5, -446], target: [-356, 17, -494], fov: 58 }, time: 17.0 },
   lm_bunkerhill: { camera: { pos: [252, 3, -948], target: [300, 42, -1010], fov: 60 }, time: 16.8 },
   lm_constitution: { camera: { pos: [748, 4, -728], target: [720, 18, -790], fov: 60 }, time: 17.2 },
-  lm_mitdome: { camera: { pos: [-950, 7, -634], target: [-950, 23, -722], fov: 50 }, time: 16.5 },
+  lm_mitdome: { camera: { pos: [-976, 5, -655], target: [-946, 21, -712], fov: 55 }, time: 16.5 }, // Killian Court from the southwest: portico, frieze, furnished court
   lm_oldstatehouse: { camera: { pos: [362, 3, -236], target: [314, 15, -240], fov: 60 }, time: 16.0 },
   lm_southstation: { camera: { pos: [768, 3, 212], target: [810, 17, 258], fov: 62 }, time: 16.2 },
   lm_acorn: { camera: { pos: [-142, 1.7, -199], target: [-100, 5, -199], fov: 62 }, time: 15.5 },

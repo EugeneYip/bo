@@ -310,41 +310,53 @@ function reveremall(b, brick) {
       }
     }
   });
-  // equestrian statue: granite pedestal + bronze horse and rider (generic form), riding toward -x
-  const SX = 58.5, SZ = AZ - 3.2;
-  b.box(5.2, 0.45, 2.9, 'granite', { x: SX, y0: 0.16, z: SZ });
-  b.box(4.6, 0.3, 2.4, 'granite', { x: SX, y0: 0.61, z: SZ });
-  b.box(4.1, 2.2, 1.9, 'graniteWarm', { x: SX, y0: 0.91, z: SZ });
-  b.box(4.5, 0.32, 2.3, 'granite', { x: SX, y0: 3.11, z: SZ });
-  b.box(1.6, 0.7, 0.03, 'on_bronze', { x: SX, y: 2.0, z: SZ + 0.96 });
-  b.collider(SX, 1.8, SZ, 2.6, 1.8, 1.45);
-  b.at({ x: SX, y: 3.43, z: SZ, ry: Math.PI / 2 }, () => horseAndRider(b, 'on_bronze'));
+  // equestrian statue: granite pedestal + bronze horse and rider (generic form), turned three-quarters
+  // toward Fleet Street so the walking silhouette reads from the street end of the Mall
+  const SX = 58.5, SZ = AZ - 4.9;
+  b.collider(SX, 1.8, SZ, 2.7, 1.8, 2.95);
+  b.at({ x: SX, y: 0, z: SZ, ry: -0.95 }, () => {
+    b.box(5.2, 0.45, 2.9, 'granite', { y0: 0.16 });
+    b.box(4.6, 0.3, 2.4, 'granite', { y0: 0.61 });
+    b.box(4.1, 2.2, 1.9, 'graniteWarm', { y0: 0.91 });
+    b.box(4.36, 0.12, 2.16, 'granite', { y0: 2.99 });
+    b.box(4.5, 0.32, 2.3, 'granite', { y0: 3.11 });
+    b.aoStrip(4.1, 0.1, { y: 2.94, z: 0.952, k: 0.62 });
+    for (const e of [-1, 1]) b.box(1.6, 0.7, 0.03, 'on_bronze', { y: 2.0, z: e * 0.96 });
+    b.at({ y: 3.43, ry: Math.PI / 2, s: 1.18 }, () => horseAndRider(b, 'on_bronze'));
+  });
 }
 
 /** Bronze horse (walking, near fore raised) and rider, built from capsules. Faces local +z. */
 function horseAndRider(b, m) {
   const cap = (r, len, o) => b.add(new THREE.CapsuleGeometry(r, len, 4, 10), m, o);
   b.inTier('mid', () => {
-    const H = 1.55; // withers height of the body axis
-    cap(0.5, 1.3, { y: H, rx: Math.PI / 2, sx: 0.92 }); // barrel
-    b.add(new THREE.SphereGeometry(0.58, 12, 10), m, { y: H + 0.04, z: -0.82, sx: 0.95 }); // hindquarters
-    b.add(new THREE.SphereGeometry(0.55, 12, 10), m, { y: H + 0.08, z: 0.78, sx: 0.85 }); // chest
-    cap(0.27, 0.8, { y: H + 0.62, z: 1.18, rx: 0.62 }); // neck
-    cap(0.17, 0.55, { y: H + 1.02, z: 1.58, rx: 1.95 }); // head
-    for (const sx of [-1, 1]) b.add(new THREE.ConeGeometry(0.05, 0.16, 5), m, { x: sx * 0.08, y: H + 1.32, z: 1.38 });
-    b.add(new THREE.ConeGeometry(0.16, 0.95, 6), m, { y: H - 0.15, z: -1.38, rx: -2.6 }); // tail
+    const H = 1.72; // height of the body axis
+    cap(0.42, 1.4, { y: H, rx: Math.PI / 2, sx: 0.88 }); // barrel
+    b.add(new THREE.SphereGeometry(0.5, 12, 10), m, { y: H + 0.06, z: -0.85, sx: 0.92 }); // hindquarters
+    b.add(new THREE.SphereGeometry(0.47, 12, 10), m, { y: H + 0.05, z: 0.8, sx: 0.82 }); // chest
+    b.add(new THREE.SphereGeometry(0.34, 10, 8), m, { y: H + 0.28, z: 0.98, sx: 0.85 }); // base of the neck
+    cap(0.22, 0.72, { y: H + 0.6, z: 1.18, rx: 0.64 }); // neck, rising forward
+    cap(0.13, 0.42, { y: H + 0.72, z: 1.64, rx: 2.5 }); // head, nose down from the poll
+    b.add(new THREE.SphereGeometry(0.15, 10, 8), m, { y: H + 0.86, z: 1.53, sx: 0.8 }); // jaw
+    for (const sx of [-1, 1]) b.add(new THREE.ConeGeometry(0.04, 0.14, 5), m, { x: sx * 0.06, y: H + 1.07, z: 1.43, rx: -0.3 });
+    b.box(0.08, 0.66, 0.12, m, { y: H + 0.74, z: 0.99, rx: 0.64 }); // mane crest
+    b.add(new THREE.ConeGeometry(0.13, 1.0, 6), m, { y: H - 0.2, z: -1.36, rx: -2.75 }); // tail
     // legs: hind pair planted, off fore planted, near fore raised and bent
-    for (const [lx, lz] of [[-0.24, -0.85], [0.24, -0.7]]) cap(0.085, 1.05, { x: lx, y: H - 1.0, z: lz, rx: 0.06 });
-    cap(0.08, 1.05, { x: 0.24, y: H - 1.0, z: 0.72 });
-    cap(0.08, 0.45, { x: -0.24, y: H - 0.55, z: 0.95, rx: -0.9 });
-    cap(0.07, 0.45, { x: -0.24, y: H - 0.85, z: 1.18, rx: 0.5 });
+    for (const [lx, lz] of [[-0.22, -0.88], [0.22, -0.72]]) {
+      cap(0.1, 0.62, { x: lx, y: H - 0.58, z: lz - 0.04, rx: -0.12 }); // gaskin
+      cap(0.072, 0.62, { x: lx, y: H - 1.25, z: lz, rx: 0.05 }); // cannon
+    }
+    cap(0.1, 0.55, { x: 0.22, y: H - 0.7, z: 0.74 }); // off fore: forearm + cannon
+    cap(0.072, 0.6, { x: 0.22, y: H - 1.3, z: 0.75 });
+    cap(0.09, 0.52, { x: -0.22, y: H - 0.62, z: 0.92, rx: -0.85 });
+    cap(0.065, 0.5, { x: -0.22, y: H - 0.98, z: 1.14, rx: 0.55 });
     // rider: torso, head with tricorn hat, arms (reins + raised hand), legs along the barrel
-    cap(0.22, 0.42, { y: H + 0.9, z: -0.05, rx: -0.12 });
-    b.add(new THREE.SphereGeometry(0.14, 10, 8), m, { y: H + 1.42, z: 0.0 });
-    b.add(new THREE.CylinderGeometry(0.26, 0.2, 0.09, 3), m, { y: H + 1.56, z: 0.0 });
-    cap(0.06, 0.42, { x: 0.25, y: H + 0.95, z: 0.22, rx: 1.0 });
-    cap(0.06, 0.42, { x: -0.27, y: H + 1.25, z: 0.08, rz: -0.5 });
-    for (const sx of [-1, 1]) cap(0.08, 0.55, { x: sx * 0.42, y: H + 0.25, z: 0.12, rz: sx * 0.25 });
-    b.add(new THREE.BoxGeometry(0.9, 0.05, 0.7), m, { y: H + 0.52, z: -0.05 }); // saddle cloth
+    cap(0.2, 0.46, { y: H + 0.86, z: -0.05, rx: -0.1 });
+    b.add(new THREE.SphereGeometry(0.13, 10, 8), m, { y: H + 1.38, z: 0.0 });
+    b.add(new THREE.CylinderGeometry(0.25, 0.19, 0.09, 3), m, { y: H + 1.51, z: 0.0 });
+    cap(0.055, 0.42, { x: 0.23, y: H + 0.9, z: 0.22, rx: 1.0 });
+    cap(0.055, 0.46, { x: -0.25, y: H + 1.22, z: 0.06, rz: -0.55 });
+    for (const sx of [-1, 1]) cap(0.075, 0.6, { x: sx * 0.38, y: H + 0.12, z: 0.12, rz: sx * 0.2 });
+    b.box(0.86, 0.05, 0.7, m, { y: H + 0.44, z: -0.05 }); // saddle cloth
   });
 }
