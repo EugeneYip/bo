@@ -166,9 +166,24 @@ export async function buildWorld(ctx, onProgress = () => {}) {
     ...groundInfo.footbridges.map((f) => ({ pts: f.pts, ys: f.ys, hw: f.hw, swL: 0, swR: 0, surface: 'wood', footbridge: true })),
     ...groundInfo.ramps.map((R) => ({ pts: [R.bank, R.end], ys: [0, -R.drop], hw: R.w / 2, swL: 0, swR: 0, surface: 'granite', ramp: R.id })),
   ];
+  // [perf] bounding box of each deck grown by its reach: groundHeight() runs many times per frame
+  // (peds, cars, player) and the closest-point search allocated for every deck in the city
+  for (const d of decks) {
+    const lim = d.hw + Math.max(d.swL, d.swR) + 0.6;
+    let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
+    for (const p of d.pts) {
+      x0 = Math.min(x0, p.x);
+      x1 = Math.max(x1, p.x);
+      z0 = Math.min(z0, p.z);
+      z1 = Math.max(z1, p.z);
+    }
+    d.bb = [x0 - lim, x1 + lim, z0 - lim, z1 + lim];
+  }
   const deckAt = (x, z) => {
     let best = null;
     for (const d of decks) {
+      const bb = d.bb;
+      if (x < bb[0] || x > bb[1] || z < bb[2] || z > bb[3]) continue; // farther than lim: cannot match
       const c = closestOnPolyline(d.pts, x, z);
       const lim = d.hw + Math.max(d.swL, d.swR) + 0.6;
       if (c.d > lim || (best && c.d > best.dist)) continue;

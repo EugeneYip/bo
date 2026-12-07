@@ -78,9 +78,11 @@ export function createPropPhysics(ctx, layers, knockables, opts = {}) {
   }
 
   const active = [];
-  const ownBodies = new Set();
-  const fixedBodies = new Set();
-  const lastPos = new Map();
+  // [perf] keyed by the body objects: a handle is a float64, and reading it for thousands of bodies
+  // every other step boxed a heap number each time (~2.5 MB/s of garbage)
+  const ownBodies = new WeakSet();
+  const fixedBodies = new WeakSet();
+  const lastPos = new WeakMap(); // by body object: despawned traffic bodies drop out (was a growing Map)
   let stepN = 0;
 
   // the prop's contact blob stays under the resting instance only
@@ -120,7 +122,7 @@ export function createPropPhysics(ctx, layers, knockables, opts = {}) {
     item.body = body;
     item.since = time;
     item.moved = false;
-    ownBodies.add(body.handle);
+    ownBodies.add(body);
     layers[item.layer].hidden[item.id] = 1;
     layers[item.layer].needsRefresh = true;
     blob(item, 1);
@@ -129,7 +131,7 @@ export function createPropPhysics(ctx, layers, knockables, opts = {}) {
 
   function deactivate(item) {
     if (item.body) {
-      ownBodies.delete(item.body.handle);
+      ownBodies.delete(item.body);
       world.removeRigidBody(item.body);
     }
     item.body = null;
@@ -172,10 +174,9 @@ export function createPropPhysics(ctx, layers, knockables, opts = {}) {
         world.bodies.forEach((b) => {
           // [perf] the city has thousands of fixed bodies: remember them (a fixed body never changes
           // type) instead of two wasm calls per body every other step
-          const h = b.handle;
-          if (ownBodies.has(h) || fixedBodies.has(h)) return;
+          if (ownBodies.has(b) || fixedBodies.has(b)) return;
           if (b.isFixed()) {
-            fixedBodies.add(h);
+            fixedBodies.add(b);
             return;
           }
           const dynamic = b.isDynamic();
@@ -187,12 +188,12 @@ export function createPropPhysics(ctx, layers, knockables, opts = {}) {
             const v = b.linvel();
             speed = Math.hypot(v.x, v.z);
           } else {
-            const lp = lastPos.get(b.handle);
+            const lp = lastPos.get(b);
             speed = lp ? Math.hypot(t.x - lp.x, t.z - lp.z) / (dt * 2) : 0;
             if (lp) {
               lp.x = t.x;
               lp.z = t.z;
-            } else lastPos.set(b.handle, { x: t.x, z: t.z });
+            } else lastPos.set(b, { x: t.x, z: t.z });
           }
           if (speed > 70) return; // a teleport, not a vehicle
           const heavy = dynamic || speed > 7; // kinematic + fast = AI vehicle

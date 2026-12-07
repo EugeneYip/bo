@@ -223,6 +223,7 @@ export function createTraffic(ctx, vs) {
   }
 
   // ------------------------------------------------------------------------------------------
+  const _corridor = new Float64Array(96); // up to 32 samples (look <= 48 m every 2.5 m needs 21)
   function think(car, dt, byPath, obstacles) {
     const spec = car.spec;
     const seg = car.seg;
@@ -307,10 +308,14 @@ export function createTraffic(ctx, vs) {
     car.blockers.clear();
     const look = Math.min(48, 8 + car.v * 2.4);
     const hw = spec.L > 7 ? 1.35 : 1.0;
-    const pts = [];
-    for (let d = half; d <= look + half; d += 2.5) {
+    // [perf] corridor samples in a reused buffer (was a new growing array per car per step)
+    const pts = _corridor;
+    let nPts = 0;
+    for (let d = half; d <= look + half && nPts < pts.length; d += 2.5) {
       samplePath(car, d, _p);
-      pts.push(_p.x + 0, _p.z + 0, d);
+      pts[nPts++] = _p.x;
+      pts[nPts++] = _p.z;
+      pts[nPts++] = d;
     }
     let blockedByPlayer = false;
     for (const o of obstacles) {
@@ -324,7 +329,7 @@ export function createTraffic(ctx, vs) {
         if (dyaw < 0.5) continue;
       }
       const rr = hw + o.r + 0.35;
-      for (let k = 0; k < pts.length; k += 3) {
+      for (let k = 0; k < nPts; k += 3) {
         const ex = pts[k] - o.x, ez = pts[k + 1] - o.z;
         if (ex * ex + ez * ez < rr * rr) {
           const g = pts[k + 2] - half - o.r;
