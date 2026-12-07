@@ -346,7 +346,19 @@ await page.evaluate(() => {
           }
           const diff = [];
           if (best) for (let j = 0; j < Math.max(best.ot.length, kt.length) && diff.length < 12; j++) if (best.ot[j] !== kt[j]) diff.push(`${j}:${String(best.ot[j]).slice(0, 40)}->${String(kt[j]).slice(0, 40)}`);
-          P.newPrograms.push({ t: s, name: pr.name, key: k.slice(0, 160), vs: best ? best.o.name : null, diff });
+          // who draws with it: objects whose material currently holds this program
+          const users = [];
+          window.__game.ctx.engine.scene.traverse((o) => {
+            if (users.length >= 4 || !o.material) return;
+            for (const m of Array.isArray(o.material) ? o.material : [o.material]) {
+              if (r.properties.get(m).currentProgram !== pr) continue;
+              let top = o;
+              while (top.parent && top.parent.type !== 'Scene') top = top.parent;
+              users.push(`${top.name || top.type}/${o.name || o.type}${o.isInstancedMesh ? `[${o.count}]` : ''}`);
+              break;
+            }
+          });
+          P.newPrograms.push({ t: s, name: pr.name, key: k.slice(0, 160), vs: best ? best.o.name : null, diff, users });
         }
         progSeen = new Set(r.info.programs.map((p) => p.id));
       }
@@ -712,7 +724,8 @@ const data = await page.evaluate(() => {
     if (n > 1 || f.size > 1) variants.push({ name: m.name || m.type, programs: n, states: [...f].join(' ') });
   }
   variants.sort((a, b) => b.programs - a.programs);
-  return { variants: variants.slice(0, 40), bigUploads: P.bigUploads, rapier: P.rapier, pending: P.pending, newPrograms: P.newPrograms, raf: P.raf, longtasks: P.longtasks, frames: P.frames, slow: P.slow, sysTotals: P.sysTotals, samples: P.samples, events: P.events, resets: P.driver.resets, gameErrors: window.__game.errors };
+  const adaptiveLog = (window.__game.ctx.engine.systems || []).find((x) => x.name === 'adaptiveQuality')?.stats?.log || [];
+  return { adaptiveLog, variants: variants.slice(0, 40), bigUploads: P.bigUploads, rapier: P.rapier, pending: P.pending, newPrograms: P.newPrograms, raf: P.raf, longtasks: P.longtasks, frames: P.frames, slow: P.slow, sysTotals: P.sysTotals, samples: P.samples, events: P.events, resets: P.driver.resets, gameErrors: window.__game.errors };
 });
 await browser.close();
 release();
@@ -1042,7 +1055,8 @@ const report = {
     return { bodies: [mn('bodies'), mx('bodies')], colliders: [mn('colliders'), mx('colliders')], active: [mn('active'), mx('active')] };
   })(),
   pendingAfterLoad: data.pending,
-  newProgramsAfterStart: data.newPrograms.filter((p) => p.t >= tStart).map((p) => ({ at: r1((p.t - tStart) / 1000), phase: phaseAt(p.t), name: p.name, key: p.key, vs: p.vs, diff: p.diff })),
+  adaptiveLog: data.adaptiveLog,
+  newProgramsAfterStart: data.newPrograms.filter((p) => p.t >= tStart).map((p) => ({ at: r1((p.t - tStart) / 1000), phase: phaseAt(p.t), name: p.name, key: p.key, vs: p.vs, diff: p.diff, users: p.users })),
   runtime: {
     programsStart: s0?.programs, programsEnd: sl?.programs, texturesStart: s0?.textures, texturesEnd: sl?.textures, geometriesStart: s0?.geometries, geometriesEnd: sl?.geometries,
     framesWithNewPrograms: progFrames, framesWithNewTextures: texFrames.slice(0, 60), newTextureFrameCount: texFrames.length,
@@ -1086,7 +1100,8 @@ if (tabReturn) L.push(`tab return: max dt ${tabReturn.maxDt} ms, max tick ${tabR
 L.push(`pending after load: ${data.pending.materialsWithoutProgram}/${data.pending.materials} materials without a program, ${data.pending.texturesNotUploaded}/${data.pending.textures} textures not uploaded (${data.pending.notUploadedMB} MB), ${data.pending.pointLights} point/spot lights`);
 L.push(`scene: ${data.pending.objects} objects, ${data.pending.meshes} meshes; physics: ${JSON.stringify(data.pending.physics)}`);
 L.push(`programs compiled during play: ${report.newProgramsAfterStart.map((p) => `${p.at}s ${p.name}`).join(', ')}`);
-for (const p of report.newProgramsAfterStart) L.push(`  ${p.at}s ${p.name || '(unnamed)'} vs ${p.vs || '-'}: ${(p.diff || []).join(' ')}`);
+L.push(`adaptive resolution changes: ${(report.adaptiveLog || []).map((e) => JSON.stringify(e)).join(' ') || 'none'}`);
+for (const p of report.newProgramsAfterStart) L.push(`  ${p.at}s ${p.name || '(unnamed)'} vs ${p.vs || '-'}: ${(p.diff || []).join(' ')}  used by ${(p.users || []).join(', ') || '?'}`);
 L.push(`errors: page ${pageErrors.length}, console ${consoleErrors.length}, game ${data.gameErrors.length}   driver resets ${data.resets}`);
 for (const e of pageErrors.slice(0, 5)) L.push(`  PAGEERROR ${e.text.split('\n').slice(0, 3).join(' | ')}`);
 for (const e of consoleErrors.slice(0, 5)) L.push(`  CONSOLE ${e.type} ${e.text.slice(0, 200)}`);
