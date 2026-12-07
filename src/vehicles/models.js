@@ -656,8 +656,16 @@ export function buildModel(id, spec, detail = 1, liveryK = 1) {
       const y1 = yT1 + 0.01, y0 = y1 - 0.27;
       const xe = xEdge(y0, y1) - 0.014;
       stack(xe - 0.14, xe, y0, y1, 0.24, 0.4);
+    } else if (spec.bed) {
+      // pickup: tall three-chamber lamps at the bed corners in a dark-chrome bezel, wrapping the flank
+      wrap = true;
+      rimUV = DSW.darkChrome;
+      const y1 = yT1 + 0.02, y0 = Math.max(rBot + 0.12, y1 - 0.44);
+      const xe = xEdge(y0, y1) - 0.012;
+      stack(xe - 0.13, xe, y0, y1, 0.22, 0.36);
+      for (const l of lamps) l.bulge *= 1.8;
     } else {
-      // pickups / vans: tall vertical lamps
+      // vans: tall vertical lamps
       const xe = xEdge(yT0, yT1) - 0.016;
       stack(xe - (spec.kind === 'car' ? 0.17 : 0.14), xe, yT0, yT1, 0.28, 0.44);
     }
@@ -681,10 +689,18 @@ export function buildModel(id, spec, detail = 1, liveryK = 1) {
       lensRect(lights, det, -xi, xi, yT1 - 0.034, yT1 - 0.014, zR, 1, lightRect(TL, 0.3, 0.7), 0.002, rimUV);
     }
     if (garnish) addBox(det, 2 * garnish.xi - 0.02, garnish.h, 0.012, 0.004, [0, garnish.y, zR + 0.004], garnish.uv);
+    if (spec.bed && lamps.length) {
+      // tailgate: shut lines between the lamps and above the bumper, a stamped crease, handle bezel
+      const xg = lamps[0].x0 - 0.022, yb = rBot + 0.075, yt = rTop - 0.012;
+      for (const side of [-1, 1]) addBox(det, 0.007, yt - yb, 0.004, 0.001, [side * xg, (yt + yb) / 2, zR + 0.0015], DSW.blackMatte);
+      addBox(det, 2 * xg, 0.007, 0.004, 0.001, [0, yb, zR + 0.0015], DSW.blackMatte);
+      addBox(paint, 2 * xg - 0.12, 0.016, 0.008, 0.004, [0, yb + (yt - yb) * 0.42, zR + 0.002], SWATCH.primary);
+      addBox(det, 0.3, 0.075, 0.006, 0.012, [0, yt - 0.11, zR + 0.002], DSW.darkChrome);
+    }
     if (wrap) {
       // the main lens continues round the corner onto the flank, inside a dark rim
       const w0 = lamps[0], tw0 = tAtHeight(surf, L - 0.002, w0.y0), tw1 = tAtHeight(surf, L - 0.002, w0.y1);
-      const td = rs === 'tall' ? 0.16 : 0.26;
+      const td = rs === 'tall' ? 0.16 : spec.bed ? 0.11 : 0.26;
       emitPatch(det, surf, { d0: L - td - 0.012, d1: L - 0.001, t0: tw0 - 0.008, t1: tw1 + 0.008, nd: 10, nt: 3, offset: 0.002, uv: DSW.blackGloss });
       emitPatch(lights, surf, { d0: L - td, d1: L - 0.003, t0: tw0, t1: tw1, nd: 10, nt: 3, offset: 0.0055, uv: lightRect(TL), mirrorU: true });
     }
@@ -843,8 +859,15 @@ export function buildModel(id, spec, detail = 1, liveryK = 1) {
     // front wall (cab back) and tailgate inner
     capRect(paint, 0, (b.floor + yRail) / 2, fw * 2, yRail - b.floor, b.d0 - hz + 0.001, 1, [SWATCH.dark[0], SWATCH.dark[1], SWATCH.dark[0], SWATCH.dark[1]]);
     capRect(paint, 0, (b.floor + yRail) / 2, fw * 2, yRail - b.floor, b.d1 - hz - 0.001, -1, [SWATCH.primary[0], SWATCH.primary[1], SWATCH.primary[0], SWATCH.primary[1]]);
-    // tailgate handle
+    // tailgate handle (in the bezel added with the rear fascia)
     addBox(det, 0.22, 0.05, 0.02, 0.01, [0, yRail - 0.12, hz + 0.005], DSW.blackMatte);
+    // cab / bed split and a fuel door on the left bed side
+    emitPatch(det, surf, { d0: b.d0 - 0.032, d1: b.d0 - 0.024, t0: T.side + 0.02, t1: T.gh0 - 0.004, nd: 1, nt: 8, offset: 0.0015, uv: DSW.blackMatte });
+    {
+      const fd = b.d0 + 0.45, ft = (T.side + T.gh0) / 2 + 0.02;
+      emitPatch(det, surf, { d0: fd, d1: fd + 0.17, t0: ft, t1: ft + 0.08, nd: 2, nt: 2, sides: [-1], offset: 0.0012, uv: DSW.blackMatte });
+      emitPatch(paint, surf, { d0: fd + 0.008, d1: fd + 0.162, t0: ft + 0.005, t1: ft + 0.075, nd: 2, nt: 2, sides: [-1], offset: 0.0022, uv: SWATCH.primary });
+    }
   }
   if (spec.box) {
     // box truck: rear roll-up door slats, latch, rub rails and marker lights
