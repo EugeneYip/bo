@@ -80,9 +80,9 @@ export function createCrowdRenderer(scene, lib, maxRows, opts = {}) {
       varying vec2 vP;
       varying float vA;
       void main() {
-        // dark core with a soft rim: flat to 30% of the radius, then a smooth fade to the edge (alpha is
-        // linear-light, so it has to be high to still read after tone mapping)
-        float a = (1.0 - smoothstep(0.3, 1.0, length(vP))) * vA;
+        // dark core with a soft rim: flat to 35% of the radius, then a smooth fade to the edge (alpha is
+        // linear-light and the grade lifts blacks, so it has to be high to still read on dark brick)
+        float a = (1.0 - smoothstep(0.35, 1.0, length(vP))) * vA;
         if (a < 0.004) discard;
         gl_FragColor = vec4(0.0, 0.0, 0.0, a);
       }`,
@@ -129,7 +129,7 @@ export function createCrowdRenderer(scene, lib, maxRows, opts = {}) {
     },
     /** Pad under one foot (ground position x/z, foot `lift` in meters above its resting height). */
     foot(x, y, z, heading, lift, scale = 1) {
-      const a = 0.8 * (1 - Math.min(1, Math.max(0, lift) / 0.13));
+      const a = 0.85 * (1 - Math.min(1, Math.max(0, lift) / 0.13));
       if (a > 0.03) this.blob(x, y, z, heading, 0.15 * scale, 0.31 * scale, a);
     },
     end(rowsUsed) {

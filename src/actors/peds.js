@@ -22,7 +22,7 @@
 // Events emitted: 'peds:knockdown' { ped, position }
 import * as THREE from 'three';
 import { RNG, hashString, hash2 } from '../core/rng.js';
-import { PARKS, ROADS } from '../world/mapdata.js';
+import { PARKS, ROADS, LANDMARKS } from '../world/mapdata.js';
 import { pointInPoly, polyBounds } from '../world/geom.js';
 import { humanLibrary, BODY_ARCHETYPES, HEAD_ARCHETYPES } from './humans.js';
 import { createCrowdRenderer, writeXform } from './crowd.js';
@@ -569,6 +569,7 @@ export async function createPeds(ctx) {
   }
   function deactivate(p) {
     p.active = false;
+    p.shStamp = 0;
     const i = active.indexOf(p);
     if (i >= 0) active.splice(i, 1);
     for (const q of active) if (q.leader === p) promoteFollower(q);
@@ -1063,8 +1064,75 @@ export async function createPeds(ctx) {
       const d = Math.hypot(s.x - fx, s.z - fz);
       if (d > 44) continue;
       if (viewSafe && d < 32 && inView(s.x, s.z, 80)) continue;
+      if (inCamNear(s.x, s.z)) continue;
       spawnSitter(s);
     }
+  }
+  // ---------------------------------------------------------------- State House stair and lawn
+  // People sit on the granite stair, on the lawn embankment beside it and stand at its foot and on
+  // the terrace whenever the focus is nearby. The numbers mirror world/landmarks/statehouse.js:
+  // 14 treads from the Beacon St sidewalk up to the 3 m terrace, 13 m wide, facing the Common (+z).
+  const SHL = LANDMARKS.find((l) => l.id === 'statehouse' && !l.rot);
+  let shGen = 0, shStamps = [];
+  function fillStateHouse(fx, fz) {
+    if (!SHL) return;
+    const ox = SHL.pos.x, oz = SHL.pos.z;
+    if (Math.hypot(fx - ox, fz - (oz + 24)) > 58) {
+      shStamps = [];
+      return;
+    }
+    if (shStamps.some(([q, st]) => q.active && q.shStamp === st) || active.length > POOL - 14) return;
+    shStamps = [];
+    const r2 = new RNG(hashString('statehouse-stair'));
+    const ZT = 17.4, ZF = 23.4, N = 14, run = 6.6 / N, rise = 2.85 / N;
+    const front = (i) => oz + ZT + (N - i) * run; // front edge of tread i (0 = lowest)
+    const top = (i) => 0.15 + rise * (i + 1);
+    const lawnY = (z) => 2.95 + (0.75 - 2.95) * clamp((z - oz - (ZT - 0.3)) / (ZF - ZT + 0.3), 0, 1);
+    const keep = (p) => {
+      if (!p) return;
+      p.shStamp = ++shGen;
+      shStamps.push([p, p.shStamp]);
+    };
+    const roles = ['tourist', 'student', 'tourist', 'casual', 'elder'];
+    const sit = (x, z, y, seatH) => {
+      if (inCamNear(x, z)) return null;
+      const slot = { x, z, y, rot: Math.PI, seatH, depth: 0, along: 0, reach: 0.3, taken: null, partner: null, busy: false, step: true };
+      const p = spawnSitter(slot, (q) => cast(q, r2.pick(roles)));
+      if (p) keep(p);
+      return p;
+    };
+    // on the stair: feet on the tread below, seat on the tread's front edge
+    for (const [i, dx] of [[2, -4.6], [2, -3.9], [5, 3.2], [8, -1.6], [11, 4.4]]) sit(ox + dx + r2.float(-0.15, 0.15), front(i), top(i - 1), rise + 0.02);
+    // on the lawn embankment: knees up, feet planted down the slope
+    for (const dx of [-14.5, -13.7, 11.5, 22]) {
+      const z = oz + r2.float(20.6, 21.8);
+      sit(ox + dx, z, lawnY(z + 0.3), lawnY(z - 0.13) - lawnY(z + 0.3) + 0.02);
+    }
+    const stand = (x, z, y, h, act) => {
+      if (inCamNear(x, z)) return null;
+      const p = freePed();
+      if (!p) return null;
+      cast(p, r2.pick(roles));
+      p.mode = 'fixed';
+      p.x = x;
+      p.z = z;
+      p.y = y;
+      p.heading = p.faceH = h;
+      activate(p);
+      p.state = 'stand';
+      p.dur = 1e9;
+      p.act = p.actNext = act;
+      p.actW = act === 'none' ? 0 : 1;
+      p.talkSeed = r2.float(0, 10);
+      writeMask(p);
+      keep(p);
+      return p;
+    };
+    // a tourist photographing the facade from the sidewalk, a pair chatting on the terrace
+    stand(ox + 5.2, oz + 26.2, groundAt(ox + 5.2, oz + 26.2), 0.12, 'photo');
+    const a = stand(ox - 3.3, oz + 15.4, 3.0, -Math.PI / 2 + 0.25, 'talk');
+    const b = stand(ox - 2.5, oz + 15.6, 3.0, Math.PI / 2 + 0.25, 'listen');
+    if (a && b) a.talkSeed = b.talkSeed;
   }
   function cafeCount() {
     let n = 0;
@@ -1088,7 +1156,7 @@ export async function createPeds(ctx) {
         const k = rng.int(0, n - 1);
         const x = cand.parkPts[k * 2] + rng.float(-4, 4), z = cand.parkPts[k * 2 + 1] + rng.float(-4, 4);
         const d = Math.hypot(x - fx, z - fz);
-        if (d < rMin || d > rMax || !isWalkable(x, z) || !inPark(x, z) || nearHighway(x, z)) continue;
+        if (d < rMin || d > rMax || !isWalkable(x, z) || !inPark(x, z) || nearHighway(x, z) || inCamNear(x, z)) continue;
         if (avoidView && inView(x, z, 60)) continue;
         const u = rng.next();
         if (u < 0.16) spawnLawnSitters(x, z);
@@ -1106,7 +1174,7 @@ export async function createPeds(ctx) {
       const s = p.cum[seg.i - 1] + rng.next() * (p.cum[seg.i] - p.cum[seg.i - 1]);
       pathPoint(p, s);
       const d = Math.hypot(PP.x - fx, PP.z - fz);
-      if (d < rMin || d > rMax || nearHighway(PP.x, PP.z, p.y)) continue;
+      if (d < rMin || d > rMax || nearHighway(PP.x, PP.z, p.y) || inCamNear(PP.x, PP.z)) continue;
       if (avoidView && inView(PP.x, PP.z, 55)) continue;
       const u = rng.next();
       if (u < 0.08) spawnTalkGroup(p, s, rng.int(2, 4));
@@ -1143,6 +1211,7 @@ export async function createPeds(ctx) {
     lastCand = [fx, fz];
     refreshCandidates(fx, fz, SPAWN_R);
     updateFrustum();
+    updateCam(ctx.player && ctx.player.object?.visible !== false ? ctx.player : null);
     fillCafes(fx, fz, false);
     const n = targetCount() + cafeCount();
     let guard = 0;
@@ -1576,6 +1645,16 @@ export async function createPeds(ctx) {
     CAM.fz = _cdir.z / l;
     CAM.tanH = Math.tan(((camera.fov || 60) * Math.PI) / 360) * (camera.aspect || 1.78);
   }
+  /** The low camera's near field: a ring around the lens plus the first 4.5 m of the view wedge,
+   *  padded past the frame edges. Nobody is placed there (no heads cut by the frame or the lens). */
+  function inCamNear(x, z) {
+    if (!CAM.on || CAM.fx == null) return false;
+    const dx = x - CAM.x, dz = z - CAM.z;
+    if (dx * dx + dz * dz < 2.6) return true;
+    const df = dx * CAM.fx + dz * CAM.fz;
+    if (df <= 0 || df > 4.5) return false;
+    return Math.abs(dx * -CAM.fz + dz * CAM.fx) < df * CAM.tanH + 0.8;
+  }
   function camNear(p) {
     if (!CAM.on) return false;
     const dx = p.x - CAM.x, dz = p.z - CAM.z;
@@ -1989,7 +2068,17 @@ export async function createPeds(ctx) {
   const over = tmp;
   function animate(p, dt) {
     const ar = p.ar;
-    const vm = p.speed / p.scale;
+    // the gait follows the ground speed actually covered (path speed plus lane drift, pair
+    // keeping and shoves), so planted feet never skate
+    const mdx = p.x - (p.ax ?? p.x), mdz = p.z - (p.az ?? p.z), md = Math.hypot(mdx, mdz);
+    p.ax = p.x;
+    p.az = p.z;
+    if (dt > 0 && md < 1) {
+      const vAct = Math.min(md / dt, 6);
+      p.vg = (p.vg ?? p.speed) + (vAct - (p.vg ?? p.speed)) * Math.min(1, dt * 10);
+    } else p.vg = p.speed;
+    const moving = p.state === 'walk' || p.state === 'jog';
+    const vm = (moving ? Math.max(p.vg, p.speed * 0.6) : p.speed) / p.scale;
     const { f } = gaitParams(vm, ar.legLen, p.style);
     p.stepping += ((vm > 0.05 || p.turning ? 1 : 0) - p.stepping) * Math.min(1, dt * 6);
     const rate = vm > 0.05 ? f : p.turning ? 1.5 : 0;
@@ -2260,6 +2349,7 @@ export async function createPeds(ctx) {
           if (!p.named && (d > SPAWN_R + 14 || (d > SPAWN_R + 4 && !inView(p.x, p.z, 200)))) deactivate(p);
         }
         fillCafes(fx, fz, true);
+        fillStateHouse(fx, fz);
         const n = targetCount() + cafeCount();
         for (let k = 0; k < 4 && active.length < n; k++) spawnOne(fx, fz, 34, SPAWN_R, true);
       }
@@ -2281,8 +2371,9 @@ export async function createPeds(ctx) {
         _sph.center.set(p.x, p.y + 0.9, p.z);
         _sph.radius = d < lod0D ? 3.5 : 1.3; // generous near the camera so off-screen shadows stay
         if (!_fr.intersectsSphere(_sph)) continue;
-        if (p.state === 'down') renderer.blob(p.x, p.y, p.z, p.heading, 0.8 * p.scale, 1.2 * p.scale, 0.65);
-        else if (p.state !== 'sit') renderer.blob(p.x, p.y, p.z, p.heading, 0.8 * p.scale, 0.66 * p.scale, 0.6);
+        if (p.state === 'down') renderer.blob(p.x, p.y, p.z, p.heading, 0.9 * p.scale, 1.3 * p.scale, 0.75);
+        else if (p.state !== 'sit') renderer.blob(p.x, p.y, p.z, p.heading, 0.92 * p.scale, 0.76 * p.scale, 0.72);
+        else if (p.slot?.lawn) renderer.blob(p.x, p.y, p.z, p.heading, 0.85 * p.scale, 1.05 * p.scale, 0.62);
         const interval = d < 14 ? 0 : d < 28 ? 1 / 30 : d < 45 ? 1 / 20 : d < 70 ? 1 / 12 : 1 / 8;
         if (p.accum >= interval || !p.animated) {
           animate(p, Math.min(p.accum, 0.25));
@@ -2296,7 +2387,7 @@ export async function createPeds(ctx) {
       }
       if (pl && pl.object?.visible !== false) {
         const gy = pl.position.y;
-        renderer.blob(pl.position.x, gy, pl.position.z, pl.heading, 0.8, 0.68, 0.62);
+        renderer.blob(pl.position.x, gy, pl.position.z, pl.heading, 0.92, 0.78, 0.72);
         const bn = pl.bones;
         if (bn && bn.foot_L && bn.toe_L && pl.grounded !== false) {
           for (const [f, t] of [[bn.foot_L, bn.toe_L], [bn.foot_R, bn.toe_R]]) {
