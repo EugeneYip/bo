@@ -64,8 +64,8 @@ export const VIEWS = {
   lm_zakim_dusk: { camera: { pos: [96, 9, -548], target: [200, 44, -700], fov: 58 }, time: 18.1 },
   lm_zakim_north: { camera: { pos: [118, 4, -640], target: [210, 40, -760], fov: 54 }, time: 17.7 }, // inverted-Y legs read from the river, SW
   lm_zakim_night: { camera: { pos: [118, 4, -640], target: [210, 40, -760], fov: 54 }, time: 21.0 },
-  lm_fenway_inside: { camera: { pos: [-1550, 14, 262], target: [-1481, 8, 165], fov: 62 }, time: 19.1 },
-  lm_fenway_aerial: { camera: { pos: [-1360, 95, 360], target: [-1495, 0, 228], fov: 55 }, time: 17.0 },
+  lm_fenway_inside: { camera: { pos: [-1527.6, 14, 298.8], target: [-1487, 8, 187], fov: 62 }, time: 19.1 },
+  lm_fenway_aerial: { camera: { pos: [-1318.4, 95, 342.6], target: [-1483.7, 0, 251.4], fov: 55 }, time: 17.0 },
   lm_kenmore: { camera: { pos: [-1470, 3, -62], target: [-1405, 34, -122], fov: 55 }, time: 19.4 },
   lm_customhouse: { camera: { pos: [678, 3, -152], target: [735, 85, -212], fov: 62 }, time: 16.8 },
   lm_oldnorth: { camera: { pos: [674.3, 4.5, -594.3], target: [747.8, 24, -631.1], fov: 48 }, time: 16.5 }, // down Salem St from the SW: sunlit nave elevation, raycast-clear sightline
@@ -81,10 +81,10 @@ export const VIEWS = {
   lm_oldstatehouse: { camera: { pos: [362, 3, -236], target: [314, 15, -240], fov: 60 }, time: 16.0 },
   lm_southstation: { camera: { pos: [768, 3, 212], target: [810, 17, 258], fov: 62 }, time: 16.2 },
   lm_acorn: { camera: { pos: [-142, 1.7, -199], target: [-100, 5, -199], fov: 62 }, time: 15.5 },
-  lm_chinatown: { camera: { pos: [702, 2, 350], target: [670, 7.5, 346.7], fov: 60 }, time: 20.8 },
+  lm_chinatown: { camera: { pos: [722, 2.2, 355.5], target: [690, 7.5, 354], fov: 60 }, time: 20.8 },
   lm_swanboats: { camera: { pos: [-248, 3, 72], target: [-263, 0, 38], fov: 60 }, time: 15.8 },
   lm_ica: { camera: { pos: [1112, 4, -2], target: [1080, 13, 58], fov: 62 }, time: 16.6 },
-  lm_csplaza: { camera: { pos: [-952, 26, 352], target: [-985, 24, 284], fov: 62 }, time: 16.2 },
+  lm_csplaza: { camera: { pos: [-999, 26, 322.2], target: [-1044.1, 24, 261.5], fov: 62 }, time: 16.2 },
   lm_cityhall: { camera: { pos: [378, 3, -345], target: [390, 20, -418], fov: 62 }, time: 16.4 },
   // [/landmarks]
   // [atmosphere] views
