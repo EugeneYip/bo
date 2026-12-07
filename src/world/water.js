@@ -139,15 +139,20 @@ float linZ(float d) {
 	return (2.0 * uNear * uFar) / (uFar + uNear - z * (uFar - uNear));
 }
 
-vec3 waveN(vec2 p, float dist) {
+vec3 waveN(vec2 p, float dist, float fp) {
 	// slow large-scale flow warps the coordinates; octaves are rotated against each other and
 	// modulated by a low-frequency "wind patch" mask so the normal map never visibly tiles
 	vec2 flow = (texture2D(tNoise, p * 0.0021 + uTime * 0.0015).gb - 0.5) * 26.0;
 	vec2 q = p + flow;
+	// a prevailing south-westerly: the swell octaves are stretched across the wind, so crests
+	// line up and the surface reads with one coherent direction
+	vec2 qw = mat2(0.6, -0.8, 0.8, 0.6) * q * vec2(1.0, 0.55);
 	vec2 q2 = mat2(0.82, -0.57, 0.57, 0.82) * q;
 	vec2 q3 = mat2(0.34, 0.94, -0.94, 0.34) * q;
-	vec2 w1 = texture2D(tWaves, q * 0.027 + uTime * vec2(0.010, 0.006)).xy * 2.0 - 1.0;
-	vec2 w2 = texture2D(tWaves, q2 * 0.071 + uTime * vec2(-0.017, 0.012)).xy * 2.0 - 1.0;
+	vec2 w1 = texture2D(tWaves, qw * 0.027 + uTime * vec2(0.0, 0.011)).xy * 2.0 - 1.0;
+	vec2 w2 = texture2D(tWaves, mat2(0.97, -0.24, 0.24, 0.97) * qw * 0.071 + uTime * vec2(0.004, 0.02)).xy * 2.0 - 1.0;
+	w1 = mat2(0.6, 0.8, -0.8, 0.6) * w1;
+	w2 = mat2(0.6, 0.8, -0.8, 0.6) * w2;
 	vec2 w3 = texture2D(tWaves, q3 * 0.19 + uTime * vec2(0.024, -0.031)).xy * 2.0 - 1.0;
 	vec2 w4 = texture2D(tWaves, q2 * 0.53 + uTime * vec2(-0.05, -0.04)).xy * 2.0 - 1.0;
 	// each fine octave blends two decorrelated samples under an irregular mask: no visible repeat
@@ -161,8 +166,14 @@ vec3 waveN(vec2 p, float dist) {
 	// near the camera: small wind ripples (sub-metre) over gentler swell
 	float nearF = 1.0 - smoothstep(6.0, 40.0, dist);
 	vec2 w5 = texture2D(tWaves, q3 * 1.43 + vec2(0.11, 0.6) + uTime * vec2(0.071, 0.058)).xy * 2.0 - 1.0;
-	vec2 n = (w1 * 0.5 + w2 * 0.4) * (0.4 + 0.6 * fade) * mix(1.0, 0.62, nearF) + (w3 * 0.35 * fade + w4 * 0.24 * fade * fade) * gust + w5 * 0.2 * nearF * gust;
-	n *= uChop * mix(1.0, 0.45, vPond) * mix(0.85, 1.1, patchy);
+	// each octave fades once a pixel covers a sizeable part of its wavelength (no sparkle/aliasing)
+	float k2 = 1.0 - smoothstep(0.25, 1.0, fp * 0.071 * 4.0);
+	float k3 = 1.0 - smoothstep(0.25, 1.0, fp * 0.19 * 4.0);
+	float k4 = 1.0 - smoothstep(0.25, 1.0, fp * 0.55 * 4.0);
+	float k5 = 1.0 - smoothstep(0.25, 1.0, fp * 1.43 * 4.0);
+	vec2 n = (w1 * 0.55 + w2 * 0.4 * k2) * (0.4 + 0.6 * fade) * mix(1.0, 0.62, nearF) + (w3 * 0.35 * fade * k3 + w4 * 0.24 * fade * fade * k4) * gust + w5 * 0.2 * nearF * gust * k5;
+	// far water calms toward a glossy mirror (reflections stay coherent, no glitter noise)
+	n *= uChop * mix(1.0, 0.45, vPond) * mix(0.85, 1.1, patchy) * mix(1.0, 0.5, smoothstep(30.0, 260.0, dist));
 	// rain rings: high-frequency jitter
 	n += (texture2D(tNoise, p * 1.7 + uTime * 0.7).ga - 0.5) * uRain * 0.6 * fade;
 	return normalize(vec3(n.x, 1.0, n.y));
@@ -173,12 +184,12 @@ vec2 gSsrHit = vec2(0.5);
 vec4 traceSSR(vec3 wpos, vec3 R) {
 	vec3 pos = (uView * vec4(wpos, 1.0)).xyz;
 	vec3 dir = normalize((uView * vec4(R, 0.0)).xyz);
-	float stepLen = 1.2;
+	float stepLen = 1.6 + length(wpos - cameraPosition) * 0.01;
 	vec3 prev = pos;
 	for (int i = 0; i < SSR_STEPS; i++) {
 		prev = pos;
 		pos += dir * stepLen;
-		stepLen *= 1.16;
+		stepLen *= 1.2;
 		vec4 clip = uProj * vec4(pos, 1.0);
 		if (clip.w <= 0.0) break;
 		vec2 uv = clip.xy / clip.w * 0.5 + 0.5;
@@ -215,7 +226,10 @@ void main() {
 	vec3 toCam = cameraPosition - vWorld;
 	float dist = length(toCam);
 	vec3 V = toCam / dist;
-	vec3 N = waveN(vWorld.xz, dist);
+	// pixel footprint on the water (metres), grows fast at grazing angles
+	vec2 dpx = fwidth(vWorld.xz);
+	float fp = max(dpx.x, dpx.y);
+	vec3 N = waveN(vWorld.xz, dist, fp);
 	float NdV = max(dot(N, V), 0.0);
 	float F = 0.02 + 0.98 * pow(1.0 - NdV, 5.0);
 	// distant water reads as a glossy mirror (sub-pixel waves average out toward grazing reflection)
@@ -234,8 +248,10 @@ void main() {
 	if (ssr.a > 0.0) {
 		// the coherent trace finds the skyline; the full ripple normal then breaks it up so
 		// the reflection keeps facade detail without reading as a smeared rectangle
-		vec2 jit = (N.xz - Ns.xz) * 0.06 / (1.0 + dist * 0.008);
-		ssr.rgb = texture2D(tScene, clamp(gSsrHit + jit, 0.001, 0.999)).rgb;
+		vec2 jit = (N.xz - Ns.xz) * 0.035 / (1.0 + dist * 0.008);
+		vec2 sm = vec2(0.0, 0.006 + 0.01 * length(N.xz));
+		vec2 hu = gSsrHit + jit;
+		ssr.rgb = (texture2D(tScene, clamp(hu, 0.001, 0.999)).rgb * 0.4 + texture2D(tScene, clamp(hu + sm, 0.001, 0.999)).rgb * 0.3 + texture2D(tScene, clamp(hu - sm, 0.001, 0.999)).rgb * 0.3);
 	}
 	ssrA = ssr.a;
 	refl = mix(refl, ssr.rgb, ssr.a);
@@ -259,7 +275,8 @@ void main() {
 	// sun glitter, masked where the reflection ray is blocked
 	vec3 H = normalize(uSunDir + V);
 	float NdH = max(dot(N, H), 0.0);
-	float spec = pow(NdH, 1200.0) * 60.0 + pow(NdH, 180.0) * 3.0;
+	float shin = 1200.0 / (1.0 + fp * 18.0);
+	float spec = pow(NdH, shin) * 60.0 * (shin / 1200.0) + pow(NdH, 180.0) * 3.0;
 	vec3 glitter = uSunColor * spec * (1.0 - ssrA) * step(0.0, uSunDir.y + 0.02);
 
 	vec3 col = mix(under, refl, F) + glitter;
@@ -268,9 +285,9 @@ void main() {
 	float fn = texture2D(tNoise, vWorld.xz * 0.06 + uTime * 0.01).r;
 	float band = smoothstep(4.5, 0.0, shore + (fn - 0.5) * 2.4) * 0.55 + smoothstep(1.4, 0.1, shore + (fn - 0.5) * 0.5) * 0.85;
 	float lap = 0.5 + 0.5 * sin(shore * 2.6 - uTime * 1.3 + fn * 6.0);
-	float foam = band * mix(0.35, 1.0, lap) * smoothstep(0.35, 0.75, texture2D(tNoise, vWorld.xz * 0.35 + uTime * 0.03).a + band * 0.3);
+	float foam = band * mix(0.35, 1.0, lap) * smoothstep(0.3, 0.85, texture2D(tNoise, vWorld.xz * 0.12 + uTime * 0.02).a * 0.7 + texture2D(tNoise, vWorld.xz * 0.04 - uTime * 0.01).r * 0.3 + band * 0.25);
 	foam *= 1.0 - vPond * 0.6;
-	col = mix(col, (uAmbient * 1.5 + uSunColor * sunUp * 0.7) * 0.9, clamp(foam, 0.0, 1.0) * 0.85);
+	col = mix(col, (uAmbient * 1.2 + uSunColor * sunUp * 0.5) * 0.8, clamp(foam, 0.0, 1.0) * 0.6);
 
 	// height fog (same model as the scene)
 	{
@@ -282,6 +299,9 @@ void main() {
 		float integ = abs(k) > 1e-3 ? (1.0 - exp(-k)) / k : 1.0 - 0.5 * k;
 		float od = fogDensity * exp(-fb * h0) * fdist * integ;
 		float ff = (1.0 - exp(-od)) * (wfbFogParams.w > 0.0 ? wfbFogParams.w : 1.0);
+		float hz = 0.2 * (1.0 - exp(-max(dist - 150.0, 0.0) / 260.0)) * min(fogDensity * 3000.0, 3.0);
+		ff = 1.0 - (1.0 - ff) * (1.0 - hz);
+		ff = max(ff, smoothstep(700.0, 3200.0, dist) * 0.8);
 		float fmu = max(dot(rd, wfbFogSunDir), 0.0);
 		vec3 fc = fogColor + wfbFogSunColor * (pow(fmu, 4.0) * 0.42 + pow(fmu, 32.0) * 1.2) * wfbFogParams.z;
 		col = mix(col, fc, ff);
@@ -574,12 +594,13 @@ export function createWater(ctx) {
   const sails = [];
   for (let i = 0; i < 16; i++) {
     const p = pickPoint(charles.poly, 30);
-    if (p) sails.push({ ...p, heading: rng.float(-Math.PI, Math.PI), speed: rng.float(0.6, 1.6), phase: rng.float(0, 6.28), heel: rng.float(0.12, 0.26), kind: 'sail' });
+    // a mixed fleet: dinghies to small keelboats, heeled to the breeze, sailcloth from white to tan
+    if (p) sails.push({ ...p, heading: rng.float(-Math.PI, Math.PI), speed: rng.float(0.6, 1.6), phase: rng.float(0, 6.28), heel: rng.pick([-1, 1]) * rng.float(0.1, 0.32), size: rng.float(0.75, 1.35), tint: rng.pick(['#ffffff', '#fff6e6', '#f2e6cf', '#e9eef5', '#f7efe0', '#dfd2bc']), kind: 'sail' });
   }
   const motors = [];
   for (let i = 0; i < 7; i++) {
     const p = pickPoint(harbor.poly, 40);
-    if (p) motors.push({ ...p, heading: rng.float(-Math.PI, Math.PI), speed: rng.float(0, 2.5), phase: rng.float(0, 6.28), heel: 0, kind: 'motor' });
+    if (p) motors.push({ ...p, heading: rng.float(-Math.PI, Math.PI), speed: rng.float(0, 2.5), phase: rng.float(0, 6.28), heel: 0, size: rng.float(0.85, 1.25), tint: rng.pick(['#ffffff', '#f4f1ea', '#e8edf2']), kind: 'motor' });
   }
   const sailIM = new THREE.InstancedMesh(sailGeo, boatMat, Math.max(1, sails.length));
   const motorIM = new THREE.InstancedMesh(motorGeo, boatMat, Math.max(1, motors.length));
@@ -591,6 +612,9 @@ export function createWater(ctx) {
     im.frustumCulled = false;
     ctx.engine.scene.add(im);
   }
+  const tc = new THREE.Color();
+  sails.forEach((b, i) => sailIM.setColorAt(i, tc.set(b.tint)));
+  motors.forEach((b, i) => motorIM.setColorAt(i, tc.set(b.tint)));
   sailIM.name = 'sailboats';
   motorIM.name = 'harbor-boats';
   boats.push(...sails, ...motors);
@@ -608,7 +632,7 @@ export function createWater(ctx) {
         const bob = Math.sin(t * 0.9 + b.phase) * 0.06;
         _e.set(Math.sin(t * 0.7 + b.phase) * 0.03, b.heading, b.heel + Math.sin(t * 0.5 + b.phase) * 0.03, 'YXZ');
         _q.setFromEuler(_e);
-        _m.compose(_p.set(b.x, level + bob, b.z), _q, _s);
+        _m.compose(_p.set(b.x, level + bob, b.z), _q, _s.setScalar(b.size ?? 1));
         im.setMatrixAt(i, _m);
       });
       im.instanceMatrix.needsUpdate = true;
