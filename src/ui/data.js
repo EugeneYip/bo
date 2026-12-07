@@ -173,6 +173,5 @@ export const MISSION_ART = {
   job: { view: 'lm_csplaza', scene: 'downtown', where: 'Around town', difficulty: 2, minutes: 5 },
 };
 
-// Data credits shown on the pause screen and the city map. The geodata hand-over owns the exact wording:
-// replace this line with theirs (an empty string hides the credit).
-export const MAP_CREDIT = 'Map data © OpenStreetMap contributors, ODbL · City of Boston open data';
+// Data credit shown on the pause screen and the city map (wording from the geodata hand-over; no logos).
+export const MAP_CREDIT = 'Map reference data: City of Boston and City of Cambridge open data (ODC-PDDL).';

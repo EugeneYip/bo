@@ -279,6 +279,8 @@
 .wf-wmark.anch .ring, .wf-wmark.anch .stem { display: block; }
 .wf-wmark .stem { left: -1px; top: 0.55em; width: 2px; background: linear-gradient(180deg, rgba(255, 244, 223, 0.95), rgba(210, 73, 58, 0.55) 70%, rgba(210, 73, 58, 0)); box-shadow: 0 0 6px rgba(210, 73, 58, 0.45); }
 .wf-wmark .ring { border-radius: 50%; border: 2px solid rgba(232, 92, 72, 0.95); background: radial-gradient(closest-side, rgba(210, 73, 58, 0.42), rgba(210, 73, 58, 0.12) 70%, rgba(210, 73, 58, 0)); box-shadow: 0 0 0 1px rgba(255, 244, 223, 0.55), 0 0 12px rgba(210, 73, 58, 0.55); }
+/* people carry gameplay's own ring at their feet: the beacon floats above the head with a name tag instead */
+.wf-wmark.npc .ring, .wf-wmark.npc .stem { display: none !important; }
 .wf-wmark.wp .ring { border-color: rgba(240, 199, 102, 0.95); background: radial-gradient(closest-side, rgba(240, 199, 102, 0.4), rgba(240, 199, 102, 0)); box-shadow: 0 0 0 1px rgba(255, 244, 223, 0.5), 0 0 12px rgba(240, 199, 102, 0.5); }
 .wf-wmark.wp .stem { background: linear-gradient(180deg, rgba(255, 244, 223, 0.95), rgba(240, 199, 102, 0.55) 70%, rgba(240, 199, 102, 0)); }
 .wf-wmark.occ .dia::after { display: none; }

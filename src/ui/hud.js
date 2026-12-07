@@ -17,7 +17,7 @@
 //   openMap() closeMap() openPause() closePause() returnToTitle()
 //   update(dt) / lateUpdate(dt)       engine system hooks (order 1000)
 // URL flags: ?menu=1 force title · ?autostart=1 skip title · ?ui=map|pause|settings|controls|
-//   missions|credits open an overlay · ?uidemo=1|drive populate HUD sample content · ?touch=1
+//   missions|credits open an overlay · ?uidemo=1|drive populate HUD sample content · ?uihud=1 keeps the HUD in camera views · ?touch=1
 
 import { Vector3 } from 'three';
 import { GROUP, groups } from '../core/physics.js';
@@ -955,8 +955,9 @@ export function createUI(ctx) {
     void el.medal.offsetWidth;
     toggleClass(el.medal, 'pop', true);
   });
-  // gameplay views can keep the HUD in captures: add `hud: true` to the view in core/views.js
-  ctx.events.on('view:applied', (v) => (st.viewHud = !!v?.hud));
+  // gameplay views can keep the HUD in captures: add `hud: true` to the view in core/views.js (or pass ?uihud=1)
+  const forceHud = params.get('uihud') === '1';
+  ctx.events.on('view:applied', (v) => (st.viewHud = forceHud || !!v?.hud));
 
   // 5 Hz: does the beacon sit on top of a nearby car on screen? (fade it instead of painting on the car)
   const carV = new Vector3(), carV2 = new Vector3();
