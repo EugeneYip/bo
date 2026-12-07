@@ -182,7 +182,7 @@ export function createMaterialLibrary(ctx) {
       if (d.transparent) {
         p.transparent = true;
         p.opacity = d.opacity ?? 1;
-        p.depthWrite = false;
+        p.depthWrite = d.depthWrite ?? false;
       }
       m = d.physical ? new THREE.MeshPhysicalMaterial({ ...p, ...d.physical }) : new THREE.MeshStandardMaterial(p);
       if (d.rgb) m.color.setRGB(d.rgb[0], d.rgb[1], d.rgb[2]);
@@ -292,10 +292,16 @@ function patch(m, d) {
           vec3 wpC = (modelMatrix * vec4(transformed, 1.0)).xyz;
           float need = length(wpC - cameraPosition) * uLmMinW.x;
           transformed += objectNormal * max(0.0, need - uLmMinW.y);
+          vLmCov = uLmMinW.y / max(need, uLmMinW.y);
         }`,
       );
     }
-    shader.vertexShader = 'uniform vec2 uLmMinW;\n' + VERT_HEAD + vs.replace(
+    if (d.coverage) {
+      // widened cables fade to their true pixel coverage, so a fan of converging stays stays smooth
+      shader.fragmentShader = shader.fragmentShader.replace('#include <color_fragment>', '#include <color_fragment>\n diffuseColor.a *= clamp(vLmCov * 1.15, 0.12, 1.0);');
+      shader.fragmentShader = 'varying float vLmCov;\n' + shader.fragmentShader;
+    }
+    shader.vertexShader = 'uniform vec2 uLmMinW;\nvarying float vLmCov;\n' + VERT_HEAD + vs.replace(
       '#include <project_vertex>',
       '#include <project_vertex>\n vLmW = (modelMatrix * vec4(transformed, 1.0)).xyz;',
     );

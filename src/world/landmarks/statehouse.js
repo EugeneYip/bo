@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { domeProfile } from './kit.js';
 import { flagTexture } from './textures.js';
+import { equestrian, standingFigure, pedestal } from './statues.js';
 
 // Massachusetts State House (Bulfinch, 1798) + 1917 marble wings, on a granite terrace over Beacon St.
 // Local frame: facade faces +z (south, the Common). Footprint 96 x 42 m. Lantern/pinecone top ~ 50 m.
@@ -10,14 +11,18 @@ const SH = 3.5; // building set back from the footprint front, leaving room for 
 const ZT = 17.4; // terrace front edge (top of the lawn slope / stair)
 const ZF = 23.4; // foot of the slope: granite curb wall with the iron fence along Beacon St
 const YC = 0.75; // curb wall height
-const SW = 13; // main stair width
+const SW = 17; // main stair width
 
 export default function build(b) {
   const L = b.lib;
-  const brick = L.variant('brick', 'sh_brick', { flood: { color: 0xffd8a8, intensity: 1.1, y0: 0, y1: 24, top: 0.25 } });
-  const white = L.variant('whitePaint', 'sh_white', { flood: { color: 0xffe6c0, intensity: 1.2, y0: 0, y1: 26, top: 0.3 } });
-  const marble = L.variant('marble', 'sh_marble', { flood: { color: 0xffe2b8, intensity: 1.0, y0: 0, y1: 22, top: 0.2 } });
+  // 1798 brick: soot and damp staining, per-course drift, soiling above the terrace; trim and marble weathered to match
+  const brick = L.variant('brick', 'sh_brick', { rgb: [1.22, 1.04, 0.98], grime: 0.55, soilY: 3, soilH: 3, macro: 0.3, courses: 64, courseVar: 0.05, sat: 0.92, flood: { color: 0xffd8a8, intensity: 1.1, y0: 0, y1: 24, top: 0.25 } });
+  const white = L.variant('whitePaint', 'sh_white', { grime: 0.2, soilY: 3, macro: 0.05, flood: { color: 0xffe6c0, intensity: 1.2, y0: 0, y1: 26, top: 0.3 } });
+  const marble = L.variant('marble', 'sh_marble', { grime: 0.3, soilY: 3, flood: { color: 0xffe2b8, intensity: 1.0, y0: 0, y1: 22, top: 0.2 } });
   const gold = L.variant('goldSmooth', 'sh_gold', { flood: { color: 0xffd78f, intensity: 1.5, y0: 26, y1: 56, top: 0.7 } });
+  const gild = L.define('sh_gild', { proc: 'gild', color: 0xffcf6e, metal: 1, rough: 1, envBoost: 2.1, macro: 0.05, normalScale: 0.55, flood: { color: 0xffd78f, intensity: 1.5, y0: 26, y1: 56, top: 0.7 } });
+  L.define('sh_bronze', { color: 0x4a3f30, metal: 0.75, rough: 0.38, noise: 1.0, macro: 0.12, envBoost: 1.3, patina: { color: 0x5d9a83, amount: 0.75 } });
+  L.define('sh_pedestal', { color: 0xc9c4b9, rough: 0.62, noise: 0.6, macro: 0.1, grime: 0.3 });
   // loggia interior: warm bounce light off the granite floor (constant faint emissive)
   L.variant('sh_brick', 'sh_loggia', { emissive: 0x4a2c1c, emIntensity: 1, emDay: 1 });
   L.variant('sh_white', 'sh_loggiaCeil', { emissive: 0x5a5040, emIntensity: 1, emDay: 1 });
@@ -49,7 +54,7 @@ export default function build(b) {
     b.solid(wdt, YC + 1.5, 0.7, { x: x0 + wdt / 2, z: ZF + 0.3 });
     b.inTier('near', () => {
       const spear = new THREE.ConeGeometry(0.045, 0.2, 4).translate(0, 0.1, 0);
-      for (let x = x0 + 0.3; x <= x0 + wdt - 0.3; x += 0.16) {
+      for (let x = x0 + 0.3; x <= x0 + wdt - 0.3; x += 0.2) {
         b.box(0.045, 1.25, 0.045, 'iron', { x, y0: YC + 0.12, z: ZF + 0.3 });
         b.add(spear, 'iron', { x, y: YC + 1.37, z: ZF + 0.3 });
       }
@@ -108,6 +113,8 @@ export default function build(b) {
       }
       b.wall(11, H, 0.6, holes, brick);
       b.glaze(holes, win, { trim: white, keystone: true, recess: 0.38, aoTop: 0.5 });
+      for (const hl of holes) b.stain(hl.w + 0.5, hl.y > 10 ? 1.6 : 2.4, { x: hl.x, y: hl.y - 0.08, z: 0.012, k: 0.5 });
+      for (const sy of [5.6, 12.3]) b.stain(10.4, 1.3, { y: sy - 0.02, z: 0.012, k: 0.25 });
       // white string courses + corner pilasters
       b.box(11.2, 0.35, 0.3, white, { y0: 5.6, z: 0.1, tier: 'mid' });
       b.box(11.2, 0.3, 0.25, white, { y0: 12.3, z: 0.1, tier: 'mid' });
@@ -174,6 +181,7 @@ export default function build(b) {
     }
     b.wall(30, H - AH - 0.5, 0.6, holes, brick, { tint: 0xc4c4c4 });
     b.glaze(holes, win, { trim: white, recess: 0.38, aoTop: 0.6 });
+    for (const hl of holes) b.stain(hl.w + 0.5, 1.6, { x: hl.x, y: hl.y - 0.08, z: 0.012, k: 0.5 });
   });
   // deep shade under the entablature on the pavilion wall, under the balcony slab, in the loggia
   b.aoStrip(29.8, 4.2, { y: T + AH + 0.5 + 0.8 + 9.4, z: PZ - 4.6 + 0.06, k: 0.62 });
@@ -187,7 +195,10 @@ export default function build(b) {
   const xs = [-14, -12.4, -8, -4, 0, 4, 8, 12.4, 14].concat([]);
   for (const x of xs) {
     b.box(1.5, 0.8, 1.5, white, { x, y0: colY, z: PZ - 0.9, tier: 'mid' });
-    b.colonnade(1, x, x, PZ - 0.9, colY + 0.8, colH, 0.55, white, { order: 'corinthian' });
+    b.colonnade(1, x, x, PZ - 0.9, colY + 0.8, colH, 0.55, white, { order: 'corinthian', deep: true });
+    // sky occlusion: soft band on the wall behind, dark pool on the terrace at the pedestal
+    b.aoShape('band', 2.7, colH + 0.8, { x, y: colY + (colH + 0.8) / 2, z: PZ - 4.6 + 0.03, k: 0.4 });
+    b.aoShape('blob', 3.0, 3.0, { x, y: colY + 0.012, z: PZ - 0.9, rx: -Math.PI / 2, k: 0.6 });
   }
   b.balustrade(26.5, 1.0, white, { y0: colY, z: PZ - 0.4 });
   // entablature
@@ -280,8 +291,12 @@ export default function build(b) {
   const domeY = dY + DRH + 0.9;
   const R = 10.5, rise = 8.6;
   {
-    const g = b.lathe(domeProfile(R, rise, 24, 1.7), gold, { x: 0, y: domeY, z: DZ, seg: 96 });
+    const g = b.lathe(domeProfile(R, rise, 24, 1.7), gild, { x: 0, y: domeY, z: DZ, seg: 96 });
     const p = g.attributes.position;
+    {
+      const uv = g.attributes.uv, np = p.count / 97;
+      for (let i = 0; i < p.count; i++) uv.setXY(i, (Math.floor(i / np) / 96) * 16, ((i % np) / (np - 1)) * 3.4);
+    }
     for (let i = 0; i < p.count; i++) {
       const dx = p.getX(i), dz = p.getZ(i) - (DZ - SH);
       const f = Math.abs(Math.sin(Math.atan2(dx, dz) * 8));
@@ -317,8 +332,20 @@ export default function build(b) {
   b.solid(20, domeY + rise - aY, 20, { y0: aY, z: DZ });
   // lantern
   const lY = domeY + rise - 0.2;
-  b.cyl(2.9, 0.9, white, { x: 0, y0: lY, z: DZ, seg: 24 });
-  b.at({ x: 0, y: lY + 0.9, z: DZ }, () => {
+  b.cyl(3.55, 1.1, white, { x: 0, y0: lY, z: DZ, seg: 24 });
+  b.cyl(3.75, 0.2, white, { x: 0, y0: lY + 0.9, z: DZ, seg: 24 });
+  b.at({ x: 0, y: lY + 1.1, z: DZ, s: 1.22 }, () => {
+    for (let i = 0; i < 8; i++) {
+      const a = (i / 8) * Math.PI * 2;
+      b.box(0.62, 0.5, 0.62, white, { x: Math.sin(a) * 2.45, y0: -0.5, z: Math.cos(a) * 2.45, ry: a, tier: 'mid' });
+      b.lathe([[0.16, 4.95], [0.22, 5.1], [0.14, 5.3], [0.2, 5.5], [0.05, 5.7]], white, { x: Math.sin(a) * 2.95, z: Math.cos(a) * 2.95, seg: 8, tier: 'mid' });
+    }
+    b.inTier('near', () => {
+      for (let i = 0; i < 64; i++) {
+        const a = (i / 64) * Math.PI * 2;
+        b.box(0.12, 0.14, 0.16, white, { x: Math.sin(a) * 3.0, y0: 4.6, z: Math.cos(a) * 3.0, ry: a });
+      }
+    });
     for (let i = 0; i < 8; i++) {
       const a = (i / 8) * Math.PI * 2;
       b.colonnade(1, Math.sin(a) * 2.45, Math.sin(a) * 2.45, Math.cos(a) * 2.45, 0, 4.0, 0.2, white, { order: 'ionic', tier: 'mid' });
@@ -368,7 +395,7 @@ export default function build(b) {
     const wd = 33; // depth
     const front = wz + wd / 2;
     // core sits behind the 0.7 m facade walls so the window openings stay open to the recessed glass
-    b.box(20.2, H - 0.5, wd - 1.9, marble, { x: cx, y0: T, z: wz - 0.05 });
+    b.box(20.0, H - 0.5, wd - 2.3, marble, { x: cx, y0: T, z: wz - 0.05 });
     b.solid(22, H, wd, { x: cx, y0: T, z: wz });
     b.at({ x: cx, y: T, z: front }, () => {
       const holes = [];
@@ -378,19 +405,27 @@ export default function build(b) {
         holes.push({ x: hx, y: 12.6, w: 1.5, h: 2.6 });
       }
       holes.push({ x: 0, y: 0, w: 2.4, h: 4.2, arch: true, door: true });
-      b.wall(22, H - 0.5, 0.7, holes, marble);
-      b.glaze(holes.filter((h) => !h.door), win, { trim: marble, recess: 0.45, aoTop: 0.55 });
+      b.wall(22, H - 0.5, 0.9, holes, marble);
+      b.glaze(holes.filter((h) => !h.door), win, { trim: marble, recess: 0.62, aoTop: 0.6 });
+      for (const hl of holes) if (!hl.door && hl.y > 4) b.stain(hl.w + 0.4, 1.8, { x: hl.x, y: hl.y - 0.08, z: 0.012, k: 0.25 });
       b.glaze(holes.filter((h) => h.door), 'door', { recess: 0.3 });
       // rusticated base: channelled courses with shadow joints, then a moulded water table
-      b.box(22.2, 4.6, 0.25, marble, { y0: 0, z: 0.12, tier: 'mid' });
-      for (let k = 1; k < 5; k++) b.box(22.25, 0.07, 0.04, 'graniteDark', { y0: k * 0.92 - 0.035, z: 0.26, tier: 'near', ao: false, tint: 0x8a8a8a });
+      b.box(22.2, 4.6, 0.12, marble, { y0: 0, z: 0.06, tint: 0x9c9c9c, tier: 'mid' });
+      for (let k = 0; k < 5; k++) {
+        b.box(22.3, 0.8, 0.3, marble, { y0: k * 0.92 + 0.06, z: 0.15, tier: 'mid' });
+        b.box(22.36, 0.06, 0.34, marble, { y0: k * 0.92 + 0.8, z: 0.15, tint: 0xf4f4f4, tier: 'near' }); // arris catching the light
+        for (let jx = -10.2 + (k % 2) * 0.95; jx < 10.6; jx += 1.9) b.box(0.05, 0.8, 0.02, 'graniteDark', { x: jx, y0: k * 0.92 + 0.06, z: 0.305, tier: 'near', ao: false, tint: 0x8a8a8a });
+      }
+      b.aoStrip(22.3, 0.35, { y: 4.6, z: 0.31, k: 0.5 });
       b.box(22.4, 0.35, 0.5, marble, { y0: 4.6, z: 0.2, tier: 'mid' });
       // giant-order Ionic portico in antis: pedestal course, wall responds behind each column
       b.box(9.8, 0.75, 1.5, marble, { y0: 4.6, z: 0.62, tier: 'mid' });
       for (let i = 0; i < 4; i++) {
         const px = -3.6 + i * 2.4;
-        b.colonnade(1, px, px, 0.75, 5.35, 10.85, 0.45, marble, { order: 'ionic' });
+        b.colonnade(1, px, px, 0.75, 5.35, 10.85, 0.45, marble, { order: 'ionic', deep: true });
         b.box(0.95, 10.85, 0.18, marble, { x: px, y0: 5.35, z: 0.09, tier: 'mid' });
+        b.aoShape('band', 1.9, 10.85, { x: px, y: 5.35 + 5.42, z: 0.19, k: 0.45 });
+        b.aoShape('blob', 1.9, 1.9, { x: px, y: 5.36, z: 0.75, rx: -Math.PI / 2, k: 0.6 });
       }
       // corner piers framing the wing front
       for (const s of [-1, 1]) {
@@ -412,8 +447,9 @@ export default function build(b) {
         holes.push({ x: hz, y: 6.0, w: 1.6, h: 4.2 });
         holes.push({ x: hz, y: 12.6, w: 1.5, h: 2.6 });
       }
-      b.wall(wd, H - 0.5, 0.7, holes, marble);
-      b.glaze(holes, win, { trim: marble, recess: 0.45, aoTop: 0.55 });
+      b.wall(wd, H - 0.5, 0.9, holes, marble);
+      b.glaze(holes, win, { trim: marble, recess: 0.62, aoTop: 0.6 });
+      for (const hl of holes) if (hl.y > 4) b.stain(hl.w + 0.4, 1.8, { x: hl.x, y: hl.y - 0.08, z: 0.012, k: 0.25 });
     });
     b.ring(22, wd, [[0, 0], [0.3, 0.3], [0.55, 0.6], [0.15, 0.75]], marble, { x: cx, y: T + H - 0.5, z: wz });
     b.aoStrip(22, 2.4, { x: cx, y: T + H - 0.5, z: front + 0.03, k: 0.5 });
@@ -431,18 +467,55 @@ export default function build(b) {
   // national + state flags: textured cloth with a gentle wave, flying downwind (+x)
   L.define('sh_flagUS', { mapTex: flagTexture('us'), uv: 'keep', side: 'double', rough: 0.9, ao: false });
   L.define('sh_flagState', { mapTex: flagTexture('state'), uv: 'keep', side: 'double', rough: 0.9, ao: false });
+  const flags = [];
   for (const [fx, fm] of [[-11, 'sh_flagUS'], [11, 'sh_flagState']]) {
-    const fg = new THREE.PlaneGeometry(2.1, 1.3, 12, 2);
-    const fp = fg.attributes.position;
-    for (let i = 0; i < fp.count; i++) {
-      const u = (fp.getX(i) + 1.05) / 2.1;
-      fp.setZ(i, Math.sin(u * 5.2 + 0.4) * 0.12 * u);
-      fp.setY(i, fp.getY(i) - u * u * 0.12);
-    }
-    fg.computeVertexNormals();
-    b.add(fg, fm, { x: fx + 1.12, y: aY + 10.5, z: DZ + 11, uv: 'keep', tier: 'mid' });
+    const FW = 2.7, FH = 1.7;
+    const fg = new THREE.PlaneGeometry(FW, FH, 18, 4).translate(FW / 2, 0, 0);
+    fg.setAttribute('color', new THREE.Float32BufferAttribute(new Float32Array(fg.attributes.position.count * 3).fill(1), 3));
+    const mesh = new THREE.Mesh(fg, L.get(fm));
+    mesh.position.set(fx + 0.07, aY + 10.3, DZ + 11 - SH);
+    mesh.castShadow = true;
+    b.extra.push({ object: mesh, tier: 'mid' });
+    flags.push({ fg, base: Float32Array.from(fg.attributes.position.array), FW, ph: fx * 0.37 });
   }
+  const ripple = (t) => {
+    for (const f of flags) {
+      const pa = f.fg.attributes.position, a = f.base;
+      for (let i = 0; i < pa.count; i++) {
+        const x = a[i * 3], y = a[i * 3 + 1], u = x / f.FW;
+        const w = Math.sin(u * 7.5 - t * 4.2 + f.ph) * 0.75 + Math.sin(u * 13.0 - t * 6.3 + y * 1.3 + f.ph) * 0.25;
+        pa.setXYZ(i, x * (1 - 0.06 * u), y - u * u * 0.32 + 0.05 * u * Math.sin(u * 9 - t * 5.1), w * (0.05 + 0.26 * u));
+      }
+      pa.needsUpdate = true;
+      f.fg.computeVertexNormals();
+    }
+  };
+  ripple(0);
 
   b.pop();
-  return { lod: { near: 140, mid: 900, cull: 5000 } };
+  // statues on the terrace in front of the wings: general on horseback (east), educator standing (west)
+  b.at({ x: 37, y: T, z: 15.2 }, () => {
+    const top = pedestal(b, 2.6, 1.3, 1.9, 'sh_pedestal', 'sh_bronze', { back: true });
+    b.at({ y: top, s: 1.12 }, () => equestrian(b, 'sh_bronze', { hat: 'slouch', arm: 'reins' }));
+    b.solid(4.2, top + 3, 2.4, {});
+  });
+  b.at({ x: -37, y: T, z: 15.2 }, () => {
+    const top = pedestal(b, 1.5, 1.5, 1.6, 'sh_pedestal', 'sh_bronze');
+    b.at({ y: top }, () => standingFigure(b, 'sh_bronze', { pose: 'book' }));
+    b.solid(2.6, top + 2.4, 2.6, {});
+  });
+  // shrub beds against the curb wall and at the stair foot break up the lawn slope
+  L.define('sh_shrub', { pbr: 'leafy_grass', arm: true, scale: 1.4, rgb: [0.42, 0.6, 0.3], macro: 0.35, normalScale: 2.0, ao: false });
+  for (const side of [-1, 1]) {
+    for (let k = 0; k < 6; k++) {
+      const x = side * (SW / 2 + 4 + k * 6.6 + (k % 2) * 1.3);
+      b.add(new THREE.SphereGeometry(1, 10, 7, 0, Math.PI * 2, 0, Math.PI / 2), 'sh_shrub', { x, y: YC + 0.05, z: ZF - 0.9, sx: 2.2 + (k % 3) * 0.4, sy: 0.9 + (k % 2) * 0.25, sz: 0.9 });
+    }
+  }
+  return {
+    lod: { near: 140, mid: 900, cull: 5000 },
+    update(t) {
+      ripple(t);
+    },
+  };
 }

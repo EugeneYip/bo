@@ -366,7 +366,7 @@ export class LandmarkBuilder {
   /** Row of columns along x from x0 to x1 (n columns) standing on y0. */
   colonnade(n, x0, x1, z, y0, h, r, mat, o = {}) {
     const fluted = o.fluted ?? !this.low;
-    const geo = column(h, r, o.order || 'doric', fluted);
+    const geo = column(h, r, o.order || 'doric', fluted, fluted && !!o.deep);
     let cm = mat;
     if (fluted) {
       // flutes live in a mipmapped normal/AO texture wrapped once around the shaft
@@ -735,8 +735,8 @@ function volute(r, len) {
   return mergeAll(parts);
 }
 /** Classical column (moulded base, fluted shaft with entasis, carved capital) of height h, radius r. */
-export function column(h, r, order = 'doric', fluted = true) {
-  const key = `${h.toFixed(2)}|${r.toFixed(3)}|${order}|${fluted}`;
+export function column(h, r, order = 'doric', fluted = true, deep = false) {
+  const key = `${h.toFixed(2)}|${r.toFixed(3)}|${order}|${fluted}|${deep}`;
   if (columnCache.has(key)) return columnCache.get(key);
   const parts = [];
   const capH = order === 'corinthian' ? r * 2.5 : order === 'ionic' ? r * 1.15 : r * 0.9;
@@ -764,7 +764,19 @@ export function column(h, r, order = 'doric', fluted = true) {
     // smooth entasis shaft with u = 0..1 around (flutes come from the column material's maps)
     const pts = [];
     for (let j = 0; j <= rows; j++) pts.push(new THREE.Vector2(entasis(r, j / rows), (shaftH * j) / rows));
-    shaft = new THREE.LatheGeometry(pts, 40).translate(0, baseH, 0);
+    const nf = order === 'doric' ? 16 : 20;
+    shaft = new THREE.LatheGeometry(pts, deep ? nf * 4 : 40).translate(0, baseH, 0);
+    if (deep) {
+      // real scalloped flutes (same phase as the flute maps) so the silhouette and shading read up close
+      const sp = shaft.attributes.position, np = pts.length;
+      for (let i = 0; i < sp.count; i++) {
+        const f = ((Math.floor(i / np) / (nf * 4)) * nf) % 1, q = (f - 0.5) / 0.37;
+        const k = 1 - 0.075 * (Math.abs(q) >= 1 ? 0 : Math.sqrt(1 - q * q));
+        sp.setX(i, sp.getX(i) * k);
+        sp.setZ(i, sp.getZ(i) * k);
+      }
+      shaft.computeVertexNormals();
+    }
     parts.push(shaft);
   } else {
     const prof = [];
