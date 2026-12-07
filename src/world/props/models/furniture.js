@@ -84,33 +84,68 @@ export function buildNewsbox(lod = 0, variant = 0) {
 /** Solar-powered compacting trash bin. recycle = blue body. */
 export function buildCompactor(lod = 0, recycle = false) {
   const k = new Kit();
-  const body = surf(S.galv, recycle ? { color: 0x2f66a8, rough: 0.42, metal: 0.3 } : { color: 0x3f5f49, rough: 0.45, metal: 0.3 });
-  const dark = surf(S.galv, recycle ? { color: 0x1e4271, rough: 0.5, metal: 0.3 } : { color: 0x25392d, rough: 0.5, metal: 0.3 });
+  // painted sheet steel (satin enamel, a little metal showing through), not galvanised
+  const paint = recycle ? 0x2c62a4 : 0x2d5a3f;
+  const body = { color: paint, rough: 0.46, metal: 0.25, grime: 0.75 };
+  const dark = { color: recycle ? 0x1d4170 : 0x213f2d, rough: 0.5, metal: 0.25, grime: 0.6 };
+  const inset = { color: recycle ? 0x285a97 : 0x285139, rough: 0.5, metal: 0.25, grime: 0.55 };
+  const plate = { color: 0xb9bdbd, rough: 0.32, metal: 0.85, grime: 0.35 };
+  const white = { color: 0xeeeeea, rough: 0.5, metal: 0, grime: 0.2 };
   const w = 0.64, d = 0.66, h = 1.22;
-  // rounded-corner body on a dark plinth
+  const hi = lod === 0;
+  // rounded-corner body on a dark plinth with a scuffed kick band
   k.extrude(roundRectShape(w, d, 0.075), h + 0.1, body, T(0, (h + 0.1) / 2 - 0.1, 0, [-Math.PI / 2, 0, 0]));
   k.boxB(w + 0.02, 0.1, d + 0.02, S.darkSteel, 0, -0.06, 0);
-  // side wrap panels + vertical seams break up the flat sides
+  if (hi) k.box(w + 0.012, 0.07, d + 0.012, { color: 0x1c211e, rough: 0.6, metal: 0.3, grime: 1 }, 0, 0.06, 0);
+  // side panels: recessed field inside a raised pressed frame (no flat wrap graphics)
   for (const sx of [-1, 1]) {
-    k.box(0.012, 0.56, d - 0.2, recycle ? surf(S.white, { color: 0xd9e3ee }) : surf(S.white, { color: 0xa9c7a4 }), sx * (w / 2 + 0.004), 0.55, 0);
-    if (lod === 0) for (const z of [-0.25, 0.25]) k.box(0.014, h - 0.2, 0.025, dark, sx * (w / 2 + 0.005), 0.6, z);
+    const x = sx * (w / 2 + 0.004);
+    k.box(0.01, 0.74, d - 0.2, inset, x, 0.62, 0);
+    if (hi) {
+      for (const yy of [0.25, 0.99]) k.box(0.018, 0.03, d - 0.16, body, x + sx * 0.004, yy, 0);
+      for (const zz of [-1, 1]) k.box(0.018, 0.77, 0.03, body, x + sx * 0.004, 0.62, zz * (d / 2 - 0.08));
+    }
   }
-  // back access door outline
-  if (lod === 0) k.box(w - 0.16, h - 0.35, 0.012, dark, 0, 0.62, d / 2 + 0.004);
-  // slanted solar lid
-  // rubber seal (dark shadow line) under a rounded, overhanging lid
+  // brushed steel label plate with a white bin pictogram on a coloured field (front, under the hopper)
+  const label = (zf, yy) => {
+    const s = Math.sign(zf);
+    k.box(0.3, 0.2, 0.008, plate, 0, yy, zf);
+    k.box(0.26, 0.16, 0.006, { color: recycle ? 0x1f4f8e : 0x1f4a33, rough: 0.45, metal: 0.2, grime: 0.2 }, 0, yy, zf + s * 0.004);
+    if (hi) {
+      k.box(0.06, 0.07, 0.004, white, 0, yy - 0.012, zf + s * 0.008); // bin body
+      k.box(0.075, 0.012, 0.004, white, 0, yy + 0.032, zf + s * 0.008); // lid
+      k.box(0.02, 0.008, 0.004, white, 0, yy + 0.043, zf + s * 0.008); // handle
+      for (const ux of [-0.13, 0.13]) for (const uy of [-0.08, 0.08]) k.cyl(0.007, 0.007, 0.006, plate, 6, ux, yy + uy, zf + s * 0.006, [Math.PI / 2, 0, 0]);
+    }
+  };
+  label(-d / 2 - 0.006, 0.48);
+  // back access door with hinge pins and a key lock
+  if (hi) {
+    k.box(w - 0.16, h - 0.35, 0.012, dark, 0, 0.62, d / 2 + 0.004);
+    for (const yy of [0.3, 0.95]) k.cyl(0.012, 0.012, 0.09, S.steel, 6, -w / 2 + 0.09, yy, d / 2 + 0.012);
+    k.cyl(0.018, 0.018, 0.01, S.steel, 8, w / 2 - 0.12, 0.7, d / 2 + 0.012, [Math.PI / 2, 0, 0]);
+  }
+  // hinged lid: rubber seal, overhanging lid hinged along the back edge, solar panel on top
+  const tilt = -0.22;
   k.extrude(roundRectShape(w - 0.01, d - 0.01, 0.07), 0.03, S.rubber, T(0, h + 0.005, 0, [-Math.PI / 2, 0, 0]));
-  k.extrude(roundRectShape(w + 0.05, d + 0.09, 0.09), 0.06, body, T(0, h + 0.045, 0, [-Math.PI / 2 - 0.22, 0, 0]), lod === 0 ? 0.012 : 0);
-  const panel = new THREE.BoxGeometry(w - 0.06, 0.012, d - 0.02).rotateX(-0.22);
-  k.add(panel, { color: 0x121a26, rough: 0.32, metal: 0.25, grime: 0.6 }, T(0, h + 0.075, 0));
-  if (lod === 0) {
-    for (let i = -1; i <= 1; i++) k.add(new THREE.BoxGeometry(0.008, 0.016, d - 0.04).rotateX(-0.22), S.steel, T(i * 0.18, h + 0.082, 0));
+  k.extrude(roundRectShape(w + 0.05, d + 0.09, 0.09), 0.06, { ...body, grime: 0.3 }, T(0, h + 0.045, 0, [-Math.PI / 2 + tilt, 0, 0]), hi ? 0.012 : 0);
+  const piv = h + 0.045, th = 0.06 + (hi ? 0.012 : 0); // lid pivot and thickness to its top face
+  const cs = Math.cos(tilt), sn = Math.sin(tilt);
+  const onLid = (y, z) => T(0, piv + (th + y) * cs - z * sn, (th + y) * sn + z * cs, [tilt, 0, 0]);
+  k.add(new THREE.BoxGeometry(w - 0.08, 0.01, d - 0.04), { color: 0x16243a, rough: 0.2, metal: 0.3, grime: 0.15 }, onLid(0.006, 0));
+  if (hi) {
+    // cell grid and aluminium frame
+    const grid = { color: 0x8e9aa6, rough: 0.35, metal: 0.6, grime: 0.1 };
+    for (let i = -2; i <= 2; i++) k.add(new THREE.BoxGeometry(0.006, 0.004, d - 0.06).translate(i * 0.1, 0, 0), grid, onLid(0.012, 0));
+    for (let j = -3; j <= 3; j++) k.add(new THREE.BoxGeometry(w - 0.1, 0.004, 0.006), grid, onLid(0.012, j * 0.085));
+    // hinge barrel and knuckles along the back edge
+    k.add(new THREE.CylinderGeometry(0.016, 0.016, w - 0.1, 8).rotateZ(Math.PI / 2), S.darkSteel, T(0, h + 0.06 - (d / 2) * sn, d / 2 + 0.03));
+    for (const ux of [-0.2, 0.2]) k.box(0.07, 0.04, 0.03, S.darkSteel, ux, h + 0.03 - (d / 2) * sn, d / 2 + 0.02);
   }
   // hopper door with pull handle
-  k.box(w - 0.12, 0.34, 0.03, surf(body, { color: recycle ? 0x234f86 : 0x323c36 }), 0, 0.88, -d / 2 - 0.012);
+  k.box(w - 0.12, 0.34, 0.03, { ...dark, color: recycle ? 0x234f86 : 0x26352c }, 0, 0.88, -d / 2 - 0.012);
   k.box(0.34, 0.035, 0.05, S.steel, 0, 1.03, -d / 2 - 0.035);
-  k.box(w - 0.1, 0.12, 0.01, recycle ? S.white : surf(S.white, { color: 0x9fc29a }), 0, 0.45, -d / 2 - 0.004);
-  if (lod === 0) k.box(w + 0.01, 0.025, d + 0.01, S.darkSteel, 0, 0.02, 0);
+  if (hi) for (const ux of [-0.15, 0.15]) k.box(0.025, 0.035, 0.05, S.steel, ux, 1.015, -d / 2 - 0.03);
   return k.build();
 }
 
@@ -392,26 +427,54 @@ export function buildFireAlarm(lod = 0) {
 
 /** A-frame sandwich board (chalkboard faces are atlas quads at AFRAME.face). Faces -z / +z. */
 export const AFRAME = { faceY: 0.52, faceZ: 0.16, tilt: 0.3, w: 0.52, h: 0.74 };
-export function buildAFrame() {
+export function buildAFrame(lod = 0) {
   const k = new Kit();
+  const hi = lod === 0;
   const board = surf(S.woodRaw, { color: 0x8a5e38, rough: 0.72 });
-  const frame = surf(S.woodRaw, { color: 0x6b4426, rough: 0.6 });
-  const metal = S.darkSteel;
+  const frame = surf(S.woodRaw, { color: 0x74502f, rough: 0.6 });
+  const iron = { color: 0x2a2c2d, rough: 0.42, metal: 0.7, grime: 0.6 };
+  const brass = { color: 0x9a7a3a, rough: 0.35, metal: 0.85, grime: 0.5 };
   // the chalk face spans local y -0.304..0.436 on each 0.92 m board (centre 0.45 m up, tilted 0.3 rad)
-  const rail = (sz, ox, oy, w, h) => {
+  const rail = (sz, ox, oy, w, h, dz = 0.034, off = 0) => {
     const a = sz * -0.3;
-    k.box(w, h, 0.058, frame, ox, 0.45 + oy * Math.cos(a), sz * 0.15 + oy * Math.sin(a), [a, 0, 0]);
+    k.box(w, h, dz, frame, ox, 0.45 + oy * Math.cos(a) - off * Math.sin(a) * sz, sz * 0.15 + oy * Math.sin(a) + off * Math.cos(a) * sz, [a, 0, 0]);
   };
   for (const sz of [-1, 1]) {
-    k.box(0.6, 0.92, 0.03, board, 0, 0.45, sz * 0.15, [sz * -0.3, 0, 0]);
-    rail(sz, 0, 0.456, 0.62, 0.045); // top rail
-    rail(sz, 0, -0.324, 0.62, 0.045); // bottom rail under the face
-    rail(sz, -0.283, 0.066, 0.045, 0.825); // stiles
-    rail(sz, 0.283, 0.066, 0.045, 0.825);
-    rail(sz, 0, -0.44, 0.6, 0.04); // kick rail at the foot
+    k.box(0.6, 0.92, 0.022, board, 0, 0.45, sz * 0.15, [sz * -0.3, 0, 0]);
+    // slim moulded frame proud of the board face
+    rail(sz, 0, 0.452, 0.6, 0.036, 0.03, 0.012); // top rail
+    rail(sz, 0, -0.322, 0.56, 0.03, 0.03, 0.012); // rail under the face
+    rail(sz, -0.282, 0.066, 0.036, 0.8, 0.03, 0.012); // stiles
+    rail(sz, 0.282, 0.066, 0.036, 0.8, 0.03, 0.012);
+    // stile feet with rubber caps standing on the pavement
+    for (const sx of [-0.282, 0.282]) {
+      const a = sz * -0.3;
+      const fy = 0.45 - 0.44 * Math.cos(a), fz = sz * 0.15 - 0.44 * Math.sin(a);
+      k.box(0.05, 0.05, 0.05, { color: 0x151515, rough: 0.85, metal: 0, grime: 0.6 }, sx, Math.max(0.025, fy), fz, [a, 0, 0]);
+    }
   }
-  // hinges at the apex and a spreader bar on each side that keeps the legs apart
-  for (const sx of [-0.2, 0.2]) k.box(0.07, 0.035, 0.07, metal, sx, 0.905, 0);
-  for (const sx of [-0.27, 0.27]) k.box(0.012, 0.012, 0.42, metal, sx, 0.28, 0);
+  // apex: two butt hinges (leaf plates on each board, a knuckle barrel with a pin) and a carry handle
+  for (const sx of [-0.2, 0.2]) {
+    k.add(new THREE.CylinderGeometry(0.011, 0.011, 0.08, 10).rotateZ(Math.PI / 2), brass, T(sx, 0.912, 0));
+    if (hi) for (const sz of [-1, 1]) k.box(0.075, 0.05, 0.004, brass, sx, 0.888, sz * 0.008, [sz * -0.3, 0, 0]);
+  }
+  if (hi) {
+    k.add(new THREE.TorusGeometry(0.045, 0.008, 5, 10, Math.PI), iron, T(0, 0.915, 0));
+    // safety chains on both sides (a sagging run of links between eye screws on the stiles)
+    for (const sx of [-0.285, 0.285]) {
+      const zA = -(0.15 + 0.17 * Math.sin(0.3)) + 0.012, zB = -zA; // inner board faces
+      const y0 = 0.45 - 0.17 * Math.cos(0.3);
+      const n = 7;
+      for (let i = 0; i <= n; i++) {
+        const t = i / n;
+        const z = zA + (zB - zA) * t;
+        const y = y0 - 0.06 * Math.sin(Math.PI * t);
+        k.add(new THREE.TorusGeometry(0.011, 0.003, 4, 6), iron, T(sx, y, z, [0, Math.PI / 2, (i % 2) * Math.PI / 2]));
+      }
+      for (const z of [zA, zB]) k.sphere(0.008, brass, 6, 4, sx, y0, z);
+    }
+  } else {
+    for (const sx of [-0.285, 0.285]) k.box(0.006, 0.006, 0.3, iron, sx, 0.3, 0);
+  }
   return k.build();
 }
