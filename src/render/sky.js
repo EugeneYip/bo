@@ -684,6 +684,8 @@ export function createSky(ctx) {
     uniforms.uCirrus.value = W.cirrus;
     uniforms.uOvercast.value = W.overcast;
     uniforms.uCloudDensity.value = 1 + W.overcast;
+    // march steps through the cumulus slab (the sky's main per-pixel cost)
+    uniforms.uCloudSteps.value = { low: 7, medium: 9 }[q().name] ?? 12;
 
     // ground colour for IBL lower hemisphere
     const sunIrr = api.sunColor.clone().multiplyScalar(Math.max(sd.y, 0));
