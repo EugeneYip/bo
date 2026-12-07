@@ -2,12 +2,13 @@ import * as THREE from 'three';
 import { RNG } from '../../core/rng.js';
 
 // Canvas-generated signage atlas: shop fascia signs, blade (projecting) signs, awning fabrics and
-// lamp glow. All names are invented, Boston-flavoured, generic — no real brands.
+// lamp glow. All names are invented, Boston-flavored, generic — no real brands.
 //
-// Layout (2048 x 2048, scaled for low quality):
+// Layout (2048 x 2816, scaled for low quality):
 //   rows 0..9   : fascia signs 512x128 (4 per row)               -> 40 signs
 //   rows 10..11 : blade signs 256x256 at y=1280 (8 per row)       -> 16 signs
 //   row 12      : awning fabrics 256x256 at y=1792 (7) + lamp cell -> 7 awnings, 1 lamp
+//   y=2048..2816: letters-only cells 384x96 (5 per row)           -> raised letters, window gilding
 
 const ITALIAN = [
   ['Caffè Lucia', 'ESPRESSO · PASTRY'],
@@ -85,10 +86,33 @@ function fitText(g, text, fontFn, weight, maxW, maxSize) {
   return s;
 }
 
-function drawFascia(g, x, y, W, H, name, sub, scheme, k) {
+// mode: 'full' (painted board), 'shadow' (board + the soft shadow that raised letters cast on it),
+// or 'letters' (the main line alone on a transparent ground, for raised letters and window gilding)
+function drawFascia(g, x, y, W, H, name, sub, scheme, k, mode = 'full') {
   const [bg, fg, accent, font, style] = scheme;
   g.save();
   g.translate(x, y);
+  if (mode === 'letters') {
+    g.textAlign = 'center';
+    g.textBaseline = 'middle';
+    const main = style === 'flat' || font === 'sans' ? name.toUpperCase() : name;
+    const size = fitText(g, main, FONT[font], '700', W * 0.86, H * (sub ? 0.46 : 0.6));
+    const ty = sub ? H * 0.42 : H * 0.52;
+    g.lineJoin = 'round';
+    g.lineWidth = Math.max(1.5, size * 0.07);
+    g.strokeStyle = 'rgba(0,0,0,0.85)';
+    g.strokeText(main, W / 2, ty);
+    if (style === 'gold' || style === 'brass') {
+      const grd = g.createLinearGradient(0, ty - size / 2, 0, ty + size / 2);
+      grd.addColorStop(0, '#f8e7a8');
+      grd.addColorStop(0.5, style === 'brass' ? '#c9a24a' : fg);
+      grd.addColorStop(1, '#8a6a26');
+      g.fillStyle = grd;
+    } else g.fillStyle = fg;
+    g.fillText(main, W / 2, ty);
+    g.restore();
+    return;
+  }
   g.fillStyle = bg;
   g.fillRect(0, 0, W, H);
   if (style === 'painted') {
@@ -123,6 +147,16 @@ function drawFascia(g, x, y, W, H, name, sub, scheme, k) {
     g.globalAlpha = 0.6;
     g.fillText(main, W / 2, ty);
     g.globalAlpha = 1;
+  } else if (mode === 'shadow') {
+    // raised letters stand off the board: only their soft shadow is painted here
+    g.shadowColor = 'rgba(0,0,0,0.6)';
+    g.shadowBlur = size * 0.08;
+    g.shadowOffsetX = size * 0.03;
+    g.shadowOffsetY = size * 0.07;
+    g.fillStyle = 'rgba(0,0,0,0.35)';
+    g.fillText(main, W / 2 + size * 0.03, ty + size * 0.07);
+    g.shadowColor = 'transparent';
+    g.shadowBlur = g.shadowOffsetX = g.shadowOffsetY = 0;
   } else {
     if (style === 'gold' || style === 'brass') {
       g.fillStyle = 'rgba(0,0,0,0.5)';
@@ -355,12 +389,14 @@ function drawAwning(g, x, y, S, kind) {
 function shopTypeOf(t) {
   if (/Barber|Salon|Hair|Nails/.test(t)) return 7;
   if (/Book|Stationer|Paper/.test(t)) return 6;
-  if (/Pharmacy|Optical|Hardware|Cleaners|EYE/.test(t)) return 5;
+  if (/Optical|Optician|EYE|Spectacle/.test(t)) return 10;
+  if (/Cleaners|Tailor|Outfitter|Apparel/.test(t)) return 0;
+  if (/Pharmacy|Hardware|Drug|Apothecary/.test(t)) return 5;
   if (/Antique|Silversmith|JEWELRY|Gallery/.test(t)) return 4;
-  if (/Bakery|Forno|Sweets|BUNS|Bagels|Donuts|CANNOLI/.test(t)) return 3;
+  if (/Bakery|Forno|Sweets|BUNS|Bagels|Donuts|CANNOLI|Salumeria|Deli|CHEESE|Panificio/.test(t)) return 3;
   if (/Florist|Market|PRODUCE|FLOWERS/.test(t)) return 2;
   if (/Tavern|Pub|Enoteca|WINE|ALES/.test(t)) return 8;
-  if (/Coffee|Café|Tea|Kettle|Gelat|Bar|Ristorante|Osteria|Chowder|Fish|Oyster|Noodle|Dim Sum|Dumpling|Lantern|Jade/.test(t)) return 1;
+  if (/Coffee|Café|Tea|Kettle|Gelat|Bar|Pizzeria|Trattoria|Ristorante|Osteria|Chowder|Fish|Oyster|Noodle|Dim Sum|Dumpling|Lantern|Jade/.test(t)) return 1;
   return 0;
 }
 
@@ -369,8 +405,11 @@ function shopTypeOf(t) {
  * uv rects are [u0, v0, u1, v1] with v up (CanvasTexture flipY).
  */
 export function createSignAtlas(size = 2048, anisotropy = 8) {
+  // 2048 x 2816 layout: fascias, blades, awnings, then a band of letters-only cells
+  const AH = 2816;
   const c = document.createElement('canvas');
-  c.width = c.height = size;
+  c.width = size;
+  c.height = Math.round((size * AH) / 2048);
   const g = c.getContext('2d', { willReadFrequently: true });
   const k = size / 2048;
   g.scale(k, k);
@@ -383,8 +422,18 @@ export function createSignAtlas(size = 2048, anisotropy = 8) {
     let scheme = SCHEMES[(i * 7 + 3) % SCHEMES.length];
     if (theme === 'chinatown') scheme = [['#8a1010', '#f6d36a', '#f6d36a', 'serif', 'gold'], ['#101010', '#ff4040', '#ffcc33', 'sans', 'neon'], ['#0f3b2a', '#f2d48a', '#f2d48a', 'serif', 'gold']][i % 3];
     const x = (i % 4) * 512, y = Math.floor(i / 4) * 128;
-    drawFascia(g, x + 4, y + 4, 504, 120, name, sub, scheme, rng.next());
-    all.push({ theme, name, type: shopTypeOf(name + ' ' + sub) });
+    // sign construction: raised letters (gilded and brass boards, some flat ones), internally lit
+    // cabinets (neon and some flat ones), or a plain painted board
+    const st = scheme[4] === 'gold' || scheme[4] === 'brass' ? 'raised' : scheme[4] === 'neon' ? 'lit' : scheme[4] === 'flat' ? ['lit', 'raised', 'flat'][i % 3] : 'flat';
+    drawFascia(g, x + 4, y + 4, 504, 120, name, sub, scheme, rng.next(), st === 'raised' ? 'shadow' : 'full');
+    const lx = (i % 5) * 384, ly = 2048 + Math.floor(i / 5) * 96;
+    g.save();
+    g.translate(lx + 3, ly + 3);
+    g.scale(0.75, 0.75);
+    drawFascia(g, 0, 0, 504, 120, name, sub, scheme, 0, 'letters');
+    g.restore();
+    const fgL = parseInt(scheme[1].slice(1, 3), 16) + parseInt(scheme[1].slice(3, 5), 16) + parseInt(scheme[1].slice(5, 7), 16);
+    all.push({ theme, name, type: shopTypeOf(name + ' ' + sub), style: st, glass: fgL > 360 });
     themed[theme].push(i);
   }
   const bladeIcons = [];
@@ -409,16 +458,22 @@ export function createSignAtlas(size = 2048, anisotropy = 8) {
   tex.anisotropy = anisotropy;
   tex.generateMipmaps = true;
   tex.minFilter = THREE.LinearMipmapLinearFilter;
-  const rect = (x, y, w, h, pad = 6) => [(x + pad) / 2048, 1 - (y + h - pad) / 2048, (x + w - pad) / 2048, 1 - (y + pad) / 2048];
+  const rect = (x, y, w, h, pad = 6) => [(x + pad) / 2048, 1 - (y + h - pad) / AH, (x + w - pad) / 2048, 1 - (y + pad) / AH];
   return {
     texture: tex,
     fascia: (i) => rect((i % 4) * 512, Math.floor(i / 4) * 128, 512, 128, 4),
+    /** the sign's main line alone (transparent ground), aligned like the fascia rect */
+    letters: (i) => rect((i % 5) * 384, 2048 + Math.floor(i / 5) * 96, 384, 96, 3),
+    /** 'raised' | 'lit' | 'flat' */
+    signStyle: (i) => (all[i] ? all[i].style : 'flat'),
+    /** light letters that read when gilded onto shop glass */
+    glassLetters: (i) => !!(all[i] && all[i].glass),
     blade: (i) => rect((i % 8) * 256, 1280 + Math.floor(i / 8) * 256, 256, 256, 8),
     awning: (i) => rect(i * 256, 1792, 256, 256, 6),
     lamp: rect(7 * 256, 1792, 256, 256, 60),
     themed,
     bladeIcons,
-    /** interior type for a fascia index (see shopWallC in materials.js): 0..7 */
+    /** interior type for a fascia index (see shopWallC in materials.js): 0..10 */
     shopType: (i) => (all[i] ? all[i].type : 0),
     dispose() {
       tex.dispose();

@@ -35,7 +35,7 @@ export function edgeProps(road, types) {
     surface: road.surface || t.surface || 'asphalt',
     markings: t.markings || 'street',
     oneway: !!road.oneway,
-    bridge: isBridge ? { deck: road.bridge.deck ?? 6, structure: road.bridge.structure || null } : null,
+    bridge: isBridge ? { deck: road.bridge.deck ?? 6, structure: road.bridge.structure || null, mainSpan: road.bridge.mainSpan || null } : null,
   };
 }
 
@@ -206,6 +206,19 @@ export function buildRoadGraph(roads, types, { snap = 12, cluster = 2.5 } = {}) 
   for (const e of g.edges) {
     e.cum = cumLengths(e.pts);
     e.length = e.cum[e.cum.length - 1];
+    // cable-stayed main span (given in northings): constant deck height between the towers
+    if (e.bridge && e.bridge.mainSpan) {
+      const sAt = (n) => {
+        for (let i = 1; i < e.pts.length; i++) {
+          const a = e.pts[i - 1], c = e.pts[i];
+          const t = (-n - a.z) / (c.z - a.z || 1e-9);
+          if (t >= 0 && t <= 1) return e.cum[i - 1] + t * (e.cum[i] - e.cum[i - 1]);
+        }
+        return null;
+      };
+      const sa = sAt(e.bridge.mainSpan[0]), sb = sAt(e.bridge.mainSpan[1]);
+      if (sa !== null && sb !== null) e.bridge.flat = [Math.min(sa, sb), Math.max(sa, sb)];
+    }
   }
   sortIncident(g);
   return g;
@@ -553,12 +566,29 @@ function buildJunctionPolygon(g, n) {
 export function deckHeight(e, s) {
   if (!e.bridge || !e.bridge.deck) return 0;
   const D = e.bridge.deck;
-  const ramp = Math.min(e.length * 0.42, Math.max(30, D * 9));
+  if (e.bridge.flat) {
+    // level main span; approaches climb on a constant grade with parabolic vertical curves
+    const [fa, fb] = e.bridge.flat;
+    const ease = (t) => {
+      t = Math.max(0, Math.min(1, t));
+      const b = 0.2, m = 1 / (1 - b);
+      if (t < b) return (m * t * t) / (2 * b);
+      if (t > 1 - b) return 1 - (m * (1 - t) * (1 - t)) / (2 * b);
+      return m * (t - b / 2);
+    };
+    const lo = e.setA || 0, hi = e.length - (e.setB || 0); // meet the junctions at grade
+    if (s <= fa) return D * ease((s - lo) / Math.max(1, fa - lo));
+    if (s >= fb) return D * ease((hi - s) / Math.max(1, hi - fb));
+    return D;
+  }
+  // ramps start at the junction setbacks so the deck meets the junction surface at grade (no step)
+  const lo = e.setA || 0, hi = e.length - (e.setB || 0);
+  const ramp = Math.min((hi - lo) * 0.42, Math.max(30, D * 9));
   const sm = (x) => {
     const t = Math.max(0, Math.min(1, x));
     return t * t * (3 - 2 * t);
   };
-  return D * Math.min(sm(s / ramp), sm((e.length - s) / ramp));
+  return D * Math.min(sm((s - lo) / ramp), sm((hi - s) / ramp));
 }
 
 /** Lane layout across an edge: offsets (positive = right of canonical direction). */
