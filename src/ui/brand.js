@@ -25,7 +25,8 @@ export const DOME_SVG = `<svg viewBox="0 0 40 34" aria-hidden="true"><path fill=
 export function logoHTML(size = '') {
   return `<div class="wf-logo ${size}" aria-label="Wicked Fast: Boston">
     <div class="wf-logo-wicked">WICKED</div>
-    <div class="wf-logo-fast"><span class="wf-logo-streaks"><i></i><i></i><i></i></span><span class="wf-logo-fasttext">FAST</span></div>
+    <div class="wf-logo-fast"><span class="wf-logo-fasttext">FAST</span></div>
+    <span class="wf-logo-bar"></span>
     <div class="wf-logo-lock"><i class="rule"></i><span class="dome">${DOME_SVG}</span><b>BOSTON</b><i class="rule"></i></div>
   </div>`;
 }

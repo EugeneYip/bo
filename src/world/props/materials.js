@@ -20,6 +20,8 @@ export const PROP_UNIFORMS = {
   uFadeCam: { value: new THREE.Vector3() },
   uFadeTgt: { value: new THREE.Vector3() },
   uFadeOn: { value: 0 },
+  // street-light switch-on: photocells light the globes from late golden hour, before full night
+  uLamp: { value: 0 },
 };
 
 const NOISE_GLSL = /* glsl */ `
@@ -44,7 +46,7 @@ float pNoise3(vec3 x) {
  * @param {boolean} opts.state  instances carry an `iState` float (signal heads / ped heads)
  * @param {boolean} opts.transparent  glass-like translucent variant (bus shelters)
  */
-export function createPropMaterial({ state = false, transparent = false, name = 'prop' } = {}) {
+export function createPropMaterial({ state = false, transparent = false, fade = false, name = 'prop' } = {}) {
   const m = new THREE.MeshStandardMaterial({
     vertexColors: true,
     roughness: 1,
@@ -58,6 +60,7 @@ export function createPropMaterial({ state = false, transparent = false, name = 
   m.defines = {};
   if (state) m.defines.PROP_STATE = '';
   if (transparent) m.defines.PROP_GLASS_PASS = '';
+  if (fade) m.defines.PROP_FADE = '';
   m.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, PROP_UNIFORMS);
     shader.vertexShader = shader.vertexShader
@@ -103,6 +106,7 @@ uniform vec3 uSkyColor;
 uniform vec3 uFadeCam;
 uniform vec3 uFadeTgt;
 uniform float uFadeOn;
+uniform float uLamp;
 varying vec4 vSurf;
 varying vec3 vObj;
 varying vec3 vPropW;
@@ -117,6 +121,7 @@ ${NOISE_GLSL}`,
       .replace(
         '#include <color_fragment>',
         /* glsl */ `#include <color_fragment>
+#ifdef PROP_FADE
 if (uFadeOn > 0.5) {
   vec2 fSeg = uFadeTgt.xz - uFadeCam.xz;
   float fL2 = max(dot(fSeg, fSeg), 1e-4);
@@ -127,6 +132,7 @@ if (uFadeOn > 0.5) {
              * step(-0.35, fT * sqrt(fL2)) * step(fT, 0.9);
   if (fade * 0.9 > pBayer4(gl_FragCoord.xy) + 0.02) discard;
 }
+#endif
 float pStone = step(1.5, vSurf.w);
 float pMason = step(3.5, vSurf.w);
 float grime = vSurf.w - 2.0 * pStone - 2.0 * pMason;
@@ -217,8 +223,8 @@ if (pCh > 0.5) {
   if (pCh < 1.5) {
     // lamp glass: frosted by day, glowing warm at night (hotter towards the centre of the globe)
     float core = 0.65 + 0.35 * (1.0 - pFres);
-    totalEmissiveRadiance += uLampColor * uNight * uLampGain * core * (0.85 + 0.3 * pn1);
-    totalEmissiveRadiance += uSkyColor * pFres * 0.35 * (1.0 - uNight);
+    totalEmissiveRadiance += uLampColor * uLamp * uLampGain * core * (0.85 + 0.3 * pn1);
+    totalEmissiveRadiance += uSkyColor * pFres * 0.35 * (1.0 - uLamp);
   } else if (pCh < 4.5) {
     float lens = pCh - 2.0;
     vec3 lc = lens < 0.5 ? vec3(1.0, 0.06, 0.02) : (lens < 1.5 ? vec3(1.0, 0.42, 0.02) : vec3(0.05, 1.0, 0.55));
@@ -250,7 +256,7 @@ if (pCh > 0.5) {
 }`,
       );
   };
-  m.customProgramCacheKey = () => `wfb-prop-v3-${state ? 's' : ''}${transparent ? 't' : ''}`;
+  m.customProgramCacheKey = () => `wfb-prop-v4-${state ? 's' : ''}${transparent ? 't' : ''}${fade ? 'f' : ''}`;
   return m;
 }
 

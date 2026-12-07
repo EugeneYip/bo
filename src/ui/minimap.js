@@ -2,9 +2,26 @@
 // geometry (see maprender.js) in the full map's cream language. Street name sits above it,
 // health/stamina bars below.
 
-import { drawBase, poiSprite, drawObjective, drawWaypoint, drawPlayerArrow, PAL_MINI } from './maprender.js';
+import { drawBase, poiSprite, drawObjective, drawWaypoint, drawPlayerArrow, PAL_MINI, streetRuns, abbrStreet } from './maprender.js';
 import { frag, setText, setStyle, toggleClass, clamp } from './util.js';
 import { ICONS } from './brand.js';
+
+// route polyline resampled so its label-avoid boxes have no gaps (cached per route array)
+let _dRoute = null, _dStep = 0, _dOut = null;
+function densify(pts, step) {
+  if (pts === _dRoute && Math.abs(step - _dStep) < step * 0.25) return _dOut;
+  const out = [];
+  for (let i = 1; i < pts.length; i++) {
+    const a = pts[i - 1], b = pts[i];
+    const n = Math.max(1, Math.ceil(Math.hypot(b.x - a.x, b.z - a.z) / step));
+    for (let k = 0; k < n; k++) out.push({ x: a.x + ((b.x - a.x) * k) / n, z: a.z + ((b.z - a.z) * k) / n });
+  }
+  out.push(pts[pts.length - 1]);
+  _dRoute = pts;
+  _dStep = step;
+  _dOut = out;
+  return out;
+}
 
 export function createMinimap(ui, ctx, parent) {
   // street block locked above the disc, health / stamina meters as labeled bars below it
@@ -20,6 +37,10 @@ export function createMinimap(ui, ctx, parent) {
   const hpBar = meters.querySelector('.hp i'), stBar = meters.querySelector('.st i');
 
   let size = 0, dpr = 1, range = 120;
+  const widthOf = new Map();
+  let lastNames = new Set();
+  const cand = [];
+  const boxes = [];
   const view = { cx: 0, cz: 0, scale: 1, rot: 0, w: 0, h: 0, dpr: 1 };
   const P = { x: 0, y: 0 };
 
@@ -50,6 +71,126 @@ export function createMinimap(ui, ctx, parent) {
     P.x = size / 2 + (dx / d) * R;
     P.y = size / 2 + (dy / d) * R;
     return true;
+  }
+
+  /**
+   * Up to three street names inside the disc, upright along their roads: the longest visible
+   * straight runs win, with a bonus for names shown last frame so labels do not flicker.
+   */
+  let extraMarks = [], routePts = null;
+  function drawStreetNames(data, R, inner) {
+    const fs = Math.round(clamp(size * 0.064, 12, 14));
+    g.font = `600 ${fs}px Inter, system-ui, sans-serif`;
+    const rr = inner * 0.93, rr2 = rr * rr;
+    cand.length = 0;
+    const width = (t) => {
+      let w = widthOf.get(t);
+      if (w == null) widthOf.set(t, (w = g.measureText(t).width + 8));
+      return w;
+    };
+    for (const st of data.streets) {
+      if (st.cls === 'lane') continue;
+      const abbr = abbrStreet(st.name);
+      const bare = /^Mass /.test(abbr) ? abbr : abbr.replace(/ (St|Ave|Blvd|Dr|Rd|Sq)$/, '');
+      for (const run of streetRuns(st)) {
+        if (run.len * view.scale < width(bare)) break; // runs are sorted longest first
+        toScreen(run.a.x, run.a.z);
+        const ax = P.x - R, ay = P.y - R;
+        toScreen(run.b.x, run.b.z);
+        const bx = P.x - R, by = P.y - R;
+        // clip the run to the inner circle
+        const dx = bx - ax, dy = by - ay;
+        const A = dx * dx + dy * dy, B = 2 * (ax * dx + ay * dy), C = ax * ax + ay * ay - rr2;
+        const disc = B * B - 4 * A * C;
+        if (disc <= 0 || A < 1) continue;
+        const L = Math.sqrt(A), sq = Math.sqrt(disc);
+        const t0 = Math.max(0, (-B - sq) / (2 * A)), t1 = Math.min(1, (-B + sq) / (2 * A));
+        if (t1 <= t0) continue;
+        const ux = dx / L, uy = dy / L;
+        const perp = Math.abs(ax * uy - ay * ux);
+        let placed = null;
+        for (const text of abbr === bare ? [abbr] : [abbr, bare]) {
+          const tw = width(text);
+          // a few slide positions along the run; placement takes the first one that is free
+          const tms = [];
+          if (perp < 18) {
+            // the road runs past the arrow: slide along either side of it, longer side first
+            const tp = Math.min(t1, Math.max(t0, -(ax * dx + ay * dy) / A));
+            const l0 = (tp - t0) * L, l1 = (t1 - tp) * L;
+            for (const side of l1 >= l0 ? [1, -1] : [-1, 1]) {
+              const room = side > 0 ? l1 : l0;
+              for (const clear of [13, 30, 48]) if (room >= clear + tw) tms.push(tp + (side * (clear + tw / 2)) / L);
+            }
+          } else {
+            const span = (t1 - t0) * L;
+            if (span >= tw + 4) {
+              const mid = (t0 + t1) / 2, slack = (span - tw - 4) / 2 / L;
+              tms.push(mid);
+              if (slack > 0.002) tms.push(mid - slack * 0.7, mid + slack * 0.7);
+            }
+          }
+          if (!tms.length) continue;
+          placed = { text, tw, tms, vis: (t1 - t0) * L };
+          break;
+        }
+        if (!placed) continue;
+        const score = placed.vis + (lastNames.has(placed.text) ? 60 : 0) + (st.cls === 'highway' || st.cls === 'boulevard' ? 25 : st.cls === 'avenue' ? 12 : 0);
+        cand.push({ text: placed.text, tw: placed.tw, pts: placed.tms.map((tm) => ({ x: ax + dx * tm + R, y: ay + dy * tm + R })), ang: Math.atan2(dy, dx), score });
+        break;
+      }
+    }
+    cand.sort((a, b) => b.score - a.score);
+    boxes.length = 0;
+    boxes.push({ x: R - 11, y: R - 11, w: 22, h: 22 });
+    const ib = Math.round(clamp(size * 0.075, 11, 18)) / 2 + 2;
+    for (const p of data.pois) {
+      toScreen(p.x, p.z);
+      boxes.push({ x: P.x - ib, y: P.y - ib, w: ib * 2, h: ib * 2 });
+    }
+    for (const mk of extraMarks) {
+      toScreen(mk.x, mk.z);
+      boxes.push({ x: P.x - ib - 2, y: P.y - ib - 2, w: ib * 2 + 4, h: ib * 2 + 4 });
+    }
+    if (routePts && routePts.length > 1) {
+      for (let i = 0; i < routePts.length; i += 1) {
+        toScreen(routePts[i].x, routePts[i].z);
+        if (Math.abs(P.x - R) < R && Math.abs(P.y - R) < R) boxes.push({ x: P.x - 4, y: P.y - 4, w: 8, h: 8 });
+      }
+    }
+    const shown = new Set();
+    for (const c of cand) {
+      if (shown.size >= 3) break;
+      if (shown.has(c.text)) continue;
+      let ang = c.ang;
+      if (ang > Math.PI / 2) ang -= Math.PI;
+      if (ang < -Math.PI / 2) ang += Math.PI;
+      const bw = Math.abs(Math.cos(ang)) * c.tw + Math.abs(Math.sin(ang)) * fs;
+      const bh = Math.abs(Math.sin(ang)) * c.tw + Math.abs(Math.cos(ang)) * fs;
+      let x0 = 0, y0 = 0, at = null;
+      for (const pt of c.pts) {
+        x0 = pt.x - bw / 2;
+        y0 = pt.y - bh / 2;
+        let hit = false;
+        for (const b of boxes) if (x0 < b.x + b.w && x0 + bw > b.x && y0 < b.y + b.h && y0 + bh > b.y) { hit = true; break; }
+        if (!hit) { at = pt; break; }
+      }
+      if (!at) continue;
+      boxes.push({ x: x0, y: y0, w: bw, h: bh });
+      shown.add(c.text);
+      g.save();
+      g.translate(at.x, at.y);
+      g.rotate(ang);
+      g.textAlign = 'center';
+      g.textBaseline = 'middle';
+      g.lineJoin = 'round';
+      g.lineWidth = 3.5;
+      g.strokeStyle = 'rgba(250,245,232,0.95)';
+      g.strokeText(c.text, 0, 0.5);
+      g.fillStyle = '#3a3122';
+      g.fillText(c.text, 0, 0.5);
+      g.restore();
+    }
+    lastNames = shown;
   }
 
   const mm = {
@@ -93,6 +234,9 @@ export function createMinimap(ui, ctx, parent) {
       vg.addColorStop(1, 'rgba(40,28,8,0.2)');
       g.fillStyle = vg;
       g.fillRect(0, 0, size, size);
+      extraMarks = [...(s.markers || []), ...(s.objective ? [s.objective] : []), ...(s.waypoint ? [s.waypoint] : [])];
+      routePts = s.route ? densify(s.route, 6 / view.scale) : null;
+      drawStreetNames(data, R, inner);
 
       // POIs (upright icons)
       const icon = Math.round(clamp(size * 0.075, 11, 18));
