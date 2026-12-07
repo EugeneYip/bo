@@ -55,6 +55,10 @@ export const VIEWS = {
   // [/buildings]
   // [landmarks] views
   lm_statehouse_close: { camera: { pos: [75, 22, -102], target: [75, 25, -196], fov: 42 }, time: 16.6 },
+  lm_sh_a: { camera: { pos: [28, 4.2, -163], target: [80, 17, -203], fov: 56 }, time: 16.6 },
+  lm_mit_a: { camera: { pos: [-976, 5, -655], target: [-946, 21, -712], fov: 55 }, time: 16.5 },
+  lm_zk_a: { camera: { pos: [100, 5, -790], target: [205, 38, -690], fov: 55 }, time: 17.7 },
+  lm_zk_b: { camera: { pos: [120, 4, -745], target: [215, 40, -660], fov: 58 }, time: 17.7 },
   lm_bandstand: { camera: { pos: [122, 3.6, 106], target: [155, 5.5, 95], fov: 50 }, time: 16.5 },
   lm_statehouse_night: { camera: { pos: [40, 6, -120], target: [75, 24, -200], fov: 55 }, time: 21.2 },
   lm_zakim_close: { camera: { pos: [118, 6, -556], target: [200, 40, -690], fov: 60 }, time: 16.8 },
@@ -65,7 +69,7 @@ export const VIEWS = {
   lm_fenway_aerial: { camera: { pos: [-1318.4, 95, 342.6], target: [-1483.7, 0, 251.4], fov: 55 }, time: 17.0 },
   lm_kenmore: { camera: { pos: [-1470, 3, -62], target: [-1405, 34, -122], fov: 55 }, time: 19.4 },
   lm_customhouse: { camera: { pos: [678, 3, -152], target: [735, 85, -212], fov: 62 }, time: 16.8 },
-  lm_oldnorth: { camera: { pos: [674.3, 4.5, -594.3], target: [747.8, 24, -631.1], fov: 48 }, time: 16.5 }, // down Salem St from the SW: sunlit nave elevation, raycast-clear sightline
+  lm_oldnorth: { camera: { pos: [691.3, 2.2, -583], target: [737.2, 21, -630.4], fov: 55 }, time: 16.5 }, // from Fleet St across the Paul Revere Mall: statue, sunlit nave, steeple
   lm_hancock: { camera: { pos: [-612, 2, 232], target: [-550, 140, 292], fov: 62 }, time: 16.0 },
   lm_pru: { camera: { pos: [-850, 4, 112], target: [-930, 120, 197], fov: 60 }, time: 16.4 },
   lm_bpl: { camera: { pos: [-668, 3, 168], target: [-750, 13, 196], fov: 58 }, time: 16.2 },
