@@ -402,9 +402,11 @@ export async function createPlayer(ctx) {
     // idle stances while standing still: hands in pockets, a free look around, arms folded,
     // one hand in a pocket (cycled, cross-faded)
     const still = v < 0.05 && player.grounded && !action && anim.air < 0.05;
+    // which stance comes first depends on where the player stops, so not every stop starts alike
+    if (still && !anim.stillT) anim.idle0 = ((((Math.round(player.position.x) * 73856093) ^ (Math.round(player.position.z) * 19349663)) >>> 0) % 4) * 10;
     anim.stillT = still ? (anim.stillT || 0) + dt : 0;
     {
-      const cyc = 10, k = anim.stillT - 0.3;
+      const cyc = 10, k = anim.stillT - 0.3 + (anim.stillT > 0.3 ? anim.idle0 || 0 : 0);
       if (k > 0) {
         const ph = k % cyc, vi = Math.floor(k / cyc) % 4;
         const w = smooth(0, 0.6, ph) * (1 - smooth(cyc - 0.6, cyc, ph));

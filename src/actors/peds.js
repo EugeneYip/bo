@@ -603,7 +603,8 @@ export async function createPeds(ctx) {
   }
   function laneFor(path, dir) {
     const half = Math.max(0.4, path.width / 2 - 0.55);
-    return dir * rng.float(-0.45, 1) * half; // mostly keep right, but the flows overlap across the width
+    // park paths: anywhere across the width; sidewalks: mostly keep right, but the flows overlap
+    return path.kind === 'path' ? rng.float(-1, 1) * half : dir * rng.float(-0.75, 1) * half;
   }
 
   function spawnWalker(path, s, dir, opts = {}) {
@@ -1158,7 +1159,7 @@ export async function createPeds(ctx) {
         const x = cand.parkPts[k * 2] + rng.float(-4, 4), z = cand.parkPts[k * 2 + 1] + rng.float(-4, 4);
         const d = Math.hypot(x - fx, z - fz);
         if (d < rMin || d > rMax || !isWalkable(x, z) || !inPark(x, z) || nearHighway(x, z) || inCamNear(x, z)) continue;
-        if (avoidView && inView(x, z, 60)) continue;
+        if (avoidView && inView(x, z, 70)) continue;
         const u = rng.next();
         if (u < 0.16) spawnLawnSitters(x, z);
         else if (u < 0.28) spawnLawnGroup(x, z, rng.int(3, 4));
@@ -1176,7 +1177,7 @@ export async function createPeds(ctx) {
       pathPoint(p, s);
       const d = Math.hypot(PP.x - fx, PP.z - fz);
       if (d < rMin || d > rMax || nearHighway(PP.x, PP.z, p.y) || inCamNear(PP.x, PP.z)) continue;
-      if (avoidView && inView(PP.x, PP.z, 55)) continue;
+      if (avoidView && inView(PP.x, PP.z, 66)) continue;
       const u = rng.next();
       if (u < 0.08) spawnTalkGroup(p, s, rng.int(2, 4));
       else if (u < 0.13) spawnStander(p, s, rng.pick(['phone', 'phone', 'coffee', 'none', 'photo']));
@@ -1201,8 +1202,14 @@ export async function createPeds(ctx) {
 
   function focusXZ() {
     const f = ctx.focus || ctx.player?.position || camera.position;
+    // a low camera: center the population a little ahead along the view, so the same number of
+    // people fills the street in frame instead of the blocks behind it
+    camera.getWorldDirection(_fdir);
+    const l = Math.hypot(_fdir.x, _fdir.z);
+    if (l > 0.3 && camera.position.y - groundAt(camera.position.x, camera.position.z, camera.position.y) < 6) return [f.x + (_fdir.x / l) * 12, f.z + (_fdir.z / l) * 12];
     return [f.x, f.z];
   }
+  const _fdir = new THREE.Vector3();
 
   function respawn(seed, cx, cz) {
     for (const p of [...active]) if (!p.named) deactivate(p);
@@ -1648,13 +1655,13 @@ export async function createPeds(ctx) {
   }
   /** The low camera's near field: a ring around the lens plus the first 4.5 m of the view wedge,
    *  padded past the frame edges. Nobody is placed there (no heads cut by the frame or the lens). */
-  function inCamNear(x, z) {
+  function inCamNear(x, z, depth = 4.5, pad = 0.8, ring2 = 2.6) {
     if (!CAM.on || CAM.fx == null) return false;
     const dx = x - CAM.x, dz = z - CAM.z;
-    if (dx * dx + dz * dz < 2.6) return true;
+    if (dx * dx + dz * dz < ring2) return true;
     const df = dx * CAM.fx + dz * CAM.fz;
-    if (df <= 0 || df > 4.5) return false;
-    return Math.abs(dx * -CAM.fz + dz * CAM.fx) < df * CAM.tanH + 0.8;
+    if (df <= 0 || df > depth) return false;
+    return Math.abs(dx * -CAM.fz + dz * CAM.fx) < df * CAM.tanH + pad;
   }
   function camNear(p) {
     if (!CAM.on) return false;
@@ -2348,6 +2355,9 @@ export async function createPeds(ctx) {
         for (const p of [...active]) {
           const d = Math.hypot(p.x - fx, p.z - fz);
           if (!p.named && !p.shStamp && (d > SPAWN_R + 14 || (d > SPAWN_R + 4 && !inView(p.x, p.z, 200)))) deactivate(p);
+          // anyone parked right at the lens (patrons, idlers, groups: walkers get pushed aside)
+          // would be cut by the frame or the near plane: they leave
+          else if (!p.named && !p.shStamp && p.mode !== 'path' && p.mode !== 'free' && p.mode !== 'follow' && inCamNear(p.x, p.z, 2.4, 0.5, 1.7)) deactivate(p);
         }
         fillCafes(fx, fz, true);
         fillStateHouse(fx, fz);
