@@ -58,13 +58,13 @@ export const VIEWS = {
   lm_statehouse_night: { camera: { pos: [40, 6, -120], target: [75, 24, -200], fov: 55 }, time: 21.2 },
   lm_zakim_close: { camera: { pos: [118, 6, -556], target: [200, 40, -690], fov: 60 }, time: 16.8 },
   lm_zakim_dusk: { camera: { pos: [96, 9, -548], target: [200, 44, -700], fov: 58 }, time: 18.1 },
-  lm_zakim_north: { camera: { pos: [128, 6, -818], target: [204, 42, -700], fov: 56 }, time: 17.7 },
-  lm_zakim_night: { camera: { pos: [-60, 8, -520], target: [200, 50, -700] }, time: 21.0 },
+  lm_zakim_north: { camera: { pos: [118, 4, -640], target: [210, 40, -760], fov: 54 }, time: 17.7 }, // inverted-Y legs read from the river, SW
+  lm_zakim_night: { camera: { pos: [118, 4, -640], target: [210, 40, -760], fov: 54 }, time: 21.0 },
   lm_fenway_inside: { camera: { pos: [-1550, 14, 262], target: [-1481, 8, 165], fov: 62 }, time: 19.1 },
   lm_fenway_aerial: { camera: { pos: [-1360, 95, 360], target: [-1495, 0, 228], fov: 55 }, time: 17.0 },
   lm_kenmore: { camera: { pos: [-1470, 3, -62], target: [-1405, 34, -122], fov: 55 }, time: 19.4 },
   lm_customhouse: { camera: { pos: [678, 3, -152], target: [735, 85, -212], fov: 62 }, time: 16.8 },
-  lm_oldnorth: { camera: { pos: [788, 7, -712], target: [739, 28, -642], fov: 42 }, time: 16.5 },
+  lm_oldnorth: { camera: { pos: [674.3, 4.5, -594.3], target: [747.8, 24, -631.1], fov: 48 }, time: 16.5 }, // down Salem St from the SW: sunlit nave elevation, raycast-clear sightline
   lm_hancock: { camera: { pos: [-612, 2, 232], target: [-550, 140, 292], fov: 62 }, time: 16.0 },
   lm_pru: { camera: { pos: [-850, 4, 112], target: [-930, 120, 197], fov: 60 }, time: 16.4 },
   lm_bpl: { camera: { pos: [-668, 3, 168], target: [-750, 13, 196], fov: 58 }, time: 16.2 },

@@ -128,22 +128,28 @@ float cloudBase(vec2 p) {
 	p += w * 1.1;
 	float field = texture2D(tNoise, CR1 * p * 0.041 + 0.61).r;
 	float cells = texture2D(tNoise, CR2 * p * 0.2 + 0.13).b;
-	float cells2 = texture2D(tNoise, CR3 * p * 0.46 + 0.42).b;
-	return cells * 0.52 + cells2 * 0.26 + (field - 0.5) * 0.62 - 0.0;
+	float cells2 = texture2D(tNoise, CR3 * p * 0.83 + 0.42).b;
+	// (mean 0.42 + bias, sd 0.13: fair-weather cover of ~20-35% at the clear-day cover setting)
+	return cells * 0.52 + cells2 * 0.26 + (field - 0.5) * 0.62 + 0.16;
 }
-float cloudField(vec2 p) {
+float cloudField(vec2 p, float ds) {
 	float b = cloudBase(p);
-	return b + (cloudDetail(p * 2.6) - 0.5) * 0.3;
+	// billowy margins: fine eroding detail at a screen-relative scale, so big clouds overhead get
+	// crisp cauliflower edges too (instead of soft, smudged fringes)
+	// (shape-scale billows keep each cloud coherent; the fine screen-scale layer only crisps edges)
+	return b + (cloudDetail(p * 4.8) - 0.5) * 0.5 + (cloudDetail(p * ds + 5.3) - 0.5) * 0.16;
 }
 vec4 cumulus(vec3 dir, float cosSun) {
 	if (dir.y <= 0.0) return vec4(0.0);
-	// flat layer seen in perspective: features foreshorten toward the horizon, never smear
-	float t = 1.0 / (dir.y + 0.045);
-	vec2 p = dir.xz * t * 0.26 + uWind * uTime;
-	float n = cloudField(p);
+	// cloud layer in perspective, with a softened foreshortening (clouds are thick: toward the
+	// horizon you see their sides, so they must not flatten into thin streaks)
+	vec2 hd0 = dir.xz / max(length(dir.xz), 1e-4);
+	vec2 p = hd0 * 0.3 * pow(dir.y + 0.1, -0.7) + uWind * uTime;
+	float fw = max(length(fwidth(p)), 1e-5);
+	float n = cloudField(p, clamp(0.05 / fw, 9.0, 40.0));
 	// clouds bank up toward the horizon (long sight lines through the layer)
 	float lo = 1.0 - uCloudCover - 0.05 * (1.0 - smoothstep(0.03, 0.32, dir.y));
-	float d = smoothstep(lo, lo + 0.13 + uOvercast * 0.4, n);
+	float d = smoothstep(lo, lo + 0.065 + uOvercast * 0.5, n);
 	if (d <= 0.001) return vec4(0.0);
 	// short light march toward the sun on the base shape: lit tops / edges, shadowed cores
 	vec2 sstep = normalize(uSunDir.xz + 1e-5) * (0.05 + (1.0 - abs(uSunDir.y)) * 0.07);
@@ -152,12 +158,17 @@ vec4 cumulus(vec3 dir, float cosSun) {
 	float thick = max(n - lo, 0.0);
 	float light = exp(-od * 4.0 * uCloudDensity) * (1.0 - uOvercast * 0.6);
 	float powder = 1.0 - exp(-thick * 10.0);
-	float core = smoothstep(0.0, 0.3, thick);
+	float core = smoothstep(0.0, 0.2, thick);
 	float silver = (pow(max(cosSun, 0.0), 6.0) * 1.4 + pow(max(cosSun, 0.0), 48.0) * 4.0) * (1.0 - d * 0.6);
 	// flat grey-blue bases overhead, brighter sun-facing flanks toward the horizon
 	float side = 1.0 - smoothstep(0.05, 0.5, dir.y);
-	vec3 col = uCloudAmb * mix(1.08, 0.58, core * (1.0 - side * 0.4)) * (0.78 + 0.22 * dir.y) + uCloudSun * (light * (0.22 + 1.15 * powder) * (0.8 + 0.35 * side) + silver * light);
-	float a = d * smoothstep(0.012, 0.11, dir.y);
+	// sun-facing side bright, anti-sun side dimmer; a low sun warms the shadowed undersides
+	float toSun = 0.6 + 0.4 * (cosSun * 0.5 + 0.5);
+	float lowSun = 1.0 - smoothstep(0.06, 0.4, uSunDir.y);
+	vec3 col = uCloudAmb * mix(1.1, 0.5, core * (1.0 - side * 0.4)) * (0.78 + 0.22 * dir.y)
+		+ uCloudSun * (light * (0.22 + 1.15 * powder) * (0.8 + 0.35 * side) * toSun + silver * light)
+		+ uCloudSun * lowSun * (1.0 - light) * 0.3;
+	float a = d * smoothstep(0.02, 0.16, dir.y);
 	return vec4(col * a, a);
 }
 
@@ -215,6 +226,9 @@ void main() {
 	col += night * uNight;
 	// twilight (blue hour) multiple-scattering fill
 	col += mix(uTwiHorizon, uTwiZenith, pow(up, 0.5));
+	// lighter, less saturated zenith (the single-scattering LUT runs too deep a navy overhead)
+	float zl = dot(col, vec3(0.2126, 0.7152, 0.0722));
+	col = mix(col, vec3(zl) * vec3(0.86, 0.93, 1.08) * 1.3, 0.2 * smoothstep(0.15, 0.9, up) * (1.0 - uNight));
 
 	#ifndef ENV_MODE
 	// sun disc with limb darkening + tight aureole
@@ -224,6 +238,8 @@ void main() {
 	float limb = sqrt(max(0.0, 1.0 - (sd / sunR) * (sd / sunR)));
 	col += uSunDisc * disc * (0.45 + 0.55 * limb) * (1.0 - uOvercast);
 	col += uSunDisc * 0.0025 * exp(-sd * 90.0) * (1.0 - uOvercast);
+	// soft halo: the sky brightens broadly around the sun (forward scattering by haze)
+	col += uSunDisc * (0.00045 * exp(-sd * 16.0) + 0.00009 * exp(-sd * 4.5)) * (1.0 - uOvercast * 0.7);
 	// stars
 	if (uStars > 0.001 && dir.y > 0.0) col += stars(dir) * uStars * smoothstep(0.0, 0.25, dir.y);
 	// moon disc
@@ -252,7 +268,7 @@ void main() {
 
 	#ifdef ENV_MODE
 	// image-based lighting: a little toward neutral, open shade keeps a cool sky-blue fill (never brown)
-	col = mix(col, vec3(dot(col, vec3(0.2126, 0.7152, 0.0722))), 0.14);
+	col = mix(col, vec3(dot(col, vec3(0.2126, 0.7152, 0.0722))), 0.24);
 	#endif
 	if (dir.y < 0.0) {
 		#ifdef ENV_MODE

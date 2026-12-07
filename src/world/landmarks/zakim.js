@@ -123,7 +123,7 @@ function foamTexture(S, w, d, r) {
         const qx = Math.abs(x) - (w / 2 - r), qz = Math.abs(z) - (d / 2 - r);
         const dist = Math.hypot(Math.max(qx, 0), Math.max(qz, 0)) + Math.min(Math.max(qx, qz), 0) - r;
         const n = 0.5 * noise(i / 9, j / 9) + 0.3 * noise(i / 3.5, j / 3.5) + 0.2 * noise(i / 1.6, j / 1.6);
-        let a = dist < -0.05 ? 0 : Math.exp(-dist / 0.8) * Math.min(1, Math.max(0, (n - 0.28) * 2.2));
+        let a = dist < -0.05 ? 0 : Math.exp(-dist / 1.5) * Math.min(1, Math.max(0, (n - 0.2) * 2.4));
         a = Math.min(1, a * 1.3);
         const k = (j * 256 + i) * 4;
         img.data[k] = img.data[k + 1] = img.data[k + 2] = 250;
@@ -177,10 +177,10 @@ export default function build(b, def, ctx) {
   L.define('zk_steel', { color: 0xb4bcc5, metal: 0.4, rough: 0.42, macro: 0.05, flood: { color: 0x7fa8ff, intensity: 1.4, y0: 0, y1: 18, top: 0.4 } });
   L.define('zk_rail', { color: 0xd6dade, metal: 0.6, rough: 0.35 });
   L.define('zk_cap', { color: 0xe3e7ec, metal: 0.92, rough: 0.2, envBoost: 1.5, flood: { color: 0x9cc2ff, intensity: 2.2, y0: 72, y1: 86, top: 0.8 } });
-  L.define('zk_led', { color: 0x9fb2c8, emissive: 0x3a78ff, emDay: 0.1, emIntensity: 6.0, rough: 0.3, ao: false });
+  L.define('zk_led', { color: 0x3c4652, emissive: 0x3a78ff, emDay: 0.1, emIntensity: 6.0, rough: 0.3, ao: false });
   L.define('zk_fixture', { color: 0x2a2d31, metal: 0.6, rough: 0.5 });
   L.define('zk_lens', { color: 0xbcd6ff, emissive: 0x5a8dff, emDay: 0.15, emIntensity: 8.0, ao: false });
-  L.define('zk_cable', { ...L.def('cable'), color: 0xdcdfe2, metal: 0.55, rough: 0.34, emissive: 0x2f63e0, emDay: 0, emIntensity: 1.1, minPx: 0.0005, baseR: 0.15, flood: { color: 0x76a4ff, intensity: 2.6, y0: 4, y1: 84, top: 0.3, pow: 1.4 } });
+  L.define('zk_cable', { ...L.def('cable'), color: 0xc3c8cd, metal: 0.45, rough: 0.4, emissive: 0x2f63e0, emDay: 0, emIntensity: 1.1, minPx: 0.0009, baseR: 0.15, flood: { color: 0x76a4ff, intensity: 2.6, y0: 4, y1: 84, top: 0.3, pow: 1.4 } });
   L.define('zk_foam', { mapTex: foamTexture(19, 13, 13, 3.2), transparent: true, opacity: 0.95, uv: 'keep', color: 0xffffff, rough: 0.85, ao: false, vertexColors: false });
 
   // ---------------------------------------------------------------- deck structure (pitched 5 m segments)
@@ -194,7 +194,7 @@ export default function build(b, def, ctx) {
     const len = Math.hypot(c.x - a.x, c.z - a.z);
     const ry = Math.atan2(c.x - a.x, c.z - a.z);
     const rx = -Math.atan2(yc - ya, len);
-    const L2 = Math.hypot(len, yc - ya) + 0.08;
+    const L2 = Math.hypot(len, yc - ya) + 0.3;
     const high = Math.min(ya, yc) > 4.2;
     b.at({ x: (a.x + c.x) / 2, y: (ya + yc) / 2, z: (a.z + c.z) / 2, ry, rx }, () => {
       for (const s of [-1, 1]) {
@@ -205,7 +205,6 @@ export default function build(b, def, ctx) {
         b.box(0.05, 0.05, L2, 'zk_rail', { x: s * (HW + BAR / 2), y0: 1.25, tier: 'mid' });
         b.box(0.3, high ? SOFFIT + 1.1 : 2.2, L2, 'zk_deckconc', { x: s * (OUT - 0.15), y0: high ? -SOFFIT : -1.1 });
         if (high) {
-          b.box(0.4, 0.12, L2, 'zk_deckconc', { x: s * (OUT - 0.1), y0: -SOFFIT - 0.06, tint: 0xd0d0d0 });
           b.box(0.06, 0.12, L2, 'zk_led', { x: s * (OUT + 0.03), y0: -1.25 });
           // box edge girder under the soffit
           b.box(1.5, 1.9, L2, 'zk_steel', { x: s * (OUT - 1.4), y0: -SOFFIT - 1.88 });
@@ -260,12 +259,14 @@ export default function build(b, def, ctx) {
     const ex = e.x + e.qx * s * (OUT + 0.5), ez = e.z + e.qz * s * (OUT + 0.5);
     const E = new THREE.Vector3(ex, yDeck + 0.12, ez);
     b.at({ x: e.x + e.qx * s * (OUT + 0.42), y: yDeck, z: e.z + e.qz * s * (OUT + 0.42), ry: Math.atan2(e.dx, e.dz) }, () => {
-      b.box(0.8, 0.42, 0.7, 'zk_steel', { y0: -0.45 });
-      b.box(0.8, 0.5, 0.12, 'zk_steel', { y0: -0.95, z: 0.22, tier: 'near' });
-      b.box(0.8, 0.5, 0.12, 'zk_steel', { y0: -0.95, z: -0.22, tier: 'near' });
+      b.box(1.3, 0.7, 1.1, 'zk_fixture', { y0: -0.75 });
+      b.box(1.1, 0.9, 0.16, 'zk_fixture', { y0: -1.6, z: 0.4 });
+      b.box(1.1, 0.9, 0.16, 'zk_fixture', { y0: -1.6, z: -0.4 });
+      b.box(1.36, 0.08, 1.16, 'zk_steel', { y0: -0.06 });
     });
     const u = new THREE.Vector3().subVectors(toward, E).normalize();
-    b.tube([E, E.clone().addScaledVector(u, 1.9)], 0.24, 'zk_steel', { radial: 8, tier: 'mid' });
+    b.tube([E, E.clone().addScaledVector(u, 2.8)], 0.34, 'zk_steel', { radial: 8, tier: 'mid' });
+    b.tube([E.clone().addScaledVector(u, 2.7), E.clone().addScaledVector(u, 3.0)], 0.42, 'zk_fixture', { radial: 8, tier: 'mid' });
     return E;
   };
   const foamGeo = new THREE.PlaneGeometry(19, 19).rotateX(-Math.PI / 2);
@@ -276,9 +277,9 @@ export default function build(b, def, ctx) {
       // rounded pile caps with a chamfered top, tide stain + algae band, foam ring on the water
       for (const s of [-1, 1]) {
         b.add(capGeo(13, 13, 3.2, -4.2, 1.9, 0.45), 'zk_concrete', { x: s * 20 });
-        b.add(capGeo(13.08, 13.08, 3.24, WATER - 0.35, WATER + 0.85), 'zk_concrete', { x: s * 20, tint: 0x9d9890 });
-        b.add(capGeo(13.12, 13.12, 3.26, WATER - 0.3, WATER + 0.22), 'zk_concrete', { x: s * 20, tint: 0x6f7462 });
-        b.add(foamGeo, 'zk_foam', { x: s * 20, y: WATER + 0.06, uv: 'keep' });
+        b.add(capGeo(13.08, 13.08, 3.24, WATER - 0.35, WATER + 1.7), 'zk_concrete', { x: s * 20, tint: 0x8c877c });
+        b.add(capGeo(13.12, 13.12, 3.26, WATER - 0.3, WATER + 0.6), 'zk_concrete', { x: s * 20, tint: 0x3e4337 });
+        b.add(foamGeo, 'zk_foam', { x: s * 20, y: WATER + 0.2, uv: 'keep' });
         b.solid(13, 6.1, 13, { x: s * 20, y0: -4.2 });
         // LED floodlight fixtures aimed up each leg
         b.inTier('mid', () => {
@@ -290,7 +291,7 @@ export default function build(b, def, ctx) {
       }
       // splayed legs (inverted Y): tapering, chamfered edges
       for (const s of [-1, 1]) {
-        b.add(chamferLoft({ x: s * 20, y: 1.6, z: 0, w: 4.0, d: 5.0 }, { x: s * 2.4, y: JY, z: 0, w: 2.6, d: 3.6 }, 0.75, 0.45), 'zk_concrete');
+        b.add(chamferLoft({ x: s * 20, y: 1.6, z: 0, w: 5.2, d: 5.6 }, { x: s * 2.6, y: JY, z: 0, w: 3.1, d: 3.8 }, 0.9, 0.5), 'zk_concrete');
         b.collider(s * 18.2, 5, 0, 2, 4, 2.4, 0);
         b.collider(s * (legX(yd + 5) + 0.2), yd + 5, 0, 1.4, 5, 2.2, 0);
       }

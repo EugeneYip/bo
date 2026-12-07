@@ -340,7 +340,7 @@ export const LANDMARKS = [
   { id: 'quincymarket', name: 'Quincy Market', pos: P(645, 296), rot: 0, footprint: { w: 150, d: 64 } },
   { id: 'cityhall', name: 'Boston City Hall', pos: P(390, 418), rot: 0, footprint: { w: 66, d: 58 } },
   { id: 'customhouse', name: 'Custom House Tower', pos: P(735, 212), rot: 0, footprint: { w: 46, d: 46 } },
-  { id: 'oldnorthchurch', name: 'Old North Church', pos: P(745.7, 633.2), rot: -2.356, footprint: { w: 21, d: 34 } },
+  { id: 'oldnorthchurch', name: 'Old North Church', pos: P(745.7, 633.2), rot: -2.356, footprint: { w: 47, d: 34 } }, // churchyard on both sides keeps the nave in view
   { id: 'tdgarden', name: 'Arena at North Station', pos: P(335, 556), rot: 0, footprint: { w: 132, d: 76 } },
   { id: 'zakim', name: 'Leonard P. Zakim Bunker Hill Memorial Bridge', pos: { x: ZAKIM_MID.x, z: ZAKIM_MID.z }, rot: ZAKIM_MID.rot, footprint: { w: 44, d: 170 }, deck: 14 },
   { id: 'longfellow', name: 'Longfellow Bridge', pos: { x: LONGFELLOW_MID.x, z: LONGFELLOW_MID.z }, rot: LONGFELLOW_MID.rot, footprint: { w: 40, d: 40 }, deck: 9 },
