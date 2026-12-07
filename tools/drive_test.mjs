@@ -12,12 +12,24 @@
 //                             [--no-city] [--no-bridges] [--first-blocker] [--out .qa/drive_test]
 //
 // Writes <out>/results.json and <out>/fail_<route>[_<n>].png; exit code 1 if any route fails.
+//
+// --popin (or tools/popin_probe.mjs): traffic and parked cars stay on and the run counts VISIBLE POPS
+// instead: a traffic / parked car that appears or disappears while it is drawn at least half opaque
+// (the renderer's own dissolve value), inside the camera view and not hidden behind static
+// architecture (camera rays vs the STATIC colliders). Measured independently of the vehicle
+// module's own spawn rules. The first 3 s after each (re)spawn of the test car are not counted
+// (teleport). Blockers are informational here (waiting in traffic is normal). City routes only by
+// default (--bridges adds the bridge crossings). A route passes with <= --max-pops pops (default 0).
+// --popin-selftest removes one visible parked car by hand on the first route and checks that the
+// probe reports it (that pop makes the route fail, as it should).
+// Writes <out>/results.json (default out .qa/popin_probe).
 import fs from 'node:fs';
 import path from 'node:path';
 import { launchGame, parseArgs, root, ensureDir } from './qa_common.mjs';
 
 const args = parseArgs();
-const out = ensureDir(path.resolve(root, args.out || '.qa/drive_test'));
+const popin = !!args.popin;
+const out = ensureDir(path.resolve(root, args.out || (popin ? '.qa/popin_probe' : '.qa/drive_test')));
 const t0 = Date.now();
 const log = (...a) => console.log(`[${((Date.now() - t0) / 1000).toFixed(0)}s]`, ...a);
 
@@ -172,15 +184,99 @@ function pagePlan(o) {
 function pageDriveInit(o) {
   const ctx = window.__game.ctx;
   const { RAPIER, world } = ctx.physics;
-  if (ctx.quality && ctx.quality.settings) ctx.quality.settings.trafficCount = 0;
-  if (ctx.traffic) {
-    if (ctx.traffic.setDensity) ctx.traffic.setDensity(0);
-    if (ctx.traffic.clear) ctx.traffic.clear();
+  if (!o.popin) {
+    if (ctx.quality && ctx.quality.settings) ctx.quality.settings.trafficCount = 0;
+    if (ctx.traffic) {
+      if (ctx.traffic.setDensity) ctx.traffic.setDensity(0);
+      if (ctx.traffic.clear) ctx.traffic.clear();
+    }
   }
   const keep = /vehic|prop|camera|player|traffic|hazard|fleet/i;
   const drop = /build|landmark|ped|crowd|veget|tree|water|light|weather|sky|post|^ui$|hud|audio|gameplay|layout|^world$|atmos/i;
   const systems = ctx.engine.systems.map((s) => s.name || '?');
   window.__qaDrive = { keep, drop, systems, collisions: [] };
+  if (o.popin) {
+    // ---- visible-pop probe (independent of the vehicle module's own hidden-spawn rules) ----
+    const SENT = -7;
+    const G = ((0xffff & 0xffff) << 16) | 1; // query vs STATIC colliders (buildings, landmarks, walls)
+    const cam = ctx.engine.camera;
+    const v = cam.position.clone();
+    const ray = new RAPIER.Ray({ x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: 1 });
+    const clearTo = (x, y, z) => {
+      const cp = cam.position;
+      const dx = x - cp.x, dy = y - cp.y, dz = z - cp.z, d = Math.hypot(dx, dy, dz);
+      if (d < 1) return true;
+      ray.origin.x = cp.x; ray.origin.y = cp.y; ray.origin.z = cp.z;
+      ray.dir.x = dx / d; ray.dir.y = dy / d; ray.dir.z = dz / d;
+      const h = world.castRay(ray, d, true, undefined, G);
+      return !h || h.timeOfImpact <= 0.3 || h.timeOfImpact >= d - 1.0;
+    };
+    const onScreen = (x, y, z) => {
+      v.set(x, y, z).project(cam);
+      return v.z > -1 && v.z < 1 && Math.abs(v.x) <= 1.0 && Math.abs(v.y) <= 1.0;
+    };
+    // is car c visible this frame? (drawn by the fleet at < 0.5 dissolve, a point on screen with a clear ray)
+    const seen = (c) => {
+      const f = c.misc ? c.misc[2] : 0;
+      if (f === SENT || !(f < 0.5)) return false;
+      const L = (c.spec && c.spec.L) || 4.6, tx = -Math.sin(c.yaw || 0), tz = -Math.cos(c.yaw || 0), y = (c.y || 0) + 1.0;
+      for (const k of [0, 0.45, -0.45]) {
+        const x = c.x + tx * L * k, z = c.z + tz * L * k;
+        if (onScreen(x, y, z) && clearTo(x, y, z)) return true;
+      }
+      return false;
+    };
+    const P = { prev: new Map(), events: [], spawns: 0, despawns: 0, visSum: 0, steps: 0 };
+    window.__qaDrive.pop = P;
+    // before a step: mark every car's dissolve slot so "not drawn this frame" can be told apart
+    P.pre = () => {
+      for (const c of ctx.vehicles.cars) if (c.misc) {
+        c.__qaFade = c.misc[2];
+        c.misc[2] = SENT;
+      }
+    };
+    // after a step: diff the car set (pooled records that jump count as removed + created)
+    P.post = (t, counting) => {
+      cam.updateMatrixWorld();
+      const cp = cam.position;
+      const cur = new Map();
+      for (const c of ctx.vehicles.cars) {
+        const drawn = c.misc && c.misc[2] !== SENT;
+        if (c.misc && !drawn) c.misc[2] = c.__qaFade;
+        if (c === ctx.vehicles.current) continue;
+        cur.set(c, drawn);
+      }
+      const tracked = (st) => st.role === 'traffic' || st.role === 'parked';
+      const rec = (ev, c, st) => P.events.push({ ev, t: Math.round(t * 100) / 100, role: st.role, type: st.type, x: Math.round(st.x * 10) / 10, z: Math.round(st.z * 10) / 10, d: Math.round(Math.hypot(st.x - cp.x, st.z - cp.z)), fade: Math.round((st.fade ?? 0) * 100) / 100 });
+      for (const [c, st] of P.prev) {
+        if (cur.has(c) && Math.hypot(c.x - st.x, c.z - st.z) < 40) continue;
+        P.prev.delete(c);
+        if (!counting || !tracked(st)) continue;
+        P.despawns++;
+        if (st.vis) rec('pop-out', c, st);
+      }
+      let nVis = 0;
+      for (const [c, drawn] of cur) {
+        const vis = drawn && seen(c);
+        if (vis) nVis++;
+        const st = { x: c.x, z: c.z, role: c.role, type: c.type, vis, fade: drawn ? c.misc[2] : null };
+        if (!P.prev.has(c) && counting && tracked(st)) {
+          P.spawns++;
+          if (vis) rec('pop-in', c, st);
+        }
+        P.prev.set(c, st);
+        // --popin-selftest: remove one visible parked car by hand; the probe must report it next step
+        if (o.popinSelftest && counting && !P.self && vis && c.role === 'parked' && ctx.vehicles.parked && ctx.vehicles.parked.release) {
+          P.self = { x: Math.round(c.x * 10) / 10, z: Math.round(c.z * 10) / 10, t: Math.round(t * 100) / 100 };
+          ctx.vehicles.parked.release(c);
+        }
+      }
+      if (counting) {
+        P.visSum += nVis;
+        P.steps++;
+      }
+    };
+  }
   if (!window.__qaDrive.hooked) {
     ctx.events.on('vehicle:collision', (ev) => {
       const D = window.__qaDrive;
@@ -247,7 +343,7 @@ function pageDriveStart({ r, o }) {
   const v0 = Math.min(o.speed, vmax[0]);
   // disable heavy render-only systems for the drive
   for (const s of ctx.engine.systems) s.disabled = !!(s.name && D.drop.test(s.name) && !D.keep.test(s.name));
-  if (ctx.traffic && ctx.traffic.clear) ctx.traffic.clear();
+  if (!o.popin && ctx.traffic && ctx.traffic.clear) ctx.traffic.clear();
   const car = ctx.vehicles.spawnPlayerVehicle({ x: P[0].x, z: P[0].z, heading, model: o.model || 'sedan', speed: v0 });
   ctx.vehicles.current.cruise = 0;
   D.route = { name: r.name, P, cum, vmax, idx: 0, s: s0, s0, t0: 0, best: 0, bestT: 0, lowT: 0, maxDev: 0, maxDy: 0, len: cum[cum.length - 1], car, done: false, result: null, trace: [] };
@@ -312,14 +408,25 @@ function pageDriveRun(o) {
     const want = pathHead - Math.atan2(1.2 * eSigned, v + 2);
     const err = wrap(want - yaw);
     const steer = Math.max(-1, Math.min(1, -err * 2.6));
-    const vt = R.vmax[bi];
+    let vt = R.vmax[bi];
+    if (o.popin) {
+      const fx = -Math.sin(car.yaw), fz = -Math.cos(car.yaw);
+      for (const c of ctx.vehicles.cars) {
+        if (c === car) continue;
+        const dx = c.x - t.x, dz = c.z - t.z;
+        const ahead = dx * fx + dz * fz;
+        if (ahead < 0 || ahead > 30 || Math.abs(dx * fz - dz * fx) > 2.4) continue;
+        vt = Math.min(vt, Math.max(0, (ahead - 7.5) * 0.7));
+      }
+    }
     let thr = 0, brk = 0;
     if (v < vt) thr = Math.max(0, Math.min(1, 0.35 + (vt - v) * 0.4));
-    else if (v > vt + 1.5) brk = Math.min(1, (v - vt) * 0.3);
+    else if (v > vt + 1.5 || (vt < 0.5 && v > 0.2)) brk = Math.min(1, Math.max(0.4, (v - vt) * 0.3));
     inp.virtual.moveY = thr > 0 ? thr : -brk;
     inp.virtual.moveX = steer;
     // step the simulation (same order as engine.advance, without rendering)
     // (engine._step = fixedUpdate + physics + postPhysics when the engine has it)
+    if (D.pop) D.pop.pre();
     if (typeof E._step === 'function' && E.fixedDt === dt) E._step(ctx);
     else {
       for (const sy of E.systems) if (sy.fixedUpdate && !sy.disabled) sy.fixedUpdate(dt, ctx);
@@ -332,6 +439,7 @@ function pageDriveRun(o) {
     E.time += dt;
     inp.endFrame();
     D.t += dt;
+    if (D.pop) D.pop.post(D.t, D.t - R.t0 > 3);
     // checks
     const tt = b.translation();
     if (R.trace.length === 0 || D.t - R.trace[R.trace.length - 1].t >= 0.25) R.trace.push({ t: Math.round(D.t * 100) / 100, x: Math.round(tt.x * 10) / 10, y: Math.round(tt.y * 100) / 100, z: Math.round(tt.z * 10) / 10, v: Math.round(v * 10) / 10, s: Math.round(s), lat: Math.round(lat * 10) / 10, pathY: Math.round(pathY * 100) / 100, steer: Math.round(steer * 100) / 100, err: Math.round(err * 100) / 100, thr: Math.round(inp.virtual.moveY * 100) / 100 });
@@ -352,14 +460,14 @@ function pageDriveRun(o) {
     else if (car.body.inWater || (tt.y < -0.9 && pathY > -0.5)) fail('in water');
     else if (tt.y < -2.2) fail('fell through the world');
     else if (lat > 9) fail('left the lane corridor', { lateral: Math.round(lat * 10) / 10 });
-    else if ((D.t - R.t0 > 1.5 && R.lowT > 2.5) || (D.t - R.bestT > 4 && v < 3)) {
+    else if ((D.t - R.t0 > 1.5 && R.lowT > (o.popin ? 45 : 2.5)) || (D.t - R.bestT > (o.popin ? 50 : 4) && v < 3)) {
       // blocked: compare with the lane profile just ahead (a step up the car cannot climb)
       let ahead = pathY;
       for (let q = bi; q < P.length && R.cum[q] < s + 8; q++) ahead = Math.max(ahead, P[q].y);
       if (ahead - tt.y > 0.3) fail(`blocked by a ${(ahead - tt.y).toFixed(2)} m step up (car y ${tt.y.toFixed(2)}, lane profile y ${ahead.toFixed(2)} within 8 m)`, { stepAhead: Math.round((ahead - tt.y) * 100) / 100 });
       else fail(R.lowT > 2.5 ? 'stopped' : 'stuck (no progress for 4 s)');
     }
-    else if (D.t - R.t0 > (R.len - R.s0) / 5 + 20) fail('timeout');
+    else if (D.t - R.t0 > (R.len - R.s0) / (o.popin ? 3 : 5) + 20) fail('timeout');
   }
   inp.virtual.moveY = 0;
   inp.virtual.moveX = 0;
@@ -393,7 +501,7 @@ function pageDriveResume({ skip, o }) {
   try {
     ctx.vehicles.exitPlayerVehicle(true);
   } catch (e) {}
-  if (ctx.traffic && ctx.traffic.clear) ctx.traffic.clear();
+  if (!o.popin && ctx.traffic && ctx.traffic.clear) ctx.traffic.clear();
   R.car = ctx.vehicles.spawnPlayerVehicle({ x: P[k].x, z: P[k].z, heading, model: o.model || 'sedan', speed: Math.min(o.speed, R.vmax[k]) });
   ctx.vehicles.current.cruise = 0;
   Object.assign(R, { idx: k, s: cum[k], s0: cum[k], t0: D.t, best: cum[k], bestT: D.t, lowT: 0, done: false, result: null });
@@ -406,6 +514,19 @@ function pageDriveEnd(withShot) {
   const D = window.__qaDrive;
   const R = D.route;
   const res = { result: R.result, maxLateral: Math.round(R.maxDev * 10) / 10, collisions: D.collisions.slice(0, 12), trace: R.trace.slice(-24) };
+  if (D.pop) {
+    // visibleCars: mean number of traffic / parked cars the probe saw per step (sanity: > 0)
+    res.pop = { spawns: D.pop.spawns, despawns: D.pop.despawns, visibleCars: Math.round((D.pop.visSum / Math.max(1, D.pop.steps)) * 10) / 10, events: D.pop.events.slice(0, 40), pops: D.pop.events.length };
+    D.pop.visSum = D.pop.steps = 0;
+    if (D.pop.self && !D.pop.selfReported) {
+      const S = D.pop.self;
+      res.pop.selftest = { ...S, detected: D.pop.events.some((e) => e.ev === 'pop-out' && Math.hypot(e.x - S.x, e.z - S.z) < 1) };
+      D.pop.selfReported = true;
+    }
+    D.pop.events = [];
+    D.pop.spawns = D.pop.despawns = 0;
+    D.pop.prev.clear();
+  }
   for (const s of ctx.engine.systems) s.disabled = false;
   if (!withShot) {
     ctx.vehicles.exitPlayerVehicle(true);
@@ -425,9 +546,10 @@ function blockerWhat(b) {
 
 // ------------------------------------------------------------------------------------------------
 const quality = args.quality || 'high';
-const opts = { speed: +(args.speed || 13), chunk: 2, bridges: !args['no-bridges'], city: args['no-city'] ? [] : CITY };
+const opts = { speed: +(args.speed || 13), chunk: 2, popin, popinSelftest: popin && !!args['popin-selftest'], bridges: popin ? !!args.bridges : !args['no-bridges'], city: args['no-city'] ? [] : CITY };
+const maxPops = +(args['max-pops'] || 0);
 log(`launching game (quality ${quality})`);
-const game = await launchGame({ quality, url: args.url, label: 'qa drive_test' });
+const game = await launchGame({ quality, url: args.url, label: popin ? 'qa popin_probe' : 'qa drive_test' });
 const results = [];
 let code = 0;
 try {
@@ -468,7 +590,7 @@ try {
         log(`  (same obstacle again at s=${b.s}, skipping ${skip} m)`);
       } else {
         // screenshot from the chase camera: systems are back on, let the camera / streaming settle
-        if (blockers.length < 6) {
+        if (blockers.length < 6 && !popin) {
           await page.evaluate(() => {
             window.__game.advance(0.05);
             window.__game.advance(0.05);
@@ -490,8 +612,19 @@ try {
       blockers: blockers.map((b) => ({ ...b, what: blockerWhat(b) })), collisions: blockers.length ? first.collisions : fin.collisions,
       trace: blockers.length ? first.trace : undefined, screenshot: first.screenshot, wallMs: Date.now() - tr,
     });
+    if (popin) {
+      rec.pop = fin.pop;
+      rec.blockersInfo = rec.blockers.length;
+      rec.ok = fin.pop.pops <= maxPops;
+    }
     if (!rec.ok) code = 1;
     results.push(rec);
+    if (popin) {
+      log(`${rec.ok ? '✓ PASS' : '✗ FAIL'} ${r.name}  ${rec.length} m  visible pops ${fin.pop.pops} (spawns ${fin.pop.spawns}, removals ${fin.pop.despawns}, ~${fin.pop.visibleCars} cars in view)${blockers.length ? `  [${blockers.length} stop(s), info]` : ''}`);
+      if (fin.pop.selftest) log(`    self-test: removed a visible parked car at (${fin.pop.selftest.x}, ${fin.pop.selftest.z}) by hand: ${fin.pop.selftest.detected ? 'DETECTED (probe works)' : 'NOT DETECTED (probe broken)'}`);
+      for (const e of fin.pop.events.slice(0, 8)) log(`    ${e.ev} ${e.role} ${e.type} at (${e.x}, ${e.z}) ${e.d} m from camera, dissolve ${e.fade}, t=${e.t}`);
+      continue;
+    }
     log(`${rec.ok ? '✓ PASS' : '✗ FAIL'} ${r.name}  ${rec.length} m  ${rec.ok ? `${rec.t}s` : `${blockers.length} blocker(s), first: ${rec.reason} at (${rec.x}, ${rec.y}, ${rec.z}) s=${rec.s}/${rec.length}${rec.reachedEnd ? ', reached the end' : ''}`}  lat≤${rec.maxLateral}m`);
   }
 } catch (e) {
@@ -500,7 +633,15 @@ try {
 } finally {
   await game.close();
 }
-fs.writeFileSync(path.join(out, 'results.json'), JSON.stringify({ date: new Date().toISOString(), quality, speed: opts.speed, errors: game.errors, results }, null, 1));
+fs.writeFileSync(path.join(out, 'results.json'), JSON.stringify({ date: new Date().toISOString(), mode: popin ? 'popin' : 'drive', quality, speed: opts.speed, errors: game.errors, results }, null, 1));
+if (popin) {
+  const pops = results.reduce((n, r) => n + (r.pop ? r.pop.pops : 0), 0);
+  const sp = results.reduce((n, r) => n + (r.pop ? r.pop.spawns + r.pop.despawns : 0), 0);
+  console.log(`\npop-in probe: ${pops} visible pops in ${sp} spawns/removals over ${results.length} routes  RESULT: ${code ? 'FAIL' : 'PASS'}`);
+  console.log(`wrote ${path.join(out, 'results.json')}`);
+  log('done');
+  process.exit(code);
+}
 const pass = results.filter((r) => r.ok).length;
 console.log(`\n${pass}/${results.length} routes passed`);
 console.log(`${results.reduce((n, r) => n + (r.blockers ? r.blockers.length : 0), 0)} blockers`);
