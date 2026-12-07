@@ -124,11 +124,14 @@ export function createTraffic(ctx, vs) {
   };
   // fixed capture cameras: no car queues or parks right beside the lens, where a wide lens stretches
   // a car at the frame edge into an apparent diagonal; the lane straight ahead stays open
-  const lens = { on: false, x: 0, z: 0, fx: 1, fz: 0 };
+  const lens = { on: false, x: 0, z: 0, fx: 1, fz: 0, td: 99, key: '' };
   const updLens = () => {
     const ov = ctx.cameraOverride;
     lens.on = !!(ov && ov.pos);
-    if (!lens.on) return;
+    if (!lens.on) {
+      lens.key = '';
+      return;
+    }
     lens.x = ov.pos[0];
     lens.z = ov.pos[2];
     let fx, fz;
@@ -143,6 +146,23 @@ export function createTraffic(ctx, vs) {
     const fl = Math.hypot(fx, fz) || 1;
     lens.fx = fx / fl;
     lens.fz = fz / fl;
+    lens.td = ov.target ? fl : 99;
+    // a view / probe camera was just set up: clear what now sits on the lens or blocks a close subject
+    const key = ov.pos.join(',') + (ov.target ? '>' + ov.target.join(',') : '');
+    if (key !== lens.key) {
+      lens.key = key;
+      for (const car of [...cars]) {
+        const half = car.spec.L / 2;
+        if (Math.hypot(car.x - lens.x, car.z - lens.z) < 6 + half || lensSide(car.x, car.z) || lensLine(car.x, car.z, half)) despawn(car, 'lens');
+      }
+    }
+  };
+  // close subject (stairs, kerb, a car): nothing on the line of sight from the lens to it
+  const lensLine = (x, z, pad = 0) => {
+    if (lens.td > 30) return false;
+    const dx = x - lens.x, dz = z - lens.z;
+    const lf = dx * lens.fx + dz * lens.fz, ll = Math.abs(-dx * lens.fz + dz * lens.fx);
+    return lf > -2 && lf < lens.td + 2 + pad && ll < 2.4 + pad * 0.5;
   };
   const lensSide = (x, z) => {
     const dx = x - lens.x, dz = z - lens.z;
@@ -442,7 +462,7 @@ export function createTraffic(ctx, vs) {
       }
       if (ctx.player?.active && Math.hypot(_p.x - ctx.player.position.x, _p.z - ctx.player.position.z) < 6) continue;
       // never right against the lens of a fixed camera (scripted views)
-      if (lens.on && (Math.hypot(_p.x - lens.x, _p.z - lens.z) < 9 || lensSide(_p.x, _p.z))) continue;
+      if (lens.on && (Math.hypot(_p.x - lens.x, _p.z - lens.z) < 9 || lensSide(_p.x, _p.z) || lensLine(_p.x, _p.z, half))) continue;
       if (clashAt(lane, half, v0)) continue;
       if (keepOut.size && (pathBlocked(lane) || inKeepOut(_p.x, _p.z, half + 2))) continue;
       if (vs.parkedNear && vs.parkedNear(_p.x, _p.z, 3.0)) continue;

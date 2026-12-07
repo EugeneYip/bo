@@ -59,15 +59,22 @@ export function createParked(ctx, vs) {
   for (const v of Object.values(VIEWS)) {
     if (v.player) keepClear.push([v.player.x, v.player.z, 6.5]);
     if (v.vehicle) keepClear.push([v.vehicle.x, v.vehicle.z, 7.5]);
-    if (v.camera) {
-      // a fixed lens: keep the kerb beside it clear too, where a wide lens stretches a car at the
-      // frame edge into an apparent diagonal (or "jammed" against whatever is in the lane)
-      const [px, , pz] = v.camera.pos, t = v.camera.target || v.camera.pos;
-      const fl = Math.hypot(t[0] - px, t[2] - pz) || 1;
-      keepClear.push([px, pz, 4.5], [px + ((t[0] - px) / fl) * 4, pz + ((t[2] - pz) / fl) * 4, 7]);
-    }
+    if (v.camera) keepClear.push([v.camera.pos[0], v.camera.pos[2], 4.5]);
   }
   const nearView = (x, z) => keepClear.some(([vx, vz, r]) => Math.abs(vx - x) < r && Math.abs(vz - z) < r && Math.hypot(vx - x, vz - z) < r);
+  // any fixed camera (views, probes), set up live: circles on the lens and beside it, where a wide lens
+  // stretches a car at the frame edge into an apparent diagonal, and along the line to a close subject
+  const lensPts = [];
+  let lensKey = '';
+  const inLens = (x, z, L) => lensPts.some(([lx, lz, r]) => Math.hypot(x - lx, z - lz) < r + L * 0.45);
+  const setLens = (ov) => {
+    lensPts.length = 0;
+    if (!ov || !ov.pos) return;
+    const [px, , pz] = ov.pos, t = ov.target || ov.pos;
+    const td = Math.hypot(t[0] - px, t[2] - pz), fx = td ? (t[0] - px) / td : 0, fz = td ? (t[2] - pz) / td : 0;
+    lensPts.push([px, pz, 3.5], [px + fx * 4, pz + fz * 4, 5]);
+    if (td < 30) for (let s = 7; s <= td + 2; s += 2.5) lensPts.push([px + fx * s, pz + fz * s, 1.6]);
+  };
   const overlaps = (x, z, L) => {
     const cx = Math.floor(x / CELL), cz = Math.floor(z / CELL);
     for (let i = cx - 1; i <= cx + 1; i++) for (let j = cz - 1; j <= cz + 1; j++) {
@@ -296,6 +303,13 @@ export function createParked(ctx, vs) {
       const ov = ctx.cameraOverride;
       const f = ov ? { x: ov.pos[0], z: ov.pos[2] } : vs.current || (ctx.player?.active ? ctx.player.position : null) || ctx.focus || ctx.engine.camera.position;
       const jumped = !lastF || Math.hypot(f.x - lastF.x, f.z - lastF.z) > 60;
+      const lk = ov && ov.pos ? ov.pos.join(',') + (ov.target ? '>' + ov.target.join(',') : '') : '';
+      if (lk !== lensKey) {
+        // the camera was just set up: the frame is new, so clearing its lens is never a visible pop
+        lensKey = lk;
+        setLens(ov);
+        if (lensPts.length) for (const car of [...live]) if (inLens(car.x, car.z, car.spec.L)) despawn(car);
+      }
       lastF = { x: f.x, z: f.z };
       if (timer > 0 && !force && !jumped) return;
       timer = 0.35;
@@ -337,6 +351,7 @@ export function createParked(ctx, vs) {
       for (const [d, s] of cands) {
         if (live.size >= cap) break;
         if (pv && Math.hypot(s.x - pv.x, s.z - pv.z) < 7) continue;
+        if (lensPts.length && inLens(s.x, s.z, TYPES[s.type].L)) continue;
         // slots are picked up just beyond R (fully dissolved) and fade in as they near; inside the band
         // a slot appears only while still dissolved (>=99.7% at 0.99R), or out of view
         if (!jumped && d < R * 0.99 && vs.visibleAt && vs.visibleAt(s.x, s.z, TYPES[s.type].L)) continue;

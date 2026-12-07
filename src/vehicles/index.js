@@ -588,7 +588,7 @@ export function createVehicles(ctx) {
       cam.updateMatrixWorld();
       _pm.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse);
       _frustum.setFromProjectionMatrix(_pm);
-      const lod0D = q.name === 'low' ? 20 : q.name === 'medium' ? 34 : 52;
+      const lod0D = q.name === 'low' ? 20 : q.name === 'medium' ? 32 : 46;
       const maxD = Math.min(q.drawDistance ?? 800, 420);
       fleet.begin();
       const cx = cam.position.x, cz = cam.position.z;

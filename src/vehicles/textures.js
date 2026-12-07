@@ -401,14 +401,25 @@ export function lightsAtlas() {
       q.fill();
     }
     q.fillStyle = '#9fb0c8';
-    q.fillRect(x, y + h * 0.06, w, h * 0.1);
-    g.fillStyle = '#f2f4f7';
-    g.fillRect(x, y + h * 0.06, w, h * 0.1);
+    q.fillRect(x, y + h * 0.1, w, h * 0.06);
+    g.fillStyle = '#c9ced6';
+    g.fillRect(x, y + h * 0.1, w, h * 0.06);
+    // housing: a dark gloss shell frames the lens, so the lamp reads as set into the body
+    g.fillStyle = '#0d0f12';
+    g.fillRect(x, y, w, h * 0.08);
+    g.fillRect(x, y + h * 0.9, w, h * 0.1);
+    g.fillRect(x, y, w * 0.035, h);
+    g.fillRect(x + w * 0.965, y, w * 0.035, h);
+    q.fillStyle = '#000';
+    q.fillRect(x, y, w, h * 0.08);
+    q.fillRect(x, y + h * 0.9, w, h * 0.1);
+    q.fillRect(x, y, w * 0.035, h);
+    q.fillRect(x + w * 0.965, y, w * 0.035, h);
   }
   // DRL strip
   {
     const [x, y, w, h] = band(1);
-    g.fillStyle = '#e8ecf2';
+    g.fillStyle = '#aab1ba';
     g.fillRect(x, y, w, h);
     q.fillStyle = '#ffffff';
     q.fillRect(x, y, w, h);

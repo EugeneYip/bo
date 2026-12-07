@@ -525,13 +525,18 @@ export function buildModel(id, spec, detail = 1, liveryK = 1) {
     const gb = fBot + Math.max(0.19, fH * (big ? 0.4 : spec.grille === 'bars' ? 0.5 : 0.55));
     const gH = gt - gb, gY = (gt + gb) / 2;
     const gW = fitWidth(fOut, Math.min(fcapW * (spec.grille === 'bars' ? 1.2 : big ? 1.25 : 1.05), 2 * (xinH - 0.035)), gb, gt, 0.04);
+    // a rounded nose leaves little flat cap between the headlamp inner pieces: below ~0.3 m the upper
+    // opening would collapse into a narrow black slot standing on the nose (read as a post through the
+    // hood), so such fronts carry only the wide lower intake
+    const upper = gW >= 0.3;
     const grilleHole = roundRect(0, gY, gW, gH, Math.min(0.035, gH * 0.3), 3);
     const iy0 = fBot + 0.04, iy1 = Math.min(gb - 0.06, fBot + 0.18);
     const iW = fitWidth(fOut, fcapW * 1.35, iy0, iy1, 0.06);
     const iY = (iy0 + iy1) / 2;
     const intakeHole = roundRect(0, iY, iW, iy1 - iy0, 0.03, 3);
-    emitCap(paint, surf, 0, SWATCH.primary, [...capHoles[0], grilleHole, intakeHole]);
+    emitCap(paint, surf, 0, SWATCH.primary, upper ? [...capHoles[0], grilleHole, intakeHole] : [...capHoles[0], intakeHole]);
     const zF = -hz;
+    if (upper) {
     recess(det, grilleHole, zF, 1, 0.06, DSW.blackGloss, 0.5);
     // slat grilles: a visible mesh at the back of the opening, dark-chrome blades in front of it
     capRect(det, 0, gY, gW, gH, zF + 0.058, -1, spec.grille === 'slats' ? DETAIL.grille.honey : grilleR);
@@ -547,6 +552,7 @@ export function buildModel(id, spec, detail = 1, liveryK = 1) {
       addBox(det, gW + 0.03, 0.014, 0.012, 0.005, [0, gt + 0.004, zF - 0.002], sur);
       addBox(det, gW + 0.03, 0.012, 0.012, 0.005, [0, gb - 0.004, zF - 0.002], sur);
       for (const sx of [-1, 1]) addBox(det, 0.012, gH + 0.02, 0.012, 0.005, [sx * (gW / 2 + 0.004), gY, zF - 0.002], sur);
+    }
     }
     recess(det, intakeHole, zF, 1, 0.075, DSW.blackMatte, 0.45);
     capRect(det, 0, iY, iW, iy1 - iy0, zF + 0.072, -1, DETAIL.grille.honey);
@@ -595,12 +601,6 @@ export function buildModel(id, spec, detail = 1, liveryK = 1) {
     const hdF = (t) => lerp(hd, hd - sweep, (t - tH0) / (tH1 - tH0));
     // indicator strip (bottom 22%), main lamp, DRL strip on top
     const tI = lerp(tH0, tH1, 0.22), tD = lerp(tH0, tH1, 0.92);
-    // housing: a gloss-black bezel a little larger than the lens, so the lamp sits in a recessed
-    // shell instead of being pasted onto the fender
-    if (!isBoat) {
-      const tB0 = tAtHeight(surf, 0.12, yH0 - 0.016), tB1 = tAtHeight(surf, 0.12, Math.min(yH1 + 0.014, fb.yBelt - 0.006));
-      emitPatch(det, surf, { d0: 0, d1: (t) => hdF(clamp(t, tH0, tH1)) + 0.022, t0: tB0, t1: tB1, nd: 5, nt: 2, offset: 0.0015, uv: DSW.blackGloss });
-    }
     emitPatch(lights, surf, { d0: 0, d1: hdF, t0: tH0, t1: tI, nd: 5, nt: 1, offset: 0.003, uv: lightRect(LBAND.indF), mirrorU: true });
     emitPatch(lights, surf, { d0: 0, d1: hdF, t0: tI, t1: tD, nd: 6, nt: 2, offset: 0.003, uv: lightRect(LBAND.head), mirrorU: true });
     emitPatch(lights, surf, { d0: 0, d1: hdF, t0: tD, t1: tH1, nd: 6, nt: 1, offset: 0.003, uv: lightRect(LBAND.drl), mirrorU: true });
