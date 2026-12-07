@@ -10,7 +10,7 @@ const sedanBody = {
   bottom: [[0, 0.28], [0.2, 0.218], [0.5, 0.188], [4.2, 0.2], [4.5, 0.335], [4.82, 0.405]],
   halfW: [[0, 0.8], [0.2, 0.872], [0.6, 0.9], [1.0, 0.91], [2.6, 0.916], [3.8, 0.912], [4.5, 0.892], [4.82, 0.84]],
   roofHalfW: 0.69, ghFull: 0.45, shoulder: 0.052, bulge: 0.012, roll: 0.028, rocker: 0.065, roofR: 0.08,
-  crownRoof: 0.035, crownHood: 0.016, endF: 0.16, endR: 0.13, kmin: 0.88, endFy: 0.06, endRy: 0.06, kminY: 0.91,
+  crownRoof: 0.035, crownHood: 0.016, endF: 0.11, endR: 0.11, kmin: 0.92, endFy: 0.045, endRy: 0.05, kminY: 0.93,
   archGap: 0.055, flare: 0.014,
 };
 // upright fleet notchback (taxi / police): boxy ends, tall glass, flat hood and deck
@@ -34,6 +34,26 @@ export const TYPES = {
     colors: [[0.62, 0.05, 0.06], [0.08, 0.09, 0.11], [0.82, 0.83, 0.85], [0.1, 0.18, 0.35], [0.93, 0.93, 0.92], [0.35, 0.36, 0.38], [0.2, 0.3, 0.27], [0.5, 0.42, 0.33]],
     metallic: 0.4,
     phys: { mass: 1450, engine: 7800, top: 47, grip: 1.3, brake: 11000, steer: 0.62, drive: 'rwd', comY: 0.48, k: 42000, c: 2700, reverse: 9 },
+  },
+  wagon: {
+    // estate: the sedan's nose with a long flat roof run out to a near-vertical tailgate
+    label: 'Back Bay Estate', kind: 'car', L: 4.8, wheelR: 0.34, wheelW: 0.235, track: 1.58, axles: [0.92, 3.8],
+    body: {
+      top: [[0, 0.68], [0.06, 0.765], [0.3, 0.825], [0.8, 0.868], [1.52, 0.935], [2.2, 1.395], [2.5, 1.458], [3.6, 1.468], [4.42, 1.44], [4.6, 1.38], [4.7, 1.12], [4.8, 1.0]],
+      belt: [[0, 0.66], [0.3, 0.802], [0.8, 0.848], [1.52, 0.912], [3.0, 0.97], [4.5, 1.005], [4.7, 0.99], [4.8, 0.95]],
+      bottom: [[0, 0.28], [0.2, 0.218], [0.5, 0.19], [4.2, 0.2], [4.5, 0.34], [4.8, 0.42]],
+      halfW: [[0, 0.8], [0.2, 0.872], [0.6, 0.9], [1.0, 0.91], [2.6, 0.916], [3.8, 0.912], [4.55, 0.9], [4.8, 0.865]],
+      roofHalfW: 0.7, ghFull: 0.46, shoulder: 0.05, bulge: 0.01, roll: 0.028, rocker: 0.065, roofR: 0.075,
+      crownRoof: 0.03, crownHood: 0.016, endF: 0.11, endR: 0.07, kmin: 0.92, endFy: 0.045, endRy: 0.04, kminY: 0.94,
+      archGap: 0.055, flare: 0.014,
+    },
+    cabin: { cowl: 1.52, wsTop: 2.2, roofEnd: 4.5, deck: 4.72 },
+    windows: [{ d0: [1.8, 1.7], d1: [2.79, 2.78] }, { d0: [2.905, 2.895], d1: [3.62, 3.62] }, { d0: [3.74, 3.74], d1: [4.42, 4.36] }],
+    doors: [1.58, 2.845, 3.66], hood: [0.24, 1.46], trunk: [4.5, 4.75],
+    wheel: 'alloy5', grille: 'honey', lightsStyle: 'sleek', rearStyle: 'tall', roofRails: true,
+    colors: [[0.2, 0.3, 0.27], [0.5, 0.42, 0.33], [0.82, 0.83, 0.85], [0.1, 0.18, 0.35]],
+    metallic: 0.35,
+    phys: { mass: 1560, engine: 7600, top: 45, grip: 1.28, brake: 11000, steer: 0.62, drive: 'awd', comY: 0.5, k: 43000, c: 2800, reverse: 9 },
   },
   hatch: {
     label: 'Fenway Hatch', kind: 'car', L: 4.18, wheelR: 0.315, wheelW: 0.215, track: 1.53, axles: [0.86, 3.46],
@@ -198,7 +218,7 @@ export const CITY_PALETTE = [
   [[0.04, 0.26, 0.28], 3, 0.8], // teal
   [[0.2, 0.06, 0.2], 2, 0.9], // plum
 ];
-const PALETTE_TYPES = new Set(['sedan', 'hatch', 'suv', 'pickup']);
+const PALETTE_TYPES = new Set(['sedan', 'hatch', 'wagon', 'suv', 'pickup']);
 const famKey = (idx) => (idx <= 3 ? 'pL' : idx <= 6 ? 'pD' : `p${idx}`);
 /**
  * Pick a paint for a private car: returns { paint: [r,g,b,metal], key } where key identifies the colour
@@ -228,5 +248,6 @@ export function pickPaint(rng, type, avoid = null) {
 }
 const PALETTE_W = CITY_PALETTE.reduce((a, c) => a + c[1], 0);
 /** Traffic mix weights (bus/duck/van are added by the traffic system with their own rules). */
-export const TRAFFIC_MIX = [['sedan', 32], ['hatch', 22], ['suv', 26], ['pickup', 8], ['taxi', 7], ['police', 2], ['van', 4], ['bus', 2]];
-export const PARKED_MIX = [['sedan', 30], ['hatch', 26], ['suv', 26], ['pickup', 8], ['taxi', 3], ['police', 1], ['van', 3]];
+// a mixed street: no one body dominates (sedan, taxi and police share a chassis, so sedans stay modest)
+export const TRAFFIC_MIX = [['sedan', 17], ['hatch', 20], ['wagon', 12], ['suv', 22], ['pickup', 10], ['taxi', 7], ['police', 2], ['van', 8], ['bus', 2]];
+export const PARKED_MIX = [['sedan', 18], ['hatch', 24], ['wagon', 14], ['suv', 24], ['pickup', 9], ['taxi', 3], ['police', 1], ['van', 5]];

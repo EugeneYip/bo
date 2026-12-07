@@ -23,7 +23,7 @@ export function createTraffic(ctx, vs) {
   const cars = [];
   const S = ctx.quality.settings;
   // instanced LOD1 cars are cheap: run denser than the tier's nominal count, concentrated near the focus
-  const DENSITY = 1.45;
+  const DENSITY = 1.75;
   let target = Math.round((S.trafficCount ?? 30) * DENSITY);
   let densityOverride = null;
   const inBox = (seg) => !!seg && (seg.lane == null || seg.lane.junction != null);
@@ -242,7 +242,9 @@ export function createTraffic(ctx, vs) {
     car.nextSeg = null;
     car.s = s;
     car.v = v0 ?? lane.speed * r.float(0.55, 0.9);
-    car.vMul = r.float(0.82, 1.06) * (type === 'bus' || type === 'van' ? 0.85 : 1);
+    car.vMul = r.float(0.76, 1.12) * (type === 'bus' || type === 'van' ? 0.85 : 1);
+    car.lcT = r.float(2, 12);
+    car.lcD = 0;
     // per-driver temperament: following distance, headway and launch vary so queues never look cloned
     car.idmA = car.spec.kind === 'car' ? r.float(1.6, 2.7) : r.float(1.0, 1.5);
     car.idmS0 = r.float(1.6, 4.0);
@@ -267,6 +269,38 @@ export function createTraffic(ctx, vs) {
     place(car, 0);
     cars.push(car);
     return car;
+  }
+
+  // occasional lane changes on multi-lane carriageways: traffic shuffles instead of riding rails
+  function laneChange(car, dt, byPath) {
+    car.lcT -= dt;
+    if (car.lcT > 0) return;
+    car.lcT = car.rng.float(3, 12);
+    const lane = car.seg.lane;
+    if (!lane || car.lcD > 0 || car.v < 4 || car.type === 'bus' || !car.rng.bool(0.7)) return;
+    const opts = [lane.nbrIn, lane.nbrOut].filter((l) => l && usable.has(l) && laneOk(l) && !(keepOut.size && pathBlocked(l)));
+    if (!opts.length) return;
+    const nl = opts[Math.floor(car.rng.next() * opts.length)];
+    const s = car.s * (nl.len / lane.len);
+    if (s < 10 || nl.len - s < 45) return;
+    const half = car.spec.L / 2;
+    for (const c of byPath.get(nl) || []) {
+      const ds = c.s - s, need = half + c.spec.L / 2;
+      if (ds > -(need + 6 + car.v * 1.3) && ds < need + 8 + car.v * 0.9) return;
+    }
+    net.sample(nl, s, _pk);
+    const tl = Math.hypot(_pk.tx, _pk.tz) || 1, rx = -_pk.tz / tl, rz = _pk.tx / tl;
+    const lat = (car.x - _pk.x) * rx + (car.z - _pk.z) * rz;
+    if (Math.abs(lat) < 1.5 || Math.abs(lat) > 5.5) return;
+    if (lens.on && lensSide(_pk.x, _pk.z)) return;
+    car.seg = makeSeg(nl);
+    car.s = s;
+    car.lat = lat;
+    car.lc0 = lat - lateralFor(car.seg);
+    car.lcU = 0;
+    car.lcD = clamp(Math.abs(lat) / 1.25, 2.4, 4.0);
+    car.lcSide = lat < 0 ? 2 : 1;
+    planNext(car);
   }
 
   function planNext(car) {
@@ -320,12 +354,24 @@ export function createTraffic(ctx, vs) {
     samplePath(car, -wb, _p2);
     // lateral shift (blend through connectors)
     const latT = lateralFor(car.seg);
-    car.lat = dt ? lerp(car.lat, latT, 1 - Math.exp(-dt * 1.5)) : latT;
+    const lat0 = car.lat;
+    if (car.lcD > 0) {
+      // lane change: an S-curve from the old lane's line onto the new one
+      car.lcU += dt / car.lcD;
+      const u = Math.min(1, car.lcU);
+      car.lat = latT + car.lc0 * (1 - u * u * (3 - 2 * u));
+      if (u >= 1) car.lcD = 0;
+    } else car.lat = dt ? lerp(car.lat, latT, 1 - Math.exp(-dt * 1.5)) : latT;
     const hx = _p.x - _p2.x, hz = _p.z - _p2.z;
     const hl = Math.hypot(hx, hz) || 1;
     const nx = -hz / hl, nz = hx / hl; // right normal
     const x = (_p.x + _p2.x) / 2 + nx * car.lat, z = (_p.z + _p2.z) / 2 + nz * car.lat;
-    const yawT = Math.atan2(-hx, -hz);
+    let yawT = Math.atan2(-hx, -hz);
+    // heading follows the lateral drift (a lane change turns the nose, it does not slide sideways)
+    if (dt && car.v > 1) {
+      const lr = clamp((car.lat - lat0) / dt, -3, 3), fx = hx / hl, fz = hz / hl;
+      yawT = Math.atan2(-(fx * car.v + nx * lr), -(fz * car.v + nz * lr));
+    }
     car.yaw = yawT;
     // front-wheel steer from path curvature at the front axle
     samplePath(car, wb + 2, _p2);
@@ -418,7 +464,7 @@ export function createTraffic(ctx, vs) {
     const camAng = Math.atan2(-me[10], -me[8]);
     if (!near) camFrustum();
     for (let attempt = 0; attempt < 12; attempt++) {
-      const ang = rng.bool(near ? 0.7 : 0.5) ? camAng + rng.float(near ? -0.6 : -1.1, near ? 0.6 : 1.1) : rng.float(0, Math.PI * 2);
+      const ang = rng.bool(near ? 0.82 : 0.5) ? camAng + rng.float(near ? -0.55 : -1.1, near ? 0.55 : 1.1) : rng.float(0, Math.PI * 2);
       const u = rng.next();
       const rad = near ? rMin + (rMax - rMin) * u * u : R_SPAWN * 0.45 + (rMax - R_SPAWN * 0.45) * u;
       const px = f.x + Math.cos(ang) * rad, pz = f.z + Math.sin(ang) * rad;
@@ -839,7 +885,9 @@ export function createTraffic(ctx, vs) {
       const obstacles = vs.obstacles();
       for (const car of cars) obstacles.push({ x: car.x, z: car.z, r: car.spec.L * 0.45, v: car.v, car });
       for (const car of cars) {
+        laneChange(car, dt, byPath);
         think(car, dt, byPath, obstacles);
+        if (car.lcD > 0 && car.lcU < 0.6) car.indicator = car.lcSide;
         place(car, dt);
         lights(car);
         // wheel visuals

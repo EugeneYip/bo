@@ -145,20 +145,20 @@ material.clearcoatF0 = vec3(0.075);
     uGlassZen: { value: new THREE.Color(0.3, 0.45, 0.75) },
     uGlassGnd: { value: new THREE.Color(0.06, 0.06, 0.06) },
   };
-  mats.glass = new THREE.MeshStandardMaterial({ color: 0x0a0e12, roughness: 0.03, metalness: 0.0, transparent: true, opacity: 0.46, envMapIntensity: 1.6, side: THREE.DoubleSide });
+  mats.glass = new THREE.MeshStandardMaterial({ color: 0x080b0e, roughness: 0.03, metalness: 0.0, transparent: true, opacity: 0.64, envMapIntensity: 1.6, side: THREE.DoubleSide });
   mats.glass.onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, mats.glassUniforms);
     inject(sh, {
       fsHead: 'uniform vec3 uGlassHor;\nuniform vec3 uGlassZen;\nuniform vec3 uGlassGnd;\n',
       replace: [['fs', '#include <opaque_fragment>', `vec3 gN = normalize(normal), gV = normalize(vViewPosition);
 float gNdV = clamp(abs(dot(gN, gV)), 0.0, 1.0);
-float vfres = 0.05 + 0.95 * pow(1.0 - gNdV, 4.0);
+float vfres = 0.1 + 0.9 * pow(1.0 - gNdV, 3.0);
 vec3 gR = inverseTransformDirection(reflect(-gV, gN * sign(dot(gN, gV) + 1e-4)), viewMatrix);
 vec3 gSky = mix(uGlassHor, uGlassZen, smoothstep(0.02, 0.55, gR.y));
 // a soft dark band just above the horizon stands in for the city skyline
 gSky = mix(gSky, uGlassGnd * 2.2, (1.0 - smoothstep(0.02, 0.16, gR.y)) * step(0.0, gR.y) * 0.55);
 vec3 gRefl = mix(uGlassGnd, gSky, smoothstep(-0.04, 0.02, gR.y));
-outgoingLight += gRefl * (0.12 + 0.88 * vfres) * 0.85;
+outgoingLight += gRefl * (0.2 + 0.8 * vfres) * 0.85;
 gl_FragColor = vec4(outgoingLight, mix(diffuseColor.a, 0.98, vfres));`]],
     });
   };
@@ -222,10 +222,12 @@ if (vFade > 0.001 && fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.067110
   float sgn = mod(floor(misc / 8.0), 2.0), off = mod(floor(misc / 16.0), 2.0);
   float myInd = vSideX < 0.0 ? indL : indR;
   float k = 0.0;
-  if (band < 0.5) k = head * 3.2;
-  else if (band < 1.5) k = 1.3;
+  // by day an unlit headlamp still shows a little reflector sparkle; the DRL strip is always on
+  if (band < 0.5) k = 0.22 + head * 3.0;
+  else if (band < 1.5) k = 2.4;
   else if (band < 2.5) k = myInd * 6.0;
-  else if (band < 3.5) k = 2.8 + head * 0.8 + brake * 1.6;
+  // tail lamps are dark red lenses by day: they light with the headlamps, or as brake lamps
+  else if (band < 3.5) k = head * 2.8 + brake * 3.0;
   else if (band < 4.5) k = brake * 4.0;
   else if (band < 5.5) k = rev * 3.5;
   else if (band < 6.5) k = myInd * 6.0;
@@ -240,7 +242,7 @@ if (vFade > 0.001 && fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.067110
   totalEmissiveRadiance *= k;
   // red lamps: the lens itself glows faintly around the bulb cores (ribs / reflector cups read lit)
   if (band > 2.5 && band < 4.5) {
-    float lensK = band < 3.5 ? (off > 0.5 ? 0.0 : 0.8 + head * 0.4 + brake * 1.2) : brake * 1.2;
+    float lensK = band < 3.5 ? (off > 0.5 ? 0.0 : head * 0.9 + brake * 1.0) : brake * 1.2;
     totalEmissiveRadiance += diffuseColor.rgb * lensK;
     // keep red lamps red through the filmic tone curve (bright reds drift toward orange)
     totalEmissiveRadiance *= vec3(1.0, 0.26, 0.3);
@@ -269,7 +271,7 @@ diffuseColor.rgb = mix(diffuseColor.rgb, vPaint.rgb, tintM);`]],
   // ---- contact shadow blob
   // headlight pools on the road at dusk / night (additive; per-instance colour carries the strength)
   mats.beam = new THREE.MeshBasicMaterial({ map: beamTexture(), color: 0xffe7c6, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, fog: false, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 });
-  mats.blob = new THREE.MeshBasicMaterial({ map: blobTexture(), color: 0x000000, transparent: true, opacity: 0.78, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
+  mats.blob = new THREE.MeshBasicMaterial({ map: blobTexture(), color: 0x000000, transparent: true, opacity: 0.92, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
 
   // wheels keep the brighter atmosphere probe (their rims face the ground half of the street probe)
   mats.envTargets = [mats.glass, mats.detail, mats.lights, mats.lod1];

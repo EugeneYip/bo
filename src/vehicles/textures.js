@@ -713,7 +713,8 @@ export function liveryTexture(spec, id, K = 1) {
     if (spec.doors.length >= 2) line(spec.doors[0], T.side + 0.03, spec.doors[spec.doors.length - 1], T.side + 0.03, 'rgba(10,10,12,0.5)', 1.6);
   }
   if (spec.hood) {
-    const [h0, h1] = spec.hood;
+    // the hood's front cut runs behind the headlamps (a seam across the lamp tops read as a crease)
+    const h0 = spec.kind === 'car' ? Math.max(spec.hood[0], 0.46) : spec.hood[0], h1 = spec.hood[1];
     seamD(h0, T.belt - 0.005, 1, 2.2);
     line(h0, T.belt - 0.012, h1, T.belt - 0.012, lip, 1);
     line(h0, T.belt - 0.005, h1, T.belt - 0.005, seam, 2.2);
