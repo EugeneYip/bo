@@ -151,6 +151,14 @@ export const VIEWS = {
     gameplay: {},
   },
   // [/gameplay]
+  // [geodata] views (bridge re-aims: ground-level approaches at driver eye height, plus aerials)
+  geo_harvard_south: { camera: { pos: [-1196, 1.5, -185], target: [-1149, 5, -417], fov: 60 }, time: 16.0 },
+  geo_harvard_north: { camera: { pos: [-1093, 1.5, -640], target: [-1148, 5, -419], fov: 60 }, time: 16.0 },
+  geo_charlestown_south: { camera: { pos: [478, 1.5, -470], target: [497, 4, -680], fov: 60 }, time: 16.0 },
+  geo_charlestown_north: { camera: { pos: [282, 1.5, -862], target: [430, 5, -757], fov: 60 }, time: 16.0 },
+  geo_charlestown_aerial: { camera: { pos: [640, 190, -470], target: [400, 0, -760], fov: 55 }, time: 15.5 },
+  geo_harvard_aerial: { camera: { pos: [-980, 230, -290], target: [-1150, 0, -560], fov: 55 }, time: 15.5 },
+  // [/geodata]
 };
 
 export const DEFAULT_SHOT_VIEWS = ['spawn', 'newbury_shops', 'statehouse', 'downtown_skyline', 'drive_boylston', 'night_newbury'];
