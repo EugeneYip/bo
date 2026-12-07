@@ -715,7 +715,10 @@ export async function createPeds(ctx) {
     pathPoint(path, p.s);
     const face = opts.face ?? (rng.bool(0.5) ? 1 : -1);
     const rx = -PP.tz * path.roadSide * face, rz = PP.tx * path.roadSide * face;
-    p.heading = p.faceH = openFacing(p.x, p.z, headingOf(rx, rz) + rng.float(-0.5, 0.5), face < 0 ? 1.1 : 0.8);
+    // never squarely at the street (a row of idlers all facing out reads as a lineup): look up or
+    // down the block at an angle
+    const off = (rng.bool(0.5) ? 1 : -1) * rng.float(0.45, 1.25);
+    p.heading = p.faceH = openFacing(p.x, p.z, headingOf(rx, rz) + off, face < 0 ? 1.1 : 0.8);
     // someone else idling close by: turn toward them instead of standing side by side in a row
     let mate = null, md = 3.2;
     neighbors(p, (q) => {
@@ -1211,7 +1214,7 @@ export async function createPeds(ctx) {
   }
   const _fdir = new THREE.Vector3();
 
-  function respawn(seed, cx, cz) {
+  function respawn(seed, cx, cz, camHint = null) {
     for (const p of [...active]) if (!p.named) deactivate(p);
     for (const arr of benchSeats.values()) for (const s of arr) s.taken = null;
     rng = new RNG(seed ?? 1);
@@ -1220,6 +1223,14 @@ export async function createPeds(ctx) {
     refreshCandidates(fx, fz, SPAWN_R);
     updateFrustum();
     updateCam(ctx.player && ctx.player.object?.visible !== false ? ctx.player : null);
+    if (camHint) {
+      CAM.x = camHint.x;
+      CAM.z = camHint.z;
+      CAM.fx = camHint.fx;
+      CAM.fz = camHint.fz;
+      CAM.on = camHint.on;
+      CAM.tanH = Math.tan((camHint.fov * Math.PI) / 360) * (camera.aspect || 1.78);
+    }
     fillCafes(fx, fz, false);
     const n = targetCount() + cafeCount();
     let guard = 0;
@@ -1340,7 +1351,19 @@ export async function createPeds(ctx) {
 
   ctx.events?.on?.('view:applied', (v) => {
     const pl = v.player || (v.camera ? { x: v.camera.pos[0], z: v.camera.pos[2] } : { x: 0, z: 0 });
-    respawn(hashString(`${Math.round(pl.x)},${Math.round(pl.z)}`), pl.x, pl.z);
+    // where the camera will be once it settles (the rig has not moved yet): the view's own camera,
+    // or the chase camera behind the player; the population is centered a little ahead of it
+    let hint = null;
+    if (v.camera) {
+      const [px, py, pz] = v.camera.pos, [tx, , tz] = v.camera.target;
+      const l = Math.hypot(tx - px, tz - pz) || 1;
+      hint = { x: px, z: pz, fx: (tx - px) / l, fz: (tz - pz) / l, on: py - groundAt(px, pz, py) < 3.5, fov: v.camera.fov || 55 };
+    } else if (v.player) {
+      const h = v.player.heading ?? 0, fx = -Math.sin(h), fz = -Math.cos(h);
+      hint = { x: pl.x - fx * 3.8, z: pl.z - fz * 3.8, fx, fz, on: true, fov: camera.fov || 62 };
+    }
+    const ahead = hint && hint.on ? 12 : 0;
+    respawn(hashString(`${Math.round(pl.x)},${Math.round(pl.z)}`), pl.x + (hint ? hint.fx * ahead : 0), pl.z + (hint ? hint.fz * ahead : 0), hint);
     if (v.characters?.stage) stage(v.characters.stage, v);
   });
 
@@ -2355,9 +2378,9 @@ export async function createPeds(ctx) {
         for (const p of [...active]) {
           const d = Math.hypot(p.x - fx, p.z - fz);
           if (!p.named && !p.shStamp && (d > SPAWN_R + 14 || (d > SPAWN_R + 4 && !inView(p.x, p.z, 200)))) deactivate(p);
-          // anyone parked right at the lens (patrons, idlers, groups: walkers get pushed aside)
-          // would be cut by the frame or the near plane: they leave
-          else if (!p.named && !p.shStamp && p.mode !== 'path' && p.mode !== 'free' && p.mode !== 'follow' && inCamNear(p.x, p.z, 2.4, 0.5, 1.7)) deactivate(p);
+          // anyone right at the lens would be cut by the frame or the near plane (walkers cannot
+          // always be pushed clear: the sidewalk band holds them): they leave
+          else if (!p.named && !p.shStamp && inCamNear(p.x, p.z, 2.4, 0.5, 1.7)) deactivate(p);
         }
         fillCafes(fx, fz, true);
         fillStateHouse(fx, fz);
