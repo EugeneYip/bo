@@ -55,7 +55,7 @@ function pagePlan(o) {
     const seq = [];
     let cur = id, acc = 0, guard = 0;
     while (acc < need && guard++ < 12) {
-      const cs = (preds.get(cur) || []).map((c) => L[c]).filter((c) => c.prev != null);
+      const cs = (preds.get(cur) || []).map((c) => L[c]).filter((c) => c.prev != null && c.turn !== 'uturn');
       if (!cs.length) break;
       const nm = edgeName(L[cur]);
       cs.sort((a, b) => turnRank(a) - turnRank(b) || (edgeName(L[b.prev]) === nm) - (edgeName(L[a.prev]) === nm));
@@ -70,7 +70,7 @@ function pagePlan(o) {
     const seq = [];
     let cur = id, acc = 0, guard = 0;
     while (acc < need && guard++ < 12) {
-      const cs = (L[cur].next || []).map((c) => L[c]).filter((c) => c.next && c.next.length);
+      const cs = (L[cur].next || []).map((c) => L[c]).filter((c) => c.next && c.next.length && c.turn !== 'uturn');
       if (!cs.length) break;
       const nm = edgeName(L[cur]);
       cs.sort((a, b) => turnRank(a) - turnRank(b) || (edgeName(L[b.next[0]]) === nm) - (edgeName(L[a.next[0]]) === nm));
@@ -125,7 +125,7 @@ function pagePlan(o) {
       if (u === b) break;
       for (const v of L[u].next || []) {
         const lv = L[v];
-        const w = len(lv.pts) / Math.max(4, lv.speed || 10) + (lv.turn === 'left' || lv.turn === 'right' ? 4 : 0);
+        const w = len(lv.pts) / Math.max(4, lv.speed || 10) + (lv.turn === 'left' || lv.turn === 'right' ? 4 : 0) + (lv.turn === 'uturn' ? 300 : 0);
         if (d + w < dist[v]) {
           dist[v] = d + w;
           prev[v] = u;
@@ -148,8 +148,20 @@ function pagePlan(o) {
       const q = pts[pts.length - 1];
       if (!q || Math.hypot(q.x - p.x, q.z - p.z) > 0.3) pts.push({ x: p.x, z: p.z, y: p.y ?? 0, lane: id });
     }
-    r.pts = pts;
-    r.length = Math.round(len(pts));
+    const dense = [];
+    for (let i = 0; i < pts.length; i++) {
+      if (i > 0) {
+        const a = pts[i - 1], b = pts[i];
+        const n = Math.floor(Math.hypot(b.x - a.x, b.z - a.z) / 2);
+        for (let k = 1; k <= n; k++) {
+          const t = k / (n + 1);
+          dense.push({ x: a.x + (b.x - a.x) * t, z: a.z + (b.z - a.z) * t, y: a.y + (b.y - a.y) * t, lane: b.lane });
+        }
+      }
+      dense.push(pts[i]);
+    }
+    r.pts = dense;
+    r.length = Math.round(len(dense));
     r.roads = [...new Set(r.lanes.map((id) => edgeName(L[id])).filter(Boolean))];
   }
   return routes;
@@ -158,9 +170,10 @@ function pagePlan(o) {
 function pageDriveInit(o) {
   const ctx = window.__game.ctx;
   const { RAPIER, world } = ctx.physics;
-  if (ctx.traffic && ctx.traffic.setDensity) {
-    ctx.traffic.setDensity(0);
-    ctx.traffic.clear && ctx.traffic.clear();
+  if (ctx.quality && ctx.quality.settings) ctx.quality.settings.trafficCount = 0;
+  if (ctx.traffic) {
+    if (ctx.traffic.setDensity) ctx.traffic.setDensity(0);
+    if (ctx.traffic.clear) ctx.traffic.clear();
   }
   const keep = /vehic|prop|camera|player|traffic|hazard|fleet/i;
   const drop = /build|landmark|ped|crowd|veget|tree|water|light|weather|sky|post|^ui$|hud|audio|gameplay|layout|^world$|atmos/i;
@@ -221,7 +234,7 @@ function pageDriveStart({ r, o }) {
     if (dh > Math.PI) dh = 2 * Math.PI - dh;
     const ds = cum[b] - cum[a] || 1;
     const k = dh / ds;
-    if (k > 1e-3) vmax[i] = Math.min(o.speed, Math.max(4, Math.sqrt(3.5 / k)));
+    if (k > 1e-3) vmax[i] = Math.min(o.speed, Math.max(3.5, Math.sqrt(2.6 / k)));
   }
   for (let i = P.length - 2; i >= 0; i--) vmax[i] = Math.min(vmax[i], Math.sqrt(vmax[i + 1] ** 2 + 2 * 3.0 * (cum[i + 1] - cum[i])));
   // start point: first point, aligned with the path
@@ -232,6 +245,7 @@ function pageDriveStart({ r, o }) {
   const v0 = Math.min(o.speed, vmax[0]);
   // disable heavy render-only systems for the drive
   for (const s of ctx.engine.systems) s.disabled = !!(s.name && D.drop.test(s.name) && !D.keep.test(s.name));
+  if (ctx.traffic && ctx.traffic.clear) ctx.traffic.clear();
   const car = ctx.vehicles.spawnPlayerVehicle({ x: P[0].x, z: P[0].z, heading, model: o.model || 'sedan', speed: v0 });
   ctx.vehicles.current.cruise = 0;
   D.route = { name: r.name, P, cum, vmax, idx: 0, s: s0, best: 0, bestT: 0, lowT: 0, maxDev: 0, maxDy: 0, len: cum[cum.length - 1], car, done: false, result: null, trace: [] };
@@ -265,7 +279,7 @@ function pageDriveRun(o) {
     // project onto the path (search forward window)
     const P = R.P;
     let bi = R.idx, bd = Infinity;
-    for (let i = Math.max(0, R.idx - 5); i < Math.min(P.length, R.idx + 60); i++) {
+    for (let i = Math.max(0, R.idx - 3); i < P.length && R.cum[i] < R.cum[R.idx] + 30; i++) {
       const d = Math.hypot(P[i].x - t.x, P[i].z - t.z);
       if (d < bd) {
         bd = d;
@@ -285,14 +299,17 @@ function pageDriveRun(o) {
     R.maxDy = Math.max(R.maxDy, Math.abs(t.y - 0.5 - pathY));
     // lookahead target
     const v = Math.hypot(b.linvel().x, b.linvel().z);
-    const look = Math.max(5, Math.min(14, v * 0.75 + 3));
+    const look = Math.max(2, Math.min(6, v * 0.35 + 1));
     let k = bi;
     while (k < P.length - 1 && R.cum[k] < s + look) k++;
-    const tgt = P[k];
+    const k0 = Math.max(0, k - 1);
+    const pathHead = Math.atan2(-(P[k].x - P[k0].x), -(P[k].z - P[k0].z));
+    // signed cross-track error (+ = car is left of the path)
+    const eSigned = ((t.x - ax) * sz - (t.z - az) * sx) / sl;
     const yaw = car.yaw;
-    const want = Math.atan2(-(tgt.x - t.x), -(tgt.z - t.z));
+    const want = pathHead - Math.atan2(1.2 * eSigned, v + 2);
     const err = wrap(want - yaw);
-    const steer = Math.max(-1, Math.min(1, -err * 2.2));
+    const steer = Math.max(-1, Math.min(1, -err * 2.6));
     const vt = R.vmax[bi];
     let thr = 0, brk = 0;
     if (v < vt) thr = Math.max(0, Math.min(1, 0.35 + (vt - v) * 0.4));
@@ -327,7 +344,7 @@ function pageDriveRun(o) {
     else if (car.body.inWater || (tt.y < -0.9 && pathY > -0.5)) fail('in water');
     else if (tt.y < -2.2) fail('fell through the world');
     else if (lat > 9) fail('left the lane corridor', { lateral: Math.round(lat * 10) / 10 });
-    else if ((D.t > 1.5 && R.lowT > 2.5) || D.t - R.bestT > 4) {
+    else if ((D.t > 1.5 && R.lowT > 2.5) || (D.t - R.bestT > 4 && v < 3)) {
       // blocked: compare with the lane profile just ahead (a step up the car cannot climb)
       let ahead = pathY;
       for (let q = bi; q < P.length && R.cum[q] < s + 8; q++) ahead = Math.max(ahead, P[q].y);

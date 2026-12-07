@@ -12,6 +12,11 @@
 //
 //   node tools/road_audit.mjs [--quick] [--quality high] [--step 2] [--out .qa/road_audit]
 //                             [--edges <name regex>] [--no-visual] [--url http://..]
+//                             [--baseline <defects.json>]
+//
+// --baseline: compare with an earlier defects.json and list NEW and FIXED defects (matched by kind,
+// owner, object and position within 6 m). With a baseline the exit code is 1 only when a NEW
+// critical defect appears, so merges can be gated while known defects are being worked on.
 //
 // --quick: coarser sampling (3 m), quality low, no tree/knockable pass; prints PASS/FAIL and exits 1
 // on any critical defect. Writes <out>/defects.json (full list, most severe first) + summary.txt.
@@ -34,7 +39,7 @@ const log = (...a) => console.log(`[${((Date.now() - t0) / 1000).toFixed(0)}s]`,
 
 // ------------------------------------------------------------------------------------------------
 // In-page audit (serialised into the page; must not reference node-scope variables)
-function pageAudit(o) {
+async function pageAudit(o) {
   const ctx = window.__game.ctx;
   const { RAPIER, world } = ctx.physics;
   const W = ctx.world;
@@ -218,19 +223,28 @@ function pageAudit(o) {
     return r;
   }
 
-  // ---------- deck profile (mirrors roads.deckHeight) ----------
+  // ---------- deck profile ----------
   // Lane polylines on straight bridges carry only their end heights, so the expected surface on a
-  // bridge comes from the edge's deck profile at the closest centreline parameter.
-  const deckHeight = (e, s) => {
-    if (!e.bridge || !e.bridge.deck) return 0;
-    const D = e.bridge.deck;
-    const ramp = Math.min(e.length * 0.42, Math.max(30, D * 9));
-    const sm = (x) => {
-      const t = Math.max(0, Math.min(1, x));
-      return t * t * (3 - 2 * t);
+  // bridge comes from the layout's own deck profile (roads.deckHeight, imported from the same
+  // module instance the game uses) at the closest centreline parameter.
+  let deckHeight = null;
+  try {
+    deckHeight = (await import('/src/world/roads.js')).deckHeight;
+  } catch (err) {
+    deckHeight = null;
+  }
+  if (typeof deckHeight !== 'function') {
+    deckHeight = (e, s) => {
+      if (!e.bridge || !e.bridge.deck) return 0;
+      const D = e.bridge.deck, lo = e.setA || 0, hi = e.length - (e.setB || 0);
+      const ramp = Math.min((hi - lo) * 0.42, Math.max(30, D * 9));
+      const sm = (x) => {
+        const t = Math.max(0, Math.min(1, x));
+        return t * t * (3 - 2 * t);
+      };
+      return D * Math.min(sm((s - lo) / ramp), sm((hi - s) / ramp));
     };
-    return D * Math.min(sm(s / ramp), sm((e.length - s) / ramp));
-  };
+  }
   const edgeParam = (e, x, z) => {
     let best = 0, bd = Infinity;
     for (let i = 1; i < e.pts.length; i++) {
@@ -740,7 +754,9 @@ function aggregate(R) {
     const sis = [...new Set(list.map((v) => v.si))];
     const onlyConn = sis.every((si) => S[si].connector);
     defects.push({
-      kind: list[0].kind === 'tree' ? 'tree-in-lane' : 'knockable-prop-in-lane', severity: list[0].kind === 'tree' ? (onlyConn ? 'minor' : 'major') : 'minor', owner: list[0].owner, what: k,
+      kind: list[0].kind === 'tree' ? 'tree-in-lane' : 'knockable-prop-in-lane',
+      // cones / drums / barricades in a lane are the props work zones (intended)
+      severity: list[0].kind === 'tree' ? (onlyConn ? 'minor' : 'major') : /knockable (cone|drum|barricade)#/.test(k) ? 'info' : 'minor', owner: list[0].owner, what: k,
       at: { x: list[0].x, z: list[0].z }, samples: sis.length, roads: roadsOf(sis), onlyJunctionConnectors: onlyConn, examples: sis.slice(0, 2).map((si) => S[si]),
     });
   }
@@ -815,6 +831,26 @@ try {
   console.log(`\nwrote ${path.join(out, 'defects.json')}`);
   if (game.errors.length) console.log(`console errors: ${game.errors.slice(0, 5).join(' | ')}`);
   code = defects.some((d) => d.severity === 'critical') ? 1 : 0;
+  if (args.baseline) {
+    const base = JSON.parse(fs.readFileSync(path.resolve(root, args.baseline), 'utf8')).defects || [];
+    const key = (d) => `${d.kind}|${d.owner}|${d.collider ? `${d.collider.what}` : d.what}`;
+    const near = (a, b) => !a.at || !b.at || Math.hypot(a.at.x - b.at.x, a.at.z - b.at.z) < 6;
+    const used = new Set();
+    const fresh = [];
+    for (const d of defects) {
+      const i = base.findIndex((b, bi) => !used.has(bi) && key(b) === key(d) && near(b, d));
+      if (i >= 0) used.add(i);
+      else fresh.push(d);
+    }
+    const fixed = base.filter((b, bi) => !used.has(bi));
+    const sev = (l, v) => l.filter((d) => d.severity === v).length;
+    console.log(`\nvs baseline ${args.baseline}: NEW ${fresh.length} (critical ${sev(fresh, 'critical')}, major ${sev(fresh, 'major')}), FIXED ${fixed.length} (critical ${sev(fixed, 'critical')}, major ${sev(fixed, 'major')})`);
+    for (const d of fresh.filter((x) => x.severity !== 'minor' && x.severity !== 'info').slice(0, 20)) console.log(`  NEW   ${d.severity} ${d.kind} [${d.owner}] at (${d.at?.x}, ${d.at?.z}) ${d.what} roads: ${(d.roads || []).slice(0, 3).join(' | ')}`);
+    for (const d of fixed.filter((x) => x.severity !== 'minor' && x.severity !== 'info').slice(0, 20)) console.log(`  FIXED ${d.severity} ${d.kind} [${d.owner}] at (${d.at?.x}, ${d.at?.z}) ${d.what}`);
+    fs.writeFileSync(path.join(out, 'baseline_diff.json'), JSON.stringify({ baseline: args.baseline, new: fresh, fixed }, null, 1));
+    code = fresh.some((d) => d.severity === 'critical') ? 1 : 0;
+    console.log(`GATE: ${code ? 'FAIL (new critical defects)' : 'PASS (no new critical defects)'}`);
+  }
 } catch (e) {
   console.error('audit failed:', e);
   code = 2;
