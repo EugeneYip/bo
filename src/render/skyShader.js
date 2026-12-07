@@ -132,10 +132,11 @@ float cloudBase(vec2 p) {
 	// (mean 0.42 + bias, sd 0.13: fair-weather cover of ~20-35% at the clear-day cover setting)
 	return cells * 0.52 + cells2 * 0.26 + (field - 0.5) * 0.62 + 0.16;
 }
-float cloudField(vec2 p) {
+float cloudField(vec2 p, float ds) {
 	float b = cloudBase(p);
-	// billowy margins: fine eroding detail, strongest where the base density is thin
-	return b + (cloudDetail(p * 4.8) - 0.5) * 0.62;
+	// billowy margins: fine eroding detail at a screen-relative scale, so big clouds overhead get
+	// crisp cauliflower edges too (instead of soft, smudged fringes)
+	return b + (cloudDetail(p * ds) - 0.5) * 0.62;
 }
 vec4 cumulus(vec3 dir, float cosSun) {
 	if (dir.y <= 0.0) return vec4(0.0);
@@ -143,7 +144,8 @@ vec4 cumulus(vec3 dir, float cosSun) {
 	// horizon you see their sides, so they must not flatten into thin streaks)
 	vec2 hd0 = dir.xz / max(length(dir.xz), 1e-4);
 	vec2 p = hd0 * 0.3 * pow(dir.y + 0.1, -0.7) + uWind * uTime;
-	float n = cloudField(p);
+	float fw = max(length(fwidth(p)), 1e-5);
+	float n = cloudField(p, clamp(0.05 / fw, 4.8, 36.0));
 	// clouds bank up toward the horizon (long sight lines through the layer)
 	float lo = 1.0 - uCloudCover - 0.05 * (1.0 - smoothstep(0.03, 0.32, dir.y));
 	float d = smoothstep(lo, lo + 0.065 + uOvercast * 0.5, n);

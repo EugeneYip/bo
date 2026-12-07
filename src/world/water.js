@@ -172,7 +172,8 @@ vec3 waveN(vec2 p, float dist, float fp) {
 	float k4 = 1.0 - smoothstep(0.25, 1.0, fp * 0.55 * 4.0);
 	float k5 = 1.0 - smoothstep(0.25, 1.0, fp * 1.43 * 4.0);
 	vec2 n = (w1 * 0.55 + w2 * 0.4 * k2) * (0.4 + 0.6 * fade) * mix(1.0, 0.62, nearF) + (w3 * 0.35 * fade * k3 + w4 * 0.24 * fade * fade * k4) * gust + w5 * 0.2 * nearF * gust * k5;
-	n *= uChop * mix(1.0, 0.45, vPond) * mix(0.85, 1.1, patchy);
+	// far water calms toward a glossy mirror (reflections stay coherent, no glitter noise)
+	n *= uChop * mix(1.0, 0.45, vPond) * mix(0.85, 1.1, patchy) * mix(1.0, 0.5, smoothstep(30.0, 260.0, dist));
 	// rain rings: high-frequency jitter
 	n += (texture2D(tNoise, p * 1.7 + uTime * 0.7).ga - 0.5) * uRain * 0.6 * fade;
 	return normalize(vec3(n.x, 1.0, n.y));
@@ -247,7 +248,7 @@ void main() {
 	if (ssr.a > 0.0) {
 		// the coherent trace finds the skyline; the full ripple normal then breaks it up so
 		// the reflection keeps facade detail without reading as a smeared rectangle
-		vec2 jit = (N.xz - Ns.xz) * 0.06 / (1.0 + dist * 0.008);
+		vec2 jit = (N.xz - Ns.xz) * 0.035 / (1.0 + dist * 0.008);
 		vec2 sm = vec2(0.0, 0.006 + 0.01 * length(N.xz));
 		vec2 hu = gSsrHit + jit;
 		ssr.rgb = (texture2D(tScene, clamp(hu, 0.001, 0.999)).rgb * 0.4 + texture2D(tScene, clamp(hu + sm, 0.001, 0.999)).rgb * 0.3 + texture2D(tScene, clamp(hu - sm, 0.001, 0.999)).rgb * 0.3);
