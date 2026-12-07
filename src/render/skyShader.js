@@ -91,7 +91,14 @@ float hash13(vec3 p) {
 
 vec3 horizonFog(vec3 dir) {
 	float mu = max(dot(dir, uSunDir), 0.0);
+	#ifdef ENV_MODE
+	// the lighting capture leaves out the forward-scatter glow around the sun: it comes from the
+	// sun's direction, so it belongs to the (shadowed) key light; in the IBL it lit every shadow
+	// with unshadowed sunlight and flattened the sun shadows
+	return uHorizon + uHorizonSun * (pow(mu, 4.0) * 0.08);
+	#else
 	return uHorizon + uHorizonSun * (pow(mu, 4.0) * 0.3 + pow(mu, 32.0) * 1.2);
+	#endif
 }
 
 // fair-weather cumulus / stratocumulus layer; returns rgb (premultiplied) + alpha.
@@ -188,11 +195,11 @@ vec4 cumulus(vec3 dir, float cosSun, vec2 p, float fw) {
 		tPrev = t;
 	}
 	float thick = max(n - lo, 0.0);
-	float light = exp(-od * 30.0 * uCloudDensity) * (1.0 - uOvercast * 0.6);
+	float light = exp(-od * 40.0 * uCloudDensity) * (1.0 - uOvercast * 0.6);
 	float side = 1.0 - smoothstep(0.05, 0.5, dir.y);
 	// toward the horizon we see the clouds' flanks: the lit face when looking away from the sun,
 	// the shaded face (with bright thin margins) when looking into it
-	light = mix(light, max(light, 0.85), side * (0.5 - 0.5 * cosSun) * 0.6);
+	light = mix(light, max(light, 0.85), side * (0.5 - 0.5 * cosSun) * 0.35);
 	float core = smoothstep(0.0, 0.2, thick);
 	light *= 1.0 - 0.35 * max(cosSun, 0.0) * side * core;
 	float powder = 1.0 - exp(-thick * 10.0);
@@ -248,6 +255,14 @@ void main() {
 	float cosSun = dot(dir, uSunDir);
 	vec3 sdir = vec3(dir.x, max(dir.y, 0.0015), dir.z);
 	vec3 col = texture2D(tLut, skyLutUv(normalize(sdir), uSunDir)).rgb * uSkyScale;
+	#ifdef ENV_MODE
+	// clip the bright aureole around the sun out of the lighting capture (it is sunlight, and the
+	// IBL is unshadowed): shadows keep their contrast instead of filling with sun-coloured light
+	{
+		float capL = dot(uHorizon, vec3(0.2126, 0.7152, 0.0722)) * 2.2;
+		col *= capL / max(dot(col, vec3(0.2126, 0.7152, 0.0722)), capL);
+	}
+	#endif
 
 	// overcast: flatten toward a grey dome
 	float lum = dot(col, vec3(0.2126, 0.7152, 0.0722));
@@ -277,7 +292,9 @@ void main() {
 	// band at the horizon
 	vec2 hdz = normalize(dir.xz + vec2(1e-5));
 	float sunSide = max(dot(hdz, normalize(uSunDir.xz + vec2(1e-5))), 0.0);
+	#ifndef ENV_MODE
 	col += uHorizonSun * (0.16 * sunSide * sunSide * pow(1.0 - up, 1.5)) * lowSunZ;
+	#endif
 
 	#ifndef ENV_MODE
 	// sun disc with limb darkening + tight aureole
@@ -312,7 +329,9 @@ void main() {
 	float cfw = max(length(fwidth(cp)), 1e-5);
 	vec4 cu = cumulus(dir, cosSun, cp, cfw);
 	#ifdef ENV_MODE
-	cu *= 0.7;
+	// (sky-dome clouds are graded bright for the eye; as a light source they must stay near their
+	// physical radiance, or the sunlit cumulus flood every shadow with fill)
+	cu *= vec4(vec3(0.28), 0.6);
 	#endif
 	vec4 ci = cirrus(dir, cosSun);
 	col = col * (1.0 - ci.a) + ci.rgb;

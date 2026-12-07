@@ -706,6 +706,7 @@ const CLEARINGS = [
 const CORRIDORS = [
   { a: { x: 120, z: -30 }, b: { x: 75, z: -190 }, w0: 7, w1: 17 }, // across the Common to the State House
   { a: { x: 118, z: 108 }, b: { x: 155, z: 95 }, w0: 5, w1: 12 }, // Parkman Bandstand from the lawn
+  { a: { x: 40, z: -30 }, b: { x: 62, z: -185 }, w0: 6, w1: 15 }, // Frog Pond lawn up the hill to the State House dome
 ];
 function inCorridor(x, z) {
   for (const c of CORRIDORS) {
@@ -1184,7 +1185,7 @@ void main() {`)
   setUvRect(leafQuad, 0, 0, 0.25, 1);
   const tuft = makeBladeClump(new RNG('grass-blades'));
   const mum = makeMum();
-  const coverCap = Math.round(20000 * (s.propDensity ?? 1));
+  const coverCap = Math.round(14000 * (s.propDensity ?? 1));
   const leafCap = Math.round(24000 * (s.propDensity ?? 1));
   const grassIM = new THREE.InstancedMesh(tuft, makeGrassMaterial(uniforms), coverCap);
   const litterIM = new THREE.InstancedMesh(leafQuad, coverMat.clone(), leafCap);
@@ -1236,7 +1237,7 @@ const LITTER = ['#c8641e', '#9c3b1a', '#d9a52a', '#7a4a26', '#b8481f', '#a8561c'
         // dense right around the player, thinning out quickly (the lawn tint carries the distance)
         // (mown park turf: the lawn shader carries the open field, blade clumps stay short and
         // sparse there; taller, unmown fringes only along paths, paving and around tree trunks)
-        const n = dc < 7 ? 70 : dc < 12 ? 36 : dc < 18 ? 16 : 7;
+        const n = dc < 7 ? 52 : dc < 12 ? 26 : dc < 18 ? 12 : 5;
         for (let i = 0; i < n && gi < coverCap; i++) {
           const x = (cx + hash2(cx * 31 + i, cz, 11)) * CELL, z = (cz + hash2(cx, cz * 31 + i, 12)) * CELL;
           if (surfaceAt ? surfaceAt(x, z) !== 'grass' : inWater(x, z) || roads.clearance(x, z) < 0.3 || PATHS.some((p) => distToSegment(x, z, p[0], p[1]) < p[2] * 0.5 + 0.2)) continue;

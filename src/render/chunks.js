@@ -166,7 +166,7 @@ export function installShaderChunks() {
         'sunShadowMatrix[ cascadeOffset + i ] * shadowWorldPosition',
         'sunShadowMatrix[ cascadeOffset + i ] * vec4( vSunShadowWorldPosition.xyz + vSunShadowWorldNormal * sunLightShadow.shadowNormalBias * ( 1.0 + float( i ) * 1.6 ), 1.0 )',
       )
-      .replace('sunLightShadow.shadowBias,\n\t\t\t\t\t\tsunLightShadow.shadowRadius', 'sunLightShadow.shadowBias * ( 1.0 + float( i ) ),\n\t\t\t\t\t\tsunLightShadow.shadowRadius * ( 1.0 + float( i ) * 0.9 )');
+      .replace('sunLightShadow.shadowBias,\n\t\t\t\t\t\tsunLightShadow.shadowRadius', 'sunLightShadow.shadowBias * ( 1.0 + float( i ) ),\n\t\t\t\t\t\tsunLightShadow.shadowRadius * ( 1.0 + float( i ) * 0.7 )');
     // append before the final #endif of the USE_SHADOWMAP block
     const idx = sp.lastIndexOf('#endif');
     sp = sp.slice(0, idx) + FAR_SHADOW_FN + '\n' + sp.slice(idx);
