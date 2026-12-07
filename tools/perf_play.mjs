@@ -855,7 +855,18 @@ for (const pr of profiles) {
     offs.push(mid - (mStart + 4));
   }
   const off = offs.length ? offs.reduce((a, b) => a + b, 0) / offs.length : null;
-  profIndex.push({ label: pr.label, p, byId, parent, timesMs: Array.from(times, (x) => x / 1000 - (off ?? 0)), calibrated: off != null, calibSpread: offs.length > 1 ? Math.abs(offs[0] - offs[1]) : null });
+  // garbage-collector time on the main thread: total, per second, longest uninterrupted run
+  let gcUs = 0, run = 0, maxRun = 0;
+  for (let i = 0; i < p.samples.length - 1; i++) {
+    const dtUs = p.timeDeltas[i + 1];
+    if (byId.get(p.samples[i]).callFrame.functionName === '(garbage collector)') {
+      gcUs += dtUs;
+      run += dtUs;
+      if (run > maxRun) maxRun = run;
+    } else run = 0;
+  }
+  pr.gc = { ms: Math.round(gcUs / 100) / 10, msPerSec: Math.round((gcUs / Math.max(1, p.endTime - p.startTime)) * 10000) / 10, maxRunMs: Math.round(maxRun / 100) / 10 };
+  profIndex.push({ label: pr.label, gc: pr.gc, p, byId, parent, timesMs: Array.from(times, (x) => x / 1000 - (off ?? 0)), calibrated: off != null, calibSpread: offs.length > 1 ? Math.abs(offs[0] - offs[1]) : null });
 }
 function attribute(t0, t1) {
   const self = new Map(), app = new Map();
@@ -1067,7 +1078,7 @@ const report = {
   heap: { minMB: Math.min(...heap), maxMB: Math.max(...heap), gcDropsOver8MB: gcDrops },
   longTasks: { count: data.longtasks.length, over100: data.longtasks.filter((l) => l[1] > 100).length, over250: data.longtasks.filter((l) => l[1] > 250).length },
   driverResets: data.resets,
-  profiles: profIndex.map((p) => ({ label: p.label, samples: p.p.samples.length, calibrated: p.calibrated, calibSpreadMs: p.calibSpread && r1(p.calibSpread) })),
+  profiles: profIndex.map((p) => ({ label: p.label, gc: p.gc, samples: p.p.samples.length, calibrated: p.calibrated, calibSpreadMs: p.calibSpread && r1(p.calibSpread) })),
   pageErrors,
   consoleErrors: consoleErrors.slice(0, 80),
   consoleErrorCount: consoleErrors.length,
@@ -1100,6 +1111,7 @@ if (tabReturn) L.push(`tab return: max dt ${tabReturn.maxDt} ms, max tick ${tabR
 L.push(`pending after load: ${data.pending.materialsWithoutProgram}/${data.pending.materials} materials without a program, ${data.pending.texturesNotUploaded}/${data.pending.textures} textures not uploaded (${data.pending.notUploadedMB} MB), ${data.pending.pointLights} point/spot lights`);
 L.push(`scene: ${data.pending.objects} objects, ${data.pending.meshes} meshes; physics: ${JSON.stringify(data.pending.physics)}`);
 L.push(`programs compiled during play: ${report.newProgramsAfterStart.map((p) => `${p.at}s ${p.name}`).join(', ')}`);
+L.push(`GC on the main thread (CPU profile): ${report.profiles.map((p) => `${p.label} ${p.gc.ms} ms (${p.gc.msPerSec} ms/s, longest ${p.gc.maxRunMs} ms)`).join('; ')}`);
 L.push(`adaptive resolution changes: ${(report.adaptiveLog || []).map((e) => JSON.stringify(e)).join(' ') || 'none'}`);
 for (const p of report.newProgramsAfterStart) L.push(`  ${p.at}s ${p.name || '(unnamed)'} vs ${p.vs || '-'}: ${(p.diff || []).join(' ')}  used by ${(p.users || []).join(', ') || '?'}`);
 L.push(`errors: page ${pageErrors.length}, console ${consoleErrors.length}, game ${data.gameErrors.length}   driver resets ${data.resets}`);
