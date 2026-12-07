@@ -314,7 +314,25 @@ await page.evaluate(() => {
       P.frames.push([s, ms, dt, np, nt, ng, eng.stats.drawCalls, eng.stats.triangles, gl.link, +gl.syncMs.toFixed(2), +gl.texMB.toFixed(3), +gl.texMs.toFixed(2), +gl.bufMB.toFixed(3), +gl.bufMs.toFixed(2), +gl.allocMB.toFixed(2)]);
       for (const k in parts) P.sysTotals[k] = (P.sysTotals[k] || 0) + parts[k];
       if (np !== 0 && r.info.programs) {
-        for (const pr of r.info.programs) if (!progSeen.has(pr.id)) P.newPrograms.push({ t: s, name: pr.name, key: String(pr.cacheKey).slice(0, 160) });
+        for (const pr of r.info.programs) {
+          if (progSeen.has(pr.id)) continue;
+          // why a new variant: token diff against the closest existing program (same name first)
+          const k = String(pr.cacheKey), kt = k.split(',');
+          let best = null, bestD = 1e9;
+          for (const o of r.info.programs) {
+            if (o === pr || !progSeen.has(o.id)) continue;
+            const ot = String(o.cacheKey).split(',');
+            let d = Math.abs(ot.length - kt.length) * 4 + (o.name === pr.name ? 0 : 2);
+            for (let j = 0; j < Math.min(ot.length, kt.length); j++) if (ot[j] !== kt[j]) d++;
+            if (d < bestD) {
+              bestD = d;
+              best = { o, ot };
+            }
+          }
+          const diff = [];
+          if (best) for (let j = 0; j < Math.max(best.ot.length, kt.length) && diff.length < 12; j++) if (best.ot[j] !== kt[j]) diff.push(`${j}:${String(best.ot[j]).slice(0, 40)}->${String(kt[j]).slice(0, 40)}`);
+          P.newPrograms.push({ t: s, name: pr.name, key: k.slice(0, 160), vs: best ? best.o.name : null, diff });
+        }
         progSeen = new Set(r.info.programs.map((p) => p.id));
       }
       medianEst += (ms > medianEst ? 0.02 : -0.02) * medianEst; // running median-ish
@@ -964,7 +982,7 @@ const report = {
     return { bodies: [mn('bodies'), mx('bodies')], colliders: [mn('colliders'), mx('colliders')], active: [mn('active'), mx('active')] };
   })(),
   pendingAfterLoad: data.pending,
-  newProgramsAfterStart: data.newPrograms.filter((p) => p.t >= tStart).map((p) => ({ at: r1((p.t - tStart) / 1000), phase: phaseAt(p.t), name: p.name, key: p.key })),
+  newProgramsAfterStart: data.newPrograms.filter((p) => p.t >= tStart).map((p) => ({ at: r1((p.t - tStart) / 1000), phase: phaseAt(p.t), name: p.name, key: p.key, vs: p.vs, diff: p.diff })),
   runtime: {
     programsStart: s0?.programs, programsEnd: sl?.programs, texturesStart: s0?.textures, texturesEnd: sl?.textures, geometriesStart: s0?.geometries, geometriesEnd: sl?.geometries,
     framesWithNewPrograms: progFrames, framesWithNewTextures: texFrames.slice(0, 60), newTextureFrameCount: texFrames.length,
@@ -1006,6 +1024,7 @@ if (tabReturn) L.push(`tab return: max dt ${tabReturn.maxDt} ms, max tick ${tabR
 L.push(`pending after load: ${data.pending.materialsWithoutProgram}/${data.pending.materials} materials without a program, ${data.pending.texturesNotUploaded}/${data.pending.textures} textures not uploaded (${data.pending.notUploadedMB} MB), ${data.pending.pointLights} point/spot lights`);
 L.push(`scene: ${data.pending.objects} objects, ${data.pending.meshes} meshes; physics: ${JSON.stringify(data.pending.physics)}`);
 L.push(`programs compiled during play: ${report.newProgramsAfterStart.map((p) => `${p.at}s ${p.name}`).join(', ')}`);
+for (const p of report.newProgramsAfterStart) L.push(`  ${p.at}s ${p.name || '(unnamed)'} vs ${p.vs || '-'}: ${(p.diff || []).join(' ')}`);
 L.push(`errors: page ${pageErrors.length}, console ${consoleErrors.length}, game ${data.gameErrors.length}   driver resets ${data.resets}`);
 for (const e of pageErrors.slice(0, 5)) L.push(`  PAGEERROR ${e.text.split('\n').slice(0, 3).join(' | ')}`);
 for (const e of consoleErrors.slice(0, 5)) L.push(`  CONSOLE ${e.type} ${e.text.slice(0, 200)}`);

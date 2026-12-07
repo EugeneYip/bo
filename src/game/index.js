@@ -213,7 +213,7 @@ export function createGameplay(ctx) {
       api.waypoint = p;
       if (prev === p || (prev && p && prev.x === p.x && prev.z === p.z)) return;
       // objective target (not the player's own map waypoint): drives the UI's GPS route + badge
-      if (typeof ctx.ui?.setObjectiveTarget === 'function') ctx.ui.setObjectiveTarget(p ? { x: p.x, z: p.z } : null);
+      if (typeof ctx.ui?.setObjectiveTarget === 'function') ctx.ui.setObjectiveTarget(p ? { x: p.x, z: p.z, ...(p.person ? { label: p.label || '', person: true } : {}) } : null);
       ctx.events.emit('waypoint:changed', p);
     },
     countdown(run) {
@@ -429,10 +429,11 @@ export function createGameplay(ctx) {
     if (!g) return;
     if (g.money != null) store.data.money = g.money;
     if (g.mission) {
-      const run = game.director.debugStart(g.mission, g.step || 0);
+      const run = game.director.debugStart(g.mission, g.step || 0, g.seed);
       if (run && g.elapsed) run.stepT = g.elapsed;
       if (run && g.timeLeft != null && run.timer) run.timer.left = g.timeLeft;
       if (run && g.raceClock != null) run.raceClock = g.raceClock;
+      if (run) run.noDamageUntil = run.t + 3;
       if (run && g.damage != null) {
         run.damage = g.damage;
         run.meter = 1 - g.damage;
@@ -515,7 +516,7 @@ export function createGameplay(ctx) {
       hud.update(dt);
       // prompt arbitration: mission > transit > shop
       let top = null;
-      for (const o of ['view', 'mission', 'transit', 'shop']) {
+      for (const o of ['view', 'mission', 'collect', 'transit', 'shop']) {
         if (prompts.has(o)) {
           top = o;
           break;
@@ -523,7 +524,7 @@ export function createGameplay(ctx) {
       }
       game.promptOwner = top;
       const pr = top && !hud.menuOpen && game.live ? prompts.get(top) : null;
-      hud.prompt(pr?.[0], pr?.[1]); // ctx.ui.prompt when present
+      hud.prompt(pr?.[0], pr?.[1], pr?.[3]); // ctx.ui.prompt when present (pr[3]: pin to a world point)
       if (hud.menuOpen) audio.duck(0.6);
       // distance stats
       const p = game.pos();

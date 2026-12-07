@@ -42,7 +42,7 @@ export function placeMedallions() {
       for (const side of [-1, 1]) {
         const p = alongPolyline(r.pts, s / L, side * off);
         if (roadClearance(p.x, p.z) < 0.35 || inWater(p.x, p.z) || inLandmark(p.x, p.z)) continue;
-        cands.push({ x: p.x, z: p.z, road: r.name, lane: r.type === 'lane' });
+        cands.push({ x: p.x, z: p.z, road: r.name, lane: r.type === 'lane', yaw: p.heading });
       }
     }
   }
@@ -56,7 +56,7 @@ export function placeMedallions() {
         best = c;
       }
     }
-    if (best && bd < 160) out.push({ x: best.x, z: best.z, hint: `Near ${l.name}`, area: l.id, sw: true });
+    if (best && bd < 160) out.push({ x: best.x, z: best.z, hint: `Near ${l.name}`, area: l.id, sw: true, yaw: best.yaw });
   }
   // 2) one inside each park / plaza
   for (const p of PARKS) {
@@ -80,7 +80,7 @@ export function placeMedallions() {
   for (const c of [...lanes, ...rest]) {
     if (out.length >= MEDALLION_COUNT) break;
     if (taken(c.x, c.z, 60)) continue;
-    out.push({ x: c.x, z: c.z, hint: `On ${c.road}`, area: c.road, sw: true });
+    out.push({ x: c.x, z: c.z, hint: `On ${c.road}`, area: c.road, sw: true, yaw: c.yaw });
   }
   return out.slice(0, MEDALLION_COUNT).map((m, i) => ({ ...m, id: `medal_${String(i + 1).padStart(2, '0')}`, x: +m.x.toFixed(2), z: +m.z.toFixed(2) }));
 }
@@ -206,6 +206,49 @@ function sparkleTexture() {
   return new THREE.CanvasTexture(c);
 }
 
+// speckled gray granite for the paving stone the plaque is set into
+function graniteTexture() {
+  const c = document.createElement('canvas');
+  c.width = c.height = 128;
+  const g = c.getContext('2d');
+  g.fillStyle = '#8f8c88';
+  g.fillRect(0, 0, 128, 128);
+  let seed = 1234567;
+  const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+  for (let i = 0; i < 1400; i++) {
+    const v = rnd();
+    g.fillStyle = v < 0.45 ? 'rgba(40,38,36,0.55)' : v < 0.8 ? 'rgba(200,196,190,0.5)' : 'rgba(120,96,86,0.45)';
+    g.fillRect(rnd() * 128, rnd() * 128, 1 + rnd() * 1.6, 1 + rnd() * 1.6);
+  }
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.repeat.set(1.3, 1.3);
+  return t;
+}
+
+// a square granite paving stone (beveled edges) with a countersunk round recess for the plaque
+function settingGeometry() {
+  const S = 0.43, rr = 0.05;
+  const sh = new THREE.Shape();
+  sh.moveTo(-S + rr, -S);
+  sh.lineTo(S - rr, -S);
+  sh.quadraticCurveTo(S, -S, S, -S + rr);
+  sh.lineTo(S, S - rr);
+  sh.quadraticCurveTo(S, S, S - rr, S);
+  sh.lineTo(-S + rr, S);
+  sh.quadraticCurveTo(-S, S, -S, S - rr);
+  sh.lineTo(-S, -S + rr);
+  sh.quadraticCurveTo(-S, -S, -S + rr, -S);
+  const hole = new THREE.Path();
+  hole.absarc(0, 0, 0.3, 0, Math.PI * 2, true);
+  sh.holes.push(hole);
+  const g = new THREE.ExtrudeGeometry(sh, { depth: 0.02, bevelEnabled: true, bevelThickness: 0.012, bevelSize: 0.016, bevelSegments: 2, curveSegments: 40 });
+  g.rotateX(-Math.PI / 2);
+  g.translate(0, -0.016, 0); // top face 1.6 cm above the paving, the rest sunk into it
+  return g;
+}
+
 // soft warm pool of light on the paving around the plaque (the plaque covers the bright center)
 function poolTexture() {
   const c = document.createElement('canvas');
@@ -227,15 +270,24 @@ export function createCollectibles(game) {
   const found = new Set(game.store.data.collectibles);
   const scene = ctx.engine.scene;
   // like the real trail markers: a bronze plaque set flush into the sidewalk (cap faces up)
-  const geo = new THREE.CylinderGeometry(0.35, 0.37, 0.045, 48, 1);
+  // a bronze plaque inset a few millimeters into a granite paving stone (cap faces up)
+  const geo = new THREE.CylinderGeometry(0.29, 0.29, 0.03, 48, 1);
   const { map: face, bump: faceBump } = faceTextures();
-  const side = new THREE.MeshStandardMaterial({ color: 0xa8692f, metalness: 0.95, roughness: 0.3, emissive: 0x2a1204 });
-  const cap = new THREE.MeshStandardMaterial({ map: face, bumpMap: faceBump, bumpScale: 4, metalness: 0.85, roughness: 0.36, emissive: 0x2a1204, emissiveMap: face, emissiveIntensity: 0.28 });
+  const side = new THREE.MeshStandardMaterial({ color: 0x8a5426, metalness: 0.9, roughness: 0.4, emissive: 0x1a0a02 });
+  const cap = new THREE.MeshStandardMaterial({ map: face, bumpMap: faceBump, bumpScale: 6, metalness: 0.85, roughness: 0.34, emissive: 0x3a1a06, emissiveMap: face, emissiveIntensity: 0.3 });
   const mesh = new THREE.InstancedMesh(geo, [side, cap, cap], items.length);
   mesh.name = 'medallions';
-  mesh.castShadow = true;
+  mesh.receiveShadow = true;
   mesh.frustumCulled = false;
   scene.add(mesh);
+  const setGeo = settingGeometry();
+  const graniteTex = graniteTexture();
+  const setMat = new THREE.MeshStandardMaterial({ map: graniteTex, color: 0xb4b0aa, roughness: 0.72, metalness: 0.02 });
+  const setting = new THREE.InstancedMesh(setGeo, setMat, items.length);
+  setting.name = 'medallion-settings';
+  setting.receiveShadow = true;
+  setting.frustumCulled = false;
+  scene.add(setting);
   const glowPos = new Float32Array(items.length * 3);
   const glowGeo = new THREE.BufferGeometry();
   glowGeo.setAttribute('position', new THREE.BufferAttribute(glowPos, 3));
@@ -259,6 +311,7 @@ export function createCollectibles(game) {
 
   const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), s = new THREE.Vector3(), v = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0);
   let time = 0, nearList = [], nearT = 0;
+  const fwd = new THREE.Vector3();
   const reveal = []; // temporary hint markers
   const groundY = (x, z) => {
     const y = ctx.world?.groundHeight?.(x, z);
@@ -272,12 +325,17 @@ export function createCollectibles(game) {
     if (found.has(it.id) || !it.vis) {
       m4.makeScale(0, 0, 0);
       mesh.setMatrixAt(i, m4);
+      setting.setMatrixAt(i, m4);
       pool.setMatrixAt(i, m4);
       glowPos[i * 3 + 1] = -1000;
       return;
     }
-    q.setFromAxisAngle(up, i * 2.399);
-    v.set(it.x, it.y + 0.012, it.z);
+    // stone squared to the street; the plaque's star points along it
+    q.setFromAxisAngle(up, it.yaw ?? i * 2.399);
+    v.set(it.x, it.y, it.z);
+    m4.compose(v, q, s.set(1, 1, 1));
+    setting.setMatrixAt(i, m4);
+    v.set(it.x, it.y - 0.003, it.z); // plaque top 4 mm below the stone's top face
     m4.compose(v, q, s.set(1, 1, 1));
     mesh.setMatrixAt(i, m4);
     m4.makeTranslation(it.x, it.y + 0.004, it.z);
@@ -288,6 +346,7 @@ export function createCollectibles(game) {
   }
   const flush = () => {
     mesh.instanceMatrix.needsUpdate = true;
+    setting.instanceMatrix.needsUpdate = true;
     pool.instanceMatrix.needsUpdate = true;
     glowGeo.attributes.position.needsUpdate = true;
   };
@@ -382,22 +441,44 @@ export function createCollectibles(game) {
         nearList = [];
         for (let i = 0; i < items.length; i++) if (items[i].vis) nearList.push(i);
       }
-      const pick = game.inVehicle() ? 3.2 : 1.7;
+      // drive over it to grab it; on foot step onto it or press F when the prompt shows
+      const pick = game.inVehicle() ? 3.2 : 0.6;
       const breathe = 0.85 + 0.15 * Math.sin(time * 1.6);
-      // pool and glint are play affordances: plain landmark/street captures only show the plaque
+      // pool, shimmer and glint are play affordances: plain landmark/street captures only show the plaque
       const live = game.live ? 1 : 0;
+      // a soft shimmer washes over every plaque in reach about every 3 s (one shared material: cheap)
+      const sweep = Math.max(0, Math.sin(time * 2.1)) ** 10;
+      cap.emissiveIntensity = 0.3 + 0.6 * sweep * live;
+      const cam = ctx.engine.camera;
+      cam.getWorldDirection(fwd);
+      const onFoot = live && !game.inVehicle() && !game.ride.active;
+      let promptIt = null, promptD = 3.0;
       for (const i of nearList) {
         const it = items[i];
         if (found.has(it.id)) continue;
         const d = Math.hypot(it.x - p.x, it.z - p.z);
         // warm pool fades out between 12 and 40 m; a brief four-point glint now and then up close
         const f = Math.min(1, Math.max(0, 1 - (d - 12) / 28));
-        const pv = (0.06 + 0.1 * f) * breathe * (d < SHOW ? f + 0.25 * (1 - f) : 1);
+        const pv = (0.08 + 0.12 * f) * breathe * (d < SHOW ? f + 0.25 * (1 - f) : 1);
         pool.instanceColor.setXYZ(i, pv * live, pv * live, pv * live);
-        const tw = Math.max(0, Math.sin(time * 1.3 + i * 1.7)) ** 24 * Math.max(0, 1 - d / 26);
+        // the glint rides the tail of the shimmer, staggered a little per plaque
+        const tw = Math.max(0, Math.sin(time * 2.1 - 0.45 - (i % 3) * 0.12)) ** 22 * Math.max(0, 1 - d / 30);
         glowCol[i * 3] = glowCol[i * 3 + 1] = glowCol[i * 3 + 2] = tw * live;
-        if (game.live && !game.ride.active && d < pick) api.collect(it.id);
+        if (game.live && !game.ride.active && d < pick) {
+          api.collect(it.id);
+          continue;
+        }
+        // world prompt: within reach of the player and in front of the camera
+        const cx = it.x - cam.position.x, cz = it.z - cam.position.z;
+        if (onFoot && d < promptD && (cx * fwd.x + cz * fwd.z) / (Math.hypot(cx, cz) || 1) > 0.5) {
+          promptD = d;
+          promptIt = it;
+        }
       }
+      if (promptIt) {
+        game.requestPrompt(['F', `Medallion ${found.size + 1}/${items.length}`, 'collect', { x: promptIt.x, y: promptIt.y + 0.5, z: promptIt.z }], 'collect');
+        if (game.promptOwner === 'collect' && ctx.input?.pressed?.('interact') && !hud.menuOpen) api.collect(promptIt.id);
+      } else game.requestPrompt(null, 'collect');
       if (nearList.length) {
         glowGeo.attributes.color.needsUpdate = true;
         pool.instanceColor.needsUpdate = true;
@@ -413,11 +494,13 @@ export function createCollectibles(game) {
       found.clear();
       for (const id of game.store.data.collectibles) found.add(id);
       items.forEach((it, i) => writeInstance(i, it));
-      mesh.instanceMatrix.needsUpdate = true;
-      glowGeo.attributes.position.needsUpdate = true;
+      flush();
     },
     dispose() {
-      scene.remove(mesh, glow, pool);
+      scene.remove(mesh, setting, glow, pool);
+      setGeo.dispose();
+      setMat.dispose();
+      graniteTex.dispose();
       poolGeo.dispose();
       poolMat.dispose();
       poolTex.dispose();
