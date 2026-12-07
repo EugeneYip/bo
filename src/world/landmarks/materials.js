@@ -120,7 +120,6 @@ export function createMaterialLibrary(ctx) {
         }
         p.normalScale = new THREE.Vector2(d.normalScale ?? 1, d.normalScale ?? 1);
       }
-      for (const k of ['map', 'normalMap', 'aoMap', 'roughnessMap']) if (p[k]) p[k].anisotropy = 8;
       if (d.proc === 'brick') {
         const bm = brickMaps();
         p.map = bm.map;
@@ -139,6 +138,8 @@ export function createMaterialLibrary(ctx) {
         const cm = formConcreteMaps();
         p.map = cm.map;
         p.roughnessMap = cm.roughnessMap;
+        p.normalMap = cm.normalMap;
+        p.normalScale = new THREE.Vector2(d.normalScale ?? 0.9, d.normalScale ?? 0.9);
       }
       if (d.map === 'patina') p.map = patinaMap();
       if (d.tex === 'louver') p.map = louverTexture();
@@ -165,6 +166,8 @@ export function createMaterialLibrary(ctx) {
       if (d.mapTex) p.map = d.mapTex;
       if (d.roughMap) p.roughnessMap = d.roughMap;
       if (d.normalTex) p.normalMap = d.normalTex;
+      // sharp at grazing angles (procedural canvases too, not just the PBR set)
+      for (const k of ['map', 'normalMap', 'aoMap', 'roughnessMap', 'emissiveMap']) if (p[k] && p[k].anisotropy < 8) p[k].anisotropy = 8;
       if (d.alphaTest) {
         p.alphaTest = d.alphaTest;
         p.side = THREE.DoubleSide;
@@ -239,6 +242,8 @@ uniform vec3 uLmFloodY;
 uniform float uLmFloodP;
 uniform float uLmGrime;
 uniform float uLmEmDay;
+uniform float uLmSat;
+uniform vec2 uLmCourse;
 float lmHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 float lmNoise(vec2 p) {
   vec2 i = floor(p), f = fract(p);
@@ -259,6 +264,8 @@ function patch(m, d) {
     uLmFloodP: { value: fl?.pow ?? 1 },
     uLmGrime: { value: d.grime ?? 0 },
     uLmEmDay: { value: d.emDay ?? (d.win ? 0 : 1) },
+    uLmSat: { value: d.sat ?? 1 },
+    uLmCourse: { value: new THREE.Vector2(d.courses ?? (d.proc === 'ashlar' ? 16 : 0), d.courseVar ?? (d.proc === 'ashlar' ? 0.07 : 0)) },
     uLmMinW: { value: new THREE.Vector2(d.minPx ?? 0, d.baseR ?? 0) },
   };
   m.userData.lmUniforms = uniforms;
@@ -290,6 +297,15 @@ function patch(m, d) {
           float n1 = lmNoise(vLmW.xz * 0.045 + vLmW.y * 0.06);
           float n2 = lmNoise(vLmW.xy * 0.23 + vLmW.zx * 0.17);
           diffuseColor.rgb *= 1.0 + uLmMacro * ((n1 - 0.5) * 1.6 + (n2 - 0.5) * 0.8);
+          #ifdef USE_MAP
+          if (uLmCourse.y > 0.0) {
+            // per-course tint that drifts along the wall (never repeats with the texture tile)
+            float row = floor(vMapUv.y * uLmCourse.x);
+            float rn = lmNoise(vec2((vLmW.x + vLmW.z) * 0.11 + row * 5.3, row * 1.7));
+            diffuseColor.rgb *= 1.0 + uLmCourse.y * (rn - 0.5) * 1.6;
+          }
+          #endif
+          diffuseColor.rgb = mix(vec3(dot(diffuseColor.rgb, vec3(0.299, 0.587, 0.114))), diffuseColor.rgb, uLmSat);
           if (uLmGrime > 0.0) {
             // weathering: rain streaks (narrow across, long down the wall) + soiling near the ground
             float hz = vLmW.x + vLmW.z;

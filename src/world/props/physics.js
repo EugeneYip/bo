@@ -79,6 +79,7 @@ export function createPropPhysics(ctx, layers, knockables, opts = {}) {
 
   const active = [];
   const ownBodies = new Set();
+  const fixedBodies = new Set();
   const lastPos = new Map();
   let stepN = 0;
 
@@ -159,7 +160,14 @@ export function createPropPhysics(ctx, layers, knockables, opts = {}) {
       if (stepN % 2 === 0 && items.length) {
         // find fast movers (vehicles: heavy dynamic bodies; any kinematic body: player / AI)
         world.bodies.forEach((b) => {
-          if (ownBodies.has(b.handle)) return;
+          // [perf] the city has thousands of fixed bodies: remember them (a fixed body never changes
+          // type) instead of two wasm calls per body every other step
+          const h = b.handle;
+          if (ownBodies.has(h) || fixedBodies.has(h)) return;
+          if (b.isFixed()) {
+            fixedBodies.add(h);
+            return;
+          }
           const dynamic = b.isDynamic();
           if (!dynamic && !b.isKinematic()) return;
           if (dynamic && b.mass() < 250) return;
