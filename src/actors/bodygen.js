@@ -205,7 +205,8 @@ export function buildBody(spec, lod = 0) {
   // ---- top
   const collar = makeCollar(top, A, sc);
   // fill the nape under stand-up collars and lapels so no skin notch shows at the back of the neck
-  const nape = ['stand', 'standBig', 'lapel'].includes(top.collar)
+  // (crew and mock necks too: the hero's sweater showed a skin keyhole there)
+  const nape = ['stand', 'standBig', 'lapel', 'crew', 'mock'].includes(top.collar)
     ? ellipsoid(A.N[0], A.N[1] - 0.012, A.N[2] + 0.048 * A.K.x, 0.05 * A.K.x, 0.04, 0.024 * sc + 0.008)
     : null;
   const quilt = top.quilt ? (x, y, z) => {
