@@ -494,11 +494,16 @@ export function standPose(pose, ar, t) {
 
 // ------------------------------------------------------------------ clips (upper body)
 export function clipPhone(pose, t) {
-  // left hand holds a phone in front of the chest; right hand taps; head looks down
-  setArm(pose, -1, 0.42, 0.06, 1.72, 1.35, 0.15, 0.4, 0, 0.6);
-  setArm(pose, 1, 0.3 + Math.sin(t * 7) * 0.02, 0.1, 1.62 + Math.sin(t * 9) * 0.04, 1.1, 0.1, 0.5, 0, 0.62);
-  pose.e(B.neck, -0.28, 0.05, 0);
-  pose.e(B.head, -0.32, 0.08, 0.04);
+  // left hand holds a phone in front of the chest; right hand taps or scrolls; head looks down,
+  // glancing up now and then; the phone drifts with the breathing instead of being pinned in space
+  const g = (t * 0.13) % 1;
+  const up = smooth(0.8, 0.86, g) * (1 - smooth(0.94, 1, g));
+  const drift = Math.sin(t * 0.7) * 0.04;
+  const scroll = Math.sin(t * 2.3) > 0.4 ? Math.sin(t * 9) * 0.05 : Math.sin(t * 7) * 0.02;
+  setArm(pose, -1, 0.42 + drift, 0.06, 1.72 - up * 0.25 + drift * 0.5, 1.35, 0.15, 0.4, 0, 0.6);
+  setArm(pose, 1, 0.3 + scroll, 0.1, 1.62 + Math.sin(t * 9) * 0.04 - up * 0.3, 1.1, 0.1, 0.5, 0, 0.62);
+  pose.e(B.neck, -0.28 + up * 0.26, 0.05 + Math.sin(t * 0.31) * 0.08, 0);
+  pose.e(B.head, -0.32 + up * 0.3, 0.08 + Math.sin(t * 0.43) * 0.1 + up * 0.25 * Math.sign(Math.sin(t * 0.05) || 1), 0.04 + drift * 0.5);
 }
 export function clipCall(pose, t) {
   setArm(pose, 1, 0.3, 0.32, 2.45, 1.0, 0.25, 0.6, 0, 0.35);
@@ -736,6 +741,30 @@ export function clipGetUp(pose, ar, k, dir) {
     setArm(pose, 1, lerp(0.6, 0.05, s), 0.25, lerp(0.6, 0.15, s), 0.3, 0, 0.3);
     setArm(pose, -1, lerp(0.3, 0.05, s), 0.25, lerp(0.4, 0.15, s), 0.3, 0, 0.3);
   }
+}
+
+/**
+ * Bumped hard: stagger into a crouch, hands braced on the knees, one foot thrown forward (k 0..1
+ * blends in from the current stance). Nobody ends up lying on the pavement.
+ */
+export function clipStagger(pose, ar, k, dir, t) {
+  const H = ar.H / 1.78;
+  const s = smooth(0, 1, k);
+  const pant = Math.sin(t * 5.5) * 0.012 * s;
+  pose.hip[0] = 0.02 * H * s;
+  pose.hip[1] = -0.2 * H * s + pant * 0.5;
+  pose.hip[2] = dir * 0.05 * H * s;
+  pose.e(B.hips, 0.18 * s, 0.08 * s, 0.04 * s);
+  pose.e(B.spine, -0.42 * s + pant, 0.05 * s, 0);
+  pose.e(B.chest, -0.24 * s + pant, 0.04 * s, 0);
+  pose.e(B.neck, 0.32 * s, -0.1 * s, 0);
+  pose.e(B.head, 0.22 * s, -0.15 * s, 0);
+  for (const side of [-1, 1]) {
+    footAnkle(ar, side * 0.15 * H, 0, (side < 0 ? -0.2 : 0.1) * H * s, 0, _ank);
+    legIK(pose, ar, side, _ank[0], _ank[1], _ank[2], 0, side * -0.18 * s, 0, 0.35);
+  }
+  setArm(pose, -1, lerp(0.05, 0.78, s), lerp(0.15, 0.3, s), lerp(0.15, 0.5, s), 0.5, 0.2, 0.4);
+  setArm(pose, 1, lerp(0.05, 0.62, s), lerp(0.15, 0.32, s), lerp(0.15, 0.62, s), 0.5, 0.2, 0.4);
 }
 
 /** Flinch / stumble away from a threat (k 0..1). */

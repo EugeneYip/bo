@@ -393,13 +393,17 @@ export function buildStreets(g, blocksData, bat, { districtAt, mats, quality }) 
         if (sw >= 2.4 && matKey !== 'grass' && !parkProps.some((pp) => pointInPoly(ox, oz, pp))) {
           const fp = ss.map((sv) => lerpAt(propL, locate(e.cum, sv)));
           edging(curbB(midPt.x, midPt.z), fp, fp.map(() => CURB), -side, 0.42, 0.016);
+          // dirt and splash-back collected along the plinth, fading out over the walk
+          const gl = offsetPolylineMiter(e.pts, side * (hw + sw - 0.42), 3);
+          bleedStrip(bat, ss.map((sv) => lerpAt(gl, locate(e.cum, sv))), ss.map(() => CURB + 0.001), -side, 0.45, 0.5, true);
+        } else if (matKey !== 'grass') {
+          bleedStrip(bat, ss.map((sv) => lerpAt(propL, locate(e.cum, sv))), ss.map(() => CURB), -side, 0.38, 0.45, true);
         }
       }
       info.strips.push({ edge: e.id, side, s0, s1, sw, hw, mat: matKey });
       // granite curb (face, bevel, top) + concrete gutter pan
       curbProfile(curbB(midPt.x, midPt.z), curbPts, curbYs, topPts, topYs, -side, ss);
       gutterStrip(bat.get('gutter', midPt.x, midPt.z), curbPts, -side, ss);
-      leafScatter(bat, curbPts, curbPts.map(() => 0), -side, `gl-${e.id}-${side}`, { dens: quality.propDensity ?? 1 });
       info.curbLines.push(curbPts);
       // curb-inlet drains in the gutter every ~36 m
       if (e.type !== 'lane') {
@@ -647,14 +651,6 @@ export function buildStreets(g, blocksData, bat, { districtAt, mats, quality }) 
           }
           if (a !== null && a !== undefined) {
             markRect(mb, f, (a + c) / 2, 0, c - a, 0.45, W);
-            // darker, tire-polished wheel paths where traffic brakes for the bar
-            const zz = zs + dirIn * 7;
-            if (zz - 6 > s0 && zz + 6 < s1 && Math.max(edgeFrame(e, zz - 6).y, edgeFrame(e, zz + 6).y) < 0.05) {
-              const fo = edgeFrame(e, zz);
-              for (const o of [...lay.fwd, ...lay.back].filter((q) => q >= Math.min(a, c) && q <= Math.max(a, c))) {
-                for (const wp of [-0.85, 0.85]) decalRect(bat.get('decal:under', fo.x, fo.z, 'decal'), fo, o + wp, 0, 0.6, 12, DECAL.stain, [1, 1, 1, 0.5], 1);
-              }
-            }
           }
           if (node.signal && a !== null && a !== undefined) {
             const nr = new RNG(`oil-${e.id}-${end}`);
@@ -663,7 +659,7 @@ export function buildStreets(g, blocksData, bat, { districtAt, mats, quality }) 
                 const zz = zs + dirIn * nr.float(1.5, 26);
                 if (zz <= s0 || zz >= s1) continue;
                 const fo = edgeFrame(e, zz);
-                decalRect(bat.get('decal:under', fo.x, fo.z, 'decal'), fo, o + nr.float(-0.3, 0.3), 0, nr.float(0.7, 1.25), nr.float(1.2, 2.6), DECAL.stain, [1, 1, 1, nr.float(0.5, 0.9)], 1, nr.float(-0.4, 0.4));
+                decalRect(bat.get('decal:under', fo.x, fo.z, 'decal'), fo, o + nr.float(-0.3, 0.3), 0, nr.float(0.7, 1.25), nr.float(1.2, 2.6), DECAL.stain, [1, 1, 1, nr.float(0.3, 0.55)], 1, nr.float(-0.4, 0.4));
               }
             }
           }
@@ -743,11 +739,11 @@ export function buildStreets(g, blocksData, bat, { districtAt, mats, quality }) 
       }
       // utility trench patches: long narrow strips along a lane
       for (let s = s0 + rng.float(10, 50); s < s1 - 6; s += rng.float(40, 90) / dens) {
-        const l = Math.min(rng.float(8, 28), s1 - s - 2);
+        const l = Math.min(rng.float(5, 13), s1 - s - 2);
         const f = edgeFrame(e, s + l / 2);
         const off = rng.pick(lanesOff) + rng.float(-1.2, 1.2);
-        const t = rng.bool(0.5) ? rng.float(0.82, 0.92) : rng.float(1.08, 1.22);
-        decalRect(bat.get('decal:under', f.x, f.z, 'decal'), f, off, 0, rng.float(0.7, 1.1), l, rng.bool() ? DECAL.patch : DECAL.patch2, [t, t, t * 0.98, 0.95], 1);
+        const t = rng.float(0.9, 1.08); // trenches: old, sun-bleached infill only (a fresh black strip reads as a seam)
+        decalRect(bat.get('decal:under', f.x, f.z, 'decal'), f, off, 0, rng.float(0.8, 1.2), l, DECAL.patch2, [t, t, t * 0.98, 0.75], 1);
       }
       // oil stains in parking lanes
       if (e.parking) {

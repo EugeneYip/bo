@@ -45,9 +45,14 @@ function ribbedLathe(profile, seg, ribs, amp) {
   return g;
 }
 
+// granite footing pad the cast base is bolted to (shows a few centimetres above paving or turf)
+const pad = surf(S.granite, { color: 0x8a8680, grime: 2.8 });
+
 export function buildAcorn(lod = 0) {
   const k = new Kit();
   const seg = lod === 0 ? 20 : lod === 1 ? 10 : 6;
+  k.boxB(0.56, 0.16, 0.56, pad, 0, -0.12, 0);
+  if (lod === 0) k.boxB(0.54, 0.012, 0.54, surf(pad, { color: 0x938f88 }), 0, 0.036, 0);
   if (lod === 2) {
     k.cyl(0.12, 0.2, 0.9, iron, 6, 0, -0.15);
     k.cyl(0.08, 0.11, 2.75, iron, 6, 0, 0.7);
@@ -66,9 +71,20 @@ export function buildAcorn(lod = 0) {
     seg,
   );
   if (lod === 0) {
-    // base door panel + bolts
-    k.box(0.12, 0.2, 0.03, iron, 0, 0.42, -0.165, [0.12, 0, 0]);
-    for (const a of [0.8, 2.4, 3.9, 5.5]) k.cyl(0.018, 0.022, 0.03, S.darkSteel, 6, Math.sin(a) * 0.23, 0.13, Math.cos(a) * 0.23);
+    // hand-hole access door in the bell: raised frame, door leaf, hinge knuckles and a tamper screw;
+    // hex anchor nuts on washers round the flange; aluminium pole-number tag on the shaft
+    k.box(0.15, 0.27, 0.022, iron, 0, 0.42, -0.163, [0.13, 0, 0]);
+    k.box(0.118, 0.23, 0.026, surf(iron, { color: 0x323836 }), 0, 0.42, -0.17, [0.13, 0, 0]);
+    for (const yy of [0.34, 0.5]) k.cyl(0.011, 0.011, 0.05, iron, 6, -0.064, yy, -0.172 + (yy - 0.42) * 0.13);
+    k.cyl(0.012, 0.012, 0.012, S.steel, 6, 0.04, 0.42, -0.186, [Math.PI / 2 + 0.13, 0, 0]);
+    for (const a of [0.8, 2.4, 3.9, 5.5]) {
+      k.cyl(0.03, 0.03, 0.008, S.steel, 10, Math.sin(a) * 0.23, 0.13, Math.cos(a) * 0.23);
+      k.cyl(0.02, 0.02, 0.028, S.darkSteel, 6, Math.sin(a) * 0.23, 0.138, Math.cos(a) * 0.23);
+      k.cyl(0.008, 0.008, 0.02, S.steel, 6, Math.sin(a) * 0.23, 0.166, Math.cos(a) * 0.23);
+    }
+    k.box(0.05, 0.09, 0.006, { color: 0xc7cbcd, rough: 0.35, metal: 0.6, grime: 0.8 }, 0, 1.75, -0.098);
+    k.box(0.036, 0.012, 0.004, { color: 0x1d1f20, rough: 0.6, grime: 0 }, 0, 1.77, -0.102);
+    k.box(0.036, 0.012, 0.004, { color: 0x1d1f20, rough: 0.6, grime: 0 }, 0, 1.73, -0.102);
   }
   // fluted shaft
   if (lod === 0) {

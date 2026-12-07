@@ -154,19 +154,19 @@ if (pStone > 0.5) {
   float g2 = pNoise3(gp * 0.83 + 17.3);
   float g3 = pNoise3(gp * 0.6 + 41.9);
   float cloud = pNoise3(vObj * 2.3 + 5.0) * 0.6 + pNoise3(vObj * 9.0) * 0.4;
-  pMica = smoothstep(0.6, 0.68, g1) * gA;
+  pMica = smoothstep(0.63, 0.7, g1) * gA;
   float spar = smoothstep(0.62, 0.7, g2) * gA;
   float warm = smoothstep(0.66, 0.72, g3) * gA;
   vec3 c = diffuseColor.rgb * (0.95 + cloud * 0.1);
   c *= mix(1.0, 0.96, 1.0 - gA); // keep the mean tone when grain fades
-  c = mix(c, c * vec3(0.3, 0.3, 0.32), pMica * 0.75);
-  c = mix(c, min(c * 1.3 + vec3(0.06), vec3(1.0)), spar * 0.8);
+  c = mix(c, c * vec3(0.42, 0.42, 0.44), pMica * 0.55);
+  c = mix(c, min(c * 1.2 + vec3(0.04), vec3(1.0)), spar * 0.55);
   c = mix(c, c * vec3(1.12, 0.98, 0.9), warm * 0.6);
   // coarser fleck band so the stone still reads speckled at mid range
   vec3 gq = vObj * 46.0;
   float gB = clamp(1.6 - length(fwidth(gq)) * 0.9, 0.0, 1.0);
   float m2 = smoothstep(0.64, 0.7, pNoise3(gq + 3.1)) * gB * (1.0 - gA * 0.6);
-  c = mix(c, c * 0.55, m2 * 0.3);
+  c = mix(c, c * 0.62, m2 * 0.2);
   pGrain = (pMica - spar * 0.5) * 0.5 + g2 * 0.25 + cloud * 0.25;
   if (pMason > 0.5) {
     // ashlar courses on vertical faces: staggered blocks, tinted per block, recessed joints
@@ -202,7 +202,7 @@ float pCh = vSurf.z;`,
 {
   float bumpFade = (1.0 - smoothstep(4.0, 22.0, length(vViewPosition))) * max(grime, pStone * 0.8);
   if (bumpFade > 0.01) {
-    float h = mix(pNoise3(vObj * 85.0) * 0.6 + pn2 * 0.4, pGrain * 0.55, pStone);
+    float h = mix(pNoise3(vObj * 85.0) * 0.6 + pn2 * 0.4, pGrain * 0.3, pStone);
     vec3 vSigmaX = normalize(dFdx(-vViewPosition));
     vec3 vSigmaY = normalize(dFdy(-vViewPosition));
     vec3 R1 = cross(vSigmaY, normal);
