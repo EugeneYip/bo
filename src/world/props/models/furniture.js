@@ -142,10 +142,26 @@ export function buildCompactor(lod = 0, recycle = false) {
     k.add(new THREE.CylinderGeometry(0.016, 0.016, w - 0.1, 8).rotateZ(Math.PI / 2), S.darkSteel, T(0, h + 0.06 - (d / 2) * sn, d / 2 + 0.03));
     for (const ux of [-0.2, 0.2]) k.box(0.07, 0.04, 0.03, S.darkSteel, ux, h + 0.03 - (d / 2) * sn, d / 2 + 0.02);
   }
-  // hopper door with pull handle
-  k.box(w - 0.12, 0.34, 0.03, { ...dark, color: recycle ? 0x234f86 : 0x26352c }, 0, 0.88, -d / 2 - 0.012);
+  // hopper door with pull handle, set in a dark shadow gap so the opening reads; a black mouth
+  // under the handle where the door stands a little open
+  k.box(w - 0.1, 0.38, 0.02, { color: 0x0c0f0d, rough: 0.9, metal: 0, grime: 0 }, 0, 0.88, -d / 2 - 0.004);
+  k.box(w - 0.13, 0.35, 0.03, { ...dark, color: recycle ? 0x234f86 : 0x26352c }, 0, 0.88, -d / 2 - 0.014);
   k.box(0.34, 0.035, 0.05, S.steel, 0, 1.03, -d / 2 - 0.035);
-  if (hi) for (const ux of [-0.15, 0.15]) k.box(0.025, 0.035, 0.05, S.steel, ux, 1.015, -d / 2 - 0.03);
+  if (hi) {
+    for (const ux of [-0.15, 0.15]) k.box(0.025, 0.035, 0.05, S.steel, ux, 1.015, -d / 2 - 0.03);
+    k.box(w - 0.2, 0.025, 0.01, { color: 0x050606, rough: 1, metal: 0, grime: 0 }, 0, 1.065, -d / 2 - 0.03, [0.6, 0, 0]);
+    // decals: a white instruction band with pictograms on both sides, a sticker, scuffed corners
+    for (const sx of [-1, 1]) {
+      const x = sx * (w / 2 + 0.013);
+      k.box(0.004, 0.11, d - 0.24, white, x, 1.06, 0);
+      for (let i = 0; i < 4; i++) k.box(0.004, 0.05, 0.05, { color: i % 2 ? 0x2a2c2b : (recycle ? 0x2c62a4 : 0x2d5a3f), rough: 0.5, grime: 0 }, x + sx * 0.002, 1.06, -0.15 + i * 0.1);
+      k.box(0.004, 0.012, d - 0.3, { color: 0x3a3c3b, rough: 0.5, grime: 0 }, x + sx * 0.002, 1.03, 0);
+      k.box(0.004, 0.09, 0.07, { color: sx > 0 ? 0xe9d23a : 0xd8dcd8, rough: 0.4, grime: 0.4 }, x, 0.4, sx * 0.12, [sx * 0.15, 0, 0]);
+      for (const zz of [-1, 1]) k.box(0.006, 0.1, 0.02, { color: 0x9aa09c, rough: 0.5, metal: 0.6, grime: 0.6 }, x - sx * 0.002, 0.17, zz * (d / 2 - 0.03));
+    }
+    // a scrawled tag on the back door
+    for (const [ux, uy, a, L] of [[-0.12, 0.72, 0.5, 0.16], [-0.04, 0.75, -0.7, 0.12], [0.05, 0.71, 0.3, 0.18], [0.12, 0.76, -1.1, 0.1]]) k.box(L, 0.014, 0.004, { color: 0x15161a, rough: 0.6, grime: 0 }, ux, uy, d / 2 + 0.012, [0, 0, a]);
+  }
   return k.build();
 }
 
@@ -167,8 +183,8 @@ export function buildBench(lod = 0) {
       k.sphere(0.035, ironS, 8, 6, x, 0.67, -0.22);
     }
   }
-  // seat slats
-  const slat = S.wood;
+  // seat slats: weathered oak, lighter on the sat-on tops (reads at park distance)
+  const slat = surf(S.wood, { color: 0x9a7450, rough: 0.7, grime: 1.1 });
   const n = lod === 0 ? 5 : 3;
   for (let i = 0; i < n; i++) {
     const z = -0.24 + (i * 0.44) / (n - 1);

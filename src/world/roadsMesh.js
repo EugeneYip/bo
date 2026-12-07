@@ -393,13 +393,17 @@ export function buildStreets(g, blocksData, bat, { districtAt, mats, quality }) 
         if (sw >= 2.4 && matKey !== 'grass' && !parkProps.some((pp) => pointInPoly(ox, oz, pp))) {
           const fp = ss.map((sv) => lerpAt(propL, locate(e.cum, sv)));
           edging(curbB(midPt.x, midPt.z), fp, fp.map(() => CURB), -side, 0.42, 0.016);
+          // dirt and splash-back collected along the plinth, fading out over the walk
+          const gl = offsetPolylineMiter(e.pts, side * (hw + sw - 0.42), 3);
+          bleedStrip(bat, ss.map((sv) => lerpAt(gl, locate(e.cum, sv))), ss.map(() => CURB + 0.001), -side, 0.45, 0.5, true);
+        } else if (matKey !== 'grass') {
+          bleedStrip(bat, ss.map((sv) => lerpAt(propL, locate(e.cum, sv))), ss.map(() => CURB), -side, 0.38, 0.45, true);
         }
       }
       info.strips.push({ edge: e.id, side, s0, s1, sw, hw, mat: matKey });
       // granite curb (face, bevel, top) + concrete gutter pan
       curbProfile(curbB(midPt.x, midPt.z), curbPts, curbYs, topPts, topYs, -side, ss);
       gutterStrip(bat.get('gutter', midPt.x, midPt.z), curbPts, -side, ss);
-      leafScatter(bat, curbPts, curbPts.map(() => 0), -side, `gl-${e.id}-${side}`, { dens: quality.propDensity ?? 1 });
       info.curbLines.push(curbPts);
       // curb-inlet drains in the gutter every ~36 m
       if (e.type !== 'lane') {
@@ -537,8 +541,6 @@ export function buildStreets(g, blocksData, bat, { districtAt, mats, quality }) 
     const py = pl.map(() => CURB + 0.004);
     bleedStrip(bat, pl, py, 1, 0.45, 0.36, true);
     bleedStrip(bat, pr, py, -1, 0.45, 0.36, true);
-    leafScatter(bat, pl, py, 1, `ml-${e.id}-L`, { every: [2.5, 7], off: 0.22, p: 0.6, dens: quality.propDensity ?? 1 });
-    leafScatter(bat, pr, py, -1, `ml-${e.id}-R`, { every: [2.5, 7], off: 0.22, p: 0.6, dens: quality.propDensity ?? 1 });
     e.mall = { a0, a1, half, path: pw };
   }
 
@@ -621,7 +623,7 @@ export function buildStreets(g, blocksData, bat, { districtAt, mats, quality }) 
           for (let x = x0 + 0.45; x < x1 - 0.3; x += 1.2) {
             if (M && Math.abs(x) < M / 2 + 0.3) continue;
             const wd = lanesC.reduce((m, o) => Math.min(m, Math.abs(Math.abs(x - o) - 0.9)), 9);
-            const al = W[3] * (0.8 + hash2(e.id, Math.round(x * 10), 31) * 0.2) - 0.3 * Math.exp(-((wd / 0.45) ** 2));
+            const al = W[3] * (0.8 + hash2(e.id, Math.round(x * 10), 31) * 0.2) - 0.55 * Math.exp(-((wd / 0.5) ** 2));
             markRect(mb, f, x, 0, 0.6, cw - 0.7, [W[0], W[1], W[2], al]);
           }
         }
@@ -647,14 +649,6 @@ export function buildStreets(g, blocksData, bat, { districtAt, mats, quality }) 
           }
           if (a !== null && a !== undefined) {
             markRect(mb, f, (a + c) / 2, 0, c - a, 0.45, W);
-            // darker, tire-polished wheel paths where traffic brakes for the bar
-            const zz = zs + dirIn * 7;
-            if (zz - 6 > s0 && zz + 6 < s1 && Math.max(edgeFrame(e, zz - 6).y, edgeFrame(e, zz + 6).y) < 0.05) {
-              const fo = edgeFrame(e, zz);
-              for (const o of [...lay.fwd, ...lay.back].filter((q) => q >= Math.min(a, c) && q <= Math.max(a, c))) {
-                for (const wp of [-0.85, 0.85]) decalRect(bat.get('decal:under', fo.x, fo.z, 'decal'), fo, o + wp, 0, 0.6, 12, DECAL.stain, [1, 1, 1, 0.5], 1);
-              }
-            }
           }
           if (node.signal && a !== null && a !== undefined) {
             const nr = new RNG(`oil-${e.id}-${end}`);
@@ -663,7 +657,7 @@ export function buildStreets(g, blocksData, bat, { districtAt, mats, quality }) 
                 const zz = zs + dirIn * nr.float(1.5, 26);
                 if (zz <= s0 || zz >= s1) continue;
                 const fo = edgeFrame(e, zz);
-                decalRect(bat.get('decal:under', fo.x, fo.z, 'decal'), fo, o + nr.float(-0.3, 0.3), 0, nr.float(0.7, 1.25), nr.float(1.2, 2.6), DECAL.stain, [1, 1, 1, nr.float(0.5, 0.9)], 1, nr.float(-0.4, 0.4));
+                decalRect(bat.get('decal:under', fo.x, fo.z, 'decal'), fo, o + nr.float(-0.3, 0.3), 0, nr.float(0.7, 1.25), nr.float(1.2, 2.6), DECAL.stain, [1, 1, 1, nr.float(0.3, 0.55)], 1, nr.float(-0.4, 0.4));
               }
             }
           }
@@ -722,32 +716,24 @@ export function buildStreets(g, blocksData, bat, { districtAt, mats, quality }) 
     const lay = e.layout || laneLayout(e);
     const lanesOff = [...lay.fwd, ...lay.back];
     if (e.surface !== 'cobble' && lanesOff.length) {
-      for (let s = s0 + rng.float(4, 18); s < s1; s += rng.float(16, 38) / dens) {
+      for (let s = s0 + rng.float(3, 12); s < s1; s += rng.float(10, 24) / dens) {
         const f = edgeFrame(e, s);
         const off = rng.pick(lanesOff) + rng.float(-0.6, 0.6);
         decalRect(bat.get('decal:over', f.x, f.z, 'decal'), { ...f, y: f.y }, off, 0, 0.8, 0.8, DECAL.manhole, [1, 1, 1, 1], 1, rng.float(0, 6.28));
       }
       // small water / gas valve covers near the curb lanes
-      for (let s = s0 + rng.float(3, 12); s < s1; s += rng.float(9, 24) / dens) {
+      for (let s = s0 + rng.float(3, 9); s < s1; s += rng.float(7, 16) / dens) {
         const f = edgeFrame(e, s);
         const side = rng.bool() ? 1 : -1;
         decalRect(bat.get('decal:over', f.x, f.z, 'decal'), f, side * (e.width / 2 - rng.float(0.9, 2.2)), 0, 0.34, 0.34, DECAL.manhole, [0.9, 0.9, 0.9, 1], 1, rng.float(0, 6.28));
       }
       // utility patches (under the paint)
-      for (let s = s0 + rng.float(0, 14); s < s1; s += rng.float(11, 30) / dens) {
+      for (let s = s0 + rng.float(0, 9); s < s1; s += rng.float(7, 18) / dens) {
         const f = edgeFrame(e, s);
         const w = rng.float(1.2, Math.min(4, e.width * 0.4)), l = rng.float(1.5, 6);
         const off = rng.float(-e.width / 2 + w / 2, e.width / 2 - w / 2);
         const t = rng.bool(0.5) ? rng.float(0.8, 0.9) : rng.float(1.1, 1.26); // fresh dark or sun-bleached old
         decalRect(bat.get('decal:under', f.x, f.z, 'decal'), f, off, 0, w, l, rng.bool() ? DECAL.patch : DECAL.patch2, [t, t, t * 0.98, rng.float(0.85, 1)], 1);
-      }
-      // utility trench patches: long narrow strips along a lane
-      for (let s = s0 + rng.float(10, 50); s < s1 - 6; s += rng.float(40, 90) / dens) {
-        const l = Math.min(rng.float(8, 28), s1 - s - 2);
-        const f = edgeFrame(e, s + l / 2);
-        const off = rng.pick(lanesOff) + rng.float(-1.2, 1.2);
-        const t = rng.bool(0.5) ? rng.float(0.82, 0.92) : rng.float(1.08, 1.22);
-        decalRect(bat.get('decal:under', f.x, f.z, 'decal'), f, off, 0, rng.float(0.7, 1.1), l, rng.bool() ? DECAL.patch : DECAL.patch2, [t, t, t * 0.98, 0.95], 1);
       }
       // oil stains in parking lanes
       if (e.parking) {

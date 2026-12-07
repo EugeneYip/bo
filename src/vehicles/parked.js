@@ -62,6 +62,19 @@ export function createParked(ctx, vs) {
     if (v.camera) keepClear.push([v.camera.pos[0], v.camera.pos[2], 4.5]);
   }
   const nearView = (x, z) => keepClear.some(([vx, vz, r]) => Math.abs(vx - x) < r && Math.abs(vz - z) < r && Math.hypot(vx - x, vz - z) < r);
+  // any fixed camera (views, probes), set up live: circles on the lens and beside it, where a wide lens
+  // stretches a car at the frame edge into an apparent diagonal, and along the line to a close subject
+  const lensPts = [];
+  let lensKey = '';
+  const inLens = (x, z, L) => lensPts.some(([lx, lz, r]) => Math.hypot(x - lx, z - lz) < r + L * 0.45);
+  const setLens = (ov) => {
+    lensPts.length = 0;
+    if (!ov || !ov.pos) return;
+    const [px, , pz] = ov.pos, t = ov.target || ov.pos;
+    const td = Math.hypot(t[0] - px, t[2] - pz), fx = td ? (t[0] - px) / td : 0, fz = td ? (t[2] - pz) / td : 0;
+    lensPts.push([px, pz, 3.5], [px + fx * 4, pz + fz * 4, 5]);
+    if (td < 30) for (let s = 7; s <= td + 2; s += 2.5) lensPts.push([px + fx * s, pz + fz * s, 1.6]);
+  };
   const overlaps = (x, z, L) => {
     const cx = Math.floor(x / CELL), cz = Math.floor(z / CELL);
     for (let i = cx - 1; i <= cx + 1; i++) for (let j = cz - 1; j <= cz + 1; j++) {
@@ -108,6 +121,14 @@ export function createParked(ctx, vs) {
         if (hit(o.x, o.z, o.r) || hit(o.x2, o.z2, o.r) || hit((o.x + o.x2) / 2, (o.z + o.z2) / 2, o.r)) return true;
       } else if (hit(o.x, o.z, o.r || 0.2)) return true;
     }
+    // solid props (meters, posts, racks, cones) sampled over the footprint: nothing may stand
+    // inside the body (a meter must never spear through a hood)
+    if (typeof props.solidAt === 'function') {
+      const hl = L / 2 + 0.1, hw = 1.0;
+      for (let a = -1; a <= 1; a += 0.5) {
+        for (const b of [-1, 0, 1]) if (props.solidAt(x + tx * hl * a - tz * hw * b, z + tz * hl * a + tx * hw * b)) return true;
+      }
+    }
     return false;
   };
   const okSpot = (x, z, tx, tz, L) => {
@@ -116,7 +137,9 @@ export function createParked(ctx, vs) {
     if (!onRoad(x, z)) return false;
     for (const [a, b] of [[1, 1], [1, -1], [-1, 1], [-1, -1]]) if (!onRoad(x + tx * hl * a - tz * hw * b, z + tz * hl * a + tx * hw * b)) return false;
     if (hydrantNear(x, z) || isWater(x, z) || nearView(x, z) || overlaps(x, z, L)) return false;
+    // street-props no-parking circles (hydrants, bus stops, docks, cafe kerbs, every roadwork zone)
     if (props && typeof props.parkingBlocked === 'function' && props.parkingBlocked(x, z, L / 2)) return false;
+    // and static obstacles / solid props under the footprint
     return !propHit(x, z, tx, tz, L);
   };
 
@@ -280,6 +303,13 @@ export function createParked(ctx, vs) {
       const ov = ctx.cameraOverride;
       const f = ov ? { x: ov.pos[0], z: ov.pos[2] } : vs.current || (ctx.player?.active ? ctx.player.position : null) || ctx.focus || ctx.engine.camera.position;
       const jumped = !lastF || Math.hypot(f.x - lastF.x, f.z - lastF.z) > 60;
+      const lk = ov && ov.pos ? ov.pos.join(',') + (ov.target ? '>' + ov.target.join(',') : '') : '';
+      if (lk !== lensKey) {
+        // the camera was just set up: the frame is new, so clearing its lens is never a visible pop
+        lensKey = lk;
+        setLens(ov);
+        if (lensPts.length) for (const car of [...live]) if (inLens(car.x, car.z, car.spec.L)) despawn(car);
+      }
       lastF = { x: f.x, z: f.z };
       if (timer > 0 && !force && !jumped) return;
       timer = 0.35;
@@ -321,6 +351,7 @@ export function createParked(ctx, vs) {
       for (const [d, s] of cands) {
         if (live.size >= cap) break;
         if (pv && Math.hypot(s.x - pv.x, s.z - pv.z) < 7) continue;
+        if (lensPts.length && inLens(s.x, s.z, TYPES[s.type].L)) continue;
         // slots are picked up just beyond R (fully dissolved) and fade in as they near; inside the band
         // a slot appears only while still dissolved (>=99.7% at 0.99R), or out of view
         if (!jumped && d < R * 0.99 && vs.visibleAt && vs.visibleAt(s.x, s.z, TYPES[s.type].L)) continue;
