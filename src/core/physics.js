@@ -22,7 +22,45 @@ export async function initPhysics() {
   await RAPIER.init();
   const world = new RAPIER.World({ x: 0, y: -9.81, z: 0 });
   world.timestep = 1 / 60;
+  trimStepBookkeeping(world);
   return { RAPIER, world };
+}
+
+/**
+ * [perf] Rapier 0.21's World.step() ends with mapNewSoftBodies(), which re-syncs the JS-side body /
+ * collider maps by walking EVERY rigid body and collider through wasm->JS callbacks and building a
+ * getAll() array of each set, every step. With the city's ~5.3k fixed bodies and ~9.1k colliders
+ * that was 3.0 of the 3.6 ms per step and ~80 MB/s of garbage (GC pauses, >200 ms steps).
+ * RigidBodySet.remove() also rescans every collider after each removal.
+ *
+ * The JS maps are already kept in sync by createRigidBody / createCollider / removeRigidBody /
+ * removeCollider (each maps or unmaps its own handles, and removing a body unmaps its colliders and
+ * joints explicitly). Nothing here creates objects inside the wasm step (no soft bodies, snapshots or
+ * deserialisation), so the per-step walk finds nothing. It is kept as a safety net every 600 steps
+ * (10 s), and on demand via world.resyncMaps().
+ */
+function trimStepBookkeeping(world) {
+  const cols = world.colliders;
+  if (typeof world.mapNewSoftBodies !== 'function' || typeof cols?.unmapRemovedColliders !== 'function') return; // other Rapier versions: leave as is
+  const fullSync = world.mapNewSoftBodies; // prototype method (World.step is its only caller)
+  const noop = () => {};
+  let steps = 0;
+  const resync = () => {
+    delete cols.unmapRemovedColliders; // back to the prototype's full scan for this one pass
+    try {
+      fullSync.call(world);
+    } finally {
+      cols.unmapRemovedColliders = noop;
+    }
+  };
+  cols.unmapRemovedColliders = noop; // redundant after RigidBodySet.remove() unmapped the body's colliders
+  world.mapNewSoftBodies = () => {
+    if (++steps >= 600) {
+      steps = 0;
+      resync();
+    }
+  };
+  world.resyncMaps = resync;
 }
 
 export function getRapier() {

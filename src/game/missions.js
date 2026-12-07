@@ -62,7 +62,10 @@ export function createMissionDirector(game, defs) {
       // story characters in place before the first step (e.g. Dot waiting by the Frog Pond)
       for (const c of def.cast || []) {
         const at = resolve(c.at, game, run);
-        if (at) game.cast?.claim(c.id, { ...at, heading: c.heading ?? at.heading ?? 0, act: c.act });
+        if (!at) continue;
+        const h = game.cast?.claim(c.id, { ...at, heading: c.heading ?? at.heading ?? 0, act: c.act });
+        // a name tag over the character (fades out past ~40 m) so "meet Dot" has someone to find
+        if (h && c.name) (run.castMarks ||= []).push(markers.add({ x: at.x, z: at.z, y: (h.position?.y ?? 0) + 0.15, iconHeight: 1.85, nametag: true, label: c.name, color: def.color || '#ffb547', kind: 'npc', ring: false, beam: false, minimap: false, ...(typeof ctx.ui?.setObjectiveTarget === 'function' ? { maxDistance: 7.5, fadeRange: 1.5 } : { maxDistance: 40 }) }));
       }
       ctx.events.emit('mission:start', run);
       gotoStep(opts.step || 0, opts);
@@ -70,8 +73,8 @@ export function createMissionDirector(game, defs) {
       return run;
     },
     /** Jump straight to a step (debug / capture views). */
-    debugStart(id, step = 0) {
-      return director.start(id, { step, silent: true, debug: true });
+    debugStart(id, step = 0, seed) {
+      return director.start(id, { step, silent: true, debug: true, seed });
     },
     completeStep() {
       if (run) nextStep();
@@ -113,6 +116,7 @@ export function createMissionDirector(game, defs) {
         const imp = Number(data?.impulse ?? data?.strength);
         const dv = Number(data?.intensity ?? data?.relativeSpeed) || (Number.isFinite(imp) ? (imp > 100 ? imp / (data?.mass || 1200) : imp / 4) : Number(data?.speed) * 0.4 || 4);
         if (data?.other === 'prop') return; // hydrants and signs are not worth a ruined cannoli
+        if (run.t < (run.noDamageUntil || 0)) return; // a capture view's rolling start settling in
         const add = Math.min(0.45, Math.max(0, (dv - 1) / 12));
         if (add > 0.01) {
           run.damage = Math.min(1, run.damage + add);
@@ -270,6 +274,7 @@ export function createMissionDirector(game, defs) {
     if (!run) return;
     if (run.step) exitStep(run.step);
     for (const c of run.def.cast || []) game.cast?.release(c.id);
+    for (const m of run.castMarks || []) m.remove();
     run.def.cleanup?.(game, run);
     run = null;
     hud.timer(null);
@@ -312,7 +317,7 @@ export function createMissionDirector(game, defs) {
       badge: typeof ctx.ui?.setObjectiveTarget !== 'function', ...extra,
     });
     run.marks.push(m);
-    game.setWaypoint({ x: at.x, z: at.z, label: m.label, color: m.color });
+    game.setWaypoint({ x: at.x, z: at.z, label: m.label, color: m.color, person: step.icon === 'person' });
     return m;
   }
 
@@ -349,7 +354,7 @@ export function createMissionDirector(game, defs) {
           const npc = run.data.npc;
           const c = (run.data.conv = game.canConverse(npc, step.npc.range || 6));
           director.talkTarget = { name: npc.name, x: npc.x, y: npc.y ?? 0, z: npc.z, inRange: c === 'ok' };
-          game.requestPrompt(c === 'ok' ? ['F', `Talk to ${npc.name}`, 'mission'] : null, 'mission');
+          game.requestPrompt(c === 'ok' ? ['F', `Talk to ${npc.name}`, 'mission', { x: npc.x, y: (npc.y ?? 0) + 2.1, z: npc.z }] : null, 'mission');
           if (c !== 'ok') {
             run.data.ready = 0;
             return false;
@@ -566,7 +571,7 @@ export function createMissionDirector(game, defs) {
     // distance readout; the minimap still gets a pin for the next gate
     if (!run.data.start) run.data.start = { x: game.pos().x, z: game.pos().z };
     const at = (k) => (k < 0 ? run.data.start : pts[k]);
-    const hw = Math.min(step.radius || 10, 9);
+    const hw = step.gateHalfWidth || Math.min(step.radius || 10, 9);
     const label = (k) => (k === pts.length - 1 ? 'FINISH' : `CHECKPOINT  ${k + 1} / ${pts.length}`);
     const gateAt = (k) => {
       const nx = pts[k + 1] || pts[k], pv = at(k - 1);
