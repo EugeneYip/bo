@@ -140,8 +140,7 @@ class BaseBuffer {
     g.setAttribute('uv', new THREE.BufferAttribute(this.uv.out(), 2));
     g.setAttribute('aCell', new THREE.BufferAttribute(this.cellA.out(), 1));
     g.setIndex(new THREE.BufferAttribute(this.idx.out(), 1));
-    g.computeBoundingSphere();
-    g.computeBoundingBox();
+    setBounds(g, true);
     return g;
   }
 }
@@ -543,9 +542,42 @@ export class ProxyBuffer {
     g.setAttribute('position', new THREE.BufferAttribute(this.pos.out(), 3));
     g.setAttribute('aCell', new THREE.BufferAttribute(this.cellA.out(), 1));
     g.setIndex(new THREE.BufferAttribute(this.idx.out(), 1));
-    g.computeBoundingSphere();
+    setBounds(g, false);
     return g;
   }
+}
+
+/**
+ * [perf] g.computeBoundingSphere() (+ computeBoundingBox()) in one tight pass pair over the position
+ * array: three walks the attribute three times through Vector3/Box3 calls, ~50 ms for a fine LOD0
+ * cell on a loaded machine (measured as one frame's stall while driving). Same operations in the
+ * same order (Math.min/max, center = (min + max) * 0.5, radius = sqrt(max squared distance)), so the
+ * results are bit-identical to three's.
+ */
+function setBounds(g, withBox) {
+  const a = g.attributes.position.array, n = g.attributes.position.count * 3;
+  let x0 = Infinity, y0 = Infinity, z0 = Infinity, x1 = -Infinity, y1 = -Infinity, z1 = -Infinity;
+  for (let i = 0; i < n; i += 3) {
+    const x = a[i], y = a[i + 1], z = a[i + 2];
+    x0 = Math.min(x0, x);
+    y0 = Math.min(y0, y);
+    z0 = Math.min(z0, z);
+    x1 = Math.max(x1, x);
+    y1 = Math.max(y1, y);
+    z1 = Math.max(z1, z);
+  }
+  const box = new THREE.Box3(new THREE.Vector3(x0, y0, z0), new THREE.Vector3(x1, y1, z1));
+  const sph = new THREE.Sphere();
+  const c = box.getCenter(sph.center);
+  const cx = c.x, cy = c.y, cz = c.z;
+  let r2 = 0;
+  for (let i = 0; i < n; i += 3) {
+    const dx = cx - a[i], dy = cy - a[i + 1], dz = cz - a[i + 2];
+    r2 = Math.max(r2, dx * dx + dy * dy + dz * dz);
+  }
+  sph.radius = Math.sqrt(r2);
+  g.boundingSphere = sph;
+  if (withBox) g.boundingBox = box;
 }
 
 const _P = new Float32Array(12);
