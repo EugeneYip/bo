@@ -157,7 +157,7 @@ vec3 alb = texA.rgb;
 if (roughStone) {
   // pull the scan's high-frequency contrast toward its own mean tone (dressed stone, not gravel)
   vec3 mA = textureLod(uPhotoA, vec3(tUv, pl), 6.0).rgb;
-  alb = mix(mA, alb, vLayer < 1.5 ? 0.55 : 0.7);
+  alb = mix(mA, alb, vLayer < 1.5 ? 0.42 : 0.65);
 }
 float bLum = dot(alb, vec3(0.299, 0.587, 0.114));
 alb = mix(alb, vec3(bLum) * 1.35, vMatP.y);
@@ -249,7 +249,7 @@ roughnessFactor = mix(roughnessFactor, 0.14, uWet * 0.85);`,
   // brick: stronger relief so raked mortar joints read as grooves in raking light
   // (eased off with distance, where the boosted relief only sparkles)
   if (brickL) mapN.xy *= mix(1.9, 0.9, smoothstep(0.012, 0.05, length(fwidth(vTexUv))));
-  else if (vLayer > 0.5 && vLayer < 2.5) mapN.xy *= 0.7;
+  else if (vLayer > 0.5 && vLayer < 2.5) mapN.xy *= mix(0.75, 0.35, smoothstep(0.02, 0.08, length(fwidth(vTexUv))));
   mapN.z = sqrt(max(0.0, 1.0 - dot(mapN.xy, mapN.xy)));
   mat3 btbn = bTangentFrame(-vViewPosition, normal, vTexUv);
   normal = normalize(btbn * mapN);
@@ -954,24 +954,39 @@ const WINDOW_FRAG_MAIN = /* glsl */ `
   envC = textureLod(envMap, envMapRotation * R, roughnessToMip(office ? 0.02 : 0.05)).rgb * envMapIntensity;
 #endif
   vec3 refl = envC;
-  // the street canyon: buildings across the street fill the lower part of the reflection
-  float az = atan(R.x, R.z);
-  // the opposite street wall is roughly one street width away, farther along a grazing ray
-  float cosA = max(dot(R.xz / hl, normalize(N.xz + vec2(1e-5))), 0.12);
-  float elev = (vWin2.x - vWPos.y) * cosA / 15.0;
-  float colId = floor(az * 7.0 + seed * 0.13);
-  float ch = wh(vec2(colId, 3.1));
-  float skyline = elev * (0.55 + 0.9 * ch);
-  if (tanUp < skyline) {
-    vec3 fac = ch < 0.4 ? vec3(0.3, 0.16, 0.11) : (ch < 0.72 ? vec3(0.52, 0.47, 0.41) : vec3(0.22, 0.27, 0.32));
-    float sc = 16.0 + 20.0 * wh(vec2(colId, 7.7));
-    vec2 fu = vec2(az * sc, tanUp * sc * 1.25);
-    float wpat = step(0.42, fract(fu.x)) * step(0.32, fract(fu.y));
-    vec3 facN = mix(vec3(dot(fac, vec3(0.333))), fac, 0.45);
-    float wk = (shop ? 0.32 : 0.55) * (1.0 - farN);
-    vec3 b = facN * (0.12 + 0.75 * uDayLight) * mix(1.0, 0.45, wpat * wk);
-    b += wpat * wk * uNight * vec3(1.0, 0.7, 0.4) * 0.6 * step(0.62, wh(floor(fu) + colId));
-    refl = mix(envC, b, smoothstep(skyline, skyline - 0.05, tanUp) * 0.9);
+  // the street canyon: the reflected ray is traced to an opposite street wall one street width away,
+  // so the buildings, windows and shopfronts across the street appear in the glass with the right
+  // perspective (strongly compressed along a grazing ray)
+  {
+    vec2 Nh = normalize(N.xz + vec2(1e-5));
+    vec2 Rh = R.xz / hl;
+    vec2 Th = vec2(Nh.y, -Nh.x);
+    float Dw = 15.0 / max(dot(Rh, Nh), 0.08);
+    float along = dot(vWPos.xz + Rh * Dw, Th);
+    float hgt = vWPos.y + tanUp * Dw;
+    float colId = floor(along / 9.0);
+    float ch = wh(vec2(colId, 3.1));
+    float Hop = max(vWin2.x, 6.0) * (0.55 + 0.9 * ch);
+    float aw = fwidth(along) + fwidth(hgt);
+    float wk = (1.0 - farN) * (1.0 - smoothstep(0.6, 2.5, aw));
+    if (hgt < Hop) {
+      vec3 fac = ch < 0.4 ? vec3(0.3, 0.16, 0.11) : (ch < 0.72 ? vec3(0.52, 0.47, 0.41) : vec3(0.22, 0.27, 0.32));
+      vec3 facN = mix(vec3(dot(fac, vec3(0.333))), fac, 0.45);
+      vec2 fu = vec2(along / (2.2 + 0.8 * ch), hgt / 3.4);
+      float wpat = step(0.45, fract(fu.x)) * step(0.35, fract(fu.y));
+      float wpk = (shop ? 0.4 : 0.55) * wk;
+      vec3 b = facN * (0.12 + 0.75 * uDayLight) * mix(1.0, 0.4, wpat * wpk);
+      b += wpat * wpk * uNight * vec3(1.0, 0.7, 0.4) * 0.6 * step(0.62, wh(floor(fu) + colId));
+      if (hgt < 4.2) {
+        // ground floor across the street: dark shop glass, signboards and the odd awning
+        float sk = wh(vec2(floor(along / 4.5 + 0.5 * ch), 5.3));
+        vec3 sf = hgt > 3.2 ? wallPalette(sk) * 0.45 : (sk < 0.3 ? wallPalette(fract(sk * 7.0)) * 0.3 : vec3(0.05, 0.055, 0.06) + 0.05 * uDayLight);
+        b = mix(b, sf * (0.35 + 0.65 * uDayLight), 0.85 * wk);
+      }
+      refl = mix(envC, b, smoothstep(Hop, Hop - 1.5, hgt) * 0.9);
+    }
+    // the street and sidewalk below
+    refl = mix(refl, uGroundRefl, smoothstep(0.3, -0.4, hgt));
   }
   if (R.y < 0.0) refl = mix(refl, uGroundRefl, smoothstep(0.0, -0.25, R.y));
   float cosT = clamp(-dot(V, Np), 0.0, 1.0);
