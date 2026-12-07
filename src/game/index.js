@@ -19,12 +19,14 @@ import { createShops } from './shops.js';
 import { createTransit } from './transit.js';
 import { createCollectibles } from './collectibles.js';
 import { createPatrons } from './patrons.js';
+import { createGates } from './gates.js';
 import { createDiscovery } from './discovery.js';
 import { createAchievements } from './achievements.js';
 import { createRide } from './duckboat.js';
 import { createAudio } from '../audio/audio.js';
 import { fmtMoney } from './geo.js';
 import { GROUP, groups } from '../core/physics.js';
+import { DISTRICTS } from '../world/mapdata.js';
 
 const LOS_GROUPS = groups(GROUP.CAMERA, GROUP.STATIC); // solid architecture blocks line of sight
 
@@ -235,7 +237,44 @@ export function createGameplay(ctx) {
   game.transit = createTransit(game);
   game.collectibles = createCollectibles(game);
   game.discovery = createDiscovery(game);
-  game.patrons = createPatrons(game); // seated café customers (needs ctx.props.seats + ctx.peds)
+  game.patrons = createPatrons(game);
+  game.gates = createGates(ctx); // race checkpoint gates
+  // Story cast: named characters (ctx.peds.spawnNamed) that missions place in the world. A released
+  // character lingers a moment so back-to-back missions with the same person don't make them blink.
+  const castMap = new Map();
+  game.cast = {
+    claim(id, o) {
+      const e = castMap.get(id);
+      try {
+        if (e) {
+          e.linger = -1;
+          e.h.setPosition?.(o.x, o.z, o.heading ?? 0);
+          e.h.setAction?.(o.act || 'none');
+          return e.h;
+        }
+        if (typeof ctx.peds?.spawnNamed !== 'function') return null;
+        const h = ctx.peds.spawnNamed(id, { x: o.x, z: o.z, heading: o.heading ?? 0, act: o.act });
+        if (h) castMap.set(id, { h, linger: -1 });
+        return h || null;
+      } catch (err) {
+        console.warn('[gameplay] cast spawn failed', id, err);
+        return null;
+      }
+    },
+    get: (id) => castMap.get(id)?.h || null,
+    release(id, delay = 2.5) {
+      const e = castMap.get(id);
+      if (e) e.linger = delay;
+    },
+    update(dt) {
+      for (const [id, e] of castMap) {
+        if (e.linger >= 0 && (e.linger -= dt) <= 0) {
+          try { e.h.remove?.(); } catch { /* already gone */ }
+          castMap.delete(id);
+        }
+      }
+    },
+  }; // seated café customers (needs ctx.props.seats + ctx.peds)
   game.director = createMissionDirector(game, MISSIONS);
   game.shops.init();
   markers.setEnabled(!capture); // capture views show markers only when they request gameplay state
@@ -263,21 +302,37 @@ export function createGameplay(ctx) {
     get talkTarget() {
       return game.director.talkTarget;
     },
+    /** True while big title cards would get in the way: a race or timed step is running, or the
+     *  player is driving faster than ~25 mph. The UI should skip "Now entering" banners then. */
+    get quietBanners() {
+      const r = game.director.active;
+      return !!(r && (r.raceClock != null || r.timer)) || (game.inVehicle() && game.speed() > 11);
+    },
     get activeInfo() {
       const r = game.director.active;
-      return r && { id: r.def.id, title: r.def.title, step: r.stepIndex, type: r.step?.type, objective: r.lastObj, timeLeft: r.timer?.left ?? null };
+      return r && { id: r.def.id, title: r.def.title, step: r.stepIndex, type: r.step?.type, objective: r.lastObj,
+        // races report the time left before the fail-after cutoff, so the UI keeps title cards off the race HUD
+        timeLeft: r.timer?.left ?? (r.raceClock != null && r.step?.failAfter ? Math.max(0, r.step.failAfter - r.raceClock) : null) };
     },
     list: MISSIONS,
     /** Mission list for the UI layer's Missions panel. */
+    // Canonical copy for mission cards: every string comes from the mission definitions in story.js.
     get catalog() {
       return MISSIONS.map((m) => {
         const st = game.director.state(m.id);
+        const first = m.steps.find((s) => typeof s.objective === 'string');
         return {
-          id: m.id, title: m.title, district: m.tag || 'Story', desc: m.summary || '',
+          id: m.id, title: m.title, district: m.tag || 'Story', kind: m.repeatable || m.tag === 'Side job' ? 'job' : 'story',
+          desc: m.summary || '', description: m.summary || '', giver: m.giver || null, objective: first?.objective || '',
           reward: typeof m.reward === 'number' ? m.reward : undefined,
           status: st === 'complete' ? 'complete' : st === 'locked' ? 'locked' : 'available',
         };
       });
+    },
+    /** Canonical totals so the UI never hard-codes them. */
+    get counts() {
+      const story = MISSIONS.filter((m) => !(m.repeatable || m.tag === 'Side job')).length;
+      return { story, sideJobs: MISSIONS.length - story, missions: MISSIONS.length, districts: DISTRICTS.length, medallions: game.collectibles.total };
     },
     hasSave: () => store.loadedFromDisk && (store.data.story.completed.length > 0 || !!store.data.story.active || store.data.collectibles.length > 0),
     waypoint: null,
@@ -452,6 +507,8 @@ export function createGameplay(ctx) {
         game.shops.update(dt);
       }
       game.collectibles.update(dt);
+      game.gates.update(dt);
+      game.cast.update(dt);
       game.discovery.update(dt);
       if (game.live) game.patrons.update(dt);
       markers.update(dt);
