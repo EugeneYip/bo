@@ -317,8 +317,14 @@ function pageDriveRun(o) {
     inp.virtual.moveY = thr > 0 ? thr : -brk;
     inp.virtual.moveX = steer;
     // step the simulation (same order as engine.advance, without rendering)
-    for (const sy of E.systems) if (sy.fixedUpdate && !sy.disabled) sy.fixedUpdate(dt, ctx);
-    if (E.physicsStep) E.physicsStep(dt);
+    // (engine._step = fixedUpdate + physics + postPhysics when the engine has it)
+    if (typeof E._step === 'function' && E.fixedDt === dt) E._step(ctx);
+    else {
+      for (const sy of E.systems) if (sy.fixedUpdate && !sy.disabled) sy.fixedUpdate(dt, ctx);
+      if (E.physicsStep) E.physicsStep(dt);
+      for (const sy of E.systems) if (sy.postPhysics && !sy.disabled) sy.postPhysics(dt, ctx);
+    }
+    E.alpha = 1;
     for (const sy of E.systems) if (sy.update && !sy.disabled) sy.update(dt, ctx);
     for (const sy of E.systems) if (sy.lateUpdate && !sy.disabled) sy.lateUpdate(dt, ctx);
     E.time += dt;
