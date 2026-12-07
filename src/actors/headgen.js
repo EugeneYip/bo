@@ -22,6 +22,7 @@ function hairlineY(x, z, style) {
   else y = 0.084 - 0.095 * smoothstep(1.75, 2.6, a); // behind the ear -> nape
   if (style === 'balding') y = Math.max(y, a < 1.9 ? 0.155 - 0.05 * smoothstep(1.2, 1.9, a) : y);
   if (a < 1.3) y -= (0.0045 * Math.max(0, Math.sin(a * 11 + 0.7)) + 0.0025 * Math.max(0, Math.sin(a * 23 + 2.1))) * (1 - smoothstep(0.9, 1.3, a));
+  else if (a > 2.0) y -= (0.009 * Math.max(0, Math.sin(a * 17 + 1.3)) + 0.005 * Math.max(0, Math.sin(a * 31))) * smoothstep(2.0, 2.4, a);
   return y;
 }
 
@@ -68,7 +69,7 @@ export function buildHead(spec, lod = 0) {
   const slit = capsule([-0.021, 0.0115 * S, -0.111 * S], [0.021, 0.0115 * S, -0.111 * S], 0.0016);
   const ears = [ellipsoid(-0.075 * S, 0.066 * S, 0.012 * S, 0.011, 0.03 * S, 0.02 * S, 0, 0.25), ellipsoid(0.075 * S, 0.066 * S, 0.012 * S, 0.011, 0.03 * S, 0.02 * S, 0, -0.25)];
   const concha = [sphere(-0.0838 * S, 0.064 * S, 0.008 * S, 0.0085), sphere(0.0838 * S, 0.064 * S, 0.008 * S, 0.0085)];
-  const neck = rcone([0, -0.215, 0.018], [0, 0.03, 0.022], f ? 0.05 : 0.058, f ? 0.043 : 0.05);
+  const neck = rcone([0, -0.215, 0.018], [0, 0.03, 0.022], f ? 0.056 : 0.066, f ? 0.043 : 0.05);
   const headSkin = (x, y, z) => {
     let d = smin(cranium(x, y, z), face(x, y, z), 0.04);
     d = smin(d, jaw(x, y, z), 0.03);
@@ -86,14 +87,20 @@ export function buildHead(spec, lod = 0) {
     return d;
   };
   const eyeD = (x, y, z) => Math.min(eyes[0](x, y, z), eyes[1](x, y, z));
-  const far = !hero && lod > 0;
+  const far = !hero;
   const skin0 = (x, y, z) => (y < -0.06 && Math.abs(x) < 0.08 ? Math.min(neck(x, y, z), headSkin(x, y, z)) : smin(headSkin(x, y, z), neck(x, y, z), 0.035));
   const skin = far ? (x, y, z) => Math.min(skin0(x, y, z), eyeD(x, y, z) - 0.001) : skin0;
 
   // ---- hair
   const style = spec.hair;
   const top = ellipsoid(0, 0.15 * S, -0.008, 0.068 * S, 0.05 * S, 0.084 * S);
-  const clumpAmp = hero ? 0.0024 : lod === 0 ? 0.0012 : 0;
+  const clumpAmp = hero ? 0.0024 : lod === 0 ? 0.0016 : 0;
+  const lockAmp = hero ? 0.0035 : lod === 0 ? 0.0055 : lod === 1 ? 0.0065 : 0;
+  const locks = (x, y, z) => {
+    if (!lockAmp) return 0;
+    const n = noise3(x * 34 + 3.1, y * 26, z * 34) * 0.7 + noise3(x * 71, y * 60 + 1.7, z * 71) * 0.3;
+    return lockAmp * (0.35 - Math.max(-0.4, n)); // mostly outward bumps, a few dips
+  };
   const clumps = (x, y, z, vertical) => {
     if (!clumpAmp) return 0;
     const u = vertical ? Math.atan2(x, z) * 30 : Math.atan2(x, y - 0.02) * 21;
@@ -103,12 +110,18 @@ export function buildHead(spec, lod = 0) {
   };
   const shell = (o, vertical = false) => (x, y, z) => {
     const taper = smoothstep(0.0, 0.024, y - hairlineY(x, z, style));
-    return smin(cranium(x, y, z), top(x, y, z), 0.04) - o * (0.25 + 0.75 * taper) + clumps(x, y, z, vertical) * taper;
+    return smin(cranium(x, y, z), top(x, y, z), 0.04) - o * (0.25 + 0.75 * taper) + (clumps(x, y, z, vertical) + locks(x, y, z) * Math.min(1, o / 0.009)) * taper;
   };
   const mask = (x, y, z, st = style) => hairlineY(x, z, st) - y;
   const noisy = (x, y, z, amp, fq) => amp * noise3(x * fq, y * fq, z * fq);
   const hairLayers = [];
-  const add = (d, region = REGION.HAIR, mat = MAT.HAIR, extra = {}) => hairLayers.push({ d, region, mat, ...extra });
+  const roots = (x, y, z, res) => {
+    // roots and the hairline read darker; so does hair close to the scalp
+    const up = y - hairlineY(x, z, style);
+    const thick = smin(cranium(x, y, z), top(x, y, z), 0.04);
+    res.shade = (0.72 + 0.28 * smoothstep(0.0, 0.03, up)) * (0.8 + 0.2 * smoothstep(0.003, 0.012, thick));
+  };
+  const add = (d, region = REGION.HAIR, mat = MAT.HAIR, extra = {}) => hairLayers.push({ d, region, mat, ...(region === REGION.HAIR && !extra.paint ? { paint: roots } : {}), ...extra });
   const shortShell = shell(0.009);
   const capMode = style === 'cap' || style === 'beanie';
   if (style === 'short' || style === 'quiff' || capMode) {
@@ -136,7 +149,8 @@ export function buildHead(spec, lod = 0) {
       let c = smin(back(x, y, z), Math.min(sides[0](x, y, z), sides[1](x, y, z)), 0.03);
       // keep the face clear and stay off the cheeks
       c = smax(c, -(z + 0.045 - Math.abs(x) * 0.25), 0.02);
-      c = Math.max(c, -0.21 - len * 0.35 - y);
+      const ang = Math.atan2(x, z);
+      c = Math.max(c, -0.21 - len * 0.35 - y + 0.018 * Math.max(0, Math.sin(ang * 13 + 0.4)) + 0.01 * Math.max(0, Math.sin(ang * 29 + 2.0)));
       d = smin(d, c, 0.03) + noisy(x, y, z, 0.002, 110);
       if (bangs) d = smin(d, bangs(x, y, z), 0.02);
       return d;
@@ -338,8 +352,8 @@ export function faceTexture() {
           const bot = 0.0115 - (fem ? 0.0105 : 0.0092) * clamp(1 - (x / 0.0195) ** 2, 0, 1);
           const inLip = smoothstep(0.0012, -0.0008, Math.max(y - top, bot - y)) * smoothstep(0.023, 0.018, ax);
           Bm = Math.max(Bm, inLip);
-          Bm = Math.max(Bm, (fem ? 0.4 : 0.24) * g(ax - 0.043, 0.014) * g(y - 0.048, 0.012));
-          Bm = Math.max(Bm, 0.12 * g(x, 0.012) * g(y - 0.048, 0.008)); // nose tip warmth
+          Bm = Math.max(Bm, (fem ? 0.17 : 0.08) * g(ax - 0.044, 0.02) * g(y - 0.047, 0.017));
+          Bm = Math.max(Bm, 0.06 * g(x, 0.012) * g(y - 0.048, 0.008)); // nose tip warmth
         }
         const o = ((oy + j) * N + ox + i) * 4;
         data[o] = clamp(R, 0, 1) * 255;

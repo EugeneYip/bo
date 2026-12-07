@@ -57,18 +57,18 @@ export const VIEWS = {
   bld_common_statehouse: { camera: { pos: [155, 1.7, -95], target: [75, 22, -203], fov: 50 }, time: 16.6 },
   // [/buildings]
   // [landmarks] views
-  lm_statehouse_close: { camera: { pos: [75, 22, -102], target: [75, 25, -196], fov: 42 }, time: 16.6 },
+  lm_statehouse_close: { camera: { pos: [28, 4.2, -163], target: [80, 17, -203], fov: 56 }, time: 16.6 }, // three-quarter from Beacon St: east wing, stair, fence and lawn
   lm_bandstand: { camera: { pos: [122, 3.6, 106], target: [155, 5.5, 95], fov: 50 }, time: 16.5 },
   lm_statehouse_night: { camera: { pos: [40, 6, -120], target: [75, 24, -200], fov: 55 }, time: 21.2 },
   lm_zakim_close: { camera: { pos: [118, 6, -556], target: [200, 40, -690], fov: 60 }, time: 16.8 },
   lm_zakim_dusk: { camera: { pos: [96, 9, -548], target: [200, 44, -700], fov: 58 }, time: 18.1 },
-  lm_zakim_north: { camera: { pos: [118, 4, -640], target: [210, 40, -760], fov: 54 }, time: 17.7 }, // inverted-Y legs read from the river, SW
-  lm_zakim_night: { camera: { pos: [118, 4, -640], target: [210, 40, -760], fov: 54 }, time: 21.0 },
+  lm_zakim_north: { camera: { pos: [100, 5, -790], target: [205, 38, -690], fov: 55 }, time: 17.7 }, // from the Charlestown bank: both towers, arena and downtown behind
+  lm_zakim_night: { camera: { pos: [100, 5, -790], target: [205, 38, -690], fov: 55 }, time: 21.0 },
   lm_fenway_inside: { camera: { pos: [-1527.6, 14, 298.8], target: [-1487, 8, 187], fov: 62 }, time: 19.1 },
   lm_fenway_aerial: { camera: { pos: [-1318.4, 95, 342.6], target: [-1483.7, 0, 251.4], fov: 55 }, time: 17.0 },
   lm_kenmore: { camera: { pos: [-1470, 3, -62], target: [-1405, 34, -122], fov: 55 }, time: 19.4 },
   lm_customhouse: { camera: { pos: [678, 3, -152], target: [735, 85, -212], fov: 62 }, time: 16.8 },
-  lm_oldnorth: { camera: { pos: [674.3, 4.5, -594.3], target: [747.8, 24, -631.1], fov: 48 }, time: 16.5 }, // down Salem St from the SW: sunlit nave elevation, raycast-clear sightline
+  lm_oldnorth: { camera: { pos: [691.3, 2.2, -583], target: [737.2, 21, -630.4], fov: 55 }, time: 16.5 }, // from Fleet St across the Paul Revere Mall: statue, sunlit nave, steeple
   lm_hancock: { camera: { pos: [-612, 2, 232], target: [-550, 140, 292], fov: 62 }, time: 16.0 },
   lm_pru: { camera: { pos: [-850, 4, 112], target: [-930, 120, 197], fov: 60 }, time: 16.4 },
   lm_bpl: { camera: { pos: [-668, 3, 168], target: [-750, 13, 196], fov: 58 }, time: 16.2 },
@@ -77,7 +77,7 @@ export const VIEWS = {
   lm_longfellow: { camera: { pos: [-312, 11.5, -446], target: [-356, 17, -494], fov: 58 }, time: 17.0 },
   lm_bunkerhill: { camera: { pos: [252, 3, -948], target: [300, 42, -1010], fov: 60 }, time: 16.8 },
   lm_constitution: { camera: { pos: [748, 4, -728], target: [720, 18, -790], fov: 60 }, time: 17.2 },
-  lm_mitdome: { camera: { pos: [-950, 7, -634], target: [-950, 23, -722], fov: 50 }, time: 16.5 },
+  lm_mitdome: { camera: { pos: [-976, 5, -655], target: [-946, 21, -712], fov: 55 }, time: 16.5 }, // Killian Court from the southwest: portico, frieze, furnished court
   lm_oldstatehouse: { camera: { pos: [362, 3, -236], target: [314, 15, -240], fov: 60 }, time: 16.0 },
   lm_southstation: { camera: { pos: [768, 3, 212], target: [810, 17, 258], fov: 62 }, time: 16.2 },
   lm_acorn: { camera: { pos: [-142, 1.7, -199], target: [-100, 5, -199], fov: 62 }, time: 15.5 },
@@ -102,6 +102,13 @@ export const VIEWS = {
   char_sprint: { player: { x: -660, z: 33, heading: -1.5708 }, time: 15.8, characters: { stage: 'street', move: 'sprint' } },
   char_jogger: { player: { x: 244, z: -40, heading: 0.15 }, time: 16.6, characters: { stage: 'jogger' } },
   char_cafe: { player: { x: -560, z: 33, heading: -1.5708 }, time: 16.2, characters: { stage: 'cafe' } },
+  // review sheets: idle stances (front / side / back) and near-LOD crowd faces
+  char_idles: { player: { x: 222, z: -118, heading: 1.13 }, camera: { pos: [245.3, 1.25, 58.6], target: [245.3, 0.95, 54], fov: 42 }, time: 16.4, characters: { stage: 'lineup', cast: [['casual', 'm', 'pockets', 0, 'm_puffer'], ['business', 'm', 'behind', 0, 'm_overcoat'], ['casual', 'f', 'crossed', 0, 'f_jacket'], ['tourist', 'm', 'crossed', 0, 'm_sweater'], ['casual', 'f', 'pockets', 0, 'f_overcoat'], ['student', 'm', 'behind', 0, 'm_hoodie']] } },
+  char_idles_side: { player: { x: 222, z: -118, heading: 1.13 }, camera: { pos: [245.3, 1.25, 58.6], target: [245.3, 0.95, 54], fov: 42 }, time: 16.4, characters: { stage: 'lineup', cast: [['casual', 'm', 'pockets', 0, 'm_puffer'], ['business', 'm', 'behind', 0, 'm_overcoat'], ['casual', 'f', 'crossed', 0, 'f_jacket'], ['tourist', 'm', 'crossed', 0, 'm_sweater'], ['casual', 'f', 'pockets', 0, 'f_overcoat'], ['student', 'm', 'behind', 0, 'm_hoodie']], turn: 1.5708 } },
+  char_idles_back: { player: { x: 222, z: -118, heading: 1.13 }, camera: { pos: [245.3, 1.25, 58.6], target: [245.3, 0.95, 54], fov: 42 }, time: 16.4, characters: { stage: 'lineup', cast: [['casual', 'm', 'pockets', 0, 'm_puffer'], ['business', 'm', 'behind', 0, 'm_overcoat'], ['casual', 'f', 'crossed', 0, 'f_jacket'], ['tourist', 'm', 'crossed', 0, 'm_sweater'], ['casual', 'f', 'pockets', 0, 'f_overcoat'], ['student', 'm', 'behind', 0, 'm_hoodie']], turn: 3.1416 } },
+  char_player_back: { player: { x: 222, z: -118, heading: 1.13 }, camera: { pos: [224.9, 1.45, -116.63], target: [222, 0.95, -118], fov: 40 }, time: 16.4 },
+  char_boylston: { player: { x: 120, z: 150.5, heading: 1.5708 }, time: 16.0 }, // Theatre District sidewalk at 4 pm
+  char_faces: { player: { x: 222, z: -118, heading: 1.13 }, camera: { pos: [245.3, 1.58, 55.9], target: [245.3, 1.5, 54], fov: 40 }, time: 16.4, characters: { stage: 'lineup' } },
   // [/characters]
   // [vehicles] views
   car_closeup: { vehicle: { x: -302, z: 146.55, heading: -1.5708, model: 'sedan' }, camera: { pos: [-297.7, 0.82, 142.9], target: [-302.1, 0.62, 146.55], fov: 37 }, time: 17.2 },
@@ -162,6 +169,10 @@ export const VIEWS = {
   geo_charlestown_north: { camera: { pos: [282, 1.5, -862], target: [430, 5, -757], fov: 60 }, time: 16.0 },
   geo_charlestown_aerial: { camera: { pos: [640, 190, -470], target: [400, 0, -760], fov: 55 }, time: 15.5 },
   geo_harvard_aerial: { camera: { pos: [-980, 230, -290], target: [-1150, 0, -560], fov: 55 }, time: 15.5 },
+  geo_zakim_south: { camera: { pos: [180, 1.6, -318], target: [190, 7, -520], fov: 60 }, time: 16.0 },
+  geo_zakim_causeway: { camera: { pos: [140, 1.6, -519], target: [240, 5, -506], fov: 60 }, time: 16.0 },
+  geo_zakim_north: { camera: { pos: [85, 1.6, -990], target: [190, 6, -850], fov: 60 }, time: 16.0 },
+  geo_zakim_aerial: { camera: { pos: [520, 300, -560], target: [170, 0, -640], fov: 60 }, time: 15.5 },
   // [/geodata]
 };
 

@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { ROADS } from '../mapdata.js';
+import { deckHeight, onStreet } from '../roads.js';
 import { flatGeo } from './kit.js';
 import { canvasTex } from './textures.js';
 
@@ -30,29 +31,22 @@ function roadPointAt(n) {
   return pts[n < 600 ? 0 : pts.length - 1];
 }
 
-/** Fallback deck profile (mirrors roads.deckHeight for a single-edge bridge) when no world is built. */
+/** Fallback deck profile when no world is built: roads.deckHeight on the bare road polyline. */
 function profileFallback(D) {
-  const pts = roadDef().pts;
+  const R = roadDef(), pts = R.pts;
   const cum = [0];
   for (let i = 1; i < pts.length; i++) cum.push(cum[i - 1] + Math.hypot(pts[i].x - pts[i - 1].x, pts[i].z - pts[i - 1].z));
-  const L = cum[cum.length - 1];
-  const ramp = Math.min(L * 0.42, Math.max(30, D * 9));
-  const sm = (x) => {
-    const t = Math.max(0, Math.min(1, x));
-    return t * t * (3 - 2 * t);
-  };
-  return (n) => {
-    let s = 0;
+  const sAt = (n) => {
     for (let i = 1; i < pts.length; i++) {
       const a = pts[i - 1], c = pts[i];
       const t = (-n - a.z) / (c.z - a.z);
-      if (t >= 0 && t <= 1) {
-        s = cum[i - 1] + t * (cum[i] - cum[i - 1]);
-        break;
-      }
+      if (t >= 0 && t <= 1) return cum[i - 1] + t * (cum[i] - cum[i - 1]);
     }
-    return D * Math.min(sm(s / ramp), sm((L - s) / ramp));
+    return n < 600 ? 0 : cum[cum.length - 1];
   };
+  const ms = R.bridge?.mainSpan;
+  const e = { bridge: { deck: D, flat: ms ? [sAt(ms[0]), sAt(ms[1])] : null }, setA: 0, setB: 0, length: cum[cum.length - 1] };
+  return (n) => deckHeight(e, sAt(n));
 }
 
 /** Tapering prism with chamfered vertical edges between two rectangles {x, y, z, w, d}. */
@@ -123,7 +117,7 @@ function foamTexture(S, w, d, r) {
         const qx = Math.abs(x) - (w / 2 - r), qz = Math.abs(z) - (d / 2 - r);
         const dist = Math.hypot(Math.max(qx, 0), Math.max(qz, 0)) + Math.min(Math.max(qx, qz), 0) - r;
         const n = 0.5 * noise(i / 9, j / 9) + 0.3 * noise(i / 3.5, j / 3.5) + 0.2 * noise(i / 1.6, j / 1.6);
-        let a = dist < -0.05 ? 0 : Math.exp(-dist / 1.5) * Math.min(1, Math.max(0, (n - 0.2) * 2.4));
+        let a = dist < -0.05 ? 0 : (dist < 0.7 ? 0.95 : Math.exp(-(dist - 0.7) / 3.2) * Math.min(1, Math.max(0, (n - 0.15) * 2.6)));
         a = Math.min(1, a * 1.3);
         const k = (j * 256 + i) * 4;
         img.data[k] = img.data[k + 1] = img.data[k + 2] = 250;
@@ -170,9 +164,9 @@ export default function build(b, def, ctx) {
 
   // Materials. Smooth board-formed concrete (lift lines + rain streaks, no panel checker); uplighting
   // bright at the fixtures and decaying up the concrete. LEDs glow only faintly before full dark.
-  L.variant('formConcrete', 'zk_concrete', { color: 0xe6e8ea, flood: { color: 0x6f9dff, intensity: 3.2, y0: 1, y1: 58, top: 0.05, pow: 2.2 } });
-  L.variant('formConcrete', 'zk_shaft', { color: 0xe6e8ea, flood: { color: 0x7aa6ff, intensity: 2.4, y0: 50, y1: 78, top: 0.12, pow: 1.6 } });
-  L.variant('formConcrete', 'zk_deckconc', { color: 0xeceef0, grime: 0.08, flood: { color: 0x9cc4ff, intensity: 0.8, y0: 0, y1: 18, top: 0.6 } });
+  L.variant('formConcrete', 'zk_concrete', { color: 0xc6c5bf, grime: 0.45, macro: 0.3, normalScale: 1.4, flood: { color: 0x6f9dff, intensity: 3.2, y0: 1, y1: 58, top: 0.05, pow: 2.2 } });
+  L.variant('formConcrete', 'zk_shaft', { color: 0xcfcec8, grime: 0.35, macro: 0.26, normalScale: 1.3, flood: { color: 0x7aa6ff, intensity: 2.4, y0: 50, y1: 78, top: 0.12, pow: 1.6 } });
+  L.variant('formConcrete', 'zk_deckconc', { color: 0xd6d6d2, grime: 0.3, macro: 0.2, flood: { color: 0x9cc4ff, intensity: 0.8, y0: 0, y1: 18, top: 0.6 } });
   L.variant('formConcrete', 'zk_soffit', { color: 0xb7bcc2, grime: 0.04 });
   L.define('zk_steel', { color: 0xb4bcc5, metal: 0.4, rough: 0.42, macro: 0.05, flood: { color: 0x7fa8ff, intensity: 1.4, y0: 0, y1: 18, top: 0.4 } });
   L.define('zk_rail', { color: 0xd6dade, metal: 0.6, rough: 0.35 });
@@ -180,13 +174,16 @@ export default function build(b, def, ctx) {
   L.define('zk_led', { color: 0x3c4652, emissive: 0x3a78ff, emDay: 0.1, emIntensity: 6.0, rough: 0.3, ao: false });
   L.define('zk_fixture', { color: 0x2a2d31, metal: 0.6, rough: 0.5 });
   L.define('zk_lens', { color: 0xbcd6ff, emissive: 0x5a8dff, emDay: 0.15, emIntensity: 8.0, ao: false });
-  L.define('zk_cable', { ...L.def('cable'), color: 0xc3c8cd, metal: 0.45, rough: 0.4, emissive: 0x2f63e0, emDay: 0, emIntensity: 1.1, minPx: 0.0009, baseR: 0.15, flood: { color: 0x76a4ff, intensity: 2.6, y0: 4, y1: 84, top: 0.3, pow: 1.4 } });
-  L.define('zk_foam', { mapTex: foamTexture(19, 13, 13, 3.2), transparent: true, opacity: 0.95, uv: 'keep', color: 0xffffff, rough: 0.85, ao: false, vertexColors: false });
+  L.define('zk_cable', { ...L.def('cable'), color: 0xc3c8cd, metal: 0.45, rough: 0.4, emissive: 0x2f63e0, emDay: 0, emIntensity: 1.1, minPx: 0.0017, baseR: 0.17, flood: { color: 0x76a4ff, intensity: 2.6, y0: 4, y1: 84, top: 0.3, pow: 1.4 } });
+  L.define('zk_foam', { mapTex: foamTexture(27, 13, 13, 3.2), alphaTest: 0.4, // cut-out (writes depth) so the water pass cannot paint over it
+    uv: 'keep', color: 0xffffff, rough: 0.85, emissive: 0x5f78ad, emDay: 0, emIntensity: 0.35, ao: false, vertexColors: false }); // night: the pier floods wash the foam blue
 
   // ---------------------------------------------------------------- deck structure (pitched 5 m segments)
   const TN = [625, 770];
   const STEP = 5;
-  const n0 = Math.ceil(N0 + 8), n1 = Math.floor(N1 - 8);
+  // start past the landing junction's mouth (its setback), where turning lanes join the deck
+  const setA = world?.roadGraph?.edges.find((e) => e.name === ROAD)?.setA ?? 0;
+  const n0 = Math.ceil(N0 + Math.max(8, setA + 1)), n1 = Math.floor(N1 - 8);
   for (let n = n0; n < n1 - 0.01; n += STEP) {
     const n2 = Math.min(n1, n + STEP);
     const ya = deckY(n), yc = deckY(n2);
@@ -241,6 +238,8 @@ export default function build(b, def, ctx) {
     if (n > TN[0] - 14 && n < TN[1] + 14) continue;
     const y = deckY(n);
     if (y < 4.5) continue;
+    const pw = roadPointAt(n); // no pier in a street the deck flies over (Causeway St)
+    if (world?.roadGraph && onStreet(world.roadGraph, pw.x, pw.z, 9)) continue;
     const r = road(n);
     const base = n > 601 && n < 804 ? WATER - 1 : -0.5;
     b.at({ x: r.x, z: r.z, ry: Math.atan2(r.dx, r.dz) }, () => {
@@ -259,17 +258,17 @@ export default function build(b, def, ctx) {
     const ex = e.x + e.qx * s * (OUT + 0.5), ez = e.z + e.qz * s * (OUT + 0.5);
     const E = new THREE.Vector3(ex, yDeck + 0.12, ez);
     b.at({ x: e.x + e.qx * s * (OUT + 0.42), y: yDeck, z: e.z + e.qz * s * (OUT + 0.42), ry: Math.atan2(e.dx, e.dz) }, () => {
-      b.box(1.3, 0.7, 1.1, 'zk_fixture', { y0: -0.75 });
-      b.box(1.1, 0.9, 0.16, 'zk_fixture', { y0: -1.6, z: 0.4 });
-      b.box(1.1, 0.9, 0.16, 'zk_fixture', { y0: -1.6, z: -0.4 });
+      b.box(0.95, 0.5, 0.8, 'zk_steel', { y0: -0.55 });
+      b.box(0.8, 0.7, 0.12, 'zk_steel', { y0: -1.2, z: 0.3 });
+      b.box(0.8, 0.7, 0.12, 'zk_steel', { y0: -1.2, z: -0.3 });
       b.box(1.36, 0.08, 1.16, 'zk_steel', { y0: -0.06 });
     });
     const u = new THREE.Vector3().subVectors(toward, E).normalize();
     b.tube([E, E.clone().addScaledVector(u, 2.8)], 0.34, 'zk_steel', { radial: 8, tier: 'mid' });
-    b.tube([E.clone().addScaledVector(u, 2.7), E.clone().addScaledVector(u, 3.0)], 0.42, 'zk_fixture', { radial: 8, tier: 'mid' });
+    b.tube([E.clone().addScaledVector(u, 2.7), E.clone().addScaledVector(u, 3.0)], 0.4, 'zk_rail', { radial: 8, tier: 'mid' });
     return E;
   };
-  const foamGeo = new THREE.PlaneGeometry(19, 19).rotateX(-Math.PI / 2);
+  const foamGeo = new THREE.PlaneGeometry(27, 27).rotateX(-Math.PI / 2);
   for (const [ti, tn] of TN.entries()) {
     const r = road(tn);
     const yd = deckY(tn);

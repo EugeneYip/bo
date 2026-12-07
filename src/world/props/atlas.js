@@ -435,9 +435,9 @@ function drawAll(g, put, streets, stations) {
     g.moveTo(cx - 28, r.y + 30);
     g.lineTo(cx + 28, r.y + 86);
     g.stroke();
-    lineText('TOW ZONE', cx, r.y + 128, 36, '#c8102e', r.w - 26);
-    lineText('NO PARKING', cx, r.y + 166, 30, '#111', r.w - 26);
-    lineText('ANY TIME', cx, r.y + 198, 26, '#111', r.w - 26);
+    lineText('TOW ZONE', cx, r.y + 130, 44, '#c8102e', r.w - 20);
+    lineText('NO PARKING', cx, r.y + 170, 34, '#111', r.w - 20);
+    lineText('ANY TIME', cx, r.y + 202, 30, '#111', r.w - 24);
     g.fillStyle = '#111';
     g.beginPath();
     g.moveTo(cx - 40, r.y + 226);
@@ -454,14 +454,14 @@ function drawAll(g, put, streets, stations) {
       g.strokeStyle = '#0b6b3a';
       g.lineWidth = 5;
       g.strokeRect(r.x + 6, r.y + 6, r.w - 12, r.h - 12);
-      lineText('RESIDENT', cx, r.y + 34, 34, '#0b6b3a', r.w - 26);
-      lineText('PERMIT', cx, r.y + 70, 34, '#0b6b3a', r.w - 26);
-      lineText('PARKING', cx, r.y + 106, 34, '#0b6b3a', r.w - 26);
-      lineText('ONLY', cx, r.y + 142, 34, '#0b6b3a', r.w - 26);
+      // few, big words so the plate still reads from a moving car
+      lineText('RESIDENT', cx, r.y + 32, 32, '#0b6b3a', r.w - 22);
+      lineText('PERMIT', cx, r.y + 78, 56, '#0b6b3a', r.w - 18);
+      lineText('PARKING', cx, r.y + 124, 40, '#0b6b3a', r.w - 20);
       g.fillStyle = '#0b6b3a';
-      g.fillRect(r.x + 14, r.y + 170, r.w - 28, 34);
-      lineText(hood, cx, r.y + 188, 24, '#ffffff', r.w - 36);
-      lineText('8AM - 6PM', cx, r.y + 224, 22, '#111', r.w - 30);
+      g.fillRect(r.x + 12, r.y + 150, r.w - 24, 46);
+      lineText(hood, cx, r.y + 174, 32, '#ffffff', r.w - 30);
+      lineText('8AM - 6PM', cx, r.y + 222, 28, '#111', r.w - 26);
     });
   }
   tallSign('busstop', (r, cx) => {

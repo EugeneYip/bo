@@ -512,36 +512,64 @@ export function clipTalk(pose, t, seed = 0) {
   pose.e(B.head, -0.04 + 0.05 * Math.sin(t * 2.6 + seed), 0.1 * Math.sin(t * 0.6 + seed), 0.04 * b);
   pose.e(B.chest, -0.02, 0.05 * a, 0);
 }
-export function clipListen(pose, t, seed = 0) {
+/**
+ * Idle arm poses fitted per body archetype against its clothed body volume (offline, see the
+ * characters notes) so forearms and hands stay outside the torso and hips: [swing, out, flex,
+ * twist, inward] for setArm. pk: hands in pockets (the wrist sits at the pocket mouth, the fingers
+ * go in), bh: hands clasped behind the back, cr / cl: right / left arm of folded arms.
+ */
+export const IDLE_FIT = {
+  m_jacket: { pk: [-0.039, 0.394, 1.294, 0.516, 1.06], bh: [-0.365, 0.195, 1.095, -0.096, 1.585], cr: [0.811, -0.083, 1.543, 0.792, 1.475], cl: [0.75, -0.009, 1.614, 1.423, 1.665] },
+  m_hoodie: { pk: [0.005, 0.394, 1.266, -0.113, 1.126], bh: [-0.338, 0.18, 1.078, 0.168, 1.612], cr: [0.788, -0.078, 1.567, 1.359, 1.464], cl: [0.728, -0.006, 1.63, 1.637, 1.658] },
+  m_overcoat: { pk: [0.021, 0.511, 1.296, 0.771, 1.232], bh: [-0.396, 0.215, 1.075, -1.204, 1.741], cr: [0.887, -0.073, 1.542, 1.798, 1.556], cl: [0.851, -0.017, 1.614, -0.795, 1.773] },
+  m_puffer: { pk: [0.031, 0.512, 1.236, 0.318, 1.196], bh: [-0.528, 0.327, 1.263, -0.834, 1.403], cr: [1.044, -0.085, 1.472, 1.787, 1.668], cl: [1.043, -0.038, 1.578, -0.573, 1.8] },
+  m_sweater: { pk: [0.001, 0.394, 1.26, -0.076, 1.104], bh: [-0.315, 0.168, 1.059, -0.23, 1.68], cr: [0.77, -0.087, 1.551, 1.794, 1.436], cl: [0.704, -0.01, 1.616, 1.798, 1.621] },
+  m_blazer: { pk: [0.006, 0.394, 1.189, 0.434, 1.152], bh: [-0.309, 0.165, 1.06, 0.15, 1.662], cr: [0.82, -0.076, 1.564, 1.261, 1.499], cl: [0.728, 0.008, 1.641, 1.718, 1.654] },
+  m_athletic: { pk: [0.016, 0.396, 1.257, -0.004, 1.148], bh: [-0.265, 0.145, 1.038, 0.39, 1.756], cr: [0.653, -0.096, 1.595, 1.293, 1.339], cl: [0.568, -0.008, 1.647, 1.628, 1.505] },
+  f_overcoat: { pk: [-0.028, 0.478, 1.233, 0.749, 1.054], bh: [-0.477, 0.213, 1.04, 0.186, 1.64], cr: [0.926, -0.064, 1.59, 1.681, 1.498], cl: [0.878, 0.002, 1.67, -0.933, 1.731] },
+  f_jacket: { pk: [0.042, 0.376, 1.202, -0.155, 1.135], bh: [-0.393, 0.172, 1.052, -0.317, 1.536], cr: [0.754, -0.105, 1.581, 0.302, 1.303], cl: [0.683, -0.006, 1.668, 1.455, 1.515] },
+  f_puffer: { pk: [0.059, 0.498, 1.228, 0.928, 1.241], bh: [-0.217, 0.573, 1.521, 0.381, 1.8], cr: [1.159, -0.163, 1.398, 1.55, 1.714], cl: [1.086, -0.068, 1.575, 1.081, 1.8] },
+  f_sweater: { pk: [0.108, 0.392, 1.189, -0.051, 1.26], bh: [-0.342, 0.142, 1.007, -0.031, 1.632], cr: [0.698, -0.115, 1.605, 0.012, 1.258], cl: [0.613, -0.01, 1.686, 1.594, 1.454] },
+  f_blazer: { pk: [-0.081, 0.377, 1.204, -0.242, 0.919], bh: [-0.351, 0.147, 1.017, 0.147, 1.604], cr: [0.783, -0.049, 1.664, 1.27, 1.384], cl: [0.629, 0.014, 1.722, 1.66, 1.497] },
+  f_athletic: { pk: [0.002, 0.372, 1.223, -0.209, 1.095], bh: [-0.265, 0.123, 0.999, 0.385, 1.759], cr: [0.617, -0.133, 1.638, -0.737, 1.193], cl: [0.526, -0.017, 1.712, 1.103, 1.383] },
+  k_puffer: { pk: [0.127, 0.45, 1.159, 0.519, 1.329], bh: [-0.892, 0.197, 1.237, 0.133, 0.865], cr: [0.692, -0.018, 1.52, -1.183, 1.227], cl: [0.739, -0.028, 1.454, 1.779, 1.593] },
+  k_hoodie: { pk: [0.005, 0.383, 1.23, -0.16, 1.091], bh: [-0.61, 0.108, 0.973, -1.553, 1.143], cr: [0.852, -0.073, 1.467, 0.864, 1.421], cl: [0.509, -0.032, 1.513, 1.786, 1.378] },
+  player: { pk: [0.015, 0.395, 1.266, 0.651, 1.151], bh: [-0.338, 0.18, 1.073, 0.111, 1.636], cr: [0.807, -0.082, 1.546, 0.769, 1.472], cl: [0.744, -0.008, 1.615, 1.625, 1.661] },
+};
+const IDLE_DEFAULT = IDLE_FIT.m_jacket;
+export function clipListen(pose, t, seed = 0, fit = null) {
   const v = Math.floor(Math.abs(seed) * 7.3) % 3;
-  if (v === 0) clipPockets(pose, t, 0);
-  else if (v === 1) clipCrossed(pose, t);
+  if (v === 0) clipPockets(pose, t, fit);
+  else if (v === 1) clipCrossed(pose, t, fit);
   else {
-    clipPockets(pose, t, 0, 1);
+    clipPockets(pose, t, fit, 1);
     setArm(pose, -1, 0.06, 0.1, 0.42, -0.3, 0.12, 0.15, 0, 0.1);
   }
   pose.e(B.head, -0.03 + 0.04 * Math.max(0, Math.sin(t * 1.9 + seed)), 0.05 * Math.sin(t * 0.4 + seed), 0.06);
 }
-/** Hands in the front trouser pockets (jacket = 1: in the coat's side pockets). only: 1 right, -1 left. */
-export function clipPockets(pose, t, jacket = 0, only = 0) {
-  const b = Math.sin(t * 0.7) * 0.025;
+/** Hands in the pockets (front trouser pockets, or a coat's side pockets). only: 1 right, -1 left.
+ * fit: the body archetype's IDLE_FIT entry. */
+export function clipPockets(pose, t, fit = null, only = 0) {
+  const f = (fit || IDLE_DEFAULT).pk;
+  const b = Math.sin(t * 0.7) * 0.02;
   for (const side of [-1, 1]) {
     if (only && side !== only) continue;
-    if (jacket) setArm(pose, side, -0.3 + b * side, 0.4, 1.36, 0.22, 0.1, 0.55, 0.02, 0.7);
-    else setArm(pose, side, -0.292 + b * side, 0.306, 1.204, -0.196, 0.25, 0.6, 0.03, 0.669);
+    setArm(pose, side, f[0] + b * side, f[1], f[2], f[3], 0.25, 0.6, 0.03, f[4]);
   }
 }
-/** Arms folded across the chest. */
-export function clipCrossed(pose, t) {
-  const b = Math.sin(t * 0.9) * 0.02;
-  setArm(pose, 1, 0.375 + b, -0.156, 1.652, -0.627, 0.1, 0.45, 0.04, 1.252);
-  setArm(pose, -1, 0.303 + b, -0.059, 1.689, 0.225, 0.1, 0.45, 0.04, 1.385);
+/** Arms folded across the chest (right forearm over the left). */
+export function clipCrossed(pose, t, fit = null) {
+  const F = fit || IDLE_DEFAULT;
+  const b = Math.sin(t * 0.9) * 0.015;
+  setArm(pose, 1, F.cr[0] + b, F.cr[1], F.cr[2], F.cr[3], 0.1, 0.45, 0.04, F.cr[4]);
+  setArm(pose, -1, F.cl[0] + b, F.cl[1], F.cl[2], F.cl[3], 0.1, 0.45, 0.04, F.cl[4]);
   pose.e(B.chest, 0.03, 0, 0);
 }
 /** Hands clasped behind the back (strollers, elders). */
-export function clipBehind(pose, t) {
-  setArm(pose, 1, -0.353, 0.15, 1.066, 1.596, 0.1, 0.5, 0.02, 1.5);
-  setArm(pose, -1, -0.353, 0.15, 1.066, 1.596, 0.1, 0.5, 0.02, 1.5);
+export function clipBehind(pose, t, fit = null) {
+  const f = (fit || IDLE_DEFAULT).bh;
+  setArm(pose, 1, f[0], f[1], f[2], f[3], 0.1, 0.5, 0.02, f[4]);
+  setArm(pose, -1, f[0], f[1], f[2], f[3], 0.1, 0.5, 0.02, f[4]);
   pose.e(B.chest, 0.02, 0, 0);
   pose.e(B.head, 0.04, Math.sin(t * 0.3) * 0.2, 0);
 }
@@ -567,9 +595,10 @@ export function clipCoffee(pose, t) {
   pose.e(B.head, lerp(0, 0.12, sip), 0, 0);
 }
 export function clipPhoto(pose, t) {
-  setArm(pose, 1, 0.75, 0.42, 2.0, 1.2, 0.2, 0.6, 0, 0.55);
-  setArm(pose, -1, 0.75, 0.42, 2.0, 1.2, 0.2, 0.6, 0, 0.55);
-  pose.e(B.head, -0.08, 0, 0);
+  // both hands hold the phone up at chin height, a forearm's length out, screen toward the eyes
+  setArm(pose, 1, 1.4, 0.22, 1.45, 1.3, 0.1, 0.6, 0.08, 0.75);
+  setArm(pose, -1, 1.4, 0.22, 1.45, 1.3, 0.1, 0.6, 0.08, 0.75);
+  pose.e(B.head, 0.04, 0, 0);
   pose.e(B.chest, 0.04, 0, 0);
 }
 export function clipCarry(pose, side, t) {
@@ -594,7 +623,16 @@ export function clipSit(pose, ar, t, seatH = 0.45, variant = 0, reach = 0.36) {
     footAnkle(ar, fx, 0, fz, 0, _ank);
     legIK(pose, ar, side, _ank[0], _ank[1], _ank[2], 0, side * -0.12, 0, 0.25);
   }
-  if (variant === 1) {
+  if (variant === 3) {
+    // on the grass: lean back on both arms, hands planted behind the hips
+    pose.e(B.hips, -0.06, 0, 0);
+    pose.e(B.spine, -0.18, 0, 0);
+    pose.e(B.chest, -0.1 + Math.sin(t * 1.5) * 0.008, 0, 0);
+    pose.e(B.neck, 0.16, 0, 0);
+    pose.e(B.head, 0.08, Math.sin(t * 0.3) * 0.3, 0);
+    setArm(pose, -1, -0.26, 0.32, 0.1, 0.2, -1.0, 0.15);
+    setArm(pose, 1, -0.26, 0.32, 0.1, 0.2, -1.0, 0.15);
+  } else if (variant === 1) {
     // phone in lap
     setArm(pose, -1, 0.65, 0.05, 1.5, 1.4, 0.1, 0.4);
     setArm(pose, 1, 0.55, 0.08, 1.45, 1.1, 0.1, 0.5);

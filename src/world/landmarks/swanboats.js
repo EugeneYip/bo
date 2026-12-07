@@ -3,9 +3,10 @@ import * as THREE from 'three';
 // Swan boats on the Public Garden lagoon: a small timber landing with a canopy and a few pedal
 // pontoon boats, each carrying benches and a big white swan at the stern. Local +z = shore side.
 
-const WL = -0.3; // pond surface (water.js: ponds at y = -0.3)
+let WL = -0.1; // pond surface; set from ctx.world.pondLevel at build time
 
-export default function build(b) {
+export default function build(b, def, ctx) {
+  WL = ctx?.world?.pondLevel ?? WL;
   const L = b.lib;
   L.define('sw_swan', { color: 0xf7f5ef, rough: 0.55, flood: { color: 0xfff6e8, intensity: 0.8, y0: -2, y1: 4, top: 0.6 } });
   // landing with canopy at the shore edge
