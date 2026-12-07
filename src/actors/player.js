@@ -66,10 +66,25 @@ export function buildPlayerMesh(gen) {
   mesh.updateMatrixWorld(true);
   const skeleton = new THREE.Skeleton(bones);
   mesh.bind(skeleton);
-  mesh.castShadow = true;
   mesh.receiveShadow = true;
   mesh.frustumCulled = false;
-  return { mesh, bones, rig, material: mat, uniforms: mat.userData.uniforms };
+  // Shadow caster: a crowd-LOD1 copy (~5k tris instead of ~93k) skinned to the same skeleton, drawn
+  // only by the sun's shadow cascades (layer 5), like the crowd's shadow proxies in crowd.js.
+  mesh.castShadow = !(gen.shadowBody && gen.shadowHead);
+  let shadow = null;
+  if (!mesh.castShadow) {
+    shadow = new THREE.SkinnedMesh(mergeGeometries([gen.shadowBody, gen.shadowHead]), mat);
+    gen.shadowBody.dispose();
+    gen.shadowHead.dispose();
+    shadow.name = 'player_shadow';
+    shadow.bind(skeleton, mesh.bindMatrix);
+    shadow.layers.set(5); // shadow passes only
+    shadow.castShadow = true;
+    shadow.receiveShadow = false;
+    shadow.frustumCulled = false;
+    mesh.add(shadow);
+  }
+  return { mesh, shadow, bones, rig, material: mat, uniforms: mat.userData.uniforms };
 }
 
 /** Resolves once the player's hero mesh has been sculpted (in a worker). */
