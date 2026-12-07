@@ -192,8 +192,11 @@ export const PARKS = [
     id: 'common', name: 'Boston Common', kind: 'park',
     poly: poly([-150, -127], [213, -127], [220, 128], [108, 160], [-150, 160]),
     paths: [
-      { w: 4, pts: line([214, 126], [130, 60], [60, 0], [-20, -60], [-148, -125]) }, // Park St → Boylston/Charles diagonal
-      { w: 4, pts: line([105, 158], [80, 40], [60, -10], [40, -125]) },
+      // the two long diagonals meet the Frog Pond promenade instead of bridging the water
+      { w: 4, pts: line([214, 126], [130, 60], [61.4, 17.9]) }, // Park St diagonal → Frog Pond
+      { w: 4, pts: line([17.4, -31.9], [-20, -60], [-148, -125]) }, // Frog Pond → Boylston/Charles
+      { w: 4, pts: line([105, 158], [80, 40], [87, 0], [78.2, -15.4]) }, // State House → Frog Pond (Dot waits here)
+      { w: 4, pts: line([55.9, -43.1], [40, -125]) },
       { w: 4.5, pts: line([-148, 158], [-60, 100], [20, 40], [130, 60]) },
       { w: 3.5, pts: line([-150, 20], [-60, 30], [10, 10], [19.5, -16]) },
       { w: 4, pts: line([212, -40], [140, -50], [110, -60], [40, -60], [-20, -60]) },

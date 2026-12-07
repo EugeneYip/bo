@@ -8,6 +8,11 @@ import { fbm2, RNG } from '../core/rng.js';
 
 export const WATER_Y = -1.2;
 export const BED_Y = -3.6;
+// Ornamental ponds (Public Garden lagoon, Frog Pond): water just below the coping over a shallow
+// basin, so the clear water shows a wet stone floor instead of a deep pit wall.
+export const POND_Y = -0.1;
+export const POND_BED_Y = -0.9;
+const SMALL_LOOP = 20000; // m²: water loops below this are ponds
 // Flat terrain extent (contains every water polygon); hills ring it out to the horizon.
 export const INNER = { minX: -2700, maxX: 2400, minZ: -2100, maxZ: 1500 };
 const SKIRT = 3600;
@@ -53,7 +58,7 @@ export function waterLoops(water) {
  */
 export function buildGround({ bat, blocks, parks, water, raisedAt, quality, ramps = [], decks = [] }) {
   const loops = waterLoops(water);
-  const info = { loops, colliders: { base: null }, walls: [] };
+  const info = { loops, colliders: { base: null }, walls: [], pondBeds: [] };
 
   // --- flat base with water holes (also the physics ground) ---
   const rect = [
@@ -129,8 +134,9 @@ export function buildGround({ bat, blocks, parks, water, raisedAt, quality, ramp
       { x: Math.min(INNER.maxX, bb.maxX + 20), z: Math.min(INNER.maxZ, bb.maxZ + 20) },
       { x: Math.max(INNER.minX, bb.minX - 20), z: Math.min(INNER.maxZ, bb.maxZ + 20) },
     ];
-    const deep = (bb.maxX - bb.minX) * (bb.maxZ - bb.minZ) > 20000;
-    addPoly(rb, q, null, deep ? BED_Y : -2.2, (x, z) => [x / 8, z / 8]);
+    const small = Math.abs(polyArea(loop)) < SMALL_LOOP;
+    addPoly(rb, q, null, small ? POND_BED_Y : BED_Y, (x, z) => [x / 8, z / 8]);
+    if (small) info.pondBeds.push({ x: (q[0].x + q[2].x) / 2, z: (q[0].z + q[2].z) / 2, hx: (q[2].x - q[0].x) / 2, hz: (q[2].z - q[0].z) / 2 });
   }
 
   // --- boat ramps (duck tours): resolve the bank crossing of each ramp axis ---
@@ -180,8 +186,8 @@ export function buildGround({ bat, blocks, parks, water, raisedAt, quality, ramp
   const riverPolys = water.filter((w) => w.id === 'charles').map((w) => w.poly);
   const shoreRng = new RNG('shore-edge');
   for (const loop of loops) {
-    const small = Math.abs(polyArea(loop)) < 20000;
-    const bed = small ? -2.2 : BED_Y;
+    const small = Math.abs(polyArea(loop)) < SMALL_LOOP;
+    const bed = small ? POND_BED_Y : BED_Y;
     const n = loop.length;
     for (let i = 0; i < n; i++) {
       const a = loop[i], c = loop[(i + 1) % n];
@@ -271,7 +277,13 @@ export function buildGround({ bat, blocks, parks, water, raisedAt, quality, ramp
     addWall(cb, [a2, c2], ct, top - 0.14, -f, 1 / TILE.granite, 1 / TILE.granite);
     addWall(cb, [a1, c1], ct, ct - 0.12, f, 1 / TILE.granite, 1 / TILE.granite);
     shadeLast(cb, 4, [0.86, 0.86, 0.86, 1], [0.95, 0.95, 0.95, 1]);
-    if (style === 'pond') return;
+    if (style === 'pond') {
+      // submerged face: dark algae-stained stone under a pale tide line just above the water
+      const a3 = off(a, 0.012), c3 = off(c, 0.012);
+      addWall(wb, [a3, c3], POND_Y + 0.06, bed, f, 1 / 2.4, 1 / 2.4);
+      shadeLast(wb, 4, [0.22, 0.24, 0.2, 1], [0.42, 0.43, 0.38, 1]);
+      return;
+    }
     // wet, algae-stained band at the waterline (same ashlar mapping, 1.5 cm proud of the face)
     const a3 = off(a, 0.015), c3 = off(c, 0.015);
     const wet = [0.34, 0.36, 0.3, 1];
@@ -491,7 +503,20 @@ export function buildGround({ bat, blocks, parks, water, raisedAt, quality, ramp
           addWall(wb, seg, [ys[i - 1] + 0.95, ys[i] + 0.95], [ys[i - 1], ys[i]], -side, 0.5, 0.5);
         }
       }
-      info.paths.push({ park: p.id, w: path.w, pts: pts.map((q, i) => ({ x: q.x, y: ys[i], z: q.z })) });
+      const walk = pts.map((q, i) => ({ x: q.x, y: ys[i], z: q.z }));
+      const last = path.pts[path.pts.length - 1];
+      if (path.pts.length < 4 || Math.hypot(path.pts[0].x - last.x, path.pts[0].z - last.z) > 0.5) info.paths.push({ park: p.id, w: path.w, pts: walk });
+      else {
+        // a closed loop has no free ends: record it corner to corner so the walk network gets a
+        // node at every corner where the radial paths meet it
+        let s = 0;
+        for (const v of path.pts.slice(1)) {
+          let e = s + 1;
+          while (e < walk.length - 1 && Math.hypot(walk[e].x - v.x, walk[e].z - v.z) > 0.01) e++;
+          info.paths.push({ park: p.id, w: path.w, pts: walk.slice(s, e + 1) });
+          s = e;
+        }
+      }
     }
   }
   return info;
