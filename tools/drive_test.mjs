@@ -1,15 +1,17 @@
 #!/usr/bin/env node
 // End-to-end drive test. For every bridge in the road graph (both directions) and a set of long
 // cross-district city routes, the player car is spawned on the approach lane, aligned with it, and
-// driven along the lane centreline by a pure-pursuit controller (steer toward a lookahead point,
-// ~13 m/s, slowing for curvature). A route FAILS when the car stops, gets stuck, flips, falls through
-// the world, ends up in the water or leaves the lane corridor before reaching the far end.
-// Each failure gets a 1280x720 screenshot (deviceScaleFactor 1) from the chase camera.
+// driven along the lane centreline by a Stanley-style lane follower (path heading + cross-track
+// correction, ~13 m/s, slowing for curvature), with traffic off. A BLOCKER is the car stopping,
+// getting stuck, flipping, falling through the world, ending up in the water or leaving the lane
+// corridor. At each blocker the run records it (what was hit, a 1280x720 chase-camera screenshot),
+// respawns the car on the route past it and carries on, so one run lists every blocker on a route.
+// A route PASSES with no blockers.
 //
 //   node tools/drive_test.mjs [--only <regex on route name>] [--quality high] [--speed 13]
-//                             [--no-city] [--no-bridges] [--out .qa/drive_test] [--url http://..]
+//                             [--no-city] [--no-bridges] [--first-blocker] [--out .qa/drive_test]
 //
-// Writes <out>/results.json and <out>/fail_<route>.png; exit code 1 if any route fails.
+// Writes <out>/results.json and <out>/fail_<route>[_<n>].png; exit code 1 if any route fails.
 import fs from 'node:fs';
 import path from 'node:path';
 import { launchGame, parseArgs, root, ensureDir } from './qa_common.mjs';
@@ -248,7 +250,7 @@ function pageDriveStart({ r, o }) {
   if (ctx.traffic && ctx.traffic.clear) ctx.traffic.clear();
   const car = ctx.vehicles.spawnPlayerVehicle({ x: P[0].x, z: P[0].z, heading, model: o.model || 'sedan', speed: v0 });
   ctx.vehicles.current.cruise = 0;
-  D.route = { name: r.name, P, cum, vmax, idx: 0, s: s0, best: 0, bestT: 0, lowT: 0, maxDev: 0, maxDy: 0, len: cum[cum.length - 1], car, done: false, result: null, trace: [] };
+  D.route = { name: r.name, P, cum, vmax, idx: 0, s: s0, s0, t0: 0, best: 0, bestT: 0, lowT: 0, maxDev: 0, maxDy: 0, len: cum[cum.length - 1], car, done: false, result: null, trace: [] };
   D.collisions = [];
   D.t = 0;
   return { heading, v0, len: D.route.len };
@@ -350,18 +352,53 @@ function pageDriveRun(o) {
     else if (car.body.inWater || (tt.y < -0.9 && pathY > -0.5)) fail('in water');
     else if (tt.y < -2.2) fail('fell through the world');
     else if (lat > 9) fail('left the lane corridor', { lateral: Math.round(lat * 10) / 10 });
-    else if ((D.t > 1.5 && R.lowT > 2.5) || (D.t - R.bestT > 4 && v < 3)) {
+    else if ((D.t - R.t0 > 1.5 && R.lowT > 2.5) || (D.t - R.bestT > 4 && v < 3)) {
       // blocked: compare with the lane profile just ahead (a step up the car cannot climb)
       let ahead = pathY;
       for (let q = bi; q < P.length && R.cum[q] < s + 8; q++) ahead = Math.max(ahead, P[q].y);
       if (ahead - tt.y > 0.3) fail(`blocked by a ${(ahead - tt.y).toFixed(2)} m step up (car y ${tt.y.toFixed(2)}, lane profile y ${ahead.toFixed(2)} within 8 m)`, { stepAhead: Math.round((ahead - tt.y) * 100) / 100 });
       else fail(R.lowT > 2.5 ? 'stopped' : 'stuck (no progress for 4 s)');
     }
-    else if (D.t > R.len / 5 + 20) fail('timeout');
+    else if (D.t - R.t0 > (R.len - R.s0) / 5 + 20) fail('timeout');
   }
   inp.virtual.moveY = 0;
   inp.virtual.moveX = 0;
   return { done: R.done, s: Math.round(R.s), len: Math.round(R.len), t: Math.round(D.t * 10) / 10, result: R.result };
+}
+
+// after a blocker: collisions + trace of the blocked segment (systems on for the screenshot)
+function pageDriveBlocker() {
+  const ctx = window.__game.ctx;
+  const D = window.__qaDrive;
+  const R = D.route;
+  const res = { collisions: D.collisions.slice(0, 6), trace: R.trace.slice(-12) };
+  for (const s of ctx.engine.systems) s.disabled = false;
+  return res;
+}
+
+// respawn on the route `skip` metres past the blocker and keep driving
+function pageDriveResume({ skip, o }) {
+  const ctx = window.__game.ctx;
+  const D = window.__qaDrive;
+  const R = D.route;
+  const P = R.P, cum = R.cum;
+  const target = (R.result && R.result.s != null ? R.result.s : R.s) + skip;
+  if (target >= R.len - 8) return { ok: false };
+  let k = 0;
+  while (k < P.length - 1 && cum[k] < target) k++;
+  let k2 = k;
+  while (k2 < P.length - 1 && cum[k2] - cum[k] < 4) k2++;
+  const heading = Math.atan2(-(P[k2].x - P[k].x), -(P[k2].z - P[k].z));
+  for (const s of ctx.engine.systems) s.disabled = !!(s.name && D.drop.test(s.name) && !D.keep.test(s.name));
+  try {
+    ctx.vehicles.exitPlayerVehicle(true);
+  } catch (e) {}
+  if (ctx.traffic && ctx.traffic.clear) ctx.traffic.clear();
+  R.car = ctx.vehicles.spawnPlayerVehicle({ x: P[k].x, z: P[k].z, heading, model: o.model || 'sedan', speed: Math.min(o.speed, R.vmax[k]) });
+  ctx.vehicles.current.cruise = 0;
+  Object.assign(R, { idx: k, s: cum[k], s0: cum[k], t0: D.t, best: cum[k], bestT: D.t, lowT: 0, done: false, result: null });
+  D.collisions = [];
+  return { ok: true, s: Math.round(cum[k]) };
 }
 
 function pageDriveEnd(withShot) {
@@ -375,6 +412,15 @@ function pageDriveEnd(withShot) {
     D.route = null;
   }
   return res;
+}
+
+// what the car hit at a blocker, e.g. "prop props#4133 @(-1190.9,-213.4)" or "parked van @(x,z)"
+function blockerWhat(b) {
+  const c = (b.collisions || []).filter((h) => h.other !== 'ground')[0] || (b.collisions || [])[0];
+  if (!c) return b.stepAhead ? 'step up' : 'no collision recorded';
+  if (c.car) return `${c.car.role} ${c.car.type} @(${c.car.x},${c.car.z})`;
+  const k = (c.colliders || []).find((q) => !(q.phase === 'layout' && q.seq === 0)) || (c.colliders || [])[0];
+  return k ? `${c.other} ${k.phase}#${k.seq} @(${k.x},${k.z})` : `${c.other} @(${c.x},${c.z})`;
 }
 
 // ------------------------------------------------------------------------------------------------
@@ -403,29 +449,50 @@ try {
     }
     const tr = Date.now();
     await page.evaluate(pageDriveStart, { r, o: opts });
-    let st;
-    do st = await page.evaluate(pageDriveRun, opts);
-    while (!st.done);
-    const fin = await page.evaluate(pageDriveEnd, !st.result.ok);
-    Object.assign(rec, st.result, { ok: !!st.result.ok, maxLateral: fin.maxLateral, collisions: fin.collisions, trace: st.result.ok ? undefined : fin.trace, wallMs: Date.now() - tr });
-    if (!st.result.ok) {
-      code = 1;
-      // screenshot from the chase camera: re-enable everything, let the camera / streaming settle
-      await page.evaluate(() => {
-        window.__game.advance(0.05);
-        window.__game.advance(0.05);
-      });
-      const file = path.join(out, `fail_${r.name.replace(/[^a-z0-9]+/gi, '_').replace(/^_|_$/g, '').toLowerCase()}.png`);
-      await page.screenshot({ path: file });
-      rec.screenshot = file;
-      await page.evaluate(() => {
-        window.__game.ctx.vehicles.exitPlayerVehicle(true);
-        window.__qaDrive.route = null;
-      });
+    // drive to the end; at each blocker record it, screenshot it, respawn past it and carry on
+    // (--first-blocker stops at the first one), so one run lists every blocker on the route
+    const blockers = [];
+    const slug = r.name.replace(/[^a-z0-9]+/gi, '_').replace(/^_|_$/g, '').toLowerCase();
+    let st, skip = 15, tries = 0;
+    for (;;) {
+      do st = await page.evaluate(pageDriveRun, opts);
+      while (!st.done);
+      if (st.result.ok) break;
+      const b = { ...st.result, ...(await page.evaluate(pageDriveBlocker)) };
+      const prev = blockers[blockers.length - 1];
+      const again = !!prev && b.s < prev.s + skip + 6; // blocked again right after the respawn
+      skip = again ? Math.min(120, skip * 2) : 15; // still blocked: jump further
+      if (again && blockerWhat(b) === blockerWhat(prev)) {
+        // same obstacle (respawned inside or next to it): one blocker, not two
+        prev.repeats = (prev.repeats || 0) + 1;
+        log(`  (same obstacle again at s=${b.s}, skipping ${skip} m)`);
+      } else {
+        // screenshot from the chase camera: systems are back on, let the camera / streaming settle
+        if (blockers.length < 6) {
+          await page.evaluate(() => {
+            window.__game.advance(0.05);
+            window.__game.advance(0.05);
+          });
+          b.screenshot = path.join(out, `fail_${slug}${blockers.length ? `_${blockers.length + 1}` : ''}.png`);
+          await page.screenshot({ path: b.screenshot });
+        }
+        blockers.push(b);
+        log(`  blocker ${blockers.length}: ${b.reason} at (${b.x}, ${b.y}, ${b.z}) s=${b.s}/${r.length}  ${blockerWhat(b)}`);
+      }
+      if (args['first-blocker'] || ++tries >= 20) break;
+      const rs = await page.evaluate(pageDriveResume, { skip, o: opts });
+      if (!rs.ok) break;
     }
+    const fin = await page.evaluate(pageDriveEnd, false);
+    const first = blockers[0] || {};
+    Object.assign(rec, blockers.length ? first : st.result, {
+      ok: !blockers.length && !!st.result.ok, reachedEnd: !!st.result.ok, maxLateral: fin.maxLateral,
+      blockers: blockers.map((b) => ({ ...b, what: blockerWhat(b) })), collisions: blockers.length ? first.collisions : fin.collisions,
+      trace: blockers.length ? first.trace : undefined, screenshot: first.screenshot, wallMs: Date.now() - tr,
+    });
+    if (!rec.ok) code = 1;
     results.push(rec);
-    const hits = (rec.collisions || []).length;
-    log(`${rec.ok ? '✓ PASS' : '✗ FAIL'} ${r.name}  ${rec.length} m  ${rec.ok ? `${rec.t}s` : `${rec.reason} at (${rec.x}, ${rec.y}, ${rec.z}) s=${rec.s}/${rec.length}`}  lat≤${rec.maxLateral}m  hits=${hits}`);
+    log(`${rec.ok ? '✓ PASS' : '✗ FAIL'} ${r.name}  ${rec.length} m  ${rec.ok ? `${rec.t}s` : `${blockers.length} blocker(s), first: ${rec.reason} at (${rec.x}, ${rec.y}, ${rec.z}) s=${rec.s}/${rec.length}${rec.reachedEnd ? ', reached the end' : ''}`}  lat≤${rec.maxLateral}m`);
   }
 } catch (e) {
   console.error('drive test failed:', e);
@@ -436,7 +503,11 @@ try {
 fs.writeFileSync(path.join(out, 'results.json'), JSON.stringify({ date: new Date().toISOString(), quality, speed: opts.speed, errors: game.errors, results }, null, 1));
 const pass = results.filter((r) => r.ok).length;
 console.log(`\n${pass}/${results.length} routes passed`);
-for (const r of results.filter((x) => !x.ok)) console.log(`  FAIL ${r.name}: ${r.reason} at (${r.x}, ${r.y}, ${r.z}) s=${r.s}/${r.length}${r.screenshot ? `  ${r.screenshot}` : ''}`);
+console.log(`${results.reduce((n, r) => n + (r.blockers ? r.blockers.length : 0), 0)} blockers`);
+for (const r of results.filter((x) => !x.ok)) {
+  if (!r.blockers || !r.blockers.length) console.log(`  FAIL ${r.name}: ${r.reason}`);
+  else for (const b of r.blockers) console.log(`  FAIL ${r.name}: ${b.reason} at (${b.x}, ${b.y}, ${b.z}) s=${b.s}/${r.length}  ${b.what}${b.screenshot ? `  ${b.screenshot}` : ''}`);
+}
 console.log(`wrote ${path.join(out, 'results.json')}`);
 log('done');
 process.exit(code);

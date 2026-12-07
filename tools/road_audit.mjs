@@ -10,16 +10,20 @@
 //                collider), trees standing in lanes, knockable props parked in lanes
 //   d. bridges   deck-end heights vs approach heights, physical step at each deck end, ramp slope
 //
-//   node tools/road_audit.mjs [--quick] [--quality high] [--step 2] [--out .qa/road_audit]
+//   node tools/road_audit.mjs [--quick | --medium] [--quality high] [--step 2] [--out .qa/road_audit]
 //                             [--edges <name regex>] [--no-visual] [--url http://..]
 //                             [--baseline <defects.json>]
 //
 // --baseline: compare with an earlier defects.json and list NEW and FIXED defects (matched by kind,
 // owner, object and position within 6 m). With a baseline the exit code is 1 only when a NEW
 // critical defect appears, so merges can be gated while known defects are being worked on.
+// Defects of a pass that only one of the two runs made (e.g. trees / knockables, skipped by
+// --quick) are listed as NOT COMPARED, never as NEW or FIXED.
 //
-// --quick: coarser sampling (3 m), quality low, no tree/knockable pass; prints PASS/FAIL and exits 1
-// on any critical defect. Writes <out>/defects.json (full list, most severe first) + summary.txt.
+// --quick:  3 m sampling, quality low, no tree/knockable pass (~45 s + slot wait).
+// --medium: 2 m sampling, quality medium, all passes incl. trees and knockable props (~1-2 min).
+// (default / full: 2 m, quality high, all passes.) Every mode prints RESULT PASS/FAIL and exits 1 on
+// any critical defect. Writes <out>/defects.json (full list, most severe first) + summary.txt.
 // Collider ownership comes from the boot-phase hook in tools/qa_common.mjs (no game code changes).
 import fs from 'node:fs';
 import path from 'node:path';
@@ -27,12 +31,14 @@ import { launchGame, parseArgs, root, ensureDir } from './qa_common.mjs';
 
 const args = parseArgs();
 const quick = !!args.quick;
-const out = ensureDir(path.resolve(root, args.out || (quick ? '.qa/road_audit_quick' : '.qa/road_audit')));
+const medium = !quick && !!args.medium;
+const mode = quick ? 'quick' : medium ? 'medium' : 'full';
+const out = ensureDir(path.resolve(root, args.out || `.qa/road_audit${mode === 'full' ? '' : `_${mode}`}`));
 const opts = {
   step: +(args.step || (quick ? 3 : 2)),
   edges: args.edges || null,
   visual: !args['no-visual'],
-  extras: !quick,
+  extras: !quick && !args['no-extras'],
 };
 const t0 = Date.now();
 const log = (...a) => console.log(`[${((Date.now() - t0) / 1000).toFixed(0)}s]`, ...a);
@@ -797,7 +803,7 @@ function summarize(defects, R, meta) {
   const crit = defects.filter((d) => d.severity === 'critical').length;
   const major = defects.filter((d) => d.severity === 'major').length;
   const lines = [];
-  lines.push(`road_audit ${meta.quick ? '(quick)' : '(full)'}  quality=${meta.quality} step=${meta.step}m  ${R.counts.lanes} lanes (${R.counts.connectors} junction connectors), ${R.counts.samples} samples, ${R.counts.km} km`);
+  lines.push(`road_audit (${meta.mode})  quality=${meta.quality} step=${meta.step}m  ${R.counts.lanes} lanes (${R.counts.connectors} junction connectors), ${R.counts.samples} samples, ${R.counts.km} km`);
   lines.push(`timing: load ${(meta.loadMs / 1000).toFixed(0)}s, audit ${JSON.stringify(R.timing)}`);
   lines.push(`RESULT: ${crit ? 'FAIL' : 'PASS'}  critical=${crit} major=${major} total=${defects.length}`);
   lines.push('');
@@ -819,16 +825,17 @@ function summarize(defects, R, meta) {
 }
 
 // ------------------------------------------------------------------------------------------------
-const quality = args.quality || (quick ? 'low' : 'high');
+const quality = args.quality || (quick ? 'low' : medium ? 'medium' : 'high');
 log(`launching game (quality ${quality})`);
-const game = await launchGame({ quality, url: args.url, label: `qa road_audit${quick ? ' quick' : ''}` });
+const game = await launchGame({ quality, url: args.url, label: `qa road_audit ${mode}` });
 let code = 0;
 try {
   log(`game ready in ${(game.loadMs / 1000).toFixed(0)}s; auditing (step ${opts.step} m${opts.visual ? ', visual' : ''})`);
   const R = await game.page.evaluate(pageAudit, opts);
   log(`audit done: ${R.counts.samples} samples, ${R.obst.length} obstruction hits, ${R.surf.length} surface hits, ${R.vis.length} visual hits, ${R.extras.length} extras`);
   const defects = aggregate(R);
-  const meta = { quick, quality, step: opts.step, loadMs: game.loadMs, top: quick ? 20 : 40 };
+  const passes = { surface: true, colliders: true, visual: opts.visual, extras: opts.extras, bridges: true };
+  const meta = { mode, quick, quality, step: opts.step, edges: opts.edges, passes, loadMs: game.loadMs, top: mode === 'full' ? 40 : 20 };
   const summary = summarize(defects, R, meta);
   fs.writeFileSync(path.join(out, 'defects.json'), JSON.stringify({ meta: { ...meta, date: new Date().toISOString(), commit: process.env.GIT_COMMIT || null, errors: game.errors }, counts: R.counts, timing: R.timing, bridges: R.bridges, defects }, null, 1));
   fs.writeFileSync(path.join(out, 'summary.txt'), summary + '\n');
@@ -837,22 +844,46 @@ try {
   if (game.errors.length) console.log(`console errors: ${game.errors.slice(0, 5).join(' | ')}`);
   code = defects.some((d) => d.severity === 'critical') ? 1 : 0;
   if (args.baseline) {
-    const base = JSON.parse(fs.readFileSync(path.resolve(root, args.baseline), 'utf8')).defects || [];
+    const B = JSON.parse(fs.readFileSync(path.resolve(root, args.baseline), 'utf8'));
+    // which passes each run made (older baselines: infer from the quick flag)
+    const bm = B.meta || {};
+    const bp = bm.passes || { visual: true, extras: !bm.quick };
+    const passOf = (d) => (d.kind === 'tree-in-lane' || d.kind === 'knockable-prop-in-lane' ? 'extras' : /^visual-/.test(d.kind) ? 'visual' : null);
+    const both = (d) => {
+      const ps = passOf(d);
+      return !ps || (!!bp[ps] && !!passes[ps]);
+    };
+    const all = B.defects || [];
+    const base = all.filter(both);
+    const cur = defects.filter(both);
+    const skippedBase = all.length - base.length, skippedCur = defects.length - cur.length;
     const key = (d) => `${d.kind}|${d.owner}|${d.collider ? `${d.collider.what}` : d.what}`;
+    // per-bridge kinds follow their bridge when its geometry moves (re-aimed / re-profiled bridges)
+    const sameRoad = (a, b) => /lane-profile|^bridge-/.test(a.kind) && !!(a.roads && a.roads[0]) && !!(b.roads && a.roads[0] === b.roads[0]);
     const near = (a, b) => !a.at || !b.at || Math.hypot(a.at.x - b.at.x, a.at.z - b.at.z) < 6;
     const used = new Set();
     const fresh = [];
-    for (const d of defects) {
-      const i = base.findIndex((b, bi) => !used.has(bi) && key(b) === key(d) && near(b, d));
+    const match = (d, pred) => base.findIndex((b, bi) => !used.has(bi) && key(b) === key(d) && pred(b, d));
+    // position matches first, then same-bridge matches for what is left
+    const pending = [];
+    for (const d of cur) {
+      const i = match(d, near);
+      if (i >= 0) used.add(i);
+      else pending.push(d);
+    }
+    for (const d of pending) {
+      const i = match(d, sameRoad);
       if (i >= 0) used.add(i);
       else fresh.push(d);
     }
     const fixed = base.filter((b, bi) => !used.has(bi));
     const sev = (l, v) => l.filter((d) => d.severity === v).length;
-    console.log(`\nvs baseline ${args.baseline}: NEW ${fresh.length} (critical ${sev(fresh, 'critical')}, major ${sev(fresh, 'major')}), FIXED ${fixed.length} (critical ${sev(fixed, 'critical')}, major ${sev(fixed, 'major')})`);
+    console.log(`\nvs baseline ${args.baseline} (${bm.mode || (bm.quick ? 'quick' : 'full')}, quality ${bm.quality || '?'}): NEW ${fresh.length} (critical ${sev(fresh, 'critical')}, major ${sev(fresh, 'major')}), FIXED ${fixed.length} (critical ${sev(fixed, 'critical')}, major ${sev(fixed, 'major')})`);
+    if (skippedBase || skippedCur) console.log(`  NOT COMPARED (pass made by only one run): ${skippedBase} baseline, ${skippedCur} current defects`);
+    if (bm.quality && bm.quality !== quality) console.log(`  note: quality differs (baseline ${bm.quality}, now ${quality}); prop / tree counts can differ between tiers`);
     for (const d of fresh.filter((x) => x.severity !== 'minor' && x.severity !== 'info').slice(0, 20)) console.log(`  NEW   ${d.severity} ${d.kind} [${d.owner}] at (${d.at?.x}, ${d.at?.z}) ${d.what} roads: ${(d.roads || []).slice(0, 3).join(' | ')}`);
     for (const d of fixed.filter((x) => x.severity !== 'minor' && x.severity !== 'info').slice(0, 20)) console.log(`  FIXED ${d.severity} ${d.kind} [${d.owner}] at (${d.at?.x}, ${d.at?.z}) ${d.what}`);
-    fs.writeFileSync(path.join(out, 'baseline_diff.json'), JSON.stringify({ baseline: args.baseline, new: fresh, fixed }, null, 1));
+    fs.writeFileSync(path.join(out, 'baseline_diff.json'), JSON.stringify({ baseline: args.baseline, notCompared: { baseline: skippedBase, current: skippedCur }, new: fresh, fixed }, null, 1));
     code = fresh.some((d) => d.severity === 'critical') ? 1 : 0;
     console.log(`GATE: ${code ? 'FAIL (new critical defects)' : 'PASS (no new critical defects)'}`);
   }
