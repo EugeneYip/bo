@@ -348,14 +348,24 @@ vec3 shopWallC(vec2 w, float sv, vec3 base, vec2 sd) {
     if (w.y > 1.98 && w.y < 2.04) col = vec3(0.16, 0.12, 0.1);
     else if (w.y > 2.04 && w.y < 2.28 && fract(w.x / 0.45) < 0.62) col = wallPalette(wh(vec2(floor(w.x / 0.45), 1.0) + sd)) * 0.7;
   } else if (sv < 1.5) {
-    if (w.y < 1.05) col = w.y > 0.98 ? vec3(0.5, 0.4, 0.3) : vec3(0.2, 0.12, 0.07) * (0.8 + 0.3 * step(0.5, fract(w.x / 0.6)));
-    else if (w.y > 1.75 && w.y < 2.35 && fract(w.x / 1.3) < 0.78) {
-      col = vec3(0.035, 0.04, 0.035);
-      if (fract(w.y * 11.0) < 0.3 && wh(floor(w * vec2(16.0, 11.0)) + sd) < 0.6) col = vec3(0.7, 0.68, 0.6);
-    } else if (w.y > 1.3 && w.y < 1.6) {
-      col = base * 0.75;
-      if (w.y < 1.41 && fract(w.x / 0.13) < 0.55) col = vec3(0.82, 0.8, 0.74);
-      if (w.y > 1.41 && w.y < 1.44) col = vec3(0.3, 0.2, 0.12);
+    // cafe / trattoria: dark wood wainscot, warm plaster, a shelf of jars and bottles, one framed
+    // chalkboard and a few framed pictures; nothing repeats on a fixed grid
+    if (w.y < 1.05) col = w.y > 0.98 ? vec3(0.42, 0.3, 0.2) : vec3(0.2, 0.12, 0.07) * (0.85 + 0.25 * wn(vec2(w.x * 3.0, w.y * 0.5) + sd));
+    else {
+      float bx = 0.8 + 2.2 * wh(sd + 11.0);
+      vec2 bq = vec2(w.x - bx, w.y - 1.45);
+      if (bq.x > 0.0 && bq.x < 1.1 && bq.y > 0.0 && bq.y < 0.8) {
+        col = (bq.x < 0.05 || bq.x > 1.05 || bq.y < 0.05 || bq.y > 0.75) ? vec3(0.3, 0.2, 0.12) : vec3(0.05, 0.06, 0.055);
+        float ln = floor((bq.y - 0.1) / 0.09), ly = fract((bq.y - 0.1) / 0.09);
+        if (bq.x > 0.12 && bq.y > 0.1 && bq.y < 0.66 && ly < 0.22 && bq.x < 0.2 + 0.8 * wh(vec2(ln, 5.0) + sd)) col = mix(col, vec3(0.75, 0.74, 0.7), 0.5 * wn(vec2(bq.x * 60.0, ln)));
+      } else if (w.y > 1.32 && w.y < 1.36) col = vec3(0.32, 0.22, 0.13);
+      else if (w.y > 1.36 && w.y < 1.62) {
+        float jx = w.x / 0.16, ji = wh(vec2(floor(jx), 2.0) + sd);
+        if (ji < 0.8 && abs(fract(jx) - 0.5) < 0.18 + 0.15 * ji && w.y < 1.46 + 0.16 * ji) col = mix(vec3(0.2, 0.32, 0.18), vec3(0.6, 0.42, 0.2), wh(vec2(floor(jx), 7.0) + sd)) * 0.8;
+      } else if (w.y > 1.8 && w.y < 2.3) {
+        float pi = floor(w.x / 1.9), px = fract(w.x / 1.9) * 1.9 - 0.95 + 0.4 * (wh(vec2(pi, 9.0) + sd) - 0.5);
+        if (abs(px) < 0.28 && wh(vec2(pi, 3.0) + sd) < 0.7) col = abs(px) > 0.24 || w.y < 1.84 || w.y > 2.26 ? vec3(0.25, 0.17, 0.08) : wallPalette(wh(floor(vec2(px * 6.0, w.y * 5.0)) + pi + sd)) * 0.7;
+      }
     }
   } else if (sv < 2.5) {
     // florist: tiered wooden shelves of potted plants and bunches
@@ -375,11 +385,23 @@ vec3 shopWallC(vec2 w, float sv, vec3 base, vec2 sd) {
     }
     if (w.y < 0.4) col = vec3(0.22, 0.24, 0.25);
   } else if (sv < 3.5) {
-    float sh = fract(w.y / 0.38);
-    if (w.y > 0.4 && w.y < 2.1) {
-      vec2 c = vec2(fract(w.x / 0.26), sh);
-      float loaf = length((c - vec2(0.5, 0.45)) * vec2(1.0, 1.9));
-      col = sh < 0.1 ? vec3(0.3, 0.2, 0.12) : (loaf < 0.36 ? vec3(0.62, 0.38, 0.16) * (0.75 + 0.45 * wh(floor(w / vec2(0.26, 0.38)) + sd)) : vec3(0.32, 0.22, 0.13));
+    // bakery / deli: wooden shelves of loaves and rolls of uneven size and crust, a few gaps
+    col = base * 0.85;
+    if (w.y > 0.4 && w.y < 2.0) {
+      float row = floor((w.y - 0.4) / 0.4), sh = fract((w.y - 0.4) / 0.4);
+      float px = w.x / (0.22 + 0.1 * wh(vec2(row, 1.0) + sd)) + row * 0.43;
+      float pid = wh(vec2(floor(px), row) + sd);
+      float cx = fract(px) - 0.5;
+      if (sh < 0.06) col = vec3(0.3, 0.2, 0.12);
+      else if (pid < 0.14) col = vec3(0.4, 0.29, 0.18);
+      else {
+        float hgt = 0.3 + 0.25 * pid;
+        float loaf = length(vec2(cx * (0.9 + 0.4 * pid), (sh - 0.06 - hgt * 0.5) / hgt * 0.5));
+        if (loaf < 0.42 + 0.06 * (wn(w * 40.0) - 0.5)) {
+          col = mix(vec3(0.72, 0.48, 0.22), vec3(0.45, 0.25, 0.1), wh(vec2(floor(px), row + 5.0) + sd));
+          col *= 0.8 + 0.35 * smoothstep(0.42, 0.0, loaf);
+        }
+      }
     }
   } else if (sv < 4.5) {
     col = vec3(0.84, 0.83, 0.8);
@@ -822,6 +844,8 @@ const WINDOW_FRAG_MAIN = /* glsl */ `
   interior /= 1.0 + 0.35 * max(interior.r, max(interior.g, interior.b)); // keep lit rooms from clipping to white
   // far windows (a few pixels wide) settle to one even tone by day so rooms never read as colored noise
   if (!(lit && uNight > 0.3)) interior = mix(interior, vec3(0.012, 0.013, 0.015) + vec3(0.025, 0.024, 0.022) * uDayLight, farN);
+  // a shop seen from the bright street by day is a dim room behind the reflections
+  if (shop && uNight < 0.3) interior *= 0.7;
 
   // ---- glass reflection ----
   // per-pane normal jitter (old crown glass is wavy, curtain-wall panels are slightly out of plane)
@@ -850,7 +874,7 @@ const WINDOW_FRAG_MAIN = /* glsl */ `
     vec2 fu = vec2(az * sc, tanUp * sc * 1.25);
     float wpat = step(0.42, fract(fu.x)) * step(0.32, fract(fu.y));
     vec3 facN = mix(vec3(dot(fac, vec3(0.333))), fac, 0.45);
-    float wk = (shop ? 0.0 : 0.55) * (1.0 - farN);
+    float wk = (shop ? 0.32 : 0.55) * (1.0 - farN);
     vec3 b = facN * (0.1 + 0.5 * uDayLight) * mix(1.0, 0.45, wpat * wk);
     b += wpat * wk * uNight * vec3(1.0, 0.7, 0.4) * 0.6 * step(0.62, wh(floor(fu) + colId));
     refl = mix(envC, b, smoothstep(skyline, skyline - 0.05, tanUp) * 0.9);
