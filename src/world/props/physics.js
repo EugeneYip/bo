@@ -84,6 +84,8 @@ export function createPropPhysics(ctx, layers, knockables, opts = {}) {
   const fixedBodies = new WeakSet();
   const lastPos = new WeakMap(); // by body object: despawned traffic bodies drop out (was a growing Map)
   let stepN = 0;
+  const movers = []; // [body, handle, ...] candidates for the fast-mover scan
+  let moversAt = -1;
 
   // the prop's contact blob stays under the resting instance only
   function blob(item, hide) {
@@ -171,17 +173,26 @@ export function createPropPhysics(ctx, layers, knockables, opts = {}) {
       stepN++;
       if (stepN % 2 === 0 && items.length) {
         // find fast movers (vehicles: heavy dynamic bodies; any kinematic body: player / AI)
-        world.bodies.forEach((b) => {
-          // [perf] the city has thousands of fixed bodies: remember them (a fixed body never changes
-          // type) instead of two wasm calls per body every other step
-          if (ownBodies.has(b) || fixedBodies.has(b)) return;
-          if (b.isFixed()) {
-            fixedBodies.add(b);
-            return;
-          }
+        // [perf] the city has thousands of fixed bodies: the candidate list (non-fixed bodies that are
+        // not our own props) is rebuilt from the whole body set twice a second, not every other step
+        if (stepN - moversAt >= 30 || moversAt < 0) {
+          moversAt = stepN;
+          movers.length = 0;
+          world.bodies.forEach((b) => {
+            if (ownBodies.has(b) || fixedBodies.has(b)) return;
+            if (b.isFixed()) {
+              fixedBodies.add(b); // a fixed body never changes type
+              return;
+            }
+            movers.push(b, b.handle);
+          });
+        }
+        for (let i = 0; i < movers.length; i += 2) {
+          const b = movers[i];
+          if (ownBodies.has(b) || world.bodies.get(movers[i + 1]) !== b) continue; // removed since the rebuild
           const dynamic = b.isDynamic();
-          if (!dynamic && !b.isKinematic()) return;
-          if (dynamic && b.mass() < 250) return;
+          if (!dynamic && !b.isKinematic()) continue;
+          if (dynamic && b.mass() < 250) continue;
           const t = b.translation();
           let speed;
           if (dynamic) {
@@ -195,16 +206,16 @@ export function createPropPhysics(ctx, layers, knockables, opts = {}) {
               lp.z = t.z;
             } else lastPos.set(b, { x: t.x, z: t.z });
           }
-          if (speed > 70) return; // a teleport, not a vehicle
+          if (speed > 70) continue; // a teleport, not a vehicle
           const heavy = dynamic || speed > 7; // kinematic + fast = AI vehicle
-          if (speed < (heavy ? 1.0 : 0.6)) return;
+          if (speed < (heavy ? 1.0 : 0.6)) continue;
           const r = heavy ? 3.6 + speed * 0.12 : 1.3;
           nearby(t.x, t.z, r, (it) => {
             if (it.body) return;
             if (!heavy && MASS[it.layer] > 30) return;
             activate(it, time);
           });
-        });
+        }
       }
     },
     /** Called per frame: sync dynamic meshes, retire bodies. */

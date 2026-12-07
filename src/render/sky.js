@@ -341,13 +341,15 @@ export function createSky(ctx) {
       dome.matrix.makeTranslation(camera.position.x, camera.position.y, camera.position.z);
       dome.matrixWorld.copy(dome.matrix);
       updateFarShadow();
+      if (!NO_CASTER_POLICY) updateLowSun();
       if (envDirty) regenerateEnv();
       // keep classifying new shadow casters
       if (!NO_CASTER_POLICY && (ctx.engine.time - casterScanT > 1.5 || casterScanT < 0)) casterPolicy();
     },
     /**
      * Shadow caster class for an object tree: 'all' (cascades + far map), 'cascades' (near
-     * cascades only), 'near' (first cascade only, for crowds / small instanced props), 'none'.
+     * cascades only), 'near' (first cascade only, for crowds / small instanced props), 'lowsun'
+     * (cascades, only while the sun is below ~14 degrees: thin ground-hugging casters), 'none'.
      */
     setShadowCasting(root, mode) {
       root.traverse((o) => {
@@ -481,7 +483,31 @@ export function createSky(ctx) {
       pa.apply(this, a);
     };
   }
+  // [perf] 'lowsun' casters (curbs): their shadow is a few centimetres wide under a high sun, where
+  // contact AO already darkens the gutter (pixel diff <= 0.01% of pixels by > 8/255 above 14
+  // degrees), so they only cast while the sun is low; ~200-270k shadow triangles per street view
+  const lowSunCasters = [];
+  let lowSunOn = true;
+  function updateLowSun() {
+    const el = api.sunElevation;
+    const want = lowSunOn ? el > -3.5 && el < 15 : el > -2.5 && el < 13;
+    if (want === lowSunOn) return;
+    lowSunOn = want;
+    for (let i = lowSunCasters.length - 1; i >= 0; i--) {
+      const o = lowSunCasters[i];
+      if (!o.parent) lowSunCasters.splice(i, 1);
+      else o.castShadow = want;
+    }
+  }
   function applyCaster(o, mode) {
+    if (mode === 'lowsun') {
+      if (!o.userData.wfbLowSun) {
+        o.userData.wfbLowSun = true;
+        lowSunCasters.push(o);
+      }
+      o.castShadow = lowSunOn;
+      mode = 'cascades';
+    }
     o.userData.wfbCaster = mode;
     if (mode === 'none') {
       o.castShadow = false;

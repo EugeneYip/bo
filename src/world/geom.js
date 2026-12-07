@@ -206,6 +206,39 @@ export function closestOnPolyline(pts, x, z) {
   return best;
 }
 
+/**
+ * closestOnPolyline() without allocations: writes {d, s, x, z, i, t, tx, tz} into `out` (same
+ * arithmetic, same result). For per-frame queries (ground height on bridges).
+ */
+export function closestOnPolylineInto(pts, x, z, out) {
+  out.d = Infinity;
+  out.s = out.x = out.z = out.i = out.t = out.tz = 0;
+  out.tx = 1;
+  let acc = 0;
+  for (let i = 1; i < pts.length; i++) {
+    const a = pts[i - 1], b = pts[i];
+    const L = Math.hypot(b.x - a.x, b.z - a.z);
+    const dx = b.x - a.x, dz = b.z - a.z;
+    const l2 = dx * dx + dz * dz || 1e-9;
+    let t = ((x - a.x) * dx + (z - a.z) * dz) / l2;
+    t = Math.max(0, Math.min(1, t));
+    const cx = a.x + t * dx, cz = a.z + t * dz;
+    const d = Math.hypot(x - cx, z - cz);
+    if (d < out.d) {
+      out.d = d;
+      out.s = acc + t * L;
+      out.x = cx;
+      out.z = cz;
+      out.i = i - 1;
+      out.t = t;
+      out.tx = (b.x - a.x) / (L || 1);
+      out.tz = (b.z - a.z) / (L || 1);
+    }
+    acc += L;
+  }
+  return out;
+}
+
 /** Signed side of point relative to polyline at closest point: + = right of direction. */
 export function sideOfPolyline(pts, x, z) {
   const c = closestOnPolyline(pts, x, z);

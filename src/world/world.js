@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { ROADS, ROAD_TYPES, DISTRICTS, PARKS, WATER, LANDMARKS, FREEDOM_TRAIL, RAMPS } from './mapdata.js';
-import { pointInPoly, polyBounds, closestOnPolyline } from './geom.js';
+import { pointInPoly, polyBounds, closestOnPolylineInto } from './geom.js';
 import { addStaticBox, addStaticTrimesh } from '../core/physics.js';
 import { buildRoadGraph, computeJunctions, assignSignals, buildLanes, signalState } from './roads.js';
 import { buildBlocks, districtOf } from './blocks.js';
@@ -130,6 +130,7 @@ export async function buildWorld(ctx, onProgress = () => {}) {
     const k = m.name.split(':')[1];
     if (k === 'groundBase' || k === 'terrain' || k === 'riverbed') m.userData.always = true;
     if (k === 'terrain' || k === 'riverbed') m.receiveShadow = k !== 'terrain';
+    if (k === 'curb') m.userData.shadowClass = 'lowsun'; // [perf] curbs cast only under a low sun (sky.js)
     group.add(m);
   }
   scene.add(group);
@@ -179,16 +180,23 @@ export async function buildWorld(ctx, onProgress = () => {}) {
     }
     d.bb = [x0 - lim, x1 + lim, z0 - lim, z1 + lim];
   }
+  // [perf] the result is a shared scratch object (callers read it at once): no garbage per query
+  const _deckHit = { y: 0, walk: false, dist: 0, edge: undefined, surface: undefined }, _cp = {};
   const deckAt = (x, z) => {
     let best = null;
     for (const d of decks) {
       const bb = d.bb;
       if (x < bb[0] || x > bb[1] || z < bb[2] || z > bb[3]) continue; // farther than lim: cannot match
-      const c = closestOnPolyline(d.pts, x, z);
+      const c = closestOnPolylineInto(d.pts, x, z, _cp);
       const lim = d.hw + Math.max(d.swL, d.swR) + 0.6;
       if (c.d > lim || (best && c.d > best.dist)) continue;
       const y = d.ys[c.i] + (d.ys[Math.min(d.ys.length - 1, c.i + 1)] - d.ys[c.i]) * c.t;
-      best = { y: c.d > d.hw ? y + CURB : y, walk: c.d > d.hw, dist: c.d, edge: d.edge, surface: d.surface };
+      best = _deckHit;
+      best.y = c.d > d.hw ? y + CURB : y;
+      best.walk = c.d > d.hw;
+      best.dist = c.d;
+      best.edge = d.edge;
+      best.surface = d.surface;
     }
     return best;
   };
