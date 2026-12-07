@@ -1200,6 +1200,7 @@ const LITTER = ['#c8641e', '#9c3b1a', '#d9a52a', '#7a4a26', '#b8481f', '#a8561c'
 
   function rebuildCover(focus) {
     lastCover.copy(focus);
+    const solidAt = ctx.props?.solidAt?.bind(ctx.props);
     let gi = 0, li = 0;
     const CELL = 3;
     const cx0 = Math.floor((focus.x - R_GRASS) / CELL), cx1 = Math.floor((focus.x + R_GRASS) / CELL);
@@ -1217,6 +1218,8 @@ const LITTER = ['#c8641e', '#9c3b1a', '#d9a52a', '#7a4a26', '#b8481f', '#a8561c'
         for (let i = 0; i < n && gi < coverCap; i++) {
           const x = (cx + hash2(cx * 31 + i, cz, 11)) * CELL, z = (cz + hash2(cx, cz * 31 + i, 12)) * CELL;
           if (surfaceAt ? surfaceAt(x, z) !== 'grass' : inWater(x, z) || roads.clearance(x, z) < 0.3 || PATHS.some((p) => distToSegment(x, z, p[0], p[1]) < 1.6)) continue;
+          // no blades inside solid prop footprints (subway headhouse + apron and stair, statue plinths)
+          if (solidAt?.(x, z)) continue;
           const fadeOut = THREE.MathUtils.smoothstep(R_GRASS - Math.hypot(x - focus.x, z - focus.z), 0, 6);
           // thin out toward paths and paving: the turf edge frays instead of stopping on a line
           let edge = 1;
@@ -1304,6 +1307,7 @@ const LITTER = ['#c8641e', '#9c3b1a', '#d9a52a', '#7a4a26', '#b8481f', '#a8561c'
               // park trees drop leaves on lawns and footpaths alike (only carriageways and water stay clear)
               if (!street && (inWater(x, z) || (groundClass ? groundClass(x, z) === 'road' || groundClass(x, z) === 'water' : roads.clearance(x, z) < 0.2))) continue;
               if (street && Math.abs(groundY(x, z) + 0.02 - cy) > 0.05) continue; // stay on the same surface
+              if (solidAt?.(x, z)) continue;
               const sc = 0.6 + hash2(t.seed, k, 23) * 0.9;
               // lying flat (only a slight tilt), any heading
               _q.setFromEuler(_e.set((hash2(t.seed, k, 24) - 0.5) * 0.12, hash2(t.seed, k, 25) * TAU, (hash2(t.seed, k, 26) - 0.5) * 0.12));
