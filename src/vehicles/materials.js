@@ -1,12 +1,34 @@
 import * as THREE from 'three';
-import { detailAtlas, lightsAtlas, blobTexture } from './textures.js';
+import { detailAtlas, lightsAtlas, blobTexture, beamTexture } from './textures.js';
 
 // Vehicle materials. Per-instance data arrives as InstancedBufferAttributes shared by every part of
 // a (type, LOD) batch:
 //   aPaint vec4  rgb paint colour, a = metalness
-//   aMisc  vec4  x = licence plate cell, y = dirt, z = spare, w = seed
+//   aMisc  vec4  x = licence plate code (see textures.js plateCode), y = dirt, z = fade, w = seed
 //   aLight vec4  x = headlights, y = brake, z = indicator bits (1 L, 2 R), w = misc bits
 //                (1 reverse, 2 police A, 4 police B, 8 roof sign, 16 engine off)
+
+// Per-fragment plate text: 7 slots across the text band (slot 3 is the gap), each picks a glyph cell.
+const PLATE_FS = `varying vec2 vPlUv;
+flat varying float vPlate;
+vec2 plateGlyphUv(vec2 p, float code, vec2 base) {
+  float sx = (p.x - 0.06) / 0.88 * 7.0, sy = (p.y - 0.11) / 0.54;
+  if (sx < 0.0 || sx >= 7.0 || sy < 0.0 || sy >= 1.0) return base;
+  int slot = int(sx);
+  if (slot == 3) return base;
+  int k = slot < 3 ? slot : slot - 1;
+  int c = int(code + 0.5);
+  int L = c / 1000, D = c - L * 1000;
+  int form = (L + D) % 4;
+  int mask = form == 0 ? 14 : form == 1 ? 44 : form == 2 ? 19 : 56; // bit k set: letter
+  bool isL = ((mask >> k) & 1) == 1;
+  int idx = 0;
+  for (int j = 0; j < 5; j++) if (j < k && (((mask >> j) & 1) == 1) == isL) idx++;
+  int gl = isL ? 10 + (idx == 0 ? L % 21 : idx == 1 ? (L / 21) % 21 : L / 441) : (idx == 0 ? D / 100 : idx == 1 ? (D / 10) % 10 : D % 10);
+  int cell = 1 + gl / 16, col = gl % 8, row = (gl % 16) / 8;
+  return vec2(float(cell) * 0.25 + (float(col) + fract(sx)) * 0.03125, 0.875 - float(row + 1) * 0.0625 + sy * 0.0625);
+}
+`;
 
 const PAINT_VS = [
   'attribute vec4 aPaint;\nattribute vec4 aMisc;\nvarying vec4 vPaint;\nvarying vec4 vMisc;\n',
@@ -24,11 +46,16 @@ function inject(shader, { vsHead = '', vsMain = '', fsHead = '', replace = [] })
 }
 
 export function createVehicleMaterials(ctx) {
-  const detail = detailAtlas();
+  const qn = ctx.quality?.name;
+  const detail = detailAtlas(qn === 'high' || qn === 'ultra' ? 2 : 1);
   const la = lightsAtlas();
   const mats = {};
 
   // ---- car paint: clearcoat over a tinted base; livery alpha decides what takes the paint colour
+  // The clear coat samples the vehicles' own street probe (live sky + a skyline ring + dark ground),
+  // so roofs, hoods and shoulders mirror a horizon line and building silhouettes instead of a flat
+  // sky sheen; the base layer and diffuse fill keep using the atmosphere's scene.environment.
+  mats.ccEnv = { uCCEnv: { value: null }, uCCEnvOn: { value: 0 } };
   mats.makePaint = (livery) => {
     const m = new THREE.MeshPhysicalMaterial({
       map: livery,
@@ -41,10 +68,11 @@ export function createVehicleMaterials(ctx) {
       envMapIntensity: 1.0,
     });
     m.onBeforeCompile = (sh) => {
+      Object.assign(sh.uniforms, mats.ccEnv);
       inject(sh, {
         vsHead: PAINT_VS[0],
         vsMain: PAINT_VS[1],
-        fsHead: 'varying vec4 vPaint;\nvarying vec4 vMisc;\n',
+        fsHead: 'varying vec4 vPaint;\nvarying vec4 vMisc;\nuniform samplerCube uCCEnv;\nuniform float uCCEnvOn;\n',
         replace: [
           ['fs', '#include <map_fragment>', `#include <map_fragment>
 float pMask = 1.0;
@@ -59,11 +87,18 @@ diffuseColor.a = 1.0;`],
           ['fs', '#include <metalnessmap_fragment>', `#include <metalnessmap_fragment>
 metalnessFactor = vPaint.a * pMask;`],
           ['fs', '#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
-roughnessFactor = mix(0.55, roughnessFactor, pMask) + vPaint.a * 0.08 + dirtMask * 0.35;`],
+float pAge = smoothstep(0.45, 1.0, fract(vMisc.w * 0.618034 + 0.13));
+roughnessFactor = mix(0.55, roughnessFactor, pMask) + vPaint.a * 0.08 + dirtMask * 0.35 + pAge * 0.12 * pMask;`],
           ['fs', '#include <lights_physical_fragment>', `#include <lights_physical_fragment>
 #ifdef USE_CLEARCOAT
 material.clearcoat *= 1.0 - clamp(dirtMask, 0.0, 0.8) * 0.6;
-material.clearcoatRoughness = clamp(material.clearcoatRoughness + dirtMask * 0.3, 0.0, 1.0);
+#ifdef USE_MAP
+material.clearcoat *= mix(1.0, smoothstep(0.06, 0.4, max(sampledDiffuseColor.r, max(sampledDiffuseColor.g, sampledDiffuseColor.b))), pMask);
+#endif
+material.clearcoatRoughness = clamp(material.clearcoatRoughness + dirtMask * 0.3 + pAge * 0.07, 0.0, 1.0);
+material.clearcoat *= 1.0 - pAge * 0.25;
+// art-directed coat: a little more facing reflectance than a bare 1.5 IOR so the sky reads on roofs
+material.clearcoatF0 = vec3(0.065);
 #endif`],
           // sun glints: cap the direct specular lobes (clear coat + base) below the bloom threshold so a
           // car in direct sun reads glossy without blowing out into a glare blob
@@ -71,10 +106,10 @@ material.clearcoatRoughness = clamp(material.clearcoatRoughness + dirtMask * 0.3
 {
   const vec3 LUM = vec3(0.2126, 0.7152, 0.0722);
   float bsL = dot(reflectedLight.directSpecular, LUM);
-  reflectedLight.directSpecular *= min(1.0, 0.4 / max(bsL, 1e-4));
+  reflectedLight.directSpecular *= min(1.0, 0.8 / max(bsL, 1e-4));
   #ifdef USE_CLEARCOAT
   float ccL = dot(clearcoatSpecularDirect, LUM);
-  clearcoatSpecularDirect *= min(1.0, 0.55 / max(ccL, 1e-4));
+  clearcoatSpecularDirect *= min(1.0, 1.6 / max(ccL, 1e-4));
   #endif
 }`],
           // ground occlusion: reflections that point below the horizon see dark asphalt, not sky
@@ -84,6 +119,14 @@ material.clearcoatRoughness = clamp(material.clearcoatRoughness + dirtMask * 0.3
   float gOcc = clamp(1.0 + gRw.y * 2.2, 0.1, 1.0);
   radiance *= gOcc;
   #ifdef USE_CLEARCOAT
+  #ifdef ENVMAP_TYPE_PMREM
+  if (uCCEnvOn > 0.5) {
+    vec3 ccR = reflect(-geometryViewDir, geometryClearcoatNormal);
+    ccR = normalize(mix(ccR, geometryClearcoatNormal, pow4(material.clearcoatRoughness)));
+    ccR = inverseTransformDirection(ccR, viewMatrix);
+    clearcoatRadiance = textureLod(uCCEnv, envMapRotation * ccR, roughnessToMip(material.clearcoatRoughness)).rgb * envMapIntensity * 2.2;
+  } else
+  #endif
   clearcoatRadiance *= gOcc;
   #endif
 }`],
@@ -125,14 +168,24 @@ gl_FragColor = vec4(outgoingLight, mix(diffuseColor.a, 0.98, vfres));`]],
   mats.detail = new THREE.MeshStandardMaterial({ map: detail.map, roughnessMap: detail.orm, metalnessMap: detail.orm, roughness: 1, metalness: 1, vertexColors: true, envMapIntensity: 1.0 });
   mats.detail.onBeforeCompile = (sh) => {
     inject(sh, {
-      vsHead: 'attribute vec4 aMisc;\n',
-      replace: [['vs', '#include <uv_vertex>', `#include <uv_vertex>
+      vsHead: 'attribute vec4 aMisc;\nattribute vec4 aLight;\nvarying vec2 vPlUv;\nflat varying float vPlate;\n',
+      fsHead: PLATE_FS,
+      replace: [['fs', '#include <map_fragment>', `#ifdef USE_MAP
+  vec2 mUv = vMapUv;
+  if (vPlUv.x > -0.5) mUv = plateGlyphUv(vPlUv, vPlate, vMapUv);
+  vec4 sampledDiffuseColor = textureGrad(map, mUv, dFdx(vMapUv), dFdy(vMapUv));
+  diffuseColor *= sampledDiffuseColor;
+#endif`], ['vs', '#include <begin_vertex>', `#include <begin_vertex>
+if (uv.y > 1.5 && (mod(floor(aLight.w / 16.0), 2.0) > 0.5 || mod(floor(aLight.w / 32.0), 2.0) > 0.5)) transformed = vec3(0.0);`],
+      ['vs', '#include <uv_vertex>', `#include <uv_vertex>
 {
   vec2 dUv = uv;
+  if (dUv.y > 1.5) dUv.y -= 2.0;
+  vPlUv = vec2(-1.0);
+  vPlate = aMisc.x;
   if (dUv.x > 1.5) {
     dUv.x -= 2.0;
-    float pc = aMisc.x;
-    dUv += vec2(mod(pc, 4.0) * 0.25, floor(pc / 4.0) * 0.125);
+    vPlUv = vec2(dUv.x / 0.25, (dUv.y - 0.75) / 0.125);
   }
   #ifdef USE_MAP
   vMapUv = dUv;
@@ -155,10 +208,11 @@ gl_FragColor = vec4(outgoingLight, mix(diffuseColor.a, 0.98, vfres));`]],
   mats.lights = new THREE.MeshStandardMaterial({ map: la.map, emissiveMap: la.emissive, emissive: 0xffffff, roughness: 0.16, metalness: 0.0, envMapIntensity: 0.55 });
   mats.lights.onBeforeCompile = (sh) => {
     inject(sh, {
-      vsHead: 'attribute vec4 aLight;\nvarying vec4 vLight;\nvarying float vSideX;\n',
-      vsMain: 'vLight = aLight;\nvSideX = position.x;\n',
-      fsHead: 'varying vec4 vLight;\nvarying float vSideX;\n',
-      replace: [['fs', '#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+      vsHead: 'attribute vec4 aLight;\nattribute vec4 aMisc;\nvarying vec4 vLight;\nvarying float vSideX;\nvarying float vFade;\n',
+      vsMain: 'vLight = aLight;\nvSideX = position.x;\nvFade = aMisc.z;\n',
+      fsHead: 'varying vec4 vLight;\nvarying float vSideX;\nvarying float vFade;\n',
+      replace: [['fs', '#include <clipping_planes_fragment>', `#include <clipping_planes_fragment>
+if (vFade > 0.001 && fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) < vFade) discard;`], ['fs', '#include <emissivemap_fragment>', `#include <emissivemap_fragment>
 {
   float band = floor((1.0 - vEmissiveMapUv.y) * 8.0);
   float lu = vEmissiveMapUv.x;
@@ -200,10 +254,12 @@ gl_FragColor = vec4(outgoingLight, mix(diffuseColor.a, 0.98, vfres));`]],
   mats.lod1 = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.3, metalness: 0.1, envMapIntensity: 1.0 });
   mats.lod1.onBeforeCompile = (sh) => {
     inject(sh, {
-      vsHead: 'attribute vec4 aPaint;\nvarying vec4 vPaint;\n',
-      vsMain: 'vPaint = aPaint;\n',
-      fsHead: 'varying vec4 vPaint;\n',
-      replace: [['fs', '#include <color_fragment>', `float tintM = step(2.985, vColor.r + vColor.g + vColor.b);
+      vsHead: 'attribute vec4 aPaint;\nattribute vec4 aMisc;\nvarying vec4 vPaint;\nvarying float vFade;\n',
+      vsMain: 'vPaint = aPaint;\nvFade = aMisc.z;\n',
+      fsHead: 'varying vec4 vPaint;\nvarying float vFade;\n',
+      replace: [['fs', '#include <clipping_planes_fragment>', `#include <clipping_planes_fragment>
+if (vFade > 0.001 && fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) < vFade) discard;`],
+      ['fs', '#include <color_fragment>', `float tintM = step(2.985, vColor.r + vColor.g + vColor.b);
 #include <color_fragment>
 diffuseColor.rgb = mix(diffuseColor.rgb, vPaint.rgb, tintM);`]],
     });
@@ -211,9 +267,12 @@ diffuseColor.rgb = mix(diffuseColor.rgb, vPaint.rgb, tintM);`]],
   mats.lod1.customProgramCacheKey = () => 'veh-lod1';
 
   // ---- contact shadow blob
-  mats.blob = new THREE.MeshBasicMaterial({ map: blobTexture(), color: 0x000000, transparent: true, opacity: 0.62, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
+  // headlight pools on the road at dusk / night (additive; per-instance colour carries the strength)
+  mats.beam = new THREE.MeshBasicMaterial({ map: beamTexture(), color: 0xffe7c6, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, fog: false, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 });
+  mats.blob = new THREE.MeshBasicMaterial({ map: blobTexture(), color: 0x000000, transparent: true, opacity: 0.78, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
 
-  mats.envTargets = [mats.glass, mats.detail, mats.wheel, mats.lights, mats.lod1];
+  // wheels keep the brighter atmosphere probe (their rims face the ground half of the street probe)
+  mats.envTargets = [mats.glass, mats.detail, mats.lights, mats.lod1];
   return mats;
 }
 
@@ -228,7 +287,8 @@ diffuseColor.rgb = mix(diffuseColor.rgb, vPaint.rgb, tintM);`]],
 export function createVehicleEnv(ctx, materials) {
   const renderer = ctx.engine.renderer;
   const pmrem = new THREE.PMREMGenerator(renderer);
-  const cubeRT = new THREE.WebGLCubeRenderTarget(128, { type: THREE.HalfFloatType, generateMipmaps: false });
+  // 256 faces: the PMREM then has the same mip chain (ENVMAP_MAX_LOD) as the atmosphere's probe
+  const cubeRT = new THREE.WebGLCubeRenderTarget(256, { type: THREE.HalfFloatType, generateMipmaps: false });
   const cubeCam = new THREE.CubeCamera(0.5, 1500, cubeRT);
   cubeCam.position.set(0, 1.1, 0);
   const envScene = new THREE.Scene();
@@ -326,8 +386,9 @@ export function createVehicleEnv(ctx, materials) {
     _c.copy(fog ? fog.color : new THREE.Color(0.7, 0.75, 0.82));
     if (s?.sunColor) _sun.copy(s.sunColor).multiplyScalar(Math.max(0, sd.y) * 0.08);
     else _sun.setRGB(0, 0, 0);
-    facadeMat.color.copy(_c).multiplyScalar(0.42).add(_sun);
-    groundMat.color.copy(_c).multiplyScalar(0.16).add(_sun.multiplyScalar(0.5));
+    // dark silhouettes against a bright sky: the contrast is what makes a clear coat read as gloss
+    facadeMat.color.copy(_c).multiplyScalar(0.2).add(_sun.multiplyScalar(0.6));
+    groundMat.color.copy(_c).multiplyScalar(0.05).add(_sun.multiplyScalar(0.25));
     litMat.color.setRGB(0.9, 0.7, 0.45).multiplyScalar(THREE.MathUtils.smoothstep(1 - day, 0.25, 0.8));
     const prevAuto = renderer.shadowMap.autoUpdate;
     renderer.shadowMap.autoUpdate = false;
@@ -354,18 +415,24 @@ export function createVehicleEnv(ctx, materials) {
         gu.uGlassZen.value.copy(hz).multiply(_sun.setRGB(0.55, 0.72, 1.05));
         gu.uGlassGnd.value.copy(hz).multiplyScalar(0.12);
       }
-      // atmosphere's sky PMREM (scene.environment) is preferred; envMap = null inherits it
-      let target = null;
-      if (!ctx.engine.scene.environment) {
-        const h = s?.hours ?? 16, cover = s?.weather?.cover ?? 0;
-        const src = s?.envCube || null;
-        if (force || !pm || Math.abs(h - last.h) > 0.08 || Math.abs(cover - last.cover) > 0.04 || src !== last.src) {
-          last.h = h;
-          last.cover = cover;
-          last.src = src;
-          build();
-        }
-        target = pm.texture;
+      // street probe: the live sky cube (atmosphere) as background + skyline ring + ground, rebuilt
+      // when the sky changes. The paint base layer keeps inheriting scene.environment (envMap null);
+      // its clear coat, glass, trim, wheels and the far LOD reflect the probe.
+      const h = s?.hours ?? 16, cover = s?.weather?.cover ?? 0;
+      const src = s?.envCube || null;
+      if (force || !pm || Math.abs(h - last.h) > 0.08 || Math.abs(cover - last.cover) > 0.04 || src !== last.src) {
+        last.h = h;
+        last.cover = cover;
+        last.src = src;
+        build();
+      }
+      const target = pm.texture;
+      materials.ccEnv.uCCEnv.value = target;
+      materials.ccEnv.uCCEnvOn.value = 1;
+      const envI = ctx.engine.scene.environment ? ctx.engine.scene.environmentIntensity ?? 1 : 1;
+      for (const m of [...materials.envTargets, ...extra]) {
+        if (m.userData.envBase == null) m.userData.envBase = m.envMapIntensity;
+        m.envMapIntensity = m.userData.envBase * envI;
       }
       if (target !== api.texture || force) {
         api.texture = target;

@@ -43,7 +43,7 @@ const SW_DEF = {
   chrome: [[0.92, 0.93, 0.95], 0.08, 1],
   blackMatte: [[0.035, 0.037, 0.04], 0.7, 0],
   blackGloss: [[0.02, 0.02, 0.025], 0.18, 0],
-  rubber: [[0.03, 0.03, 0.032], 0.88, 0],
+  rubber: [[0.07, 0.07, 0.074], 0.84, 0],
   alu: [[0.72, 0.74, 0.77], 0.3, 1],
   caliper: [[0.6, 0.06, 0.05], 0.4, 0],
   tan: [[0.45, 0.32, 0.2], 0.6, 0],
@@ -53,7 +53,7 @@ const SW_DEF = {
   darkChrome: [[0.25, 0.26, 0.28], 0.25, 1],
   carpet: [[0.05, 0.05, 0.055], 1, 0],
   redPlastic: [[0.5, 0.03, 0.03], 0.3, 0],
-  mirror: [[0.5, 0.53, 0.57], 0.03, 1],
+  mirror: [[0.2, 0.215, 0.23], 0.03, 1],
   steel: [[0.42, 0.43, 0.45], 0.45, 1],
   yellow: [[0.95, 0.75, 0.05], 0.5, 0],
   interiorGray: [[0.16, 0.16, 0.17], 0.8, 0],
@@ -66,21 +66,24 @@ const SW_DEF = {
   red: [[0.65, 0.04, 0.05], 0.4, 0],
 };
 
-export function plateText(i) {
-  const r = new RNG(`plate-${i}`);
-  const L = 'ABCDEFGHJKLMNPRSTVWXY';
-  const n = () => String(r.int(0, 9));
-  const l = () => L[r.int(0, L.length - 1)];
-  const forms = [() => `${n()}${l()}${l()} ${n()}${n()}${n()}`, () => `${n()}${n()}${l()} ${l()}${n()}${n()}`, () => `${l()}${l()}${n()} ${n()}${n()}${l()}`, () => `${n()}${n()}${n()} ${l()}${l()}${n()}`];
-  return forms[r.int(0, forms.length - 1)]();
-}
+// Licence plates are composed per instance in the detail shader: cell 0 holds a blank
+// Massachusetts-style plate, plate cells 1-2 hold the 31 glyphs (0-9 then PLATE_LETTERS, 8 x 2 per
+// cell), and aMisc.x carries a plate code in [0, PLATE_CODES) that the shader decodes to 3 digits,
+// 3 letters and one of 4 layouts. Codes come from a counter through a bijection, so no two live cars
+// ever share a plate.
+export const PLATE_LETTERS = 'ABCDEFGHJKLMNPRSTVWXY';
+export const PLATE_CODES = 1000 * 21 * 21 * 21;
+export const plateCode = (n) => (n * 7919 + 104729) % PLATE_CODES;
 
-let _detail = null;
-export function detailAtlas() {
-  if (_detail) return _detail;
+const _detail = {};
+/** Detail atlas; K = 2 draws the same 1024-unit layout at 2048 px (crisper plates / tyre text on desktop). */
+export function detailAtlas(K = 1) {
+  if (_detail[K]) return _detail[K];
   const S = 1024;
-  const c = canvas(S, S), o = canvas(S, S);
+  const c = canvas(S * K, S * K), o = canvas(S * K, S * K);
   const g = c.getContext('2d'), q = o.getContext('2d');
+  g.setTransform(K, 0, 0, K, 0, 0);
+  q.setTransform(K, 0, 0, K, 0, 0);
   const rect = (r) => [r[0] * S, (1 - r[3]) * S, (r[2] - r[0]) * S, (r[3] - r[1]) * S];
   const orm = (r, rough, metal) => {
     q.fillStyle = `rgb(255,${Math.round(rough * 255)},${Math.round(metal * 255)})`;
@@ -91,8 +94,8 @@ export function detailAtlas() {
   q.fillStyle = 'rgb(255,200,0)';
   q.fillRect(0, 0, S, S);
 
-  // --- plates (Massachusetts-style: white, red characters; invented numbers) ---
-  for (let i = 0; i < 8; i++) {
+  // --- plates (Massachusetts-style: white, red characters; invented numbers composed in the shader) ---
+  for (let i = 0; i < 1; i++) {
     const cx = i % 4, cy = Math.floor(i / 4);
     const r = [cx * 0.25, 0.75 + cy * 0.125, cx * 0.25 + 0.25, 0.875 + cy * 0.125];
     const [x, y, w, h] = rect(r);
@@ -112,8 +115,6 @@ export function detailAtlas() {
     g.textAlign = 'center';
     g.textBaseline = 'middle';
     g.fillText('Massachusetts', x + w / 2, y + h * 0.2);
-    g.font = `700 ${Math.round(h * 0.52)}px "Barlow Condensed", "Arial Narrow", Arial, sans-serif`;
-    g.fillText(plateText(i), x + w / 2, y + h * 0.62, w * 0.9);
     g.fillStyle = '#4a4a4a';
     for (const bx of [0.2, 0.8]) {
       g.beginPath();
@@ -122,6 +123,32 @@ export function detailAtlas() {
     }
     g.restore();
     orm(r, 0.45, 0.15);
+  }
+  // glyph cells: 32 x 64 units each; the cell spans the plate's text band (0.35-0.89 of its height)
+  for (let gi = 0; gi < 10 + PLATE_LETTERS.length; gi++) {
+    const ch = gi < 10 ? String(gi) : PLATE_LETTERS[gi - 10];
+    const cell = 1 + Math.floor(gi / 16), col = gi % 8, row = Math.floor((gi % 16) / 8);
+    const x = (cell * 0.25 + col * 0.03125) * S, y = (1 - 0.875 + row * 0.0625) * S, w = 0.03125 * S, h = 0.0625 * S;
+    g.save();
+    g.beginPath();
+    g.rect(x, y, w, h);
+    g.clip();
+    g.fillStyle = '#f4f4ef';
+    g.fillRect(x, y, w, h);
+    const grad = g.createLinearGradient(0, y, 0, y + h);
+    grad.addColorStop(0, 'rgba(0,0,0,0.042)');
+    grad.addColorStop(1, 'rgba(0,0,0,0.107)');
+    g.fillStyle = grad;
+    g.fillRect(x, y, w, h);
+    g.font = `800 ${Math.round(h)}px "Barlow Condensed", "Arial Narrow", Arial, sans-serif`;
+    g.textAlign = 'center';
+    g.textBaseline = 'middle';
+    g.fillStyle = 'rgba(60,0,0,0.35)';
+    g.fillText(ch, x + w / 2 + 1.2, y + h * 0.5 + 1.2, w * 0.9);
+    g.fillStyle = '#9c0d16';
+    g.fillText(ch, x + w / 2, y + h * 0.5, w * 0.9);
+    g.restore();
+    orm([cell * 0.25 + col * 0.03125, 0.875 - (row + 1) * 0.0625, cell * 0.25 + (col + 1) * 0.03125, 0.875 - row * 0.0625], 0.45, 0.15);
   }
 
   // --- grilles ---
@@ -199,11 +226,11 @@ export function detailAtlas() {
   {
     const [x, y, w, h] = rect(DETAIL.sidewall);
     const gr = g.createLinearGradient(0, y + h, 0, y);
-    gr.addColorStop(0, '#0d0d0e');
-    gr.addColorStop(0.25, '#1b1b1d');
-    gr.addColorStop(0.5, '#151516');
-    gr.addColorStop(0.8, '#202022');
-    gr.addColorStop(1, '#0b0b0c');
+    gr.addColorStop(0, '#1c1c1e');
+    gr.addColorStop(0.25, '#353538');
+    gr.addColorStop(0.5, '#2c2c2f');
+    gr.addColorStop(0.8, '#3a3a3d');
+    gr.addColorStop(1, '#19191b');
     g.fillStyle = gr;
     g.fillRect(x, y, w, h);
     // rim-protector ridge and bead ring (v ~ 0.08 / 0.16), shoulder ring (v ~ 0.9)
@@ -220,7 +247,7 @@ export function detailAtlas() {
     for (const [k, str] of [[0.25, 'HARBORLINE'], [0.75, 'HARBORLINE']]) {
       g.fillStyle = 'rgba(0,0,0,0.6)';
       g.fillText(str, x + w * k + 0.8, y + h * (1 - 0.58) + 0.8, w * 0.36);
-      g.fillStyle = 'rgba(118,118,124,0.9)';
+      g.fillStyle = 'rgba(150,150,156,0.92)';
       g.fillText(str, x + w * k, y + h * (1 - 0.58), w * 0.36);
     }
     g.font = `700 ${Math.round(h * 0.08)}px "Barlow Condensed", "Arial Narrow", Arial, sans-serif`;
@@ -323,8 +350,8 @@ export function detailAtlas() {
   map.anisotropy = 8;
   const ormT = new THREE.CanvasTexture(o);
   ormT.anisotropy = 8;
-  _detail = { map, orm: ormT };
-  return _detail;
+  _detail[K] = { map, orm: ormT };
+  return _detail[K];
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -536,8 +563,9 @@ export function lightsAtlas() {
 // ---------------------------------------------------------------------------------------------
 // Livery: body paint in (u = d/L, v = wrapped t) space. RGB = colour, A = paint mask (1 = takes the
 // instance colour and metal flake, 0 = fixed trim/decal colour).
-export function liveryTexture(spec, id) {
-  const W = 1024, H = 512;
+export function liveryTexture(spec, id, K = 1) {
+  // K = 2 on high tiers: crisper seams, lettering and checker bands
+  const W = 1024 * K, H = 512 * K;
   const col = canvas(W, H), msk = canvas(W, H);
   const g = col.getContext('2d'), m = msk.getContext('2d');
   const L = spec.L;
@@ -577,7 +605,7 @@ export function liveryTexture(spec, id) {
     // hairline instead of a matte (bright at grazing angles) stripe
     for (const s of sides) {
       g.strokeStyle = color;
-      g.lineWidth = Math.min(width, 1.5);
+      g.lineWidth = Math.min(width, 1.6) * K;
       g.beginPath();
       g.moveTo(X(d0), Y(t0, s));
       g.lineTo(X(d1), Y(t1, s));
@@ -595,11 +623,11 @@ export function liveryTexture(spec, id) {
         if (s > 0) ctx.rotate(Math.PI);
         // the canvas maps d and t with different pixel densities: squash horizontally to keep letters square
         ctx.scale(sxText, 1);
-        ctx.font = `${opts.weight || 900} ${size}px ${opts.font || '"Barlow Condensed", "Arial Narrow", Arial, sans-serif'}`;
+        ctx.font = `${opts.weight || 900} ${size * K}px ${opts.font || '"Barlow Condensed", "Arial Narrow", Arial, sans-serif'}`;
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
         ctx.fillStyle = f;
-        ctx.fillText(str, 0, 0, opts.maxW ? opts.maxW / sxText : undefined);
+        ctx.fillText(str, 0, 0, opts.maxW ? (opts.maxW * K) / sxText : undefined);
         ctx.restore();
       }
     }
@@ -645,22 +673,33 @@ export function liveryTexture(spec, id) {
     band(cab.cowl - 0.02, cab.wsTop + 0.02, T.roof - 0.002, 1, '#050506', false);
     if (cab.deck > cab.roofEnd + 0.05) band(cab.roofEnd - 0.02, cab.deck + 0.02, T.roof - 0.002, 1, '#050506', false);
   }
-  // panel seams
-  const seam = 'rgba(0,0,0,0.92)';
+  // panel seams: a dark gap with a faint catch-light on one lip (the paint shader also drops the
+  // clear coat in the gap, so shut lines read as real breaks rather than pencil lines)
+  const seam = 'rgba(0,0,0,0.95)';
+  const lip = 'rgba(255,255,255,0.35)';
+  const seamD = (d, t0, t1, w = 2.4) => {
+    line(d + 0.006, t0, d + 0.006, t1, lip, 1);
+    line(d, t0, d, t1, seam, w);
+  };
   if (spec.doors) {
-    for (const d of spec.doors) line(d, T.side + 0.01, d, T.gh0 - 0.01, seam, 2.4);
+    for (const d of spec.doors) seamD(d, T.side + 0.01, T.gh0 - 0.01);
     if (spec.doors.length >= 2) line(spec.doors[0], T.side + 0.03, spec.doors[spec.doors.length - 1], T.side + 0.03, 'rgba(10,10,12,0.5)', 1.6);
   }
   if (spec.hood) {
     const [h0, h1] = spec.hood;
-    line(h0, T.belt - 0.005, h0, 1, seam, 2.2);
+    seamD(h0, T.belt - 0.005, 1, 2.2);
+    line(h0, T.belt - 0.012, h1, T.belt - 0.012, lip, 1);
     line(h0, T.belt - 0.005, h1, T.belt - 0.005, seam, 2.2);
-    line(h1, T.belt - 0.005, h1, 1, seam, 2.2);
+    seamD(h1, T.belt - 0.005, 1, 2.2);
+    // front bumper / fender break below the headlamps
+    line(0.02, T.side + 0.06, h0 + 0.12, T.side + 0.06, 'rgba(0,0,0,0.6)', 1.4);
   }
   if (spec.trunk && spec.trunk[1] > spec.trunk[0] + 0.05) {
     const [k0, k1] = spec.trunk;
-    line(k0, T.belt, k0, 1, seam, 2.2);
+    seamD(k0, T.belt, 1, 2.2);
     line(k0, T.belt, k1, T.belt, seam, 2);
+    // rear bumper break
+    line(k1 - 0.2, T.side + 0.06, spec.L - 0.02, T.side + 0.06, 'rgba(0,0,0,0.6)', 1.4);
   }
   // fuel door (right rear quarter)
   if (spec.axles && spec.kind === 'car') {
@@ -676,16 +715,20 @@ export function liveryTexture(spec, id) {
 
   // --- named liveries ---
   if (spec.livery === 'taxi') {
-    // checker band along the doors
-    const t0 = 0.3, t1 = 0.345, n = 52;
+    // checker band along the doors: square 5 cm cells (t per metre from the side height)
+    const cell = 0.05, tPerM = (T.belt - T.side) / sideH;
+    const t0 = 0.315, t1 = t0 + 2 * cell * tPerM;
+    const dA = spec.doors[0] + 0.05, dB = spec.doors[spec.doors.length - 1] - 0.05;
+    const n = Math.floor((dB - dA) / cell);
     for (let i = 0; i < n; i++) {
-      const d0 = 0.5 + (i * (L - 1.0)) / n, d1 = 0.5 + ((i + 1) * (L - 1.0)) / n;
+      const d0 = dA + i * cell, d1 = d0 + cell;
       band(d0, d1, t0, (t0 + t1) / 2, i % 2 ? '#111' : '#f4f4f0', false);
       band(d0, d1, (t0 + t1) / 2, t1, i % 2 ? '#f4f4f0' : '#111', false);
     }
-    text('TAXI', (spec.doors[0] + spec.doors[1]) / 2, 0.23, 46, '#111');
-    text('617-555-0142', (spec.doors[1] + spec.doors[2]) / 2, 0.22, 24, '#111', { weight: 700 });
-    text('HUB CAB CO.', (spec.doors[1] + spec.doors[2]) / 2, 0.4, 20, '#111', { weight: 700 });
+    // door lettering at real decal sizes (~14 cm / 7 cm letters)
+    text('TAXI', (spec.doors[0] + spec.doors[1]) / 2, 0.235, 16, '#111');
+    text('HUB CAB CO.', (spec.doors[1] + spec.doors[2]) / 2, 0.245, 9, '#111', { weight: 700 });
+    text('617-555-0142', (spec.doors[1] + spec.doors[2]) / 2, 0.205, 8, '#111', { weight: 700 });
     band(0, 0.35, T.side, T.belt, '#ffffff', true);
   } else if (spec.livery === 'police') {
     band(0, L, T.side - 0.02, 0.27, '#13203d', false);
@@ -720,6 +763,7 @@ export function liveryTexture(spec, id) {
         ctx.save();
         ctx.translate(cx, cy);
         if (s > 0) ctx.rotate(Math.PI);
+        ctx.scale(K, K);
         ctx.fillStyle = isMask ? '#000' : '#ffcc1a';
         ctx.beginPath();
         ctx.ellipse(0, 6, 26, 15, 0, 0, Math.PI * 2);
@@ -739,6 +783,7 @@ export function liveryTexture(spec, id) {
   }
 
   // assemble RGBA DataTexture (row-flipped so v=0 is the canvas bottom)
+  void K;
   const a = g.getImageData(0, 0, W, H).data, b = m.getImageData(0, 0, W, H).data;
   const data = new Uint8Array(W * H * 4);
   for (let y = 0; y < H; y++) {
@@ -773,7 +818,10 @@ export function blobTexture() {
       const u = Math.abs((x + 0.5) / S - 0.5) * 2, v = Math.abs((y + 0.5) / S - 0.5) * 2;
       const dx = Math.max(0, u - 0.55) / 0.45, dy = Math.max(0, v - 0.7) / 0.3;
       const r = Math.min(1, Math.sqrt(dx * dx + dy * dy));
-      const a = Math.pow(1 - r, 1.6);
+      let a = Math.pow(1 - r, 1.6) * 0.85;
+      // tyre contact pads (wheel track ~0.7 of the blob half-width, axles ~0.53 of its half-length)
+      const wx = u - 0.7, wy = v - 0.53;
+      a = Math.min(1, a + 0.55 * Math.exp(-(wx * wx) / 0.006 - (wy * wy) / 0.02));
       const i = (y * S + x) * 4;
       img.data[i] = img.data[i + 1] = img.data[i + 2] = 0;
       img.data[i + 3] = Math.round(a * 255);
@@ -782,6 +830,33 @@ export function blobTexture() {
   g.putImageData(img, 0, 0);
   _blob = new THREE.CanvasTexture(c);
   return _blob;
+}
+
+let _beam = null;
+/** Low-beam light pool on the road (additive; top row = far end): two lobes that spread and merge. */
+export function beamTexture() {
+  if (_beam) return _beam;
+  const W = 64, H = 128;
+  const c = canvas(W, H), g = c.getContext('2d');
+  const img = g.createImageData(W, H);
+  const sst = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+  for (let y = 0; y < H; y++) {
+    const t = 1 - (y + 0.5) / H; // 0 at the bumper, 1 far
+    const along = sst(0, 0.1, t) * Math.pow(1 - t, 1.25) * (0.55 + 0.9 * Math.exp(-(((t - 0.28) / 0.2) ** 2)));
+    const sg = 0.065 + 0.19 * t, off = 0.15 * (1 - 0.65 * t);
+    for (let x = 0; x < W; x++) {
+      const u = (x + 0.5) / W;
+      const l1 = Math.exp(-(((u - 0.5 + off) / sg) ** 2)), l2 = Math.exp(-(((u - 0.5 - off) / sg) ** 2));
+      const v = Math.min(1, along * (l1 + l2) * 0.8) * sst(0, 0.08, u) * sst(0, 0.08, 1 - u);
+      const i = (y * W + x) * 4;
+      img.data[i] = img.data[i + 1] = img.data[i + 2] = Math.round(Math.pow(v, 0.9) * 255);
+      img.data[i + 3] = 255;
+    }
+  }
+  g.putImageData(img, 0, 0);
+  _beam = new THREE.CanvasTexture(c);
+  _beam.colorSpace = THREE.SRGBColorSpace;
+  return _beam;
 }
 
 let _smoke = null;
