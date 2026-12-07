@@ -104,9 +104,9 @@ vec3 horizonFog(vec3 dir) {
 // fair-weather cumulus / stratocumulus layer; returns rgb (premultiplied) + alpha.
 // Everything is evaluated analytically in the shader (no magnified texture: bilinear texels
 // smeared into streaks and torn, blurry margins). Shapes are sums of jittered gaussian puffs
-// (rounded cumulus heads, smooth everywhere) clustered by a low-frequency coverage field; the
-// margins are eroded by billowy noise whose octaves fade out at the pixel footprint, so edges
-// stay crisp up close and never alias toward the horizon. Every octave is rotated differently
+// (rounded cumulus heads, smooth everywhere) gathered into a few large formations by a
+// low-frequency coverage field; the margins are softened by fbm whose octaves fade out at the
+// pixel footprint (soft, wispy edges that never alias toward the horizon). Every octave is rotated differently
 // so no direction dominates (no parallel streaks).
 const mat2 CR1 = mat2(0.8, 0.6, -0.6, 0.8);
 const mat2 CR2 = mat2(0.28, -0.96, 0.96, 0.28);
@@ -140,77 +140,74 @@ float puffs(vec2 p) {
 	}
 	return min(s, 1.2);
 }
-// cauliflower margins: billowy (abs) noise, zero mean; fp = pixel footprint at the first octave
-float cloudBillow(vec2 p, float fp) {
+// soft wispy margins: smooth value-noise fbm (zero mean); fp = pixel footprint at the first octave
+float cloudSoft(vec2 p, float fp) {
 	float s = 0.0, a = 0.5;
-	for (int o = 0; o < 6; o++) {
-		s += (abs(vnoise(p) * 2.0 - 1.0) - 0.38) * a * (1.0 - smoothstep(0.15, 0.5, fp));
+	for (int o = 0; o < 5; o++) {
+		s += (vnoise(p) - 0.5) * a * (1.0 - smoothstep(0.15, 0.5, fp));
 		p = CR1 * p * 2.05 + 3.1;
 		fp *= 2.05;
-		a *= 0.52;
+		a *= 0.5;
 	}
 	return s;
 }
 vec2 cloudWarp(vec2 p) {
 	return p + (vec2(vnoise(CR3 * p * 1.2 + 0.37), vnoise(CR1 * p * 0.7 - 4.2)) - 0.5) * 0.3;
 }
-// coverage field (clear patches vs. cloud groups); low frequency, so held constant along the light march
+// coverage field: groups the puffs into a few large formations with clear sky between
 float cloudCover(vec2 pw) {
-	vec2 q = CR1 * pw * 0.7;
+	vec2 q = CR1 * pw * 0.45;
 	float f = vnoise(q + 0.61) * 0.55;
 	q = CR2 * q * 2.03;
 	f += vnoise(q + 1.7) * 0.3;
 	q = CR3 * q * 2.05;
 	f += vnoise(q + 3.1) * 0.15;
-	// (base mean 0.46, sd 0.22: ~28% sky cover at the clear-weather setting)
-	return f - 0.4;
+	return f - 0.5;
 }
 float cloudHeads(vec2 pw) {
-	return puffs(CR2 * pw * 2.0 + 0.13) * 0.55 + puffs(CR3 * pw * 5.5 + 0.42) * 0.25;
+	return puffs(CR2 * pw * 1.5 + 0.13) * 0.6 + puffs(CR3 * pw * 4.0 + 0.42) * 0.15;
 }
 vec4 cumulus(vec3 dir, float cosSun, vec2 p, float fw) {
 	if (dir.y <= 0.0) return vec4(0.0);
-	// clouds bank up toward the horizon (long sight lines through the layer)
-	float lo = 1.0 - uCloudCover - 0.05 * (1.0 - smoothstep(0.03, 0.32, dir.y));
+	// clouds bank up a little toward the horizon (long sight lines through the layer)
+	float lo = 1.0 - uCloudCover - 0.04 * (1.0 - smoothstep(0.03, 0.32, dir.y));
 	vec2 pw = cloudWarp(p);
-	float cov = cloudCover(pw);
-	float b = cloudHeads(pw) + cov;
-	// billows only erode / extend the margins of an existing shape (no detached shreds)
-	float w = smoothstep(lo - 0.1, lo, b);
+	float cov = cloudCover(pw) + 0.06;
+	// puffs swell where the coverage gathers them and stay weak in the clear patches (no scraps)
+	float hm = 0.4 + 0.6 * smoothstep(-0.19, 0.26, cov);
+	float b = cov + cloudHeads(pw) * hm;
+	float w = smoothstep(lo - 0.06, lo + 0.02, b);
 	if (w <= 0.0) return vec4(0.0);
-	float det = cloudBillow(p * 8.0, fw * 8.0);
-	float n = b + det * 0.7 * w;
-	// antialiased edge, about a pixel wide at any distance (never torn, never smeared)
-	float ew = clamp(fw * 8.0, 0.02, 0.1) + uOvercast * 0.5;
-	float d = smoothstep(lo, lo + ew, n);
+	float n = b + cloudSoft(p * 6.0, fw * 6.0) * 0.42 * w;
+	// soft margin, never narrower than the pixel footprint (no torn or noisy edges)
+	float ew = min(fw * 8.0, 0.1) + 0.032 + uOvercast * 0.5;
+	float d = smoothstep(lo - 0.01, lo + ew, n);
 	if (d <= 0.001) return vec4(0.0);
-	// light march toward the sun across the cloud shapes: sun-facing flanks lit, far sides shaded
+	// Beer-Lambert march toward the sun across the formation: sun-facing flanks lit, far sides shaded
 	float lowSun = 1.0 - smoothstep(0.06, 0.4, uSunDir.y);
 	vec2 sdir = normalize(uSunDir.xz + 1e-5) * (1.0 + 0.5 * lowSun);
 	float od = 0.0, tPrev = 0.0;
 	for (int i = 1; i <= 4; i++) {
 		float fi = float(i);
 		float t = 0.025 * fi + 0.01 * fi * fi;
-		od += max(cloudHeads(pw + sdir * t) + cov - lo, 0.0) * (t - tPrev);
+		od += max(cov + cloudHeads(pw + sdir * t) * hm - lo, 0.0) * (t - tPrev);
 		tPrev = t;
 	}
-	float thick = max(n - lo, 0.0);
-	float light = exp(-od * 40.0 * uCloudDensity) * (1.0 - uOvercast * 0.6);
-	float side = 1.0 - smoothstep(0.05, 0.5, dir.y);
-	// toward the horizon we see the clouds' flanks: the lit face when looking away from the sun,
-	// the shaded face (with bright thin margins) when looking into it
-	light = mix(light, max(light, 0.85), side * (0.5 - 0.5 * cosSun) * 0.35);
-	float core = smoothstep(0.0, 0.2, thick);
-	light *= 1.0 - 0.35 * max(cosSun, 0.0) * side * core;
-	float powder = 1.0 - exp(-thick * 10.0);
-	float silver = (pow(max(cosSun, 0.0), 6.0) * 1.4 + pow(max(cosSun, 0.0), 48.0) * 4.0) * (1.0 - d * 0.6);
-	// billow relief: rounded heads bright, creases between them a little darker
-	float relief = clamp(0.82 + det * 1.1, 0.62, 1.12);
-	vec3 col = uCloudAmb * mix(1.05, 0.55, core * (1.0 - side * 0.4)) * (0.78 + 0.22 * dir.y)
-		+ uCloudSun * (light * (0.3 + 1.05 * powder) * (0.85 + 0.3 * side) + silver * light)
-		+ uCloudSun * lowSun * (1.0 - light) * 0.24;
-	col *= relief;
-	float a = d * smoothstep(0.02, 0.16, dir.y);
+	float Ls = exp(-od * 40.0 * uCloudDensity) * (1.0 - uOvercast * 0.6);
+	float T = max(n - lo, 0.0);
+	// transmittance up through the cloud to its sunlit top: thin parts glow, thick cores go grey
+	float baseT = exp(-T * 9.0 * uCloudDensity);
+	// overhead we see the bases, toward the horizon the flanks (lit on the side facing the sun;
+	// looking away from the sun, the visible face is the sunlit one)
+	float below = smoothstep(0.1, 0.55, dir.y);
+	float sunTerm = mix(Ls, baseT * (0.55 + 0.45 * Ls), below);
+	sunTerm = mix(sunTerm, max(sunTerm, 0.75 * (0.6 + 0.4 * baseT)), (1.0 - below) * max(-cosSun, 0.0) * 0.5);
+	// silver lining: thin margins glow when the sun is behind the cloud
+	float silver = (pow(max(cosSun, 0.0), 6.0) * 1.2 + pow(max(cosSun, 0.0), 40.0) * 3.0) * exp(-T * 16.0);
+	vec3 col = uCloudAmb * (0.6 + 0.4 * baseT) + uCloudSun * (sunTerm * 0.95 + silver);
+	// distant clouds sink into the horizon haze above the treeline
+	col = mix(col, horizonFog(dir), (1.0 - smoothstep(0.02, 0.3, dir.y)) * 0.65);
+	float a = d * smoothstep(0.02, 0.2, dir.y);
 	return vec4(col * a, a);
 }
 
@@ -303,9 +300,11 @@ void main() {
 	float disc = smoothstep(sunR * 1.2, sunR * 0.6, sd);
 	float limb = sqrt(max(0.0, 1.0 - (sd / sunR) * (sd / sunR)));
 	col += uSunDisc * disc * (0.45 + 0.55 * limb) * (1.0 - uOvercast);
-	col += uSunDisc * 0.0075 * exp(-sd * 90.0) * (1.0 - uOvercast);
+	col += uSunDisc * 0.006 * exp(-sd * 90.0) * (1.0 - uOvercast);
+	// modest glare around the disc
+	col += uSunDisc * 0.0009 * exp(-sd * 38.0) * (1.0 - uOvercast);
 	// soft halo: the sky brightens broadly around the sun (forward scattering by haze)
-	col += uSunDisc * (0.00225 * exp(-sd * 16.0) + 0.00045 * exp(-sd * 4.5)) * (1.0 - uOvercast * 0.7);
+	col += uSunDisc * (0.0012 * exp(-sd * 16.0) + 0.00025 * exp(-sd * 4.5)) * (1.0 - uOvercast * 0.7);
 	// stars
 	if (uStars > 0.001 && dir.y > 0.0) col += stars(dir) * uStars * smoothstep(0.0, 0.25, dir.y);
 	// moon disc
