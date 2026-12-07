@@ -533,7 +533,7 @@ export function createSky(ctx) {
 
     const fogScale = q().fogDensityScale;
     // light haze: the skyline at 0.5-1.5 km keeps its contrast and silhouette
-    scene.fog.density = 0.00042 * fogScale * W.fogDensity * (1 + night * 0.4);
+    scene.fog.density = 0.00032 * fogScale * W.fogDensity * (1 + night * 0.4);
     FOG_UNIFORMS.wfbFogParams.x = (1 / 300) * W.fogFalloff;
     // sky fill in shadows: IBL is the only ambient term, keep it generous (shadows never crush)
     // (post.js trims it only while the camera looks into a low sun, so backlit skylines read as
@@ -564,12 +564,15 @@ export function createSky(ctx) {
     amb.add(new THREE.Color(0.02, 0.022, 0.03).multiplyScalar(night));
     api.ambientColor.copy(amb);
     uniforms.uCloudAmb.value.copy(amb).multiplyScalar(1 + W.overcast * 0.6);
-    const cloudSun = api.sunColor.clone().multiplyScalar(0.55);
+    // a low sun lights the clouds gold, not white
+    const lowC = 1 - smooth(elDeg, 4, 20);
+    const cloudSun = api.sunColor.clone().multiplyScalar(0.55).multiply(new THREE.Color(1, 1 - 0.12 * lowC, 1 - 0.32 * lowC));
     if (useMoon) cloudSun.setRGB(0.5, 0.58, 0.8).multiplyScalar(moonI * 0.35);
     uniforms.uCloudSun.value.copy(cloudSun);
     // cirrus is still sunlit after ground sunset (high altitude)
     const Tc = transmittanceJS(_v.set(sd.x, Math.max(sd.y, 0) + 0.03, sd.z).normalize());
-    const cirrusI = SUN_E * exposure * 0.28 * smooth(elDeg, -6, 0.5) * (1 - W.overcast);
+    // (no streak layer at all once the sun is low: it read as white smears against a dusk sky)
+    const cirrusI = SUN_E * exposure * 0.28 * smooth(elDeg, 8, 20) * (1 - W.overcast);
     uniforms.uCirrusColor.value.setRGB(Tc[0], Tc[1] * 0.92, Tc[2] * 0.85).multiplyScalar(cirrusI / Math.max(lum(Tc), 0.05) * Math.min(1, lum(Tc) * 4 + 0.15));
     uniforms.uCloudCover.value = W.cover;
     uniforms.uCirrus.value = W.cirrus;
@@ -580,12 +583,12 @@ export function createSky(ctx) {
     const sunIrr = api.sunColor.clone().multiplyScalar(Math.max(sd.y, 0));
     if (useMoon) sunIrr.setRGB(0.62, 0.72, 1).multiplyScalar(moonI * Math.max(api.moonDir.y, 0));
     // city ground (asphalt, concrete, brick): fairly neutral, so the bounce never browns the shade
-    uniforms.uGround.value.setRGB(0.3, 0.27, 0.23).multiply(sunIrr.clone().add(amb.clone().multiplyScalar(0.9))).multiplyScalar(1 / Math.PI);
+    uniforms.uGround.value.setRGB(0.37, 0.34, 0.3).multiply(sunIrr.clone().add(amb.clone().multiplyScalar(0.9))).multiplyScalar(1 / Math.PI);
     // facade bounce: walls take the low sun almost head-on (cos of elevation), about half are lit
     // (half desaturated: a golden sun still leaves the shade fill close to neutral)
     const sl = api.sunColor.r * 0.2126 + api.sunColor.g * 0.7152 + api.sunColor.b * 0.0722;
     const facadeIrr = api.sunColor.clone().lerp(new THREE.Color(sl, sl, sl), 0.5).multiplyScalar(Math.cos(el) * smooth(elDeg, -1, 4) * (1 - W.overcast * 0.85));
-    uniforms.uBounce.value.setRGB(0.33, 0.3, 0.26).multiply(facadeIrr).multiplyScalar(0.5 / Math.PI);
+    uniforms.uBounce.value.setRGB(0.33, 0.3, 0.26).multiply(facadeIrr).multiplyScalar(0.28 / Math.PI);
 
     // environment regeneration thresholds
     if (force || lastEnv.dir.angleTo(sd) > 0.8 * DEG || Math.abs(lastEnv.night - night) > 0.04 || Math.abs(lastEnv.cover - W.cover) > 0.03 || Math.abs(lastEnv.overcast - W.overcast) > 0.03) {
