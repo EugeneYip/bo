@@ -891,7 +891,7 @@ for (const pr of profiles) {
 }
 function attribute(t0, t1) {
   const self = new Map(), app = new Map();
-  let total = 0;
+  let total = 0, gap = 0;
   for (const pi of profIndex) {
     if (!pi.calibrated) continue;
     const { p, byId, parent, timesMs } = pi;
@@ -902,6 +902,9 @@ function attribute(t0, t1) {
       const w = (timesMs[i + 1] ?? timesMs[i] + 1) - timesMs[i];
       const leaf = byId.get(p.samples[i]);
       const ld = describe(leaf.callFrame);
+      // sampler gap: the 1 ms CPU sampler went silent this long. A gap close to the hitch length means
+      // the renderer process was not scheduled (machine contention), not game code running long.
+      if (w > gap) gap = w;
       if (ld.name === '(idle)') continue;
       total += w;
       const lk = `${ld.name} ${ld.src}`;
@@ -919,7 +922,7 @@ function attribute(t0, t1) {
     }
   }
   const top = (m) => [...m.entries()].sort((a, b) => b[1] - a[1]).slice(0, 6).map(([k, v]) => [k, r1(v)]);
-  return { sampledMs: r1(total), self: top(self), app: top(app), _self: self, _app: app };
+  return { sampledMs: r1(total), gapMs: r1(gap), self: top(self), app: top(app), _self: self, _app: app };
 }
 
 // hitch list: rAF frames well above the median (relative), plus slow ticks
@@ -940,7 +943,7 @@ for (const f of rafFrames) {
     excess: r1(f.dt - medDt),
     tick: ticksIn.map((s) => ({ ms: s.ms, newPrograms: s.np, newTextures: s.nt, newGeometries: s.ng, parts: s.parts.slice(0, 6) })),
     longtask: data.longtasks.filter((l) => l[0] >= f.t0 - 5 && l[0] <= f.t1).map((l) => r1(l[1])),
-    cpu: { sampledMs: att.sampledMs, self: att.self, app: att.app },
+    cpu: { sampledMs: att.sampledMs, gapMs: att.gapMs, self: att.self, app: att.app },
     _att: att,
   });
 }
@@ -954,7 +957,7 @@ for (const f of ticks) {
   tickHitches.push({
     at: r1((f[0] - tStart) / 1000), phase: phaseAt(f[0]), transition: isTransition(f[0]), ms: r1(f[1]), excess: r1(f[1] - medTick),
     newPrograms: f[3], links: f[8], syncMs: f[9], texMB: f[10], texMs: f[11], bufMB: f[12], bufMs: f[13], allocMB: f[14], calls: f[6], tris: f[7],
-    parts: sl ? sl.parts.slice(0, 6) : [], cpu: { sampledMs: att.sampledMs, self: att.self, app: att.app }, _att: att,
+    parts: sl ? sl.parts.slice(0, 6) : [], cpu: { sampledMs: att.sampledMs, gapMs: att.gapMs, self: att.self, app: att.app }, _att: att,
   });
 }
 const aggTickApp = new Map();
@@ -1106,7 +1109,7 @@ const report = {
   gameErrors: data.gameErrors.slice(0, 40),
   hitches: hitches.sort((a, b) => b.dt - a.dt).slice(0, 80),
   tickThresholdMs: r1(tickThresh),
-  tickHitchCount: { all: tickHitches.length, steady: tickHitches.filter((h) => !h.transition).length },
+  tickHitchCount: { all: tickHitches.length, steady: tickHitches.filter((h) => !h.transition).length, starvedSteady: tickHitches.filter((h) => !h.transition && h.cpu.gapMs >= 0.5 * h.excess).length },
   topTickCausesApp: topAgg(aggTickApp),
   tickHitches: tickHitches.sort((a, b) => b.ms - a.ms).slice(0, 80),
   gpu: { medianCalls: medCalls, medianTris: medTris, maxCalls: Math.max(0, ...ticks.map((f) => f[6])), maxTris: Math.max(0, ...ticks.map((f) => f[7])), spikes: gpuSpikes.length, spikeList: gpuSpikes.slice(0, 60) },
@@ -1166,18 +1169,18 @@ for (const u of bigUploadSites.slice(0, 10)) L.push(`  big upload ${u.MB} MB x${
 L.push(`materials with several program variants: ${(data.variants || []).slice(0, 12).map((v) => `${v.name} ${v.programs}p [${v.states}]`).join('; ')}`);
 L.push(`uploads after start: textures ${uploads.texMB} MB (${uploads.texMs} ms main thread), buffers ${uploads.bufMB} MB (${uploads.bufMs} ms), RT alloc ${uploads.allocMB} MB, program links ${uploads.linksAfterStart} (sync wait ${uploads.syncMs} ms)`);
 L.push('');
-L.push(`main-thread hitches (tick >= ${r1(tickThresh)} ms; median ${r1(medTick)}): ${tickHitches.length} total, ${report.tickHitchCount.steady} steady-state`);
+L.push(`main-thread hitches (tick >= ${r1(tickThresh)} ms; median ${r1(medTick)}): ${tickHitches.length} total, ${report.tickHitchCount.steady} steady-state (${report.tickHitchCount.starvedSteady} of them with a CPU-sampler gap >= half the excess: process not scheduled)`);
 for (const [k, v] of report.topTickCausesApp.slice(0, 12)) L.push(`  ${String(v).padStart(7)}  ${k}`);
 for (const h of report.tickHitches.slice(0, 20)) {
   L.push(`  t=${h.at}s ${h.phase}${h.transition ? ' (transition)' : ''} tick ${h.ms} (+${h.excess})${h.links ? ` links ${h.links} sync ${h.syncMs}ms` : ''}${h.texMB ? ` tex ${h.texMB}MB/${h.texMs}ms` : ''}${h.bufMB ? ` buf ${h.bufMB}MB/${h.bufMs}ms` : ''} [${h.parts.slice(0, 4).map((p) => p.join(' ')).join(', ')}]`);
-  if (h.cpu.app.length) L.push(`      cpu (sampled ${h.cpu.sampledMs} ms): ${h.cpu.app.slice(0, 6).map(([k, v]) => `${v}ms ${k}`).join(' ; ')}`);
+  if (h.cpu.app.length) L.push(`      cpu (sampled ${h.cpu.sampledMs} ms${h.cpu.gapMs >= 8 ? `, sampler gap ${h.cpu.gapMs} ms` : ''}): ${h.cpu.app.slice(0, 6).map(([k, v]) => `${v}ms ${k}`).join(' ; ')}`);
 }
 L.push('');
 L.push('worst rAF hitches:');
 for (const h of report.hitches.slice(0, 15)) {
   const tk = h.tick[0];
   L.push(`  t=${h.at}s ${h.phase}${h.transition ? ' (transition)' : ''} dt ${h.dt} (+${h.excess})${tk ? ` tick ${tk.ms}${tk.newPrograms ? ` +${tk.newPrograms}prog` : ''}${tk.newTextures ? ` +${tk.newTextures}tex` : ''} [${tk.parts.slice(0, 4).map((p) => p.join(' ')).join(', ')}]` : ''}`);
-  if (h.cpu.app.length) L.push(`      cpu (sampled ${h.cpu.sampledMs} ms): ${h.cpu.app.slice(0, 6).map(([k, v]) => `${v}ms ${k}`).join(' ; ')}`);
+  if (h.cpu.app.length) L.push(`      cpu (sampled ${h.cpu.sampledMs} ms${h.cpu.gapMs >= 8 ? `, sampler gap ${h.cpu.gapMs} ms` : ''}): ${h.cpu.app.slice(0, 6).map(([k, v]) => `${v}ms ${k}`).join(' ; ')}`);
 }
 const summary = L.join('\n');
 fs.writeFileSync(path.join(out, 'perf_summary.txt'), summary + '\n');
