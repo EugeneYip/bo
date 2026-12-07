@@ -752,10 +752,11 @@ export function carvedTextMaps(names, { w = 4096, h = 160, base = '#ece6da', ink
       g.fillStyle = color;
       for (let i = 0; i < n; i++) {
         const tw = g.measureText(names[i]).width;
-        const sx = Math.min(1.25, (bw * fill) / tw);
+        // one letterform for every panel: long names get smaller (a little condensed), short ones are not stretched
+        const fit = (bw * fill) / tw, sx = Math.min(1.0, fit), sy = Math.min(1, Math.max(sx, 0.8));
         g.save();
         g.translate((i + 0.5) * bw, h * 0.54 + dy);
-        g.scale(sx, 1);
+        g.scale(sx, sy);
         g.fillText(names[i], 0, 0);
         g.restore();
       }

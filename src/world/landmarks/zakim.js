@@ -182,7 +182,7 @@ export default function build(b, def, ctx) {
   L.define('zk_lens', { color: 0xbcd6ff, emissive: 0x5a8dff, emDay: 0.15, emIntensity: 8.0, ao: false });
   L.define('zk_cable', { ...L.def('cable'), color: 0xc3c8cd, metal: 0.45, rough: 0.4, emissive: 0x2f63e0, emDay: 0, emIntensity: 1.1, minPx: 0.0017, baseR: 0.17, flood: { color: 0x76a4ff, intensity: 2.6, y0: 4, y1: 84, top: 0.3, pow: 1.4 } });
   L.define('zk_foam', { mapTex: foamTexture(27, 13, 13, 3.2), alphaTest: 0.4, // cut-out (writes depth) so the water pass cannot paint over it
-    uv: 'keep', color: 0xffffff, rough: 0.85, ao: false, vertexColors: false });
+    uv: 'keep', color: 0xffffff, rough: 0.85, emissive: 0x5f78ad, emDay: 0, emIntensity: 0.35, ao: false, vertexColors: false }); // night: the pier floods wash the foam blue
 
   // ---------------------------------------------------------------- deck structure (pitched 5 m segments)
   const TN = [625, 770];

@@ -27,7 +27,8 @@ export default function build(b) {
   }
   // river (north) face over the rail yard: concrete podium with dark track portals, string courses,
   // lit concourse ribbons between the piers (reads as a building, not a slab, from the bridge)
-  L.define('td_void', { color: 0x1f1e1b, rough: 0.95, ao: false });
+  L.define('td_void', { color: 0x3a3732, rough: 0.95, ao: false });
+  L.define('td_lamp', { color: 0x3a3a36, emissive: 0xfff0d8, emIntensity: 1.6, emDay: 0.7, rough: 0.4, ao: false });
   L.define('td_glow', { color: 0x30302c, emissive: 0xffc98e, emIntensity: 1.3, emDay: 0.25, rough: 0.3, ao: false });
   for (const k of [1, 2, 3]) {
     const len = k % 2 ? D : W;
@@ -40,7 +41,9 @@ export default function build(b) {
         b.box(9, 6.2, 0.2, 'td_void', { x, y0: 0, z: off + 1.36 });
         // track portal: deep jambs and a lit soffit so it reads as a tunnel mouth, not a hole in the deck
         for (const e of [-1, 1]) b.box(0.7, 6.2, 0.6, panel, { x: x + e * 4.85, y0: 0, z: off + 1.6, tint: 0xd2d2d2 });
-        b.box(8.6, 0.22, 0.08, 'td_glow', { x, y0: 5.7, z: off + 1.5 });
+        b.box(8.6, 0.22, 0.08, 'td_lamp', { x, y0: 5.7, z: off + 1.5 });
+        b.box(8.6, 0.12, 0.06, 'td_lamp', { x, y0: 1.15, z: off + 1.49 }); // platform-edge lights inside the shed
+        b.box(8.6, 1.0, 0.04, 'concreteWarm', { x, y0: 0, z: off + 1.48, tint: 0x8a8580 }); // platform face
         b.aoStrip(9, 1.6, { x, y: 5.7, z: off + 1.47, k: 0.7 });
         b.box(10.2, 0.7, 0.5, panel, { x, y0: 6.2, z: off + 1.5, tint: 0xe6e6e6 });
       }
