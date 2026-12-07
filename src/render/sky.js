@@ -593,7 +593,7 @@ export function createSky(ctx) {
     const horizonFade = smooth(elDeg, -1.2, 1.5);
     const sunI = SUN_E * 1.1 * Tl * exposure * horizonFade * Math.max(0.04, 1 - W.overcast * 1.05);
     api.sunColor.copy(sunCol).multiplyScalar(sunI);
-    uniforms.uSunDisc.value.setRGB(T[0], T[1], T[2]).multiplyScalar(SUN_E * exposure * 30 * horizonFade); // (a bright, soft disc: not a clipped sprite that smears the bloom)
+    uniforms.uSunDisc.value.setRGB(T[0], T[1], T[2]).multiplyScalar(SUN_E * exposure * 55 * horizonFade); // (a bright, soft disc: not a clipped sprite that smears the bloom)
 
     // moon light
     const moonUp = smooth(api.moonDir.y, -0.02, 0.15);
@@ -668,8 +668,11 @@ export function createSky(ctx) {
     api.ambientColor.copy(amb);
     uniforms.uCloudAmb.value.copy(amb).multiplyScalar(1 + W.overcast * 0.6);
     // a low sun lights the clouds gold, not white
-    const lowC = 1 - smooth(elDeg, 4, 20);
-    const cloudSun = api.sunColor.clone().multiplyScalar(0.55).multiply(new THREE.Color(1, 1 - 0.12 * lowC, 1 - 0.32 * lowC));
+    // sunlit cloud tops stay close to white (sunlight scattered many times inside the cloud loses
+    // most of the low sun's gold); only right at sunset do they turn warm
+    const lowC = 1 - smooth(elDeg, 1, 9);
+    const sLum = api.sunColor.r * 0.2126 + api.sunColor.g * 0.7152 + api.sunColor.b * 0.0722;
+    const cloudSun = api.sunColor.clone().lerp(new THREE.Color(sLum, sLum, sLum), 0.68 * (1 - lowC * 0.6)).multiplyScalar(0.5).multiply(new THREE.Color(1, 1 - 0.08 * lowC, 1 - 0.22 * lowC));
     if (useMoon) cloudSun.setRGB(0.5, 0.58, 0.8).multiplyScalar(moonI * 0.35);
     uniforms.uCloudSun.value.copy(cloudSun);
     // cirrus is still sunlit after ground sunset (high altitude)

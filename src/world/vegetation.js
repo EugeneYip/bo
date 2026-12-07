@@ -1027,7 +1027,7 @@ export function createVegetation(ctx) {
   })();
   const aoGeo = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
   const mkAO = (opacity) => new THREE.MeshBasicMaterial({ map: aoTex, color: 0x000000, transparent: true, opacity, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -4 });
-  const baseAO = new THREE.InstancedMesh(aoGeo, mkAO(0.68), N);
+  const baseAO = new THREE.InstancedMesh(aoGeo, mkAO(0.8), N);
   // (kept faint: a black decal also dims direct sun, so a strong one reads as a mushy fake shadow)
   const crownAO = new THREE.InstancedMesh(aoGeo, mkAO(0.09), N);
   trees.forEach((t, i) => {
@@ -1126,7 +1126,9 @@ void main() {`)
 	// big, soft drifts of lighter and darker turf (wear, drainage, shade): the far field never reads
 	// as one flat green plane
 	float ln0 = texture2D(tLawnNoise, lw * 0.0017 + 0.27).r;
-	lawn *= 0.84 + 0.32 * smoothstep(0.25, 0.75, ln0);
+	lawn *= 0.8 + 0.4 * smoothstep(0.25, 0.75, ln0);
+	// mid-scale turf variation: worn, drier and lusher patches between the trees
+	lawn *= 0.9 + 0.2 * smoothstep(0.3, 0.7, texture2D(tLawnNoise, mat2(0.8, 0.6, -0.6, 0.8) * lw * 0.011 + 0.63).g);
 	// faint mowing stripes, gone with distance (they read as hard bands across a far lawn)
 	float lawnD = length(cameraPosition - vLawnW);
 	float stripe = smoothstep(0.42, 0.58, abs(fract(dot(lw, vec2(0.83, 0.56)) / 10.0) * 2.0 - 1.0));
@@ -1135,7 +1137,7 @@ void main() {`)
 	float lawnG = 1.0 - abs(normalize(cameraPosition - vLawnW).y);
 	lawn = mix(lawn, lawn * vec3(1.2, 1.22, 1.15) + vec3(0.012, 0.016, 0.01), lawnG * lawnG * lawnG * 0.6);
 	// fallen leaves scattered on the turf
-	float lleaf = smoothstep(0.62, 0.74, texture2D(tLawnNoise, lw * 0.85 + 0.13).b * (0.6 + ln1 * 0.8));
+	float lleaf = smoothstep(0.62, 0.74, texture2D(tLawnNoise, lw * 0.85 + 0.13).b * (0.6 + ln1 * 0.8) * (0.55 + 0.9 * texture2D(tLawnNoise, mat2(0.6, -0.8, 0.8, 0.6) * lw * 0.137 + 0.41).r));
 	lawn = mix(lawn, mix(vec3(0.36, 0.1, 0.025), vec3(0.42, 0.24, 0.04), ln3), lleaf * 0.55);
 	// gravel paths
 	// (with layout's surface mask the real paths are already cut out of the tint: no phantom paths)
@@ -1150,7 +1152,7 @@ void main() {`)
 	#ifdef LAWN_MASK
 	// translucent tint over layout's grass texture: its detail shows through, the colour reads lush
 	// coverage varies at a scale far above the texture repeat, so the tiling of the base turf breaks up
-	float lcov = mix(0.5, 0.86, smoothstep(0.3, 0.75, ln1 * 0.6 + ln2 * 0.4));
+	float lcov = mix(0.62, 0.92, smoothstep(0.3, 0.75, ln1 * 0.6 + ln2 * 0.4));
 	diffuseColor.a = texture2D(tLawnMask, (lw - uMaskRect.xy) / uMaskRect.zw).r * lcov * mix(1.05, 0.9, ln3) * (1.0 - lpath);
 	#endif`)
       .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n\troughnessFactor = mix(0.97, 0.85, lpath) - stripe * 0.04;');
@@ -1249,7 +1251,7 @@ const LITTER = ['#c8641e', '#9c3b1a', '#d9a52a', '#7a4a26', '#b8481f', '#a8561c'
           if (surfaceAt) for (const [ox, oz] of EDGE_TAPS) if (surfaceAt(x + ox, z + oz) !== 'grass') edge -= 0.3;
           if (edge < 1 && hash2(cx + 5 * i, cz - 2 * i, 22) > edge + 0.15) continue;
           const fringe = edge < 1 || nearTrunk(x, z);
-          if (!fringe && hash2(cx * 13 + i, cz * 7 - i, 23) > 0.42) continue;
+          if (!fringe && hash2(cx * 13 + i, cz * 7 - i, 23) > 0.55) continue;
           const mownH = fringe ? 1 : 0.3 + hash2(cx - 7 * i, cz + 3 * i, 24) * 0.12;
           const sc = (0.75 + hash2(cx + i, cz - i, 13) * 0.6) * (dc < 10 ? 1 : 1.12) * (0.35 + 0.65 * fadeOut) * (0.55 + 0.45 * Math.max(edge, 0));
           // no two clumps alike: random heading, tilt, mirroring and footprint stretch
