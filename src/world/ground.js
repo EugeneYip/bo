@@ -295,11 +295,11 @@ export function buildGround({ bat, blocks, parks, water, raisedAt, quality, ramp
     if (style === 'river') {
       // riprap toe: irregular granite stones breaking the waterline
       for (let s = shoreRng.float(0, 1.2); s < L; s += shoreRng.float(0.9, 2.2)) {
-        if (shoreRng.bool(0.25)) continue;
+        if (shoreRng.bool(0.5)) continue;
         const d = shoreRng.float(0.35, 1.5), r = shoreRng.float(0.3, 0.62);
         const px = a.x + tx * s + ox * d, pz = a.z + tz * s + oz * d;
-        const yTop = WATER_Y + shoreRng.float(-0.12, 0.38) - d * 0.12;
-        const g = shoreRng.float(0.55, 0.95);
+        const yTop = WATER_Y + shoreRng.float(-0.3, 0.26) - d * 0.14;
+        const g = shoreRng.float(0.42, 0.7);
         rock(cb, px, yTop - r * 0.55, pz, r * shoreRng.float(0.9, 1.5), r * 0.62, r * shoreRng.float(0.8, 1.2), shoreRng.float(0, Math.PI), [g * 0.92, g * 0.9, g * 0.86, 1]);
       }
       return;
