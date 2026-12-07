@@ -57,7 +57,7 @@ export const VIEWS = {
   bld_common_statehouse: { camera: { pos: [155, 1.7, -95], target: [75, 22, -203], fov: 50 }, time: 16.6 },
   // [/buildings]
   // [landmarks] views
-  lm_statehouse_close: { camera: { pos: [28, 4.2, -163], target: [80, 17, -203], fov: 56 }, time: 16.6 }, // three-quarter from Beacon St: east wing, stair, fence and lawn
+  lm_statehouse_close: { camera: { pos: [28, 4.2, -163], target: [80, 17, -203], fov: 56 }, time: 15.0 }, // three-quarter from Beacon St: east wing, stair, fence and lawn
   lm_bandstand: { camera: { pos: [122, 3.6, 106], target: [155, 5.5, 95], fov: 50 }, time: 16.5 },
   lm_statehouse_night: { camera: { pos: [40, 6, -120], target: [75, 24, -200], fov: 55 }, time: 21.2 },
   lm_zakim_close: { camera: { pos: [118, 6, -556], target: [200, 40, -690], fov: 60 }, time: 16.8 },

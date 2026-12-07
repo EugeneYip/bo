@@ -292,7 +292,9 @@ function reveremall(b, brick) {
   L.define('on_acorn', { color: 0xbdb8ab, emissive: 0xffd9a0, emIntensity: 2.4, emDay: 0, rough: 0.18, metal: 0.15 });
   const AZ = 3; // axis
   // paving: sett walk on the axis, granite cross bands, edging
-  b.box(33, 0.06, 3.6, 'cobble', { x: 47.5, y0: 0.16, z: AZ, tint: 0xe9d6c2 });
+  // light warm granite setts (the stock cobble reads as a dark runner against the brick)
+  L.define('on_setts', { pbr: 'cobblestone_floor_04', scale: 2.4, color: 0xffffff, rough: 0.9, macro: 0.18 });
+  b.box(33, 0.06, 3.6, 'on_setts', { x: 47.5, y0: 0.16, z: AZ, tint: 0xf6e4d2 });
   for (const e of [-1, 1]) b.box(33, 0.08, 0.42, 'granite', { x: 47.5, y0: 0.16, z: AZ + e * 2.0, tier: 'mid', tint: 0xd8cfc4 });
   // brick side walls on the Mall's long edges (the park outline in local metres): granite coping,
   // piers every ~6.5 m and framed bronze tablets facing the Mall

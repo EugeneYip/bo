@@ -399,13 +399,16 @@ export default function build(b) {
     b.solid(22, H, wd, { x: cx, y0: T, z: wz });
     b.at({ x: cx, y: T, z: front }, () => {
       const holes = [];
-      for (const hx of [-8.2, -5.0, 5.0, 8.2]) {
+      for (const hx of [-8.3, -5.4, 5.4, 8.3]) {
         holes.push({ x: hx, y: 1.0, w: 1.5, h: 2.8 });
         holes.push({ x: hx, y: 6.0, w: 1.6, h: 4.2 });
         holes.push({ x: hx, y: 12.6, w: 1.5, h: 2.6 });
       }
       holes.push({ x: 0, y: 0, w: 2.4, h: 4.2, arch: true, door: true });
-      b.wall(22, H - 0.5, 0.9, holes, marble);
+      // the portico stands in a recessed bay, so the columns stand clear of the wall and cast real
+      // shadow stripes on it (a flush wall hid every column shadow behind its own column)
+      b.wall(22, H - 0.5, 0.9, [...holes, { x: 0, y: 5.35, w: 8.0, h: 10.85 }], marble);
+      b.box(8.4, 10.95, 0.4, marble, { y0: 5.3, z: -1.08 });
       b.glaze(holes.filter((h) => !h.door), win, { trim: marble, recess: 0.62, aoTop: 0.6 });
       for (const hl of holes) if (!hl.door && hl.y > 4) b.stain(hl.w + 0.4, 1.8, { x: hl.x, y: hl.y - 0.08, z: 0.012, k: 0.25 });
       b.glaze(holes.filter((h) => h.door), 'door', { recess: 0.3 });
@@ -419,12 +422,12 @@ export default function build(b) {
       b.aoStrip(22.3, 0.35, { y: 4.6, z: 0.31, k: 0.5 });
       b.box(22.4, 0.35, 0.5, marble, { y0: 4.6, z: 0.2, tier: 'mid' });
       // giant-order Ionic portico in antis: pedestal course, wall responds behind each column
-      b.box(9.8, 0.75, 1.5, marble, { y0: 4.6, z: 0.62, tier: 'mid' });
+      b.box(9.8, 0.77, 2.5, marble, { y0: 4.6, z: 0.12, tier: 'mid' });
       for (let i = 0; i < 4; i++) {
         const px = -3.6 + i * 2.4;
         b.colonnade(1, px, px, 0.75, 5.35, 10.85, 0.45, marble, { order: 'ionic', deep: true });
-        b.box(0.95, 10.85, 0.18, marble, { x: px, y0: 5.35, z: 0.09, tier: 'mid' });
-        b.aoShape('band', 1.9, 10.85, { x: px, y: 5.35 + 5.42, z: 0.19, k: 0.45 });
+        b.box(0.95, 10.85, 0.18, marble, { x: px, y0: 5.35, z: -0.79, tier: 'mid' });
+        b.aoShape('band', 1.9, 10.85, { x: px, y: 5.35 + 5.42, z: -0.69, k: 0.45 });
         b.aoShape('blob', 1.9, 1.9, { x: px, y: 5.36, z: 0.75, rx: -Math.PI / 2, k: 0.6 });
       }
       // corner piers framing the wing front
@@ -433,10 +436,10 @@ export default function build(b) {
         b.box(1.7, 0.45, 0.55, marble, { x: s * 10.3, y0: 16.3, z: 0.27, tier: 'mid' });
       }
       // stepped entablature over the columns: architrave, frieze, dentil-shadowed cornice
-      b.box(10.2, 0.75, 1.55, marble, { y0: 16.2, z: 0.62, tier: 'mid' });
+      b.box(10.2, 0.75, 1.4, marble, { y0: 16.2, z: 0.7, tier: 'mid' });
       b.box(10.2, 0.75, 1.45, marble, { y0: 16.95, z: 0.6, tier: 'mid' });
       b.box(10.9, 0.3, 1.95, marble, { y0: 17.7, z: 0.8, tier: 'mid' });
-      b.aoStrip(9.6, 1.2, { y: 16.2, z: 0.2, k: 0.55 });
+      b.aoStrip(8.0, 2.2, { y: 16.2, z: -0.86, k: 0.5 });
       b.aoStrip(10.2, 0.9, { y: 17.7, z: 1.4, k: 0.4, tier: 'near' });
     });
     // outer side wall
