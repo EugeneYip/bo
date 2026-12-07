@@ -21,7 +21,7 @@ import { buildRaster, C_RAISED, C_WATER, C_POND, F_BRIDGE, F_LOT, SURFACES } fro
 //   pondLevel, freedomTrail, districtAt, isWater, isWalkable, groundHeight(x, z, yHint?), surfaceAt,
 //   placeholderBuildings, removePlaceholderBuildings(), update(dt), dispose() }
 
-export const POND_Y = -0.3;
+export const POND_Y = 0.0; // ornamental ponds sit just below the coping, not in a pit
 
 export function districtAt(x, z) {
   return districtOf(DISTRICTS, x, z);

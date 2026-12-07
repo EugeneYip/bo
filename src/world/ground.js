@@ -257,8 +257,8 @@ export function buildGround({ bat, blocks, parks, water, raisedAt, quality, ramp
     const off = (p, d) => ({ x: p.x + ox * d, z: p.z + oz * d });
     const wb = bat.get('wall', mx, mz);
     const cb = bat.get('curb', mx, mz);
-    // pond: a granite coping standing 20 cm proud of the lawn / promenade
-    const ct = style === 'pond' ? top + 0.2 : top;
+    // pond: a granite coping standing ~22 cm proud of the lawn / promenade
+    const ct = style === 'pond' ? top + 0.1 : top;
     addWall(wb, [a, c], ct, bed, f, 1 / 2.4, 1 / 2.4);
     // coping: top strip onto the land side + inner face; it overhangs the wall face with a lip so
     // the edge casts a shadow line
