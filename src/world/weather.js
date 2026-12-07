@@ -113,6 +113,10 @@ export function createWeather(ctx) {
   // ------------------------------------------------------------------ wet surfaces
   const patched = new WeakSet();
   const tideU = { value: ctx.world?.waterLevel ?? -1.2 };
+  // [perf] materials are patched at load (prepareMaterials, before the GPU warm-up) so rain onset
+  // never recompiles every material in the city. The tide line used to appear only once a rain
+  // scan had patched a material; this gate keeps clear-weather frames identical until first wet.
+  const tideOnU = { value: 0 };
   let lastScan = -1e9;
   function patchMaterial(m) {
     if (patched.has(m) || m.userData?.noWet || !(m.isMeshStandardMaterial || m.isMeshPhysicalMaterial)) return;
@@ -124,14 +128,15 @@ export function createWeather(ctx) {
       if (prev) prev.call(m, shader, renderer);
       shader.uniforms.uWfbWet = wetU;
       shader.uniforms.uWfbTide = tideU;
+      shader.uniforms.uWfbTideOn = tideOnU;
       shader.uniforms.tWfbNoise = { value: noise };
       shader.fragmentShader = shader.fragmentShader
-        .replace('void main() {', 'uniform float uWfbWet;\nuniform float uWfbTide;\nuniform sampler2D tWfbNoise;\nvoid main() {')
+        .replace('void main() {', 'uniform float uWfbWet;\nuniform float uWfbTide;\nuniform float uWfbTideOn;\nuniform sampler2D tWfbNoise;\nvoid main() {')
         .replace(
           '#include <normal_fragment_maps>',
           `#include <normal_fragment_maps>
 	#ifdef USE_FOG
-	{
+	if (uWfbTideOn > 0.5) {
 		// tide line: seawalls, piers and embankments are dark, glossy and a little green just
 		// above the waterline (always on; ground and streets sit well above it)
 		vec3 wfbT = vFogOffset + cameraPosition;
@@ -162,6 +167,7 @@ export function createWeather(ctx) {
   }
   function scanMaterials() {
     lastScan = ctx.engine.time;
+    tideOnU.value = 1;
     scene.traverse((o) => {
       if (!o.isMesh || !o.material) return;
       if (Array.isArray(o.material)) o.material.forEach(patchMaterial);
@@ -171,6 +177,13 @@ export function createWeather(ctx) {
 
   const api = {
     name: 'weather',
+    /** [perf] patch every wet-capable material now (end of boot, before the warm-up compiles). */
+    prepareMaterials() {
+      const t = lastScan;
+      scanMaterials();
+      lastScan = t;
+      tideOnU.value = state.wet > 0.02 ? 1 : 0;
+    },
     current: 'clear',
     wetness: 0,
     precipitation: 0,
