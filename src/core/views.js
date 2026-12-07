@@ -35,13 +35,16 @@ export const VIEWS = {
   // Specialist-owned extra views: add yours ONLY inside your own section (keeps merges clean).
   // [layout] views
   layout_crosswalk: { camera: { pos: [-429, 1.7, 151], target: [-398, 0.4, 139.5], fov: 62 }, time: 15.8 },
-  layout_curb_close: { camera: { pos: [-436.6, 1.35, 144.6], target: [-440.8, 0.05, 147.8], fov: 58 }, time: 15.8 },
+  layout_curb_close: { camera: { pos: [-428.8, 1.6, 135.3], target: [-435.6, 0.45, 132.0], fov: 56 }, time: 15.8 },
   layout_curb_drive: { camera: { pos: [-452, 2.4, 143.4], target: [-478, 0.2, 147.3], fov: 62 }, time: 15.8 },
   layout_treepit_close: { camera: { pos: [-428.6, 1.55, 151.7], target: [-431.75, 0.05, 148.95], fov: 60 }, time: 15.8 },
   layout_beacon_check: { camera: { pos: [80.4, 1.45, -231.6], target: [77.9, 0.1, -235.0], fov: 60 }, time: 16.3 },
   layout_common_check: { camera: { pos: [163, 1.7, -14], target: [140, 0.2, 5], fov: 62 }, time: 16.3 },
   layout_edging_close: { camera: { pos: [225.6, 1.55, -115.8], target: [220.4, 0.1, -119.6], fov: 60 }, time: 16.2 },
   layout_esplanade: { camera: { pos: [-620, 1.8, -233], target: [-760, 0.4, -246], fov: 62 }, time: 17.2 },
+  layout_storrow: { camera: { pos: [-700, 2.3, -214], target: [-800, 0.6, -236], fov: 62 }, time: 16.4 },
+  layout_frogpond: { camera: { pos: [100, 3.5, 32], target: [45, 0.2, 10], fov: 58 }, time: 16.2 },
+  layout_longfellow: { camera: { pos: [-292, 14, -424], target: [-420, 9, -556], fov: 58 }, time: 16.4 },
   layout_bridge: { camera: { pos: [-1182, 5.5, -238], target: [-1200, 6, -430], fov: 60 }, time: 17.0 },
   layout_aerial_backbay: { camera: { pos: [-520, 140, 300], target: [-420, 0, 40] }, time: 15.0 },
   // [/layout]
@@ -61,8 +64,8 @@ export const VIEWS = {
   lm_zakim_dusk: { camera: { pos: [96, 9, -548], target: [200, 44, -700], fov: 58 }, time: 18.1 },
   lm_zakim_north: { camera: { pos: [118, 4, -640], target: [210, 40, -760], fov: 54 }, time: 17.7 }, // inverted-Y legs read from the river, SW
   lm_zakim_night: { camera: { pos: [118, 4, -640], target: [210, 40, -760], fov: 54 }, time: 21.0 },
-  lm_fenway_inside: { camera: { pos: [-1550, 14, 262], target: [-1481, 8, 165], fov: 62 }, time: 19.1 },
-  lm_fenway_aerial: { camera: { pos: [-1360, 95, 360], target: [-1495, 0, 228], fov: 55 }, time: 17.0 },
+  lm_fenway_inside: { camera: { pos: [-1527.6, 14, 298.8], target: [-1487, 8, 187], fov: 62 }, time: 19.1 },
+  lm_fenway_aerial: { camera: { pos: [-1318.4, 95, 342.6], target: [-1483.7, 0, 251.4], fov: 55 }, time: 17.0 },
   lm_kenmore: { camera: { pos: [-1470, 3, -62], target: [-1405, 34, -122], fov: 55 }, time: 19.4 },
   lm_customhouse: { camera: { pos: [678, 3, -152], target: [735, 85, -212], fov: 62 }, time: 16.8 },
   lm_oldnorth: { camera: { pos: [674.3, 4.5, -594.3], target: [747.8, 24, -631.1], fov: 48 }, time: 16.5 }, // down Salem St from the SW: sunlit nave elevation, raycast-clear sightline
@@ -78,10 +81,10 @@ export const VIEWS = {
   lm_oldstatehouse: { camera: { pos: [362, 3, -236], target: [314, 15, -240], fov: 60 }, time: 16.0 },
   lm_southstation: { camera: { pos: [768, 3, 212], target: [810, 17, 258], fov: 62 }, time: 16.2 },
   lm_acorn: { camera: { pos: [-142, 1.7, -199], target: [-100, 5, -199], fov: 62 }, time: 15.5 },
-  lm_chinatown: { camera: { pos: [702, 2, 350], target: [670, 7.5, 346.7], fov: 60 }, time: 20.8 },
+  lm_chinatown: { camera: { pos: [722, 2.2, 355.5], target: [690, 7.5, 354], fov: 60 }, time: 20.8 },
   lm_swanboats: { camera: { pos: [-248, 3, 72], target: [-263, 0, 38], fov: 60 }, time: 15.8 },
   lm_ica: { camera: { pos: [1112, 4, -2], target: [1080, 13, 58], fov: 62 }, time: 16.6 },
-  lm_csplaza: { camera: { pos: [-952, 26, 352], target: [-985, 24, 284], fov: 62 }, time: 16.2 },
+  lm_csplaza: { camera: { pos: [-999, 26, 322.2], target: [-1044.1, 24, 261.5], fov: 62 }, time: 16.2 },
   lm_cityhall: { camera: { pos: [378, 3, -345], target: [390, 20, -418], fov: 62 }, time: 16.4 },
   // [/landmarks]
   // [atmosphere] views

@@ -257,20 +257,20 @@ export function buildGround({ bat, blocks, parks, water, raisedAt, quality, ramp
     const off = (p, d) => ({ x: p.x + ox * d, z: p.z + oz * d });
     const wb = bat.get('wall', mx, mz);
     const cb = bat.get('curb', mx, mz);
-    addWall(wb, [a, c], top, bed, f, 1 / 2.4, 1 / 2.4);
-    // coping: top strip 0.55 m onto the land side + small inner face; on the river and harbor it
-    // overhangs the wall face by 7 cm with a 12 cm lip, so the edge casts a shadow line
-    const ins = 0.55, lip = style === 'pond' ? 0 : 0.07;
+    // pond: a granite coping standing ~22 cm proud of the lawn / promenade
+    const ct = style === 'pond' ? top + 0.1 : top;
+    addWall(wb, [a, c], ct, bed, f, 1 / 2.4, 1 / 2.4);
+    // coping: top strip onto the land side + inner face; it overhangs the wall face with a lip so
+    // the edge casts a shadow line
+    const ins = style === 'pond' ? 0.45 : 0.55, lip = style === 'pond' ? 0.05 : 0.07;
     const a2 = off(a, -ins), c2 = off(c, -ins), a1 = off(a, lip), c1 = off(c, lip);
     addRows(cb, [
-      [{ ...a1, y: top, u: 0, v: 0 }, { ...c1, y: top, u: L / TILE.granite, v: 0 }],
-      [{ ...a2, y: top, u: 0, v: (ins + lip) / TILE.granite }, { ...c2, y: top, u: L / TILE.granite, v: (ins + lip) / TILE.granite }],
+      [{ ...a1, y: ct, u: 0, v: 0 }, { ...c1, y: ct, u: L / TILE.granite, v: 0 }],
+      [{ ...a2, y: ct, u: 0, v: (ins + lip) / TILE.granite }, { ...c2, y: ct, u: L / TILE.granite, v: (ins + lip) / TILE.granite }],
     ]);
-    addWall(cb, [a2, c2], top, top - 0.14, -f, 1 / TILE.granite, 1 / TILE.granite);
-    if (lip > 0) {
-      addWall(cb, [a1, c1], top, top - 0.12, f, 1 / TILE.granite, 1 / TILE.granite);
-      shadeLast(cb, 4, [0.86, 0.86, 0.86, 1], [0.95, 0.95, 0.95, 1]);
-    }
+    addWall(cb, [a2, c2], ct, top - 0.14, -f, 1 / TILE.granite, 1 / TILE.granite);
+    addWall(cb, [a1, c1], ct, ct - 0.12, f, 1 / TILE.granite, 1 / TILE.granite);
+    shadeLast(cb, 4, [0.86, 0.86, 0.86, 1], [0.95, 0.95, 0.95, 1]);
     if (style === 'pond') return;
     // wet, algae-stained band at the waterline (same ashlar mapping, 1.5 cm proud of the face)
     const a3 = off(a, 0.015), c3 = off(c, 0.015);

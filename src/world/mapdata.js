@@ -195,14 +195,14 @@ export const PARKS = [
       { w: 4, pts: line([214, 126], [130, 60], [60, 0], [-20, -60], [-148, -125]) }, // Park St → Boylston/Charles diagonal
       { w: 4, pts: line([105, 158], [80, 40], [60, -10], [40, -125]) },
       { w: 4.5, pts: line([-148, 158], [-60, 100], [20, 40], [130, 60]) },
-      { w: 3.5, pts: line([-150, 20], [-60, 30], [10, 10], [20, -30]) },
+      { w: 3.5, pts: line([-150, 20], [-60, 30], [10, 10], [19.5, -16]) },
       { w: 4, pts: line([212, -40], [140, -50], [110, -60], [40, -60], [-20, -60]) },
       { w: 5, pts: line([216, 100], [214, 20], [212, -40], [210, -125]) }, // Tremont St Mall
       { w: 3, pts: line([110, -60], [130, -90], [150, -125]) },
-      { w: 3, pts: line([0, 5], [25, 25], [62, 22], [85, -10], [70, -45], [30, -50], [10, -25], [0, 5]) }, // Frog Pond loop
+      { w: 4, pts: line([17.4, -31.9], [55.9, -43.1], [78.2, -15.4], [61.4, 17.9], [22.9, 17.4], [17.4, -31.9]) }, // Frog Pond promenade
       { w: 3.5, pts: line([214, 20], [172, 2], [142, -28], [121, -49]) }, // Tremont → Flagstaff Hill
-      { w: 3, pts: line([62, 22], [120, 32], [172, 40], [215, 52]) }, // Frog Pond → Tremont St Mall
-      { w: 3, pts: line([85, -10], [128, -14], [172, 2]) }, // Frog Pond → Flagstaff Hill east path
+      { w: 3, pts: line([61.4, 17.9], [120, 32], [172, 40], [215, 52]) }, // Frog Pond → Tremont St Mall
+      { w: 3, pts: line([78.2, -15.4], [128, -14], [172, 2]) }, // Frog Pond → Flagstaff Hill east path
       { w: 4, pts: line([-146, 151], [104, 151]) }, // Beacon Street Mall
       { w: 4, pts: line([-146, -119], [206, -119]) }, // Boylston Street Mall
       { w: 3, pts: line([-148, 70], [-80, 60], [-60, 100]) }, // Charles Street gate
@@ -225,9 +225,8 @@ export const PARKS = [
     poly: poly([-1720, 226], [-430, 226], [-345, 235], [-284, 266], [-250, 318], [-229, 360], [-250, 365], [-268, 325], [-300, 282], [-355, 256], [-440, 248], [-1720, 250]),
     paths: [
       { w: 4, pts: line([-1720, 244], [-440, 243], [-358, 251], [-304, 276], [-274, 320], [-256, 358]) }, // riverside path
-      { w: 3, pts: line([-1720, 232], [-1220, 232]) },
-      { w: 3, pts: line([-1180, 232], [-440, 232]) },
     ],
+    treeRows: [{ pts: line([-1700, 235.5], [-440, 235], [-380, 240], [-332, 252]), every: 11 }],
   },
   { id: 'copleysq', name: 'Copley Square', kind: 'plaza', poly: poly([-691, -241], [-609, -241], [-609, -153], [-691, -153]) },
   {
@@ -323,7 +322,7 @@ const LONGFELLOW_MID = alongRoad('Longfellow Bridge', 494);
 
 export const LANDMARKS = [
   { id: 'statehouse', name: 'Massachusetts State House', pos: P(75, 203), rot: 0, district: 'beaconhill', footprint: { w: 96, d: 42 } },
-  { id: 'parkstreetchurch', name: 'Park Street Church', pos: P(241, 150), rot: -Math.PI / 2, footprint: { w: 23, d: 34 } },
+  { id: 'parkstreetchurch', name: 'Park Street Church', pos: P(267, 150), rot: -Math.PI / 2, footprint: { w: 23, d: 34 } }, // east of Tremont St, steeple front behind its sidewalk
   { id: 'parkmanbandstand', name: 'Parkman Bandstand', pos: P(155, -95), rot: -Math.PI / 2, footprint: { w: 22, d: 22 } },
   { id: 'soldiersmonument', name: 'Soldiers and Sailors Monument', pos: P(110, -60), rot: 0, footprint: { w: 16, d: 16 } },
   { id: 'swanboats', name: 'Swan Boats', pos: P(-262, -42), rot: 0.35, footprint: { w: 30, d: 22 } },
@@ -332,9 +331,9 @@ export const LANDMARKS = [
   { id: 'bpl', name: 'Boston Public Library', pos: P(-750, -196), rot: Math.PI / 2, footprint: { w: 74, d: 70 } },
   { id: 'hancock', name: '200 Clarendon (Hancock Tower)', pos: P(-550, -291.5), rot: 0.5, footprint: { w: 76, d: 30 } },
   { id: 'prudential', name: 'Prudential Tower', pos: P(-930, -197), rot: 0, footprint: { w: 120, d: 84 } },
-  { id: 'christianscience', name: 'Christian Science Mother Church', pos: P(-975, -294), rot: 0, footprint: { w: 100, d: 64 } },
+  { id: 'christianscience', name: 'Christian Science Mother Church', pos: P(-1032.4, -269.5), rot: 0.188, footprint: { w: 100, d: 64 } }, // pool front parallel to Huntington Ave (north side), west of the Pru podium
   { id: 'kenmoresign', name: 'Kenmore Square Sign', pos: P(-1405, 122), rot: 0.35, footprint: { w: 34, d: 24 } },
-  { id: 'fenwaypark', name: 'Fenway Park', pos: P(-1492, -231), rot: -0.27, footprint: { w: 172, d: 137 } },
+  { id: 'fenwaypark', name: 'Fenway Park', pos: P(-1480, -253.5), rot: 0, footprint: { w: 172, d: 137 } }, // left-field wall parallel to Lansdowne St, between Lansdowne and Jersey
   { id: 'oldstatehouse', name: 'Old State House', pos: P(314, 240), rot: Math.PI / 2, footprint: { w: 17, d: 34 } },
   { id: 'faneuilhall', name: 'Faneuil Hall', pos: P(536, 293), rot: -Math.PI / 2, footprint: { w: 25, d: 44 } },
   { id: 'quincymarket', name: 'Quincy Market', pos: P(645, 296), rot: 0, footprint: { w: 150, d: 64 } },
@@ -347,7 +346,7 @@ export const LANDMARKS = [
   { id: 'bunkerhill', name: 'Bunker Hill Monument', pos: P(300, 1010), rot: 0, footprint: { w: 36, d: 36 } },
   { id: 'ussconstitution', name: 'USS Constitution', pos: P(722, 788), rot: -Math.PI / 2, footprint: { w: 18, d: 84 } },
   { id: 'mitdome', name: 'MIT Great Dome', pos: P(-950, 682), rot: 0, footprint: { w: 196, d: 124 } },
-  { id: 'chinatowngate', name: 'Chinatown Gate', pos: P(670, -346.7), rot: 1.46, footprint: { w: 18, d: 5 } },
+  { id: 'chinatowngate', name: 'Chinatown Gate', pos: P(690, -353.95), rot: 1.523, footprint: { w: 18, d: 5 } }, // spans Kneeland St east of Surface Rd: columns on the sidewalks
   { id: 'southstation', name: 'South Station', pos: P(832, -287), rot: Math.PI, footprint: { w: 86, d: 100 } },
   { id: 'longwharf', name: 'Long Wharf', pos: P(980, 250), rot: -Math.PI / 2, footprint: { w: 36, d: 150 } },
   { id: 'aquarium', name: 'New England Aquarium', pos: P(950, 336), rot: -Math.PI / 2, footprint: { w: 46, d: 66 } },
