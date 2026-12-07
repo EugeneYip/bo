@@ -159,7 +159,7 @@ export function createSky(ctx) {
   sun.castShadow = true;
   sun.shadow.bias = -0.00012;
   sun.shadow.normalBias = 0.07;
-  sun.shadow.radius = 1.6;
+  sun.shadow.radius = 1.2;
   if (typeof sun.shadow._updateMatrix === 'function' && sun.shadow._cascadeSplits) sun.shadow.updateMatrices = (light, vc) => fitSunCascades(sun.shadow, light, vc, 0.68);
   // cascades render layer 0 (default) + layer 5 (shadow-only proxies, e.g. simplified tree crowns)
   sun.shadow.camera.layers.set(0);
@@ -489,9 +489,9 @@ export function createSky(ctx) {
     // keep a little saturation headroom so low sun reads golden, not neon
     const sunCol = new THREE.Color(tint[0], tint[1], tint[2]);
     const horizonFade = smooth(elDeg, -1.2, 1.5);
-    const sunI = SUN_E * Tl * exposure * horizonFade * Math.max(0.04, 1 - W.overcast * 1.05);
+    const sunI = SUN_E * 1.1 * Tl * exposure * horizonFade * Math.max(0.04, 1 - W.overcast * 1.05);
     api.sunColor.copy(sunCol).multiplyScalar(sunI);
-    uniforms.uSunDisc.value.setRGB(T[0], T[1], T[2]).multiplyScalar(SUN_E * exposure * 150 * horizonFade);
+    uniforms.uSunDisc.value.setRGB(T[0], T[1], T[2]).multiplyScalar(SUN_E * exposure * 30 * horizonFade); // (a bright, soft disc: not a clipped sprite that smears the bloom)
 
     // moon light
     const moonUp = smooth(api.moonDir.y, -0.02, 0.15);
@@ -535,10 +535,11 @@ export function createSky(ctx) {
     // light haze: the skyline at 0.5-1.5 km keeps its contrast and silhouette
     scene.fog.density = 0.00032 * fogScale * W.fogDensity * (1 + night * 0.4);
     FOG_UNIFORMS.wfbFogParams.x = (1 / 300) * W.fogFalloff;
-    // sky fill in shadows: IBL is the only ambient term, keep it generous (shadows never crush)
+    // sky fill in shadows: IBL is the only ambient term; generous enough that shade never crushes
+    // (the exposure meter opens up shaded frames), low enough that sun shadows keep a clear ~3:1
     // (post.js trims it only while the camera looks into a low sun, so backlit skylines read as
     // silhouettes while lanes and courtyards in shade keep their fill)
-    api.envIntensity = DBG.has('noenv') ? 0 : 3.0 - night * 1.4;
+    api.envIntensity = DBG.has('noenv') ? 0 : 2.0 - night * 0.6;
     scene.environmentIntensity = api.envIntensity;
     FOG_UNIFORMS.wfbFogParams.y = 0;
     FOG_UNIFORMS.wfbFogParams.z = 1;
@@ -583,12 +584,12 @@ export function createSky(ctx) {
     const sunIrr = api.sunColor.clone().multiplyScalar(Math.max(sd.y, 0));
     if (useMoon) sunIrr.setRGB(0.62, 0.72, 1).multiplyScalar(moonI * Math.max(api.moonDir.y, 0));
     // city ground (asphalt, concrete, brick): fairly neutral, so the bounce never browns the shade
-    uniforms.uGround.value.setRGB(0.37, 0.34, 0.3).multiply(sunIrr.clone().add(amb.clone().multiplyScalar(0.9))).multiplyScalar(1 / Math.PI);
+    uniforms.uGround.value.setRGB(0.3, 0.28, 0.25).multiply(sunIrr.clone().add(amb.clone().multiplyScalar(0.9))).multiplyScalar(1 / Math.PI);
     // facade bounce: walls take the low sun almost head-on (cos of elevation), about half are lit
     // (half desaturated: a golden sun still leaves the shade fill close to neutral)
     const sl = api.sunColor.r * 0.2126 + api.sunColor.g * 0.7152 + api.sunColor.b * 0.0722;
     const facadeIrr = api.sunColor.clone().lerp(new THREE.Color(sl, sl, sl), 0.5).multiplyScalar(Math.cos(el) * smooth(elDeg, -1, 4) * (1 - W.overcast * 0.85));
-    uniforms.uBounce.value.setRGB(0.33, 0.3, 0.26).multiply(facadeIrr).multiplyScalar(0.28 / Math.PI);
+    uniforms.uBounce.value.setRGB(0.33, 0.3, 0.26).multiply(facadeIrr).multiplyScalar(0.22 / Math.PI);
 
     // environment regeneration thresholds
     if (force || lastEnv.dir.angleTo(sd) > 0.8 * DEG || Math.abs(lastEnv.night - night) > 0.04 || Math.abs(lastEnv.cover - W.cover) > 0.03 || Math.abs(lastEnv.overcast - W.overcast) > 0.03) {
