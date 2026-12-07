@@ -64,25 +64,25 @@ export function createCrowdRenderer(scene, lib, maxRows, opts = {}) {
   blobA.setUsage(THREE.DynamicDrawUsage);
   blobGeo.setAttribute('aAlpha', blobA);
   const blobMat = new THREE.ShaderMaterial({
+    // the blob's local frame comes from the plane's own xz position (half-size 0.5), and the distance
+    // fade is folded into the per-instance alpha in the vertex stage
     vertexShader: /* glsl */ `
       attribute float aAlpha;
-      varying vec2 vUv;
+      varying vec2 vP;
       varying float vA;
-      varying float vD;
       void main() {
-        vUv = uv * 2.0 - 1.0;
-        vA = aAlpha;
+        vP = position.xz * 2.0;
         vec4 mv = modelViewMatrix * instanceMatrix * vec4(position, 1.0);
-        vD = -mv.z;
+        vA = aAlpha * (1.0 - smoothstep(32.0, 60.0, -mv.z));
         gl_Position = projectionMatrix * mv;
       }`,
     fragmentShader: /* glsl */ `
-      varying vec2 vUv;
+      varying vec2 vP;
       varying float vA;
-      varying float vD;
       void main() {
-        // dark core with a soft rim: flat to 20% of the radius, then a smooth fade to the edge
-        float a = (1.0 - smoothstep(0.2, 1.0, length(vUv))) * vA * (1.0 - smoothstep(32.0, 60.0, vD));
+        // dark core with a soft rim: flat to 30% of the radius, then a smooth fade to the edge (alpha is
+        // linear-light, so it has to be high to still read after tone mapping)
+        float a = (1.0 - smoothstep(0.3, 1.0, length(vP))) * vA;
         if (a < 0.004) discard;
         gl_FragColor = vec4(0.0, 0.0, 0.0, a);
       }`,
@@ -129,7 +129,7 @@ export function createCrowdRenderer(scene, lib, maxRows, opts = {}) {
     },
     /** Pad under one foot (ground position x/z, foot `lift` in meters above its resting height). */
     foot(x, y, z, heading, lift, scale = 1) {
-      const a = 0.62 * (1 - Math.min(1, Math.max(0, lift) / 0.13));
+      const a = 0.8 * (1 - Math.min(1, Math.max(0, lift) / 0.13));
       if (a > 0.03) this.blob(x, y, z, heading, 0.15 * scale, 0.31 * scale, a);
     },
     end(rowsUsed) {

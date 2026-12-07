@@ -45,16 +45,17 @@ const bit = (o) => 1 << (o - 1);
 // ------------------------------------------------------------------ density
 const ROAD_DENSITY = [
   [/^Newbury Street/, 2.4], [/^Washington Street$/, 2.3], [/^Summer Street$/, 2.0], [/^Winter Street/, 2.0],
-  [/^Tremont Street$/, 1.9], [/^Boylston Street/, 1.5], [/^Charles Street/, 1.6], [/^State Street/, 1.4],
+  [/^Tremont Street$/, 1.9], [/^Boylston Street/, 1.9], [/^Charles Street/, 1.6], [/^State Street/, 1.4],
   [/^Hanover Street|^Salem Street/, 1.6], [/^Congress Street$/, 1.2], [/^School Street|^Court Street/, 1.4],
   [/Bridge|Storrow|Memorial Drive|Expressway|Turnpike/, 0.25],
 ];
-const DISTRICT_DENSITY = { downtown: 1.6, backbay: 1.3, northend: 1.35, chinatown: 1.3, financial: 1.15, beaconhill: 1.1, govcenter: 1.1, copley: 1.2, fenway: 1.0, kenmore: 1.0, southend: 0.85, westend: 0.8, seaport: 0.8, cambridge: 0.9, charlestown: 0.6 };
+const DISTRICT_DENSITY = { downtown: 1.75, theatre: 1.5, backbay: 1.45, northend: 1.35, chinatown: 1.3, financial: 1.15, beaconhill: 1.1, govcenter: 1.1, copley: 1.2, fenway: 1.0, kenmore: 1.0, southend: 0.85, westend: 0.8, seaport: 0.8, cambridge: 0.9, charlestown: 0.6 };
 const HOTSPOTS = [
   { x: 610, z: -303, r: 170, w: 2.3 }, // Quincy Market / Faneuil Hall
   { x: 330, z: 15, r: 150, w: 1.8 }, // Downtown Crossing
   { x: 225, z: -110, r: 120, w: 1.6 }, // Park Street
   { x: -650, z: 196, r: 120, w: 1.5 }, // Copley Square
+  { x: 40, z: -150, r: 200, w: 1.7 }, // Boylston Street through the Theatre District
 ];
 const PARK_DENSITY = { common: 0.13, publicgarden: 0.1, greenway: 0.07, esplanade: 0.05, copleysq: 0.08, cityhallplaza: 0.05 };
 const PAIR_GAP = 0.8; // shoulder-to-shoulder spacing of companions walking abreast
@@ -160,6 +161,25 @@ export async function createPeds(ctx) {
   const paths = [];
   const pathByLink = new Map();
   const KIND_W = { sidewalk: 1, crosswalk: 0.12, walkway: 0.6, path: 0.9 };
+  // highways (Storrow Drive, Memorial Drive) have no sidewalks: carriageway, shoulder and verge are
+  // off limits, so nothing spawns, stands or wanders there
+  const HWY = ROADS.filter((r) => r.type === 'highway' && r.pts?.length > 1).map((r) => {
+    const half = (typeof r.width === 'number' ? r.width : 22) / 2 + 5.5;
+    let x0 = Infinity, z0 = Infinity, x1 = -Infinity, z1 = -Infinity;
+    for (const q of r.pts) {
+      x0 = Math.min(x0, q.x); x1 = Math.max(x1, q.x);
+      z0 = Math.min(z0, q.z); z1 = Math.max(z1, q.z);
+    }
+    return { pts: r.pts, half, x0: x0 - half, x1: x1 + half, z0: z0 - half, z1: z1 + half };
+  });
+  function nearHighway(x, z, y) {
+    if (y != null && y > 3) return false; // up on a bridge deck
+    for (const h of HWY) {
+      if (x < h.x0 || x > h.x1 || z < h.z0 || z > h.z1) continue;
+      for (let i = 1; i < h.pts.length; i++) if (closestOnSeg(x, z, h.pts[i - 1], h.pts[i]).d < h.half) return true;
+    }
+    return false;
+  }
   for (const [li, sw] of (world.sidewalks || []).entries()) {
     const pts = sw.pts;
     if (!pts || pts.length < 2) continue;
@@ -169,6 +189,10 @@ export async function createPeds(ctx) {
     if (len < 0.5) continue;
     const kind = sw.kind || 'sidewalk';
     const name = sw.road || '';
+    if (roadByName.get(name)?.type === 'highway') continue;
+    let inHwy = 0;
+    for (const q of pts) if (nearHighway(q.x, q.z, q.y ?? sw.y)) inHwy++;
+    if (inHwy * 2 > pts.length) continue;
     let w = KIND_W[kind] ?? 1;
     if (kind === 'path') w *= (PARK_DENSITY[sw.park] ?? 0.03) * 22;
     for (const [re, k] of ROAD_DENSITY) if (re.test(name)) { w *= k; break; }
@@ -762,7 +786,7 @@ export async function createPeds(ctx) {
     for (let i = 0; i < 10; i++) {
       const a = rng.float(0, TAU), r = rng.float(10, 45);
       const x = p.x + Math.sin(a) * r, z = p.z + Math.cos(a) * r;
-      if ((k ? pointInPoly(x, z, k.p.poly) : true) && isWalkable(x, z) && clearance(x, z) > 1.0) {
+      if ((k ? pointInPoly(x, z, k.p.poly) : true) && isWalkable(x, z) && !nearHighway(x, z) && clearance(x, z) > 1.0) {
         p.wx = x;
         p.wz = z;
         return;
@@ -945,6 +969,7 @@ export async function createPeds(ctx) {
           const L = p.cum[i] - p.cum[i - 1];
           const inLen = Math.min(L, 2 * Math.sqrt(Math.max(0, R * R - c.d * c.d)));
           const mx = (a.x + b.x) / 2, mz = (a.z + b.z) / 2;
+          if (nearHighway(mx, mz, p.y)) continue;
           const d = world.districtAt ? world.districtAt(mx, mz) : null;
           // favor the blocks right around the player so the street reads busy where it is seen
           const w = inLen * p.w * SPOT_NEAR(mx, mz) * (d ? DISTRICT_DENSITY[d.id] ?? 1 : 1) * (p.width / 3.5) * (1.7 - c.d / R);
@@ -961,7 +986,7 @@ export async function createPeds(ctx) {
         if ((x - fx) ** 2 + (z - fz) ** 2 > R * R) continue;
         const k = inPark(x, z);
         if (!k) continue;
-        if (projectToPaths(x, z, 3)) continue;
+        if (projectToPaths(x, z, 3) || nearHighway(x, z)) continue;
         parkPts.push(x, z);
         parkW += 64 * k.dens * 0.35;
       }
@@ -1063,7 +1088,7 @@ export async function createPeds(ctx) {
         const k = rng.int(0, n - 1);
         const x = cand.parkPts[k * 2] + rng.float(-4, 4), z = cand.parkPts[k * 2 + 1] + rng.float(-4, 4);
         const d = Math.hypot(x - fx, z - fz);
-        if (d < rMin || d > rMax || !isWalkable(x, z) || !inPark(x, z)) continue;
+        if (d < rMin || d > rMax || !isWalkable(x, z) || !inPark(x, z) || nearHighway(x, z)) continue;
         if (avoidView && inView(x, z, 60)) continue;
         const u = rng.next();
         if (u < 0.16) spawnLawnSitters(x, z);
@@ -1081,7 +1106,7 @@ export async function createPeds(ctx) {
       const s = p.cum[seg.i - 1] + rng.next() * (p.cum[seg.i] - p.cum[seg.i - 1]);
       pathPoint(p, s);
       const d = Math.hypot(PP.x - fx, PP.z - fz);
-      if (d < rMin || d > rMax) continue;
+      if (d < rMin || d > rMax || nearHighway(PP.x, PP.z, p.y)) continue;
       if (avoidView && inView(PP.x, PP.z, 55)) continue;
       const u = rng.next();
       if (u < 0.08) spawnTalkGroup(p, s, rng.int(2, 4));
@@ -2256,8 +2281,8 @@ export async function createPeds(ctx) {
         _sph.center.set(p.x, p.y + 0.9, p.z);
         _sph.radius = d < lod0D ? 3.5 : 1.3; // generous near the camera so off-screen shadows stay
         if (!_fr.intersectsSphere(_sph)) continue;
-        if (p.state === 'down') renderer.blob(p.x, p.y, p.z, p.heading, 0.75 * p.scale, 1.15 * p.scale, 0.5);
-        else if (p.state !== 'sit') renderer.blob(p.x, p.y, p.z, p.heading, 0.7 * p.scale, 0.6 * p.scale, 0.42);
+        if (p.state === 'down') renderer.blob(p.x, p.y, p.z, p.heading, 0.8 * p.scale, 1.2 * p.scale, 0.65);
+        else if (p.state !== 'sit') renderer.blob(p.x, p.y, p.z, p.heading, 0.8 * p.scale, 0.66 * p.scale, 0.6);
         const interval = d < 14 ? 0 : d < 28 ? 1 / 30 : d < 45 ? 1 / 20 : d < 70 ? 1 / 12 : 1 / 8;
         if (p.accum >= interval || !p.animated) {
           animate(p, Math.min(p.accum, 0.25));
@@ -2271,7 +2296,7 @@ export async function createPeds(ctx) {
       }
       if (pl && pl.object?.visible !== false) {
         const gy = pl.position.y;
-        renderer.blob(pl.position.x, gy, pl.position.z, pl.heading, 0.72, 0.62, 0.45);
+        renderer.blob(pl.position.x, gy, pl.position.z, pl.heading, 0.8, 0.68, 0.62);
         const bn = pl.bones;
         if (bn && bn.foot_L && bn.toe_L && pl.grounded !== false) {
           for (const [f, t] of [[bn.foot_L, bn.toe_L], [bn.foot_R, bn.toe_R]]) {
