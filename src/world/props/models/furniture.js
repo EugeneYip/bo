@@ -394,10 +394,24 @@ export function buildFireAlarm(lod = 0) {
 export const AFRAME = { faceY: 0.52, faceZ: 0.16, tilt: 0.3, w: 0.52, h: 0.74 };
 export function buildAFrame() {
   const k = new Kit();
-  const wood = surf(S.woodRaw, { color: 0x3b2a1e, rough: 0.7 });
+  const board = surf(S.woodRaw, { color: 0x8a5e38, rough: 0.72 });
+  const frame = surf(S.woodRaw, { color: 0x6b4426, rough: 0.6 });
+  const metal = S.darkSteel;
+  // the chalk face spans local y -0.304..0.436 on each 0.92 m board (centre 0.45 m up, tilted 0.3 rad)
+  const rail = (sz, ox, oy, w, h) => {
+    const a = sz * -0.3;
+    k.box(w, h, 0.058, frame, ox, 0.45 + oy * Math.cos(a), sz * 0.15 + oy * Math.sin(a), [a, 0, 0]);
+  };
   for (const sz of [-1, 1]) {
-    k.box(0.6, 0.92, 0.03, wood, 0, 0.45, sz * 0.15, [sz * -0.3, 0, 0]);
+    k.box(0.6, 0.92, 0.03, board, 0, 0.45, sz * 0.15, [sz * -0.3, 0, 0]);
+    rail(sz, 0, 0.456, 0.62, 0.045); // top rail
+    rail(sz, 0, -0.324, 0.62, 0.045); // bottom rail under the face
+    rail(sz, -0.283, 0.066, 0.045, 0.825); // stiles
+    rail(sz, 0.283, 0.066, 0.045, 0.825);
+    rail(sz, 0, -0.44, 0.6, 0.04); // kick rail at the foot
   }
-  k.box(0.62, 0.04, 0.06, wood, 0, 0.9, 0);
+  // hinges at the apex and a spreader bar on each side that keeps the legs apart
+  for (const sx of [-0.2, 0.2]) k.box(0.07, 0.035, 0.07, metal, sx, 0.905, 0);
+  for (const sx of [-0.27, 0.27]) k.box(0.012, 0.012, 0.42, metal, sx, 0.28, 0);
   return k.build();
 }

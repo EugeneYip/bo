@@ -24,7 +24,8 @@ export class RoadIndex {
         /** sidewalk width on side +1 (right of the polyline direction) or -1 */
         swAt: (side) => (side > 0 ? swR : swL),
         lanes: r.lanes ?? t.lanes,
-        median: t.median || 0,
+        median: r.median ?? t.median ?? 0,
+        parking: !!(r.parking ?? t.parking),
         oneway: !!r.oneway,
         bridge: !!r.bridge,
         pts: r.pts,
@@ -172,7 +173,7 @@ function isEnd(R, segIdx, t) {
 
 function edgesToRoads(edges) {
   // Merge graph edges back into named roads (good enough for prop placement).
-  return edges.map((e) => ({ name: e.name, type: e.type, pts: e.pts, width: e.width, lanes: e.lanes, oneway: e.oneway, bridge: e.bridge, swL: e.verge && !e.swL && !e.swR ? e.verge : e.swL, swR: e.verge && !e.swL && !e.swR ? e.verge : e.swR }));
+  return edges.map((e) => ({ name: e.name, type: e.type, pts: e.pts, width: e.width, lanes: e.lanes, oneway: e.oneway, bridge: e.bridge, parking: e.parking, median: e.median, swL: e.verge && !e.swL && !e.swR ? e.verge : e.swL, swR: e.verge && !e.swL && !e.swR ? e.verge : e.swR }));
 }
 
 /** Corners of an intersection: points on the sidewalk between consecutive arms. */

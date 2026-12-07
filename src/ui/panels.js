@@ -2,7 +2,7 @@
 
 import { frag, esc } from './util.js';
 import { key, ICONS, logoHTML } from './brand.js';
-import { FALLBACK_CHAPTERS, MISSION_ART } from './data.js';
+import { FALLBACK_CHAPTERS, MISSION_ART, MAP_CREDIT } from './data.js';
 import { postcard } from './postcards.js';
 import { requestStill } from './stills.js';
 import { QUALITY_PRESETS } from '../core/quality.js';
@@ -149,8 +149,8 @@ export function missionsPanel(ui, ctx, onStart) {
         const art = MISSION_ART[m.id] || (String(m.id).startsWith('job_') ? MISSION_ART.job : {});
         const tag = m.district && m.district !== 'Story' && m.district !== 'Side job' ? m.district : '';
         return {
-          id: m.id, title: m.title || m.name, group: m.district === 'Side job' ? 'Side jobs' : 'Story',
-          district: m.where || art.where || tag, scene: m.scene || art.scene, view: art.view, desc: m.desc || m.description || '',
+          id: m.id, title: m.title || m.name, group: (m.kind ? m.kind === 'job' : m.district === 'Side job') ? 'Side jobs' : 'Story',
+          district: m.where || art.where || tag, scene: m.scene || art.scene, view: art.view, desc: m.description || m.desc || '', giver: m.giver || '', objective: m.objective || '',
           reward: m.reward, payVaries: m.reward == null, difficulty: m.difficulty ?? art.difficulty, minutes: m.minutes ?? art.minutes,
           progress: m.progress, status: m.status || 'available',
         };
@@ -164,8 +164,12 @@ export function missionsPanel(ui, ctx, onStart) {
     if (m.district && m.district.toLowerCase() === String(m.title).toLowerCase()) m.district = m.group;
   });
   for (const m of items) if (m.district && m.district.toLowerCase() === String(m.title).toLowerCase()) m.district = m.group;
-  const done = items.filter((m) => m.status === 'complete').length;
-  const pct = items.length ? Math.round((done / items.length) * 100) : 0;
+  const storyItems = items.filter((m) => m.group === 'Story');
+  const counts = live ? ctx.missions?.counts : null;
+  const storyTotal = counts?.story ?? storyItems.length;
+  const groupCount = (g) => (g === 'Story' ? counts?.story : g === 'Side jobs' ? counts?.sideJobs : null) ?? items.filter((m) => m.group === g).length;
+  const done = storyItems.filter((m) => m.status === 'complete').length;
+  const pct = storyTotal ? Math.round((done / storyTotal) * 100) : 0;
   const diffLabel = ['', 'Easy', 'Medium', 'Hard'];
   const groups = [...new Set(items.map((m) => m.group))];
   const metaHTML = (m) => {
@@ -184,20 +188,22 @@ export function missionsPanel(ui, ctx, onStart) {
         <h3></h3>
         <p class="where"></p>
         <p class="desc"></p>
+        <p class="brief"></p>
         <div class="meta"></div>
         <div class="cta"></div>
       </div>
     </div>
     <div class="wf-mside">
       <header class="wf-panel-h"><span class="wf-eyebrow">Chapter select</span><h2>Missions</h2>
-        <div class="wf-mprog"><span><b>${pct}%</b> complete · ${done} of ${items.length}</span><i class="bar"><i style="width:${pct}%"></i></i></div>
-        ${groups.length > 1 ? `<div class="wf-tabs wf-mtabs" role="tablist"><button type="button" data-nav data-tab="all" class="on">All <small>${items.length}</small></button>${groups.map((g) => `<button type="button" data-nav data-tab="${esc(g)}">${esc(g)} <small>${items.filter((m) => m.group === g).length}</small></button>`).join('')}</div>` : ''}
+        <div class="wf-mprog"><span><b>${pct}%</b> story complete · ${done} of ${storyTotal} chapters</span><i class="bar"><i style="width:${pct}%"></i></i></div>
+        ${groups.length > 1 ? `<div class="wf-tabs wf-mtabs" role="tablist"><button type="button" data-nav data-tab="all" class="on">All <small>${counts?.missions ?? items.length}</small></button>${groups.map((g) => `<button type="button" data-nav data-tab="${esc(g)}">${esc(g)} <small>${groupCount(g)}</small></button>`).join('')}</div>` : ''}
       </header>
       <div class="wf-mscroll"><ol class="wf-mlist">${items
         .map((m, i) => {
           const head = i === 0 || items[i - 1].group !== m.group ? (groups.length > 1 ? `<li class="wf-mgroup" data-group="${esc(m.group)}">${esc(m.group)}</li>` : '') : '';
           const locked = m.status === 'locked';
-          const state = locked ? `${LOCK_SVG}Locked` : m.status === 'complete' ? 'Replay' : m.progress ? `${Math.round(m.progress * 100)}%` : 'Play';
+          // one call to action lives on the hero; cards only flag what differs (locked, done, in progress)
+          const state = locked ? `${LOCK_SVG}Locked` : m.status === 'complete' ? 'Replay' : m.progress ? `${Math.round(m.progress * 100)}%` : '';
           return `${head}<li data-group="${esc(m.group)}"><button type="button" data-nav data-mission="${esc(m.id)}" data-i="${i}" class="wf-mission ${m.status}" ${locked ? 'aria-disabled="true"' : ''}>
             <span class="thumb"><span class="num">${String(i + 1).padStart(2, '0')}</span></span>
             <span class="txt"><small>${esc(m.district || m.group)}</small><b>${esc(m.title)}</b><em>${esc(locked ? m.unlock : m.desc)}</em><span class="meta">${metaHTML(m)}</span></span>
@@ -207,6 +213,7 @@ export function missionsPanel(ui, ctx, onStart) {
         .join('')}</ol>
         <p class="wf-mfoot">New chapters unlock as the story moves across the city.</p>
       </div>
+      <div class="wf-mmore" aria-hidden="true"><span>More below</span><i></i></div>
     </div>
   </section>`);
   const dpr = Math.min(2, devicePixelRatio || 1);
@@ -221,12 +228,16 @@ export function missionsPanel(ui, ctx, onStart) {
     coverInto(c, postcard(sceneOf(items[i]), 176, 120, dpr), Math.round(176 * dpr), Math.round(120 * dpr));
     t.prepend(c);
     if (!items[i].view) return;
-    requestStill(ctx, items[i].view, 640, 360, (still) => {
-      if (!still) return;
-      stills.set(i, still);
-      coverInto(c, still, c.width, c.height);
-      if (sel === i) paintHero();
-    });
+    requestStill(
+      ctx, items[i].view, 800, 450,
+      (still) => {
+        if (!still) return;
+        stills.set(i, still);
+        coverInto(c, still, c.width, c.height);
+        if (sel === i) paintHero();
+      },
+      { viewTime: true },
+    );
   });
   let sel = Math.max(0, items.findIndex((m) => m.status === 'active' || m.status === 'available'));
   function paintHero() {
@@ -234,7 +245,8 @@ export function missionsPanel(ui, ctx, onStart) {
     let c = heroPic.querySelector('canvas');
     if (!c) heroPic.append((c = document.createElement('canvas')));
     const src = stills.get(sel) || postcard(sceneOf(m), 640, 360, dpr);
-    coverInto(c, src, Math.round(640 * dpr), Math.round(360 * dpr));
+    const pw = heroPic.clientWidth || 640, ph = heroPic.clientHeight || 360;
+    coverInto(c, src, Math.round(pw * dpr), Math.round(ph * dpr));
     hero.classList.toggle('locked', m.status === 'locked');
   }
   function select(i) {
@@ -246,14 +258,27 @@ export function missionsPanel(ui, ctx, onStart) {
     hero.querySelector('h3').textContent = m.title;
     hero.querySelector('.where').textContent = m.district || '';
     hero.querySelector('.desc').textContent = m.desc;
-    hero.querySelector('.meta').innerHTML = metaHTML(m);
+    const brief = hero.querySelector('.brief');
+    brief.textContent = m.objective ? `${m.giver ? `${m.giver}: ` : ''}${m.objective}` : '';
+    brief.hidden = !m.objective || m.status === 'locked';
+    const diff = Math.max(0, Math.min(3, m.difficulty || 0));
+    hero.querySelector('.meta').innerHTML =
+      `<div class="st rw"><small>Reward</small><b>${m.reward ? `$${esc(Number(m.reward).toLocaleString('en-US'))}` : m.payVaries ? 'Varies' : '—'}</b></div>` +
+      `<div class="st"><small>Difficulty</small><b><span class="df">${[1, 2, 3].map((k) => `<i class="${k <= diff ? 'on' : ''}"></i>`).join('')}</span>${diffLabel[diff] || '—'}</b></div>` +
+      `<div class="st"><small>Length</small><b>${m.minutes ? `~${esc(m.minutes)} min` : '—'}</b></div>`;
     hero.querySelector('.cta').innerHTML =
       m.status === 'locked'
         ? `<span class="lockmsg">${LOCK_SVG}${esc(m.unlock)}</span>`
-        : `<span class="go">${ICONS.play}<b>${m.status === 'complete' ? 'Replay' : m.progress ? 'Continue' : 'Play'}</b></span><span class="hint">${key('Enter', 'wide')} or click the card again</span>`;
+        : `<span class="go">${ICONS.play}<b>${m.status === 'complete' ? 'Replay' : m.progress ? 'Continue' : 'Play'}</b>${key('Enter', 'wide')}</span>`;
     paintHero();
   }
   select(sel);
+  // scroll cue: shown while more cards wait below the fold
+  const scroller = el.querySelector('.wf-mscroll'), side = el.querySelector('.wf-mside');
+  const cue = () => side.classList.toggle('end', scroller.scrollTop + scroller.clientHeight >= scroller.scrollHeight - 8);
+  scroller.addEventListener('scroll', cue, { passive: true });
+  requestAnimationFrame(cue);
+  el.querySelector('.wf-mmore').addEventListener('click', () => scroller.scrollBy({ top: scroller.clientHeight * 0.7, behavior: 'smooth' }));
   el.addEventListener('focusin', (e) => {
     const b = e.target.closest('[data-mission]');
     if (b) select(+b.dataset.i);
@@ -313,6 +338,7 @@ export function creditsPanel() {
         <dt>Technology</dt><dd>Three.js · Rapier physics · Vite</dd>
         <dt>Typefaces</dt><dd>Inter &amp; Barlow Condensed (SIL Open Font License)</dd>
         <dt>Textures</dt><dd>Poly Haven (CC0)</dd>
+        ${MAP_CREDIT ? `<dt>Map data</dt><dd>${esc(MAP_CREDIT.replace(/^Map reference data:\s*/, ""))}</dd>` : ""}
       </dl>
       <p class="fine">Places are lovingly fictionalized. Not affiliated with any city agency, transit authority, team or brand.</p>
     </div>
