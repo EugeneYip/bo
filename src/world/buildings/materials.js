@@ -857,7 +857,9 @@ const WINDOW_FRAG_MAIN = /* glsl */ `
   }
   if (R.y < 0.0) refl = mix(refl, uGroundRefl, smoothstep(0.0, -0.25, R.y));
   float cosT = clamp(-dot(V, Np), 0.0, 1.0);
-  float F0 = office ? 0.1 : (shop ? 0.09 : 0.065);
+  // coated curtain-wall glass reflects far more than plain sash glass (reflective tints most), and a
+  // distant tower integrates sky and cloud over many panes, so it reads lighter still
+  float F0 = office ? ((tintIdx < 1.5 || tintIdx > 3.5) ? 0.22 : 0.15) + 0.08 * farN : (shop ? 0.09 : 0.065);
   vec3 gtint = vec3(1.0);
   if (office) {
     if (tintIdx < 0.5) gtint = vec3(0.55, 0.68, 0.72);

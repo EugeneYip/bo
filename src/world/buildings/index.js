@@ -20,9 +20,9 @@ import { createShared, createFacadeMaterial, createLod1DepthMaterial, createWind
 const CELL = 100;
 const REGION = 4;
 
-const LOD0_DIST = { low: 150, medium: 210, high: 270, ultra: 380 };
+const LOD0_DIST = { low: 150, medium: 190, high: 225, ultra: 380 };
 // LOD0 cells nearer than this get the fine detail pass (balusters, pickets, plants, dentils)
-const FINE_DIST = { low: 0, medium: 80, high: 105, ultra: 150 };
+const FINE_DIST = { low: 0, medium: 70, high: 85, ultra: 150 };
 // cells this close (camera to cell bounds) cast detailed facade shadows into the first cascade
 // detailed facades cast into the near cascade only around the camera, and only at ultra;
 // elsewhere the shadow proxies and the analytic window-reveal shadow carry the look
@@ -278,8 +278,8 @@ export async function createBuildings(ctx, onProgress = () => {}) {
   }
 
   // --- LOD0 streaming ---
-  let lod0Dist = LOD0_DIST[tier] ?? 270;
-  let fineDist = FINE_DIST[tier] ?? 105;
+  let lod0Dist = LOD0_DIST[tier] ?? 225;
+  let fineDist = FINE_DIST[tier] ?? 85;
   let nearCast = NEAR_CAST_DIST[tier] ?? 0;
   let drawDist = q.drawDistance || 1100;
   const maxBuilt = tier === 'low' ? 16 : tier === 'medium' ? 26 : 40;
@@ -288,6 +288,13 @@ export async function createBuildings(ctx, onProgress = () => {}) {
   let maskDirty = false;
   let nightOverride = null;
   const dbg = ctx.params?.get('bld') || ''; // debug: 'lod0' hides far LOD, 'lod1' disables near LOD
+  // tuning: ?bldlod=<lod0 distance>,<fine distance> overrides the quality tier's LOD ranges
+  const lodTune = (ctx.params?.get('bldlod') || '').split(',').map(Number);
+  const tuneLod = () => {
+    if (lodTune[0] > 0) lod0Dist = lodTune[0];
+    if (lodTune[1] >= 0 && lodTune.length > 1) fineDist = lodTune[1];
+  };
+  tuneLod();
 
   function buildCell(c, fine = false) {
     const E = emitList(c.plans, true, fine);
@@ -404,9 +411,10 @@ export async function createBuildings(ctx, onProgress = () => {}) {
   onProgress(1);
 
   const unsubQ = ctx.quality.onChange?.((s) => {
-    lod0Dist = LOD0_DIST[s.name] ?? 270;
-    fineDist = FINE_DIST[s.name] ?? 105;
+    lod0Dist = LOD0_DIST[s.name] ?? 225;
+    fineDist = FINE_DIST[s.name] ?? 85;
     nearCast = NEAR_CAST_DIST[s.name] ?? 0;
+    tuneLod();
     drawDist = s.drawDistance || 1100;
     updateLOD(true);
   });
