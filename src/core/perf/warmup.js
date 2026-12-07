@@ -161,6 +161,11 @@ export function createWarmer(ctx) {
       stats.programsBefore = renderer.info.programs?.length ?? 0;
       onProgress?.(0);
       await nextFrame();
+      // The sky builds scene.environment on its first update and landmarks then swap their fallback
+      // env maps for it. Without this, every standard material would compile an env-less variant
+      // here and ~70 programs would recompile in the first frames of play (measured).
+      if (!eng.scene.environment) ctx.sky?.update?.(0);
+      eng.systems.find((s) => s.name === 'landmarks')?.lib?.update?.(ctx.sky?.nightFactor ?? 0);
       let t = performance.now();
       await compile(eng.scene);
       stats.compileMs = Math.round(performance.now() - t);
@@ -172,6 +177,13 @@ export function createWarmer(ctx) {
       await nextFrame();
       t = performance.now();
       forceRender(eng.scene);
+      // one real frame through the post-processing chain (composer passes, bloom, AA, water SSR):
+      // ~20 more programs that would otherwise compile on the first visible frame
+      try {
+        if (eng.renderFn) eng.renderFn(eng.fixedDt);
+      } catch (e) {
+        console.warn('[perf] warm-up post frame failed', e);
+      }
       stats.renderMs = Math.round(performance.now() - t);
       onProgress?.(1);
       stats.programsAfter = renderer.info.programs?.length ?? 0;
