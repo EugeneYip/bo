@@ -269,9 +269,11 @@ export function createUI(ctx) {
     st.lastLocZ = p.z;
     const loc = locate(p.x, p.z);
     st.street = loc.street;
-    // posted limit: street props own the signs (ctx.props.speedLimitAt), road class as fallback
-    const posted = ctx.props?.speedLimitAt?.(p.x, p.z);
-    st.limitMph = typeof posted === 'number' && posted > 0 ? posted : LIMITS[loc.type] || 25;
+    // posted limit: street props own the signs, so read ctx.props.speedLimitAt at the player (or their car),
+    // never at a free camera; the road class only stands in when the props system is missing
+    const pp = free ? playerPose() : p;
+    const posted = ctx.props?.speedLimitAt?.(pp.x, pp.z);
+    st.limitMph = typeof posted === 'number' && posted > 0 ? posted : LIMITS[(free ? locate(pp.x, pp.z) : loc).type] || 25;
     if (loc.district?.id !== st.districtId) {
       st.districtId = loc.district?.id || null;
       ui.progress.visitDistrict(st.districtId);
