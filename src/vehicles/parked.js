@@ -1,5 +1,5 @@
 import { RNG } from '../core/rng.js';
-import { TYPES, PARKED_MIX } from './specs.js';
+import { TYPES, PARKED_MIX, pickPaint } from './specs.js';
 import { VehicleBody } from './dynamics.js';
 import { VIEWS } from '../core/views.js';
 
@@ -9,6 +9,7 @@ import { VIEWS } from '../core/views.js';
 // bodies so they can be shunted (and their new pose is remembered) or taken by the player.
 
 const CELL = 50;
+const sm01 = (x) => (x <= 0 ? 0 : x >= 1 ? 1 : x * x * (3 - 2 * x));
 
 export function createParked(ctx, vs) {
   const net = vs.net;
@@ -70,57 +71,95 @@ export function createParked(ctx, vs) {
     }
     return false;
   };
+  // neighbours along a kerb never repeat model + colour: the type is re-rolled when it matches the
+  // previous car, and the paint steers away from the colours of the last two cars of the same type
+  let prev = [];
+  const pickType = () => {
+    let type = rng.weighted(PARKED_MIX);
+    for (let k = 0; k < 3 && prev.length && type === prev[0].type && (k > 0 || rng.bool(0.8)); k++) type = rng.weighted(PARKED_MIX);
+    if (prev.length && type === prev[0].type && (type === 'taxi' || type === 'police' || type === 'van')) type = prev[0].type === 'sedan' ? 'hatch' : 'sedan';
+    return type;
+  };
   const addSlot = (x, z, yaw, type) => {
-    const spec = TYPES[type];
-    const colors = spec.colors;
-    const col = colors[rng.int(0, colors.length - 1)];
-    // slight per-car tint so repeated colours are not identical clones
-    const jit = rng.float(0.88, 1.08);
-    const metal = rng.bool(spec.metallic ? 0.65 : 0) ? spec.metallic + rng.float(-0.1, 0.25) : 0;
-    const slot = { x, z, yaw, type, paint: [Math.min(1, col[0] * jit), Math.min(1, col[1] * jit), Math.min(1, col[2] * jit), metal], plate: rng.int(0, 7), dirt: rng.float(0, 0.5), car: null, gone: false };
+    const avoid = prev.map((q) => q.key);
+    const pk = pickPaint(rng, type, avoid);
+    prev = [{ type, key: pk.key }, ...prev].slice(0, 2);
+    const slot = { x, z, yaw, type, paint: pk.paint, plate: (rng.int(0, 7), vs.nextPlate()), dirt: rng.float(0, 0.5), car: null, gone: false };
     slots.push(slot);
     const key = `${Math.floor(x / CELL)},${Math.floor(z / CELL)}`;
     if (!grid.has(key)) grid.set(key, []);
     grid.get(key).push(slot);
     return slot;
   };
-  const okSpot = (x, z, tx, tz, L) =>
-    onRoad(x, z) && onRoad(x + tx * L * 0.45, z + tz * L * 0.45) && onRoad(x - tx * L * 0.45, z - tz * L * 0.45) &&
-    !hydrantNear(x, z) && !isWater(x, z) && !nearView(x, z) && !overlaps(x, z, L);
+  // the whole footprint (all four corners) must be road surface, clear of the street-props no-parking
+  // zones (hydrants, bus stops, bike docks, cafe kerbs) and of static props
+  const _obs = [];
+  const propHit = (x, z, tx, tz, L) => {
+    const props = ctx.props;
+    if (!props || typeof props.obstaclesNear !== 'function') return false;
+    _obs.length = 0;
+    const list = props.obstaclesNear(x, z, L / 2 + 1.5, _obs) || _obs;
+    const hit = (ox, oz, r) => {
+      const dx = ox - x, dz = oz - z;
+      return Math.abs(dx * tx + dz * tz) < L / 2 + r + 0.2 && Math.abs(-dx * tz + dz * tx) < 0.95 + r + 0.1;
+    };
+    for (const o of list) {
+      if (o.x2 !== undefined) {
+        if (hit(o.x, o.z, o.r) || hit(o.x2, o.z2, o.r) || hit((o.x + o.x2) / 2, (o.z + o.z2) / 2, o.r)) return true;
+      } else if (hit(o.x, o.z, o.r || 0.2)) return true;
+    }
+    return false;
+  };
+  const okSpot = (x, z, tx, tz, L) => {
+    const props = ctx.props;
+    const hl = L * 0.47, hw = 0.92;
+    if (!onRoad(x, z)) return false;
+    for (const [a, b] of [[1, 1], [1, -1], [-1, 1], [-1, -1]]) if (!onRoad(x + tx * hl * a - tz * hw * b, z + tz * hl * a + tx * hw * b)) return false;
+    if (hydrantNear(x, z) || isWater(x, z) || nearView(x, z) || overlaps(x, z, L)) return false;
+    if (props && typeof props.parkingBlocked === 'function' && props.parkingBlocked(x, z, L / 2)) return false;
+    return !propHit(x, z, tx, tz, L);
+  };
 
   const edges = net.edges || [];
   if (edges.some((e) => e.layout)) {
     // real road graph: cars hug the kerb inside the edge's parking strip, both sides
     for (const e of edges) {
-      if (!e.parking || !e.layout || !e.layout.park || e.bridge || e.type === 'highway' || !e.pts || e.pts.length < 2) continue;
+      // narrow cobbled lanes (Beacon Hill, North End) carry no traffic: park them along one kerb
+      const oneSide = !e.parking && e.type === 'lane' && e.width >= 6.4;
+      if (!oneSide && (!e.parking || !e.layout || !e.layout.park)) continue;
+      if (e.bridge || e.type === 'highway' || !e.pts || e.pts.length < 2) continue;
       const pts = e.pts;
       const cum = [0];
       for (let i = 1; i < pts.length; i++) cum.push(cum[i - 1] + Math.hypot(pts[i].x - pts[i - 1].x, pts[i].z - pts[i - 1].z));
       const len = cum[cum.length - 1];
-      const s0 = (e.setA || 0) + 7, s1 = len - (e.setB || 0) - 7;
+      // clear of the corners: cars turning in or out (and a wide-swinging player) sweep the first ~15 m
+      // past the junction mouth; Beacon Hill lanes are slow and park closer
+      const sb = oneSide ? 4 : 13;
+      const s0 = (e.setA || 0) + sb, s1 = len - (e.setB || 0) - sb;
       if (s1 - s0 < 6) continue;
       const curbOff = e.width / 2 - 1.12;
-      for (const side of [1, -1]) {
+      for (const side of oneSide ? [rng.bool() ? 1 : -1] : [1, -1]) {
         const heading = e.oneway ? 1 : side; // two-way: cars face their side's travel direction
         let s = s0 + rng.float(0, 4);
         let seg = 1;
+        prev = [];
         while (s < s1) {
           while (seg < pts.length - 1 && cum[seg] < s) seg++;
           const a = pts[seg - 1], b = pts[seg];
           const sl = cum[seg] - cum[seg - 1] || 1;
           const u = (s - cum[seg - 1]) / sl;
           const tx = (b.x - a.x) / sl, tz = (b.z - a.z) / sl;
-          const type = rng.weighted(PARKED_MIX);
+          const type = pickType();
           const L = TYPES[type].L;
           const lat = curbOff + rng.float(-0.12, 0.06);
           // right of the edge direction is (-tz, tx)
           const x = a.x + (b.x - a.x) * u + -tz * lat * side, z = a.z + (b.z - a.z) * u + tx * lat * side;
-          const occupied = rng.bool(0.66);
+          const occupied = rng.bool(oneSide ? 0.78 : 0.66);
           if (occupied && okSpot(x, z, tx, tz, L)) {
             const yaw = Math.atan2(-tx * heading, -tz * heading) + rng.float(-0.025, 0.025);
             addSlot(x, z, yaw, type);
           }
-          s += L + rng.float(0.8, 3.4) + (rng.bool(0.1) ? rng.float(5, 12) : 0);
+          s += L + (oneSide ? rng.float(0.6, 2.0) : rng.float(0.8, 3.4)) + (rng.bool(oneSide ? 0.05 : 0.1) ? rng.float(5, 12) : 0);
         }
       }
     }
@@ -134,7 +173,7 @@ export function createParked(ctx, vs) {
       while (s < lane.len - 14) {
         net.sample(lane, s, p);
         const nx = -p.tz, nz = p.tx;
-        const type = rng.weighted(PARKED_MIX);
+        const type = pickType();
         const spec = TYPES[type];
         const off = curb - 0.95 - 0.22;
         const x = p.x + nx * off, z = p.z + nz * off;
@@ -165,8 +204,25 @@ export function createParked(ctx, vs) {
   const live = new Set();
   let timer = 0;
 
+  const slotBlocked = (s) => {
+    const props = ctx.props, L = TYPES[s.type].L;
+    if (props && typeof props.parkingBlocked === 'function' && props.parkingBlocked(s.x, s.z, L / 2)) return true;
+    return propHit(s.x, s.z, -Math.sin(s.yaw), -Math.cos(s.yaw), L);
+  };
+  const pool = new Map();
   function spawn(slot) {
-    const car = vs.makeCar(slot.type, { paint: slot.paint, plate: slot.plate, dirt: slot.dirt });
+    let car = pool.get(slot.type)?.pop();
+    if (car) {
+      vs.cars.add(car);
+      for (let k = 0; k < 4; k++) car.paint[k] = slot.paint[k];
+      car.misc[0] = slot.plate;
+      car.misc[1] = slot.dirt;
+      car.misc[2] = 0;
+      car.light.fill(0);
+      car.body = null;
+    } else car = vs.makeCar(slot.type, { paint: slot.paint, plate: slot.plate, dirt: slot.dirt });
+    // parked cars dissolve in / out (dithered) over the outer band of their range instead of popping
+    car.fadeNear = R;
     car.role = 'parked';
     car.slot = slot;
     car.x = slot.x;
@@ -193,11 +249,17 @@ export function createParked(ctx, vs) {
     slot.car = null;
     live.delete(car);
     vs.releaseCar(car);
+    car.fadeNear = 0;
+    let p = pool.get(car.type);
+    if (!p) pool.set(car.type, (p = []));
+    if (p.length < 24) p.push(car);
   }
+  let lastF = null;
 
   const api = {
     slots,
     live,
+    log: null,
     /** Called when the player takes a parked car: it leaves the parking system for good. */
     release(car) {
       if (!live.has(car)) return;
@@ -214,12 +276,33 @@ export function createParked(ctx, vs) {
     },
     update(dt, force = false) {
       timer -= dt;
-      if (timer > 0 && !force) return;
+      // the subject itself, so a teleport fills the kerbs in the frame the new place first renders
+      const ov = ctx.cameraOverride;
+      const f = ov ? { x: ov.pos[0], z: ov.pos[2] } : vs.current || (ctx.player?.active ? ctx.player.position : null) || ctx.focus || ctx.engine.camera.position;
+      const jumped = !lastF || Math.hypot(f.x - lastF.x, f.z - lastF.z) > 60;
+      lastF = { x: f.x, z: f.z };
+      if (timer > 0 && !force && !jumped) return;
       timer = 0.35;
-      const f = ctx.focus || ctx.engine.camera.position;
+      // the live quality setting caps the kerb fill; trafficCount 0 (tests, drive checks) means no
+      // ambient cars at all, so the kerbs are emptied too
+      const cap = Math.min(maxCars, Math.round((ctx.quality.settings.trafficCount ?? 30) * 1.7));
+      if (cap <= 0) {
+        for (const car of [...live]) despawn(car);
+        return;
+      }
+      // beyond R a parked car is fully dissolved (see fadeNear), so removing it is never visible
       for (const car of [...live]) {
         const d = Math.hypot(car.x - f.x, car.z - f.z);
-        if (d > R * 1.2) despawn(car);
+        if (car.slot && slotBlocked(car.slot) && (jumped || !vs.visibleAt || !vs.visibleAt(car.x, car.z, car.spec.L))) {
+          const sl = car.slot;
+          despawn(car);
+          sl.gone = true;
+          continue;
+        }
+        if (d > R * 1.06) {
+          if (api.log) api.log.push({ ev: 'despawn', d: Math.round(d), inView: vs.visibleAt ? vs.visibleAt(car.x, car.z, car.spec.L) : false, fade: 1 });
+          despawn(car);
+        }
       }
       // nearest free slots first
       const cands = [];
@@ -230,24 +313,41 @@ export function createParked(ctx, vs) {
         for (const s of a) {
           if (s.car || s.gone) continue;
           const d = Math.hypot(s.x - f.x, s.z - f.z);
-          if (d < R) cands.push([d, s]);
+          if (d < R * 1.04) cands.push([d, s]);
         }
       }
       cands.sort((a, b) => a[0] - b[0]);
       const pv = vs.current;
-      for (const [, s] of cands) {
-        if (live.size >= maxCars) break;
+      for (const [d, s] of cands) {
+        if (live.size >= cap) break;
         if (pv && Math.hypot(s.x - pv.x, s.z - pv.z) < 7) continue;
+        // slots are picked up just beyond R (fully dissolved) and fade in as they near; inside the band
+        // a slot appears only while still dissolved (>=99.7% at 0.99R), or out of view
+        if (!jumped && d < R * 0.99 && vs.visibleAt && vs.visibleAt(s.x, s.z, TYPES[s.type].L)) continue;
+        if (slotBlocked(s)) {
+          s.gone = true;
+          continue;
+        }
         spawn(s);
+        if (api.log && !jumped) api.log.push({ ev: 'spawn', d: Math.round(d), inView: vs.visibleAt ? vs.visibleAt(s.x, s.z, TYPES[s.type].L) : false, fade: +sm01((d - R * 0.8) / (R * 0.2)).toFixed(3) });
       }
       // physics bodies for cars near the player
       const pp = vs.current || ctx.player?.position || f;
       for (const car of live) {
         const d = Math.hypot(car.x - pp.x, car.z - pp.z);
+        // immovable (kinematic) unless the player's car is close: traffic clipping a corner, peds or a
+        // knocked prop can never shove a parked car askew; the player's own hits still push it
+        const pc = vs.current;
+        const mode = pc && Math.hypot(pc.x - car.x, pc.z - car.z) < car.spec.L + 18 ? 'parked' : 'kinematic';
         if (d < R_PHYS && !car.body) {
-          car.body = new VehicleBody(ctx, car.def, { x: car.x, y: car.y, z: car.z, heading: car.yaw }, 'parked');
-          car.body.body.sleep();
+          car.body = new VehicleBody(ctx, car.def, { x: car.x, y: car.y, z: car.z, heading: car.yaw }, mode);
+          if (mode === 'parked') car.body.body.sleep();
           vs.registerBody(car);
+        } else if (car.body && car.body.mode !== mode && d < R_PHYS) {
+          vs.unregisterBody(car); // wheel colliders come and go with the mode
+          car.body.setMode(mode);
+          vs.registerBody(car);
+          if (mode === 'parked') car.body.body.sleep();
         } else if (d > R_PHYS + 20 && car.body) {
           const t = car.body.body.translation();
           car.slot.x = t.x;

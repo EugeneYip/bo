@@ -1,5 +1,5 @@
 import { offsetPolylineMiter, cumLengths } from './geom.js';
-import { deckHeight } from './roads.js';
+import { deckHeight, onStreet } from './roads.js';
 import { addWall, addRows, sliceE, CURB } from './roadsMesh.js';
 import { TILE } from './roadsConst.js';
 import { BED_Y } from './ground.js';
@@ -146,18 +146,29 @@ export function buildBridges(g, bat) {
     const D = e.bridge.deck || 0;
     if (D >= 3) {
       const span = e.length > 300 ? 42 : 34;
-      for (let s = span / 2; s < cc[cc.length - 1] - 6; s += span) {
-        // no intermediate piers under a cable-stayed main span
-        if (e.bridge.flat && s0 + s > e.bridge.flat[0] - 4 && s0 + s < e.bridge.flat[1] + 4) continue;
+      const total = cc[cc.length - 1];
+      const pierAt = (s) => {
         let k = 1;
         while (k < cc.length - 1 && cc[k] < s) k++;
         const t = (s - cc[k - 1]) / (cc[k] - cc[k - 1] || 1);
-        const y = ys[k - 1] + (ys[k] - ys[k - 1]) * t;
-        if (y < 2.6) continue;
         const a = c[k - 1], b = c[k];
         const dx = b.x - a.x, dz = b.z - a.z, l = Math.hypot(dx, dz) || 1;
-        const tx = dx / l, tz = dz / l, nx = -tz, nz = tx;
-        const px = a.x + dx * t, pz = a.z + dz * t;
+        return { y: ys[k - 1] + (ys[k] - ys[k - 1]) * t, px: a.x + dx * t, pz: a.z + dz * t, tx: dx / l, tz: dz / l, nx: -dz / l, nz: dx / l };
+      };
+      for (let s = span / 2; s < total - 6; s += span) {
+        // no intermediate piers under a cable-stayed main span; over a street (an overpass) the pier
+        // slides up to 12 m along the deck to clear it, or is left out
+        let pier = null;
+        for (const ds of [0, -6, 6, -12, 12]) {
+          const q = s + ds;
+          if (q < 0 || q > total || (e.bridge.flat && s0 + q > e.bridge.flat[0] - 4 && s0 + q < e.bridge.flat[1] + 4)) continue;
+          const f = pierAt(q);
+          if ([-1, 1].some((sd) => onStreet(g, f.px + f.nx * sd * hw * 0.55, f.pz + f.nz * sd * hw * 0.55, 1.3))) continue;
+          pier = f;
+          break;
+        }
+        if (!pier || pier.y < 2.6) continue;
+        const { y, px, pz, tx, tz, nx, nz } = pier;
         const top = y - DECK_T;
         // cap beam across the deck
         box(bc, px, pz, tx, tz, nx, nz, 1.6, outerL + outerR - 1.2, top - 1.1, top);

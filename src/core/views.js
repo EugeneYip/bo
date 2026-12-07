@@ -104,8 +104,9 @@ export const VIEWS = {
   char_cafe: { player: { x: -560, z: 33, heading: -1.5708 }, time: 16.2, characters: { stage: 'cafe' } },
   // [/characters]
   // [vehicles] views
-  car_closeup: { vehicle: { x: -300, z: 145, heading: -1.5708, model: 'sedan' }, camera: { pos: [-295.0, 1.1, 141.3], target: [-300.4, 0.72, 145.2], fov: 45 }, time: 17.2 },
+  car_closeup: { vehicle: { x: -302, z: 146.55, heading: -1.5708, model: 'sedan' }, camera: { pos: [-297.7, 0.82, 142.9], target: [-302.1, 0.62, 146.55], fov: 37 }, time: 17.2 },
   traffic_boylston: { camera: { pos: [-560, 1.55, 140.0], target: [-470, 0.9, 141.2], fov: 55 }, time: 16.4 },
+  traffic_dusk: { camera: { pos: [-560, 1.55, 140.0], target: [-470, 0.9, 141.2], fov: 55 }, time: 18.25 },
   duck_boat: { vehicle: { x: -820, z: -300, heading: 1.2, model: 'duck' }, camera: { pos: [-825.9, 3.0, -309.8], target: [-821.5, 1.3, -300.5], fov: 50 }, time: 16.8 },
   // [/vehicles]
   // [streetprops] views
@@ -161,6 +162,10 @@ export const VIEWS = {
   geo_charlestown_north: { camera: { pos: [282, 1.5, -862], target: [430, 5, -757], fov: 60 }, time: 16.0 },
   geo_charlestown_aerial: { camera: { pos: [640, 190, -470], target: [400, 0, -760], fov: 55 }, time: 15.5 },
   geo_harvard_aerial: { camera: { pos: [-980, 230, -290], target: [-1150, 0, -560], fov: 55 }, time: 15.5 },
+  geo_zakim_south: { camera: { pos: [180, 1.6, -318], target: [190, 7, -520], fov: 60 }, time: 16.0 },
+  geo_zakim_causeway: { camera: { pos: [140, 1.6, -519], target: [240, 5, -506], fov: 60 }, time: 16.0 },
+  geo_zakim_north: { camera: { pos: [85, 1.6, -990], target: [190, 6, -850], fov: 60 }, time: 16.0 },
+  geo_zakim_aerial: { camera: { pos: [520, 300, -560], target: [170, 0, -640], fov: 60 }, time: 15.5 },
   // [/geodata]
 };
 

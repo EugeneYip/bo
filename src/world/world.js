@@ -7,7 +7,7 @@ import { buildRoadGraph, computeJunctions, assignSignals, buildLanes, signalStat
 import { buildBlocks, districtOf } from './blocks.js';
 import { createMaterials } from './roadsMaterials.js';
 import { Batcher, buildStreets, planCrosswalks, CURB } from './roadsMesh.js';
-import { buildGround, WATER_Y, BED_Y, INNER } from './ground.js';
+import { buildGround, WATER_Y, BED_Y, INNER, POND_Y, POND_BED_Y } from './ground.js';
 import { buildBridges } from './roadsBridges.js';
 import { buildPedGraph, buildSlots, buildFreedomTrail } from './roadsPed.js';
 import { buildRaster, C_RAISED, C_WATER, C_POND, F_BRIDGE, F_LOT, SURFACES } from './roadsRaster.js';
@@ -21,7 +21,7 @@ import { buildRaster, C_RAISED, C_WATER, C_POND, F_BRIDGE, F_LOT, SURFACES } fro
 //   pondLevel, freedomTrail, districtAt, isWater, isWalkable, groundHeight(x, z, yHint?), surfaceAt,
 //   placeholderBuildings, removePlaceholderBuildings(), update(dt), dispose() }
 
-export const POND_Y = 0.0; // ornamental ponds sit just below the coping, not in a pit
+export { POND_Y };
 
 export function districtAt(x, z) {
   return districtOf(DISTRICTS, x, z);
@@ -115,6 +115,8 @@ export async function buildWorld(ctx, onProgress = () => {}) {
   if (ci.length) bodies.push(addStaticTrimesh(ctx.physics, new Float32Array(cp), new Uint32Array(ci)));
   if (bridgeInfo.collider.idx.length) bodies.push(addStaticTrimesh(ctx.physics, bridgeInfo.collider.pos, bridgeInfo.collider.idx));
   bodies.push(addStaticBox(ctx.physics, { x: (INNER.minX + INNER.maxX) / 2, y: BED_Y - 0.5, z: (INNER.minZ + INNER.maxZ) / 2 }, { x: (INNER.maxX - INNER.minX) / 2, y: 0.5, z: (INNER.maxZ - INNER.minZ) / 2 }));
+  // shallow pond basins: a floor at the visible bed (the box sits under the surrounding ground)
+  for (const pb of groundInfo.pondBeds) bodies.push(addStaticBox(ctx.physics, { x: pb.x, y: POND_BED_Y - 0.5, z: pb.z }, { x: pb.hx, y: 0.5, z: pb.hz }));
   const colliderTris = ci.length / 3 + base.idx.length / 3 + bridgeInfo.collider.idx.length / 3;
   onProgress(0.8);
   await tick();
@@ -256,7 +258,7 @@ export async function buildWorld(ctx, onProgress = () => {}) {
     pedGraph: ped,
     slots,
     parks: PARKS,
-    water: { polys: WATER, loops: groundInfo.loops, level: WATER_Y, pondLevel: POND_Y, bedLevel: BED_Y, pondBedLevel: -2.2 },
+    water: { polys: WATER, loops: groundInfo.loops, level: WATER_Y, pondLevel: POND_Y, bedLevel: BED_Y, pondBedLevel: POND_BED_Y },
     waterLevel: WATER_Y,
     pondLevel: POND_Y,
     freedomTrail: trail,
