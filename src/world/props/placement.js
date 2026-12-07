@@ -143,6 +143,23 @@ export function planProps(ctx, opts = {}) {
   // Cafe furniture, planters, racks and other curbside furniture stand only on paved sidewalks and
   // plazas: never on the roadway, asphalt paths or parking, grass, lots or bridges.
   const PAVED = new Set(['brick', 'cobble', 'granite']);
+  // Drive lanes across a road (|offset| from the centerline), mirroring roads.laneLayout: nothing
+  // that stands on the ground may intrude on them.
+  const driveBand = (r) => {
+    const W = r.w, M = r.median || 0, park = r.parking ? 2.3 : 0.35, lanes = r.lanes || 2;
+    if (r.oneway) {
+      const n = Math.max(1, lanes), lw = Math.max(2.8, Math.min(3.8, (W - park * 2) / n));
+      return [0, (n * lw) / 2];
+    }
+    const per = Math.max(1, Math.floor(lanes / 2)), lw = Math.max(2.6, Math.min(3.7, ((W - M) / 2 - park) / per));
+    return [M / 2, M / 2 + per * lw];
+  };
+  const inDriveLane = (x, z, pad = 0.15) => {
+    const n = roads.nearest(x, z, (r) => !r.bridge && r.type !== 'highway', 30);
+    if (!n) return false;
+    const [a, b] = driveBand(n.road);
+    return n.d + pad > a && n.d - pad < b;
+  };
   const onWalkway = (x, z) => {
     if (!world.groundClassAt || !world.surfaceAt) return true;
     const c = world.groundClassAt(x, z);
@@ -612,7 +629,7 @@ export function planProps(ctx, opts = {}) {
         const back = major / 2 + 2.2;
         const side = arm.road.w / 2 + 0.6;
         const x = it.x - mx * back + -mz * side, z = it.z - mz * back + mx * side;
-        if (isWater(x, z) || !free(x, z, 0.5) || onRoad(x, z, 0.2)) continue;
+        if (isWater(x, z) || !free(x, z, 0.5) || onRoad(x, z, 0.2) || inDriveLane(x, z, 0.2)) continue;
         const y = walkY(x, z);
         put('signPost', x, y, z, 0);
         cyl(x, y, z, 0.05, 2.9);
@@ -715,6 +732,8 @@ export function planProps(ctx, opts = {}) {
       const offW = r.w / 2 + Math.max(ENTRANCE.w / 2 + 0.6, r.swAt(side) - ENTRANCE.w / 2 - 0.15);
       const x = n.px + tx * shift + nx * offW, z = n.pz + tz * shift + nz * offW;
       if (nearIntersection(x, z, 4) || !free(x, z, 2.2) || isWater(x, z)) continue;
+      // the whole stair canopy stays out of every drive lane (a nearby cross street included)
+      if ([-1, 0, 1].some((e) => inDriveLane(x + tx * e * (ENTRANCE.d / 2), z + tz * e * (ENTRANCE.d / 2), ENTRANCE.w / 2 + 0.2))) continue;
       const rot = faceRot(tx, tz);
       const y = walkY(x, z);
       put('entrance', x, y, z, rot);
@@ -732,7 +751,7 @@ export function planProps(ctx, opts = {}) {
   function putPylon(x0, z0, st, rot) {
     // slide along the curb past trees / furniture
     const tx = -Math.sin(rot), tz = -Math.cos(rot);
-    const o = [0, 1.2, -1.2, 2.4, -2.4, 3.6, -3.6].find((d) => free(x0 + tx * d, z0 + tz * d, 0.4));
+    const o = [0, 1.2, -1.2, 2.4, -2.4, 3.6, -3.6].find((d) => free(x0 + tx * d, z0 + tz * d, 0.4) && !inDriveLane(x0 + tx * d, z0 + tz * d, 0.3));
     if (o === undefined) return;
     const x = x0 + tx * o, z = z0 + tz * o;
     const y = walkY(x, z);
@@ -890,6 +909,7 @@ export function planProps(ctx, opts = {}) {
       continue;
     }
     if (!free(s.x, s.z, 0.3) && s.kind !== 'stop') continue;
+    if (inDriveLane(s.x, s.z, 0.2)) continue; // never a post in a travel lane
     put('signPost', s.x, y, s.z, s.rot ?? 0);
     cyl(s.x, y, s.z, 0.05, 2.9);
     let key = { stop: 'stop', oneway: 'oneway_r', noparking: 'towzone', speed: 'speed25', busstop: 'busstop' }[s.kind] || 'towzone';
@@ -937,7 +957,7 @@ export function planProps(ctx, opts = {}) {
             // bus stop sign at the curb ahead of the shelter
             for (const se of [1, -1]) {
               const bx = x + rx * se * (SHELTER.w / 2 + 1.2) - p.nx * (SHELTER.d / 2 - 0.05), bz = z + rz * se * (SHELTER.w / 2 + 1.2) - p.nz * (SHELTER.d / 2 - 0.05);
-              if (!free(bx, bz, 0.3) || onRoad(bx, bz, 0.3)) continue;
+              if (!free(bx, bz, 0.3) || onRoad(bx, bz, 0.3) || inDriveLane(bx, bz, 0.2)) continue;
               const by = walkY(bx, bz);
               put('signPost', bx, by, bz, 0);
               cyl(bx, by, bz, 0.05, 2.9);
@@ -953,7 +973,7 @@ export function planProps(ctx, opts = {}) {
       const dm = district(mid.x, mid.z);
       if ((road.type === 'street' || road.type === 'lane') && (PERMIT[dm] || dm === 'downtown' || dm === 'kenmore')) {
         walkRoadSide(road, side, 46 / density, road.w / 2 + 0.4, 18 + (side > 0 ? 9 : 31), (p) => {
-          if (nearIntersection(p.x, p.z, 7) || isWater(p.x, p.z) || !free(p.x, p.z, 0.6)) return;
+          if (nearIntersection(p.x, p.z, 7) || isWater(p.x, p.z) || !free(p.x, p.z, 0.6) || inDriveLane(p.x, p.z, 0.2)) return;
           const d = district(p.x, p.z);
           const key = PERMIT[d] && hash2(Math.round(p.x), Math.round(p.z), 13) < 0.7 ? `permit:${PERMIT[d]}` : 'towzone';
           const y = walkY(p.x, p.z);
@@ -968,7 +988,7 @@ export function planProps(ctx, opts = {}) {
       // speed limit reminders on avenues
       if (road.type === 'avenue' || road.type === 'boulevard') {
         walkRoadSide(road, side, 380, road.w / 2 + 0.4, side > 0 ? 120 : 260, (p) => {
-          if (nearIntersection(p.x, p.z, 8) || isWater(p.x, p.z) || !free(p.x, p.z, 0.6)) return;
+          if (nearIntersection(p.x, p.z, 8) || isWater(p.x, p.z) || !free(p.x, p.z, 0.6) || inDriveLane(p.x, p.z, 0.2)) return;
           const y = walkY(p.x, p.z);
           put('signPost', p.x, y, p.z, 0);
           cyl(p.x, y, p.z, 0.05, 2.9);
@@ -1124,6 +1144,10 @@ export function planProps(ctx, opts = {}) {
           }
           const ok = free(p.x, p.z, 0.6) && !nearView(p.x, p.z, 1.1);
           const x = ok ? p.x : p.x + p.tx * 1.5, z = ok ? p.z : p.z + p.tz * 1.5;
+          if (inDriveLane(x, z, 0.35)) {
+            prev = null;
+            return;
+          }
           const y = walkY(x, z);
           const rot = faceRot(p.tx, p.tz); // local -x reaches over the road (right side)
           const v = hash2(Math.round(x), Math.round(z), 23) < 0.25 ? 'utilityPoleT' : 'utilityPole';
@@ -1238,7 +1262,8 @@ export function planProps(ctx, opts = {}) {
 
   // ---------------------------------------------------------------- construction zones
   const zoneRng = new RNG('streetprops-construction');
-  const zoneRoads = roads.roads.filter((r) => (r.type === 'street' || r.type === 'avenue') && !r.bridge && r.length > 160);
+  // work zones close the curbside parking strip only (never a travel lane), so roads stay open
+  const zoneRoads = roads.roads.filter((r) => (r.type === 'street' || r.type === 'avenue') && !r.bridge && r.length > 160 && r.w / 2 - driveBand(r)[1] >= 2.2);
   const nZones = Math.round(12 * density);
   for (let zi = 0, tries = 0; zi < nZones && tries < 80; tries++) {
     const r = zoneRng.pick(zoneRoads);
@@ -1246,7 +1271,8 @@ export function planProps(ctx, opts = {}) {
     const s = zoneRng.float(40, r.length - 60);
     let ok = true;
     const cones = [];
-    const laneOff = r.w / 2 - 1.4;
+    const stripW = r.w / 2 - driveBand(r)[1];
+    const laneOff = r.w / 2 - stripW / 2; // centre of the parking strip
     walkRoadSide(r, side, 1000, laneOff, s, (p) => {
       if (nearIntersection(p.x, p.z, 12) || isWater(p.x, p.z) || !free(p.x, p.z, 2.5)) {
         ok = false;
@@ -1262,16 +1288,22 @@ export function planProps(ctx, opts = {}) {
     const n = { x: p0.nx, z: p0.nz };
     const at = (along, out) => ({ x: p0.x + m.x * along + n.x * out, z: p0.z + m.z * along + n.z * out });
     occ.add(p0.x + m.x * 6, p0.z + m.z * 6, 9);
-    // taper of cones then a line of drums along the work area, barricades at the far end
+    for (let a = -20; a <= 20; a += 8) {
+      const q = at(a, 0);
+      noParking.push({ x: q.x, z: q.z, r: 4.5, kind: 'roadwork' });
+    }
+    // n points to the curb; the strip edge on the lane side is at -half
+    const half = stripW / 2;
+    // taper of cones then a line of drums along the work area, a barricade at the far end
     for (let i = 0; i < 6; i++) {
-      const q = at(-12 + i * 2.4, 1.2 - i * 0.5);
-      put('cone', q.x, gh(q.x, q.z), q.z, zoneRng.float(0, 6.28), { knock: true });
+      const q = at(-12 + i * 2.4, half - 0.35 - i * ((2 * half - 0.75) / 5));
+      if (!inDriveLane(q.x, q.z, 0.25)) put('cone', q.x, gh(q.x, q.z), q.z, zoneRng.float(0, 6.28), { knock: true });
     }
     for (let i = 0; i < 4; i++) {
-      const q = at(3 + i * 4, -1.25);
-      put('drum', q.x, gh(q.x, q.z), q.z, zoneRng.float(0, 6.28), { knock: true });
+      const q = at(3 + i * 4, -half + 0.6);
+      if (!inDriveLane(q.x, q.z, 0.4)) put('drum', q.x, gh(q.x, q.z), q.z, zoneRng.float(0, 6.28), { knock: true });
     }
-    for (const o of [-0.7, 1.3]) {
+    for (const o of [0]) {
       const q = at(19, o);
       const rot = faceRot(-m.x, -m.z);
       put('barricade', q.x, gh(q.x, q.z), q.z, rot, { knock: true });
@@ -1280,7 +1312,7 @@ export function planProps(ctx, opts = {}) {
         sign(signs, q.x + fx * 0.016, gh(q.x, q.z) + by, q.z + fz * 0.016, rot, BARRICADE.w, BARRICADE.boardH, 'barricade', 'barricade');
       }
     }
-    const ws = at(-20, 1.3);
+    const ws = at(-20, half - 0.5);
     const wsRot = faceRot(-m.x, -m.z);
     put('signStand', ws.x, gh(ws.x, ws.z), ws.z, wsRot, { knock: true });
     sign(signs, ws.x, gh(ws.x, ws.z) + 1.25, ws.z, wsRot, 0.9, 0.9, 'roadwork', 'back');
@@ -1314,5 +1346,31 @@ export function planProps(ctx, opts = {}) {
     l.pool = pool;
   }
 
-  return { inst, signs, panels, colliders, lamps, intersections, signalHeads, pedHeads, roads, stations, noParking };
+  // ---------------------------------------------------------------- drive-lane sweep
+  const OVERHEAD = new Set(['signalArm', 'signalHead', 'pedHead', 'wireSpan']);
+  const SIGNED = new Set(['aframe', 'newsrowA', 'newsrowB', 'mailbox', 'barricade', 'signStand']); // carry sign faces
+  const laneAudit = { checked: 0, removed: {}, staticInLane: {}, ex: [] };
+  for (const [layer, list] of Object.entries(inst)) {
+    if (OVERHEAD.has(layer)) continue;
+    const keep = [];
+    for (const it of list) {
+      laneAudit.checked++;
+      if (!inDriveLane(it.x, it.z, 0.1)) {
+        keep.push(it);
+        continue;
+      }
+      if (laneAudit.ex.length < 8) laneAudit.ex.push([layer, +it.x.toFixed(1), +it.z.toFixed(1)]);
+      if (it.knock && !it.slot && !SIGNED.has(layer)) laneAudit.removed[layer] = (laneAudit.removed[layer] || 0) + 1;
+      else {
+        laneAudit.staticInLane[layer] = (laneAudit.staticInLane[layer] || 0) + 1;
+        keep.push(it);
+      }
+    }
+    inst[layer] = keep;
+  }
+  let collidersInLane = 0;
+  for (const c of colliders) if (inDriveLane(c.x, c.z, 0)) collidersInLane++;
+  laneAudit.collidersInLane = collidersInLane;
+
+  return { inst, signs, panels, colliders, lamps, intersections, signalHeads, pedHeads, roads, stations, noParking, laneAudit };
 }

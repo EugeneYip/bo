@@ -367,6 +367,8 @@ export async function createProps(ctx, onProgress = () => {}) {
     atlas,
     signals,
     lamps: plan.lamps,
+    /** placement check: props found in drive lanes (knockables are dropped, static ones counted) */
+    laneAudit: plan.laneAudit,
     physics,
     obstaclesNear: queries.obstaclesNear,
     /** Posted speed limit (mph) of the road nearest (x, z): 25 on city streets (Boston default). */
