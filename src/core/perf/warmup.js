@@ -76,7 +76,11 @@ export function createWarmer(ctx) {
     renderer.setRenderTarget(target());
     let p = null;
     try {
-      p = renderer.compileAsync(root, eng.camera, root === eng.scene ? null : eng.scene);
+      const sceneArg = root === eng.scene ? null : eng.scene;
+      // without KHR_parallel_shader_compile compileAsync only adds a console warning: compile
+      // synchronously (the driver links on first use, which the forced render below triggers)
+      if (renderer.extensions.has('KHR_parallel_shader_compile')) p = renderer.compileAsync(root, eng.camera, sceneArg);
+      else renderer.compile(root, eng.camera, sceneArg);
     } catch (e) {
       console.warn('[perf] compileAsync failed', e);
     }

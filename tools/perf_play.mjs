@@ -1052,3 +1052,9 @@ const summary = L.join('\n');
 fs.writeFileSync(path.join(out, 'perf_summary.txt'), summary + '\n');
 console.log('\n' + summary);
 log('report ->', path.relative(root, out));
+// CI-style gate: any uncaught page error (or a system error caught by the engine) fails the soak
+const gameErrs = (data.gameErrors || []).filter((e) => String(e).startsWith('[engine]'));
+if (pageErrors.length || gameErrs.length) {
+  log(`FAIL: ${pageErrors.length} page errors, ${gameErrs.length} engine-caught system errors`);
+  process.exitCode = 1;
+} else log('PASS: no page errors, no system errors');
