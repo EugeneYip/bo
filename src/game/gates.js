@@ -72,7 +72,7 @@ export function createGates(ctx) {
     }
   });
   lineTex.colorSpace = THREE.NoColorSpace;
-  const lineGeo = new THREE.PlaneGeometry(1, 1.0).rotateX(-Math.PI / 2);
+  const lineGeo = new THREE.PlaneGeometry(1, 1.6).rotateX(-Math.PI / 2);
   const chevGeo = new THREE.PlaneGeometry(2.6, 2.6).rotateX(-Math.PI / 2);
   const live = new Set();
   let time = 0;
@@ -144,7 +144,7 @@ export function createGates(ctx) {
     });
     const line = new THREE.Mesh(lineGeo, lineMat);
     line.scale.set(halfWidth * 2, 1, 1);
-    line.position.y = 0.03;
+    line.position.y = 0.07; // clear of the road ribbon and its own polygon offset
     line.receiveShadow = true;
     line.renderOrder = 3;
     g.add(line);
