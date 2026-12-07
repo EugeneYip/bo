@@ -227,7 +227,7 @@ export function buildSlots(g, streetInfo, bridgeInfo, { districtAt, isWater, blo
     if (st.sw >= 3 && TREE_DISTRICTS.has(did) && st.mat !== 'grass') {
       const step = 8.5 + hash2(e.id, st.side, 4) * 3;
       for (let s = ends0 + 3 + hash2(e.id, st.side, 5) * 4; s < ends1 - 2; s += step) {
-        const p = at(s, 0.95);
+        const p = at(s, 1.15);
         if (!free(p.x, p.z, 2.2)) continue;
         // a few pits stay empty (recently removed trees): slot.empty tells vegetation to leave it
         const empty = hash2(Math.round(p.x * 10), Math.round(p.z * 10), 57) < 0.08;

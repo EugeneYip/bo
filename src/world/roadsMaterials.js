@@ -1086,7 +1086,7 @@ function makeSlabTextures(aniso) {
   }
   // joints (shared, wrap around the tile edges)
   // grime collected along the joints, then the tooled groove with a narrow dark core
-  for (const [col, hw] of [['rgba(70,64,56,0.1)', 16], ['rgba(70,64,56,0.12)', 9], ['rgba(112,108,101,0.85)', 4], ['rgb(66,62,56)', 1.5]]) {
+  for (const [col, hw] of [['rgba(70,64,56,0.14)', 16], ['rgba(64,58,50,0.2)', 9], ['rgba(214,210,202,0.24)', 6.5], ['rgba(92,88,82,0.92)', 4.5], ['rgb(34,31,28)', 2.4]]) {
     g.fillStyle = col;
     for (const p of [0, S, N]) {
       g.fillRect(p - hw, 0, hw * 2, N);
@@ -1097,11 +1097,11 @@ function makeSlabTextures(aniso) {
     for (let x = 0; x < N; x++) {
       const dx = Math.min(Math.abs(x - 0), Math.abs(x - S), Math.abs(x - N)), dy = Math.min(Math.abs(y - 0), Math.abs(y - S), Math.abs(y - N));
       const d = Math.min(dx, dy);
-      hgt[y * N + x] = d < 2 ? 0 : d < 11 ? Math.pow((d - 2) / 9, 0.6) : 1;
+      hgt[y * N + x] = d < 3 ? 0 : d < 12 ? Math.pow((d - 3) / 9, 0.55) : 1;
     }
   }
   const map = canvasTexture(c, { srgb: true, aniso });
-  const normal = canvasTexture(normalFromHeight(hgt, N, N, 2.6), { aniso });
+  const normal = canvasTexture(normalFromHeight(hgt, N, N, 4.2), { aniso });
   return { map, normal };
 }
 
@@ -1177,6 +1177,9 @@ varying vec3 vLane;
 #endif
 `;
 
+// canopy map shared by every littered material (set per createMaterials, filled by setLeafCanopy)
+let canopyU = null;
+
 function injectGround(mat, opts) {
   const { wear, crack, macroTint = [0.86, 1.1], lane = false, wetUniform, grass = false, crackAmt = 1, patchAmt = 1, puddles = 1, midVar = 0.1, brick = false, slabs = false, bias = 0, detail = null } = opts;
   mat.defines = mat.defines || {};
@@ -1191,8 +1194,10 @@ function injectGround(mat, opts) {
   if (detail) mat.defines.DETAIL_N = '';
   // litter: [leaf cells always filled, extra in wind drifts, chewing gum] (fractions of cells)
   const litter = opts.litter || null;
+  const cu = canopyU;
   if (litter) mat.defines.LITTER = '';
   if (opts.aggregate) mat.defines.AGGREGATE = '';
+  if (opts.pebbles) mat.defines.PEBBLES = '';
   const gs = Math.pow(2, bias).toFixed(3);
   const mapSample = slabs ? `textureGrad( map, wfbSlab( vMapUv ).xy, dFdx( vMapUv ) * ${gs}, dFdy( vMapUv ) * ${gs} )` : shuf ? `textureGrad( map, ${shuf}( vMapUv ), dFdx( vMapUv ) * ${gs}, dFdy( vMapUv ) * ${gs} )` : bias ? `texture2D( map, vMapUv, ${bias.toFixed(2)} )` : 'texture2D( map, vMapUv )';
   const nLine = slabs
@@ -1202,12 +1207,16 @@ function injectGround(mat, opts) {
       : dual
         ? `vec3 mapN = texture2D( normalMap, vNormalMapUv ).xyz * 2.0 - 1.0; vec3 mapN2 = texture2D( normalMap, mat2(0.8, -0.6, 0.6, 0.8) * vNormalMapUv * 0.37 + 0.31 ).xyz * 2.0 - 1.0; mapN2.xy = vec2(0.8 * mapN2.x - 0.6 * mapN2.y, 0.6 * mapN2.x + 0.8 * mapN2.y); mapN = normalize(mix(mapN, mapN2, 0.5));`
         : `vec3 mapN = texture2D( normalMap, vNormalMapUv${bias ? `, ${(bias * 0.7).toFixed(2)}` : ''} ).xyz * 2.0 - 1.0;`;
-  mat.customProgramCacheKey = () => `wfb-ground-${lane}-${grass}-${brick}-${slabs}-${shuf}-${dual}-${bias}-${!!detail}-${crackAmt}-${patchAmt}-${macroTint.join(',')}-${puddles}-${midVar}-${litter ? litter.join(',') : ''}-${!!opts.aggregate}`;
+  mat.customProgramCacheKey = () => `wfb-ground-${lane}-${grass}-${brick}-${slabs}-${shuf}-${dual}-${bias}-${!!detail}-${crackAmt}-${patchAmt}-${macroTint.join(',')}-${puddles}-${midVar}-${litter ? litter.join(',') : ''}-${!!opts.aggregate}-${!!opts.pebbles}`;
   mat.onBeforeCompile = (sh) => {
     sh.uniforms.uWear = { value: wear };
     sh.uniforms.uCrack = { value: crack };
     sh.uniforms.uWet = wetUniform;
     if (detail) sh.uniforms.uDetailN = { value: detail };
+    if (litter) {
+      sh.uniforms.uCanopy = cu.map;
+      sh.uniforms.uCanopyB = cu.bounds;
+    }
     sh.vertexShader = sh.vertexShader
       .replace('#include <common>', `#include <common>\n${COMMON_VERT}`)
       .replace(
@@ -1231,6 +1240,10 @@ function injectGround(mat, opts) {
         uniform float uWet;
         #ifdef DETAIL_N
         uniform sampler2D uDetailN;
+        #endif
+        #ifdef LITTER
+        uniform sampler2D uCanopy;
+        uniform vec4 uCanopyB;
         #endif
         float wfbPuddle;
         float wfbLeaf;
@@ -1324,6 +1337,7 @@ function injectGround(mat, opts) {
             // macro layer (20-60 m): sun-faded vs. weathered darker areas, so the field never reads uniform
             diffuseColor.rgb *= mix(vec3(0.86, 0.86, 0.85), vec3(1.08, 1.04, 0.98), texture2D(uWear, wp / 29.0 + vec2(0.37, 0.11)).g);
             diffuseColor.rgb *= mix(vec3(1.05, 0.98, 0.92), vec3(0.94, 0.95, 0.96), w4.r);
+            diffuseColor.rgb *= mix(vec3(0.86, 0.88, 0.92), vec3(1.1, 1.03, 0.95), texture2D(uWear, wp / 7.3 + vec2(0.52, 0.18)).r) * mix(0.88, 1.08, texture2D(uWear, wp / 15.0 + vec2(0.07, 0.81)).b);
             diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.78, 0.8, 0.84) + vec3(0.03), smoothstep(0.62, 0.8, w3.b) * 0.5);
             // reset areas: rectangles of newer brick (utility cuts) and darker stained zones
             {
@@ -1355,6 +1369,7 @@ function injectGround(mat, opts) {
             diffuseColor.rgb *= mix(0.8, 1.08, w1.b);
             // lawn variation: yellow-green vs blue-green drifts, clover patches, mowing bands
             diffuseColor.rgb *= mix(vec3(1.08, 1.02, 0.78), vec3(0.86, 1.0, 1.06), w4.g);
+            diffuseColor.rgb *= mix(vec3(1.14, 1.05, 0.72), vec3(0.78, 0.97, 0.9), texture2D(uWear, wp / 47.0 + vec2(0.2, 0.6)).r);
             diffuseColor.rgb *= mix(1.0, 0.8, smoothstep(0.6, 0.82, w2.g));
             float mow = step(0.5, fract(dot(wp, vec2(0.7071, 0.7071)) / 3.2));
             diffuseColor.rgb *= mix(1.0, mix(0.94, 1.05, mow), midF * 0.8);
@@ -1378,7 +1393,7 @@ function injectGround(mat, opts) {
               ck = max(A * k1, B * k2);
             }
             vec4 ck2 = texture2D(uCrack, mat2(0.8, -0.6, 0.6, 0.8) * wp / 41.0 + vec2(0.5, 0.2));
-            float crackM = max(ck.r, ck2.r * 0.8) * smoothstep(0.5, 0.78, w1.b) * ${crackAmt.toFixed(2)};
+            float crackM = max(ck.r, ck2.r * 0.8) * smoothstep(0.36, 0.66, w1.b) * ${crackAmt.toFixed(2)};
             diffuseColor.rgb *= 1.0 - crackM * 0.55;
             float seal = max(ck.g, ck2.g) * smoothstep(0.56, 0.8, w2.b * 0.7 + w1.b * 0.4) * ${crackAmt.toFixed(2)};
             wfbSeal = seal;
@@ -1396,12 +1411,6 @@ function injectGround(mat, opts) {
               float drip = smoothstep(0.58, 0.82, texture2D(uWear, wp / 2.1 + vec2(0.4, 0.1)).b) * smoothstep(0.35, 0.65, texture2D(uWear, wp / 9.0 + vec2(0.7, 0.3)).r);
               diffuseColor.rgb *= 1.0 - oil * (0.04 + 0.36 * drip) * (0.7 + w2.b * 0.5);
               diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * 1.38 + 0.03, tyre * 0.8);
-              // tar-sealed longitudinal paving joint just off each lane line (wobbly, with gaps)
-              float wob = (texture2D(uWear, wp / 6.0 + vec2(0.2, 0.9)).r - 0.5) * 0.2;
-              float jd = abs(d - vLane.y * 0.5 + 0.16 + wob);
-              float jw = 0.035 + fwidth(d) * 0.75;
-              float joint = (1.0 - smoothstep(jw * 0.5, jw, jd)) * smoothstep(0.55, 0.75, w2.g * 0.8 + w1.r * 0.5);
-              diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * 0.6, joint * 0.5);
             }
           #endif
           #ifdef AGGREGATE
@@ -1419,6 +1428,36 @@ function injectGround(mat, opts) {
             float gF = 1.0 - smoothstep(0.01, 0.05, pxA);
             float gr1 = texture2D(uWear, wp / 0.41 + vec2(0.17, 0.53)).r, gr2 = texture2D(uWear, wp / 1.3 + vec2(0.61, 0.07)).b;
             diffuseColor.rgb *= mix(1.0, mix(0.82, 1.14, gr1 * 0.6 + gr2 * 0.4), gF);
+            // 0.3-3 m mottling (binder-rich dark vs ravelled light areas), mip-safe out to ~40 m
+            float mot = texture2D(uWear, wp / 2.3 + vec2(0.29, 0.83)).g * 0.55 + texture2D(uWear, wp / 0.83 + vec2(0.71, 0.11)).r * 0.45;
+            diffuseColor.rgb *= mix(0.8, 1.16, smoothstep(0.2, 0.8, mot));
+            // coarse stone speckle (3-4 cm), resolvable to ~12 m, then its mean lift
+            float fS = 1.0 - smoothstep(0.012, 0.035, pxA);
+            vec2 qs = wp / 0.034;
+            vec2 cs = floor(qs);
+            float hsk = fract(sin(dot(cs, vec2(39.3468, 11.135))) * 43758.5453);
+            float st = step(0.84, hsk) * (1.0 - smoothstep(0.18, 0.36, length(fract(qs) - 0.5 - (vec2(fract(hsk * 5.7), fract(hsk * 9.3)) - 0.5) * 0.3)));
+            diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * mix(1.35, 1.9, fract(hsk * 23.0)), st * fS * 0.6);
+            diffuseColor.rgb *= mix(1.04, 1.0, fS);
+          }
+          #endif
+          #ifdef PEBBLES
+          {
+            // sorted pebbles (2-5 cm) and darker compacted / lighter loose areas at 0.5-3 m
+            float pxP = length(fwidth(wp));
+            float mp = texture2D(uWear, wp / 2.9 + vec2(0.37, 0.12)).r * 0.6 + texture2D(uWear, wp / 0.7 + vec2(0.05, 0.6)).g * 0.4;
+            diffuseColor.rgb *= mix(0.8, 1.14, smoothstep(0.2, 0.8, mp));
+            float fP = 1.0 - smoothstep(0.012, 0.04, pxP);
+            for (int l = 0; l < 2; l++) {
+              vec2 qp = wp / mix(0.045, 0.028, float(l)) + float(l) * 0.37;
+              vec2 cp = floor(qp);
+              float hp = fract(sin(dot(cp, vec2(71.3, 19.1))) * 43758.5453);
+              vec2 fq = fract(qp) - 0.5 - (vec2(fract(hp * 3.3), fract(hp * 7.9)) - 0.5) * 0.35;
+              float pb = step(0.55, hp) * (1.0 - smoothstep(0.24, 0.4, length(fq * vec2(1.0, mix(0.7, 1.3, fract(hp * 11.0))))));
+              float lit = clamp(0.5 - dot(normalize(fq + 1e-4), vec2(0.6, 0.6)) * 0.8, 0.0, 1.0);
+              vec3 pc = diffuseColor.rgb * mix(0.62, 1.42, fract(hp * 17.0)) * mix(0.8, 1.15, lit);
+              diffuseColor.rgb = mix(diffuseColor.rgb, pc, pb * fP * 0.8);
+            }
           }
           #endif
           #ifdef LITTER
@@ -1427,7 +1466,8 @@ function injectGround(mat, opts) {
             float lnear = 1.0 - smoothstep(0.012, 0.04, px);
             // fallen leaves: wind drifts plus a thin everywhere scatter
             float drift = smoothstep(0.5, 0.8, texture2D(uWear, wp / 8.0 + vec2(0.61, 0.17)).g * 0.75 + texture2D(uWear, wp / 2.7 + vec2(0.3, 0.8)).r * 0.45);
-            float dens = ${litter ? litter[0].toFixed(3) : '0.0'} + ${litter ? litter[1].toFixed(3) : '0.0'} * drift;
+            float under = texture2D(uCanopy, clamp((wp - uCanopyB.xy) / uCanopyB.zw, 0.0, 1.0)).r;
+            float dens = min(0.95, (${litter ? litter[0].toFixed(3) : '0.0'} + ${litter ? litter[1].toFixed(3) : '0.0'} * drift) * mix(0.3, 2.4, under) + under * 0.08);
             vec3 acc = diffuseColor.rgb;
             float lm = 0.0;
             if (lnear > 0.0) {
@@ -1533,6 +1573,10 @@ function injectGround(mat, opts) {
 // ---------------------------------------------------------------------------------------------
 
 export function createMaterials(ctx) {
+  const blank = new THREE.DataTexture(new Uint8Array([0, 0, 0, 255]), 1, 1);
+  blank.needsUpdate = true;
+  const canopy = { map: { value: blank }, bounds: { value: new THREE.Vector4(0, 0, 1, 1) } };
+  canopyU = canopy;
   const q = ctx.quality.settings;
   const maxA = ctx.engine.renderer.capabilities.getMaxAnisotropy?.() || 8;
   const aniso = Math.max(1, Math.min(q.anisotropy || 4, maxA));
@@ -1580,7 +1624,7 @@ export function createMaterials(ctx) {
   injectGround(asphalt, { wear, crack, lane: true, wetUniform, macroTint: [0.7, 1.16], midVar: 0.17, dual: true, aggregate: true, litter: [0.0, 0.05, 0], detail: asphaltSet.normalMap });
   const dust = makeDustTexture(anisoHi);
   const path = new THREE.MeshStandardMaterial({ map: dust.map, normalMap: dust.normal, normalScale: new THREE.Vector2(1, 1), roughness: 0.95, metalness: 0 });
-  injectGround(path, { wear, crack, wetUniform, macroTint: [0.76, 1.12], crackAmt: 0, patchAmt: 0, puddles: 0.9, midVar: 0.22, bias: -0.35, shuffle: 'dust', litter: [0.06, 0.5, 0] });
+  injectGround(path, { wear, crack, wetUniform, macroTint: [0.76, 1.12], crackAmt: 0, patchAmt: 0, puddles: 0.9, midVar: 0.22, bias: -0.35, shuffle: 'dust', litter: [0.06, 0.5, 0], pebbles: true });
   const parking = std(asphaltSet, { color: new THREE.Color(0.7, 0.7, 0.72) });
   injectGround(parking, { wear, crack, wetUniform, macroTint: [0.75, 1.12], patchAmt: 1.4, dual: true, aggregate: true, litter: [0.01, 0.12, 0.02] });
   const brick = new THREE.MeshStandardMaterial({ map: pavers.map, normalMap: pavers.normal, normalScale: new THREE.Vector2(1, 1), roughness: 0.84, metalness: 0, color: new THREE.Color(1.02, 0.99, 0.98) });
@@ -1752,7 +1796,47 @@ export function createMaterials(ctx) {
     wetUniform,
     textures: { wear, crack, granite, ashlar, decalAtlas, trailTex: trailTex.map, dust: dust.map, woodTex, pavers: pavers.map, slabs: slabTex.map },
     linear: (r, g, b, a = 1) => [srgbToLinear(r), srgbToLinear(g), srgbToLinear(b), a],
+    /** Tree positions [{x, z, empty?}] -> where fallen leaves pile up (a 2.5 m/px canopy map). */
+    setLeafCanopy(trees) {
+      const live = trees.filter((t) => !t.empty);
+      if (!live.length) return;
+      let x0 = Infinity, z0 = Infinity, x1 = -Infinity, z1 = -Infinity;
+      for (const t of live) {
+        x0 = Math.min(x0, t.x);
+        z0 = Math.min(z0, t.z);
+        x1 = Math.max(x1, t.x);
+        z1 = Math.max(z1, t.z);
+      }
+      x0 -= 20;
+      z0 -= 20;
+      x1 += 20;
+      z1 += 20;
+      const W = Math.min(2048, Math.ceil((x1 - x0) / 2.5)), H = Math.min(2048, Math.ceil((z1 - z0) / 2.5));
+      const c = canvas(W, H);
+      const g = c.getContext('2d');
+      g.fillStyle = '#000';
+      g.fillRect(0, 0, W, H);
+      g.globalCompositeOperation = 'lighter';
+      const sx = W / (x1 - x0), sz = H / (z1 - z0);
+      for (const t of live) {
+        const px = (t.x - x0) * sx, pz = (t.z - z0) * sz, r = 7.5 * sx;
+        const gr = g.createRadialGradient(px, pz, 0, px, pz, r);
+        gr.addColorStop(0, 'rgb(150,150,150)');
+        gr.addColorStop(1, 'rgb(0,0,0)');
+        g.fillStyle = gr;
+        g.fillRect(px - r, pz - r, 2 * r, 2 * r);
+      }
+      const tex = new THREE.CanvasTexture(c);
+      tex.flipY = false;
+      tex.colorSpace = THREE.NoColorSpace;
+      tex.wrapS = tex.wrapT = THREE.ClampToEdgeWrapping;
+      tex.needsUpdate = true;
+      canopy.map.value.dispose();
+      canopy.map.value = tex;
+      canopy.bounds.value.set(x0, z0, x1 - x0, z1 - z0);
+    },
     dispose() {
+      canopy.map.value.dispose();
       for (const m of Object.values(all)) m.dispose();
       for (const t of [wear, crack, granite, ashlar, decalAtlas, decalSet.normal, trailTex.map, trailTex.normal, dust.map, dust.normal, basket.map, basket.normal, curbGranite, woodTex, pavers.map, pavers.normal, soldierTex.map, soldierTex.normal, slabTex.map, slabTex.normal, tactileTex, bleedTex]) t.dispose();
     },
