@@ -20,7 +20,7 @@ export default function build(b) {
   const white = L.variant('whitePaint', 'sh_white', { grime: 0.2, soilY: 3, macro: 0.05, flood: { color: 0xffe6c0, intensity: 1.2, y0: 0, y1: 26, top: 0.3 } });
   const marble = L.variant('marble', 'sh_marble', { grime: 0.3, soilY: 3, flood: { color: 0xffe2b8, intensity: 1.0, y0: 0, y1: 22, top: 0.2 } });
   const gold = L.variant('goldSmooth', 'sh_gold', { flood: { color: 0xffd78f, intensity: 1.5, y0: 26, y1: 56, top: 0.7 } });
-  const gild = L.define('sh_gild', { proc: 'gild', color: 0xffcf6e, metal: 1, rough: 1, envBoost: 2.1, macro: 0.05, normalScale: 0.55, flood: { color: 0xffd78f, intensity: 1.5, y0: 26, y1: 56, top: 0.7 } });
+  const gild = L.define('sh_gild', { proc: 'gild', color: 0xffcf6e, metal: 1, rough: 0.6, envBoost: 2.1, macro: 0.05, normalScale: 0.55, physical: { clearcoat: 0.6, clearcoatRoughness: 0.1 }, flood: { color: 0xffd78f, intensity: 1.5, y0: 26, y1: 56, top: 0.7 } });
   L.define('sh_bronze', { color: 0x4a3f30, metal: 0.75, rough: 0.38, noise: 1.0, macro: 0.12, envBoost: 1.3, patina: { color: 0x5d9a83, amount: 0.75 } });
   L.define('sh_pedestal', { color: 0xc9c4b9, rough: 0.62, noise: 0.6, macro: 0.1, grime: 0.3 });
   // loggia interior: warm bounce light off the granite floor (constant faint emissive)
@@ -291,16 +291,19 @@ export default function build(b) {
   const domeY = dY + DRH + 0.9;
   const R = 10.5, rise = 8.6;
   {
-    const g = b.lathe(domeProfile(R, rise, 24, 1.7), gild, { x: 0, y: domeY, z: DZ, seg: 96 });
+    // smooth shell (128 segments, a barely-there swell per gore) so the sun's highlight sweeps
+    // across it in one continuous band; the gores and seams come from the gild maps and ribs
+    const SEG = 128;
+    const g = b.lathe(domeProfile(R, rise, 28, 1.7), gild, { x: 0, y: domeY, z: DZ, seg: SEG });
     const p = g.attributes.position;
     {
-      const uv = g.attributes.uv, np = p.count / 97;
-      for (let i = 0; i < p.count; i++) uv.setXY(i, (Math.floor(i / np) / 96) * 16, ((i % np) / (np - 1)) * 3.4);
+      const uv = g.attributes.uv, np = p.count / (SEG + 1);
+      for (let i = 0; i < p.count; i++) uv.setXY(i, (Math.floor(i / np) / SEG) * 16, ((i % np) / (np - 1)) * 3.4);
     }
     for (let i = 0; i < p.count; i++) {
       const dx = p.getX(i), dz = p.getZ(i) - (DZ - SH);
       const f = Math.abs(Math.sin(Math.atan2(dx, dz) * 8));
-      const k = 1 + 0.018 * Math.pow(f, 0.6) * Math.min(1, (p.getY(i) - domeY) / 1.5 + 0.2);
+      const k = 1 + 0.006 * Math.pow(f, 0.6) * Math.min(1, (p.getY(i) - domeY) / 1.5 + 0.2);
       p.setX(i, dx * k);
       p.setZ(i, DZ - SH + dz * k);
     }
@@ -309,7 +312,7 @@ export default function build(b) {
     const col = g.attributes.color;
     for (let i = 0; i < p.count; i++) {
       const f = Math.abs(Math.sin(Math.atan2(p.getX(i), p.getZ(i) - (DZ - SH)) * 8));
-      const k = 0.8 + 0.2 * Math.pow(f, 0.45);
+      const k = 0.9 + 0.1 * Math.pow(f, 0.45);
       col.setXYZ(i, col.getX(i) * k, col.getY(i) * k, col.getZ(i) * k);
     }
   }
@@ -319,14 +322,14 @@ export default function build(b) {
     for (let i = 0; i < 16; i++) {
       const a = (i / 16) * Math.PI * 2;
       const pts = prof.map(([pr, py]) => new THREE.Vector3(Math.sin(a) * pr, domeY + py, DZ + Math.cos(a) * pr));
-      b.tube(pts, 0.15, gold, { segments: 24, radial: 4, tier: 'base' });
+      b.tube(pts, 0.18, gold, { segments: 24, radial: 4, tier: 'base' });
     }
     b.add(new THREE.TorusGeometry(R + 0.04, 0.2, 6, 64).rotateX(Math.PI / 2), gold, { y: domeY + 0.15, z: DZ });
     const dp = domeProfile(R + 0.01, rise + 0.01, 24, 1.7);
     for (const t of [0.3, 0.52, 0.72, 0.88]) {
       const j = Math.round(t * (dp.length - 1));
       const [pr, py] = dp[j];
-      b.add(new THREE.TorusGeometry(pr, 0.07, 4, 64).rotateX(Math.PI / 2), gold, { y: domeY + py, z: DZ, tier: 'mid' });
+      b.add(new THREE.TorusGeometry(pr, 0.05, 4, 64).rotateX(Math.PI / 2), gold, { y: domeY + py, z: DZ, tier: 'mid' });
     }
   }
   b.solid(20, domeY + rise - aY, 20, { y0: aY, z: DZ });
