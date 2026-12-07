@@ -489,7 +489,7 @@ export function createSky(ctx) {
     // keep a little saturation headroom so low sun reads golden, not neon
     const sunCol = new THREE.Color(tint[0], tint[1], tint[2]);
     const horizonFade = smooth(elDeg, -1.2, 1.5);
-    const sunI = SUN_E * Tl * exposure * horizonFade * Math.max(0.04, 1 - W.overcast * 1.05);
+    const sunI = SUN_E * 1.1 * Tl * exposure * horizonFade * Math.max(0.04, 1 - W.overcast * 1.05);
     api.sunColor.copy(sunCol).multiplyScalar(sunI);
     uniforms.uSunDisc.value.setRGB(T[0], T[1], T[2]).multiplyScalar(SUN_E * exposure * 30 * horizonFade); // (a bright, soft disc: not a clipped sprite that smears the bloom)
 
@@ -535,10 +535,11 @@ export function createSky(ctx) {
     // light haze: the skyline at 0.5-1.5 km keeps its contrast and silhouette
     scene.fog.density = 0.00032 * fogScale * W.fogDensity * (1 + night * 0.4);
     FOG_UNIFORMS.wfbFogParams.x = (1 / 300) * W.fogFalloff;
-    // sky fill in shadows: IBL is the only ambient term, keep it generous (shadows never crush)
+    // sky fill in shadows: IBL is the only ambient term; generous enough that shade never crushes
+    // (the exposure meter opens up shaded frames), low enough that sun shadows keep a clear ~3:1
     // (post.js trims it only while the camera looks into a low sun, so backlit skylines read as
     // silhouettes while lanes and courtyards in shade keep their fill)
-    api.envIntensity = DBG.has('noenv') ? 0 : 3.0 - night * 1.4;
+    api.envIntensity = DBG.has('noenv') ? 0 : 2.2 - night * 0.8;
     scene.environmentIntensity = api.envIntensity;
     FOG_UNIFORMS.wfbFogParams.y = 0;
     FOG_UNIFORMS.wfbFogParams.z = 1;

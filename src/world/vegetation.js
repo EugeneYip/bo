@@ -689,17 +689,8 @@ function distToSegment(x, z, a, b) {
   return Math.hypot(x - a.x - dx * t, z - a.z - dz * t);
 }
 
-// visual footpaths through the parks (trees keep clear of them)
-const PATHS = [
-  // Boston Common
-  [{ x: -150, z: 130 }, { x: 228, z: -40 }],
-  [{ x: -150, z: -160 }, { x: 228, z: 130 }],
-  [{ x: 40, z: 130 }, { x: 40, z: -160 }],
-  [{ x: 200, z: -140 }, { x: -60, z: 130 }],
-  // Public Garden: central axis + lagoon bridge path
-  [{ x: -392, z: -12 }, { x: -168, z: -12 }],
-  [{ x: -280, z: 132 }, { x: -280, z: -157 }],
-];
+// park footpaths from the map data (layout paves them; trees keep clear): [a, b, width] segments
+const PATHS = PARKS.flatMap((pk) => (pk.paths || []).flatMap((p) => p.pts.slice(1).map((pt, i) => [p.pts[i], pt, p.w ?? 3])));
 
 const CLEARINGS = [
   { x: 110, z: 60, r: 26 }, // Soldiers and Sailors Monument hill
@@ -759,6 +750,18 @@ export function createVegetation(ctx) {
 
   const rng = new RNG('vegetation');
   const pickWeighted = (pairs) => rng.weighted(pairs);
+
+  // --- landmark plantings (def.plant: landmark-local [x, z, species] at def.plant.y, e.g. the
+  // linden rows in the Paul Revere Mall tree pits)
+  for (const l of LANDMARKS) {
+    if (!l.plant?.trees) continue;
+    const c = Math.cos(l.rot || 0), sn = Math.sin(l.rot || 0);
+    for (const [lx, lz, sp] of l.plant.trees) {
+      const x = l.pos.x + lx * c + lz * sn, z = l.pos.z - lx * sn + lz * c;
+      addTree(x, z, SPECIES[sp] ? sp : 'green', 0.82 + hash2(Math.round(x), Math.round(z), 41) * 0.16, 3.5, true);
+      trees[trees.length - 1].baseY = (l.y ?? 0) + (l.plant.y ?? 0);
+    }
+  }
 
   // --- Comm Ave mall: double row of elms (with some maples) along the median
   for (const r of ROADS) {
@@ -821,7 +824,7 @@ export function createVegetation(ctx) {
       if (!pointInPoly(x, z, park.poly)) continue;
       if (roads.clearance(x, z) < 2.5) continue;
       if (inWater(x, z, park.id === 'publicgarden' ? 2.5 : 6)) continue;
-      if (PATHS.some((p) => distToSegment(x, z, p[0], p[1]) < 3.8)) continue;
+      if (PATHS.some((p) => distToSegment(x, z, p[0], p[1]) < p[2] * 0.5 + 2.2)) continue;
       if (CLEARINGS.some((c) => Math.hypot(x - c.x, z - c.z) < c.r)) continue;
       if (landmarkClear.some((c) => Math.hypot(x - c.x, z - c.z) < c.r)) continue;
       if (inCorridor(x, z)) continue;
@@ -1134,9 +1137,13 @@ void main() {`)
 	float lleaf = smoothstep(0.62, 0.74, texture2D(tLawnNoise, lw * 0.85 + 0.13).b * (0.6 + ln1 * 0.8));
 	lawn = mix(lawn, mix(vec3(0.36, 0.1, 0.025), vec3(0.42, 0.24, 0.04), ln3), lleaf * 0.55);
 	// gravel paths
+	// (with layout's surface mask the real paths are already cut out of the tint: no phantom paths)
+	float lpath = 0.0;
+	#ifndef LAWN_MASK
 	float pd = 1e5;
 	for (int i = 0; i < 8; i++) pd = min(pd, lawnSeg(lw, uPaths[i].xy, uPaths[i].zw));
-	float lpath = 1.0 - smoothstep(1.15, 1.7, pd + (ln3 - 0.5) * 0.5);
+	lpath = 1.0 - smoothstep(1.15, 1.7, pd + (ln3 - 0.5) * 0.5);
+	#endif
 	lawn = mix(lawn, vec3(0.3, 0.26, 0.2) * (0.85 + 0.3 * ln3), lpath);
 	diffuseColor.rgb *= lawn;
 	#ifdef LAWN_MASK
@@ -1232,7 +1239,7 @@ const LITTER = ['#c8641e', '#9c3b1a', '#d9a52a', '#7a4a26', '#b8481f', '#a8561c'
         const n = dc < 7 ? 70 : dc < 12 ? 36 : dc < 18 ? 16 : 7;
         for (let i = 0; i < n && gi < coverCap; i++) {
           const x = (cx + hash2(cx * 31 + i, cz, 11)) * CELL, z = (cz + hash2(cx, cz * 31 + i, 12)) * CELL;
-          if (surfaceAt ? surfaceAt(x, z) !== 'grass' : inWater(x, z) || roads.clearance(x, z) < 0.3 || PATHS.some((p) => distToSegment(x, z, p[0], p[1]) < 1.6)) continue;
+          if (surfaceAt ? surfaceAt(x, z) !== 'grass' : inWater(x, z) || roads.clearance(x, z) < 0.3 || PATHS.some((p) => distToSegment(x, z, p[0], p[1]) < p[2] * 0.5 + 0.2)) continue;
           // no blades inside solid prop footprints (subway headhouse + apron and stair, statue plinths)
           if (solidAt?.(x, z)) continue;
           const fadeOut = THREE.MathUtils.smoothstep(R_GRASS - Math.hypot(x - focus.x, z - focus.z), 0, 6);

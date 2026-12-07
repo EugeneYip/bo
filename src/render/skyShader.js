@@ -266,7 +266,13 @@ void main() {
 	float lowSunZ = (1.0 - smoothstep(0.08, 0.55, uSunDir.y)) * (1.0 - uNight);
 	float zl = dot(col, vec3(0.2126, 0.7152, 0.0722));
 	float zk = (0.28 + 0.27 * lowSunZ) * smoothstep(0.1, 0.85, up) * (1.0 - uNight);
+	#ifdef ENV_MODE
+	// (the lighting capture only takes the cleaner hue, not the lift: a brighter dome would flood
+	// the shade with fill and wash the sun shadows out)
+	col = mix(col, vec3(zl) * vec3(0.9, 0.97, 1.06), zk * 0.6);
+	#else
 	col = mix(col, zl * vec3(0.8, 1.03, 1.29) * (1.35 + 0.3 * lowSunZ), zk);
+	#endif
 	// a low sun warms the whole sun-side sky (multiple scattering in the haze), not only a thin
 	// band at the horizon
 	vec2 hdz = normalize(dir.xz + vec2(1e-5));
@@ -305,6 +311,9 @@ void main() {
 	vec2 cp = dir.xz * (0.42 / (max(dir.y, 0.0) + 0.4)) + uWind * uTime * 0.5;
 	float cfw = max(length(fwidth(cp)), 1e-5);
 	vec4 cu = cumulus(dir, cosSun, cp, cfw);
+	#ifdef ENV_MODE
+	cu *= 0.7;
+	#endif
 	vec4 ci = cirrus(dir, cosSun);
 	col = col * (1.0 - ci.a) + ci.rgb;
 	col = col * (1.0 - cu.a) + cu.rgb;
