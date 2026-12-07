@@ -221,10 +221,18 @@ if (pCh > 0.5) {
   vec3 pV = normalize(vViewPosition);
   float pFres = pow(1.0 - clamp(abs(dot(normal, pV)), 0.0, 1.0), 3.0);
   if (pCh < 1.5) {
-    // lamp glass: frosted by day, glowing warm at night (hotter towards the centre of the globe)
-    float core = 0.65 + 0.35 * (1.0 - pFres);
+    // lamp glass. By day: ribbed clear glass (darker body seen through, sky caught in the rim,
+    // the pale lamp inside showing at the centre). Dusk and night: glowing warm, hotter at the centre.
+    float pDay = 1.0 - uLamp;
+    float pCore = 1.0 - pFres;
+    float pRib = 0.5 + 0.5 * sin(atan(vObj.z, vObj.x) * 26.0 + vObj.y * 3.0);
+    float pBulb = smoothstep(0.5, 0.92, pCore) * smoothstep(0.0, 0.5, pCore);
+    vec3 pGlass = mix(vec3(0.3, 0.32, 0.33), vec3(0.8, 0.79, 0.74), 0.18 + 0.3 * pRib + 0.45 * pBulb);
+    diffuseColor.rgb = mix(diffuseColor.rgb, pGlass, pDay);
+    totalEmissiveRadiance += uSkyColor * (0.06 + pFres * 0.7) * pDay;
+    totalEmissiveRadiance += vec3(1.0, 0.95, 0.86) * pBulb * 0.1 * pDay;
+    float core = 0.65 + 0.35 * pCore;
     totalEmissiveRadiance += uLampColor * uLamp * uLampGain * core * (0.85 + 0.3 * pn1);
-    totalEmissiveRadiance += uSkyColor * pFres * 0.35 * (1.0 - uLamp);
   } else if (pCh < 4.5) {
     float lens = pCh - 2.0;
     vec3 lc = lens < 0.5 ? vec3(1.0, 0.06, 0.02) : (lens < 1.5 ? vec3(1.0, 0.42, 0.02) : vec3(0.05, 1.0, 0.55));
@@ -250,13 +258,16 @@ if (pCh > 0.5) {
   } else if (pCh < 8.5) {
     // glass: fake sky reflection so panes read as glass without an environment map
     totalEmissiveRadiance += uSkyColor * (0.06 + pFres * 0.55) * (1.0 - uNight * 0.85);
+  } else if (pCh > 9.5) {
+    // plastic film: sky caught only where the folds turn away from the viewer
+    totalEmissiveRadiance += uSkyColor * pFres * 0.32 * (1.0 - uNight * 0.85);
   } else {
     totalEmissiveRadiance += diffuseColor.rgb * 1.6;
   }
 }`,
       );
   };
-  m.customProgramCacheKey = () => `wfb-prop-v4-${state ? 's' : ''}${transparent ? 't' : ''}${fade ? 'f' : ''}`;
+  m.customProgramCacheKey = () => `wfb-prop-v5-${state ? 's' : ''}${transparent ? 't' : ''}${fade ? 'f' : ''}`;
   return m;
 }
 

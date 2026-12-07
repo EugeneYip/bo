@@ -14,18 +14,20 @@ export default function build(b) {
   // ---------------------------------------------------------------- podium (shopping centre)
   b.box(118, 13, 82, stone, { y0: 0 });
   b.solid(118, 13, 82);
-  for (const [w, d, ry] of [[118, 82, 0], [82, 118, Math.PI / 2]]) {
-    for (const s of [-1, 1]) {
-      b.at({ z: (s * d) / 2 + 0.02, ry: ry + (s < 0 ? Math.PI : 0) }, () => {
+  // shopfront glazing + ledge on all four podium faces (rotate first, then step out to the face)
+  for (let k = 0; k < 4; k++) {
+    const w = k % 2 === 0 ? 118 : 82, off = k % 2 === 0 ? 41 : 59;
+    b.at({ ry: (k * Math.PI) / 2 }, () => {
+      b.at({ z: off + 0.02 }, () => {
         b.box(w - 4, 3.6, 0.3, 'glassDark', { y0: 1.0, z: 0.05 });
         b.box(w - 4, 2.6, 0.3, 'glassDark', { y0: 7.2, z: 0.05 });
         b.box(w, 0.6, 1.2, stone, { y0: 12.6, z: 0.3, tier: 'mid' });
       });
-    }
+    });
   }
-  // glazed entrance canopy facing Boylston (local -z = north)
-  b.box(30, 0.5, 8, 'steel', { y0: 5.5, z: -45 });
-  for (const x of [-14, -7, 0, 7, 14]) b.cyl(0.25, 5.5, 'steel', { x, y0: 0, z: -48.5, seg: 8, tier: 'mid' });
+  // glazed entrance canopy facing Boylston (local -z = north), kept on the sidewalk
+  b.box(30, 0.5, 7, 'steel', { y0: 5.5, z: -44.5 });
+  for (const x of [-14, -7, 0, 7, 14]) b.cyl(0.25, 5.5, 'steel', { x, y0: 0, z: -47.5, seg: 8, tier: 'mid' });
   // ---------------------------------------------------------------- tower shaft
   const yS = 196;
   b.prism(sq(W), 13, yS, 'pru_facade', { caps: 'none' });

@@ -325,6 +325,20 @@ export function buildSlots(g, streetInfo, bridgeInfo, { districtAt, isWater, blo
         put('parkTree', px, pz, rng.float(0, Math.PI * 2), 3, { park: p.id });
       }
     }
+    // planted rows (e.g. the Esplanade allee): one tree every `every` m along the row
+    for (const row of p.treeRows || []) {
+      const cum = cumLengths(row.pts);
+      const tot = cum[cum.length - 1];
+      let i = 0;
+      for (let s = row.every / 2; s < tot; s += row.every) {
+        while (i < row.pts.length - 2 && cum[i + 1] < s) i++;
+        const t = (s - cum[i]) / Math.max(1e-6, cum[i + 1] - cum[i]);
+        const px = row.pts[i].x + (row.pts[i + 1].x - row.pts[i].x) * t + rng.float(-0.6, 0.6);
+        const pz = row.pts[i].z + (row.pts[i + 1].z - row.pts[i].z) * t + rng.float(-0.6, 0.6);
+        if (!pointInPoly(px, pz, p.poly) || isWater(px, pz)) continue;
+        put('parkTree', px, pz, rng.float(0, Math.PI * 2), 3, { park: p.id, row: true });
+      }
+    }
   }
   void blocks;
   void lots;
@@ -427,8 +441,8 @@ export function buildFreedomTrail(ped, stops, bat) {
   // geometry
   // Two lengthwise rows of red brick set into the sidewalk; a painted red line across asphalt;
   // bronze medallions every ~30 m.
-  const W = 0.32;
-  const red = [0.42, 0.045, 0.03, 0.92];
+  const W = 0.27;
+  const red = [0.34, 0.085, 0.065, 0.78]; // worn red paint across the carriageway
   let sAcc = 0, nextMed = 12;
   const brickRun = (pts) => {
     if (pts.length < 2) return;
@@ -437,8 +451,8 @@ export function buildFreedomTrail(ped, stops, bat) {
     const mid = pts[Math.floor(pts.length / 2)];
     const tb = bat.get('trail', mid.x, mid.z, 'decal');
     addRows(tb, [
-      L.map((p, i) => ({ x: p.x, y: (pts[i].y ?? CURB) + 0.01, z: p.z, u: 0, v: (sAcc + cum[i]) / 0.84 })),
-      R.map((p, i) => ({ x: p.x, y: (pts[i].y ?? CURB) + 0.01, z: p.z, u: 1, v: (sAcc + cum[i]) / 0.84 })),
+      L.map((p, i) => ({ x: p.x, y: (pts[i].y ?? CURB) + 0.01, z: p.z, u: (sAcc + cum[i]) / 0.84, v: 0 })),
+      R.map((p, i) => ({ x: p.x, y: (pts[i].y ?? CURB) + 0.01, z: p.z, u: (sAcc + cum[i]) / 0.84, v: 1 })),
     ]);
     // medallions
     while (nextMed < sAcc + cum[cum.length - 1]) {

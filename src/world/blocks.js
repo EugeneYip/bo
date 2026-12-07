@@ -9,7 +9,7 @@
 //   { poly:[4 x {x,z}], front:{a,b}, normal:{x,z} (unit, lot -> street), center:{x,z}, width, depth,
 //     yaw (facade normal = (sin yaw, cos yaw), i.e. local +z faces the street, same as the placeholder),
 //     district, style, floors, street, block, corner:boolean, edge }
-import { pointInPoly, polyArea, polyBounds, offsetPolylineMiter, slicePolyline, convexOverlap, polyAreaCentroid, dedupe, distToSegment } from './geom.js';
+import { pointInPoly, polyArea, polyBounds, offsetPolylineMiter, slicePolyline, convexOverlap, polyAreaCentroid, dedupe, distToSegment, segIntersect, cumLengths } from './geom.js';
 import { curbHalf, sideWalkWidth } from './roads.js';
 import { RNG } from '../core/rng.js';
 
@@ -49,6 +49,7 @@ export function traceFaces(g) {
   const visited = new Set();
   const faces = [];
   for (const e of g.edges) {
+    if (e.faceless) continue; // overpass replaced by spurs (planarFaceGraph)
     for (const dir of [1, -1]) {
       const key0 = e.id * 2 + (dir > 0 ? 0 : 1);
       if (visited.has(key0)) continue;
@@ -152,12 +153,74 @@ function footprintRect(def) {
  * Build blocks + lots.
  * opts: { districts, parks, water, landmarks }
  */
-export function buildBlocks(g, { districts, parks, water, landmarks }) {
+/**
+ * Overpasses: a bridge edge may cross other roads with no node (the Zakim flies over Causeway St),
+ * which would make the face graph non-planar. Faces are traced on a copy of the graph where each
+ * such edge is cut back to two dead-end spurs, its landings up to the first crossing and from the
+ * last one, so the blocks it flies over stay whole and those beside its low ramps still end at the
+ * deck edge. Returns `g` itself when no bridge crosses a road.
+ */
+function planarFaceGraph(g) {
+  const cuts = [];
+  for (const e of g.edges) {
+    if (!e.bridge) continue;
+    let s0 = Infinity, s1 = -Infinity;
+    for (const o of g.edges) {
+      if (o.bridge) continue;
+      for (let i = 1; i < e.pts.length; i++) {
+        const a = e.pts[i - 1], b = e.pts[i];
+        for (let j = 1; j < o.pts.length; j++) {
+          const h = segIntersect(a, b, o.pts[j - 1], o.pts[j]);
+          if (!h) continue;
+          const s = e.cum[i - 1] + h.t * (e.cum[i] - e.cum[i - 1]);
+          if (s < 3 || s > e.length - 3) continue; // its own junctions
+          const c = o.pts[j - 1], d = o.pts[j];
+          const sin = Math.abs((b.x - a.x) * (d.z - c.z) - (b.z - a.z) * (d.x - c.x)) / (Math.hypot(b.x - a.x, b.z - a.z) * Math.hypot(d.x - c.x, d.z - c.z) || 1);
+          const w = (curbHalf(o) + Math.max(sideWalkWidth(o, 1), sideWalkWidth(o, -1))) / Math.max(0.3, sin) + 1;
+          s0 = Math.min(s0, s - w);
+          s1 = Math.max(s1, s + w);
+        }
+      }
+    }
+    if (s0 < s1) cuts.push({ e, s0: Math.max(2, s0), s1: Math.min(e.length - 2, s1) });
+  }
+  if (!cuts.length) return g;
+  const nodes = g.nodes.slice(), edges = g.edges.slice();
+  const spur = (e, from, s0, s1, nodeEnd) => {
+    const pts = slicePolyline(e.pts, e.cum, s0, s1);
+    const cum = cumLengths(pts);
+    const id = edges.length;
+    const tip = from ? pts[pts.length - 1] : pts[0];
+    const v = { id: nodes.length, x: tip.x, z: tip.z, spur: true };
+    const sp = { ...e, id, pts, cum, length: cum[cum.length - 1], a: from ? e.a : v.id, b: from ? v.id : e.b };
+    edges.push(sp);
+    nodes.push(v);
+    // keep the real junction (and its corners) at the landing, now pointing at the spur
+    const n = nodes[nodeEnd];
+    nodes[nodeEnd] = { ...n, inc: n.inc.map((it) => (it.edge === e.id ? { ...it, edge: id } : it)) };
+    // dead-end cap at the tip (as computeJunctions builds it for a degree-1 node; bridges have no sidewalk)
+    const q = from ? pts[pts.length - 2] : pts[1];
+    const l = Math.hypot(q.x - tip.x, q.z - tip.z) || 1;
+    const d = { x: (q.x - tip.x) / l, z: (q.z - tip.z) / l }, p = { x: -d.z, z: d.x }, hw = curbHalf(e);
+    const Pi = { x: v.x + p.x * hw, z: v.z + p.z * hw }, Pj = { x: v.x - p.x * hw, z: v.z - p.z * hw };
+    v.inc = [{ edge: id, out: from ? -1 : 1, d, p, ang: Math.atan2(d.z, d.x), hw, swR: 0, swL: 0 }];
+    v.corners = [{ node: v.id, i: id, j: id, ii: 0, jj: 0, theta: Math.PI * 2, convex: false, curb: [Pi, Pj], prop: [Pi, Pj], tA: 0, tB: 0, swI: 0, swJ: 0 }];
+  };
+  for (const { e, s0, s1 } of cuts) {
+    spur(e, true, 0, s0, e.a);
+    spur(e, false, s1, e.length, e.b);
+    edges[e.id] = { ...e, faceless: true };
+  }
+  return { nodes, edges, overpasses: cuts.length };
+}
+
+export function buildBlocks(g0, { districts, parks, water, landmarks }) {
+  const bridgeEdges = g0.edges.filter((e) => e.bridge);
+  const g = planarFaceGraph(g0);
   const faces = traceFaces(g);
   const blocks = [];
   const lots = [];
   const fps = landmarks.map((l) => ({ id: l.id, rect: footprintRect(l) }));
-  const bridgeEdges = g.edges.filter((e) => e.bridge);
   const inWater = (x, z) => water.some((w) => pointInPoly(x, z, w.poly));
 
   for (const f of faces) {

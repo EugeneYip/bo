@@ -257,7 +257,25 @@ export class LandmarkBuilder {
     const s = new THREE.Shape();
     s.moveTo(-w / 2, 0).lineTo(w / 2, 0).lineTo(w / 2, h).lineTo(-w / 2, h).lineTo(-w / 2, 0);
     for (const hl of holes) s.holes.push(openingPath(hl));
-    this.extrude(s, t, mat, o);
+    const g = new THREE.ExtrudeGeometry(s, { depth: t, bevelEnabled: false, curveSegments: o.curveSegments || 10 });
+    g.translate(0, 0, -t);
+    if (holes.length && o.reveal !== false) {
+      // reveal occlusion: the returns of every opening darken with depth (soffits most), so windows
+      // read as cut into the wall rather than painted on it, even in flat light
+      const p = g.attributes.position, n = g.attributes.normal;
+      const ao = new Float32Array(p.count).fill(1);
+      const dref = Math.min(t, 0.55);
+      for (let i = 0; i < p.count; i++) {
+        if (Math.abs(n.getZ(i)) > 0.5) continue;
+        const x = p.getX(i), y = p.getY(i);
+        if (Math.abs(Math.abs(x) - w / 2) < 1e-3 || Math.abs(y - h) < 1e-3 || (y < 1e-3 && Math.abs(n.getY(i)) > 0.5)) continue;
+        let k = 1 - 0.45 * Math.min(1, -p.getZ(i) / dref);
+        if (n.getY(i) < -0.5) k *= 0.72;
+        ao[i] = k;
+      }
+      g.setAttribute('ao', new THREE.BufferAttribute(ao, 1));
+    }
+    this.add(g, mat, o);
     return holes;
   }
   /**

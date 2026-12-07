@@ -105,11 +105,13 @@ export function buildGatePillar(lod = 0) {
 export function buildTrashBags(lod = 0) {
   const k = new Kit();
   // x, z, radius, color, seed, lean
+  // a fuller pile (about 1.4 x 0.95 m) so it keeps a readable silhouette at 10-15 m: big black
+  // contractor bags, a white kitchen bag and a blue recycling bag
   const bags = [
-    [-0.34, 0.06, 0.36, 0x121314, 0.0, 0.12], [0.12, -0.1, 0.4, 0x17181a, 1.1, -0.08], [0.5, 0.16, 0.3, 0xe2e2da, 2.3, 0.2],
-    [-0.02, 0.3, 0.29, 0x1b1c1e, 3.4, -0.15], [0.28, 0.36, 0.26, 0x2b4a2e, 4.6, 0.1],
+    [-0.4, 0.04, 0.42, 0x1f2227, 0.0, 0.12], [0.12, -0.12, 0.46, 0x24272c, 1.1, -0.08], [0.6, 0.12, 0.34, 0xe6e6de, 2.3, 0.2],
+    [-0.08, 0.34, 0.34, 0x1b1d21, 3.4, -0.15], [0.34, 0.4, 0.3, 0x2f5c8e, 4.6, 0.1], [-0.62, 0.42, 0.27, 0x22252a, 5.2, 0.18],
   ];
-  const n = lod === 0 ? bags.length : 3;
+  const n = lod === 0 ? bags.length : 4;
   for (let b = 0; b < n; b++) {
     const [x, z, r, col, seed, lean] = bags[b];
     const g = new THREE.SphereGeometry(r, lod === 0 ? 22 : 10, lod === 0 ? 16 : 7);
@@ -130,7 +132,8 @@ export function buildTrashBags(lod = 0) {
     }
     g.computeVertexNormals();
     // glossy polyethylene (white kitchen bags are matte-er)
-    const bag = col > 0xc00000 ? { color: col, rough: 0.38, metal: 0, grime: 0.35 } : { color: col, rough: 0.14, metal: 0.05, grime: 0.2 };
+    // (glossy film catches the sky along its folds)
+    const bag = col > 0xc00000 ? { color: col, rough: 0.38, metal: 0, grime: 0.35 } : { color: col, rough: 0.12, metal: 0.05, grime: 0.15, ch: CH.FILM };
     const base = r * 0.55;
     k.add(g, bag, T(x, base, z, [lean, seed, lean * 0.5]));
     // gathered neck, knot and two tie ears
@@ -156,14 +159,24 @@ export function buildStatue(lod = 0) {
   const g = surf(S.graniteBlock, { color: 0xa8a49c, grime: 4.6 });
   const trim = surf(S.granite, { color: 0xb2aea6 });
   const dark = surf(S.graniteDark, { color: 0x77736d, grime: 2.8 });
-  k.boxB(1.9, 0.4, 1.9, dark, 0, -0.15, 0);
+  // stepped granite base in a ring of low curbing, die with sunk panels, moulded cornice
+  k.boxB(3.1, 0.12, 3.1, surf(S.granite, { color: 0x8f8b84 }), 0, -0.06, 0); // paved surround
+  k.boxB(2.3, 0.2, 2.3, dark, 0, -0.05, 0);
+  k.boxB(1.9, 0.3, 1.9, dark, 0, 0.0, 0);
   k.boxB(1.6, 0.16, 1.6, trim, 0, 0.25, 0);
   k.boxB(1.3, 1.36, 1.3, g, 0, 0.41, 0);
+  if (hi) {
+    const sunk = surf(S.graniteBlock, { color: 0x8e8a83, grime: 4.6 });
+    for (const [x, z, w, d] of [[0, 0.656, 0.95, 0.02], [0, -0.656, 0.95, 0.02], [0.656, 0, 0.02, 0.95], [-0.656, 0, 0.02, 0.95]]) {
+      k.box(w, 0.95, d, sunk, x, 1.09, z);
+    }
+  }
   k.boxB(1.52, 0.12, 1.52, trim, 0, 1.77, 0);
   k.boxB(1.42, 0.16, 1.42, trim, 0, 1.89, 0);
-  const bronze = { color: 0x4d4a36, rough: 0.42, metal: 0.7, grime: 0.9 };
-  const patina = { color: 0x4f6e5c, rough: 0.55, metal: 0.35, grime: 0.8 };
-  k.box(0.62, 0.4, 0.03, bronze, 0, 1.1, -0.665); // blank bronze tablet
+  // weathered bronze: green-black with verdigris on the upper surfaces (reads against bark)
+  const bronze = { color: 0x3b4a3f, rough: 0.45, metal: 0.6, grime: 0.9 };
+  const patina = { color: 0x6a9a82, rough: 0.55, metal: 0.3, grime: 0.8 };
+  k.box(0.62, 0.4, 0.03, { color: 0x5b4e2e, rough: 0.4, metal: 0.75, grime: 0.7 }, 0, 1.1, -0.68); // bronze tablet
   const y0 = STATUE.plinth;
   k.boxB(0.75, 0.08, 0.6, bronze, 0, y0, 0); // bronze base slab
   // legs and shoes
