@@ -12,6 +12,7 @@ import { GROUP, groups } from '../core/physics.js';
 // away; a hard hit turns a car into a passive dynamic wreck.
 
 const _p = { x: 0, y: 0, z: 0, tx: 0, tz: 0 }, _p2 = { x: 0, y: 0, z: 0, tx: 0, tz: 0 };
+const _pk = { x: 0, y: 0, z: 0, tx: 0, tz: 0 };
 const _q = new THREE.Quaternion(), _e = new THREE.Euler(), _v = new THREE.Vector3(), _s = new THREE.Vector3(1, 1, 1);
 const _fr = new THREE.Frustum(), _pm = new THREE.Matrix4(), _sph = new THREE.Sphere();
 const OCCLUDE_GROUPS = groups(GROUP.CAMERA, GROUP.STATIC);
@@ -113,6 +114,30 @@ export function createTraffic(ctx, vs) {
   }
   // recycled car records (no per-spawn allocation)
   const pool = new Map();
+  // ---- keep-out zones (race gates, mission set pieces): no spawns inside, no routing through, and
+  // cars stop short of a zone on their path; a car already inside drives out
+  const keepOut = new Set();
+  const blockedPath = new Map();
+  const inKeepOut = (x, z, pad = 0) => {
+    for (const k of keepOut) if (Math.hypot(x - k.x, z - k.z) < k.r + pad) return true;
+    return false;
+  };
+  const pathBlocked = (path) => {
+    if (!keepOut.size || !path || !path.pts) return false;
+    let b = blockedPath.get(path);
+    if (b !== undefined) return b;
+    b = false;
+    const P = path.pts;
+    for (let i = 1; i < P.length && !b; i++) {
+      const ax = P[i - 1].x, az = P[i - 1].z, dx = P[i].x - ax, dz = P[i].z - az, l2 = dx * dx + dz * dz || 1;
+      for (const k of keepOut) {
+        const u = Math.max(0, Math.min(1, ((k.x - ax) * dx + (k.z - az) * dz) / l2));
+        if (Math.hypot(ax + dx * u - k.x, az + dz * u - k.z) < k.r + 1.5) { b = true; break; }
+      }
+    }
+    blockedPath.set(path, b);
+    return b;
+  };
 
   function pickType(lane) {
     let t = rng.weighted(TRAFFIC_MIX);
@@ -128,7 +153,12 @@ export function createTraffic(ctx, vs) {
   function chooseNext(car, lane) {
     const opts = lane.next.map((id) => net.byId.get(id)).filter(Boolean);
     if (!opts.length) return null;
-    const good = opts.filter(laneOk);
+    let good = opts.filter(laneOk);
+    if (keepOut.size) {
+      const clear = (good.length ? good : opts).filter((nl) => !pathBlocked(nl) && !pathBlocked(net.connector(lane, nl)));
+      if (!clear.length) return null; // every way on runs through a keep-out zone: stop at the line
+      good = clear;
+    }
     const pool = good.length ? good : opts;
     return pool[Math.floor(car.rng.next() * pool.length)];
   }
@@ -313,6 +343,7 @@ export function createTraffic(ctx, vs) {
       const a = farCands[Math.floor(rng.next() * farCands.length)];
       const lane = a.lane;
       const s = clamp(a.s + rng.float(-10, 10), 4, lane.len - 4);
+      if (keepOut.size && pathBlocked(lane)) continue;
       const type = pickType(lane);
       net.sample(lane, s, _p);
       if (clashAt(lane, TYPES[type].L / 2, null)) continue;
@@ -385,6 +416,7 @@ export function createTraffic(ctx, vs) {
         if (Math.hypot(_p.x - cp.x, _p.z - cp.z) < 9) continue;
       }
       if (clashAt(lane, half, v0)) continue;
+      if (keepOut.size && (pathBlocked(lane) || inKeepOut(_p.x, _p.z, half + 2))) continue;
       if (vs.parkedNear && vs.parkedNear(_p.x, _p.z, 3.0)) continue;
       if (!near) {
         const cp = ctx.engine.camera.position;
@@ -468,6 +500,20 @@ export function createTraffic(ctx, vs) {
       if ((st === 'red' || (st === 'yellow' && canStop)) && toLine > -1 && toLine < gap) {
         gap = Math.max(0.01, toLine);
         vLead = 0;
+      }
+    }
+    // keep-out zone ahead on the path: stop short of it (a car already inside drives on out)
+    if (keepOut.size && !inKeepOut(car.x, car.z, half)) {
+      for (let ds = 4; ds <= 34; ds += 5) {
+        samplePath(car, ds, _pk);
+        if (inKeepOut(_pk.x, _pk.z, half + 1)) {
+          const g = ds - 4 - half;
+          if (g < gap) {
+            gap = Math.max(0.01, g);
+            vLead = 0;
+          }
+          break;
+        }
       }
     }
     // dead end: stop at the end of the lane
@@ -604,8 +650,28 @@ export function createTraffic(ctx, vs) {
       return cars.length;
     },
     signalState: (node, heading, edgeId) => signalState(node, heading, sigTime(), edgeId, net.signalStateFn),
+    /** Persistent density override (target local car count); setDensity(null) restores the quality default. */
     setDensity(n) {
-      densityOverride = n;
+      densityOverride = n == null ? null : Math.max(0, Math.round(n));
+    },
+    /**
+     * Keep traffic out of a circle { x, z, r } (race gates, mission set pieces): nothing spawns inside,
+     * routes avoid it (a junction whose every exit crosses it becomes a stop line), cars stop short of
+     * it, and cars caught inside a new zone drive out or are recycled once unseen. Returns remove().
+     */
+    addKeepOut({ x, z, r }) {
+      const k = { x, z, r };
+      keepOut.add(k);
+      blockedPath.clear();
+      for (const car of cars) if (car.nextSeg && (pathBlocked(car.nextSeg.path) || pathBlocked(car.nextLane))) planNext(car);
+      return () => {
+        keepOut.delete(k);
+        blockedPath.clear();
+      };
+    },
+    clearKeepOuts() {
+      keepOut.clear();
+      blockedPath.clear();
     },
     /** Remove a traffic car from AI control (player takes it / it is wrecked). */
     release(car) {
@@ -672,6 +738,9 @@ export function createTraffic(ctx, vs) {
         else if ((!car.nextSeg && car.s >= car.seg.len - 0.5 && d > 40) || (car.wait > 40 && d > 50)) why = 'stuck';
         // recycle cars well behind the camera so the budget is spent ahead of the player
         else if (d > R_SPAWN * 0.6 && cars.length - farCount >= target && (car.x - f.x) * -me[8] + (car.z - f.z) * -me[10] < -0.5 * d) why = 'recycle';
+        else if (keepOut.size && inKeepOut(car.x, car.z, car.spec.L / 2)) why = 'keepout';
+        // over the (possibly overridden) budget: thin out wherever nobody is looking
+        else if (cars.length - farCount > target && d > MIN_HIDDEN_D) why = 'budget';
         if (why && carHidden(car)) despawn(car, why);
       }
       if (farPopulate > 0 && --farPopulate === 0) {

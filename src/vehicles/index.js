@@ -9,7 +9,11 @@ import { createParked } from './parked.js';
 import { createTraffic } from './traffic.js';
 import { createEffects } from './effects.js';
 import { clamp, lerp, wrapAngle } from './curves.js';
-import { plateCode } from './textures.js';
+import { plateCode, PLATE_CODES } from './textures.js';
+
+// the player's own car: a fixed code from the top of the plate range, which the per-car counter never
+// reaches, so it is stable between sessions / views and never shared with traffic or parked cars
+const PLAYER_PLATE = plateCode(PLATE_CODES - 4712);
 
 // Vehicles: procedural models + instanced fleet renderer, player driving (enter/exit, chase camera,
 // effects, audio events), parked cars and AI traffic.
@@ -225,7 +229,7 @@ export function createVehicles(ctx) {
     if (vs.current) exitPlayerVehicle(true);
     const type = TYPES[model] ? model : 'sedan';
     const spec = TYPES[type];
-    const car = vs.makeCar(type, { paint: paint || (type === 'sedan' ? HERO_PAINT : [...spec.colors[0], spec.metallic]), dirt: 0.22 });
+    const car = vs.makeCar(type, { paint: paint || (type === 'sedan' ? HERO_PAINT : [...spec.colors[0], spec.metallic]), plate: vs.playerPlate ?? PLAYER_PLATE, dirt: 0.22 });
     car.spawned = true;
     car.x = x;
     car.z = z;

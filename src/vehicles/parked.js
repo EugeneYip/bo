@@ -124,7 +124,10 @@ export function createParked(ctx, vs) {
   if (edges.some((e) => e.layout)) {
     // real road graph: cars hug the kerb inside the edge's parking strip, both sides
     for (const e of edges) {
-      if (!e.parking || !e.layout || !e.layout.park || e.bridge || e.type === 'highway' || !e.pts || e.pts.length < 2) continue;
+      // narrow cobbled lanes (Beacon Hill, North End) carry no traffic: park them along one kerb
+      const oneSide = !e.parking && e.type === 'lane' && e.width >= 6.4;
+      if (!oneSide && (!e.parking || !e.layout || !e.layout.park)) continue;
+      if (e.bridge || e.type === 'highway' || !e.pts || e.pts.length < 2) continue;
       const pts = e.pts;
       const cum = [0];
       for (let i = 1; i < pts.length; i++) cum.push(cum[i - 1] + Math.hypot(pts[i].x - pts[i - 1].x, pts[i].z - pts[i - 1].z));
@@ -132,7 +135,7 @@ export function createParked(ctx, vs) {
       const s0 = (e.setA || 0) + 7, s1 = len - (e.setB || 0) - 7;
       if (s1 - s0 < 6) continue;
       const curbOff = e.width / 2 - 1.12;
-      for (const side of [1, -1]) {
+      for (const side of oneSide ? [rng.bool() ? 1 : -1] : [1, -1]) {
         const heading = e.oneway ? 1 : side; // two-way: cars face their side's travel direction
         let s = s0 + rng.float(0, 4);
         let seg = 1;
@@ -148,7 +151,7 @@ export function createParked(ctx, vs) {
           const lat = curbOff + rng.float(-0.12, 0.06);
           // right of the edge direction is (-tz, tx)
           const x = a.x + (b.x - a.x) * u + -tz * lat * side, z = a.z + (b.z - a.z) * u + tx * lat * side;
-          const occupied = rng.bool(0.66);
+          const occupied = rng.bool(oneSide ? 0.78 : 0.66);
           if (occupied && okSpot(x, z, tx, tz, L)) {
             const yaw = Math.atan2(-tx * heading, -tz * heading) + rng.float(-0.025, 0.025);
             addSlot(x, z, yaw, type);
