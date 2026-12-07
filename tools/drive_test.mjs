@@ -268,7 +268,14 @@ function pageDriveInit(o) {
         // --popin-selftest: remove one visible parked car by hand; the probe must report it next step
         if (o.popinSelftest && counting && !P.self && vis && c.role === 'parked' && ctx.vehicles.parked && ctx.vehicles.parked.release) {
           P.self = { x: Math.round(c.x * 10) / 10, z: Math.round(c.z * 10) / 10, t: Math.round(t * 100) / 100 };
+          // what a careless despawn does: drop the car from the slot manager and the car set at once
           ctx.vehicles.parked.release(c);
+          ctx.vehicles.cars.delete(c);
+          if (c.body) {
+            if (ctx.vehicles.unregisterBody) ctx.vehicles.unregisterBody(c);
+            c.body.dispose();
+            c.body = null;
+          }
         }
       }
       if (counting) {

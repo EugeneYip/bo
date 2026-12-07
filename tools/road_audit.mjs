@@ -17,6 +17,8 @@
 // --baseline: compare with an earlier defects.json and list NEW and FIXED defects (matched by kind,
 // owner, object and position within 6 m). With a baseline the exit code is 1 only when a NEW
 // critical defect appears, so merges can be gated while known defects are being worked on.
+// Committed baselines: .qa/baseline_YYYY-MM-DD.json (full audit on main that day), e.g.
+//   node tools/road_audit.mjs --medium --baseline .qa/baseline_2026-12-07.json
 // Defects of a pass that only one of the two runs made (e.g. trees / knockables, skipped by
 // --quick) are listed as NOT COMPARED, never as NEW or FIXED.
 //
