@@ -42,6 +42,8 @@ export const VIEWS = {
   layout_common_check: { camera: { pos: [163, 1.7, -14], target: [140, 0.2, 5], fov: 62 }, time: 16.3 },
   layout_edging_close: { camera: { pos: [225.6, 1.55, -115.8], target: [220.4, 0.1, -119.6], fov: 60 }, time: 16.2 },
   layout_esplanade: { camera: { pos: [-620, 1.8, -233], target: [-760, 0.4, -246], fov: 62 }, time: 17.2 },
+  layout_storrow: { camera: { pos: [-700, 2.3, -214], target: [-800, 0.6, -236], fov: 62 }, time: 16.4 },
+  layout_frogpond: { camera: { pos: [100, 3.5, 32], target: [45, 0.2, 10], fov: 58 }, time: 16.2 },
   layout_longfellow: { camera: { pos: [-292, 14, -424], target: [-420, 9, -556], fov: 58 }, time: 16.4 },
   layout_bridge: { camera: { pos: [-1182, 5.5, -238], target: [-1200, 6, -430], fov: 60 }, time: 17.0 },
   layout_aerial_backbay: { camera: { pos: [-520, 140, 300], target: [-420, 0, 40] }, time: 15.0 },
