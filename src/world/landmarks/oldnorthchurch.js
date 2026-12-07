@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { equestrian, pedestal } from './statues.js';
+import { onStreet } from '../roads.js';
 
 // Old North Church (1723): Georgian brick nave with round-headed windows and a brick tower carrying
 // the white multi-tier wooden steeple (~58 m). Local facade +z faces Salem Street.
@@ -8,7 +9,7 @@ import { equestrian, pedestal } from './statues.js';
 
 const TWR = 7.4; // tower width
 
-export default function build(b) {
+export default function build(b, def, ctx) {
   const L = b.lib;
   // weathered 1723 brick: browner, less saturated, sooty, with strong mortar relief
   const brick = L.variant('brickOld', 'on_brick', { rgb: [0.96, 0.86, 0.8], sat: 0.64, macro: 0.44, grime: 0.58, normalScale: 1.5, rough: 0.94, flood: { color: 0xffd7a6, intensity: 0.9, y0: 0, y1: 26, top: 0.3 } });
@@ -204,7 +205,7 @@ export default function build(b) {
     b.solid(wd, 1.9, 0.4, { x: xm, z: 15.0 });
     b.solid(0.4, 2.2, 32, { x: xb - sd * 0.2, z: -1 });
   }
-  reveremall(b, brick);
+  reveremall(b, brick, def, ctx);
   return { lod: { near: 120, mid: 700, cull: 2400 } };
 }
 
@@ -284,7 +285,7 @@ function urn(b, mat, x, y, z, k) {
  * granite-banded paving with a sett walk on the axis, tree pits for the linden rows (planted by
  * vegetation from def.plant), benches facing the walk, acorn lamps, and a bronze equestrian statue
  * on a granite pedestal at the Fleet Street end, riding toward the church. */
-function reveremall(b, brick) {
+function reveremall(b, brick, def, ctx) {
   const L = b.lib;
   L.define('on_bronze', { color: 0x3a3226, metal: 0.75, rough: 0.36, noise: 1.0, macro: 0.15, envBoost: 1.3, patina: { color: 0x5d9a83, amount: 0.8 } });
   L.define('on_tablet', { color: 0x3b3a2c, metal: 0.7, rough: 0.42, macro: 0.1, patina: { color: 0x5d9a83, amount: 0.55 } });
@@ -298,7 +299,17 @@ function reveremall(b, brick) {
   for (const e of [-1, 1]) b.box(33, 0.08, 0.42, 'granite', { x: 47.5, y0: 0.16, z: AZ + e * 2.0, tier: 'mid', tint: 0xd8cfc4 });
   // brick side walls on the Mall's long edges (the park outline in local metres): granite coping,
   // piers every ~6.5 m and framed bronze tablets facing the Mall
-  const mallWall = (ax, az, bx, bz) => {
+  // the park outline runs into the street at its corners: trim each wall end back until it clears
+  // the paved width (carriageway + sidewalk) of every street by 0.8 m
+  const g = ctx?.world?.roadGraph;
+  const cr = Math.cos(def?.rot ?? 0), sr = Math.sin(def?.rot ?? 0);
+  const paved = (x, z) => !!(g && def?.pos) && onStreet(g, def.pos.x + x * cr + z * sr, def.pos.z - x * sr + z * cr, 0.8);
+  const mallWall = (ax0, az0, bx0, bz0) => {
+    const L0 = Math.hypot(bx0 - ax0, bz0 - az0), ux = (bx0 - ax0) / L0, uz = (bz0 - az0) / L0;
+    let t0 = 0, t1 = L0;
+    while (t0 < L0 * 0.4 && paved(ax0 + ux * t0, az0 + uz * t0)) t0 += 0.5;
+    while (t1 > L0 * 0.6 && paved(ax0 + ux * t1, az0 + uz * t1)) t1 -= 0.5;
+    const ax = ax0 + ux * t0, az = az0 + uz * t0, bx = ax0 + ux * t1, bz = az0 + uz * t1;
     const dx = bx - ax, dz = bz - az, len = Math.hypot(dx, dz);
     const ry = Math.atan2(-dz, dx);
     const nx = Math.sin(ry), nz = Math.cos(ry);
