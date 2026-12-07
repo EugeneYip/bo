@@ -69,9 +69,9 @@ const FOG_FRAGMENT = /* glsl */ `
 				fogOd = fogDensity * fogDist;
 			}
 			float fogFactor = 1.0 - exp( - fogOd );
-			// aerial perspective: a bounded haze that starts at ~100 m and builds over the next few
+			// aerial perspective: a bounded haze that starts at ~60 m and builds over the next few
 			// hundred metres (far trees and blocks lose contrast; the skyline keeps its silhouette)
-			float fogHz = 0.3 * ( 1.0 - exp( - max( length( vFogOffset ) - 100.0, 0.0 ) / 320.0 ) ) * exp( - max( cameraPosition.y + vFogOffset.y * 0.5, 0.0 ) / 260.0 );
+			float fogHz = 0.36 * ( 1.0 - exp( - max( length( vFogOffset ) - 60.0, 0.0 ) / 280.0 ) ) * exp( - max( cameraPosition.y + vFogOffset.y * 0.5, 0.0 ) / 260.0 );
 			fogFactor = 1.0 - ( 1.0 - fogFactor ) * ( 1.0 - fogHz * min( fogDensity * 3000.0, 3.0 ) );
 		#else
 			float fogFactor = smoothstep( fogNear, fogFar, fogDist );

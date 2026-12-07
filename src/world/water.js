@@ -150,6 +150,9 @@ vec3 waveN(vec2 p, float dist, float fp) {
 	vec2 q2 = mat2(0.82, -0.57, 0.57, 0.82) * q;
 	vec2 q3 = mat2(0.34, 0.94, -0.94, 0.34) * q;
 	vec2 w1 = texture2D(tWaves, qw * 0.027 + uTime * vec2(0.0, 0.011)).xy * 2.0 - 1.0;
+	// (the swell blends two decorrelated samples under a large mask: no repeat across the river)
+	vec2 w1b = texture2D(tWaves, mat2(0.94, 0.34, -0.34, 0.94) * qw * 0.021 + vec2(0.37, 0.71) + uTime * vec2(0.003, 0.009)).xy * 2.0 - 1.0;
+	w1 = mix(w1, w1b, smoothstep(0.3, 0.7, texture2D(tNoise, p * 0.0036 + 0.17).b));
 	vec2 w2 = texture2D(tWaves, mat2(0.97, -0.24, 0.24, 0.97) * qw * 0.071 + uTime * vec2(0.004, 0.02)).xy * 2.0 - 1.0;
 	w1 = mat2(0.6, 0.8, -0.8, 0.6) * w1;
 	w2 = mat2(0.6, 0.8, -0.8, 0.6) * w2;
@@ -174,6 +177,9 @@ vec3 waveN(vec2 p, float dist, float fp) {
 	float k3 = 1.0 - smoothstep(0.12, 0.6, fp * 0.19 * 4.0);
 	float k4 = 1.0 - smoothstep(0.12, 0.6, fp * 0.55 * 4.0);
 	float k5 = 1.0 - smoothstep(0.12, 0.6, fp * 1.43 * 4.0);
+	// and the fine octaves leave the mid-distance entirely (no grainy, shimmering ripples there)
+	float kd = 1.0 - smoothstep(70.0, 280.0, dist);
+	k3 *= kd; k4 *= kd; k5 *= kd; k2 *= 1.0 - 0.6 * smoothstep(150.0, 600.0, dist);
 	vec2 n = (w1 * 0.45 + w2 * 0.4 * k2) * (0.4 + 0.6 * fade) * mix(1.0, 0.62, nearF) + (w3 * 0.35 * fade * k3 + w4 * 0.24 * fade * fade * k4) * gust + w5 * 0.2 * nearF * gust * k5;
 	// far water calms toward a glossy mirror (reflections stay coherent, no glitter noise)
 	n *= uChop * mix(1.0, 0.45, vPond) * mix(0.85, 1.1, patchy) * mix(1.0, 0.32, smoothstep(25.0, 220.0, dist));
@@ -210,8 +216,8 @@ vec4 traceSSR(vec3 wpos, vec3 R) {
 			}
 			vec4 cb = uProj * vec4(b, 1.0);
 			vec2 hit = cb.xy / cb.w * 0.5 + 0.5;
-			vec2 e = smoothstep(0.0, 0.08, hit) * smoothstep(1.0, 0.92, hit);
-			float conf = e.x * e.y * (1.0 - float(i) / float(SSR_STEPS) * 0.5);
+			vec2 e = smoothstep(0.0, 0.08, hit) * smoothstep(vec2(1.0), vec2(0.92, 0.78), hit);
+			float conf = e.x * e.y * (1.0 - smoothstep(0.5, 1.0, float(i) / float(SSR_STEPS)));
 			gSsrHit = hit;
 			return vec4(texture2D(tScene, hit).rgb, conf);
 		}
@@ -281,8 +287,8 @@ void main() {
 	vec3 H = normalize(uSunDir + V);
 	float NdH = max(dot(N, H), 0.0);
 	// (the lobe widens and dims with the pixel footprint: a soft glitter path, never sparkle noise)
-	float shin = 1200.0 / (1.0 + fp * 50.0);
-	float spec = (pow(NdH, shin) * 60.0 * (shin / 1200.0) + pow(NdH, 180.0) * 2.4) / (1.0 + fp * 3.0);
+	float shin = 1200.0 / (1.0 + fp * 120.0);
+	float spec = (pow(NdH, shin) * 60.0 * (shin / 1200.0) + pow(NdH, 180.0) * 2.4) / (1.0 + fp * 6.0);
 	vec3 glitter = uSunColor * spec * (1.0 - ssrA) * step(0.0, uSunDir.y + 0.02);
 
 	vec3 col = mix(under, refl, F) + glitter;
@@ -309,7 +315,7 @@ void main() {
 		float integ = abs(k) > 1e-3 ? (1.0 - exp(-k)) / k : 1.0 - 0.5 * k;
 		float od = fogDensity * exp(-fb * h0) * fdist * integ;
 		float ff = (1.0 - exp(-od)) * (wfbFogParams.w > 0.0 ? wfbFogParams.w : 1.0);
-		float hz = 0.3 * (1.0 - exp(-max(dist - 100.0, 0.0) / 320.0)) * min(fogDensity * 3000.0, 3.0);
+		float hz = 0.36 * (1.0 - exp(-max(dist - 60.0, 0.0) / 280.0)) * min(fogDensity * 3000.0, 3.0);
 		ff = 1.0 - (1.0 - ff) * (1.0 - hz);
 		ff = max(ff, smoothstep(700.0, 3200.0, dist) * 0.8);
 		float fmu = max(dot(rd, wfbFogSunDir), 0.0);

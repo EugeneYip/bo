@@ -98,7 +98,7 @@ material.clearcoat *= mix(1.0, smoothstep(0.06, 0.4, max(sampledDiffuseColor.r, 
 material.clearcoatRoughness = clamp(material.clearcoatRoughness + dirtMask * 0.3 + pAge * 0.07, 0.0, 1.0);
 material.clearcoat *= 1.0 - pAge * 0.25;
 // art-directed coat: a little more facing reflectance than a bare 1.5 IOR so the sky reads on roofs
-material.clearcoatF0 = vec3(0.065);
+material.clearcoatF0 = vec3(0.075);
 #endif`],
           // sun glints: cap the direct specular lobes (clear coat + base) below the bloom threshold so a
           // car in direct sun reads glossy without blowing out into a glare blob
@@ -145,7 +145,7 @@ material.clearcoatF0 = vec3(0.065);
     uGlassZen: { value: new THREE.Color(0.3, 0.45, 0.75) },
     uGlassGnd: { value: new THREE.Color(0.06, 0.06, 0.06) },
   };
-  mats.glass = new THREE.MeshStandardMaterial({ color: 0x06090c, roughness: 0.04, metalness: 0.0, transparent: true, opacity: 0.62, envMapIntensity: 1.2, side: THREE.DoubleSide });
+  mats.glass = new THREE.MeshStandardMaterial({ color: 0x0a0e12, roughness: 0.03, metalness: 0.0, transparent: true, opacity: 0.46, envMapIntensity: 1.6, side: THREE.DoubleSide });
   mats.glass.onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, mats.glassUniforms);
     inject(sh, {
@@ -251,7 +251,7 @@ if (vFade > 0.001 && fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.067110
   mats.lights.customProgramCacheKey = () => 'veh-lights';
 
   // ---- far LOD: vertex colours; pure-white vertices take the instance paint
-  mats.lod1 = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.3, metalness: 0.1, envMapIntensity: 1.0 });
+  mats.lod1 = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.22, metalness: 0.0, envMapIntensity: 1.25 });
   mats.lod1.onBeforeCompile = (sh) => {
     inject(sh, {
       vsHead: 'attribute vec4 aPaint;\nattribute vec4 aMisc;\nvarying vec4 vPaint;\nvarying float vFade;\n',
@@ -340,7 +340,8 @@ export function createVehicleEnv(ctx, materials) {
     const r = 55 + rnd() * 70;
     const w = 12 + rnd() * 22;
     const da = w / r;
-    const h = r * Math.tan((4 + rnd() * rnd() * 34) * (Math.PI / 180));
+    // mostly low: the band of sky above ~15 degrees is what a roof or hood reflects in daylight
+    const h = r * Math.tan((3 + rnd() * rnd() * 22) * (Math.PI / 180));
     const box = new THREE.BoxGeometry(w, h, 12);
     // uv.y in metres/3 so the window grid keeps a floor height; uv.x per 3 m bay
     const uv = box.attributes.uv;
@@ -387,7 +388,7 @@ export function createVehicleEnv(ctx, materials) {
     if (s?.sunColor) _sun.copy(s.sunColor).multiplyScalar(Math.max(0, sd.y) * 0.08);
     else _sun.setRGB(0, 0, 0);
     // dark silhouettes against a bright sky: the contrast is what makes a clear coat read as gloss
-    facadeMat.color.copy(_c).multiplyScalar(0.2).add(_sun.multiplyScalar(0.6));
+    facadeMat.color.copy(_c).multiplyScalar(0.3).add(_sun.multiplyScalar(0.6));
     groundMat.color.copy(_c).multiplyScalar(0.05).add(_sun.multiplyScalar(0.25));
     litMat.color.setRGB(0.9, 0.7, 0.45).multiplyScalar(THREE.MathUtils.smoothstep(1 - day, 0.25, 0.8));
     const prevAuto = renderer.shadowMap.autoUpdate;
