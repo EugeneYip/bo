@@ -1,0 +1,4349 @@
+{
+ "meta": {
+  "mode": "full",
+  "quick": false,
+  "quality": "high",
+  "step": 2,
+  "edges": null,
+  "passes": {
+   "surface": true,
+   "colliders": true,
+   "visual": true,
+   "extras": true,
+   "bridges": true
+  },
+  "loadMs": 68256,
+  "top": 40,
+  "date": "2026-12-07T15:38:00.038Z",
+  "commit": "58df563 (main) + QA tools",
+  "errors": []
+ },
+ "counts": {
+  "lanes": 2401,
+  "connectors": 1555,
+  "samples": 71304,
+  "km": 142.5,
+  "colliders": 9590,
+  "trisScanned": 2510039,
+  "trisTested": 79126
+ },
+ "timing": {
+  "sample": 290,
+  "physics": 376,
+  "surface": 13,
+  "visual": 1184,
+  "extras": 4,
+  "bridges": 1
+ },
+ "bridges": [
+  {
+   "edge": 132,
+   "name": "Harvard Bridge",
+   "deck": 7,
+   "structure": null,
+   "length": 412,
+   "maxRampSlope": 0.06,
+   "ends": [
+    {
+     "node": 39,
+     "x": -1194.6,
+     "z": -234.5,
+     "deckLaneY": 0,
+     "surfBefore": 0,
+     "surfAfter": 0.01,
+     "surfAt": 0,
+     "step": 0.01,
+     "approach": [
+      "Storrow Drive",
+      "Storrow Drive",
+      "Massachusetts Avenue"
+     ],
+     "setback": 22.1,
+     "laneEnd": {
+      "x": -1200,
+      "z": -235.8
+     }
+    },
+    {
+     "node": 40,
+     "x": -1105.4,
+     "z": -591.1,
+     "deckLaneY": 0,
+     "surfBefore": 0,
+     "surfAfter": 0.01,
+     "surfAt": 0,
+     "step": 0.01,
+     "approach": [
+      "Memorial Drive",
+      "Memorial Drive",
+      "Massachusetts Avenue"
+     ],
+     "setback": 22.3,
+     "laneEnd": {
+      "x": -1110.8,
+      "z": -592.4
+     }
+    }
+   ]
+  },
+  {
+   "edge": 164,
+   "name": "Longfellow Bridge",
+   "deck": 9,
+   "structure": null,
+   "length": 391.2,
+   "maxRampSlope": 0.07,
+   "ends": [
+    {
+     "node": 47,
+     "x": -235.7,
+     "z": -381.4,
+     "deckLaneY": 0,
+     "surfBefore": 0,
+     "surfAfter": 0,
+     "surfAt": 0,
+     "step": 0,
+     "approach": [
+      "Storrow Drive",
+      "Storrow Drive",
+      "Charles Street",
+      "Cambridge Street"
+     ],
+     "setback": 28.4,
+     "laneEnd": {
+      "x": -239.5,
+      "z": -377.4
+     }
+    },
+    {
+     "node": 60,
+     "x": -485.9,
+     "z": -616.8,
+     "deckLaneY": 0,
+     "surfBefore": 0,
+     "surfAfter": 0,
+     "surfAt": 0,
+     "step": 0,
+     "approach": [
+      "Memorial Drive",
+      "Land Boulevard",
+      "Main Street"
+     ],
+     "setback": 19.3,
+     "laneEnd": {
+      "x": -489.7,
+      "z": -612.7
+     }
+    }
+   ]
+  },
+  {
+   "edge": 171,
+   "name": "Leonard P. Zakim Bridge",
+   "deck": 9,
+   "structure": null,
+   "length": 639.3,
+   "maxRampSlope": 0.06,
+   "ends": [
+    {
+     "node": 59,
+     "x": 180.9,
+     "z": -350.5,
+     "deckLaneY": 0,
+     "surfBefore": 0,
+     "surfAfter": 0,
+     "surfAt": 0,
+     "step": 0,
+     "approach": [
+      "Bowdoin Street",
+      "Cambridge Street",
+      "Cambridge Street"
+     ],
+     "setback": 15,
+     "laneEnd": {
+      "x": 171.6,
+      "z": -351.1
+     }
+    },
+    {
+     "node": 67,
+     "x": 112.2,
+     "z": -928.4,
+     "deckLaneY": 0,
+     "surfBefore": 0,
+     "surfAfter": 0,
+     "surfAt": 0,
+     "step": 0,
+     "approach": [
+      "Land Boulevard",
+      "Rutherford Avenue"
+     ],
+     "setback": 2.7,
+     "laneEnd": {
+      "x": 106.6,
+      "z": -921
+     }
+    }
+   ]
+  },
+  {
+   "edge": 174,
+   "name": "Charlestown Bridge",
+   "deck": 8,
+   "structure": null,
+   "length": 308,
+   "maxRampSlope": 0.08,
+   "ends": [
+    {
+     "node": 68,
+     "x": 497,
+     "z": -640,
+     "deckLaneY": 0,
+     "surfBefore": 0,
+     "surfAfter": 0.01,
+     "surfAt": 0,
+     "step": 0.01,
+     "approach": [
+      "North Washington Street"
+     ],
+     "setback": 0,
+     "laneEnd": {
+      "x": 491.5,
+      "z": -640.8
+     }
+    },
+    {
+     "node": 69,
+     "x": 336.5,
+     "z": -820,
+     "deckLaneY": 0,
+     "surfBefore": 0,
+     "surfAfter": 0.01,
+     "surfAt": 0,
+     "step": 0.01,
+     "approach": [
+      "Water Street",
+      "Main Street"
+     ],
+     "setback": 44.3,
+     "laneEnd": {
+      "x": 333.4,
+      "z": -815.4
+     }
+    }
+   ]
+  },
+  {
+   "edge": 188,
+   "name": "Summer Street Bridge",
+   "deck": 0,
+   "structure": null,
+   "length": 67.5,
+   "maxRampSlope": 0,
+   "ends": [
+    {
+     "node": 74,
+     "x": 882,
+     "z": 200,
+     "deckLaneY": 0,
+     "surfBefore": 0,
+     "surfAfter": 0,
+     "surfAt": 0,
+     "step": 0,
+     "approach": [
+      "Summer Street"
+     ],
+     "setback": 0,
+     "laneEnd": {
+      "x": 883.2,
+      "z": 194.6
+     }
+    },
+    {
+     "node": 75,
+     "x": 948,
+     "z": 214,
+     "deckLaneY": 0,
+     "surfBefore": 0,
+     "surfAfter": 0,
+     "surfAt": 0,
+     "step": 0,
+     "approach": [
+      "Summer Street"
+     ],
+     "setback": 0,
+     "laneEnd": {
+      "x": 949.2,
+      "z": 208.6
+     }
+    }
+   ]
+  },
+  {
+   "edge": 266,
+   "name": "Seaport Boulevard Bridge",
+   "deck": 0,
+   "structure": null,
+   "length": 69.2,
+   "maxRampSlope": 0,
+   "ends": [
+    {
+     "node": 109,
+     "x": 880,
+     "z": 62,
+     "deckLaneY": 0,
+     "surfBefore": 0,
+     "surfAfter": 0,
+     "surfAt": 0,
+     "step": 0,
+     "approach": [
+      "Seaport Boulevard"
+     ],
+     "setback": 0,
+     "laneEnd": {
+      "x": 881,
+      "z": 56.5
+     }
+    },
+    {
+     "node": 110,
+     "x": 948,
+     "z": 75,
+     "deckLaneY": 0,
+     "surfBefore": 0,
+     "surfAfter": 0,
+     "surfAt": 0,
+     "step": 0,
+     "approach": [
+      "Seaport Boulevard"
+     ],
+     "setback": 0,
+     "laneEnd": {
+      "x": 949,
+      "z": 69.5
+     }
+    }
+   ]
+  },
+  {
+   "edge": 271,
+   "name": "Congress Street Bridge",
+   "deck": 0,
+   "structure": null,
+   "length": 67.9,
+   "maxRampSlope": 0,
+   "ends": [
+    {
+     "node": 113,
+     "x": 882,
+     "z": 128,
+     "deckLaneY": 0,
+     "surfBefore": 0,
+     "surfAfter": 0,
+     "surfAt": 0,
+     "step": 0,
+     "approach": [
+      "Congress Street"
+     ],
+     "setback": 0,
+     "laneEnd": {
+      "x": 883,
+      "z": 123.9
+     }
+    },
+    {
+     "node": 114,
+     "x": 948,
+     "z": 144,
+     "deckLaneY": 0,
+     "surfBefore": 0,
+     "surfAfter": 0,
+     "surfAt": 0,
+     "step": 0,
+     "approach": [
+      "Congress Street"
+     ],
+     "setback": 0,
+     "laneEnd": {
+      "x": 949,
+      "z": 139.9
+     }
+    }
+   ]
+  }
+ ],
+ "defects": [
+  {
+   "kind": "surface-curb",
+   "severity": "minor",
+   "owner": "layout",
+   "note": null,
+   "what": "street trimesh (curbs, sidewalks, medians, barriers, walls)",
+   "at": {
+    "x": 702.9,
+    "z": 172.8
+   },
+   "samples": 24,
+   "value": 0.15,
+   "roads": [
+    "junction 73: Essex Street -> Atlantic Avenue (right)",
+    "junction 73: Summer Street -> Atlantic Avenue (right)",
+    "junction 73: Atlantic Avenue -> Essex Street (left)"
+   ],
+   "onlyJunctionConnectors": true,
+   "bbox": {
+    "minX": 692.1,
+    "maxX": 709.3,
+    "minZ": 167,
+    "maxZ": 178.9
+   },
+   "surfaceColliders": [
+    {
+     "handle": 5e-324,
+     "phase": "layout",
+     "seq": 1,
+     "shape": "trimesh",
+     "group": "STATIC",
+     "x": 0,
+     "y": 0,
+     "z": 0,
+     "owner": "layout",
+     "what": "street trimesh (curbs, sidewalks, medians, barriers, walls)"
+    }
+   ],
+   "examples": [
+    {
+     "lane": 1388,
+     "edge": null,
+     "junction": 73,
+     "road": "junction 73: Essex Street -> Atlantic Avenue (right)",
+     "s": 10.1,
+     "x": 692.1,
+     "z": 167,
+     "yE": 0,
+     "yS": 0.15,
+     "bridge": false,
+     "connector": true,
+     "val": 0.15
+    },
+    {
+     "lane": 1388,
+     "edge": null,
+     "junction": 73,
+     "road": "junction 73: Essex Street -> Atlantic Avenue (right)",
+     "s": 12.1,
+     "x": 693.7,
+     "z": 168.2,
+     "yE": 0,
+     "yS": 0.15,
+     "bridge": false,
+     "connector": true,
+     "val": 0.15
+    },
+    {
+     "lane": 1388,
+     "edge": null,
+     "junction": 73,
+     "road": "junction 73: Essex Street -> Atlantic Avenue (right)",
+     "s": 14.2,
+     "x": 695.3,
+     "z": 169.4,
+     "yE": 0,
+     "yS": 0.15,
+     "bridge": false,
+     "connector": true,
+     "val": 0.15
+    },
+    {
+     "lane": 1388,
+     "edge": null,
+     "junction": 73,
+     "road": "junction 73: Essex Street -> Atlantic Avenue (right)",
+     "s": 16.2,
+     "x": 697,
+     "z": 170.6,
+     "yE": 0,
+     "yS": 0.15,
+     "bridge": false,
+     "connector": true,
+     "val": 0.15
+    }
+   ],
+   "id": 1
+  },
+  {
+   "kind": "surface-curb",
+   "severity": "minor",
+   "owner": "layout",
+   "note": null,
+   "what": "street trimesh (curbs, sidewalks, medians, barriers, walls)",
+   "at": {
+    "x": 707.7,
+    "z": 149.4
+   },
+   "samples": 19,
+   "value": 0.15,
+   "roads": [
+    "junction 73: Summer Street -> Atlantic Avenue (left)",
+    "junction 73: Atlantic Avenue -> Essex Street (right)",
+    "junction 73: Atlantic Avenue -> Summer Street (right)"
+   ],
+   "onlyJunctionConnectors": true,
+   "bbox": {
+    "minX": 699.1,
+    "maxX": 713.6,
+    "minZ": 147.4,
+    "maxZ": 151.8
+   },
+   "surfaceColliders": [
+    {
+     "handle": 5e-324,
+     "phase": "layout",
+     "seq": 1,
+     "shape": "trimesh",
+     "group": "STATIC",
+     "x": 0,
+     "y": 0,
+     "z": 0,
+     "owner": "layout",
+     "what": "street trimesh (curbs, sidewalks, medians, barriers, walls)"
+    }
+   ],
+   "examples": [
+    {
+     "lane": 1389,
+     "edge": null,
+     "junction": 73,
+     "road": "junction 73: Summer Street -> Atlantic Avenue (left)",
+     "s": 15.7,
+     "x": 703,
+     "z": 150.1,
+     "yE": 0,
+     "yS": 0.15,
+     "bridge": false,
+     "connector": true,
+     "val": 0.15
+    },
+    {
+     "lane": 1389,
+     "edge": null,
+     "junction": 73,
+     "road": "junction 73: Summer Street -> Atlantic Avenue (left)",
+     "s": 17.6,
+     "x": 704.9,
+     "z": 150.2,
+     "yE": 0,
+     "yS": 0.15,
+     "bridge": false,
+     "connector": true,
+     "val": 0.15
+    },
+    {
+     "lane": 1389,
+     "edge": null,
+     "junction": 73,
+     "road": "junction 73: Summer Street -> Atlantic Avenue (left)",
+     "s": 19.6,
+     "x": 706.9,
+     "z": 150.2,
+     "yE": 0,
+     "yS": 0.15,
+     "bridge": false,
+     "connector": true,
+     "val": 0.15
+    },
+    {
+     "lane": 1389,
+     "edge": null,
+     "junction": 73,
+     "road": "junction 73: Summer Street -> Atlantic Avenue (left)",
+     "s": 21.6,
+     "x": 708.9,
+     "z": 150.3,
+     "yE": 0,
+     "yS": 0.15,
+     "bridge": false,
+     "connector": true,
+     "val": 0.15
+    }
+   ],
+   "id": 2
+  },
+  {
+   "kind": "surface-curb",
+   "severity": "minor",
+   "owner": "layout",
+   "note": null,
+   "what": "street trimesh (curbs, sidewalks, medians, barriers, walls)",
+   "at": {
+    "x": -1451,
+    "z": -50.5
+   },
+   "samples": 9,
+   "value": 0.15,
+   "roads": [
+    "junction 4: Brookline Avenue -> Beacon Street (right)",
+    "junction 4: Brookline Avenue -> Commonwealth Avenue (right)"
+   ],
+   "onlyJunctionConnectors": true,
+   "bbox": {
+    "minX": -1455.6,
+    "maxX": -1444.9,
+    "minZ": -52.6,
+    "maxZ": -47.8
+   },
+   "surfaceColliders": [
+    {
+     "handle": 5e-324,
+     "phase": "layout",
+     "seq": 1,
+     "shape": "trimesh",
+     "group": "STATIC",
+     "x": 0,
+     "y": 0,
+     "z": 0,
+     "owner": "layout",
+     "what": "street trimesh (curbs, sidewalks, medians, barriers, walls)"
+    }
+   ],
+   "examples": [
+    {
+     "lane": 874,
+     "edge": null,
+     "junction": 4,
+     "road": "junction 4: Brookline Avenue -> Beacon Street (right)",
+     "s": 13.9,
+     "x": -1455.6,
+     "z": -49.2,
+     "yE": 0,
+     "yS": 0.15,
+     "bridge": false,
+     "connector": true,
+     "val": 0.15
+    },
+    {
+     "lane": 874,
+     "edge": null,
+     "junction": 4,
+     "road": "junction 4: Brookline Avenue -> Beacon Street (right)",
+     "s": 15.9,
+     "x": -1454.4,
+     "z": -50.8,
+     "yE": 0,
+     "yS": 0.15,
+     "bridge": false,
+     "connector": true,
+     "val": 0.15
+    },
+    {
+     "lane": 874,
+     "edge": null,
+     "junction": 4,
+     "road": "junction 4: Brookline Avenue -> Beacon Street (right)",
+     "s": 17.8,
+     "x": -1453.3,
+     "z": -52.4,
+     "yE": 0,
+     "yS": 0.15,
+     "bridge": false,
+     "connector": true,
+     "val": 0.15
+    },
+    {
+     "lane": 875,
+     "edge": null,
+     "junction": 4,
+     "road": "junction 4: Brookline Avenue -> Commonwealth Avenue (right)",
+     "s": 14.1,
+     "x": -1453.7,
+     "z": -47.8,
+     "yE": 0,
+     "yS": 0.15,
+     "bridge": false,
+     "connector": true,
+     "val": 0.15
+    }
+   ],
+   "id": 3
+  },
+  {
+   "kind": "surface-curb",
+   "severity": "minor",
+   "owner": "layout",
+   "note": null,
+   "what": "street trimesh (curbs, sidewalks, medians, barriers, walls)",
+   "at": {
+    "x": 686,
+    "z": 154.3
+   },
+   "samples": 9,
+   "value": 0.15,
+   "roads": [
+    "junction 73: Summer Street -> Atlantic Avenue (left)",
+    "junction 73: Summer Street -> Summer Street (straight)",
+    "junction 73: Summer Street -> Atlantic Avenue (right)",
+    "junction 73: Atlantic Avenue -> Essex Street (right)",
+    "junction 73: Summer Street -> Essex Street (straight)",
+    "junction 73: Atlantic Avenue -> Essex Street (left)"
+   ],
+   "onlyJunctionConnectors": true,
+   "bbox": {
+    "minX": 684.4,
+    "maxX": 688.5,
+    "minZ": 149.6,
+    "maxZ": 157.9
+   },
+   "surfaceColliders": [
+    {
+     "handle": 5e-324,
+     "phase": "layout",
+     "seq": 1,
+     "shape": "trimesh",
+     "group": "STATIC",
+     "x": 0,
+     "y": 0,
+     "z": 0,
+     "owner": "layout",
+     "what": "street trimesh (curbs, sidewalks, medians, barriers, walls)"
+    }
+   ],
+   "examples": [
+    {
+     "lane": 1389,
+     "edge": null,
+     "junction": 73,
+     "road": "junction 73: Summer Street -> Atlantic Avenue (left)",
+     "s": 0,
+     "x": 687.3,
+     "z": 149.6,
+     "yE": 0,
+     "yS": 0.15,
+     "bridge": false,
+     "connector": true,
+     "val": 0.15
+    },
+    {
+     "lane": 1390,
+     "edge": null,
+     "junction": 73,
+     "road": "junction 73: Summer Street -> Summer Street (straight)",
+     "s": 0,
+     "x": 687.3,
+     "z": 149.6,
+     "yE": 0,
+     "yS": 0.15,
+     "bridge": false,
+     "connector": true,
+     "val": 0.15
+    },
+    {
+     "lane": 1391,
+     "edge": null,
+     "junction": 73,
+     "road": "junction 73: Summer Street -> Atlantic Avenue (right)",
+     "s": 0,
+     "x": 687.3,
+     "z": 149.6,
+     "yE": 0,
+     "yS": 0.15,
+     "bridge": false,
+     "connector": true,
+     "val": 0.15
+    },
+    {
+     "lane": 1391,
+     "edge": null,
+     "junction": 73,
+     "road": "junction 73: Summer Street -> Atlantic Avenue (right)",
+     "s": 2,
+     "x": 688.5,
+     "z": 151.2,
+     "yE": 0,
+     "yS": 0.15,
+     "bridge": false,
+     "connector": true,
+     "val": 0.15
+    }
+   ],
+   "id": 4
+  },
+  {
+   "kind": "surface-curb",
+   "severity": "minor",
+   "owner": "layout",
+   "note": null,
+   "what": "street trimesh (curbs, sidewalks, medians, barriers, walls)",
+   "at": {
+    "x": -501.5,
+    "z": -641.2
+   },
+   "samples": 8,
+   "value": 0.15,
+   "roads": [
+    "junction 60: Land Boulevard -> Main Street (right)",
+    "junction 60: Land Boulevard -> Memorial Drive (straight)"
+   ],
+   "onlyJunctionConnectors": true,
+   "bbox": {
+    "minX": -506.5,
+    "maxX": -496.6,
+    "minZ": -642.1,
+    "maxZ": -639.2
+   },
+   "surfaceColliders": [
+    {
+     "handle": 5e-324,
+     "phase": "layout",
+     "seq": 1,
+     "shape": "trimesh",
+     "group": "STATIC",
+     "x": 0,
+     "y": 0,
+     "z": 0,
+     "owner": "layout",
+     "what": "street trimesh (curbs, sidewalks, medians, barriers, walls)"
+    }
+   ],
+   "examples": [
+    {
+     "lane": 1286,
+     "edge": null,
+     "junction": 60,
+     "road": "junction 60: Land Boulevard -> Main Street (right)",
+     "s": 13.9,
+     "x": -496.6,
+     "z": -642,
+     "yE": 0,
+     "yS": 0.15,
+     "bridge": false,
+     "connector": true,
+     "val": 0.15
+    },
+    {
+     "lane": 1286,
+     "edge": null,
+     "junction": 60,
+     "road": "junction 60: Land Boulevard -> Main Street (right)",
+     "s": 15.9,
+     "x": -498.6,
+     "z": -641.7,
+     "yE": 0,
+     "yS": 0.15,
+     "bridge": false,
+     "connector": true,
+     "val": 0.15
+    },
+    {
+     "lane": 1286,
+     "edge": null,
+     "junction": 60,
+     "road": "junction 60: Land Boulevard -> Main Street (right)",
+     "s": 17.8,
+     "x": -500.6,
+     "z": -641.7,
+     "yE": 0,
+     "yS": 0.15,
+     "bridge": false,
+     "connector": true,
+     "val": 0.15
+    },
+    {
+     "lane": 1286,
+     "edge": null,
+     "junction": 60,
+     "road": "junction 60: Land Boulevard -> Main Street (right)",
+     "s": 19.8,
+     "x": -502.5,
+     "z": -641.7,
+     "yE": 0,
+     "yS": 0.15,
+     "bridge": false,
+     "connector": true,
+     "val": 0.15
+    }
+   ],
+   "id": 5
+  },
+  {
+   "kind": "surface-curb",
+   "severity": "minor",
+   "owner": "layout",
+   "note": null,
+   "what": "street trimesh (curbs, sidewalks, medians, barriers, walls)",
+   "at": {
+    "x": -1720.1,
+    "z": -62
+   },
+   "samples": 7,
+   "value": 0.15,
+   "roads": [
+    "junction 7: Commonwealth Avenue -> Commonwealth Avenue (uturn)"
+   ],
+   "onlyJunctionConnectors": true,
+   "bbox": {
+    "minX": -1720.3,
+    "maxX": -1719.8,
+    "minZ": -67.8,
+    "maxZ": -56.1
+   },
+   "surfaceColliders": [
+    {
+     "handle": 5e-324,
+     "phase": "layout",
+     "seq": 1,
+     "shape": "trimesh",
+     "group": "STATIC",
+     "x": 0,
+     "y": 0,
+     "z": 0,
+     "owner": "layout",
+     "what": "street trimesh (curbs, sidewalks, medians, barriers, walls)"
+    }
+   ],
+   "examples": [
+    {
+     "lane": 894,
+     "edge": null,
+     "junction": 7,
+     "road": "junction 7: Commonwealth Avenue -> Commonwealth Avenue (uturn)",
+     "s": 0,
+     "x": -1720.3,
+     "z": -67.8,
+     "yE": 0,
+     "yS": 0.13,
+     "bridge": false,
+     "connector": true,
+     "val": 0.13
+    },
+    {
+     "lane": 894,
+     "edge": null,
+     "junction": 7,
+     "road": "junction 7: Commonwealth Avenue -> Commonwealth Avenue (uturn)",
+     "s": 2,
+     "x": -1720.3,
+     "z": -65.9,
+     "yE": 0,
+     "yS": 0.13,
+     "bridge": false,
+     "connector": true,
+     "val": 0.13
+    },
+    {
+     "lane": 894,
+     "edge": null,
+     "junction": 7,
+     "road": "junction 7: Commonwealth Avenue -> Commonwealth Avenue (uturn)",
+     "s": 3.9,
+     "x": -1720.2,
+     "z": -63.9,
+     "yE": 0,
+     "yS": 0.15,
+     "bridge": false,
+     "connector": true,
+     "val": 0.15
+    },
+    {
+     "lane": 894,
+     "edge": null,
+     "junction": 7,
+     "road": "junction 7: Commonwealth Avenue -> Commonwealth Avenue (uturn)",
+     "s": 5.9,
+     "x": -1720.1,
+     "z": -62,
+     "yE": 0,
+     "yS": 0.15,
+     "bridge": false,
+     "connector": true,
+     "val": 0.15
+    }
+   ],
+   "id": 6
+  },
+  {
+   "kind": "surface-curb",
+   "severity": "minor",
+   "owner": "layout",
+   "note": null,
+   "what": "street trimesh (curbs, sidewalks, medians, barriers, walls)",
+   "at": {
+    "x": -197.5,
+    "z": -368.6
+   },
+   "samples": 7,
+   "value": 0.15,
+   "roads": [
+    "junction 47: Cambridge Street -> Longfellow Bridge (straight)",
+    "junction 47: Cambridge Street -> Storrow Drive (right)"
+   ],
+   "onlyJunctionConnectors": true,
+   "bbox": {
+    "minX": -199.9,
+    "maxX": -193.9,
+    "minZ": -370.8,
+    "maxZ": -366.7
+   },
+   "surfaceColliders": [
+    {
+     "handle": 5e-324,
+     "phase": "layout",
+     "seq": 1,
+     "shape": "trimesh",
+     "group": "STATIC",
+     "x": 0,
+     "y": 0,
+     "z": 0,
+     "owner": "layout",
+     "what": "street trimesh (curbs, sidewalks, medians, barriers, walls)"
+    }
+   ],
+   "examples": [
+    {
+     "lane": 1196,
+     "edge": null,
+     "junction": 47,
+     "road": "junction 47: Cambridge Street -> Longfellow Bridge (straight)",
+     "s": 10.1,
+     "x": -193.9,
+     "z": -366.7,
+     "yE": 0,
+     "yS": 0.15,
+     "bridge": false,
+     "connector": true,
+     "val": 0.15
+    },
+    {
+     "lane": 1196,
+     "edge": null,
+     "junction": 47,
+     "road": "junction 47: Cambridge Street -> Longfellow Bridge (straight)",
+     "s": 12.1,
+     "x": -195.7,
+     "z": -367.6,
+     "yE": 0,
+     "yS": 0.15,
+     "bridge": false,
+     "connector": true,
+     "val": 0.15
+    },
+    {
+     "lane": 1196,
+     "edge": null,
+     "junction": 47,
+     "road": "junction 47: Cambridge Street -> Longfellow Bridge (straight)",
+     "s": 14.1,
+     "x": -197.5,
+     "z": -368.5,
+     "yE": 0,
+     "yS": 0.15,
+     "bridge": false,
+     "connector": true,
+     "val": 0.15
+    },
+    {
+     "lane": 1196,
+     "edge": null,
+     "junction": 47,
+     "road": "junction 47: Cambridge Street -> Longfellow Bridge (straight)",
+     "s": 16.1,
+     "x": -199.3,
+     "z": -369.4,
+     "yE": 0,
+     "yS": 0.14,
+     "bridge": false,
+     "connector": true,
+     "val": 0.14
+    }
+   ],
+   "id": 7
+  },
+  {
+   "kind": "surface-curb",
+   "severity": "minor",
+   "owner": "layout",
+   "note": null,
+   "what": "street trimesh (curbs, sidewalks, medians, barriers, walls)",
+   "at": {
+    "x": 678.7,
+    "z": 150.4
+   },
+   "samples": 7,
+   "value": 0.15,
+   "roads": [
+    "junction 177: Summer Street -> Surface Road (right)",
+    "junction 177: Surface Road -> Surface Road (straight)",
+    "junction 177: Summer Street -> Surface Road (left)",
+    "junction 177: Surface Road -> Summer Street (left)",
+    "junction 177: Surface Road -> Summer Street (right)"
+   ],
+   "onlyJunctionConnectors": true,
+   "bbox": {
+    "minX": 676.7,
+    "maxX": 681.8,
+    "minZ": 149.9,
+    "maxZ": 150.9
+   },
+   "surfaceColliders": [
+    {
+     "handle": 5e-324,
+     "phase": "layout",
+     "seq": 1,
+     "shape": "trimesh",
+     "group": "STATIC",
+     "x": 0,
+     "y": 0,
+     "z": 0,
+     "owner": "layout",
+     "what": "street trimesh (curbs, sidewalks, medians, barriers, walls)"
+    }
+   ],
+   "examples": [
+    {
+     "lane": 2155,
+     "edge": null,
+     "junction": 177,
+     "road": "junction 177: Summer Street -> Surface Road (right)",
+     "s": 13,
+     "x": 676.7,
+     "z": 149.9,
+     "yE": 0,
+     "yS": 0.15,
+     "bridge": false,
+     "connector": true,
+     "val": 0.15
+    },
+    {
+     "lane": 2158,
+     "edge": null,
+     "junction": 177,
+     "road": "junction 177: Surface Road -> Surface Road (straight)",
+     "s": 18.9,
+     "x": 676.7,
+     "z": 149.9,
+     "yE": 0,
+     "yS": 0.15,
+     "bridge": false,
+     "connector": true,
+     "val": 0.15
+    },
+    {
+     "lane": 2161,
+     "edge": null,
+     "junction": 177,
+     "road": "junction 177: Summer Street -> Surface Road (left)",
+     "s": 11.5,
+     "x": 676.7,
+     "z": 149.9,
+     "yE": 0,
+     "yS": 0.15,
+     "bridge": false,
+     "connector": true,
+     "val": 0.15
+    },
+    {
+     "lane": 2162,
+     "edge": null,
+     "junction": 177,
+     "road": "junction 177: Surface Road -> Summer Street (left)",
+     "s": 0,
+     "x": 679.7,
+     "z": 150.9,
+     "yE": 0,
+     "yS": 0.15,
+     "bridge": false,
+     "connector": true,
+     "val": 0.15
+    }
+   ],
+   "id": 8
+  },
+  {
+   "kind": "surface-curb",
+   "severity": "minor",
+   "owner": "layout",
+   "note": null,
+   "what": "street trimesh (curbs, sidewalks, medians, barriers, walls)",
+   "at": {
+    "x": 678.1,
+    "z": 152.1
+   },
+   "samples": 7,
+   "value": 0.15,
+   "roads": [
+    "junction 178: Essex Street -> Surface Road (left)",
+    "junction 178: Surface Road -> Essex Street (right)",
+    "junction 178: Surface Road -> Essex Street (left)",
+    "junction 178: Surface Road -> Surface Road (straight)",
+    "junction 178: Essex Street -> Surface Road (right)"
+   ],
+   "onlyJunctionConnectors": true,
+   "bbox": {
+    "minX": 676.2,
+    "maxX": 680.5,
+    "minZ": 151.3,
+    "maxZ": 154.1
+   },
+   "surfaceColliders": [
+    {
+     "handle": 5e-324,
+     "phase": "layout",
+     "seq": 1,
+     "shape": "trimesh",
+     "group": "STATIC",
+     "x": 0,
+     "y": 0,
+     "z": 0,
+     "owner": "layout",
+     "what": "street trimesh (curbs, sidewalks, medians, barriers, walls)"
+    }
+   ],
+   "examples": [
+    {
+     "lane": 2165,
+     "edge": null,
+     "junction": 178,
+     "road": "junction 178: Essex Street -> Surface Road (left)",
+     "s": 16.3,
+     "x": 679.3,
+     "z": 152.3,
+     "yE": 0,
+     "yS": 0.15,
+     "bridge": false,
+     "connector": true,
+     "val": 0.15
+    },
+    {
+     "lane": 2168,
+     "edge": null,
+     "junction": 178,
+     "road": "junction 178: Surface Road -> Essex Street (right)",
+     "s": 0,
+     "x": 676.2,
+     "z": 151.3,
+     "yE": 0,
+     "yS": 0.15,
+     "bridge": false,
+     "connector": true,
+     "val": 0.15
+    },
+    {
+     "lane": 2169,
+     "edge": null,
+     "junction": 178,
+     "road": "junction 178: Surface Road -> Essex Street (left)",
+     "s": 0,
+     "x": 676.2,
+     "z": 151.3,
+     "yE": 0,
+     "yS": 0.15,
+     "bridge": false,
+     "connector": true,
+     "val": 0.15
+    },
+    {
+     "lane": 2170,
+     "edge": null,
+     "junction": 178,
+     "road": "junction 178: Surface Road -> Surface Road (straight)",
+     "s": 0,
+     "x": 676.2,
+     "z": 151.3,
+     "yE": 0,
+     "yS": 0.15,
+     "bridge": false,
+     "connector": true,
+     "val": 0.15
+    }
+   ],
+   "id": 9
+  },
+  {
+   "kind": "surface-curb",
+   "severity": "minor",
+   "owner": "layout",
+   "note": null,
+   "what": "street trimesh (curbs, sidewalks, medians, barriers, walls)",
+   "at": {
+    "x": -1406.9,
+    "z": -78.7
+   },
+   "samples": 5,
+   "value": 0.17,
+   "roads": [
+    "Commonwealth Avenue"
+   ],
+   "onlyJunctionConnectors": false,
+   "bbox": {
+    "minX": -1408.6,
+    "maxX": -1404.4,
+    "minZ": -80.2,
+    "maxZ": -76.5
+   },
+   "surfaceColliders": [
+    {
+     "handle": 5e-324,
+     "phase": "layout",
+     "seq": 1,
+     "shape": "trimesh",
+     "group": "STATIC",
+     "x": 0,
+     "y": 0,
+     "z": 0,
+     "owner": "layout",
+     "what": "street trimesh (curbs, sidewalks, medians, barriers, walls)"
+    }
+   ],
+   "examples": [
+    {
+     "lane": 68,
+     "edge": 28,
+     "junction": null,
+     "road": "Commonwealth Avenue",
+     "s": 192.2,
+     "x": -1406.6,
+     "z": -76.5,
+     "yE": 0,
+     "yS": 0.15,
+     "bridge": false,
+     "connector": false,
+     "val": 0.15
+    },
+    {
+     "lane": 68,
+     "edge": 28,
+     "junction": null,
+     "road": "Commonwealth Avenue",
+     "s": 194.2,
+     "x": -1408.6,
+     "z": -76.5,
+     "yE": 0,
+     "yS": 0.15,
+     "bridge": false,
+     "connector": false,
+     "val": 0.15
+    },
+    {
+     "lane": 69,
+     "edge": 28,
+     "junction": null,
+     "road": "Commonwealth Avenue",
+     "s": 190.2,
+     "x": -1404.4,
+     "z": -80.1,
+     "yE": 0,
+     "yS": 0.17,
+     "bridge": false,
+     "connector": false,
+     "val": 0.17
+    },
+    {
+     "lane": 69,
+     "edge": 28,
+     "junction": null,
+     "road": "Commonwealth Avenue",
+     "s": 192.2,
+     "x": -1406.4,
+     "z": -80.2,
+     "yE": 0,
+     "yS": 0.15,
+     "bridge": false,
+     "connector": false,
+     "val": 0.15
+    }
+   ],
+   "id": 10
+  },
+  {
+   "kind": "surface-curb",
+   "severity": "minor",
+   "owner": "layout",
+   "note": null,
+   "what": "street trimesh (curbs, sidewalks, medians, barriers, walls)",
+   "at": {
+    "x": -1200,
+    "z": 470
+   },
+   "samples": 4,
+   "value": 0.13,
+   "roads": [
+    "Massachusetts Avenue"
+   ],
+   "onlyJunctionConnectors": false,
+   "bbox": {
+    "minX": -1205.5,
+    "maxX": -1194.4,
+    "minZ": 470,
+    "maxZ": 470
+   },
+   "surfaceColliders": [
+    {
+     "handle": 5e-324,
+     "phase": "layout",
+     "seq": 1,
+     "shape": "trimesh",
+     "group": "STATIC",
+     "x": 0,
+     "y": 0,
+     "z": 0,
+     "owner": "layout",
+     "what": "street trimesh (curbs, sidewalks, medians, barriers, walls)"
+    }
+   ],
+   "examples": [
+    {
+     "lane": 346,
+     "edge": 124,
+     "junction": null,
+     "road": "Massachusetts Avenue",
+     "s": 0,
+     "x": -1198.1,
+     "z": 470,
+     "yE": 0,
+     "yS": 0.13,
+     "bridge": false,
+     "connector": false,
+     "val": 0.13
+    },
+    {
+     "lane": 347,
+     "edge": 124,
+     "junction": null,
+     "road": "Massachusetts Avenue",
+     "s": 0,
+     "x": -1194.4,
+     "z": 470,
+     "yE": 0,
+     "yS": 0.13,
+     "bridge": false,
+     "connector": false,
+     "val": 0.13
+    },
+    {
+     "lane": 348,
+     "edge": 124,
+     "junction": null,
+     "road": "Massachusetts Avenue",
+     "s": 37.3,
+     "x": -1201.8,
+     "z": 470,
+     "yE": 0,
+     "yS": 0.13,
+     "bridge": false,
+     "connector": false,
+     "val": 0.13
+    },
+    {
+     "lane": 349,
+     "edge": 124,
+     "junction": null,
+     "road": "Massachusetts Avenue",
+     "s": 37.3,
+     "x": -1205.5,
+     "z": 470,
+     "yE": 0,
+     "yS": 0.13,
+     "bridge": false,
+     "connector": false,
+     "val": 0.13
+    }
+   ],
+   "id": 11
+  },
+  {
+   "kind": "surface-curb",
+   "severity": "minor",
+   "owner": "layout",
+   "note": null,
+   "what": "street trimesh (curbs, sidewalks, medians, barriers, walls)",
+   "at": {
+    "x": 678,
+    "z": 151.1
+   },
+   "samples": 4,
+   "value": 0.15,
+   "roads": [
+    "Surface Road"
+   ],
+   "onlyJunctionConnectors": false,
+   "bbox": {
+    "minX": 676.2,
+    "maxX": 679.7,
+    "minZ": 149.9,
+    "maxZ": 152.3
+   },
+   "surfaceColliders": [
+    {
+     "handle": 5e-324,
+     "phase": "layout",
+     "seq": 1,
+     "shape": "trimesh",
+     "group": "STATIC",
+     "x": 0,
+     "y": 0,
+     "z": 0,
+     "owner": "layout",
+     "what": "street trimesh (curbs, sidewalks, medians, barriers, walls)"
+    }
+   ],
+   "examples": [
+    {
+     "lane": 630,
+     "edge": 221,
+     "junction": null,
+     "road": "Surface Road",
+     "s": 0,
+     "x": 679.3,
+     "z": 152.3,
+     "yE": 0,
+     "yS": 0.15,
+     "bridge": false,
+     "connector": false,
+     "val": 0.15
+    },
+    {
+     "lane": 630,
+     "edge": 221,
+     "junction": null,
+     "road": "Surface Road",
+     "s": 1.5,
+     "x": 679.7,
+     "z": 150.9,
+     "yE": 0,
+     "yS": 0.15,
+     "bridge": false,
+     "connector": false,
+     "val": 0.15
+    },
+    {
+     "lane": 631,
+     "edge": 221,
+     "junction": null,
+     "road": "Surface Road",
+     "s": 0,
+     "x": 676.7,
+     "z": 149.9,
+     "yE": 0,
+     "yS": 0.15,
+     "bridge": false,
+     "connector": false,
+     "val": 0.15
+    },
+    {
+     "lane": 631,
+     "edge": 221,
+     "junction": null,
+     "road": "Surface Road",
+     "s": 1.5,
+     "x": 676.2,
+     "z": 151.3,
+     "yE": 0,
+     "yS": 0.15,
+     "bridge": false,
+     "connector": false,
+     "val": 0.15
+    }
+   ],
+   "id": 12
+  },
+  {
+   "kind": "surface-curb",
+   "severity": "minor",
+   "owner": "layout",
+   "note": null,
+   "what": "street trimesh (curbs, sidewalks, medians, barriers, walls)",
+   "at": {
+    "x": -1200,
+    "z": 470
+   },
+   "samples": 3,
+   "value": 0.13,
+   "roads": [
+    "junction 38: Massachusetts Avenue -> Massachusetts Avenue (uturn)"
+   ],
+   "onlyJunctionConnectors": true,
+   "bbox": {
+    "minX": -1201.8,
+    "maxX": -1198.1,
+    "minZ": 470,
+    "maxZ": 470
+   },
+   "surfaceColliders": [
+    {
+     "handle": 5e-324,
+     "phase": "layout",
+     "seq": 1,
+     "shape": "trimesh",
+     "group": "STATIC",
+     "x": 0,
+     "y": 0,
+     "z": 0,
+     "owner": "layout",
+     "what": "street trimesh (curbs, sidewalks, medians, barriers, walls)"
+    }
+   ],
+   "examples": [
+    {
+     "lane": 1114,
+     "edge": null,
+     "junction": 38,
+     "road": "junction 38: Massachusetts Avenue -> Massachusetts Avenue (uturn)",
+     "s": 0,
+     "x": -1201.8,
+     "z": 470,
+     "yE": 0,
+     "yS": 0.13,
+     "bridge": false,
+     "connector": true,
+     "val": 0.13
+    },
+    {
+     "lane": 1114,
+     "edge": null,
+     "junction": 38,
+     "road": "junction 38: Massachusetts Avenue -> Massachusetts Avenue (uturn)",
+     "s": 1.8,
+     "x": -1200,
+     "z": 470,
+     "yE": 0,
+     "yS": 0.13,
+     "bridge": false,
+     "connector": true,
+     "val": 0.13
+    },
+    {
+     "lane": 1114,
+     "edge": null,
+     "junction": 38,
+     "road": "junction 38: Massachusetts Avenue -> Massachusetts Avenue (uturn)",
+     "s": 3.7,
+     "x": -1198.1,
+     "z": 470,
+     "yE": 0,
+     "yS": 0.13,
+     "bridge": false,
+     "connector": true,
+     "val": 0.13
+    }
+   ],
+   "id": 13
+  },
+  {
+   "kind": "surface-curb",
+   "severity": "minor",
+   "owner": "layout",
+   "note": null,
+   "what": "street trimesh (curbs, sidewalks, medians, barriers, walls)",
+   "at": {
+    "x": -232.1,
+    "z": -356.5
+   },
+   "samples": 3,
+   "value": 0.15,
+   "roads": [
+    "junction 47: Longfellow Bridge -> Storrow Drive (right)"
+   ],
+   "onlyJunctionConnectors": true,
+   "bbox": {
+    "minX": -232.8,
+    "maxX": -231.4,
+    "minZ": -358.4,
+    "maxZ": -354.6
+   },
+   "surfaceColliders": [
+    {
+     "handle": 5e-324,
+     "phase": "layout",
+     "seq": 1,
+     "shape": "trimesh",
+     "group": "STATIC",
+     "x": 0,
+     "y": 0,
+     "z": 0,
+     "owner": "layout",
+     "what": "street trimesh (curbs, sidewalks, medians, barriers, walls)"
+    }
+   ],
+   "examples": [
+    {
+     "lane": 1189,
+     "edge": null,
+     "junction": 47,
+     "road": "junction 47: Longfellow Bridge -> Storrow Drive (right)",
+     "s": 20.1,
+     "x": -232.8,
+     "z": -358.4,
+     "yE": 0,
+     "yS": 0.15,
+     "bridge": false,
+     "connector": true,
+     "val": 0.15
+    },
+    {
+     "lane": 1189,
+     "edge": null,
+     "junction": 47,
+     "road": "junction 47: Longfellow Bridge -> Storrow Drive (right)",
+     "s": 22.1,
+     "x": -232.1,
+     "z": -356.5,
+     "yE": 0,
+     "yS": 0.15,
+     "bridge": false,
+     "connector": true,
+     "val": 0.15
+    },
+    {
+     "lane": 1189,
+     "edge": null,
+     "junction": 47,
+     "road": "junction 47: Longfellow Bridge -> Storrow Drive (right)",
+     "s": 24.1,
+     "x": -231.4,
+     "z": -354.6,
+     "yE": 0,
+     "yS": 0.15,
+     "bridge": false,
+     "connector": true,
+     "val": 0.15
+    }
+   ],
+   "id": 14
+  },
+  {
+   "kind": "surface-curb",
+   "severity": "minor",
+   "owner": "layout",
+   "note": null,
+   "what": "street trimesh (curbs, sidewalks, medians, barriers, walls)",
+   "at": {
+    "x": 330,
+    "z": 470
+   },
+   "samples": 3,
+   "value": 0.13,
+   "roads": [
+    "junction 70: Washington Street -> Washington Street (uturn)"
+   ],
+   "onlyJunctionConnectors": true,
+   "bbox": {
+    "minX": 328.4,
+    "maxX": 331.6,
+    "minZ": 470,
+    "maxZ": 470
+   },
+   "surfaceColliders": [
+    {
+     "handle": 5e-324,
+     "phase": "layout",
+     "seq": 1,
+     "shape": "trimesh",
+     "group": "STATIC",
+     "x": 0,
+     "y": 0,
+     "z": 0,
+     "owner": "layout",
+     "what": "street trimesh (curbs, sidewalks, medians, barriers, walls)"
+    }
+   ],
+   "examples": [
+    {
+     "lane": 1365,
+     "edge": null,
+     "junction": 70,
+     "road": "junction 70: Washington Street -> Washington Street (uturn)",
+     "s": 0,
+     "x": 328.4,
+     "z": 470,
+     "yE": 0,
+     "yS": 0.13,
+     "bridge": false,
+     "connector": true,
+     "val": 0.13
+    },
+    {
+     "lane": 1365,
+     "edge": null,
+     "junction": 70,
+     "road": "junction 70: Washington Street -> Washington Street (uturn)",
+     "s": 1.6,
+     "x": 330,
+     "z": 470,
+     "yE": 0,
+     "yS": 0.13,
+     "bridge": false,
+     "connector": true,
+     "val": 0.13
+    },
+    {
+     "lane": 1365,
+     "edge": null,
+     "junction": 70,
+     "road": "junction 70: Washington Street -> Washington Street (uturn)",
+     "s": 3.2,
+     "x": 331.6,
+     "z": 470,
+     "yE": 0,
+     "yS": 0.13,
+     "bridge": false,
+     "connector": true,
+     "val": 0.13
+    }
+   ],
+   "id": 15
+  },
+  {
+   "kind": "surface-curb",
+   "severity": "minor",
+   "owner": "layout",
+   "note": null,
+   "what": "street trimesh (curbs, sidewalks, medians, barriers, walls)",
+   "at": {
+    "x": 420,
+    "z": 470
+   },
+   "samples": 3,
+   "value": 0.13,
+   "roads": [
+    "junction 105: Harrison Avenue -> Harrison Avenue (uturn)"
+   ],
+   "onlyJunctionConnectors": true,
+   "bbox": {
+    "minX": 418.4,
+    "maxX": 421.6,
+    "minZ": 470,
+    "maxZ": 470
+   },
+   "surfaceColliders": [
+    {
+     "handle": 5e-324,
+     "phase": "layout",
+     "seq": 1,
+     "shape": "trimesh",
+     "group": "STATIC",
+     "x": 0,
+     "y": 0,
+     "z": 0,
+     "owner": "layout",
+     "what": "street trimesh (curbs, sidewalks, medians, barriers, walls)"
+    }
+   ],
+   "examples": [
+    {
+     "lane": 1598,
+     "edge": null,
+     "junction": 105,
+     "road": "junction 105: Harrison Avenue -> Harrison Avenue (uturn)",
+     "s": 0,
+     "x": 418.4,
+     "z": 470,
+     "yE": 0,
+     "yS": 0.13,
+     "bridge": false,
+     "connector": true,
+     "val": 0.13
+    },
+    {
+     "lane": 1598,
+     "edge": null,
+     "junction": 105,
+     "road": "junction 105: Harrison Avenue -> Harrison Avenue (uturn)",
+     "s": 1.6,
+     "x": 420,
+     "z": 470,
+     "yE": 0,
+     "yS": 0.13,
+     "bridge": false,
+     "connector": true,
+     "val": 0.13
+    },
+    {
+     "lane": 1598,
+     "edge": null,
+     "junction": 105,
+     "road": "junction 105: Harrison Avenue -> Harrison Avenue (uturn)",
+     "s": 3.2,
+     "x": 421.6,
+     "z": 470,
+     "yE": 0,
+     "yS": 0.13,
+     "bridge": false,
+     "connector": true,
+     "val": 0.13
+    }
+   ],
+   "id": 16
+  },
+  {
+   "kind": "surface-curb",
+   "severity": "minor",
+   "owner": "layout",
+   "note": null,
+   "what": "street trimesh (curbs, sidewalks, medians, barriers, walls)",
+   "at": {
+    "x": 1000,
+    "z": 480
+   },
+   "samples": 3,
+   "value": 0.13,
+   "roads": [
+    "junction 118: Boston Wharf Road -> Boston Wharf Road (uturn)"
+   ],
+   "onlyJunctionConnectors": true,
+   "bbox": {
+    "minX": 998.4,
+    "maxX": 1001.6,
+    "minZ": 480,
+    "maxZ": 480
+   },
+   "surfaceColliders": [
+    {
+     "handle": 5e-324,
+     "phase": "layout",
+     "seq": 1,
+     "shape": "trimesh",
+     "group": "STATIC",
+     "x": 0,
+     "y": 0,
+     "z": 0,
+     "owner": "layout",
+     "what": "street trimesh (curbs, sidewalks, medians, barriers, walls)"
+    }
+   ],
+   "examples": [
+    {
+     "lane": 1654,
+     "edge": null,
+     "junction": 118,
+     "road": "junction 118: Boston Wharf Road -> Boston Wharf Road (uturn)",
+     "s": 0,
+     "x": 998.4,
+     "z": 480,
+     "yE": 0,
+     "yS": 0.13,
+     "bridge": false,
+     "connector": true,
+     "val": 0.13
+    },
+    {
+     "lane": 1654,
+     "edge": null,
+     "junction": 118,
+     "road": "junction 118: Boston Wharf Road -> Boston Wharf Road (uturn)",
+     "s": 1.6,
+     "x": 1000,
+     "z": 480,
+     "yE": 0,
+     "yS": 0.13,
+     "bridge": false,
+     "connector": true,
+     "val": 0.13
+    },
+    {
+     "lane": 1654,
+     "edge": null,
+     "junction": 118,
+     "road": "junction 118: Boston Wharf Road -> Boston Wharf Road (uturn)",
+     "s": 3.2,
+     "x": 1001.6,
+     "z": 480,
+     "yE": 0,
+     "yS": 0.13,
+     "bridge": false,
+     "connector": true,
+     "val": 0.13
+    }
+   ],
+   "id": 17
+  },
+  {
+   "kind": "surface-curb",
+   "severity": "minor",
+   "owner": "layout",
+   "note": null,
+   "what": "street trimesh (curbs, sidewalks, medians, barriers, walls)",
+   "at": {
+    "x": 1150,
+    "z": 480
+   },
+   "samples": 3,
+   "value": 0.13,
+   "roads": [
+    "junction 120: D Street -> D Street (uturn)"
+   ],
+   "onlyJunctionConnectors": true,
+   "bbox": {
+    "minX": 1148.4,
+    "maxX": 1151.6,
+    "minZ": 480,
+    "maxZ": 480
+   },
+   "surfaceColliders": [
+    {
+     "handle": 5e-324,
+     "phase": "layout",
+     "seq": 1,
+     "shape": "trimesh",
+     "group": "STATIC",
+     "x": 0,
+     "y": 0,
+     "z": 0,
+     "owner": "layout",
+     "what": "street trimesh (curbs, sidewalks, medians, barriers, walls)"
+    }
+   ],
+   "examples": [
+    {
+     "lane": 1663,
+     "edge": null,
+     "junction": 120,
+     "road": "junction 120: D Street -> D Street (uturn)",
+     "s": 0,
+     "x": 1148.4,
+     "z": 480,
+     "yE": 0,
+     "yS": 0.13,
+     "bridge": false,
+     "connector": true,
+     "val": 0.13
+    },
+    {
+     "lane": 1663,
+     "edge": null,
+     "junction": 120,
+     "road": "junction 120: D Street -> D Street (uturn)",
+     "s": 1.6,
+     "x": 1150,
+     "z": 480,
+     "yE": 0,
+     "yS": 0.13,
+     "bridge": false,
+     "connector": true,
+     "val": 0.13
+    },
+    {
+     "lane": 1663,
+     "edge": null,
+     "junction": 120,
+     "road": "junction 120: D Street -> D Street (uturn)",
+     "s": 3.2,
+     "x": 1151.6,
+     "z": 480,
+     "yE": 0,
+     "yS": 0.13,
+     "bridge": false,
+     "connector": true,
+     "val": 0.13
+    }
+   ],
+   "id": 18
+  },
+  {
+   "kind": "surface-curb",
+   "severity": "minor",
+   "owner": "layout",
+   "note": null,
+   "what": "street trimesh (curbs, sidewalks, medians, barriers, walls)",
+   "at": {
+    "x": -1720.4,
+    "z": -69.7
+   },
+   "samples": 2,
+   "value": 0.13,
+   "roads": [
+    "Commonwealth Avenue"
+   ],
+   "onlyJunctionConnectors": false,
+   "bbox": {
+    "minX": -1720.5,
+    "maxX": -1720.3,
+    "minZ": -71.5,
+    "maxZ": -67.8
+   },
+   "surfaceColliders": [
+    {
+     "handle": 5e-324,
+     "phase": "layout",
+     "seq": 1,
+     "shape": "trimesh",
+     "group": "STATIC",
+     "x": 0,
+     "y": 0,
+     "z": 0,
+     "owner": "layout",
+     "what": "street trimesh (curbs, sidewalks, medians, barriers, walls)"
+    }
+   ],
+   "examples": [
+    {
+     "lane": 64,
+     "edge": 27,
+     "junction": null,
+     "road": "Commonwealth Avenue",
+     "s": 239.1,
+     "x": -1720.3,
+     "z": -67.8,
+     "yE": 0,
+     "yS": 0.13,
+     "bridge": false,
+     "connector": false,
+     "val": 0.13
+    },
+    {
+     "lane": 65,
+     "edge": 27,
+     "junction": null,
+     "road": "Commonwealth Avenue",
+     "s": 239.1,
+     "x": -1720.5,
+     "z": -71.5,
+     "yE": 0,
+     "yS": 0.13,
+     "bridge": false,
+     "connector": false,
+     "val": 0.13
+    }
+   ],
+   "id": 19
+  },
+  {
+   "kind": "surface-curb",
+   "severity": "minor",
+   "owner": "layout",
+   "note": null,
+   "what": "street trimesh (curbs, sidewalks, medians, barriers, walls)",
+   "at": {
+    "x": -750.1,
+    "z": 456.1
+   },
+   "samples": 2,
+   "value": 0.13,
+   "roads": [
+    "Tremont Street"
+   ],
+   "onlyJunctionConnectors": false,
+   "bbox": {
+    "minX": -750.3,
+    "maxX": -749.9,
+    "minZ": 452.5,
+    "maxZ": 459.8
+   },
+   "surfaceColliders": [
+    {
+     "handle": 5e-324,
+     "phase": "layout",
+     "seq": 1,
+     "shape": "trimesh",
+     "group": "STATIC",
+     "x": 0,
+     "y": 0,
+     "z": 0,
+     "owner": "layout",
+     "what": "street trimesh (curbs, sidewalks, medians, barriers, walls)"
+    }
+   ],
+   "examples": [
+    {
+     "lane": 210,
+     "edge": 71,
+     "junction": null,
+     "road": "Tremont Street",
+     "s": 0,
+     "x": -749.9,
+     "z": 459.8,
+     "yE": 0,
+     "yS": 0.13,
+     "bridge": false,
+     "connector": false,
+     "val": 0.13
+    },
+    {
+     "lane": 213,
+     "edge": 71,
+     "junction": null,
+     "road": "Tremont Street",
+     "s": 40.7,
+     "x": -750.3,
+     "z": 452.5,
+     "yE": 0,
+     "yS": 0.13,
+     "bridge": false,
+     "connector": false,
+     "val": 0.13
+    }
+   ],
+   "id": 20
+  },
+  {
+   "kind": "surface-curb",
+   "severity": "minor",
+   "owner": "layout",
+   "note": null,
+   "what": "street trimesh (curbs, sidewalks, medians, barriers, walls)",
+   "at": {
+    "x": -1636.4,
+    "z": 480.8
+   },
+   "samples": 2,
+   "value": 0.13,
+   "roads": [
+    "Brookline Avenue"
+   ],
+   "onlyJunctionConnectors": false,
+   "bbox": {
+    "minX": -1638.2,
+    "maxX": -1634.6,
+    "minZ": 480.4,
+    "maxZ": 481.1
+   },
+   "surfaceColliders": [
+    {
+     "handle": 5e-324,
+     "phase": "layout",
+     "seq": 1,
+     "shape": "trimesh",
+     "group": "STATIC",
+     "x": 0,
+     "y": 0,
+     "z": 0,
+     "owner": "layout",
+     "what": "street trimesh (curbs, sidewalks, medians, barriers, walls)"
+    }
+   ],
+   "examples": [
+    {
+     "lane": 396,
+     "edge": 136,
+     "junction": null,
+     "road": "Brookline Avenue",
+     "s": 0,
+     "x": -1638.2,
+     "z": 480.4,
+     "yE": 0,
+     "yS": 0.13,
+     "bridge": false,
+     "connector": false,
+     "val": 0.13
+    },
+    {
+     "lane": 397,
+     "edge": 136,
+     "junction": null,
+     "road": "Brookline Avenue",
+     "s": 0,
+     "x": -1634.6,
+     "z": 481.1,
+     "yE": 0,
+     "yS": 0.13,
+     "bridge": false,
+     "connector": false,
+     "val": 0.13
+    }
+   ],
+   "id": 21
+  },
+  {
+   "kind": "surface-curb",
+   "severity": "minor",
+   "owner": "layout",
+   "note": null,
+   "what": "street trimesh (curbs, sidewalks, medians, barriers, walls)",
+   "at": {
+    "x": 330,
+    "z": 470
+   },
+   "samples": 2,
+   "value": 0.13,
+   "roads": [
+    "Washington Street"
+   ],
+   "onlyJunctionConnectors": false,
+   "bbox": {
+    "minX": 328.4,
+    "maxX": 331.6,
+    "minZ": 470,
+    "maxZ": 470
+   },
+   "surfaceColliders": [
+    {
+     "handle": 5e-324,
+     "phase": "layout",
+     "seq": 1,
+     "shape": "trimesh",
+     "group": "STATIC",
+     "x": 0,
+     "y": 0,
+     "z": 0,
+     "owner": "layout",
+     "what": "street trimesh (curbs, sidewalks, medians, barriers, walls)"
+    }
+   ],
+   "examples": [
+    {
+     "lane": 500,
+     "edge": 175,
+     "junction": null,
+     "road": "Washington Street",
+     "s": 0,
+     "x": 331.6,
+     "z": 470,
+     "yE": 0,
+     "yS": 0.13,
+     "bridge": false,
+     "connector": false,
+     "val": 0.13
+    },
+    {
+     "lane": 501,
+     "edge": 175,
+     "junction": null,
+     "road": "Washington Street",
+     "s": 128,
+     "x": 328.4,
+     "z": 470,
+     "yE": 0,
+     "yS": 0.13,
+     "bridge": false,
+     "connector": false,
+     "val": 0.13
+    }
+   ],
+   "id": 22
+  },
+  {
+   "kind": "surface-curb",
+   "severity": "minor",
+   "owner": "layout",
+   "note": null,
+   "what": "street trimesh (curbs, sidewalks, medians, barriers, walls)",
+   "at": {
+    "x": 716.4,
+    "z": 470.3
+   },
+   "samples": 2,
+   "value": 0.13,
+   "roads": [
+    "Atlantic Avenue"
+   ],
+   "onlyJunctionConnectors": false,
+   "bbox": {
+    "minX": 714.5,
+    "maxX": 718.2,
+    "minZ": 470.1,
+    "maxZ": 470.4
+   },
+   "surfaceColliders": [
+    {
+     "handle": 5e-324,
+     "phase": "layout",
+     "seq": 1,
+     "shape": "trimesh",
+     "group": "STATIC",
+     "x": 0,
+     "y": 0,
+     "z": 0,
+     "owner": "layout",
+     "what": "street trimesh (curbs, sidewalks, medians, barriers, walls)"
+    }
+   ],
+   "examples": [
+    {
+     "lane": 594,
+     "edge": 210,
+     "junction": null,
+     "road": "Atlantic Avenue",
+     "s": 106.7,
+     "x": 718.2,
+     "z": 470.1,
+     "yE": 0,
+     "yS": 0.13,
+     "bridge": false,
+     "connector": false,
+     "val": 0.13
+    },
+    {
+     "lane": 595,
+     "edge": 210,
+     "junction": null,
+     "road": "Atlantic Avenue",
+     "s": 106.7,
+     "x": 714.5,
+     "z": 470.4,
+     "yE": 0,
+     "yS": 0.13,
+     "bridge": false,
+     "connector": false,
+     "val": 0.13
+    }
+   ],
+   "id": 23
+  },
+  {
+   "kind": "surface-curb",
+   "severity": "minor",
+   "owner": "layout",
+   "note": null,
+   "what": "street trimesh (curbs, sidewalks, medians, barriers, walls)",
+   "at": {
+    "x": 420,
+    "z": 470
+   },
+   "samples": 2,
+   "value": 0.13,
+   "roads": [
+    "Harrison Avenue"
+   ],
+   "onlyJunctionConnectors": false,
+   "bbox": {
+    "minX": 418.4,
+    "maxX": 421.6,
+    "minZ": 470,
+    "maxZ": 470
+   },
+   "surfaceColliders": [
+    {
+     "handle": 5e-324,
+     "phase": "layout",
+     "seq": 1,
+     "shape": "trimesh",
+     "group": "STATIC",
+     "x": 0,
+     "y": 0,
+     "z": 0,
+     "owner": "layout",
+     "what": "street trimesh (curbs, sidewalks, medians, barriers, walls)"
+    }
+   ],
+   "examples": [
+    {
+     "lane": 706,
+     "edge": 259,
+     "junction": null,
+     "road": "Harrison Avenue",
+     "s": 0,
+     "x": 421.6,
+     "z": 470,
+     "yE": 0,
+     "yS": 0.13,
+     "bridge": false,
+     "connector": false,
+     "val": 0.13
+    },
+    {
+     "lane": 707,
+     "edge": 259,
+     "junction": null,
+     "road": "Harrison Avenue",
+     "s": 124,
+     "x": 418.4,
+     "z": 470,
+     "yE": 0,
+     "yS": 0.13,
+     "bridge": false,
+     "connector": false,
+     "val": 0.13
+    }
+   ],
+   "id": 24
+  },
+  {
+   "kind": "surface-curb",
+   "severity": "minor",
+   "owner": "layout",
+   "note": null,
+   "what": "street trimesh (curbs, sidewalks, medians, barriers, walls)",
+   "at": {
+    "x": 1340.3,
+    "z": 168.2
+   },
+   "samples": 2,
+   "value": 0.13,
+   "roads": [
+    "Seaport Boulevard"
+   ],
+   "onlyJunctionConnectors": false,
+   "bbox": {
+    "minX": 1339.6,
+    "maxX": 1341.1,
+    "minZ": 164.6,
+    "maxZ": 171.8
+   },
+   "surfaceColliders": [
+    {
+     "handle": 5e-324,
+     "phase": "layout",
+     "seq": 1,
+     "shape": "trimesh",
+     "group": "STATIC",
+     "x": 0,
+     "y": 0,
+     "z": 0,
+     "owner": "layout",
+     "what": "street trimesh (curbs, sidewalks, medians, barriers, walls)"
+    }
+   ],
+   "examples": [
+    {
+     "lane": 734,
+     "edge": 269,
+     "junction": null,
+     "road": "Seaport Boulevard",
+     "s": 181.1,
+     "x": 1339.6,
+     "z": 171.8,
+     "yE": 0,
+     "yS": 0.13,
+     "bridge": false,
+     "connector": false,
+     "val": 0.13
+    },
+    {
+     "lane": 737,
+     "edge": 269,
+     "junction": null,
+     "road": "Seaport Boulevard",
+     "s": 0,
+     "x": 1341.1,
+     "z": 164.6,
+     "yE": 0,
+     "yS": 0.13,
+     "bridge": false,
+     "connector": false,
+     "val": 0.13
+    }
+   ],
+   "id": 25
+  },
+  {
+   "kind": "surface-curb",
+   "severity": "minor",
+   "owner": "layout",
+   "note": null,
+   "what": "street trimesh (curbs, sidewalks, medians, barriers, walls)",
+   "at": {
+    "x": 1340.3,
+    "z": 298.2
+   },
+   "samples": 2,
+   "value": 0.13,
+   "roads": [
+    "Summer Street"
+   ],
+   "onlyJunctionConnectors": false,
+   "bbox": {
+    "minX": 1339.6,
+    "maxX": 1341.1,
+    "minZ": 294.6,
+    "maxZ": 301.8
+   },
+   "surfaceColliders": [
+    {
+     "handle": 5e-324,
+     "phase": "layout",
+     "seq": 1,
+     "shape": "trimesh",
+     "group": "STATIC",
+     "x": 0,
+     "y": 0,
+     "z": 0,
+     "owner": "layout",
+     "what": "street trimesh (curbs, sidewalks, medians, barriers, walls)"
+    }
+   ],
+   "examples": [
+    {
+     "lane": 758,
+     "edge": 277,
+     "junction": null,
+     "road": "Summer Street",
+     "s": 181.1,
+     "x": 1339.6,
+     "z": 301.8,
+     "yE": 0,
+     "yS": 0.13,
+     "bridge": false,
+     "connector": false,
+     "val": 0.13
+    },
+    {
+     "lane": 761,
+     "edge": 277,
+     "junction": null,
+     "road": "Summer Street",
+     "s": 0,
+     "x": 1341.1,
+     "z": 294.6,
+     "yE": 0,
+     "yS": 0.13,
+     "bridge": false,
+     "connector": false,
+     "val": 0.13
+    }
+   ],
+   "id": 26
+  },
+  {
+   "kind": "surface-curb",
+   "severity": "minor",
+   "owner": "layout",
+   "note": null,
+   "what": "street trimesh (curbs, sidewalks, medians, barriers, walls)",
+   "at": {
+    "x": 1000,
+    "z": 480
+   },
+   "samples": 2,
+   "value": 0.13,
+   "roads": [
+    "Boston Wharf Road"
+   ],
+   "onlyJunctionConnectors": false,
+   "bbox": {
+    "minX": 998.4,
+    "maxX": 1001.6,
+    "minZ": 480,
+    "maxZ": 480
+   },
+   "surfaceColliders": [
+    {
+     "handle": 5e-324,
+     "phase": "layout",
+     "seq": 1,
+     "shape": "trimesh",
+     "group": "STATIC",
+     "x": 0,
+     "y": 0,
+     "z": 0,
+     "owner": "layout",
+     "what": "street trimesh (curbs, sidewalks, medians, barriers, walls)"
+    }
+   ],
+   "examples": [
+    {
+     "lane": 766,
+     "edge": 280,
+     "junction": null,
+     "road": "Boston Wharf Road",
+     "s": 238.7,
+     "x": 998.4,
+     "z": 480,
+     "yE": 0,
+     "yS": 0.13,
+     "bridge": false,
+     "connector": false,
+     "val": 0.13
+    },
+    {
+     "lane": 767,
+     "edge": 280,
+     "junction": null,
+     "road": "Boston Wharf Road",
+     "s": 0,
+     "x": 1001.6,
+     "z": 480,
+     "yE": 0,
+     "yS": 0.13,
+     "bridge": false,
+     "connector": false,
+     "val": 0.13
+    }
+   ],
+   "id": 27
+  },
+  {
+   "kind": "surface-curb",
+   "severity": "minor",
+   "owner": "layout",
+   "note": null,
+   "what": "street trimesh (curbs, sidewalks, medians, barriers, walls)",
+   "at": {
+    "x": 1150,
+    "z": 480
+   },
+   "samples": 2,
+   "value": 0.13,
+   "roads": [
+    "D Street"
+   ],
+   "onlyJunctionConnectors": false,
+   "bbox": {
+    "minX": 1148.4,
+    "maxX": 1151.6,
+    "minZ": 480,
+    "maxZ": 480
+   },
+   "surfaceColliders": [
+    {
+     "handle": 5e-324,
+     "phase": "layout",
+     "seq": 1,
+     "shape": "trimesh",
+     "group": "STATIC",
+     "x": 0,
+     "y": 0,
+     "z": 0,
+     "owner": "layout",
+     "what": "street trimesh (curbs, sidewalks, medians, barriers, walls)"
+    }
+   ],
+   "examples": [
+    {
+     "lane": 772,
+     "edge": 283,
+     "junction": null,
+     "road": "D Street",
+     "s": 203.3,
+     "x": 1148.4,
+     "z": 480,
+     "yE": 0,
+     "yS": 0.13,
+     "bridge": false,
+     "connector": false,
+     "val": 0.13
+    },
+    {
+     "lane": 773,
+     "edge": 283,
+     "junction": null,
+     "road": "D Street",
+     "s": 0,
+     "x": 1151.6,
+     "z": 480,
+     "yE": 0,
+     "yS": 0.13,
+     "bridge": false,
+     "connector": false,
+     "val": 0.13
+    }
+   ],
+   "id": 28
+  },
+  {
+   "kind": "surface-curb",
+   "severity": "minor",
+   "owner": "layout",
+   "note": null,
+   "what": "street trimesh (curbs, sidewalks, medians, barriers, walls)",
+   "at": {
+    "x": -1248.5,
+    "z": -1101.1
+   },
+   "samples": 2,
+   "value": 0.13,
+   "roads": [
+    "Massachusetts Avenue"
+   ],
+   "onlyJunctionConnectors": false,
+   "bbox": {
+    "minX": -1251.5,
+    "maxX": -1245.5,
+    "minZ": -1103.2,
+    "maxZ": -1098.9
+   },
+   "surfaceColliders": [
+    {
+     "handle": 5e-324,
+     "phase": "layout",
+     "seq": 1,
+     "shape": "trimesh",
+     "group": "STATIC",
+     "x": 0,
+     "y": 0,
+     "z": 0,
+     "owner": "layout",
+     "what": "street trimesh (curbs, sidewalks, medians, barriers, walls)"
+    }
+   ],
+   "examples": [
+    {
+     "lane": 799,
+     "edge": 290,
+     "junction": null,
+     "road": "Massachusetts Avenue",
+     "s": 241.7,
+     "x": -1245.5,
+     "z": -1103.2,
+     "yE": 0,
+     "yS": 0.13,
+     "bridge": false,
+     "connector": false,
+     "val": 0.13
+    },
+    {
+     "lane": 800,
+     "edge": 290,
+     "junction": null,
+     "road": "Massachusetts Avenue",
+     "s": 0,
+     "x": -1251.5,
+     "z": -1098.9,
+     "yE": 0,
+     "yS": 0.13,
+     "bridge": false,
+     "connector": false,
+     "val": 0.13
+    }
+   ],
+   "id": 29
+  },
+  {
+   "kind": "surface-curb",
+   "severity": "minor",
+   "owner": "layout",
+   "note": null,
+   "what": "street trimesh (curbs, sidewalks, medians, barriers, walls)",
+   "at": {
+    "x": 36.6,
+    "z": -1098.6
+   },
+   "samples": 2,
+   "value": 0.13,
+   "roads": [
+    "Rutherford Avenue"
+   ],
+   "onlyJunctionConnectors": false,
+   "bbox": {
+    "minX": 34.9,
+    "maxX": 38.3,
+    "minZ": -1099.3,
+    "maxZ": -1097.9
+   },
+   "surfaceColliders": [
+    {
+     "handle": 5e-324,
+     "phase": "layout",
+     "seq": 1,
+     "shape": "trimesh",
+     "group": "STATIC",
+     "x": 0,
+     "y": 0,
+     "z": 0,
+     "owner": "layout",
+     "what": "street trimesh (curbs, sidewalks, medians, barriers, walls)"
+    }
+   ],
+   "examples": [
+    {
+     "lane": 824,
+     "edge": 300,
+     "junction": null,
+     "road": "Rutherford Avenue",
+     "s": 0,
+     "x": 38.3,
+     "z": -1099.3,
+     "yE": 0,
+     "yS": 0.13,
+     "bridge": false,
+     "connector": false,
+     "val": 0.13
+    },
+    {
+     "lane": 825,
+     "edge": 300,
+     "junction": null,
+     "road": "Rutherford Avenue",
+     "s": 0,
+     "x": 34.9,
+     "z": -1097.9,
+     "yE": 0,
+     "yS": 0.13,
+     "bridge": false,
+     "connector": false,
+     "val": 0.13
+    }
+   ],
+   "id": 30
+  },
+  {
+   "kind": "surface-curb",
+   "severity": "minor",
+   "owner": "layout",
+   "note": null,
+   "what": "street trimesh (curbs, sidewalks, medians, barriers, walls)",
+   "at": {
+    "x": -750,
+    "z": 458.9
+   },
+   "samples": 2,
+   "value": 0.13,
+   "roads": [
+    "junction 21: Tremont Street -> Tremont Street (uturn)"
+   ],
+   "onlyJunctionConnectors": true,
+   "bbox": {
+    "minX": -750,
+    "maxX": -749.9,
+    "minZ": 458,
+    "maxZ": 459.8
+   },
+   "surfaceColliders": [
+    {
+     "handle": 5e-324,
+     "phase": "layout",
+     "seq": 1,
+     "shape": "trimesh",
+     "group": "STATIC",
+     "x": 0,
+     "y": 0,
+     "z": 0,
+     "owner": "layout",
+     "what": "street trimesh (curbs, sidewalks, medians, barriers, walls)"
+    }
+   ],
+   "examples": [
+    {
+     "lane": 1018,
+     "edge": null,
+     "junction": 21,
+     "road": "junction 21: Tremont Street -> Tremont Street (uturn)",
+     "s": 1.8,
+     "x": -750,
+     "z": 458,
+     "yE": 0,
+     "yS": 0.13,
+     "bridge": false,
+     "connector": true,
+     "val": 0.13
+    },
+    {
+     "lane": 1018,
+     "edge": null,
+     "junction": 21,
+     "road": "junction 21: Tremont Street -> Tremont Street (uturn)",
+     "s": 3.7,
+     "x": -749.9,
+     "z": 459.8,
+     "yE": 0,
+     "yS": 0.13,
+     "bridge": false,
+     "connector": true,
+     "val": 0.13
+    }
+   ],
+   "id": 31
+  },
+  {
+   "kind": "surface-curb",
+   "severity": "minor",
+   "owner": "layout",
+   "note": null,
+   "what": "street trimesh (curbs, sidewalks, medians, barriers, walls)",
+   "at": {
+    "x": -1639.1,
+    "z": 480.2
+   },
+   "samples": 2,
+   "value": 0.13,
+   "roads": [
+    "junction 41: Brookline Avenue -> Brookline Avenue (uturn)"
+   ],
+   "onlyJunctionConnectors": true,
+   "bbox": {
+    "minX": -1640,
+    "maxX": -1638.2,
+    "minZ": 480,
+    "maxZ": 480.4
+   },
+   "surfaceColliders": [
+    {
+     "handle": 5e-324,
+     "phase": "layout",
+     "seq": 1,
+     "shape": "trimesh",
+     "group": "STATIC",
+     "x": 0,
+     "y": 0,
+     "z": 0,
+     "owner": "layout",
+     "what": "street trimesh (curbs, sidewalks, medians, barriers, walls)"
+    }
+   ],
+   "examples": [
+    {
+     "lane": 1147,
+     "edge": null,
+     "junction": 41,
+     "road": "junction 41: Brookline Avenue -> Brookline Avenue (uturn)",
+     "s": 1.9,
+     "x": -1640,
+     "z": 480,
+     "yE": 0,
+     "yS": 0.13,
+     "bridge": false,
+     "connector": true,
+     "val": 0.13
+    },
+    {
+     "lane": 1147,
+     "edge": null,
+     "junction": 41,
+     "road": "junction 41: Brookline Avenue -> Brookline Avenue (uturn)",
+     "s": 3.7,
+     "x": -1638.2,
+     "z": 480.4,
+     "yE": 0,
+     "yS": 0.13,
+     "bridge": false,
+     "connector": true,
+     "val": 0.13
+    }
+   ],
+   "id": 32
+  },
+  {
+   "kind": "surface-curb",
+   "severity": "minor",
+   "owner": "layout",
+   "note": null,
+   "what": "street trimesh (curbs, sidewalks, medians, barriers, walls)",
+   "at": {
+    "x": 488.5,
+    "z": -498.9
+   },
+   "samples": 2,
+   "value": 0.15,
+   "roads": [
+    "junction 65: North Washington Street -> Commercial Street (right)"
+   ],
+   "onlyJunctionConnectors": true,
+   "bbox": {
+    "minX": 488.1,
+    "maxX": 488.9,
+    "minZ": -499.8,
+    "maxZ": -497.9
+   },
+   "surfaceColliders": [
+    {
+     "handle": 5e-324,
+     "phase": "layout",
+     "seq": 1,
+     "shape": "trimesh",
+     "group": "STATIC",
+     "x": 0,
+     "y": 0,
+     "z": 0,
+     "owner": "layout",
+     "what": "street trimesh (curbs, sidewalks, medians, barriers, walls)"
+    }
+   ],
+   "examples": [
+    {
+     "lane": 1340,
+     "edge": null,
+     "junction": 65,
+     "road": "junction 65: North Washington Street -> Commercial Street (right)",
+     "s": 14.1,
+     "x": 488.1,
+     "z": -497.9,
+     "yE": 0,
+     "yS": 0.15,
+     "bridge": false,
+     "connector": true,
+     "val": 0.15
+    },
+    {
+     "lane": 1340,
+     "edge": null,
+     "junction": 65,
+     "road": "junction 65: North Washington Street -> Commercial Street (right)",
+     "s": 16.1,
+     "x": 488.9,
+     "z": -499.8,
+     "yE": 0,
+     "yS": 0.15,
+     "bridge": false,
+     "connector": true,
+     "val": 0.15
+    }
+   ],
+   "id": 33
+  },
+  {
+   "kind": "surface-curb",
+   "severity": "minor",
+   "owner": "layout",
+   "note": null,
+   "what": "street trimesh (curbs, sidewalks, medians, barriers, walls)",
+   "at": {
+    "x": 719.1,
+    "z": 470.1
+   },
+   "samples": 2,
+   "value": 0.13,
+   "roads": [
+    "junction 84: Atlantic Avenue -> Atlantic Avenue (uturn)"
+   ],
+   "onlyJunctionConnectors": true,
+   "bbox": {
+    "minX": 718.2,
+    "maxX": 720,
+    "minZ": 470,
+    "maxZ": 470.1
+   },
+   "surfaceColliders": [
+    {
+     "handle": 5e-324,
+     "phase": "layout",
+     "seq": 1,
+     "shape": "trimesh",
+     "group": "STATIC",
+     "x": 0,
+     "y": 0,
+     "z": 0,
+     "owner": "layout",
+     "what": "street trimesh (curbs, sidewalks, medians, barriers, walls)"
+    }
+   ],
+   "examples": [
+    {
+     "lane": 1472,
+     "edge": null,
+     "junction": 84,
+     "road": "junction 84: Atlantic Avenue -> Atlantic Avenue (uturn)",
+     "s": 0,
+     "x": 718.2,
+     "z": 470.1,
+     "yE": 0,
+     "yS": 0.13,
+     "bridge": false,
+     "connector": true,
+     "val": 0.13
+    },
+    {
+     "lane": 1472,
+     "edge": null,
+     "junction": 84,
+     "road": "junction 84: Atlantic Avenue -> Atlantic Avenue (uturn)",
+     "s": 1.9,
+     "x": 720,
+     "z": 470,
+     "yE": 0,
+     "yS": 0.13,
+     "bridge": false,
+     "connector": true,
+     "val": 0.13
+    }
+   ],
+   "id": 34
+  },
+  {
+   "kind": "surface-curb",
+   "severity": "minor",
+   "owner": "layout",
+   "note": null,
+   "what": "street trimesh (curbs, sidewalks, medians, barriers, walls)",
+   "at": {
+    "x": 672.8,
+    "z": 420
+   },
+   "samples": 2,
+   "value": 0.13,
+   "roads": [
+    "junction 86: Surface Road -> Surface Road (uturn)"
+   ],
+   "onlyJunctionConnectors": true,
+   "bbox": {
+    "minX": 672,
+    "maxX": 673.6,
+    "minZ": 420,
+    "maxZ": 420
+   },
+   "surfaceColliders": [
+    {
+     "handle": 5e-324,
+     "phase": "layout",
+     "seq": 1,
+     "shape": "trimesh",
+     "group": "STATIC",
+     "x": 0,
+     "y": 0,
+     "z": 0,
+     "owner": "layout",
+     "what": "street trimesh (curbs, sidewalks, medians, barriers, walls)"
+    }
+   ],
+   "examples": [
+    {
+     "lane": 1476,
+     "edge": null,
+     "junction": 86,
+     "road": "junction 86: Surface Road -> Surface Road (uturn)",
+     "s": 1.6,
+     "x": 672,
+     "z": 420,
+     "yE": 0,
+     "yS": 0.13,
+     "bridge": false,
+     "connector": true,
+     "val": 0.13
+    },
+    {
+     "lane": 1476,
+     "edge": null,
+     "junction": 86,
+     "road": "junction 86: Surface Road -> Surface Road (uturn)",
+     "s": 3.2,
+     "x": 673.6,
+     "z": 420,
+     "yE": 0,
+     "yS": 0.13,
+     "bridge": false,
+     "connector": true,
+     "val": 0.13
+    }
+   ],
+   "id": 35
+  },
+  {
+   "kind": "surface-curb",
+   "severity": "minor",
+   "owner": "layout",
+   "note": null,
+   "what": "street trimesh (curbs, sidewalks, medians, barriers, walls)",
+   "at": {
+    "x": 1339.8,
+    "z": 170.9
+   },
+   "samples": 2,
+   "value": 0.13,
+   "roads": [
+    "junction 111: Seaport Boulevard -> Seaport Boulevard (uturn)"
+   ],
+   "onlyJunctionConnectors": true,
+   "bbox": {
+    "minX": 1339.6,
+    "maxX": 1340,
+    "minZ": 170,
+    "maxZ": 171.8
+   },
+   "surfaceColliders": [
+    {
+     "handle": 5e-324,
+     "phase": "layout",
+     "seq": 1,
+     "shape": "trimesh",
+     "group": "STATIC",
+     "x": 0,
+     "y": 0,
+     "z": 0,
+     "owner": "layout",
+     "what": "street trimesh (curbs, sidewalks, medians, barriers, walls)"
+    }
+   ],
+   "examples": [
+    {
+     "lane": 1629,
+     "edge": null,
+     "junction": 111,
+     "road": "junction 111: Seaport Boulevard -> Seaport Boulevard (uturn)",
+     "s": 0,
+     "x": 1339.6,
+     "z": 171.8,
+     "yE": 0,
+     "yS": 0.13,
+     "bridge": false,
+     "connector": true,
+     "val": 0.13
+    },
+    {
+     "lane": 1629,
+     "edge": null,
+     "junction": 111,
+     "road": "junction 111: Seaport Boulevard -> Seaport Boulevard (uturn)",
+     "s": 1.8,
+     "x": 1340,
+     "z": 170,
+     "yE": 0,
+     "yS": 0.13,
+     "bridge": false,
+     "connector": true,
+     "val": 0.13
+    }
+   ],
+   "id": 36
+  },
+  {
+   "kind": "surface-curb",
+   "severity": "minor",
+   "owner": "layout",
+   "note": null,
+   "what": "street trimesh (curbs, sidewalks, medians, barriers, walls)",
+   "at": {
+    "x": 1339.8,
+    "z": 235.8
+   },
+   "samples": 2,
+   "value": 0.13,
+   "roads": [
+    "junction 115: Congress Street -> Congress Street (uturn)"
+   ],
+   "onlyJunctionConnectors": true,
+   "bbox": {
+    "minX": 1339.6,
+    "maxX": 1340,
+    "minZ": 235,
+    "maxZ": 236.6
+   },
+   "surfaceColliders": [
+    {
+     "handle": 5e-324,
+     "phase": "layout",
+     "seq": 1,
+     "shape": "trimesh",
+     "group": "STATIC",
+     "x": 0,
+     "y": 0,
+     "z": 0,
+     "owner": "layout",
+     "what": "street trimesh (curbs, sidewalks, medians, barriers, walls)"
+    }
+   ],
+   "examples": [
+    {
+     "lane": 1644,
+     "edge": null,
+     "junction": 115,
+     "road": "junction 115: Congress Street -> Congress Street (uturn)",
+     "s": 0,
+     "x": 1339.6,
+     "z": 236.6,
+     "yE": 0,
+     "yS": 0.13,
+     "bridge": false,
+     "connector": true,
+     "val": 0.13
+    },
+    {
+     "lane": 1644,
+     "edge": null,
+     "junction": 115,
+     "road": "junction 115: Congress Street -> Congress Street (uturn)",
+     "s": 1.6,
+     "x": 1340,
+     "z": 235,
+     "yE": 0,
+     "yS": 0.13,
+     "bridge": false,
+     "connector": true,
+     "val": 0.13
+    }
+   ],
+   "id": 37
+  },
+  {
+   "kind": "surface-curb",
+   "severity": "minor",
+   "owner": "layout",
+   "note": null,
+   "what": "street trimesh (curbs, sidewalks, medians, barriers, walls)",
+   "at": {
+    "x": 1339.8,
+    "z": 300.9
+   },
+   "samples": 2,
+   "value": 0.13,
+   "roads": [
+    "junction 116: Summer Street -> Summer Street (uturn)"
+   ],
+   "onlyJunctionConnectors": true,
+   "bbox": {
+    "minX": 1339.6,
+    "maxX": 1340,
+    "minZ": 300,
+    "maxZ": 301.8
+   },
+   "surfaceColliders": [
+    {
+     "handle": 5e-324,
+     "phase": "layout",
+     "seq": 1,
+     "shape": "trimesh",
+     "group": "STATIC",
+     "x": 0,
+     "y": 0,
+     "z": 0,
+     "owner": "layout",
+     "what": "street trimesh (curbs, sidewalks, medians, barriers, walls)"
+    }
+   ],
+   "examples": [
+    {
+     "lane": 1645,
+     "edge": null,
+     "junction": 116,
+     "road": "junction 116: Summer Street -> Summer Street (uturn)",
+     "s": 0,
+     "x": 1339.6,
+     "z": 301.8,
+     "yE": 0,
+     "yS": 0.13,
+     "bridge": false,
+     "connector": true,
+     "val": 0.13
+    },
+    {
+     "lane": 1645,
+     "edge": null,
+     "junction": 116,
+     "road": "junction 116: Summer Street -> Summer Street (uturn)",
+     "s": 1.9,
+     "x": 1340,
+     "z": 300,
+     "yE": 0,
+     "yS": 0.13,
+     "bridge": false,
+     "connector": true,
+     "val": 0.13
+    }
+   ],
+   "id": 38
+  },
+  {
+   "kind": "surface-curb",
+   "severity": "minor",
+   "owner": "layout",
+   "note": null,
+   "what": "street trimesh (curbs, sidewalks, medians, barriers, walls)",
+   "at": {
+    "x": -1250.8,
+    "z": -1099.5
+   },
+   "samples": 2,
+   "value": 0.13,
+   "roads": [
+    "junction 122: Massachusetts Avenue -> Massachusetts Avenue (uturn)"
+   ],
+   "onlyJunctionConnectors": true,
+   "bbox": {
+    "minX": -1251.5,
+    "maxX": -1250,
+    "minZ": -1100,
+    "maxZ": -1098.9
+   },
+   "surfaceColliders": [
+    {
+     "handle": 5e-324,
+     "phase": "layout",
+     "seq": 1,
+     "shape": "trimesh",
+     "group": "STATIC",
+     "x": 0,
+     "y": 0,
+     "z": 0,
+     "owner": "layout",
+     "what": "street trimesh (curbs, sidewalks, medians, barriers, walls)"
+    }
+   ],
+   "examples": [
+    {
+     "lane": 1665,
+     "edge": null,
+     "junction": 122,
+     "road": "junction 122: Massachusetts Avenue -> Massachusetts Avenue (uturn)",
+     "s": 1.9,
+     "x": -1250,
+     "z": -1100,
+     "yE": 0,
+     "yS": 0.13,
+     "bridge": false,
+     "connector": true,
+     "val": 0.13
+    },
+    {
+     "lane": 1665,
+     "edge": null,
+     "junction": 122,
+     "road": "junction 122: Massachusetts Avenue -> Massachusetts Avenue (uturn)",
+     "s": 3.7,
+     "x": -1251.5,
+     "z": -1098.9,
+     "yE": 0,
+     "yS": 0.13,
+     "bridge": false,
+     "connector": true,
+     "val": 0.13
+    }
+   ],
+   "id": 39
+  },
+  {
+   "kind": "surface-curb",
+   "severity": "minor",
+   "owner": "layout",
+   "note": null,
+   "what": "street trimesh (curbs, sidewalks, medians, barriers, walls)",
+   "at": {
+    "x": 849.8,
+    "z": -960.8
+   },
+   "samples": 2,
+   "value": 0.13,
+   "roads": [
+    "junction 128: Water Street -> Water Street (uturn)"
+   ],
+   "onlyJunctionConnectors": true,
+   "bbox": {
+    "minX": 849.6,
+    "maxX": 850,
+    "minZ": -961.6,
+    "maxZ": -960
+   },
+   "surfaceColliders": [
+    {
+     "handle": 5e-324,
+     "phase": "layout",
+     "seq": 1,
+     "shape": "trimesh",
+     "group": "STATIC",
+     "x": 0,
+     "y": 0,
+     "z": 0,
+     "owner": "layout",
+     "what": "street trimesh (curbs, sidewalks, medians, barriers, walls)"
+    }
+   ],
+   "examples": [
+    {
+     "lane": 1695,
+     "edge": null,
+     "junction": 128,
+     "road": "junction 128: Water Street -> Water Street (uturn)",
+     "s": 1.6,
+     "x": 850,
+     "z": -960,
+     "yE": 0,
+     "yS": 0.13,
+     "bridge": false,
+     "connector": true,
+     "val": 0.13
+    },
+    {
+     "lane": 1695,
+     "edge": null,
+     "junction": 128,
+     "road": "junction 128: Water Street -> Water Street (uturn)",
+     "s": 3.2,
+     "x": 849.6,
+     "z": -961.6,
+     "yE": 0,
+     "yS": 0.13,
+     "bridge": false,
+     "connector": true,
+     "val": 0.13
+    }
+   ],
+   "id": 40
+  },
+  {
+   "kind": "surface-curb",
+   "severity": "minor",
+   "owner": "layout",
+   "note": null,
+   "what": "street trimesh (curbs, sidewalks, medians, barriers, walls)",
+   "at": {
+    "x": 39.1,
+    "z": -1099.7
+   },
+   "samples": 2,
+   "value": 0.13,
+   "roads": [
+    "junction 129: Rutherford Avenue -> Rutherford Avenue (uturn)"
+   ],
+   "onlyJunctionConnectors": true,
+   "bbox": {
+    "minX": 38.3,
+    "maxX": 40,
+    "minZ": -1100,
+    "maxZ": -1099.3
+   },
+   "surfaceColliders": [
+    {
+     "handle": 5e-324,
+     "phase": "layout",
+     "seq": 1,
+     "shape": "trimesh",
+     "group": "STATIC",
+     "x": 0,
+     "y": 0,
+     "z": 0,
+     "owner": "layout",
+     "what": "street trimesh (curbs, sidewalks, medians, barriers, walls)"
+    }
+   ],
+   "examples": [
+    {
+     "lane": 1696,
+     "edge": null,
+     "junction": 129,
+     "road": "junction 129: Rutherford Avenue -> Rutherford Avenue (uturn)",
+     "s": 1.9,
+     "x": 40,
+     "z": -1100,
+     "yE": 0,
+     "yS": 0.13,
+     "bridge": false,
+     "connector": true,
+     "val": 0.13
+    },
+    {
+     "lane": 1696,
+     "edge": null,
+     "junction": 129,
+     "road": "junction 129: Rutherford Avenue -> Rutherford Avenue (uturn)",
+     "s": 3.7,
+     "x": 38.3,
+     "z": -1099.3,
+     "yE": 0,
+     "yS": 0.13,
+     "bridge": false,
+     "connector": true,
+     "val": 0.13
+    }
+   ],
+   "id": 41
+  },
+  {
+   "kind": "surface-curb",
+   "severity": "minor",
+   "owner": "layout",
+   "note": null,
+   "what": "street trimesh (curbs, sidewalks, medians, barriers, walls)",
+   "at": {
+    "x": 170.8,
+    "z": -1100.2
+   },
+   "samples": 2,
+   "value": 0.13,
+   "roads": [
+    "junction 132: Main Street -> Main Street (uturn)"
+   ],
+   "onlyJunctionConnectors": true,
+   "bbox": {
+    "minX": 170,
+    "maxX": 171.6,
+    "minZ": -1100.3,
+    "maxZ": -1100
+   },
+   "surfaceColliders": [
+    {
+     "handle": 5e-324,
+     "phase": "layout",
+     "seq": 1,
+     "shape": "trimesh",
+     "group": "STATIC",
+     "x": 0,
+     "y": 0,
+     "z": 0,
+     "owner": "layout",
+     "what": "street trimesh (curbs, sidewalks, medians, barriers, walls)"
+    }
+   ],
+   "examples": [
+    {
+     "lane": 1711,
+     "edge": null,
+     "junction": 132,
+     "road": "junction 132: Main Street -> Main Street (uturn)",
+     "s": 0,
+     "x": 171.6,
+     "z": -1100.3,
+     "yE": 0,
+     "yS": 0.13,
+     "bridge": false,
+     "connector": true,
+     "val": 0.13
+    },
+    {
+     "lane": 1711,
+     "edge": null,
+     "junction": 132,
+     "road": "junction 132: Main Street -> Main Street (uturn)",
+     "s": 1.6,
+     "x": 170,
+     "z": -1100,
+     "yE": 0,
+     "yS": 0.13,
+     "bridge": false,
+     "connector": true,
+     "val": 0.13
+    }
+   ],
+   "id": 42
+  },
+  {
+   "kind": "surface-curb",
+   "severity": "minor",
+   "owner": "layout",
+   "note": null,
+   "what": "street trimesh (curbs, sidewalks, medians, barriers, walls)",
+   "at": {
+    "x": 500.3,
+    "z": -1099.3
+   },
+   "samples": 2,
+   "value": 0.13,
+   "roads": [
+    "junction 138: Bunker Hill Street -> Bunker Hill Street (uturn)"
+   ],
+   "onlyJunctionConnectors": true,
+   "bbox": {
+    "minX": 500,
+    "maxX": 500.5,
+    "minZ": -1100,
+    "maxZ": -1098.5
+   },
+   "surfaceColliders": [
+    {
+     "handle": 5e-324,
+     "phase": "layout",
+     "seq": 1,
+     "shape": "trimesh",
+     "group": "STATIC",
+     "x": 0,
+     "y": 0,
+     "z": 0,
+     "owner": "layout",
+     "what": "street trimesh (curbs, sidewalks, medians, barriers, walls)"
+    }
+   ],
+   "examples": [
+    {
+     "lane": 1742,
+     "edge": null,
+     "junction": 138,
+     "road": "junction 138: Bunker Hill Street -> Bunker Hill Street (uturn)",
+     "s": 0,
+     "x": 500.5,
+     "z": -1098.5,
+     "yE": 0,
+     "yS": 0.13,
+     "bridge": false,
+     "connector": true,
+     "val": 0.13
+    },
+    {
+     "lane": 1742,
+     "edge": null,
+     "junction": 138,
+     "road": "junction 138: Bunker Hill Street -> Bunker Hill Street (uturn)",
+     "s": 1.6,
+     "x": 500,
+     "z": -1100,
+     "yE": 0,
+     "yS": 0.13,
+     "bridge": false,
+     "connector": true,
+     "val": 0.13
+    }
+   ],
+   "id": 43
+  },
+  {
+   "kind": "surface-curb",
+   "severity": "minor",
+   "owner": "layout",
+   "note": null,
+   "what": "street trimesh (curbs, sidewalks, medians, barriers, walls)",
+   "at": {
+    "x": 229.4,
+    "z": 334.1
+   },
+   "samples": 2,
+   "value": 0.15,
+   "roads": [
+    "junction 174: Tremont Street -> Stuart Street (right)"
+   ],
+   "onlyJunctionConnectors": true,
+   "bbox": {
+    "minX": 228.5,
+    "maxX": 230.3,
+    "minZ": 333.7,
+    "maxZ": 334.5
+   },
+   "surfaceColliders": [
+    {
+     "handle": 5e-324,
+     "phase": "layout",
+     "seq": 1,
+     "shape": "trimesh",
+     "group": "STATIC",
+     "x": 0,
+     "y": 0,
+     "z": 0,
+     "owner": "layout",
+     "what": "street trimesh (curbs, sidewalks, medians, barriers, walls)"
+    }
+   ],
+   "examples": [
+    {
+     "lane": 2125,
+     "edge": null,
+     "junction": 174,
+     "road": "junction 174: Tremont Street -> Stuart Street (right)",
+     "s": 36.7,
+     "x": 228.5,
+     "z": 334.5,
+     "yE": 0,
+     "yS": 0.15,
+     "bridge": false,
+     "connector": true,
+     "val": 0.15
+    },
+    {
+     "lane": 2125,
+     "edge": null,
+     "junction": 174,
+     "road": "junction 174: Tremont Street -> Stuart Street (right)",
+     "s": 38.7,
+     "x": 230.3,
+     "z": 333.7,
+     "yE": 0,
+     "yS": 0.15,
+     "bridge": false,
+     "connector": true,
+     "val": 0.15
+    }
+   ],
+   "id": 44
+  },
+  {
+   "kind": "surface-curb",
+   "severity": "minor",
+   "owner": "layout",
+   "note": null,
+   "what": "street trimesh (curbs, sidewalks, medians, barriers, walls)",
+   "at": {
+    "x": 687.3,
+    "z": 149.6
+   },
+   "samples": 1,
+   "value": 0.15,
+   "roads": [
+    "Summer Street"
+   ],
+   "onlyJunctionConnectors": false,
+   "bbox": {
+    "minX": 687.3,
+    "maxX": 687.3,
+    "minZ": 149.6,
+    "maxZ": 149.6
+   },
+   "surfaceColliders": [
+    {
+     "handle": 5e-324,
+     "phase": "layout",
+     "seq": 1,
+     "shape": "trimesh",
+     "group": "STATIC",
+     "x": 0,
+     "y": 0,
+     "z": 0,
+     "owner": "layout",
+     "what": "street trimesh (curbs, sidewalks, medians, barriers, walls)"
+    }
+   ],
+   "examples": [
+    {
+     "lane": 522,
+     "edge": 186,
+     "junction": null,
+     "road": "Summer Street",
+     "s": 1.5,
+     "x": 687.3,
+     "z": 149.6,
+     "yE": 0,
+     "yS": 0.15,
+     "bridge": false,
+     "connector": false,
+     "val": 0.15
+    }
+   ],
+   "id": 45
+  },
+  {
+   "kind": "surface-curb",
+   "severity": "minor",
+   "owner": "layout",
+   "note": null,
+   "what": "street trimesh (curbs, sidewalks, medians, barriers, walls)",
+   "at": {
+    "x": 684.4,
+    "z": 157.9
+   },
+   "samples": 1,
+   "value": 0.15,
+   "roads": [
+    "Essex Street"
+   ],
+   "onlyJunctionConnectors": false,
+   "bbox": {
+    "minX": 684.4,
+    "maxX": 684.4,
+    "minZ": 157.9,
+    "maxZ": 157.9
+   },
+   "surfaceColliders": [
+    {
+     "handle": 5e-324,
+     "phase": "layout",
+     "seq": 1,
+     "shape": "trimesh",
+     "group": "STATIC",
+     "x": 0,
+     "y": 0,
+     "z": 0,
+     "owner": "layout",
+     "what": "street trimesh (curbs, sidewalks, medians, barriers, walls)"
+    }
+   ],
+   "examples": [
+    {
+     "lane": 537,
+     "edge": 191,
+     "junction": null,
+     "road": "Essex Street",
+     "s": 0,
+     "x": 684.4,
+     "z": 157.9,
+     "yE": 0,
+     "yS": 0.15,
+     "bridge": false,
+     "connector": false,
+     "val": 0.15
+    }
+   ],
+   "id": 46
+  },
+  {
+   "kind": "surface-curb",
+   "severity": "minor",
+   "owner": "layout",
+   "note": null,
+   "what": "street trimesh (curbs, sidewalks, medians, barriers, walls)",
+   "at": {
+    "x": 673.6,
+    "z": 420
+   },
+   "samples": 1,
+   "value": 0.13,
+   "roads": [
+    "Surface Road"
+   ],
+   "onlyJunctionConnectors": false,
+   "bbox": {
+    "minX": 673.6,
+    "maxX": 673.6,
+    "minZ": 420,
+    "maxZ": 420
+   },
+   "surfaceColliders": [
+    {
+     "handle": 5e-324,
+     "phase": "layout",
+     "seq": 1,
+     "shape": "trimesh",
+     "group": "STATIC",
+     "x": 0,
+     "y": 0,
+     "z": 0,
+     "owner": "layout",
+     "what": "street trimesh (curbs, sidewalks, medians, barriers, walls)"
+    }
+   ],
+   "examples": [
+    {
+     "lane": 624,
+     "edge": 218,
+     "junction": null,
+     "road": "Surface Road",
+     "s": 0,
+     "x": 673.6,
+     "z": 420,
+     "yE": 0,
+     "yS": 0.13,
+     "bridge": false,
+     "connector": false,
+     "val": 0.13
+    }
+   ],
+   "id": 47
+  },
+  {
+   "kind": "surface-curb",
+   "severity": "minor",
+   "owner": "layout",
+   "note": null,
+   "what": "street trimesh (curbs, sidewalks, medians, barriers, walls)",
+   "at": {
+    "x": 1339.6,
+    "z": 236.6
+   },
+   "samples": 1,
+   "value": 0.13,
+   "roads": [
+    "Congress Street"
+   ],
+   "onlyJunctionConnectors": false,
+   "bbox": {
+    "minX": 1339.6,
+    "maxX": 1339.6,
+    "minZ": 236.6,
+    "maxZ": 236.6
+   },
+   "surfaceColliders": [
+    {
+     "handle": 5e-324,
+     "phase": "layout",
+     "seq": 1,
+     "shape": "trimesh",
+     "group": "STATIC",
+     "x": 0,
+     "y": 0,
+     "z": 0,
+     "owner": "layout",
+     "what": "street trimesh (curbs, sidewalks, medians, barriers, walls)"
+    }
+   ],
+   "examples": [
+    {
+     "lane": 748,
+     "edge": 274,
+     "junction": null,
+     "road": "Congress Street",
+     "s": 182.3,
+     "x": 1339.6,
+     "z": 236.6,
+     "yE": 0,
+     "yS": 0.13,
+     "bridge": false,
+     "connector": false,
+     "val": 0.13
+    }
+   ],
+   "id": 48
+  },
+  {
+   "kind": "surface-curb",
+   "severity": "minor",
+   "owner": "layout",
+   "note": null,
+   "what": "street trimesh (curbs, sidewalks, medians, barriers, walls)",
+   "at": {
+    "x": 849.6,
+    "z": -961.6
+   },
+   "samples": 1,
+   "value": 0.13,
+   "roads": [
+    "Water Street"
+   ],
+   "onlyJunctionConnectors": false,
+   "bbox": {
+    "minX": 849.6,
+    "maxX": 849.6,
+    "minZ": -961.6,
+    "maxZ": -961.6
+   },
+   "surfaceColliders": [
+    {
+     "handle": 5e-324,
+     "phase": "layout",
+     "seq": 1,
+     "shape": "trimesh",
+     "group": "STATIC",
+     "x": 0,
+     "y": 0,
+     "z": 0,
+     "owner": "layout",
+     "what": "street trimesh (curbs, sidewalks, medians, barriers, walls)"
+    }
+   ],
+   "examples": [
+    {
+     "lane": 817,
+     "edge": 298,
+     "junction": null,
+     "road": "Water Street",
+     "s": 0,
+     "x": 849.6,
+     "z": -961.6,
+     "yE": 0,
+     "yS": 0.13,
+     "bridge": false,
+     "connector": false,
+     "val": 0.13
+    }
+   ],
+   "id": 49
+  },
+  {
+   "kind": "surface-curb",
+   "severity": "minor",
+   "owner": "layout",
+   "note": null,
+   "what": "street trimesh (curbs, sidewalks, medians, barriers, walls)",
+   "at": {
+    "x": 171.6,
+    "z": -1100.3
+   },
+   "samples": 1,
+   "value": 0.13,
+   "roads": [
+    "Main Street"
+   ],
+   "onlyJunctionConnectors": false,
+   "bbox": {
+    "minX": 171.6,
+    "maxX": 171.6,
+    "minZ": -1100.3,
+    "maxZ": -1100.3
+   },
+   "surfaceColliders": [
+    {
+     "handle": 5e-324,
+     "phase": "layout",
+     "seq": 1,
+     "shape": "trimesh",
+     "group": "STATIC",
+     "x": 0,
+     "y": 0,
+     "z": 0,
+     "owner": "layout",
+     "what": "street trimesh (curbs, sidewalks, medians, barriers, walls)"
+    }
+   ],
+   "examples": [
+    {
+     "lane": 832,
+     "edge": 304,
+     "junction": null,
+     "road": "Main Street",
+     "s": 93.8,
+     "x": 171.6,
+     "z": -1100.3,
+     "yE": 0,
+     "yS": 0.13,
+     "bridge": false,
+     "connector": false,
+     "val": 0.13
+    }
+   ],
+   "id": 50
+  },
+  {
+   "kind": "surface-curb",
+   "severity": "minor",
+   "owner": "layout",
+   "note": null,
+   "what": "street trimesh (curbs, sidewalks, medians, barriers, walls)",
+   "at": {
+    "x": 500.5,
+    "z": -1098.5
+   },
+   "samples": 1,
+   "value": 0.13,
+   "roads": [
+    "Bunker Hill Street"
+   ],
+   "onlyJunctionConnectors": false,
+   "bbox": {
+    "minX": 500.5,
+    "maxX": 500.5,
+    "minZ": -1098.5,
+    "maxZ": -1098.5
+   },
+   "surfaceColliders": [
+    {
+     "handle": 5e-324,
+     "phase": "layout",
+     "seq": 1,
+     "shape": "trimesh",
+     "group": "STATIC",
+     "x": 0,
+     "y": 0,
+     "z": 0,
+     "owner": "layout",
+     "what": "street trimesh (curbs, sidewalks, medians, barriers, walls)"
+    }
+   ],
+   "examples": [
+    {
+     "lane": 844,
+     "edge": 310,
+     "junction": null,
+     "road": "Bunker Hill Street",
+     "s": 157.7,
+     "x": 500.5,
+     "z": -1098.5,
+     "yE": 0,
+     "yS": 0.13,
+     "bridge": false,
+     "connector": false,
+     "val": 0.13
+    }
+   ],
+   "id": 51
+  },
+  {
+   "kind": "surface-curb",
+   "severity": "minor",
+   "owner": "layout",
+   "note": null,
+   "what": "street trimesh (curbs, sidewalks, medians, barriers, walls)",
+   "at": {
+    "x": -222.5,
+    "z": -388.7
+   },
+   "samples": 1,
+   "value": 0.15,
+   "roads": [
+    "junction 47: Storrow Drive -> Longfellow Bridge (right)"
+   ],
+   "onlyJunctionConnectors": true,
+   "bbox": {
+    "minX": -222.5,
+    "maxX": -222.5,
+    "minZ": -388.7,
+    "maxZ": -388.7
+   },
+   "surfaceColliders": [
+    {
+     "handle": 5e-324,
+     "phase": "layout",
+     "seq": 1,
+     "shape": "trimesh",
+     "group": "STATIC",
+     "x": 0,
+     "y": 0,
+     "z": 0,
+     "owner": "layout",
+     "what": "street trimesh (curbs, sidewalks, medians, barriers, walls)"
+    }
+   ],
+   "examples": [
+    {
+     "lane": 1190,
+     "edge": null,
+     "junction": 47,
+     "road": "junction 47: Storrow Drive -> Longfellow Bridge (right)",
+     "s": 9.9,
+     "x": -222.5,
+     "z": -388.7,
+     "yE": 0,
+     "yS": 0.15,
+     "bridge": false,
+     "connector": true,
+     "val": 0.15
+    }
+   ],
+   "id": 52
+  },
+  {
+   "kind": "surface-curb",
+   "severity": "minor",
+   "owner": "layout",
+   "note": null,
+   "what": "street trimesh (curbs, sidewalks, medians, barriers, walls)",
+   "at": {
+    "x": 702,
+    "z": 168.6
+   },
+   "samples": 1,
+   "value": 0.15,
+   "roads": [
+    "junction 73: Summer Street -> Atlantic Avenue (right)"
+   ],
+   "onlyJunctionConnectors": true,
+   "bbox": {
+    "minX": 702,
+    "maxX": 702,
+    "minZ": 168.6,
+    "maxZ": 168.6
+   },
+   "surfaceColliders": [
+    {
+     "handle": 5e-324,
+     "phase": "layout",
+     "seq": 1,
+     "shape": "trimesh",
+     "group": "STATIC",
+     "x": 0,
+     "y": 0,
+     "z": 0,
+     "owner": "layout",
+     "what": "street trimesh (curbs, sidewalks, medians, barriers, walls)"
+    }
+   ],
+   "examples": [
+    {
+     "lane": 1391,
+     "edge": null,
+     "junction": 73,
+     "road": "junction 73: Summer Street -> Atlantic Avenue (right)",
+     "s": 24,
+     "x": 702,
+     "z": 168.6,
+     "yE": 0,
+     "yS": 0.15,
+     "bridge": false,
+     "connector": true,
+     "val": 0.15
+    }
+   ],
+   "id": 53
+  },
+  {
+   "kind": "surface-curb",
+   "severity": "minor",
+   "owner": "layout",
+   "note": null,
+   "what": "street trimesh (curbs, sidewalks, medians, barriers, walls)",
+   "at": {
+    "x": 523.5,
+    "z": -241.4
+   },
+   "samples": 1,
+   "value": 0.15,
+   "roads": [
+    "junction 183: State Street -> Congress Street (right)"
+   ],
+   "onlyJunctionConnectors": true,
+   "bbox": {
+    "minX": 523.5,
+    "maxX": 523.5,
+    "minZ": -241.4,
+    "maxZ": -241.4
+   },
+   "surfaceColliders": [
+    {
+     "handle": 5e-324,
+     "phase": "layout",
+     "seq": 1,
+     "shape": "trimesh",
+     "group": "STATIC",
+     "x": 0,
+     "y": 0,
+     "z": 0,
+     "owner": "layout",
+     "what": "street trimesh (curbs, sidewalks, medians, barriers, walls)"
+    }
+   ],
+   "examples": [
+    {
+     "lane": 2230,
+     "edge": null,
+     "junction": 183,
+     "road": "junction 183: State Street -> Congress Street (right)",
+     "s": 9.7,
+     "x": 523.5,
+     "z": -241.4,
+     "yE": 0,
+     "yS": 0.15,
+     "bridge": false,
+     "connector": true,
+     "val": 0.15
+    }
+   ],
+   "id": 54
+  }
+ ]
+}

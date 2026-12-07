@@ -341,7 +341,7 @@ export function createPost(ctx) {
   const ao = new N8AOPostPass(scene, camera, size.x, size.y);
   ao.configuration.aoRadius = 2.2;
   ao.configuration.distanceFalloff = 1.0;
-  ao.configuration.intensity = 1.55;
+  ao.configuration.intensity = 1.9;
   ao.configuration.color = new THREE.Color(0.02, 0.025, 0.04);
   ao.configuration.gammaCorrection = false;
 
@@ -481,13 +481,13 @@ export function createPost(ctx) {
       const n = ctx.sky?.nightFactor ?? 0;
       const el = ctx.sky?.sunElevation ?? 30;
       const golden = THREE.MathUtils.smoothstep(el, -2, 4) * (1 - THREE.MathUtils.smoothstep(el, 14, 30));
-      gradeU.get('uWarmth').value = 0.35 + golden * 0.45 - n * 0.35;
-      api.grade.highTint.set(1.025 + golden * 0.035, 1.0, 0.965 - golden * 0.045).lerp(new THREE.Vector3(1.02, 1.0, 0.97), n);
-      api.grade.shadowTint.set(0.99, 1.0, 1.015).lerp(new THREE.Vector3(0.94, 0.98, 1.07), n);
+      gradeU.get('uWarmth').value = 0.22 + golden * 0.28 - n * 0.22;
+      api.grade.highTint.set(1.015 + golden * 0.02, 1.0, 0.98 - golden * 0.03).lerp(new THREE.Vector3(1.02, 1.0, 0.97), n);
+      api.grade.shadowTint.set(0.955, 0.985, 1.05).lerp(new THREE.Vector3(0.94, 0.98, 1.07), n);
       gradeU.get('uSaturation').value = 1.0 + golden * 0.03 - n * 0.06;
       // daytime: only the sun disc and true hot spots bloom (no halos on sunlit clear-coat)
       // low golden sun: higher threshold and less spread, so the disc doesn't wash a third of the frame
-      bloom.intensity = (0.24 - golden * 0.08) * (1 - n) + n;
+      bloom.intensity = (0.28 - golden * 0.04) * (1 - n) + n;
       bloom.luminanceMaterial.threshold = (3.2 + golden * 1.6) * (1 - n) + n * 0.85;
       updateShafts(el, n);
       // metering: looking into a low sun, expose for the bright sky so the skyline reads as a
