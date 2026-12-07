@@ -6,6 +6,7 @@
 //                            [--w 1280] [--h 720] [--scale 1] [--nobuild] [--noprofile]
 //                            [--phases foot,drive,tab] [--url http://...] [--extra k=v&k2=v2] [--draw]
 //                            [--noalloc] [--dist .shots/perf-dist]   (--nobuild --dist <old build>: A/B)
+//                            [--drive <sec>]  drive phase length (route re-driven back and forth)
 // Takes a machine-wide headless-browser slot (tools/slots.mjs) for the whole session.
 // By default draw calls are no-ops (see NODRAW below): this machine's GPU is CPU SwiftShader shared
 // with other agents, so real rasterisation makes frames take seconds and buries the main-thread work.
@@ -218,7 +219,7 @@ await page.evaluate(() => {
     for (const k of ['fixedUpdate', 'update', 'lateUpdate']) {
       const f = s[k];
       if (typeof f !== 'function') continue;
-      const label = `${s.name || 'anon'}.${k === 'fixedUpdate' ? 'fixed' : k === 'update' ? 'upd' : 'late'}`;
+      const label = `${s.name || `system@${s._order}`}.${k === 'fixedUpdate' ? 'fixed' : k === 'update' ? 'upd' : 'late'}`;
       s[k] = function (...a) {
         const t = performance.now();
         try {
@@ -358,6 +359,20 @@ await page.evaluate(() => {
               break;
             }
           });
+          if (!users.length && /^(depth|distance),/.test(k)) {
+            // shadow-depth variants are not object materials: list casters drawn with a custom depth
+            // material holding this program, else visible casters whose geometry matches the key
+            const noNormals = /,(\d+),/.test(k) && kt[54] !== undefined && !(+kt[54] & (1 << 23));
+            window.__game.ctx.engine.scene.traverse((o) => {
+              if (users.length >= 6 || !o.castShadow || !(o.isMesh || o.isPoints || o.isLine)) return;
+              const cd = o.customDepthMaterial || o.customDistanceMaterial;
+              const hit = cd ? r.properties.get(cd).currentProgram === pr : noNormals && !o.geometry?.attributes?.normal && !o.isInstancedMesh;
+              if (!hit) return;
+              let top = o;
+              while (top.parent && top.parent.type !== 'Scene') top = top.parent;
+              users.push(`${cd ? 'depth of ' : 'caster '}${top.name || top.type}/${o.name || o.type}`);
+            });
+          }
           P.newPrograms.push({ t: s, name: pr.name, key: k.slice(0, 160), vs: best ? best.o.name : null, diff, users });
         }
         progSeen = new Set(r.info.programs.map((p) => p.id));
@@ -678,7 +693,8 @@ if (PHASES.includes('drive') || PHASES.includes('tab')) {
   }
   await setPhase('drive');
   await page.evaluate((p) => window.__perf.drive(p), route);
-  const driveS = 100 * SCALE;
+  const driveS = args.drive ? +args.drive : 100 * SCALE;
+  let leg = 0;
   const t = Date.now();
   let tabDone = !PHASES.includes('tab');
   while ((Date.now() - t) / 1000 < driveS) {
@@ -694,7 +710,12 @@ if (PHASES.includes('drive') || PHASES.includes('tab')) {
       await sleep(3);
       await setPhase('drive');
     }
-    if (await page.evaluate(() => window.__perf.driver.done)) break;
+    if (await page.evaluate(() => window.__perf.driver.done)) {
+      // --drive longer than the route: drive it again the other way
+      if (!args.drive || (Date.now() - t) / 1000 > driveS - 20) break;
+      leg++;
+      await page.evaluate((p) => window.__perf.drive(p), leg % 2 ? route.slice().reverse() : route);
+    }
   }
   await page.evaluate(() => window.__perf.stop());
   await profStop('drive', mk);
@@ -1149,14 +1170,14 @@ L.push(`main-thread hitches (tick >= ${r1(tickThresh)} ms; median ${r1(medTick)}
 for (const [k, v] of report.topTickCausesApp.slice(0, 12)) L.push(`  ${String(v).padStart(7)}  ${k}`);
 for (const h of report.tickHitches.slice(0, 20)) {
   L.push(`  t=${h.at}s ${h.phase}${h.transition ? ' (transition)' : ''} tick ${h.ms} (+${h.excess})${h.links ? ` links ${h.links} sync ${h.syncMs}ms` : ''}${h.texMB ? ` tex ${h.texMB}MB/${h.texMs}ms` : ''}${h.bufMB ? ` buf ${h.bufMB}MB/${h.bufMs}ms` : ''} [${h.parts.slice(0, 4).map((p) => p.join(' ')).join(', ')}]`);
-  if (h.cpu.app.length) L.push(`      cpu: ${h.cpu.app.slice(0, 3).map(([k, v]) => `${v}ms ${k}`).join(' ; ')}`);
+  if (h.cpu.app.length) L.push(`      cpu (sampled ${h.cpu.sampledMs} ms): ${h.cpu.app.slice(0, 6).map(([k, v]) => `${v}ms ${k}`).join(' ; ')}`);
 }
 L.push('');
 L.push('worst rAF hitches:');
 for (const h of report.hitches.slice(0, 15)) {
   const tk = h.tick[0];
   L.push(`  t=${h.at}s ${h.phase}${h.transition ? ' (transition)' : ''} dt ${h.dt} (+${h.excess})${tk ? ` tick ${tk.ms}${tk.newPrograms ? ` +${tk.newPrograms}prog` : ''}${tk.newTextures ? ` +${tk.newTextures}tex` : ''} [${tk.parts.slice(0, 4).map((p) => p.join(' ')).join(', ')}]` : ''}`);
-  if (h.cpu.app.length) L.push(`      cpu: ${h.cpu.app.slice(0, 3).map(([k, v]) => `${v}ms ${k}`).join(' ; ')}`);
+  if (h.cpu.app.length) L.push(`      cpu (sampled ${h.cpu.sampledMs} ms): ${h.cpu.app.slice(0, 6).map(([k, v]) => `${v}ms ${k}`).join(' ; ')}`);
 }
 const summary = L.join('\n');
 fs.writeFileSync(path.join(out, 'perf_summary.txt'), summary + '\n');
