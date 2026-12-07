@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { RNG } from '../../core/rng.js';
-import { fluteMaps } from './textures.js';
+import { fluteMaps, aoGradient } from './textures.js';
 
 // Landmark construction kit.
 //
@@ -210,6 +210,14 @@ export class LandmarkBuilder {
     }
     return this.add(g, mat, { ...o, uv: o.uv || 'keep' });
   }
+  /** Occlusion crease: a w x h quad facing +z whose top edge sits at o.y (default 0), dark at the
+   * top fading out downward (under cornices, entablatures, soffits). o.k = strength 0..1. */
+  aoStrip(w, h, o = {}) {
+    const q = Math.round((o.k ?? 0.55) * 20);
+    const name = 'aoStrip_' + q;
+    this.lib.define(name, { mapTex: aoGradient(), color: 0x000000, transparent: true, opacity: q / 20, rough: 1, uv: 'keep', ao: false, vertexColors: false, castShadow: false, receiveShadow: false });
+    return this.quad(w, h, name, { ...o, y: (o.y ?? 0) - h / 2, tier: o.tier || 'mid' });
+  }
   /** Gable roof: ridge along x, width w (x), depth d (z), rise h, base at y0. */
   gable(w, d, h, mat, o = {}) {
     return this.add(gableRoof(w, d, h), mat, { ...o, y: o.y0 ?? o.y ?? 0 });
@@ -264,6 +272,11 @@ export class LandmarkBuilder {
         const half = lit ? [0, 0, 0.5, 1] : [0.5, 0, 1, 1];
         const sh = openingPath(hl, true);
         this.pane(sh, winMat, { ...o.xf, z: -recess, tier: o.paneTier || 'base', uvRect: half, ao: false });
+        if (o.aoTop && !o.xf) {
+          // head shade inside the reveal (sells the depth of the opening from afar)
+          const top = hl.y + hl.h;
+          this.aoStrip(hl.w + 0.1, Math.min(1.4, hl.h * 0.45), { x: hl.x, y: top, z: -recess + 0.03, k: o.aoTop });
+        }
         if (!o.xf && o.blinds !== false && winMat !== 'door' && this.rand() < (o.blindRatio ?? 0.55)) {
           // roller shade drawn part-way down behind the glass: per-window variation
           const top = hl.arch === true ? hl.y + hl.h - hl.w / 2 : hl.arch === 'seg' ? hl.y + hl.h - hl.w * 0.15 : hl.y + hl.h;

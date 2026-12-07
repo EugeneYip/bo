@@ -4,7 +4,12 @@ import { domeProfile } from './kit.js';
 // Massachusetts State House (Bulfinch, 1798) + 1917 marble wings, on a granite terrace over Beacon St.
 // Local frame: facade faces +z (south, the Common). Footprint 96 x 42 m. Lantern/pinecone top ~ 50 m.
 
-const T = 1.6; // terrace height
+const T = 3.0; // terrace height (the building sits up on Beacon Hill)
+const SH = 3.5; // building set back from the footprint front, leaving room for the graded lawn
+const ZT = 17.4; // terrace front edge (top of the lawn slope / stair)
+const ZF = 23.4; // foot of the slope: granite curb wall with the iron fence along Beacon St
+const YC = 0.75; // curb wall height
+const SW = 13; // main stair width
 
 export default function build(b) {
   const L = b.lib;
@@ -19,35 +24,71 @@ export default function build(b) {
   const granite = 'granite';
   const win = 'winSash';
 
-  // ---------------------------------------------------------------- terrace + steps + fence
-  b.ring(96, 42, [[0.25, 0], [0.25, T - 0.25], [0.45, T - 0.12], [0.45, T]], granite, { caps: 'top' });
-  b.solid(96, T, 42);
-  const steps = 8;
-  for (let i = 0; i < steps; i++) {
-    const y = (T / steps) * (i + 1);
-    b.box(34, y, 0.36, granite, { x: 0, y0: 0, z: 21 + 0.36 * (steps - i) - 0.18 });
-  }
-  b.inTier('near', () => {
-    // iron fence on the terrace edge, interrupted by the stairs
-    for (const side of [-1, 1]) {
-      const x0 = side * 17.5, x1 = side * 47.5;
-      const spear = new THREE.ConeGeometry(0.05, 0.2, 4).translate(0, 0.1, 0);
-      for (let x = Math.min(x0, x1) + 0.3; x <= Math.max(x0, x1) - 0.3; x += 0.17) {
-        b.box(0.05, 1.3, 0.05, 'iron', { x, y0: T + 0.05, z: 20.9 });
-        b.add(spear, 'iron', { x, y: T + 1.33, z: 20.9 });
-      }
-      for (const ry of [0.14, 1.08]) b.box(30, 0.07, 0.09, 'iron', { x: side * 32.5, y0: T + ry, z: 20.9 });
-      for (let gx = Math.min(x0, x1); gx <= Math.max(x0, x1) + 0.01; gx += 6) {
-        b.box(0.55, 1.6, 0.55, granite, { x: gx, y0: T, z: 20.9 });
-        b.box(0.7, 0.16, 0.7, granite, { x: gx, y0: T + 1.6, z: 20.9 });
-      }
-    }
-  });
-  // lamp standards flanking the stair
+  // ---------------------------------------------------------------- terrace, graded lawn, stair, fence
+  L.define('sh_lawn', { pbr: 'leafy_grass', arm: true, scale: 2.6, rgb: [0.78, 1.0, 0.56], macro: 0.26, ao: false });
+  const TD = ZT + 21; // terrace depth (footprint back edge at z -21)
+  b.ring(96, TD, [[0.2, 0], [0.2, T - 0.3], [0.38, T - 0.16], [0.38, T]], granite, { z: (ZT - 21) / 2, caps: 'top' });
+  b.solid(96, T, TD, { z: (ZT - 21) / 2 });
+  b.box(96.6, 0.14, 0.7, granite, { y0: T - 0.02, z: ZT - 0.2, tint: 0xe8e4dc, tier: 'mid' });
+  const wedge = (zA, yA, zB, yB, yBot = 0) => {
+    const sh = new THREE.Shape();
+    sh.moveTo(zA, yBot).lineTo(zB, yBot).lineTo(zB, yB).lineTo(zA, yA).lineTo(zA, yBot);
+    return sh;
+  };
+  const xIn = SW / 2 + 0.9;
   for (const side of [-1, 1]) {
-    b.cyl(0.12, 4.2, 'iron', { x: side * 16.6, y0: T, z: 20.6, seg: 8, tier: 'mid' });
-    b.sphere(0.35, 'lamp', { x: side * 16.6, y: T + 4.4, z: 20.6, tier: 'mid' });
+    const x0 = side < 0 ? -48 : xIn;
+    const wdt = 48 - xIn;
+    // lawn embankment sloping from the terrace down to the curb wall
+    b.extrude(wedge(ZT - 0.3, T - 0.05, ZF, YC), wdt, 'sh_lawn', { ry: -Math.PI / 2, x: x0 });
+    b.solid(wdt, T, ZF - ZT, { x: x0 + wdt / 2, z: (ZT + ZF) / 2 });
+    // granite curb wall + coping, iron fence with spear finials, granite posts every ~6 m
+    b.box(wdt, YC, 0.6, granite, { x: x0 + wdt / 2, y0: 0, z: ZF + 0.3 });
+    b.box(wdt, 0.12, 0.74, granite, { x: x0 + wdt / 2, y0: YC, z: ZF + 0.3, tint: 0xece8e0 });
+    b.solid(wdt, YC + 1.5, 0.7, { x: x0 + wdt / 2, z: ZF + 0.3 });
+    b.inTier('near', () => {
+      const spear = new THREE.ConeGeometry(0.045, 0.2, 4).translate(0, 0.1, 0);
+      for (let x = x0 + 0.3; x <= x0 + wdt - 0.3; x += 0.16) {
+        b.box(0.045, 1.25, 0.045, 'iron', { x, y0: YC + 0.12, z: ZF + 0.3 });
+        b.add(spear, 'iron', { x, y: YC + 1.37, z: ZF + 0.3 });
+      }
+      for (const ry of [0.2, 1.12]) b.box(wdt, 0.06, 0.08, 'iron', { x: x0 + wdt / 2, y0: YC + ry, z: ZF + 0.3 });
+    });
+    for (let k = 0; k <= 6; k++) {
+      const gx = x0 + (wdt * k) / 6;
+      b.box(0.6, 1.5, 0.6, granite, { x: gx, y0: YC, z: ZF + 0.3, tier: 'mid' });
+      b.box(0.76, 0.16, 0.76, granite, { x: gx, y0: YC + 1.5, z: ZF + 0.3, tier: 'mid' });
+    }
+    // stair cheek walls (granite) following the slope, gate piers with lanterns at the foot
+    const cx = side * (SW / 2 + 0.45);
+    b.extrude(wedge(ZT - 0.6, T + 0.45, ZF + 0.6, YC + 0.45), 0.9, granite, { ry: -Math.PI / 2, x: cx - 0.45 });
+    b.solid(0.9, T + 0.45, ZF - ZT + 1.2, { x: cx, z: (ZT + ZF) / 2 });
+    b.box(1.5, 2.6, 1.5, granite, { x: cx, y0: 0, z: ZF + 0.3 });
+    b.box(1.75, 0.22, 1.75, granite, { x: cx, y0: 2.6, z: ZF + 0.3, tint: 0xece8e0 });
+    b.solid(1.5, 2.8, 1.5, { x: cx, z: ZF + 0.3 });
+    b.inTier('mid', () => {
+      b.cyl(0.1, 1.6, 'iron', { x: cx, y0: 2.82, z: ZF + 0.3, seg: 8 });
+      b.cyl(0.3, 0.75, 'lamp', { x: cx, y0: 4.3, z: ZF + 0.3, r2: 0.38, seg: 8 });
+      b.cyl(0.46, 0.14, 'iron', { x: cx, y0: 5.05, z: ZF + 0.3, r2: 0.12, seg: 8 });
+    });
+    // lamp standards on the terrace flanking the stair head
+    b.cyl(0.12, 4.2, 'iron', { x: side * (SW / 2 + 1.6), y0: T, z: ZT - 0.6, seg: 8, tier: 'mid' });
+    b.sphere(0.35, 'lamp', { x: side * (SW / 2 + 1.6), y: T + 4.4, z: ZT - 0.6, tier: 'mid' });
   }
+  // the stair: real treads with bright nosings and shaded risers, landing at the top
+  {
+    const n = 14, run = (ZF + 0.6 - ZT) / n, rise = (T - 0.15) / n;
+    for (let i = 0; i < n; i++) {
+      const yTop = 0.15 + rise * (i + 1);
+      const zf = ZT + (n - i) * run;
+      b.box(SW, yTop, zf - ZT + 0.3, granite, { y0: 0, z: (ZT - 0.3 + zf) / 2 });
+      b.quad(SW, rise - 0.03, granite, { y: yTop - rise / 2 - 0.015, z: zf + 0.004, tint: 0x8c8a86 });
+      b.box(SW, 0.05, 0.07, granite, { y0: yTop - 0.05, z: zf + 0.02, tint: 0xf4f2ec, tier: 'mid' });
+      b.solid(SW, yTop, run, { z: zf - run / 2 });
+    }
+  }
+  // everything else stands on the terrace, set back to make room for the lawn
+  b.push({ z: -SH });
 
   // ---------------------------------------------------------------- Bulfinch block
   const FZ = 16; // side-bay facade plane
@@ -65,7 +106,7 @@ export default function build(b) {
         holes.push({ x: cx, y: 13.2, w: 1.5, h: 2.6 });
       }
       b.wall(11, H, 0.6, holes, brick);
-      b.glaze(holes, win, { trim: white, keystone: true });
+      b.glaze(holes, win, { trim: white, keystone: true, recess: 0.38, aoTop: 0.5 });
       // white string courses + corner pilasters
       b.box(11.2, 0.35, 0.3, white, { y0: 5.6, z: 0.1, tier: 'mid' });
       b.box(11.2, 0.3, 0.25, white, { y0: 12.3, z: 0.1, tier: 'mid' });
@@ -80,6 +121,8 @@ export default function build(b) {
       b.wall(27.6, H, 0.6, [], brick);
     });
   }
+  // crease occlusion under the main cornice on the side bays
+  for (const side of [-1, 1]) b.aoStrip(11, 2.6, { x: side * 20.5, y: T + H, z: FZ + 0.47, k: 0.5 });
   // main cornice + balustrade around the block
   b.ring(52, 28, [[0, 0], [0.35, 0.3], [0.6, 0.6], [0.75, 0.95], [0.2, 1.05]], white, { y: T + H, z: 2 });
   for (const side of [-1, 1]) b.balustrade(10.6, 1.2, white, { x: side * 20.6, y0: T + H + 1.05, z: FZ + 0.15 });
@@ -129,8 +172,12 @@ export default function build(b) {
       holes.push({ x: -12 + i * 4, y: 7.2, w: 1.5, h: 2.4 });
     }
     b.wall(30, H - AH - 0.5, 0.6, holes, brick, { tint: 0xc4c4c4 });
-    b.glaze(holes, win, { trim: white });
+    b.glaze(holes, win, { trim: white, recess: 0.38, aoTop: 0.6 });
   });
+  // deep shade under the entablature on the pavilion wall, under the balcony slab, in the loggia
+  b.aoStrip(29.8, 4.2, { y: T + AH + 0.5 + 0.8 + 9.4, z: PZ - 4.6 + 0.06, k: 0.62 });
+  b.aoStrip(30, 1.6, { y: T + AH, z: PZ + 0.03, k: 0.5 });
+  b.aoStrip(28.2, 2.8, { y: T + AH - 0.5, z: PZ - 4.7 + 0.02, k: 0.6 });
   // shaded portico soffit under the entablature
   b.box(29.6, 0.12, 4.0, white, { y0: T + AH + 0.5 + 0.8 + 9.4 - 0.1, z: PZ - 2.6, tint: 0x7a7a7a });
   // the Corinthian colonnade: paired columns at the ends, singles between
@@ -225,23 +272,36 @@ export default function build(b) {
     const g = b.lathe(domeProfile(R, rise, 24, 1.7), gold, { x: 0, y: domeY, z: DZ, seg: 96 });
     const p = g.attributes.position;
     for (let i = 0; i < p.count; i++) {
-      const dx = p.getX(i), dz = p.getZ(i) - DZ;
+      const dx = p.getX(i), dz = p.getZ(i) - (DZ - SH);
       const f = Math.abs(Math.sin(Math.atan2(dx, dz) * 8));
-      const k = 1 + 0.008 * Math.pow(f, 0.6) * Math.min(1, (p.getY(i) - domeY) / 1.5 + 0.2);
+      const k = 1 + 0.018 * Math.pow(f, 0.6) * Math.min(1, (p.getY(i) - domeY) / 1.5 + 0.2);
       p.setX(i, dx * k);
-      p.setZ(i, DZ + dz * k);
+      p.setZ(i, DZ - SH + dz * k);
     }
     g.computeVertexNormals();
+    // gores read as separate gilded panels: slightly duller toward each rib, brighter mid-gore
+    const col = g.attributes.color;
+    for (let i = 0; i < p.count; i++) {
+      const f = Math.abs(Math.sin(Math.atan2(p.getX(i), p.getZ(i) - (DZ - SH)) * 8));
+      const k = 0.8 + 0.2 * Math.pow(f, 0.45);
+      col.setXYZ(i, col.getX(i) * k, col.getY(i) * k, col.getZ(i) * k);
+    }
   }
-  // fine gilded ribs and springing ring
+  // gilded ribs (raised, squarish), horizontal sheet seams and springing ring
   {
     const prof = domeProfile(R + 0.03, rise + 0.03, 18, 1.75);
     for (let i = 0; i < 16; i++) {
       const a = (i / 16) * Math.PI * 2;
       const pts = prof.map(([pr, py]) => new THREE.Vector3(Math.sin(a) * pr, domeY + py, DZ + Math.cos(a) * pr));
-      b.tube(pts, 0.09, gold, { segments: 24, radial: 5, tier: 'base' });
+      b.tube(pts, 0.15, gold, { segments: 24, radial: 4, tier: 'base' });
     }
-    b.add(new THREE.TorusGeometry(R + 0.04, 0.16, 6, 64).rotateX(Math.PI / 2), gold, { y: domeY + 0.15, z: DZ });
+    b.add(new THREE.TorusGeometry(R + 0.04, 0.2, 6, 64).rotateX(Math.PI / 2), gold, { y: domeY + 0.15, z: DZ });
+    const dp = domeProfile(R + 0.01, rise + 0.01, 24, 1.7);
+    for (const t of [0.3, 0.52, 0.72, 0.88]) {
+      const j = Math.round(t * (dp.length - 1));
+      const [pr, py] = dp[j];
+      b.add(new THREE.TorusGeometry(pr, 0.07, 4, 64).rotateX(Math.PI / 2), gold, { y: domeY + py, z: DZ, tier: 'mid' });
+    }
   }
   b.solid(20, domeY + rise - aY, 20, { y0: aY, z: DZ });
   // lantern
@@ -307,7 +367,7 @@ export default function build(b) {
       }
       holes.push({ x: 0, y: 0, w: 2.4, h: 4.2, arch: true, door: true });
       b.wall(22, H - 0.5, 0.7, holes, marble);
-      b.glaze(holes.filter((h) => !h.door), win, { trim: marble });
+      b.glaze(holes.filter((h) => !h.door), win, { trim: marble, recess: 0.45, aoTop: 0.55 });
       b.glaze(holes.filter((h) => h.door), 'door', { recess: 0.3 });
       // rusticated base band and engaged Ionic portico
       b.box(22.2, 4.6, 0.25, marble, { y0: 0, z: 0.12, tier: 'mid' });
@@ -324,9 +384,10 @@ export default function build(b) {
         holes.push({ x: hz, y: 12.6, w: 1.5, h: 2.6 });
       }
       b.wall(wd, H - 0.5, 0.7, holes, marble);
-      b.glaze(holes, win, { trim: marble });
+      b.glaze(holes, win, { trim: marble, recess: 0.45, aoTop: 0.55 });
     });
     b.ring(22, wd, [[0, 0], [0.3, 0.3], [0.55, 0.6], [0.15, 0.75]], marble, { x: cx, y: T + H - 0.5, z: wz });
+    b.aoStrip(22, 2.4, { x: cx, y: T + H - 0.5, z: front + 0.03, k: 0.5 });
     b.balustrade(21, 1.0, marble, { x: cx, y0: T + H + 0.25, z: front + 0.2 });
     b.box(21.4, 1.4, wd - 1, 'slate', { x: cx, y0: T + H + 0.2, z: wz });
   }
@@ -341,5 +402,6 @@ export default function build(b) {
   b.box(1.6, 1.0, 0.04, 'red', { x: -11 + 0.82, y: aY + 10.4, z: DZ + 11, tier: 'mid' });
   b.box(1.6, 1.0, 0.04, 'white', { x: 11 + 0.82, y: aY + 10.4, z: DZ + 11, tier: 'mid' });
 
+  b.pop();
   return { lod: { near: 140, mid: 900, cull: 5000 } };
 }
