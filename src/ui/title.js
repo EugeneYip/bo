@@ -7,6 +7,9 @@ import { TITLE_SHOTS, TRIVIA } from './data.js';
 import { settingsPanel, controlsPanel, missionsPanel, creditsPanel } from './panels.js';
 import { version } from '../../package.json';
 import { GROUP, groups } from '../core/physics.js';
+import { DISTRICTS } from '../world/mapdata.js';
+
+const NUM_WORDS = ['No', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine', 'Ten', 'Eleven', 'Twelve', 'Thirteen', 'Fourteen', 'Fifteen', 'Sixteen', 'Seventeen', 'Eighteen', 'Nineteen', 'Twenty'];
 
 const VIEW_RAYS = groups(GROUP.CAMERA, GROUP.STATIC);
 // [yaw offset (rad), minimum clear distance (m)]: the frame center must see far, the edges less so
@@ -22,7 +25,7 @@ export function createTitle(ui, ctx) {
   })();
   const items = [
     ['play', hasSave ? 'Continue' : 'Play', hasSave ? 'Pick up where you left off' : 'Story · Chapter 1: Welcome Home', true],
-    ['free', 'Free Roam', 'Fifteen neighborhoods, no rules'],
+    ['free', 'Free Roam', `${NUM_WORDS[DISTRICTS.length] || DISTRICTS.length} neighborhoods, no rules`],
     ['missions', 'Missions', 'Chapters & side jobs'],
     ['settings', 'Settings', 'Graphics, audio, accessibility'],
     ['controls', 'Controls', 'Keyboard, gamepad and touch'],
@@ -225,6 +228,24 @@ export function createTitle(ui, ctx) {
     if (b && document.activeElement !== b && !b.matches('input')) b.focus({ preventScroll: true });
   });
 
+  // menu sub-lines read the canonical mission data (falls back to the map data before gameplay loads)
+  function refreshCopy() {
+    const m = ctx.missions;
+    const counts = m?.counts;
+    const nd = counts?.districts ?? DISTRICTS.length;
+    const set = (act, text) => {
+      const n = el.querySelector(`[data-act="${act}"] .t small`);
+      if (n && text) n.textContent = text;
+    };
+    set('free', `${NUM_WORDS[nd] || nd} neighborhoods, no rules`);
+    if (counts?.story != null) set('missions', `${counts.story} chapters · ${counts.sideJobs} side jobs`);
+    const first = (m?.catalog || []).find((x) => x.kind === 'story' && x.status !== 'complete');
+    if (first && !hasSave) {
+      const i = (m.catalog || []).filter((x) => x.kind === 'story').indexOf(first) + 1;
+      set('play', `Story · Chapter ${i}: ${first.title}`);
+    }
+  }
+
   const title = {
     el,
     get active() {
@@ -239,6 +260,7 @@ export function createTitle(ui, ctx) {
       state.savedHours = ctx.sky?.hours ?? 16;
       state.savedScale = ctx.sky?.timeScale ?? 1;
       if (ctx.sky) ctx.sky.timeScale = 0;
+      refreshCopy();
       validateShots();
       state.frames = 0;
       setShot(Math.max(0, parseInt(ctx.params.get('titleshot'), 10) || 0));

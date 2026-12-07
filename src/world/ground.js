@@ -1,5 +1,5 @@
 import { offsetPolylineMiter, cumLengths, pointInPoly, polyArea, polyBounds, closestOnPolyline } from './geom.js';
-import { addPoly, addWall, addRows, edging, bleedStrip, wornLine, CURB } from './roadsMesh.js';
+import { addPoly, addWall, addRows, edging, bleedStrip, wornLine, leafScatter, CURB } from './roadsMesh.js';
 import { TILE } from './roadsConst.js';
 import { fbm2, RNG } from '../core/rng.js';
 
@@ -368,6 +368,8 @@ export function buildGround({ bat, blocks, parks, water, raisedAt, quality, ramp
       const inw = polyArea(blk.prop) < 0 ? 1 : -1;
       edging(bat.get('curb', c.x, c.z), ring, ring.map(() => CURB), inw);
       bleedStrip(bat, offsetPolylineMiter(ring, inw * 0.18, 2), ring.map(() => CURB), inw, 0.45, 0.5);
+      // soil kicked over the granite onto the walk
+      bleedStrip(bat, ring, ring.map(() => CURB), -inw, 0.24, 0.34, true);
     }
   }
   // parks that are not a whole block: inside a raised block (Killian Court, City Hall Plaza) they sit
@@ -399,6 +401,8 @@ export function buildGround({ bat, blocks, parks, water, raisedAt, quality, ramp
       const inw = polyArea(poly) < 0 ? 1 : -1;
       edging(bat.get('curb', c.x, c.z), ring, ring.map(() => CURB), inw);
       bleedStrip(bat, offsetPolylineMiter(ring, inw * 0.18, 2), ring.map(() => CURB), inw, 0.45, 0.5);
+      // soil kicked over the granite onto the walk
+      bleedStrip(bat, ring, ring.map(() => CURB), -inw, 0.24, 0.34, true);
     }
   }
 
@@ -467,6 +471,12 @@ export function buildGround({ bat, blocks, parks, water, raisedAt, quality, ramp
             edging(eb, run(R), idx.map((k) => ys[k]), 1);
             bleedStrip(bat, offsetPolylineMiter(run(L), -0.18, 2), idx.map((k) => ys[k]), -1);
             bleedStrip(bat, offsetPolylineMiter(run(R), 0.18, 2), idx.map((k) => ys[k]), 1);
+            // soiled margins and drifted leaves along both edges of the dust
+            const ysl = idx.map((k) => ys[k] + lift);
+            bleedStrip(bat, run(L), ysl, 1, 0.4, 0.34, true);
+            bleedStrip(bat, run(R), ysl, -1, 0.4, 0.34, true);
+            leafScatter(bat, run(L), ysl, 1, `pl-${p.id}-${i0}-L`, { every: [3, 9], off: 0.2, w: 0.45, p: 0.5, dens: quality.propDensity ?? 1 });
+            leafScatter(bat, run(R), ysl, -1, `pl-${p.id}-${i0}-R`, { every: [3, 9], off: 0.2, w: 0.45, p: 0.5, dens: quality.propDensity ?? 1 });
           }
         }
         i0 = i;

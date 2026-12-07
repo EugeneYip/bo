@@ -8,7 +8,7 @@ import { DISTRICTS } from '../world/mapdata.js';
 
 // area (park) or district id -> curated view
 const AREA_VIEW = {
-  common: 'statehouse', publicgarden: 'public_garden', frogpond: 'statehouse', esplanade: 'lm_longfellow', copleysq: 'copley',
+  common: 'lm_statehouse_close', publicgarden: 'public_garden', frogpond: 'lm_statehouse_close', esplanade: 'lm_longfellow', copleysq: 'copley',
   greenway: 'lm_customhouse', cityhallplaza: 'lm_cityhall', faneuil: 'lm_faneuil', reveremall: 'lm_oldnorth', christiansci: 'lm_csplaza',
   fenwaylot: 'fenway', bunkerhill: 'lm_bunkerhill', killian: 'lm_mitdome',
   beaconhill: 'statehouse', backbay: 'copley', copley: 'lm_trinity', kenmore: 'lm_kenmore', fenway: 'fenway', westend: 'lm_zakim_dusk',
@@ -45,9 +45,13 @@ export function renderStill(ctx, viewName, w, h, opts = {}) {
   const view = VIEWS[viewName]?.camera;
   const eng = ctx.engine;
   if (!view || !eng?.renderer || !eng.renderFn) return null;
-  const hour = Math.round((ctx.sky?.hours ?? 12) * 2);
+  const vt = opts.viewTime ? VIEWS[viewName]?.time : null;
+  const hour = vt != null ? `t${vt}` : Math.round((ctx.sky?.hours ?? 12) * 2);
   const key = `${viewName}|${w}x${h}|${hour}`;
   if (cache.has(key)) return cache.get(key);
+  // render at the view's authored hour (sky + environment refreshed), then put the clock back
+  const savedHours = ctx.sky?.hours;
+  const shift = vt != null && typeof ctx.sky?.setTime === 'function' && Math.abs((savedHours ?? vt) - vt) > 0.1;
   const cam = eng.camera;
   const saved = { p: cam.position.clone(), q: cam.quaternion.clone(), fov: cam.fov };
   // hide the player's own body / car so a nearby view never catches them
@@ -61,6 +65,10 @@ export function renderStill(ctx, viewName, w, h, opts = {}) {
     cam.updateProjectionMatrix();
     cam.lookAt(view.target[0], view.target[1], view.target[2]);
     cam.updateMatrixWorld(true);
+    if (shift) {
+      ctx.sky.setTime(vt);
+      ctx.sky.update?.(0);
+    }
     eng.renderFn(0);
     const src = eng.renderer.domElement;
     const sw = src.width, sh = src.height, ar = w / h;
@@ -73,11 +81,23 @@ export function renderStill(ctx, viewName, w, h, opts = {}) {
     out = document.createElement('canvas');
     out.width = Math.round(w * dpr);
     out.height = Math.round(h * dpr);
-    out.getContext('2d').drawImage(src, (sw - cw) / 2, (sh - ch) * (opts.cropY ?? 0.42), cw, ch, 0, 0, out.width, out.height);
+    const og = out.getContext('2d', { willReadFrequently: true });
+    og.filter = 'contrast(1.07) saturate(1.1)';
+    og.drawImage(src, (sw - cw) / 2, (sh - ch) * (opts.cropY ?? 0.42), cw, ch, 0, 0, out.width, out.height);
+    og.filter = 'none';
+    sharpen(og, out.width, out.height, 0.32);
   } catch {
     out = null;
   }
   for (const o of hidden) o.visible = true;
+  if (shift) {
+    try {
+      ctx.sky.setTime(savedHours);
+      ctx.sky.update?.(0);
+    } catch {
+      /* ignore */
+    }
+  }
   cam.position.copy(saved.p);
   cam.quaternion.copy(saved.q);
   cam.fov = saved.fov;
@@ -94,10 +114,27 @@ export function renderStill(ctx, viewName, w, h, opts = {}) {
   return out;
 }
 
+/** 4-neighbour unsharp pass (one-off per cached still; skipped for very large frames). */
+function sharpen(g, w, h, amt) {
+  if (w * h > 1.4e6 || w < 3 || h < 3) return;
+  const img = g.getImageData(0, 0, w, h);
+  const d = img.data, src = new Uint8ClampedArray(d), row = w * 4;
+  for (let y = 1; y < h - 1; y++) {
+    for (let x = 1, i = y * row + 4; x < w - 1; x++, i += 4) {
+      for (let k = 0; k < 3; k++) {
+        const j = i + k, c0 = src[j];
+        d[j] = c0 + (4 * c0 - src[j - 4] - src[j + 4] - src[j - row] - src[j + row]) * amt;
+      }
+    }
+  }
+  g.putImageData(img, 0, 0);
+}
+
 // Deferred requests: rendered one per frame from the UI's update so opening a panel never stalls.
 const queue = [];
-export function requestStill(ctx, viewName, w, h, cb) {
-  const hour = Math.round((ctx.sky?.hours ?? 12) * 2);
+export function requestStill(ctx, viewName, w, h, cb, opts = {}) {
+  const vt = opts.viewTime ? VIEWS[viewName]?.time : null;
+  const hour = vt != null ? `t${vt}` : Math.round((ctx.sky?.hours ?? 12) * 2);
   const hit = cache.get(`${viewName}|${w}x${h}|${hour}`);
   if (hit) {
     cb(hit);
@@ -105,12 +142,12 @@ export function requestStill(ctx, viewName, w, h, cb) {
   }
   const job = queue.find((j) => j.view === viewName && j.w === w && j.h === h);
   if (job) job.cbs.push(cb);
-  else queue.push({ ctx, view: viewName, w, h, cbs: [cb] });
+  else queue.push({ ctx, view: viewName, w, h, cbs: [cb], viewTime: !!opts.viewTime });
 }
 export function pumpStills() {
   const job = queue.shift();
   if (!job) return;
-  const c = renderStill(job.ctx, job.view, job.w, job.h, { restore: false });
+  const c = renderStill(job.ctx, job.view, job.w, job.h, { restore: false, viewTime: job.viewTime });
   for (const cb of job.cbs) cb(c);
 }
 
