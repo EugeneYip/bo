@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { carvedTextMaps } from './textures.js';
+import { carvedTextMaps, domeStoneMaps } from './textures.js';
 
 // The Great Dome campus court: limestone neoclassical ranges wrapped around a lawn court that
 // opens south to the river, with the Pantheon-like stepped dome and a ten-column Ionic portico on
@@ -9,21 +9,22 @@ import { carvedTextMaps } from './textures.js';
 
 const H = 24;
 // carved in the attic between the pilaster strips
-const NAMES = ['EUCLID', 'ARISTOTLE', 'NEWTON', 'GALILEO', 'FARADAY', 'FRANKLIN', 'LAVOISIER', 'PASTEUR', 'DARWIN'];
+const NAMES = ['ARISTOTLE', 'NEWTON', 'FRANKLIN', 'PASTEUR', 'LAVOISIER', 'FARADAY', 'ARCHIMEDES', 'DA VINCI', 'DARWIN', 'COPERNICUS'];
 
 export default function build(b) {
   const L = b.lib;
-  const stone = L.variant('limestone', 'mit_stone', { flood: { color: 0xfff0dc, intensity: 0.85, y0: 0, y1: 30, top: 0.4 } });
+  const stone = L.variant('limestone', 'mit_stone', { macro: 0.2, courseVar: 0.09, grime: 0.28, flood: { color: 0xfff0dc, intensity: 0.85, y0: 0, y1: 30, top: 0.4 } });
   // dome: smooth pale limestone (no block coursing); drum and attic in slightly different stone
   const dome = 'mit_dome';
-  L.define('mit_dome', { pbr: 'beige_wall_001', noDiff: true, color: 0xf1ede5, rough: 0.8, macro: 0.1, grime: 0.06, normalScale: 0.6, flood: { color: 0xf2f6ff, intensity: 1.7, y0: 24, y1: 52, top: 1.0 } });
+  const dsm = domeStoneMaps();
+  L.define('mit_dome', { mapTex: dsm.map, normalTex: dsm.normalMap, normalScale: 0.55, scale: 7.2, color: 0xeee9df, rough: 0.84, macro: 0.12, grime: 0.12, flood: { color: 0xf2f6ff, intensity: 1.7, y0: 24, y1: 52, top: 1.0 } });
   const drum = L.variant('limestone', 'mit_drum', { color: 0xe8e1d3, grime: 0.12, flood: { color: 0xf2f6ff, intensity: 1.5, y0: 24, y1: 40, top: 0.8 } });
   const attic = L.variant('marble', 'mit_attic', { color: 0xefe9de, rough: 0.7, grime: 0.16, flood: { color: 0xfff0dc, intensity: 0.85, y0: 0, y1: 30, top: 0.4 } });
   L.variant('limestone', 'mit_step', { color: 0xd9d3c7, grime: 0.08 });
-  const names = carvedTextMaps(NAMES, { w: 4096, h: 160, fill: 0.68, base: '#ece6da', ink: '#9a9080' });
+  const names = carvedTextMaps(NAMES, { w: 4096, h: 160, fill: 0.74, base: '#ece6da', ink: '#9a9080' });
   L.define('mit_names', { mapTex: names.map, normalTex: names.normalMap, uv: 'keep', color: 0xefe9de, rough: 0.72, macro: 0.08, grime: 0.16, flood: { color: 0xfff0dc, intensity: 0.85, y0: 0, y1: 30, top: 0.4 } });
   L.define('mit_bronze', { color: 0x4f3d2b, metal: 0.55, rough: 0.48, macro: 0.08 });
-  L.define('mit_lawn', { pbr: 'leafy_grass', arm: true, scale: 3.2, rgb: [0.74, 1.0, 0.52], macro: 0.22, ao: false });
+  L.define('mit_lawn', { pbr: 'leafy_grass', arm: true, scale: 3.2, rgb: [0.74, 1.0, 0.52], macro: 0.34, ao: false });
 
   // ---------------------------------------------------------------- ranges around the court
   // north range (behind the dome), east and west wings along the court
@@ -35,31 +36,40 @@ export default function build(b) {
   const FZ = -24; // front face of the dome building
   block(b, stone, 0, DZ + 2, 62, 36, 27, [0, 1, 3]);
   // stepped drum + Pantheon-like dome with stepped rings
-  const y0 = 28.0;
-  b.cyl(18.2, 5.9, drum, { y0, z: DZ, seg: 56 });
+  const y0 = 30.0;
+  b.cyl(18.2, y0 + 5.9 - 27, drum, { y0: 27, z: DZ, seg: 56 });
   b.lathe([[18.2, 0], [18.75, 0.25], [18.75, 0.65], [18.3, 0.85]], drum, { y: y0 + 4.85, z: DZ, seg: 56 });
   b.inTier('mid', () => {
     // pilaster strips on the drum
     for (let i = 0; i < 24; i++) {
       const a = (i / 24) * Math.PI * 2;
-      b.box(0.9, 4.6, 0.3, drum, { x: Math.sin(a) * 18.3, y0: y0 + 0.2, z: DZ + Math.cos(a) * 18.3, ry: a });
+      b.box(0.9, y0 + 4.6 - 27, 0.3, drum, { x: Math.sin(a) * 18.3, y0: 27.2, z: DZ + Math.cos(a) * 18.3, ry: a });
     }
   });
   // five stepped rings (Pantheon-style) with small drip edges, then the smooth shell
-  const prof = [[17.6, 0]];
-  for (let k = 0; k < 5; k++) {
-    const r = 17.6 - k * 0.42, y = k * 0.86;
-    prof.push([r, y + 0.74], [r + 0.06, y + 0.78], [r + 0.02, y + 0.86], [r - 0.42, y + 0.86]);
-  }
-  for (let i = 1; i <= 14; i++) {
-    const y = 4.3 + (i / 14) * (12.7 - 4.3);
-    prof.push([Math.max(4.2, 16.6 * Math.sqrt(Math.max(0, 1 - (y / 13) ** 2))), y]);
-  }
   const dy = y0 + 5.9;
-  b.lathe(prof, dome, { y: dy, z: DZ, seg: 64 });
+  const STEP_N = 5, STEP_IN = 0.6, STEP_H = 0.95;
+  for (let k = 0; k < STEP_N; k++) {
+    const r = 17.9 - k * STEP_IN, y = k * STEP_H;
+    const g = b.lathe([[r, y], [r, y + STEP_H - 0.12], [r + 0.08, y + STEP_H - 0.06], [r + 0.04, y + STEP_H], [r - STEP_IN, y + STEP_H]], drum, { y: dy, z: DZ, seg: 64 });
+    // risers in soft shade, treads catching the sky
+    const col = g.attributes.color, pp = g.attributes.position;
+    for (let i = 0; i < pp.count; i++) {
+      const ly = pp.getY(i) - dy - y;
+      const kk = ly < STEP_H - 0.13 ? 0.74 + 0.18 * (ly / STEP_H) : 1.0;
+      col.setXYZ(i, col.getX(i) * kk, col.getY(i) * kk, col.getZ(i) * kk);
+    }
+  }
+  const prof = [];
+  const y1 = STEP_N * STEP_H;
+  for (let i = 0; i <= 16; i++) {
+    const y = y1 + (i / 16) * (12.7 - y1);
+    prof.push([Math.max(4.2, Math.min(17.9 - STEP_N * STEP_IN, 16.6 * Math.sqrt(Math.max(0, 1 - (y / 13) ** 2)))), y]);
+  }
+  b.lathe(prof, dome, { y: dy, z: DZ, seg: 72 });
   // flat crown with a raised curb ring and the glazed oculus (no lantern on the Great Dome)
   const ty = dy + 12.7;
-  b.lathe([[4.2, 0], [4.45, 0.12], [4.45, 0.42], [3.5, 0.48], [3.5, 0.3]], dome, { y: ty, z: DZ, seg: 48 });
+  b.lathe([[4.2, -0.2], [5.0, -0.1], [5.0, 0.55], [4.6, 0.6], [4.6, 1.05], [4.75, 1.12], [4.75, 1.3], [3.5, 1.36], [3.5, 0.3]], drum, { y: ty, z: DZ, seg: 56 });
   b.lathe([[3.5, 0.3], [2.4, 0.42], [0.01, 0.55]], 'glassDark', { y: ty, z: DZ, seg: 32 });
   b.inTier('mid', () => {
     for (let i = 0; i < 8; i++) b.box(3.5, 0.06, 0.08, 'mit_bronze', { y: ty + 0.48, z: DZ, ry: (i * Math.PI) / 8, rz: 0.04 });
@@ -67,11 +77,12 @@ export default function build(b) {
 
   // portico: steps, stylobate, ten Ionic columns (two rows), full entablature, attic
   for (let i = 0; i < 12; i++) {
-    const D = 10 - i * 0.42;
+    const D = 12.6 - i * 0.42; // top step (stylobate) runs under both column rows
     b.box(46, 0.2, D, 'mit_step', { y0: i * 0.2, z: FZ + D / 2 });
+    b.quad(46, 0.15, 'mit_step', { y: i * 0.2 + 0.08, z: FZ + D + 0.004, tint: 0x8f8b84 });
     b.box(46.02, 0.045, 0.05, 'mit_step', { y0: i * 0.2 + 0.155, z: FZ + D + 0.025, tint: 0xf4f1ea, tier: 'mid' });
   }
-  b.collider(0, 1.2, FZ + 5, 23, 1.2, 5);
+  b.collider(0, 1.2, FZ + 6.3, 23, 1.2, 6.3);
   const CZ = FZ + 6.6, cy = 2.4, ch = 15.2;
   b.colonnade(10, -20.25, 20.25, CZ, cy, ch, 0.98, stone, { order: 'ionic' });
   b.colonnade(10, -20.25, 20.25, FZ + 2.4, cy, ch, 0.98, stone, { order: 'ionic', tier: 'mid', proxy: false });
@@ -82,7 +93,7 @@ export default function build(b) {
     for (let i = 0; i < 9; i++) holes.push({ x: -18 + i * 4.5, y: 0, w: 2.4, h: i === 4 ? 7.5 : 6.0 });
     for (let i = 0; i < 9; i++) holes.push({ x: -18 + i * 4.5, y: 8.6, w: 2.0, h: 4.4 });
     b.wall(44, ch, 0.3, holes, stone, { tint: 0xb8b2a8 });
-    b.glaze(holes, 'winSteel', { recess: 0.25, trim: stone, litRatio: 0.3 });
+    b.glaze(holes, 'winSteel', { recess: 0.25, trim: stone, litRatio: 0.3, aoTop: 0.55 });
   });
   const ey = cy + ch;
   const ED = 8.4, EZ = FZ + ED / 2 - 0.2;
@@ -97,7 +108,7 @@ export default function build(b) {
   b.quad(40.5, 1.68, 'mit_names', { y: ey + 6.0, z: EZ - 0.4 + (ED - 1.2) / 2 + 0.012 });
   b.inTier('mid', () => {
     // attic: recessed panels between pilaster strips
-    for (let i = 0; i < 10; i++) b.box(1.0, 4.2, 0.2, attic, { x: -20.25 + i * 4.5, y0: ey + 3.8, z: EZ - 0.4 + (ED - 1.2) / 2 + 0.1 });
+    for (let i = 0; i < 11; i++) b.box(0.9, 4.2, 0.2, attic, { x: -20.25 + i * 4.05, y0: ey + 3.8, z: EZ - 0.4 + (ED - 1.2) / 2 + 0.1 });
   });
   b.ring(43.4, ED - 1.2, [[0, 0], [0.3, 0.3], [0.45, 0.6], [0.1, 0.75]], stone, { y: ey + 8.0, z: EZ - 0.4 });
   // soffit shade under the portico ceiling (coffered)
@@ -111,7 +122,7 @@ export default function build(b) {
   for (const s of [-1, 1]) {
     for (let i = 0; i < 11; i++) {
       const x = s * (2.5 + (i + 0.5) * (40.5 / 11));
-      b.box(40.5 / 11, 0.08, 87, 'mit_lawn', { x, y0: 0.16, z: 18.5, tint: (i + (s > 0 ? 1 : 0)) % 2 ? 0xffffff : 0xc9d6b4 });
+      b.box(40.5 / 11, 0.08, 87, 'mit_lawn', { x, y0: 0.16, z: 18.5, tint: (i + (s > 0 ? 1 : 0)) % 2 ? 0xffffff : 0xe2e9d6 });
     }
   }
   // clipped hedges along the wing foundations
@@ -164,9 +175,9 @@ function facade(b, stone, len, h) {
     holes.push({ x, y: 19.0, w: 2.0, h: 2.0, g: 3 });
   }
   b.wall(len, h - 1.42, 0.8, holes, stone);
-  b.glaze(holes.filter((o) => o.g === 1), 'winSteel', { trim: stone, recess: 0.3, litRatio: 0.4 });
-  b.glaze(holes.filter((o) => o.g === 2), 'winSteel', { recess: 0.45, trim: stone, litRatio: 0.5 });
-  b.glaze(holes.filter((o) => o.g === 3), 'winSteel', { recess: 0.3, trim: stone, litRatio: 0.4 });
+  b.glaze(holes.filter((o) => o.g === 1), 'winSteel', { trim: stone, recess: 0.3, litRatio: 0.4, aoTop: 0.5 });
+  b.glaze(holes.filter((o) => o.g === 2), 'winSteel', { recess: 0.45, trim: stone, litRatio: 0.5, aoTop: 0.5 });
+  b.glaze(holes.filter((o) => o.g === 3), 'winSteel', { recess: 0.3, trim: stone, litRatio: 0.4, aoTop: 0.5 });
   // tall bays: bronze spandrels at the floor lines and a centre mullion, set in the reveal
   for (const o of holes) {
     if (o.g !== 2) continue;
