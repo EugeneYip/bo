@@ -217,7 +217,7 @@ export class FacadeBuffer extends BaseBuffer {
   quadL(F, pts, n, m, U) {
     const P = _P;
     for (let i = 0; i < 4; i++) {
-      const [x, y, z] = pts[i];
+      const q = pts[i], x = q[0], y = q[1], z = q[2];
       P[i * 3] = F.px(x, z);
       P[i * 3 + 1] = F.oy + y;
       P[i * 3 + 2] = F.pz(x, z);
@@ -228,7 +228,7 @@ export class FacadeBuffer extends BaseBuffer {
   triL(F, pts, n, m, U) {
     const P = _P;
     for (let i = 0; i < 3; i++) {
-      const [x, y, z] = pts[i];
+      const q = pts[i], x = q[0], y = q[1], z = q[2];
       P[i * 3] = F.px(x, z);
       P[i * 3 + 1] = F.oy + y;
       P[i * 3 + 2] = F.pz(x, z);
@@ -242,27 +242,27 @@ export class FacadeBuffer extends BaseBuffer {
     const U = _U;
     if (faces & 16) {
       U[0] = x0 + uo; U[1] = y0; U[2] = x1 + uo; U[3] = y0; U[4] = x1 + uo; U[5] = y1; U[6] = x0 + uo; U[7] = y1;
-      this.quadL(F, [[x0, y0, z1], [x1, y0, z1], [x1, y1, z1], [x0, y1, z1]], [0, 0, 1], m, U);
+      this.quadL(F, q4(x0, y0, z1, x1, y0, z1, x1, y1, z1, x0, y1, z1), n3(0, 0, 1), m, U);
     }
     if (faces & 32) {
       U[0] = -x1; U[1] = y0; U[2] = -x0; U[3] = y0; U[4] = -x0; U[5] = y1; U[6] = -x1; U[7] = y1;
-      this.quadL(F, [[x1, y0, z0], [x0, y0, z0], [x0, y1, z0], [x1, y1, z0]], [0, 0, -1], m, U);
+      this.quadL(F, q4(x1, y0, z0, x0, y0, z0, x0, y1, z0, x1, y1, z0), n3(0, 0, -1), m, U);
     }
     if (faces & 1) {
       U[0] = -z1; U[1] = y0; U[2] = -z0; U[3] = y0; U[4] = -z0; U[5] = y1; U[6] = -z1; U[7] = y1;
-      this.quadL(F, [[x1, y0, z1], [x1, y0, z0], [x1, y1, z0], [x1, y1, z1]], [1, 0, 0], m, U);
+      this.quadL(F, q4(x1, y0, z1, x1, y0, z0, x1, y1, z0, x1, y1, z1), n3(1, 0, 0), m, U);
     }
     if (faces & 2) {
       U[0] = z0; U[1] = y0; U[2] = z1; U[3] = y0; U[4] = z1; U[5] = y1; U[6] = z0; U[7] = y1;
-      this.quadL(F, [[x0, y0, z0], [x0, y0, z1], [x0, y1, z1], [x0, y1, z0]], [-1, 0, 0], m, U);
+      this.quadL(F, q4(x0, y0, z0, x0, y0, z1, x0, y1, z1, x0, y1, z0), n3(-1, 0, 0), m, U);
     }
     if (faces & 4) {
       U[0] = x0 + uo; U[1] = -z1; U[2] = x1 + uo; U[3] = -z1; U[4] = x1 + uo; U[5] = -z0; U[6] = x0 + uo; U[7] = -z0;
-      this.quadL(F, [[x0, y1, z1], [x1, y1, z1], [x1, y1, z0], [x0, y1, z0]], [0, 1, 0], m, U);
+      this.quadL(F, q4(x0, y1, z1, x1, y1, z1, x1, y1, z0, x0, y1, z0), n3(0, 1, 0), m, U);
     }
     if (faces & 8) {
       U[0] = x0; U[1] = z0; U[2] = x1; U[3] = z0; U[4] = x1; U[5] = z1; U[6] = x0; U[7] = z1;
-      this.quadL(F, [[x0, y0, z0], [x1, y0, z0], [x1, y0, z1], [x0, y0, z1]], [0, -1, 0], m, U);
+      this.quadL(F, q4(x0, y0, z0, x1, y0, z0, x1, y0, z1, x0, y0, z1), n3(0, -1, 0), m, U);
     }
   }
   /**
@@ -273,13 +273,13 @@ export class FacadeBuffer extends BaseBuffer {
     let vacc = 0;
     const U = _U;
     for (let i = 0; i < prof.length - 1; i++) {
-      const [za, ya] = prof[i], [zb, yb] = prof[i + 1];
+      const pa = prof[i], pb = prof[i + 1], za = pa[0], ya = pa[1], zb = pb[0], yb = pb[1];
       const dz = zb - za, dy = yb - ya;
       const L = Math.hypot(dz, dy);
       if (L < 1e-5) continue;
       const nz = dy / L, ny = -dz / L;
       U[0] = x0; U[1] = vacc; U[2] = x1; U[3] = vacc; U[4] = x1; U[5] = vacc + L; U[6] = x0; U[7] = vacc + L;
-      this.quadL(F, [[x0, ya, za], [x1, ya, za], [x1, yb, zb], [x0, yb, zb]], [0, ny, nz], m, U);
+      this.quadL(F, q4(x0, ya, za, x1, ya, za, x1, yb, zb, x0, yb, zb), n3(0, ny, nz), m, U);
       vacc += L;
     }
     if (!caps) return;
@@ -296,12 +296,12 @@ export class FacadeBuffer extends BaseBuffer {
       const s = (B[0] - A[0]) * (C[1] - A[1]) - (C[0] - A[0]) * (B[1] - A[1]);
       if (Math.abs(s) < 1e-9) continue;
       if (caps & 1) {
-        const order = s > 0 ? [A, B, C] : [A, C, B];
-        this.triL(F, order.map(([z, y]) => [x0, y, z]), [-1, 0, 0], m, order.flatMap(([z, y]) => [z, y]));
+        const o1 = s > 0 ? B : C, o2 = s > 0 ? C : B;
+        this.triL(F, t3(x0, A, o1, o2), n3(-1, 0, 0), m, u6(A[0], A[1], o1[0], o1[1], o2[0], o2[1]));
       }
       if (caps & 2) {
-        const order = s > 0 ? [A, C, B] : [A, B, C];
-        this.triL(F, order.map(([z, y]) => [x1, y, z]), [1, 0, 0], m, order.flatMap(([z, y]) => [-z, y]));
+        const o1 = s > 0 ? C : B, o2 = s > 0 ? B : C;
+        this.triL(F, t3(x1, A, o1, o2), n3(1, 0, 0), m, u6(-A[0], A[1], -o1[0], o1[1], -o2[0], o2[1]));
       }
     }
   }
@@ -550,3 +550,36 @@ export class ProxyBuffer {
 
 const _P = new Float32Array(12);
 const _U = new Float32Array(8);
+// [perf] scratch corners / normal for box() and profile(): they built 6 fresh arrays per face, the
+// largest garbage source while LOD0 cells stream in (~3 MB/s while driving). quadL copies them at once.
+const _Q = [[0, 0, 0], [0, 0, 0], [0, 0, 0], [0, 0, 0]];
+const _N = [0, 0, 0];
+function q4(ax, ay, az, bx, by, bz, cx, cy, cz, dx, dy, dz) {
+  const Q = _Q;
+  Q[0][0] = ax; Q[0][1] = ay; Q[0][2] = az;
+  Q[1][0] = bx; Q[1][1] = by; Q[1][2] = bz;
+  Q[2][0] = cx; Q[2][1] = cy; Q[2][2] = cz;
+  Q[3][0] = dx; Q[3][1] = dy; Q[3][2] = dz;
+  return Q;
+}
+// profile cap triangle at local x from three (z, y) profile points, and its uv
+const _T = [[0, 0, 0], [0, 0, 0], [0, 0, 0]];
+const _U6 = [0, 0, 0, 0, 0, 0];
+function t3(x, a, b, c) {
+  const T = _T;
+  T[0][0] = x; T[0][1] = a[1]; T[0][2] = a[0];
+  T[1][0] = x; T[1][1] = b[1]; T[1][2] = b[0];
+  T[2][0] = x; T[2][1] = c[1]; T[2][2] = c[0];
+  return T;
+}
+function u6(a, b, c, d, e, f) {
+  const U = _U6;
+  U[0] = a; U[1] = b; U[2] = c; U[3] = d; U[4] = e; U[5] = f;
+  return U;
+}
+function n3(x, y, z) {
+  _N[0] = x;
+  _N[1] = y;
+  _N[2] = z;
+  return _N;
+}
