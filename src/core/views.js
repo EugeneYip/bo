@@ -102,6 +102,13 @@ export const VIEWS = {
   char_sprint: { player: { x: -660, z: 33, heading: -1.5708 }, time: 15.8, characters: { stage: 'street', move: 'sprint' } },
   char_jogger: { player: { x: 244, z: -40, heading: 0.15 }, time: 16.6, characters: { stage: 'jogger' } },
   char_cafe: { player: { x: -560, z: 33, heading: -1.5708 }, time: 16.2, characters: { stage: 'cafe' } },
+  // review sheets: idle stances (front / side / back) and near-LOD crowd faces
+  char_idles: { player: { x: 222, z: -118, heading: 1.13 }, camera: { pos: [245.3, 1.25, 58.6], target: [245.3, 0.95, 54], fov: 42 }, time: 16.4, characters: { stage: 'lineup', cast: [['casual', 'm', 'pockets', 0, 'm_puffer'], ['business', 'm', 'behind', 0, 'm_overcoat'], ['casual', 'f', 'crossed', 0, 'f_jacket'], ['tourist', 'm', 'crossed', 0, 'm_sweater'], ['casual', 'f', 'pockets', 0, 'f_overcoat'], ['student', 'm', 'behind', 0, 'm_hoodie']] } },
+  char_idles_side: { player: { x: 222, z: -118, heading: 1.13 }, camera: { pos: [245.3, 1.25, 58.6], target: [245.3, 0.95, 54], fov: 42 }, time: 16.4, characters: { stage: 'lineup', cast: [['casual', 'm', 'pockets', 0, 'm_puffer'], ['business', 'm', 'behind', 0, 'm_overcoat'], ['casual', 'f', 'crossed', 0, 'f_jacket'], ['tourist', 'm', 'crossed', 0, 'm_sweater'], ['casual', 'f', 'pockets', 0, 'f_overcoat'], ['student', 'm', 'behind', 0, 'm_hoodie']], turn: 1.5708 } },
+  char_idles_back: { player: { x: 222, z: -118, heading: 1.13 }, camera: { pos: [245.3, 1.25, 58.6], target: [245.3, 0.95, 54], fov: 42 }, time: 16.4, characters: { stage: 'lineup', cast: [['casual', 'm', 'pockets', 0, 'm_puffer'], ['business', 'm', 'behind', 0, 'm_overcoat'], ['casual', 'f', 'crossed', 0, 'f_jacket'], ['tourist', 'm', 'crossed', 0, 'm_sweater'], ['casual', 'f', 'pockets', 0, 'f_overcoat'], ['student', 'm', 'behind', 0, 'm_hoodie']], turn: 3.1416 } },
+  char_player_back: { player: { x: 222, z: -118, heading: 1.13 }, camera: { pos: [224.9, 1.45, -116.63], target: [222, 0.95, -118], fov: 40 }, time: 16.4 },
+  char_boylston: { player: { x: 120, z: 150.5, heading: 1.5708 }, time: 16.0 }, // Theatre District sidewalk at 4 pm
+  char_faces: { player: { x: 222, z: -118, heading: 1.13 }, camera: { pos: [245.3, 1.58, 55.9], target: [245.3, 1.5, 54], fov: 40 }, time: 16.4, characters: { stage: 'lineup' } },
   // [/characters]
   // [vehicles] views
   // 3 m up the kerb from the meters / bike racks so no post stands behind the hood; tight to the kerb
