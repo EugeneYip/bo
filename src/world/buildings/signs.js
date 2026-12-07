@@ -394,7 +394,8 @@ function shopTypeOf(t) {
   if (/Pharmacy|Hardware|Drug|Apothecary/.test(t)) return 5;
   if (/Antique|Silversmith|JEWELRY|Gallery/.test(t)) return 4;
   if (/Bakery|Forno|Sweets|BUNS|Bagels|Donuts|CANNOLI|Salumeria|Deli|CHEESE|Panificio/.test(t)) return 3;
-  if (/Florist|Market|PRODUCE|FLOWERS/.test(t)) return 2;
+  if (/Market|PRODUCE|GROCERY|Grocer|Bodega/.test(t)) return 11;
+  if (/Florist|FLOWERS/.test(t)) return 2;
   if (/Tavern|Pub|Enoteca|WINE|ALES/.test(t)) return 8;
   if (/Coffee|Café|Tea|Kettle|Gelat|Bar|Pizzeria|Trattoria|Ristorante|Osteria|Chowder|Fish|Oyster|Noodle|Dim Sum|Dumpling|Lantern|Jade/.test(t)) return 1;
   return 0;
