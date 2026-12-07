@@ -103,6 +103,9 @@ const CSS = `
   color: #14151a; box-shadow: 0 0 0 3px rgba(255,255,255,.9), 0 0 18px var(--c), 0 4px 12px rgba(0,0,0,.45); }
 #wfg .mk .badge svg { width: 22px; height: 22px; }
 #wfg .mk .tip { width: 0; height: 0; border-left: 6px solid transparent; border-right: 6px solid transparent; border-top: 8px solid rgba(255,255,255,.9); margin-top: 2px; }
+#wfg .mk.nt { width: 120px; pointer-events: none; transition: opacity .3s; }
+#wfg .mk.nt .ntl { padding: 3px 10px 2px; border-radius: 4px; background: rgba(12,14,20,.62); border-bottom: 2px solid var(--c); font: 700 17px/1.1 'Barlow Condensed', sans-serif; letter-spacing: .1em; text-transform: uppercase; color: #fff; white-space: nowrap; }
+#wfg .mk.nt .ntd { width: 7px; height: 7px; margin-top: 4px; background: var(--c); transform: rotate(45deg); box-shadow: 0 0 6px var(--c); }
 #wfg .mk .lbl { margin-top: 4px; padding: 3px 8px; border-radius: 6px; background: rgba(10,12,18,.7); font: 700 13px/1 'Barlow Condensed', sans-serif; letter-spacing: .06em; white-space: nowrap; text-shadow: none; }
 #wfg .mk .lbl b { color: var(--c); font-weight: 700; margin-right: 5px; text-transform: uppercase; letter-spacing: .1em; }
 #wfg .mk.small .badge { width: 26px; height: 26px; box-shadow: 0 0 0 2px rgba(255,255,255,.85), 0 0 10px var(--c), 0 3px 8px rgba(0,0,0,.4); }
@@ -160,7 +163,7 @@ export function createHud(ctx) {
       <div class="obj"><i class="dia"></i><span class="txt"></span><span class="dist"></span></div><div class="sub"></div>
       <div class="meter"><i></i></div><div class="meterlbl"></div><div class="pips"></div></div>
     <div class="hint"><div class="h"></div><div class="b"></div></div>
-    <div class="timer"><div class="lbl cond">TIME</div><div class="val">0:00.0</div><div class="goal"></div></div>
+    <div class="timer"><div class="lbl">TIME</div><div class="val">0:00.0</div><div class="goal"></div></div>
     <div class="cond"><div class="lbl"></div><div class="bar"><i></i></div></div>
     <div class="feed"></div>
     <div class="prompt"><kbd>F</kbd><span></span></div>
@@ -278,12 +281,12 @@ export function createHud(ctx) {
       el.subs.classList.remove('on');
     },
     // ---- prompt --------------------------------------------------------------
-    prompt(key, text) {
+    prompt(key, text, at) {
       if (U('prompt')) {
-        const sig = key || text ? `${key}|${text}` : '';
+        const sig = key || text ? `${key}|${text}|${at ? `${at.x.toFixed(1)},${at.z.toFixed(1)}` : ''}` : '';
         if (sig !== uiPrompt) {
           uiPrompt = sig;
-          ctx.ui.prompt(key || null, text || null);
+          ctx.ui.prompt(key || null, text || null, at ? { at } : {});
         }
         return;
       }

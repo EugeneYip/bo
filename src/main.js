@@ -162,6 +162,7 @@ async function boot() {
   ctx.engine.add(ctx.perf.adaptive, 990);
   // capture/paused mode renders frames on demand (no real-time hitches to avoid): skip the warm-up
   // there (8-18 s on SwiftShader) unless ?warm=1; ?nowarm skips it in play
+  ctx.weather?.prepareMaterials?.(); // wet-surface shader patch now, so rain onset never recompiles the city
   const warm = params.has('warm') || (!params.has('nowarm') && !params.has('paused'));
   if (warm) ctx.perf.warmStats = await ctx.perf.warmer.run((p) => progress(0.97 + p * 0.03, 'Warming up the city'));
   // --- [/perf] ---
