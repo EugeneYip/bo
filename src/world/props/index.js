@@ -14,7 +14,7 @@ import {
 } from './models/furniture.js';
 import { buildHeadhouse, buildHeadhouseWell, HEADHOUSE, HEADHOUSE_WELL, buildPylon, buildEntrance, buildShelterFrame, buildShelterGlass } from './models/transit.js';
 import {
-  buildFencePanel, buildFencePost, buildGatePillar, buildGateLeaf, buildTrashBags, buildStatue, buildCone, buildDrum, buildBarricade, buildSignStand, buildUtilityPole, buildWireSpan, buildBike, buildDockPost, buildBikeKiosk, buildSignPost, buildNamePost,
+  buildFencePanel, buildHoopEdge, buildFencePost, buildGatePillar, buildGateLeaf, buildTrashBags, buildStatue, buildCone, buildDrum, buildBarricade, buildSignStand, buildArrowBoard, buildRoadPlate, buildExcavator, buildSpoilPile, buildUtilityPole, buildWireSpan, buildBike, buildDockPost, buildBikeKiosk, buildSignPost, buildNamePost,
 } from './models/misc.js';
 
 // Street props system (owner: streetprops). Entry point: `await createProps(ctx, onProgress)`.
@@ -77,6 +77,8 @@ const SPECS = {
   shelterGlass: [() => buildShelterGlass(), [Infinity], 220, { glass: true, shadow: false }],
   fencePanel: [buildFencePanel, [22, 70, Infinity], 300],
   fencePanelB: [(l) => buildFencePanel(l, 1), [22, 70, Infinity], 300],
+  fencePanelC: [(l) => buildFencePanel(l, 2), [22, 70, Infinity], 300],
+  hoopEdge: [buildHoopEdge, [16, Infinity], 70, { shadow: false }],
   gateLeaf: [buildGateLeaf, [30, Infinity], 200],
   trashBags: [buildTrashBags, [20, Infinity], 120],
   statue: [buildStatue, [45, Infinity], 400],
@@ -86,6 +88,10 @@ const SPECS = {
   drum: [buildDrum, [20, Infinity], 150],
   barricade: [() => buildBarricade(), [Infinity], 150],
   signStand: [() => buildSignStand(), [Infinity], 120],
+  arrowBoard: [buildArrowBoard, [30, Infinity], 260],
+  roadPlate: [() => buildRoadPlate(), [Infinity], 120, { shadow: false }],
+  excavator: [buildExcavator, [35, Infinity], 260],
+  spoilPile: [buildSpoilPile, [20, Infinity], 140],
   utilityPole: [(l) => buildUtilityPole(l, 0), [40, 150, Infinity], 500],
   utilityPoleT: [(l) => buildUtilityPole(l, 1), [40, 150, Infinity], 500],
   wireSpan: [() => buildWireSpan(), [Infinity], 260, { shadow: false }],
@@ -109,7 +115,7 @@ const _fwd = new THREE.Vector3();
 const _qx = new THREE.Quaternion();
 const _xAxis = new THREE.Vector3(1, 0, 0);
 // layers that keep LOD1 shadows (tall or large silhouettes)
-const TALL_SHADOW = new Set(['acorn', 'gaslamp', 'signalPole', 'signalArm', 'utilityPole', 'utilityPoleT', 'headhouse', 'shelterFrame', 'entrance', 'pylon', 'gatePillar', 'umbrellaGreen', 'umbrellaRed', 'statue']);
+const TALL_SHADOW = new Set(['arrowBoard', 'excavator', 'acorn', 'gaslamp', 'signalPole', 'signalArm', 'utilityPole', 'utilityPoleT', 'headhouse', 'shelterFrame', 'entrance', 'pylon', 'gatePillar', 'umbrellaGreen', 'umbrellaRed', 'statue']);
 // contact-shadow blob size relative to each layer's LOD0 footprint
 // solid footprints for solidAt(): layer, half extents (local x, z) and the local z offset of the centre
 const SOLID = [
@@ -120,39 +126,52 @@ const CONTACT = {
   bench: 1.15, compactor: 1.35, compactorBlue: 1.35, mailbox: 1.5, newsrowA: 1.15, newsrowB: 1.15, planter: 1.1, cafeTable: 1.5,
   aframe: 1.4, hydrant: 1.7, trashBags: 1.15, fireAlarm: 1.7, paystation: 1.4, bikeKiosk: 1.2,
   bikeHoop: 1.3, bike: 0.95, dockPost: 1.5, cafeChair: 1.25, meter: 2.2, statue: 1.15,
+  acorn: 1.25, gaslamp: 1.4, cone: 1.3, drum: 1.2, excavator: 1.0, arrowBoard: 0.75, spoilPile: 1.1, gatePillar: 1.12,
 };
 // tall, thin occluders that dither out between the camera and the player (bins, benches and
 // other low furniture never do)
 const FADE_LAYERS = new Set(['acorn', 'gaslamp', 'signalPole', 'signPost', 'namePost', 'utilityPole', 'utilityPoleT', 'pylon', 'bollard', 'fencePost']);
 let _contactMat = null;
 // Stair well portal: the well lies below grade, where the ground would hide it. It is drawn before
-// everything else; each fragment is kept only if its view ray crosses the headhouse floor opening,
-// and it writes the depth of that crossing point, so the ground (behind the opening plane) loses
-// the depth test there while the headhouse walls, people and cars in front still cover it. The
-// well's own surfaces keep their depth order inside a thin band behind the crossing point.
-function wellMaterial(stair) {
+// everything else; each fragment below grade is kept only if its view ray crosses the headhouse floor
+// opening, and it writes the depth of that crossing point, so the ground (behind the opening plane)
+// loses the depth test there while the headhouse walls, people and cars in front still cover it. The
+// well's own surfaces keep their depth order inside a thin band behind the crossing point (decals
+// therefore never overlap a wall: they sit in holes cut for them). Above grade (the tiled walls
+// inside the kiosk) it draws like any surface. Light is baked into the vertex colours; the shader
+// adds tile, grime, wear and an analytic contact occlusion along every floor / wall / riser corner.
+function wellMaterial(stair, atlas) {
   const W = HEADHOUSE_WELL;
+  const rect = (k) => new THREE.Vector4(...(atlas?.has(k) ? atlas.rect(k) : [0, 0, 0, 0]));
   return new THREE.ShaderMaterial({
     name: 'prop-well',
     vertexColors: true,
-    side: THREE.DoubleSide,
+    side: THREE.FrontSide,
     uniforms: {
       uOpen: { value: new THREE.Vector4(W.x0, W.x1, W.z0, W.z1) },
       uY: { value: W.y },
       uStair: { value: new THREE.Vector4(stair.z0, stair.run, stair.rise, stair.yBot) },
+      uMouth: { value: new THREE.Vector4(stair.zl, stair.zm, stair.zs, stair.yP) },
+      uPass: { value: new THREE.Vector4(stair.zF, stair.yTop, stair.mx, 0) },
+      uPrint: { value: atlas?.texture || null },
+      uMapRect: { value: rect('wellMap') },
+      uSignRect: { value: rect('wellSign') },
     },
     vertexShader: /* glsl */ `
-      attribute float aTile;
+      attribute float aKind;
+      attribute vec2 aUv;
       varying vec3 vCol;
       varying vec3 vLocal;
       varying vec3 vWorld;
       varying vec3 vCamL;
-      varying float vTile;
+      varying float vKind;
+      varying vec2 vUv;
       void main() {
         mat4 M = modelMatrix * instanceMatrix;
         vec4 w = M * vec4(position, 1.0);
         vCol = color;
-        vTile = aTile;
+        vKind = aKind;
+        vUv = aUv;
         vLocal = position;
         vWorld = w.xyz;
         vCamL = (inverse(M) * vec4(cameraPosition, 1.0)).xyz;
@@ -163,11 +182,39 @@ function wellMaterial(stair) {
       uniform vec4 uOpen;
       uniform float uY;
       uniform vec4 uStair;
+      uniform vec4 uMouth;
+      uniform vec4 uPass;
+      uniform sampler2D uPrint;
+      uniform vec4 uMapRect;
+      uniform vec4 uSignRect;
       varying vec3 vCol;
       varying vec3 vLocal;
       varying vec3 vWorld;
       varying vec3 vCamL;
-      varying float vTile;
+      varying float vKind;
+      varying vec2 vUv;
+      float wHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+      float wNoise(vec2 p) {
+        vec2 i = floor(p), f = fract(p);
+        f = f * f * (3.0 - 2.0 * f);
+        return mix(mix(wHash(i), wHash(i + vec2(1.0, 0.0)), f.x), mix(wHash(i + vec2(0.0, 1.0)), wHash(i + vec2(1.0, 1.0)), f.x), f.y);
+      }
+      // walking surface under z: top floor, treads, landing, passage flight, passage
+      float floorAt(float z) {
+        if (z < uStair.x) return uY;
+        if (z < uMouth.x) return uY - (floor((z - uStair.x) / uStair.y) + 1.0) * uStair.z;
+        if (z < uMouth.y) return uStair.w;
+        if (z < uMouth.z) return uStair.w - (floor((z - uMouth.y) / uStair.y) + 1.0) * uStair.z;
+        return uMouth.w;
+      }
+      // pitch line through the nosings (the tile band and skirting follow it)
+      float pitchAt(float z) {
+        float y = max(uY - max(z - uStair.x, 0.0) / uStair.y * uStair.z, uStair.w);
+        if (z > uMouth.y) y = max(uStair.w - (z - uMouth.y) / uStair.y * uStair.z, uMouth.w);
+        return y;
+      }
+      // the map niche beside the mouth stays at landing level
+      bool inNiche(vec3 p) { return p.x > uPass.z && p.z > uMouth.y - 0.06 && p.z < uOpen.w + 0.05; }
       void main() {
         if (vLocal.y < uY - 1e-3) {
           vec3 d = vLocal - vCamL;
@@ -175,27 +222,93 @@ function wellMaterial(stair) {
           float t = (uY - vCamL.y) / d.y;
           vec3 h = vCamL + d * t;
           if (h.x < uOpen.x || h.x > uOpen.y || h.z < uOpen.z || h.z > uOpen.w) discard;
-          // depth of the crossing point, with the well's own depth order kept in a ~10 cm band behind it
-          vec4 clip = projectionMatrix * viewMatrix * vec4(cameraPosition + (vWorld - cameraPosition) * (t + (1.0 - t) * 0.015), 1.0);
+          // depth of the crossing point, with the well's own depth order kept in a band behind it
+          // (thin enough that the well stays in front of the paving 0.12 m below the opening plane)
+          vec4 clip = projectionMatrix * viewMatrix * vec4(cameraPosition + (vWorld - cameraPosition) * (t + (1.0 - t) * 0.03), 1.0);
           gl_FragDepth = clamp(0.5 * clip.z / clip.w + 0.5, 0.0, 1.0);
         } else {
           gl_FragDepth = gl_FragCoord.z;
         }
+        vec3 p = vLocal;
+        vec3 nrm = cross(dFdx(p), dFdy(p));
+        nrm /= max(length(nrm), 1e-9);
         vec3 c = vCol;
-        if (vTile > 0.5) {
-          // cream subway tile in running bond, a green band following the stair, dark skirting
-          float stairY = uY - clamp((vLocal.z - uStair.x) / uStair.y, 0.0, 99.0) * uStair.z;
-          stairY = max(stairY, uStair.w);
-          float above = vLocal.y - stairY;
-          vec2 uv = abs(abs(vLocal.x) - abs(uOpen.x)) < 0.05 ? vLocal.zy : vLocal.xy;
+        float k = vKind;
+        float fl = inNiche(p) ? uStair.w : floorAt(p.z);
+        float dW = min(p.x - uOpen.x, uOpen.y - p.x);
+        if (k > 1.5 && k < 3.5) {
+          // printed map / wayfinding band from the signage atlas
+          vec4 R = k < 2.5 ? uMapRect : uSignRect;
+          c *= texture2D(uPrint, R.xy + vUv * R.zw).rgb;
+        }
+        if (k > 0.5 && k < 1.5) {
+          // cream subway tile in running bond: per-tile glaze variation, a few stained tiles, grout
+          // that darkens towards the floor, rising soot and seep streaks, green band, dark skirting
+          bool side = abs(nrm.x) > 0.7;
+          vec2 uv = side ? p.zy : p.xy;
+          float above = p.y - (inNiche(p) ? uStair.w : pitchAt(p.z));
           vec2 g = uv / vec2(0.15, 0.075);
           g.x += step(1.0, mod(floor(g.y), 2.0)) * 0.5;
-          vec2 f = fract(g);
-          float grout = max(1.0 - smoothstep(0.0, 0.07, min(f.x, 1.0 - f.x)), 1.0 - smoothstep(0.0, 0.12, min(f.y, 1.0 - f.y)));
+          vec2 id = floor(g), f = fract(g);
           float aa = clamp(1.0 - max(fwidth(g.x), fwidth(g.y)) * 1.5, 0.0, 1.0);
-          c *= 1.0 - 0.28 * grout * aa;
-          if (above > 1.18 && above < 1.3) c *= vec3(0.32, 0.55, 0.4);
-          if (above < 0.14) c *= 0.55;
+          float grout = max(1.0 - smoothstep(0.0, 0.07, min(f.x, 1.0 - f.x)), 1.0 - smoothstep(0.0, 0.12, min(f.y, 1.0 - f.y)));
+          float th = wHash(id + (side ? vec2(sign(p.x) * 37.0, 0.0) : vec2(0.0, 91.0)));
+          c *= mix(1.0, 0.95 + 0.09 * th, aa);
+          if (th > 0.972) c *= mix(vec3(1.0), vec3(0.88, 0.84, 0.72), aa);
+          float low = 1.0 - smoothstep(0.0, 0.8, above);
+          c *= 1.0 - (0.22 + 0.22 * low) * grout * aa;
+          float n1 = wNoise(uv * vec2(2.3, 4.0));
+          c *= mix(vec3(1.0), vec3(0.74, 0.7, 0.62) + 0.12 * n1, low * (0.45 + 0.55 * n1));
+          float col = wNoise(vec2(uv.x * 5.5, uv.y * 0.45)) * wNoise(vec2(uv.x * 17.0 + 3.0, uv.y * 0.9));
+          float seep = smoothstep(0.22, 0.5, col) * exp(-max(uY - p.y, 0.0) * 0.7) * step(p.y, uY);
+          c *= mix(vec3(1.0), vec3(0.8, 0.76, 0.66), seep * 0.7);
+          float band = smoothstep(1.17, 1.185, above) * (1.0 - smoothstep(1.295, 1.31, above));
+          c *= mix(vec3(1.0), vec3(0.3, 0.52, 0.38), band);
+          c *= mix(1.0, 0.55, 1.0 - smoothstep(0.13, 0.145, above));
+        }
+        if (k > 3.5 && k < 4.5) {
+          // granite treads and stone flags: mottle, a polished worn path down the middle, grit, gum
+          vec2 q = p.xz;
+          c *= 0.9 + 0.12 * wNoise(q * 5.0) + 0.06 * wNoise(q * 21.0);
+          c *= 1.0 + 0.09 * (1.0 - smoothstep(0.2, 0.7, abs(p.x)));
+          if (p.z > uMouth.x - 0.01 && (p.z < uMouth.y - 0.06 || p.z > uMouth.z - 0.01 || p.x > uPass.z)) {
+            vec2 fg = q / 0.45;
+            vec2 ff = fract(fg);
+            float jt = 1.0 - smoothstep(0.0, 0.035, min(min(ff.x, 1.0 - ff.x), min(ff.y, 1.0 - ff.y)));
+            c *= (0.93 + 0.1 * wHash(floor(fg))) * (1.0 - 0.3 * jt * clamp(1.0 - fwidth(fg.x) * 3.0, 0.0, 1.0));
+          }
+          vec2 gc = q * 6.0;
+          vec2 gi = floor(gc);
+          float gr = length(fract(gc) - 0.5 - (vec2(wHash(gi + 3.1), wHash(gi + 7.7)) - 0.5) * 0.5);
+          if (wHash(gi) > 0.86) c *= mix(0.62, 1.0, smoothstep(0.035, 0.05 + fwidth(gc.x) * 0.5, gr));
+        }
+        if (k > 6.5) {
+          // abrasive nosing strip: grooves along the edge, the yellow worn grey in the walking line
+          float gz = abs(fract(vUv.y * 3.0) - 0.5) * 2.0;
+          c *= 0.78 + 0.22 * smoothstep(0.25, 0.6, gz);
+          float wear = (1.0 - smoothstep(0.15, 0.65, abs(p.x))) * wNoise(p.xz * vec2(14.0, 3.0));
+          c = mix(c, vec3(dot(c, vec3(0.33))) * 0.9, wear * 0.55);
+        }
+        // contact occlusion: floors darken against walls and risers, walls and risers against floors
+        if (k < 4.5 || k > 6.5) {
+          float ao = 1.0;
+          if (abs(nrm.y) > 0.7) {
+            ao *= 0.56 + 0.44 * smoothstep(0.0, 0.4, dW);
+            float zr = -1.0;
+            if (p.z > uStair.x && p.z < uMouth.x) zr = mod(p.z - uStair.x, uStair.y);
+            if (p.z > uMouth.y && p.z < uMouth.z && p.x < uPass.z) zr = mod(p.z - uMouth.y, uStair.y);
+            if (zr >= 0.0) ao *= 0.6 + 0.4 * smoothstep(0.0, 0.11, zr);
+            ao *= 0.66 + 0.34 * smoothstep(0.0, 0.35, uPass.x - p.z);
+            if (p.x > uPass.z && p.z < uOpen.w) ao *= 0.66 + 0.34 * smoothstep(0.0, 0.3, uOpen.w - p.z);
+          } else if (abs(nrm.x) > 0.7) {
+            ao *= 0.5 + 0.5 * smoothstep(0.0, 0.55, p.y - fl);
+            ao *= 0.7 + 0.3 * smoothstep(0.0, 0.4, uPass.y - p.y);
+          } else {
+            ao *= 0.62 + 0.38 * smoothstep(0.0, 0.3, dW);
+            ao *= 0.6 + 0.4 * smoothstep(0.0, 0.5, p.y - (inNiche(p) ? uStair.w : floorAt(p.z + 0.02)));
+            ao *= 0.7 + 0.3 * smoothstep(0.0, 0.4, uPass.y - p.y);
+          }
+          c *= ao;
         }
         gl_FragColor = vec4(c, 1.0);
         #include <tonemapping_fragment>
@@ -343,7 +456,7 @@ export async function createProps(ctx, onProgress = () => {}) {
   if (layers.headhouse && layers.headhouse.count) {
     const g = buildHeadhouseWell();
     const L = layers.headhouse;
-    const mesh = new THREE.InstancedMesh(g, wellMaterial(g.userData.stair), L.count);
+    const mesh = new THREE.InstancedMesh(g, wellMaterial(g.userData.stair, atlas), L.count);
     const m4 = new THREE.Matrix4();
     for (let i = 0; i < L.count; i++) mesh.setMatrixAt(i, m4.fromArray(L.mats, i * 16));
     mesh.instanceMatrix.needsUpdate = true;
