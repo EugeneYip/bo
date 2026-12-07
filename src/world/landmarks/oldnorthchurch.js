@@ -10,10 +10,12 @@ const TWR = 7.4; // tower width
 export default function build(b) {
   const L = b.lib;
   // weathered 1723 brick: browner, less saturated, sooty, with strong mortar relief
-  const brick = L.variant('brickOld', 'on_brick', { rgb: [1.0, 0.9, 0.84], sat: 0.68, macro: 0.32, grime: 0.42, normalScale: 1.5, rough: 0.94, flood: { color: 0xffd7a6, intensity: 0.9, y0: 0, y1: 26, top: 0.3 } });
+  const brick = L.variant('brickOld', 'on_brick', { rgb: [0.96, 0.86, 0.8], sat: 0.64, macro: 0.44, grime: 0.58, normalScale: 1.5, rough: 0.94, flood: { color: 0xffd7a6, intensity: 0.9, y0: 0, y1: 26, top: 0.3 } });
   const white = L.variant('whitePaint', 'on_white', { grime: 0.06, flood: { color: 0xfff2dc, intensity: 1.4, y0: 20, y1: 60, top: 0.8 } });
   L.define('on_void', { color: 0x16130f, rough: 0.95, ao: false });
-  L.variant('slate', 'on_slate', { color: 0xa9afb6, scale: 1.7, normalScale: 1.5, macro: 0.14 });
+  L.variant('slate', 'on_slate', { color: 0x8e959d, scale: 1.7, normalScale: 1.7, macro: 0.3, grime: 0.3 });
+  L.define('on_lead', { color: 0x5d6266, metal: 0.35, rough: 0.55, macro: 0.2 });
+  L.define('on_copper', { color: 0x4f8a76, metal: 0.3, rough: 0.6, macro: 0.3, grime: 0.3 });
 
   // ---------------------------------------------------------------- nave
   const NW = 15, NL = 25, NH = 12.5;
@@ -29,14 +31,14 @@ export default function build(b) {
         holes.push({ x, y: 6.0, w: 1.7, h: 4.6, arch: true });
       }
       b.wall(NL, NH, 0.6, holes, brick);
-      b.glaze(holes, 'winFan', { trim: white, recess: 0.36 });
+      b.glaze(holes, 'winFan', { trim: white, recess: 0.36, blinds: false, aoTop: 0.45 });
     });
   }
   // east end with Palladian window
   b.at({ z: nz - NL / 2, ry: Math.PI }, () => {
     const holes = [{ x: 0, y: 4.5, w: 2.4, h: 6, arch: true }, { x: -2.2, y: 4.5, w: 1.0, h: 4.0 }, { x: 2.2, y: 4.5, w: 1.0, h: 4.0 }];
     b.wall(NW, NH, 0.6, holes, brick);
-    b.glaze(holes, 'winFan', { trim: white, recess: 0.36 });
+    b.glaze(holes, 'winFan', { trim: white, recess: 0.36, blinds: false, aoTop: 0.45 });
   });
   // west end wall (mostly behind the tower)
   b.at({ z: nz + NL / 2 }, () => b.wall(NW, NH, 0.6, [], brick));
@@ -46,7 +48,13 @@ export default function build(b) {
   b.gable(NL + 0.6, NW + 1.2, 5.8, 'on_slate', { y0: NH + 0.6, z: nz, ry: Math.PI / 2 });
   // white eave boards along both slopes
   for (const s of [-1, 1]) b.box(0.12, 0.32, NL + 0.7, white, { x: s * (NW / 2 + 0.6), y0: NH + 0.42, z: nz });
-  b.box(0.42, 0.26, NL + 0.7, 'steelDark', { y0: NH + 0.6 + 5.8 - 0.14, z: nz });
+  b.add(new THREE.CylinderGeometry(0.17, 0.17, NL + 0.7, 8).rotateX(Math.PI / 2), 'on_lead', { y: NH + 0.6 + 5.8 + 0.04, z: nz });
+  for (const s of [-1, 1]) {
+    b.box(0.5, 0.05, NL + 0.7, 'on_lead', { x: s * 0.22, y0: NH + 0.6 + 5.8 - 0.12, z: nz, rz: s * -0.6 });
+    b.add(new THREE.CylinderGeometry(0.13, 0.13, NL + 0.8, 8, 1, false, 0, Math.PI).rotateX(Math.PI / 2), 'on_copper', { x: s * (NW / 2 + 0.75), y: NH + 0.5, z: nz, rz: Math.PI });
+    // stepped lead flashing where the slope meets the tower
+    for (let k = 0; k < 6; k++) b.box(0.9, 0.06, 0.35, 'on_lead', { x: s * (TWR / 2 - 0.2 - k * 0.0), y0: NH + 0.75 + k * 0.85 * (TWR / 2) / 3.7, z: nz + NL / 2 - 0.1, tier: 'mid' });
+  }
   b.inTier('mid', () => {
     for (let i = 0; i < 26; i++) for (const s of [-1, 1]) b.box(0.4, 0.2, 0.2, white, { x: s * (NW / 2 + 0.22), y0: NH + 0.12, z: nz - NL / 2 + 0.5 + i * 0.96 });
   });
@@ -61,15 +69,25 @@ export default function build(b) {
     if (k === 2) continue;
     b.at({ z: tz, ry: (k * Math.PI) / 2 }, () => {
       b.at({ z: TW / 2 + 0.01 }, () => {
-        const holes = k === 0 ? [{ x: 0, y: 0, w: 2.2, h: 4.0, arch: true, door: true }, { x: 0, y: 7, w: 1.6, h: 3.6, arch: true }, { x: 0, y: 13.5, w: 1.4, h: 3.0, arch: true }, { x: 0, y: 19.5, w: 1.5, h: 3.4, arch: true }] : [{ x: 0, y: 7, w: 1.4, h: 3.2, arch: true }, { x: 0, y: 13.5, w: 1.3, h: 2.9, arch: true }, { x: 0, y: 19.5, w: 1.5, h: 3.4, arch: true }];
+        const holes = k === 0 ? [{ x: 0, y: 0, w: 2.4, h: 4.2, arch: true, door: true }, { x: 0, y: 7, w: 1.6, h: 3.6, arch: true }, { x: 0, y: 13.5, w: 1.4, h: 3.0, arch: true }, { x: 0, y: 19.5, w: 1.5, h: 3.4, arch: true }] : [...(k === 1 ? [{ x: 0, y: 0, w: 2.0, h: 3.7, arch: true, door: true }] : []), { x: 0, y: 7, w: 1.4, h: 3.2, arch: true }, { x: 0, y: 13.5, w: 1.3, h: 2.9, arch: true }, { x: 0, y: 19.5, w: 1.5, h: 3.4, arch: true }];
         b.wall(TW, TH, 0.4, holes, brick);
-        b.glaze(holes.filter((h) => !h.door), 'winFan', { trim: white, recess: 0.26 });
+        b.glaze(holes.filter((h) => !h.door), 'winFan', { trim: white, recess: 0.26, blinds: false });
         b.glaze(holes.filter((h) => h.door), 'door', { recess: 0.3, trim: white });
-        if (k === 0) {
-          // door surround: pilasters and a pediment hood
-          for (const sx of [-1, 1]) b.box(0.3, 4.4, 0.18, white, { x: sx * 1.45, y0: 0, z: 0.09 });
-          b.box(3.4, 0.35, 0.3, white, { y0: 4.4, z: 0.14 });
-          b.gable(0.5, 3.6, 0.9, white, { y0: 4.75, z: 0.22, ry: Math.PI / 2 });
+        if (k === 0 || k === 1) {
+          // doorway: Tuscan pilasters, entablature and a triangular pediment standing proud of the brick,
+          // a fanlit panelled door, granite steps and a pair of lanterns
+          const dw = k === 0 ? 2.4 : 2.0, dh = k === 0 ? 4.2 : 3.7;
+          for (const sx of [-1, 1]) {
+            b.box(0.42, dh + 0.3, 0.32, white, { x: sx * (dw / 2 + 0.36), y0: 0.25, z: 0.16 });
+            b.box(0.56, 0.25, 0.42, white, { x: sx * (dw / 2 + 0.36), y0: 0.0, z: 0.2 });
+            b.box(0.2, 0.3, 0.2, 'iron', { x: sx * (dw / 2 + 0.95), y0: 2.6, z: 0.3, tier: 'near' });
+            b.box(0.26, 0.34, 0.26, 'lamp', { x: sx * (dw / 2 + 0.95), y0: 2.9, z: 0.3, tier: 'near' });
+          }
+          b.box(dw + 1.5, 0.5, 0.42, white, { y0: dh + 0.55, z: 0.2 });
+          b.box(dw + 1.8, 0.14, 0.55, white, { y0: dh + 1.05, z: 0.26 });
+          b.gable(0.55, dw + 1.8, 1.0, white, { y0: dh + 1.19, z: 0.26, ry: Math.PI / 2 });
+          b.aoStrip(dw + 1.4, 0.6, { y: dh + 0.55, z: 0.37, k: 0.45, tier: 'near' });
+          for (let st = 0; st < 3; st++) b.box(dw + 2.4 - st * 0.4, 0.17, 1.6 - st * 0.45, 'granite', { y0: st * 0.17 - 0.12, z: 0.8 - st * 0.22 });
         }
         // white string courses
         for (const y of [6.2, 12.6, 18.6]) b.box(TW + 0.3, 0.3, 0.25, white, { y0: y, z: 0.05, tier: 'mid' });
@@ -141,8 +159,6 @@ export default function build(b) {
     b.box(1.5, 0.05, 0.05, 'gold', { y: y4 + 15.75 });
     b.box(0.05, 0.05, 1.5, 'gold', { y: y4 + 15.75 });
   });
-  // front steps
-  b.box(4, 0.3, 1.2, 'granite', { y0: 0, z: tz + TW / 2 + 0.6 });
   // ---------------------------------------------------------------- churchyard (keeps the nave in view)
   // north-east: memorial garden (brick paths, lawn beds, clipped box hedges) behind a low brick wall
   // with railings on Salem Street; south-west: brick-paved yard. Footprint widened to hold these.
@@ -178,6 +194,7 @@ export default function build(b) {
     b.solid(wd, 1.9, 0.4, { x: xm, z: 15.0 });
     b.solid(0.4, 2.2, 32, { x: xb - sd * 0.2, z: -1 });
   }
+  reveremall(b, brick);
   return { lod: { near: 120, mid: 700, cull: 2400 } };
 }
 
@@ -250,4 +267,96 @@ function urn(b, mat, x, y, z, k) {
   b.box(0.64 * k, 0.06 * k, 0.64 * k, mat, { x, y0: y + 0.3 * k, z, tier: 'mid' });
   const p = [[0.24, 0], [0.24, 0.06], [0.14, 0.12], [0.09, 0.24], [0.12, 0.3], [0.25, 0.44], [0.31, 0.58], [0.3, 0.7], [0.2, 0.82], [0.11, 0.9], [0.15, 0.94], [0.2, 0.98], [0.1, 1.04], [0.06, 1.14], [0.1, 1.24], [0.07, 1.34], [0.11, 1.42], [0.02, 1.68], [0, 1.72]];
   b.lathe(p.map(([r, h]) => [r * k, h * k]), mat, { x, y: y + 0.36 * k, z, seg: 20, tier: 'mid' });
+}
+
+/** The Paul Revere Mall (the brick plaza between Salem, Hanover and Fleet streets, local x 27..66):
+ * granite-banded paving with a sett walk on the axis, tree pits for the linden rows (planted by
+ * vegetation from def.plant), benches facing the walk, acorn lamps, and a bronze equestrian statue
+ * on a granite pedestal at the Fleet Street end, riding toward the church. */
+function reveremall(b, brick) {
+  const L = b.lib;
+  L.define('on_bronze', { color: 0x3f4b3e, metal: 0.65, rough: 0.48, macro: 0.3, grime: 0.35 });
+  L.define('on_acorn', { color: 0xf2ead8, emissive: 0xffd9a0, emIntensity: 2.4, emDay: 0.05, rough: 0.3 });
+  const AZ = 3; // axis
+  // paving: sett walk on the axis, granite cross bands, edging
+  b.box(33, 0.06, 3.6, 'cobble', { x: 47.5, y0: 0.16, z: AZ });
+  for (const e of [-1, 1]) b.box(33, 0.09, 0.3, 'granite', { x: 47.5, y0: 0.16, z: AZ + e * 1.95, tier: 'mid' });
+  for (let x = 33; x <= 62; x += 6.5) b.box(0.55, 0.07, 22, 'granite', { x, y0: 0.16, z: AZ + 1, tier: 'mid' });
+  // tree pits (granite curbs + iron grates) behind the bench rows
+  for (const tz of [AZ - 9, AZ + 9]) {
+    for (const tx of [36.25, 42.75, 49.25, 55.75]) {
+      b.ring(1.7, 1.7, [[0, 0], [0, 0.14], [-0.18, 0.14]], 'granite', { x: tx, y: 0.16, z: tz, tier: 'mid' });
+      b.box(1.36, 0.04, 1.36, 'iron', { x: tx, y0: 0.2, z: tz, tier: 'mid' });
+    }
+  }
+  b.inTier('near', () => {
+    for (const side of [-1, 1]) {
+      const bz = AZ + side * 6.4;
+      for (const bx of [36.25, 42.75, 49.25]) {
+        // bench: slatted seat and back facing the walk, cast-iron ends
+        const x = bx + 3.25;
+        for (let k = 0; k < 4; k++) b.box(1.9, 0.04, 0.09, 'woodDark', { x, y0: 0.62, z: bz - side * (-0.18 + k * 0.12) });
+        for (let k = 0; k < 3; k++) b.box(1.9, 0.08, 0.035, 'woodDark', { x, y0: 0.78 + k * 0.13, z: bz + side * 0.27, rx: side * 0.2 });
+        for (const ex of [-0.85, 0.85]) b.box(0.06, 0.62, 0.55, 'iron', { x: x + ex, y0: 0.16, z: bz });
+      }
+      // acorn lamp standards between the benches
+      for (const lx of [36.25, 49.25, 62]) {
+        const z = AZ + side * 7.6;
+        b.cyl(0.17, 0.6, 'iron', { x: lx, y0: 0.16, z, seg: 8 });
+        b.cyl(0.06, 3.3, 'iron', { x: lx, y0: 0.7, z, seg: 6, r2: 0.045 });
+        b.cyl(0.2, 0.12, 'iron', { x: lx, y0: 3.95, z, seg: 8 });
+        b.add(new THREE.SphereGeometry(0.26, 10, 8).scale(1, 1.45, 1), 'on_acorn', { x: lx, y: 4.42, z });
+        b.add(new THREE.ConeGeometry(0.16, 0.3, 8), 'iron', { x: lx, y: 4.92, z });
+      }
+    }
+  });
+  // equestrian statue: granite pedestal + bronze horse and rider (generic form), turned three-quarters
+  // toward Fleet Street so the walking silhouette reads from the street end of the Mall
+  const SX = 58.5, SZ = AZ - 4.9;
+  b.collider(SX, 1.8, SZ, 2.7, 1.8, 2.95);
+  b.at({ x: SX, y: 0, z: SZ, ry: -0.95 }, () => {
+    b.box(5.2, 0.45, 2.9, 'granite', { y0: 0.16 });
+    b.box(4.6, 0.3, 2.4, 'granite', { y0: 0.61 });
+    b.box(4.1, 2.2, 1.9, 'graniteWarm', { y0: 0.91 });
+    b.box(4.36, 0.12, 2.16, 'granite', { y0: 2.99 });
+    b.box(4.5, 0.32, 2.3, 'granite', { y0: 3.11 });
+    b.aoStrip(4.1, 0.1, { y: 2.94, z: 0.952, k: 0.62 });
+    for (const e of [-1, 1]) b.box(1.6, 0.7, 0.03, 'on_bronze', { y: 2.0, z: e * 0.96 });
+    b.at({ y: 3.43, ry: Math.PI / 2, s: 1.18 }, () => horseAndRider(b, 'on_bronze'));
+  });
+}
+
+/** Bronze horse (walking, near fore raised) and rider, built from capsules. Faces local +z. */
+function horseAndRider(b, m) {
+  const cap = (r, len, o) => b.add(new THREE.CapsuleGeometry(r, len, 4, 10), m, o);
+  b.inTier('mid', () => {
+    const H = 1.72; // height of the body axis
+    cap(0.42, 1.4, { y: H, rx: Math.PI / 2, sx: 0.88 }); // barrel
+    b.add(new THREE.SphereGeometry(0.5, 12, 10), m, { y: H + 0.06, z: -0.85, sx: 0.92 }); // hindquarters
+    b.add(new THREE.SphereGeometry(0.47, 12, 10), m, { y: H + 0.05, z: 0.8, sx: 0.82 }); // chest
+    b.add(new THREE.SphereGeometry(0.34, 10, 8), m, { y: H + 0.28, z: 0.98, sx: 0.85 }); // base of the neck
+    cap(0.22, 0.72, { y: H + 0.6, z: 1.18, rx: 0.64 }); // neck, rising forward
+    cap(0.13, 0.42, { y: H + 0.72, z: 1.64, rx: 2.5 }); // head, nose down from the poll
+    b.add(new THREE.SphereGeometry(0.15, 10, 8), m, { y: H + 0.86, z: 1.53, sx: 0.8 }); // jaw
+    for (const sx of [-1, 1]) b.add(new THREE.ConeGeometry(0.04, 0.14, 5), m, { x: sx * 0.06, y: H + 1.07, z: 1.43, rx: -0.3 });
+    b.box(0.08, 0.66, 0.12, m, { y: H + 0.74, z: 0.99, rx: 0.64 }); // mane crest
+    b.add(new THREE.ConeGeometry(0.13, 1.0, 6), m, { y: H - 0.2, z: -1.36, rx: -2.75 }); // tail
+    // legs: hind pair planted, off fore planted, near fore raised and bent
+    for (const [lx, lz] of [[-0.22, -0.88], [0.22, -0.72]]) {
+      cap(0.1, 0.62, { x: lx, y: H - 0.58, z: lz - 0.04, rx: -0.12 }); // gaskin
+      cap(0.072, 0.62, { x: lx, y: H - 1.25, z: lz, rx: 0.05 }); // cannon
+    }
+    cap(0.1, 0.55, { x: 0.22, y: H - 0.7, z: 0.74 }); // off fore: forearm + cannon
+    cap(0.072, 0.6, { x: 0.22, y: H - 1.3, z: 0.75 });
+    cap(0.09, 0.52, { x: -0.22, y: H - 0.62, z: 0.92, rx: -0.85 });
+    cap(0.065, 0.5, { x: -0.22, y: H - 0.98, z: 1.14, rx: 0.55 });
+    // rider: torso, head with tricorn hat, arms (reins + raised hand), legs along the barrel
+    cap(0.2, 0.46, { y: H + 0.86, z: -0.05, rx: -0.1 });
+    b.add(new THREE.SphereGeometry(0.13, 10, 8), m, { y: H + 1.38, z: 0.0 });
+    b.add(new THREE.CylinderGeometry(0.25, 0.19, 0.09, 3), m, { y: H + 1.51, z: 0.0 });
+    cap(0.055, 0.42, { x: 0.23, y: H + 0.9, z: 0.22, rx: 1.0 });
+    cap(0.055, 0.46, { x: -0.25, y: H + 1.22, z: 0.06, rz: -0.55 });
+    for (const sx of [-1, 1]) cap(0.075, 0.6, { x: sx * 0.38, y: H + 0.12, z: 0.12, rz: sx * 0.2 });
+    b.box(0.86, 0.05, 0.7, m, { y: H + 0.44, z: -0.05 }); // saddle cloth
+  });
 }

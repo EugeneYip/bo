@@ -12,7 +12,7 @@ import { buildSignalPole, buildSignalArm, buildSignalHead, buildPedHead } from '
 import {
   buildHydrant, buildMailbox, buildNewsbox, buildCompactor, buildBench, buildBollard, buildMeter, buildPayStation, buildPlanter, buildCafeTable, buildCafeChair, buildUmbrella, buildBikeHoop, buildFireAlarm, buildAFrame,
 } from './models/furniture.js';
-import { buildHeadhouse, buildPylon, buildEntrance, buildShelterFrame, buildShelterGlass } from './models/transit.js';
+import { buildHeadhouse, buildHeadhouseWell, HEADHOUSE, HEADHOUSE_WELL, buildPylon, buildEntrance, buildShelterFrame, buildShelterGlass } from './models/transit.js';
 import {
   buildFencePanel, buildFencePost, buildGatePillar, buildGateLeaf, buildTrashBags, buildStatue, buildCone, buildDrum, buildBarricade, buildSignStand, buildUtilityPole, buildWireSpan, buildBike, buildDockPost, buildBikeKiosk, buildSignPost, buildNamePost,
 } from './models/misc.js';
@@ -23,7 +23,9 @@ import {
 //   signals: { intersections, query(x, z, dirX, dirZ, maxDist), stateFor(id, dirX, dirZ) }   // traffic API
 //   lamps:   [{x, y, z, gas, ground}]  lamp head positions (for lighting / atmosphere systems)
 //   obstaclesNear(x, z, r, out?) -> [{x, z, r} | {x, z, x2, z2, r}]  static props (pedestrian avoidance)
-//   parkingBlocked(x, z, halfLen?) -> bool, noParkingZones  hydrant / bus stop / dock / cafe curb zones
+//   parkingBlocked(x, z, halfLen?) -> bool, noParkingZones  hydrant / bus stop / dock / cafe / roadwork curb zones
+//   solidAt(x, z) -> bool  inside a paved/solid prop footprint (headhouse + apron, statue plinth): no grass there
+//   laneAudit  placement check of props against travel lanes and junction turn connectors
 //   Benches and hydrants actually placed get slot.placed = true (slot x/z updated if moved).
 //   layers:  Map name -> PropLayer, stats(), count, dispose()
 // }
@@ -65,7 +67,7 @@ const SPECS = {
   bike: [buildBike, [20, Infinity], 120],
   bikeHoop: [buildBikeHoop, [16, Infinity], 100],
   fireAlarm: [buildFireAlarm, [20, Infinity], 140],
-  aframe: [() => buildAFrame(), [Infinity], 90],
+  aframe: [(l) => buildAFrame(l), [14, Infinity], 90],
   dockPost: [buildDockPost, [18, Infinity], 110],
   bikeKiosk: [() => buildBikeKiosk(), [Infinity], 150],
   headhouse: [buildHeadhouse, [45, 160, Infinity], 600],
@@ -109,6 +111,11 @@ const _xAxis = new THREE.Vector3(1, 0, 0);
 // layers that keep LOD1 shadows (tall or large silhouettes)
 const TALL_SHADOW = new Set(['acorn', 'gaslamp', 'signalPole', 'signalArm', 'utilityPole', 'utilityPoleT', 'headhouse', 'shelterFrame', 'entrance', 'pylon', 'gatePillar', 'umbrellaGreen', 'umbrellaRed', 'statue']);
 // contact-shadow blob size relative to each layer's LOD0 footprint
+// solid footprints for solidAt(): layer, half extents (local x, z) and the local z offset of the centre
+const SOLID = [
+  ['headhouse', HEADHOUSE.w / 2 + 0.6, HEADHOUSE.d / 2 + 1.1, -0.5],
+  ['statue', 1.0, 1.0, 0],
+];
 const CONTACT = {
   bench: 1.15, compactor: 1.35, compactorBlue: 1.35, mailbox: 1.5, newsrowA: 1.15, newsrowB: 1.15, planter: 1.1, cafeTable: 1.5,
   aframe: 1.4, hydrant: 1.7, trashBags: 1.15, fireAlarm: 1.7, paystation: 1.4, bikeKiosk: 1.2,
@@ -118,6 +125,85 @@ const CONTACT = {
 // other low furniture never do)
 const FADE_LAYERS = new Set(['acorn', 'gaslamp', 'signalPole', 'signPost', 'namePost', 'utilityPole', 'utilityPoleT', 'pylon', 'bollard', 'fencePost']);
 let _contactMat = null;
+// Stair well portal: the well lies below grade, where the ground would hide it. It is drawn before
+// everything else; each fragment is kept only if its view ray crosses the headhouse floor opening,
+// and it writes the depth of that crossing point, so the ground (behind the opening plane) loses
+// the depth test there while the headhouse walls, people and cars in front still cover it. The
+// well's own surfaces keep their depth order inside a thin band behind the crossing point.
+function wellMaterial(stair) {
+  const W = HEADHOUSE_WELL;
+  return new THREE.ShaderMaterial({
+    name: 'prop-well',
+    vertexColors: true,
+    side: THREE.DoubleSide,
+    uniforms: {
+      uOpen: { value: new THREE.Vector4(W.x0, W.x1, W.z0, W.z1) },
+      uY: { value: W.y },
+      uStair: { value: new THREE.Vector4(stair.z0, stair.run, stair.rise, stair.yBot) },
+    },
+    vertexShader: /* glsl */ `
+      attribute float aTile;
+      varying vec3 vCol;
+      varying vec3 vLocal;
+      varying vec3 vWorld;
+      varying vec3 vCamL;
+      varying float vTile;
+      void main() {
+        mat4 M = modelMatrix * instanceMatrix;
+        vec4 w = M * vec4(position, 1.0);
+        vCol = color;
+        vTile = aTile;
+        vLocal = position;
+        vWorld = w.xyz;
+        vCamL = (inverse(M) * vec4(cameraPosition, 1.0)).xyz;
+        gl_Position = projectionMatrix * viewMatrix * w;
+      }`,
+    fragmentShader: /* glsl */ `
+      uniform mat4 projectionMatrix;
+      uniform vec4 uOpen;
+      uniform float uY;
+      uniform vec4 uStair;
+      varying vec3 vCol;
+      varying vec3 vLocal;
+      varying vec3 vWorld;
+      varying vec3 vCamL;
+      varying float vTile;
+      void main() {
+        if (vLocal.y < uY - 1e-3) {
+          vec3 d = vLocal - vCamL;
+          if (vCamL.y <= uY + 0.02 || d.y >= -1e-4) discard;
+          float t = (uY - vCamL.y) / d.y;
+          vec3 h = vCamL + d * t;
+          if (h.x < uOpen.x || h.x > uOpen.y || h.z < uOpen.z || h.z > uOpen.w) discard;
+          // depth of the crossing point, with the well's own depth order kept in a ~10 cm band behind it
+          vec4 clip = projectionMatrix * viewMatrix * vec4(cameraPosition + (vWorld - cameraPosition) * (t + (1.0 - t) * 0.015), 1.0);
+          gl_FragDepth = clamp(0.5 * clip.z / clip.w + 0.5, 0.0, 1.0);
+        } else {
+          gl_FragDepth = gl_FragCoord.z;
+        }
+        vec3 c = vCol;
+        if (vTile > 0.5) {
+          // cream subway tile in running bond, a green band following the stair, dark skirting
+          float stairY = uY - clamp((vLocal.z - uStair.x) / uStair.y, 0.0, 99.0) * uStair.z;
+          stairY = max(stairY, uStair.w);
+          float above = vLocal.y - stairY;
+          vec2 uv = abs(abs(vLocal.x) - abs(uOpen.x)) < 0.05 ? vLocal.zy : vLocal.xy;
+          vec2 g = uv / vec2(0.15, 0.075);
+          g.x += step(1.0, mod(floor(g.y), 2.0)) * 0.5;
+          vec2 f = fract(g);
+          float grout = max(1.0 - smoothstep(0.0, 0.07, min(f.x, 1.0 - f.x)), 1.0 - smoothstep(0.0, 0.12, min(f.y, 1.0 - f.y)));
+          float aa = clamp(1.0 - max(fwidth(g.x), fwidth(g.y)) * 1.5, 0.0, 1.0);
+          c *= 1.0 - 0.28 * grout * aa;
+          if (above > 1.18 && above < 1.3) c *= vec3(0.32, 0.55, 0.4);
+          if (above < 0.14) c *= 0.55;
+        }
+        gl_FragColor = vec4(c, 1.0);
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
+      }`,
+  });
+}
+
 function contactMaterial() {
   if (_contactMat) return _contactMat;
   // contact occlusion hugging the footprint (a rectangle about 0.68 of the quad): dense
@@ -178,6 +264,7 @@ export async function createProps(ctx, onProgress = () => {}) {
   };
 
   const layers = {};
+  const wells = [];
   const lodScale = LOD_SCALE[q.name] ?? 1;
   const knockables = [];
   for (const [key, list] of Object.entries(plan.inst)) {
@@ -250,6 +337,22 @@ export async function createProps(ctx, onProgress = () => {}) {
       layer.build(scene);
       layers.contact = layer;
     }
+  }
+
+  // stair wells under the headhouse floors (one small instanced draw, never casts shadows)
+  if (layers.headhouse && layers.headhouse.count) {
+    const g = buildHeadhouseWell();
+    const L = layers.headhouse;
+    const mesh = new THREE.InstancedMesh(g, wellMaterial(g.userData.stair), L.count);
+    const m4 = new THREE.Matrix4();
+    for (let i = 0; i < L.count; i++) mesh.setMatrixAt(i, m4.fromArray(L.mats, i * 16));
+    mesh.instanceMatrix.needsUpdate = true;
+    mesh.computeBoundingSphere();
+    mesh.name = 'props:headhouseWell';
+    mesh.renderOrder = -10; // before the ground, which then fails the depth test inside the opening
+    mesh.castShadow = mesh.receiveShadow = false;
+    scene.add(mesh);
+    wells.push(mesh);
   }
 
   // light pools under lamps
@@ -381,6 +484,26 @@ export async function createProps(ctx, onProgress = () => {}) {
     },
     parkingBlocked: queries.parkingBlocked,
     noParkingZones: queries.noParkingZones,
+    /**
+     * true inside a solid prop footprint that stands on the ground and paves it (headhouse with its
+     * apron, statue plinths): ground cover such as grass tufts should skip these spots.
+     */
+    solidAt(x, z) {
+      for (const [key, hx, hz, oz] of SOLID) {
+        const L = layers[key];
+        if (!L) continue;
+        for (let i = 0; i < L.count; i++) {
+          const e = L.mats;
+          const o = i * 16;
+          const dx = x - e[o + 12], dz = z - e[o + 14];
+          if (Math.abs(dx) > 9 || Math.abs(dz) > 9) continue;
+          const c = e[o], sn = -e[o + 2]; // rotation about y (local x axis in world)
+          const lx = dx * c - dz * sn, lz = dx * sn + dz * c;
+          if (Math.abs(lx) < hx && Math.abs(lz - oz) < hz) return true;
+        }
+      }
+      return false;
+    },
     plan: { intersections: plan.intersections.length, colliders: plan.colliders.length, knockables: knockables.length },
     count: layerList.reduce((n, L) => n + L.count, 0),
     buildMs: 0,
@@ -428,6 +551,11 @@ export async function createProps(ctx, onProgress = () => {}) {
     },
     dispose() {
       for (const L of layerList) L.dispose();
+      for (const m of wells) {
+        m.removeFromParent();
+        m.geometry.dispose();
+        m.material.dispose();
+      }
       for (const L of lights) L.removeFromParent();
       physics.dispose();
       atlas.dispose();

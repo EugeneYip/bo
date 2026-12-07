@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { domeProfile } from './kit.js';
+import { flagTexture } from './textures.js';
 
 // Massachusetts State House (Bulfinch, 1798) + 1917 marble wings, on a granite terrace over Beacon St.
 // Local frame: facade faces +z (south, the Common). Footprint 96 x 42 m. Lantern/pinecone top ~ 50 m.
@@ -249,25 +250,35 @@ export default function build(b) {
     }
   });
   const dY = aY + 4.2;
-  // tall drum (raised so the dome clears the pediment from Beacon Street): pilasters, arched windows
-  const DRH = 6.4;
-  b.cyl(10.0, DRH, white, { y0: dY, seg: 48 });
-  b.lathe([[10.0, dY + DRH], [10.2, dY + DRH + 0.12], [10.2, dY + DRH + 0.4], [10.55, dY + DRH + 0.6], [10.55, dY + DRH + 0.85], [9.9, dY + DRH + 0.95]], white, { seg: 48 });
-  b.lathe([[10.35, dY], [10.35, dY + 0.55], [10.0, dY + 0.7]], white, { seg: 48 });
+  // low drum under a broad dome (Bulfinch proportions): pilasters, arched windows in moulded surrounds
+  const DRH = 4.9, DRR = 10.6;
+  b.cyl(DRR, DRH, white, { y0: dY, seg: 48 });
+  b.lathe([[DRR, dY + DRH], [DRR + 0.2, dY + DRH + 0.12], [DRR + 0.2, dY + DRH + 0.4], [DRR + 0.55, dY + DRH + 0.6], [DRR + 0.55, dY + DRH + 0.85], [DRR - 0.1, dY + DRH + 0.95]], white, { seg: 48 });
+  b.lathe([[DRR + 0.35, dY], [DRR + 0.35, dY + 0.55], [DRR, dY + 0.7]], white, { seg: 48 });
   for (let i = 0; i < 16; i++) {
     const a = ((i + 0.5) / 16) * Math.PI * 2;
-    b.at({ x: Math.sin(a) * 10.02, y: dY, z: DZ + Math.cos(a) * 10.02, ry: a }, () => {
+    b.at({ x: Math.sin(a) * (DRR + 0.02), y: dY, z: DZ + Math.cos(a) * (DRR + 0.02), ry: a }, () => {
       const ar = new THREE.Shape();
-      ar.moveTo(-0.62, 1.3).lineTo(0.62, 1.3).lineTo(0.62, 4.5);
-      ar.absarc(0, 4.5, 0.62, 0, Math.PI, false);
-      ar.lineTo(-0.62, 1.3);
+      ar.moveTo(-0.56, 0.95).lineTo(0.56, 0.95).lineTo(0.56, 3.25);
+      ar.absarc(0, 3.25, 0.56, 0, Math.PI, false);
+      ar.lineTo(-0.56, 0.95);
       b.pane(ar, 'winSash', { uvRect: [0.5, 0, 1, 1] });
+      // moulded surround: jambs, archivolt, keystone and sill stand proud of the drum
+      for (const sd of [-1, 1]) b.box(0.16, 2.35, 0.14, white, { x: sd * 0.64, y0: 0.9, z: 0.06, tier: 'mid' });
+      const ring = new THREE.Shape();
+      ring.absarc(0, 0, 0.74, 0, Math.PI, false);
+      ring.lineTo(-0.56, 0);
+      ring.absarc(0, 0, 0.56, Math.PI, 0, true);
+      ring.lineTo(0.74, 0);
+      b.extrude(ring, 0.14, white, { y: 3.25, z: 0.13, tier: 'mid' });
+      b.box(0.24, 0.36, 0.18, white, { y0: 3.66, z: 0.08, tier: 'mid' });
+      b.box(1.5, 0.12, 0.24, white, { y0: 0.82, z: 0.1, tier: 'mid' });
     });
     const c = (i / 16) * Math.PI * 2;
-    b.box(0.75, DRH - 0.9, 0.3, white, { x: Math.sin(c) * 10.1, y0: dY + 0.6, z: DZ + Math.cos(c) * 10.1, ry: c, tier: 'mid' });
+    b.box(0.75, DRH - 0.9, 0.3, white, { x: Math.sin(c) * (DRR + 0.1), y0: dY + 0.6, z: DZ + Math.cos(c) * (DRR + 0.1), ry: c, tier: 'mid' });
   }
   const domeY = dY + DRH + 0.9;
-  const R = 9.7, rise = 10.6;
+  const R = 10.5, rise = 8.6;
   {
     const g = b.lathe(domeProfile(R, rise, 24, 1.7), gold, { x: 0, y: domeY, z: DZ, seg: 96 });
     const p = g.attributes.position;
@@ -356,7 +367,8 @@ export default function build(b) {
     const wz = -0.5; // wing centre z
     const wd = 33; // depth
     const front = wz + wd / 2;
-    b.box(21.6, H - 0.5, wd - 0.6, marble, { x: cx, y0: T, z: wz });
+    // core sits behind the 0.7 m facade walls so the window openings stay open to the recessed glass
+    b.box(20.2, H - 0.5, wd - 1.9, marble, { x: cx, y0: T, z: wz - 0.05 });
     b.solid(22, H, wd, { x: cx, y0: T, z: wz });
     b.at({ x: cx, y: T, z: front }, () => {
       const holes = [];
@@ -369,11 +381,28 @@ export default function build(b) {
       b.wall(22, H - 0.5, 0.7, holes, marble);
       b.glaze(holes.filter((h) => !h.door), win, { trim: marble, recess: 0.45, aoTop: 0.55 });
       b.glaze(holes.filter((h) => h.door), 'door', { recess: 0.3 });
-      // rusticated base band and engaged Ionic portico
+      // rusticated base: channelled courses with shadow joints, then a moulded water table
       b.box(22.2, 4.6, 0.25, marble, { y0: 0, z: 0.12, tier: 'mid' });
-      for (let i = 0; i < 4; i++) b.colonnade(1, -3.6 + i * 2.4, -3.6 + i * 2.4, 0.55, 5.2, 11.0, 0.45, marble, { order: 'ionic' });
-      b.box(9.4, 0.6, 1.2, marble, { y0: 4.6, z: 0.5, tier: 'mid' });
-      b.box(9.6, 1.2, 1.3, marble, { y0: 16.2, z: 0.45, tier: 'mid' });
+      for (let k = 1; k < 5; k++) b.box(22.25, 0.07, 0.04, 'graniteDark', { y0: k * 0.92 - 0.035, z: 0.26, tier: 'near', ao: false, tint: 0x8a8a8a });
+      b.box(22.4, 0.35, 0.5, marble, { y0: 4.6, z: 0.2, tier: 'mid' });
+      // giant-order Ionic portico in antis: pedestal course, wall responds behind each column
+      b.box(9.8, 0.75, 1.5, marble, { y0: 4.6, z: 0.62, tier: 'mid' });
+      for (let i = 0; i < 4; i++) {
+        const px = -3.6 + i * 2.4;
+        b.colonnade(1, px, px, 0.75, 5.35, 10.85, 0.45, marble, { order: 'ionic' });
+        b.box(0.95, 10.85, 0.18, marble, { x: px, y0: 5.35, z: 0.09, tier: 'mid' });
+      }
+      // corner piers framing the wing front
+      for (const s of [-1, 1]) {
+        b.box(1.5, 11.8, 0.4, marble, { x: s * 10.3, y0: 4.95, z: 0.2, tier: 'mid' });
+        b.box(1.7, 0.45, 0.55, marble, { x: s * 10.3, y0: 16.3, z: 0.27, tier: 'mid' });
+      }
+      // stepped entablature over the columns: architrave, frieze, dentil-shadowed cornice
+      b.box(10.2, 0.75, 1.55, marble, { y0: 16.2, z: 0.62, tier: 'mid' });
+      b.box(10.2, 0.75, 1.45, marble, { y0: 16.95, z: 0.6, tier: 'mid' });
+      b.box(10.9, 0.3, 1.95, marble, { y0: 17.7, z: 0.8, tier: 'mid' });
+      b.aoStrip(9.6, 1.2, { y: 16.2, z: 0.2, k: 0.55 });
+      b.aoStrip(10.2, 0.9, { y: 17.7, z: 1.4, k: 0.4, tier: 'near' });
     });
     // outer side wall
     b.at({ x: cx + side * 11, y: T, z: wz, ry: side * Math.PI / 2 }, () => {
@@ -399,8 +428,20 @@ export default function build(b) {
       b.sphere(0.14, gold, { x: fx, y: aY + 11.25, z: DZ + 11 });
     }
   });
-  b.box(1.6, 1.0, 0.04, 'red', { x: -11 + 0.82, y: aY + 10.4, z: DZ + 11, tier: 'mid' });
-  b.box(1.6, 1.0, 0.04, 'white', { x: 11 + 0.82, y: aY + 10.4, z: DZ + 11, tier: 'mid' });
+  // national + state flags: textured cloth with a gentle wave, flying downwind (+x)
+  L.define('sh_flagUS', { mapTex: flagTexture('us'), uv: 'keep', side: 'double', rough: 0.9, ao: false });
+  L.define('sh_flagState', { mapTex: flagTexture('state'), uv: 'keep', side: 'double', rough: 0.9, ao: false });
+  for (const [fx, fm] of [[-11, 'sh_flagUS'], [11, 'sh_flagState']]) {
+    const fg = new THREE.PlaneGeometry(2.1, 1.3, 12, 2);
+    const fp = fg.attributes.position;
+    for (let i = 0; i < fp.count; i++) {
+      const u = (fp.getX(i) + 1.05) / 2.1;
+      fp.setZ(i, Math.sin(u * 5.2 + 0.4) * 0.12 * u);
+      fp.setY(i, fp.getY(i) - u * u * 0.12);
+    }
+    fg.computeVertexNormals();
+    b.add(fg, fm, { x: fx + 1.12, y: aY + 10.5, z: DZ + 11, uv: 'keep', tier: 'mid' });
+  }
 
   b.pop();
   return { lod: { near: 140, mid: 900, cull: 5000 } };

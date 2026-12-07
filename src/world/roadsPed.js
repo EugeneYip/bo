@@ -441,8 +441,8 @@ export function buildFreedomTrail(ped, stops, bat) {
   // geometry
   // Two lengthwise rows of red brick set into the sidewalk; a painted red line across asphalt;
   // bronze medallions every ~30 m.
-  const W = 0.32;
-  const red = [0.42, 0.045, 0.03, 0.92];
+  const W = 0.27;
+  const red = [0.34, 0.085, 0.065, 0.78]; // worn red paint across the carriageway
   let sAcc = 0, nextMed = 12;
   const brickRun = (pts) => {
     if (pts.length < 2) return;
@@ -451,8 +451,8 @@ export function buildFreedomTrail(ped, stops, bat) {
     const mid = pts[Math.floor(pts.length / 2)];
     const tb = bat.get('trail', mid.x, mid.z, 'decal');
     addRows(tb, [
-      L.map((p, i) => ({ x: p.x, y: (pts[i].y ?? CURB) + 0.01, z: p.z, u: 0, v: (sAcc + cum[i]) / 0.84 })),
-      R.map((p, i) => ({ x: p.x, y: (pts[i].y ?? CURB) + 0.01, z: p.z, u: 1, v: (sAcc + cum[i]) / 0.84 })),
+      L.map((p, i) => ({ x: p.x, y: (pts[i].y ?? CURB) + 0.01, z: p.z, u: (sAcc + cum[i]) / 0.84, v: 0 })),
+      R.map((p, i) => ({ x: p.x, y: (pts[i].y ?? CURB) + 0.01, z: p.z, u: (sAcc + cum[i]) / 0.84, v: 1 })),
     ]);
     // medallions
     while (nextMed < sAcc + cum[cum.length - 1]) {

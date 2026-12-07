@@ -1,5 +1,5 @@
 import { offsetPolylineMiter, cumLengths, pointInPoly, polyArea, polyBounds, closestOnPolyline } from './geom.js';
-import { addPoly, addWall, addRows, edging, bleedStrip, wornLine, leafScatter, CURB } from './roadsMesh.js';
+import { addPoly, addWall, addRows, edging, bleedStrip, wornLine, leafScatter, CURB, BRICK_DISTRICTS } from './roadsMesh.js';
 import { TILE } from './roadsConst.js';
 import { fbm2, RNG } from '../core/rng.js';
 
@@ -370,10 +370,13 @@ export function buildGround({ bat, blocks, parks, water, raisedAt, quality, ramp
     else if (blk.kind === 'plaza') mat = 'plaza';
     else if (blk.kind === 'parking') mat = 'parking';
     else if (blk.kind === 'island') mat = Math.abs(blk.area) < 400 ? 'concrete' : 'grass';
+    // building aprons: brick continuing the walk in the brick districts, a granite-sett forecourt
+    // elsewhere (a deliberate change of material where the slab walk ends)
+    if (mat === 'yard') mat = BRICK_DISTRICTS.has(blk.district) ? 'brick' : 'cobble'; // granite setts elsewhere
     if (blk.park) parkBlock.add(blk.park);
     const c = blk.center || blk.prop[0];
     const tile = TILE[mat === 'yard' ? 'concrete' : mat] || 4;
-    addPoly(bat.get(mat, c.x, c.z), blk.prop, blk.holes, CURB, (x, z) => [x / tile, z / tile]);
+    addPoly(bat.get(mat, c.x, c.z), blk.prop, blk.holes, CURB, mat === 'grass' ? (x, z) => [x / tile, z / tile] : edgeAlignedUv(blk.prop, tile));
     if (blk.kind === 'park' || blk.kind === 'garden') {
       // granite border where the walk meets the lawn, with worn soil just inside it
       const ring = [...blk.prop, blk.prop[0]];
@@ -434,6 +437,39 @@ export function buildGround({ bat, blocks, parks, water, raisedAt, quality, ramp
       const mid = { x: (q.x + tgt.x) / 2 + rr.float(-3, 3), z: (q.z + tgt.z) / 2 + rr.float(-3, 3) };
       const pts = densify([q, mid, tgt], 3);
       wornLine(bat, pts, pts.map((pt) => (raisedAt(pt.x, pt.z) ? CURB : 0)), rr.float(0.7, 1.1), rr.float(0.4, 0.6));
+    }
+    // corner cutting: walkers wear a curved shortcut across the inside of every sharp bend and
+    // T-junction of the path network
+    const cutCorner = (v, d1, d2) => {
+      const L = rr.float(6, 11), k = rr.float(0.3, 0.45);
+      const a = { x: v.x + d1.x * L, z: v.z + d1.z * L }, b = { x: v.x + d2.x * L, z: v.z + d2.z * L };
+      const m = { x: (a.x + b.x) / 2 + (v.x - (a.x + b.x) / 2) * k, z: (a.z + b.z) / 2 + (v.z - (a.z + b.z) / 2) * k };
+      const pts = densify([a, m, b], 2);
+      if (pts.some((q) => !pointInPoly(q.x, q.z, p.poly) || water.some((w) => pointInPoly(q.x, q.z, w.poly)))) return;
+      wornLine(bat, pts, pts.map((pt) => (raisedAt(pt.x, pt.z) ? CURB : 0)), rr.float(0.6, 1.0), rr.float(0.35, 0.55));
+    };
+    const unit = (a, b) => {
+      const l = Math.hypot(b.x - a.x, b.z - a.z) || 1;
+      return { x: (b.x - a.x) / l, z: (b.z - a.z) / l };
+    };
+    for (const path of p.paths) {
+      const P = path.pts;
+      for (let i = 1; i < P.length - 1; i++) {
+        const d1 = unit(P[i], P[i - 1]), d2 = unit(P[i], P[i + 1]);
+        if (d1.x * d2.x + d1.z * d2.z > -0.55 && rr.bool(0.8)) cutCorner(P[i], d1, d2); // bend sharper than ~55°
+      }
+      for (const [end, nxt] of [[P[0], P[1]], [P[P.length - 1], P[P.length - 2]]]) {
+        const d1 = unit(end, nxt);
+        for (const other of p.paths) {
+          if (other === path) continue;
+          const h = closestOnPolyline(other.pts, end.x, end.z);
+          if (h.d > 3) continue;
+          // shortcut toward the side of the other path that makes the sharper angle
+          const side = d1.x * h.tx + d1.z * h.tz > 0 ? 1 : -1;
+          if (rr.bool(0.75)) cutCorner(end, d1, { x: h.tx * side, z: h.tz * side });
+          break;
+        }
+      }
     }
   }
 
@@ -523,6 +559,26 @@ export function buildGround({ bat, blocks, parks, water, raisedAt, quality, ramp
 }
 
 /** Insert points so no segment is longer than `step`. */
+/** UVs (1 unit = tile m) aligned to the polygon's longest edge, joints starting on that edge, so a
+ * slab or brick fill runs parallel to the street it fronts instead of the world axes. */
+function edgeAlignedUv(poly, tile) {
+  let best = -1, o = poly[0], cx = 1, sz = 0;
+  for (let i = 0; i < poly.length; i++) {
+    const p = poly[i], q = poly[(i + 1) % poly.length];
+    const L = Math.hypot(q.x - p.x, q.z - p.z);
+    if (L > best) {
+      best = L;
+      o = p;
+      cx = (q.x - p.x) / (L || 1);
+      sz = (q.z - p.z) / (L || 1);
+    }
+  }
+  return (x, z) => {
+    const dx = x - o.x, dz = z - o.z;
+    return [(dx * cx + dz * sz) / tile, (dz * cx - dx * sz) / tile];
+  };
+}
+
 export function densify(pts, step) {
   const out = [pts[0]];
   for (let i = 1; i < pts.length; i++) {

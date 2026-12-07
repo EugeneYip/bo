@@ -570,7 +570,9 @@ function buildJunctionPolygon(g, n) {
 //     ~6.25 %. Low bridges land close to the bank (real abutments are 15-35 m from a junction), so
 //     most of the rise happens over the water. Short edges share their length between the two
 //     ramps (still monotonic up to a smooth crest, never a hump).
-//   bridge.flat ([s0, s1], from mainSpan): level main span, approaches fill the rest (Zakim).
+//   bridge.flat ([s0, s1], from mainSpan): level main span (Zakim). Each approach ramp starts at
+//     its landing and is at most BRIDGE_RAMP_PER_M x deck long; the deck holds level from the top of
+//     the ramp to the main span (that is how the Zakim clears Causeway St).
 export const BRIDGE_RAMP_PER_M = 20;
 const VC = 0.2; // share of each ramp spent in the parabolic vertical curves (top and bottom)
 function bridgeEase(t) {
@@ -586,12 +588,25 @@ export function deckHeight(e, s) {
   const lo = e.setA || 0, hi = e.length - (e.setB || 0); // meet the junctions at grade
   if (e.bridge.flat) {
     const [fa, fb] = e.bridge.flat;
-    if (s <= fa) return D * bridgeEase((s - lo) / Math.max(1, fa - lo));
-    if (s >= fb) return D * bridgeEase((hi - s) / Math.max(1, hi - fb));
-    return D;
+    const rA = Math.max(1, Math.min(fa - lo, D * BRIDGE_RAMP_PER_M));
+    const rB = Math.max(1, Math.min(hi - fb, D * BRIDGE_RAMP_PER_M));
+    return D * Math.min(bridgeEase((s - lo) / rA), bridgeEase((hi - s) / rB));
   }
   const ramp = Math.max(1, Math.min((hi - lo) / 2, Math.max(30, D * BRIDGE_RAMP_PER_M)));
   return D * Math.min(bridgeEase((s - lo) / ramp), bridgeEase((hi - s) / ramp));
+}
+
+/**
+ * True when (x, z) is within `pad` m of the paved width (carriageway + sidewalks) of any street,
+ * i.e. any non-bridge edge. Piers under an overpass use it to stay out of the street below.
+ */
+export function onStreet(g, x, z, pad = 0) {
+  for (const e of g.edges) {
+    if (e.bridge) continue;
+    const lim = curbHalf(e) + Math.max(sideWalkWidth(e, 1), sideWalkWidth(e, -1)) + pad;
+    if (closestOnPolyline(e.pts, x, z).d < lim) return true;
+  }
+  return false;
 }
 
 /** Lane layout across an edge: offsets (positive = right of canonical direction). */

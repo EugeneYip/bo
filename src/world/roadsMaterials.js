@@ -197,8 +197,26 @@ function curbWear(g, S) {
   };
   chips(180, 191, 80, -1.5);
   chips(495, 508, 80, 1.5);
-  g.fillStyle = 'rgba(235,232,226,0.1)';
+  g.fillStyle = 'rgba(235,232,226,0.06)';
   g.fillRect(0, 452, S, 40);
+  // top: trodden grime blotches, a dirt line where the walk meets it, tyre scuffs on the arris
+  for (let i = 0; i < 46; i++) {
+    const x = rng.float(0, S), y = rng.float(430, 505), r = rng.float(10, 40);
+    const gg = g.createRadialGradient(x, y, 1, x, y, r);
+    gg.addColorStop(0, `rgba(58,54,48,${rng.float(0.12, 0.3)})`);
+    gg.addColorStop(1, 'rgba(58,54,48,0)');
+    g.fillStyle = gg;
+    g.fillRect(x - r, Math.max(425, y - r), r * 2, Math.min(512, y + r) - Math.max(425, y - r));
+  }
+  const dl = g.createLinearGradient(0, 425, 0, 440);
+  dl.addColorStop(0, 'rgba(48,42,36,0.5)');
+  dl.addColorStop(1, 'rgba(48,42,36,0)');
+  g.fillStyle = dl;
+  g.fillRect(0, 425, S, 15);
+  for (let i = 0; i < 30; i++) {
+    g.fillStyle = `rgba(24,22,20,${rng.float(0.15, 0.35)})`;
+    g.fillRect(rng.float(0, S), rng.float(498, 510), rng.float(20, 70), rng.float(1.5, 4));
+  }
   for (let i = 0; i < 70; i++) {
     g.fillStyle = rng.bool(0.5) ? `rgba(120,70,40,${rng.float(0.1, 0.25)})` : `rgba(40,38,36,${rng.float(0.3, 0.6)})`;
     g.beginPath();
@@ -252,12 +270,12 @@ function makeGraniteTexture(aniso, { base = [150, 148, 144], blocks = false, joi
   }
   if (joints) {
     // curb stones: one butt joint per repeat (u), with chipped darker arrises either side
-    g.fillStyle = 'rgba(30,28,26,0.9)';
-    g.fillRect(0, 0, 3, S);
-    g.fillRect(S - 3, 0, 3, S);
-    g.fillStyle = 'rgba(60,56,52,0.35)';
-    g.fillRect(3, 0, 6, S);
-    g.fillRect(S - 9, 0, 6, S);
+    g.fillStyle = 'rgba(30,28,26,0.92)';
+    g.fillRect(0, 0, 4, S);
+    g.fillRect(S - 4, 0, 4, S);
+    g.fillStyle = 'rgba(60,56,52,0.4)';
+    g.fillRect(4, 0, 10, S);
+    g.fillRect(S - 14, 0, 10, S);
     curbWear(g, S);
   }
   return canvasTexture(c, { srgb: true, aniso });
@@ -284,6 +302,34 @@ function makeDecalAtlas(aniso) {
       const v = rng.float(-amt, amt);
       g.fillStyle = `rgba(${col[0] + v},${col[1] + v},${col[2] + v},${rng.float(0.3, 0.9)})`;
       g.fillRect(x + rng.float(0, w), y + rng.float(0, h), rng.float(1, 3), rng.float(1, 3));
+    }
+  };
+
+  // fallen leaves strewn over a cell region (x0, y0, w, h), denser toward the region edges when edge > 0
+  const strewLeaves = (g, x0, y0, w, h, n, edge = 0) => {
+    const cols = [[120, 52, 26], [164, 88, 30], [182, 134, 50], [92, 58, 32], [138, 50, 26], [110, 80, 40]];
+    for (let i = 0; i < n; i++) {
+      let x = rng.float(0, 1), y = rng.float(0, 1);
+      if (edge > 0 && rng.bool(edge)) (rng.bool() ? (x = rng.bool() ? rng.float(0, 0.12) : rng.float(0.88, 1)) : (y = rng.bool() ? rng.float(0, 0.12) : rng.float(0.88, 1)));
+      const c = cols[rng.int(0, cols.length - 1)], t = rng.float(0.75, 1.1), L = rng.float(7, 13);
+      g.save();
+      g.translate(x0 + x * w, y0 + y * h);
+      g.rotate(rng.float(0, Math.PI * 2));
+      g.fillStyle = 'rgba(20,14,8,0.35)';
+      g.beginPath();
+      g.ellipse(1.5, 1.5, L, L * 0.5, 0, 0, Math.PI * 2);
+      g.fill();
+      g.fillStyle = `rgb(${c[0] * t},${c[1] * t},${c[2] * t})`;
+      g.beginPath();
+      g.ellipse(0, 0, L, L * 0.5, 0, 0, Math.PI * 2);
+      g.fill();
+      g.strokeStyle = `rgba(${c[0] * 0.6},${c[1] * 0.6},${c[2] * 0.6},0.7)`;
+      g.lineWidth = 1;
+      g.beginPath();
+      g.moveTo(-L, 0);
+      g.lineTo(L, 0);
+      g.stroke();
+      g.restore();
     }
   };
   // manhole cover: cast iron disc with radial/grid pattern and lettering ring
@@ -323,21 +369,54 @@ function makeDecalAtlas(aniso) {
   });
   // storm drain grate (rectangular, bars)
   cell(DECAL.drain, (g) => {
-    // catch basin: grime halo, cast-iron frame, bike-safe bars across the flow over a black well
+    // catch basin: grime halo, cast-iron frame set in a dished apron, bike-safe bars over a deep well
     const gh = g.createRadialGradient(C / 2, C / 2, 30, C / 2, C / 2, C * 0.72);
     gh.addColorStop(0, 'rgba(28,26,24,0.6)');
     gh.addColorStop(1, 'rgba(28,26,24,0)');
     g.fillStyle = gh;
     g.fillRect(0, 0, C, C);
+    // dished apron: lit far rim, shaded near rim (reads as a shallow dip toward the grate)
+    const dish = g.createLinearGradient(0, 4, 0, C - 4);
+    dish.addColorStop(0, 'rgba(210,204,194,0.3)');
+    dish.addColorStop(0.18, 'rgba(0,0,0,0)');
+    dish.addColorStop(0.82, 'rgba(0,0,0,0)');
+    dish.addColorStop(1, 'rgba(10,9,8,0.45)');
+    g.fillStyle = dish;
+    g.fillRect(12, 4, C - 24, C - 8);
     g.fillStyle = '#5e5b56';
     g.fillRect(22, 14, C - 44, C - 28);
     noiseFill(22, 14, C - 44, C - 28, [92, 84, 74], 26);
     noiseFill(22, 14, C - 44, C - 28, [112, 72, 44], 18);
-    g.fillStyle = '#060606';
+    // frame bevel: light inner edge on the far side, dark on the near side
+    g.fillStyle = 'rgba(200,194,184,0.5)';
+    g.fillRect(22, 14, C - 44, 5);
+    g.fillStyle = 'rgba(12,11,10,0.6)';
+    g.fillRect(22, C - 19, C - 44, 5);
+    // the well: black depth with a faint wet glint on the far wall
+    const well = g.createLinearGradient(0, 26, 0, C - 26);
+    well.addColorStop(0, '#2a2824');
+    well.addColorStop(0.22, '#070707');
+    well.addColorStop(1, '#020202');
+    g.fillStyle = well;
     g.fillRect(34, 26, C - 68, C - 52);
-    g.fillStyle = '#3c3a36';
-    for (let y = 26; y < C - 26; y += 15) g.fillRect(34, y, C - 68, 5);
+    // bars with lit tops and shadows cast into the well
+    for (let y = 26; y < C - 26; y += 15) {
+      g.fillStyle = 'rgba(0,0,0,0.6)';
+      g.fillRect(34, y + 5, C - 68, 4);
+      g.fillStyle = '#46433e';
+      g.fillRect(34, y, C - 68, 5);
+      g.fillStyle = 'rgba(160,152,140,0.45)';
+      g.fillRect(34, y, C - 68, 1.5);
+    }
+    g.fillStyle = '#46433e';
     g.fillRect(C / 2 - 4, 26, 8, C - 52);
+    // leaves and grit caught on the bars
+    g.save();
+    g.beginPath();
+    g.rect(22, 14, C - 44, C - 28);
+    g.clip();
+    strewLeaves(g, 30, 20, C - 60, C - 40, 9);
+    g.restore();
     g.strokeStyle = 'rgba(14,13,12,0.9)';
     g.lineWidth = 3;
     g.strokeRect(22, 14, C - 44, C - 28);
@@ -435,23 +514,58 @@ function makeDecalAtlas(aniso) {
   arrow(DECAL.arrowR, 'R');
   arrow(DECAL.arrowSL, 'SL');
   arrow(DECAL.arrowSR, 'SR');
-  // tree pit: dark mulch with cast-iron grate ring
+  // tree pit: granite setts around loose soil and mulch, root flare and fallen leaves
   cell(DECAL.treepit, (g) => {
-    g.fillStyle = '#5a4430';
+    const m = C / 2, B = 22;
+    // sett border with joints and a shadow inside the lip
+    g.fillStyle = '#8f8a83';
     g.fillRect(0, 0, C, C);
-    noiseFill(0, 0, C, C, [104, 80, 56], 34);
-    noiseFill(0, 0, C, C, [70, 52, 36], 24);
-    g.lineWidth = 5;
-    g.strokeStyle = '#3a3734';
-    for (let r = 40; r < 120; r += 16) {
+    noiseFill(0, 0, C, C, [150, 146, 138], 30);
+    g.fillStyle = 'rgba(40,36,32,0.8)';
+    for (let k = 0; k <= C; k += 32) {
+      g.fillRect(k - 1.5, 0, 3, B);
+      g.fillRect(k - 1.5, C - B, 3, B);
+      g.fillRect(0, k - 1.5, B, 3);
+      g.fillRect(C - B, k - 1.5, B, 3);
+    }
+    g.fillStyle = '#4b3a2a';
+    g.fillRect(B, B, C - 2 * B, C - 2 * B);
+    noiseFill(B, B, C - 2 * B, C - 2 * B, [96, 74, 52], 40);
+    noiseFill(B, B, C - 2 * B, C - 2 * B, [58, 44, 32], 30);
+    // mulch chips
+    for (let i = 0; i < 700; i++) {
+      const v = rng.float(-30, 30);
+      g.fillStyle = `rgba(${112 + v},${80 + v * 0.8},${50 + v * 0.6},${rng.float(0.5, 0.9)})`;
+      g.save();
+      g.translate(rng.float(B, C - B), rng.float(B, C - B));
+      g.rotate(rng.float(0, 3.14));
+      g.fillRect(-rng.float(2, 5), -1, rng.float(4, 10), rng.float(1.5, 3));
+      g.restore();
+    }
+    // root flare: lumpy roots leaving the trunk
+    for (let k = 0; k < 6; k++) {
+      const a = (k / 6) * Math.PI * 2 + rng.float(-0.3, 0.3), L = rng.float(45, 80);
+      g.strokeStyle = `rgba(${rng.int(70, 90)},${rng.int(58, 72)},${rng.int(46, 56)},0.9)`;
+      g.lineCap = 'round';
+      g.lineWidth = rng.float(10, 16);
       g.beginPath();
-      g.arc(C / 2, C / 2, r, 0, Math.PI * 2);
+      g.moveTo(m, m);
+      g.quadraticCurveTo(m + Math.cos(a + 0.3) * L * 0.5, m + Math.sin(a + 0.3) * L * 0.5, m + Math.cos(a) * L, m + Math.sin(a) * L);
       g.stroke();
     }
-    g.fillStyle = '#4a3826';
+    g.fillStyle = '#4e4034';
     g.beginPath();
-    g.arc(C / 2, C / 2, 34, 0, Math.PI * 2);
+    g.arc(m, m, 30, 0, Math.PI * 2);
     g.fill();
+    // contact shade under the sett lip, then leaves caught against the border
+    const sh = 10;
+    for (let i = 0; i < sh; i++) {
+      g.strokeStyle = `rgba(18,12,8,${0.35 * (1 - i / sh)})`;
+      g.lineWidth = 1;
+      g.strokeRect(B + i, B + i, C - 2 * (B + i), C - 2 * (B + i));
+    }
+    strewLeaves(g, B, B, C - 2 * B, C - 2 * B, 46, 0.6);
+    strewLeaves(g, 0, 0, C, C, 6);
   });
   // tactile warning pad: red truncated domes
   cell(DECAL.tactile, (g) => {
@@ -511,22 +625,43 @@ function makeDecalAtlas(aniso) {
       g.fillStyle = gr;
       g.fillRect(0, 0, C, C);
     }
+    // break the airbrushed blur: the stain soaks into the aggregate unevenly, with sharp drips
+    g.globalCompositeOperation = 'destination-out';
+    for (let i = 0; i < 2600; i++) {
+      g.fillStyle = `rgba(0,0,0,${rng.float(0.2, 0.75)})`;
+      g.fillRect(rng.float(0, C), rng.float(0, C), rng.float(1, 3), rng.float(1, 3));
+    }
+    g.globalCompositeOperation = 'source-over';
+    for (let i = 0; i < 26; i++) {
+      const a = rng.float(0, Math.PI * 2), r = rng.float(0, 60);
+      g.fillStyle = `rgba(8,8,8,${rng.float(0.25, 0.55)})`;
+      g.beginPath();
+      g.arc(C / 2 + Math.cos(a) * r, C / 2 + Math.sin(a) * r, rng.float(1.5, 5), 0, Math.PI * 2);
+      g.fill();
+    }
   });
   cell(DECAL.grate, (g) => {
-    // cast-iron tree grate: mulch showing through concentric slots, radial ribs, open centre
+    // cast-iron tree grate: soil and leaves showing through concentric slots, radial ribs, open centre
     const m = C / 2;
-    g.fillStyle = '#5c5751';
+    g.fillStyle = '#6a645d';
     g.fillRect(4, 4, C - 8, C - 8);
-    noiseFill(4, 4, C - 8, C - 8, [98, 92, 84], 22);
-    noiseFill(4, 4, C - 8, C - 8, [110, 70, 44], 16);
-    g.strokeStyle = '#140e08';
+    noiseFill(4, 4, C - 8, C - 8, [108, 100, 90], 24);
+    noiseFill(4, 4, C - 8, C - 8, [126, 80, 48], 20);
+    g.strokeStyle = '#2a1d12';
     g.lineWidth = 6;
     for (let r = 46; r < 180; r += 13) {
       g.beginPath();
       g.arc(m, m, r, 0, Math.PI * 2);
       g.stroke();
     }
-    g.strokeStyle = '#655f58';
+    // leaves caught on the slots
+    g.save();
+    g.beginPath();
+    g.rect(6, 6, C - 12, C - 12);
+    g.clip();
+    strewLeaves(g, 10, 10, C - 20, C - 20, 22);
+    g.restore();
+    g.strokeStyle = '#78716a';
     g.lineWidth = 8;
     for (let k = 0; k < 12; k++) {
       const a = (k * Math.PI) / 6 + 0.26;
@@ -535,25 +670,40 @@ function makeDecalAtlas(aniso) {
       g.lineTo(m + Math.cos(a) * 190, m + Math.sin(a) * 190);
       g.stroke();
     }
-    g.strokeStyle = 'rgba(150,96,56,0.3)';
+    // worn bright iron on the rib tops, rust in the slots
+    g.strokeStyle = 'rgba(170,160,148,0.35)';
+    g.lineWidth = 2;
+    for (let k = 0; k < 12; k++) {
+      const a = (k * Math.PI) / 6 + 0.26;
+      g.beginPath();
+      g.moveTo(m + Math.cos(a) * 44, m + Math.sin(a) * 44 - 2);
+      g.lineTo(m + Math.cos(a) * 188, m + Math.sin(a) * 188 - 2);
+      g.stroke();
+    }
+    g.strokeStyle = 'rgba(150,90,50,0.35)';
     g.lineWidth = 2;
     for (let r = 52; r < 180; r += 13) {
       g.beginPath();
       g.arc(m, m, r, 0, Math.PI * 2);
       g.stroke();
     }
-    g.fillStyle = '#4a3826';
+    g.fillStyle = '#4e3c2a';
     g.beginPath();
     g.arc(m, m, 40, 0, Math.PI * 2);
     g.fill();
     for (let i = 0; i < 260; i++) {
       const a = rng.float(0, Math.PI * 2), r = rng.float(0, 38), v = rng.float(-26, 26);
-      g.fillStyle = `rgba(${96 + v},${72 + v},${48 + v},0.8)`;
+      g.fillStyle = `rgba(${100 + v},${76 + v},${50 + v},0.8)`;
       g.fillRect(m + Math.cos(a) * r, m + Math.sin(a) * r, rng.float(1.5, 4), rng.float(1, 2.5));
     }
-    g.strokeStyle = '#6e6861';
+    strewLeaves(g, m - 36, m - 36, 72, 72, 5);
+    // frame: lit top edge, dark outer joint
+    g.strokeStyle = '#7c766e';
     g.lineWidth = 9;
     g.strokeRect(6, 6, C - 12, C - 12);
+    g.strokeStyle = 'rgba(18,14,10,0.8)';
+    g.lineWidth = 3;
+    g.strokeRect(2, 2, C - 4, C - 4);
   });
   cell(DECAL.leaves, (g) => {
     // fallen leaves drifted against an edge (dense toward the right of the cell); drawn squashed
@@ -594,38 +744,39 @@ function makeDecalAtlas(aniso) {
 
 /** Freedom Trail: two courses of red brick with dark mortar, tiling along v. */
 function makeTrailTexture(aniso) {
-  // u: across the trail (two lengthwise brick rows), v: along it (one repeat = four brick lengths)
-  const W = 128, H = 256;
-  const c = canvas(W, H);
-  const g = c.getContext('2d');
-  g.fillStyle = '#5b4b43';
-  g.fillRect(0, 0, W, H);
-  const rng = new RNG('trail-bricks');
-  const cols = 2, bw = W / cols, bl = 64;
-  for (let r = 0; r < cols; r++) {
-    const off = r % 2 ? bl / 2 : 0;
-    for (let y = -bl + off; y < H; y += bl) {
-      const t = rng.float(-22, 22);
-      const x0 = r * bw + 3, y0 = y + 3, w = bw - 6, h = bl - 6;
-      const draw = (yy) => {
-        g.fillStyle = `rgb(${168 + t},${56 + t * 0.35},${42 + t * 0.25})`;
-        g.beginPath();
-        g.roundRect(x0, yy, w, h, 5);
-        g.fill();
-        // scuffed, lighter centre and darker worn arrises
-        const gr = g.createRadialGradient(x0 + w / 2, yy + h / 2, 2, x0 + w / 2, yy + h / 2, h * 0.6);
-        gr.addColorStop(0, 'rgba(205,120,100,0.22)');
-        gr.addColorStop(1, 'rgba(60,20,15,0.25)');
-        g.fillStyle = gr;
-        g.fillRect(x0, yy, w, h);
-        noiseFill2(g, rng, x0, yy, w, h);
-      };
-      draw(y0);
-      if (y0 < 0) draw(y0 + H); // wrap so the texture tiles along v
-      if (y0 + h > H) draw(y0 - H);
-    }
+  // u: along the trail (one repeat = four brick lengths, 0.84 m), v: across it (two lengthwise rows
+  // of weathered red brick set in a grey mortar bed, with the bed showing along both edges)
+  const W = 512, H = 128, BL = W / 4, RW = 52, J = 8, E = (H - 2 * RW - J) / 2;
+  const rng = new RNG('trail-layout');
+  const bricks = [];
+  for (let r = 0; r < 2; r++) {
+    const off = r ? BL / 2 + rng.float(-6, 6) : rng.float(-4, 4);
+    for (let k = -1; k < 4; k++) bricks.push({ x: k * BL + off + J / 2 + rng.float(-1.5, 1.5), y: E + r * (RW + J) + rng.float(-1, 1), w: BL - J + rng.float(-3, 1), h: RW + rng.float(-1.5, 1) });
   }
-  return canvasTexture(c, { srgb: true, aniso });
+  const post = (g) => {
+    const r2 = new RNG('trail-wear');
+    // grime in the mortar bed along the edges, scuffed lighter centre line where shoes land
+    for (const [y0, y1, col] of [[0, E + 3, 'rgba(52,46,40,0.35)'], [H - E - 3, H, 'rgba(52,46,40,0.35)'], [E + RW - 4, E + RW + J + 4, 'rgba(60,54,48,0.18)']]) {
+      g.fillStyle = col;
+      g.fillRect(0, y0, W, y1 - y0);
+    }
+    // chipped arrises and dirt-filled corners
+    for (let i = 0; i < 60; i++) {
+      const x = r2.float(0, W), y = r2.bool() ? E + r2.float(-2, 4) : H - E - r2.float(-2, 4);
+      g.fillStyle = `rgba(${r2.int(50, 70)},${r2.int(44, 60)},${r2.int(38, 50)},${r2.float(0.35, 0.7)})`;
+      g.beginPath();
+      g.ellipse(x, y, r2.float(2, 7), r2.float(1.5, 4), 0, 0, Math.PI * 2);
+      g.fill();
+    }
+    // dark blotches (gum, spills) and sun-bleached patches
+    for (let i = 0; i < 14; i++) {
+      g.fillStyle = r2.bool(0.6) ? `rgba(40,30,26,${r2.float(0.3, 0.6)})` : `rgba(190,160,140,${r2.float(0.1, 0.2)})`;
+      g.beginPath();
+      g.arc(r2.float(0, W), r2.float(E, H - E), r2.float(1.5, 5), 0, Math.PI * 2);
+      g.fill();
+    }
+  };
+  return brickUnits(W, H, bricks, { seed: 'trail-bricks', palette: TRAIL_RED, joint: [96, 90, 82], chamfer: 6, aniso, post });
 }
 
 /** Compacted stone dust (park and mall promenades): sharp grit, sorted pebbles with relief, faint ruts. */
@@ -731,6 +882,8 @@ function makeWoodTexture(aniso) {
 // Unit pavers: crisp procedural brick / slab textures with matching normal maps (joints stay
 // readable at gameplay distance instead of mip-blurring into a smear).
 
+// Freedom Trail bricks: redder than the sidewalk pavers but weathered and dark
+const TRAIL_RED = [[124, 62, 50], [114, 56, 46], [130, 68, 54], [106, 52, 42], [120, 64, 52], [98, 48, 40], [126, 60, 46], [112, 60, 50]];
 const PAVER_RED = [
   [140, 102, 86], [130, 92, 78], [136, 100, 86], [124, 88, 74], [134, 98, 84], [120, 86, 72], [142, 104, 88], [128, 94, 82], [116, 84, 72], [138, 100, 84], [126, 92, 82], [140, 102, 90],
 ];
@@ -763,7 +916,7 @@ function normalFromHeight(hgt, W, H, strength) {
  * Brick units drawn into a W x H tile: bricks = [{x, y, w, h}] in px (x wraps). Returns
  * { map, normal } textures. Per-brick colour from the palette, worn arrises, sand joints.
  */
-function brickUnits(W, H, bricks, { seed, palette = PAVER_RED, joint = [70, 64, 57], chamfer = 5, aniso }) {
+function brickUnits(W, H, bricks, { seed, palette = PAVER_RED, joint = [70, 64, 57], chamfer = 5, aniso, post = null }) {
   const c = canvas(W, H);
   const g = c.getContext('2d');
   const rng = new RNG(seed);
@@ -812,6 +965,7 @@ function brickUnits(W, H, bricks, { seed, palette = PAVER_RED, joint = [70, 64, 
       }
     }
   }
+  if (post) post(g);
   const map = canvasTexture(c, { srgb: true, aniso });
   const normal = canvasTexture(normalFromHeight(hgt, W, H, 2.4), { aniso });
   return { map, normal };
@@ -1011,6 +1165,10 @@ function injectGround(mat, opts) {
   const dual = !!opts.dual;
   if (dual) mat.defines.DUAL_SAMPLE = '';
   if (detail) mat.defines.DETAIL_N = '';
+  // litter: [leaf cells always filled, extra in wind drifts, chewing gum] (fractions of cells)
+  const litter = opts.litter || null;
+  if (litter) mat.defines.LITTER = '';
+  if (opts.aggregate) mat.defines.AGGREGATE = '';
   const gs = Math.pow(2, bias).toFixed(3);
   const mapSample = slabs ? `textureGrad( map, wfbSlab( vMapUv ).xy, dFdx( vMapUv ) * ${gs}, dFdy( vMapUv ) * ${gs} )` : shuf ? `textureGrad( map, ${shuf}( vMapUv ), dFdx( vMapUv ) * ${gs}, dFdy( vMapUv ) * ${gs} )` : bias ? `texture2D( map, vMapUv, ${bias.toFixed(2)} )` : 'texture2D( map, vMapUv )';
   const nLine = slabs
@@ -1020,7 +1178,7 @@ function injectGround(mat, opts) {
       : dual
         ? `vec3 mapN = texture2D( normalMap, vNormalMapUv ).xyz * 2.0 - 1.0; vec3 mapN2 = texture2D( normalMap, mat2(0.8, -0.6, 0.6, 0.8) * vNormalMapUv * 0.37 + 0.31 ).xyz * 2.0 - 1.0; mapN2.xy = vec2(0.8 * mapN2.x - 0.6 * mapN2.y, 0.6 * mapN2.x + 0.8 * mapN2.y); mapN = normalize(mix(mapN, mapN2, 0.5));`
         : `vec3 mapN = texture2D( normalMap, vNormalMapUv${bias ? `, ${(bias * 0.7).toFixed(2)}` : ''} ).xyz * 2.0 - 1.0;`;
-  mat.customProgramCacheKey = () => `wfb-ground-${lane}-${grass}-${brick}-${slabs}-${shuf}-${dual}-${bias}-${!!detail}-${crackAmt}-${patchAmt}-${macroTint.join(',')}-${puddles}-${midVar}`;
+  mat.customProgramCacheKey = () => `wfb-ground-${lane}-${grass}-${brick}-${slabs}-${shuf}-${dual}-${bias}-${!!detail}-${crackAmt}-${patchAmt}-${macroTint.join(',')}-${puddles}-${midVar}-${litter ? litter.join(',') : ''}-${!!opts.aggregate}`;
   mat.onBeforeCompile = (sh) => {
     sh.uniforms.uWear = { value: wear };
     sh.uniforms.uCrack = { value: crack };
@@ -1051,6 +1209,7 @@ function injectGround(mat, opts) {
         uniform sampler2D uDetailN;
         #endif
         float wfbPuddle;
+        float wfbLeaf;
         float wfbSeal;
         float wfbRelief;
         // height-field bump (world meters) from screen derivatives: sealant beads and open cracks catch light
@@ -1125,6 +1284,7 @@ function injectGround(mat, opts) {
           vec2 wp = vWPos.xz;
           wfbSeal = 0.0;
           wfbRelief = 0.0;
+          wfbLeaf = 0.0;
           vec4 w1 = texture2D(uWear, wp / 131.0);
           vec4 w2 = texture2D(uWear, wp / 37.0 + vec2(0.31, 0.77));
           float blot = w1.r * 0.65 + w2.r * 0.35;
@@ -1148,6 +1308,17 @@ function injectGround(mat, opts) {
               if (rh < 0.05) diffuseColor.rgb *= mix(vec3(1.0), vec3(1.1, 0.98, 0.92), rbox);
               else if (rh > 0.95) diffuseColor.rgb *= mix(vec3(1.0), vec3(0.82, 0.8, 0.82), rbox);
             }
+            #ifdef PAVER_SHUFFLE
+            {
+              // single units: sunken (damp, dirt-filled, darker) and replaced (fresher, redder) bricks
+              float course = floor(vMapUv.y * 16.0);
+              vec2 bid = vec2(floor(vMapUv.x * 8.0 - mod(course, 2.0) * 0.5), course);
+              float bh = fract(sin(dot(bid, vec2(91.7, 37.3))) * 24634.6345);
+              float cl = smoothstep(0.35, 0.65, texture2D(uWear, wp / 17.0 + vec2(0.83, 0.41)).r);
+              if (bh < 0.035 + 0.05 * cl) diffuseColor.rgb *= vec3(0.66, 0.66, 0.7);
+              else if (bh > 0.975) diffuseColor.rgb *= vec3(1.12, 1.0, 0.94);
+            }
+            #endif
           #endif
           #ifdef GRASS
             // dry / trampled patches and darker lush areas
@@ -1160,6 +1331,9 @@ function injectGround(mat, opts) {
             diffuseColor.rgb *= mix(1.0, 0.8, smoothstep(0.6, 0.82, w2.g));
             float mow = step(0.5, fract(dot(wp, vec2(0.7071, 0.7071)) / 3.2));
             diffuseColor.rgb *= mix(1.0, mix(0.94, 1.05, mow), midF * 0.8);
+            // thin, trampled turf with bare soil showing (2-8 m blotches), strongest in the dry drifts
+            float bare = smoothstep(0.6, 0.8, w3.b * 0.55 + w2.r * 0.35 + dmask * 0.3);
+            diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.16, 0.12, 0.075) * mix(0.8, 1.2, w3.g), bare * 0.6);
           #else
             float patchM = w1.g * ${patchAmt.toFixed(2)};
             diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * mix(0.55, 0.78, w2.r), smoothstep(0.33, 0.45, patchM));
@@ -1198,8 +1372,75 @@ function injectGround(mat, opts) {
               float jd = abs(d - vLane.y * 0.5 + 0.16 + wob);
               float jw = 0.035 + fwidth(d) * 0.75;
               float joint = (1.0 - smoothstep(jw * 0.5, jw, jd)) * smoothstep(0.35, 0.6, w2.g * 0.8 + w1.r * 0.5);
-              diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.028, 0.028, 0.032), joint * 0.85);
+              diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * 0.45, joint * 0.7);
             }
+          #endif
+          #ifdef AGGREGATE
+          {
+            // exposed aggregate chips at close range; their average lifts the tone further out
+            float pxA = length(fwidth(wp));
+            float nearA = 1.0 - smoothstep(0.004, 0.016, pxA);
+            vec2 qa = wp / 0.012;
+            vec2 ca = floor(qa);
+            float ha = fract(sin(dot(ca, vec2(12.9898, 78.233))) * 43758.5453);
+            float chip = step(0.8, ha) * (1.0 - smoothstep(0.22, 0.42, length(fract(qa) - 0.5 - (vec2(fract(ha * 7.1), fract(ha * 3.3)) - 0.5) * 0.3)));
+            diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * mix(1.5, 2.3, fract(ha * 17.0)) + 0.008, chip * nearA * 0.75);
+            diffuseColor.rgb *= mix(1.07, 1.0, nearA);
+          }
+          #endif
+          #ifdef LITTER
+          {
+            float px = length(fwidth(wp));
+            float lnear = 1.0 - smoothstep(0.012, 0.04, px);
+            // fallen leaves: wind drifts plus a thin everywhere scatter
+            float drift = smoothstep(0.42, 0.78, texture2D(uWear, wp / 8.0 + vec2(0.61, 0.17)).g * 0.75 + texture2D(uWear, wp / 2.7 + vec2(0.3, 0.8)).r * 0.4);
+            float dens = ${litter ? litter[0].toFixed(3) : '0.0'} + ${litter ? litter[1].toFixed(3) : '0.0'} * drift;
+            vec3 acc = diffuseColor.rgb;
+            float lm = 0.0;
+            if (lnear > 0.0) {
+              for (int l = 0; l < 2; l++) {
+                vec2 q = wp / 0.21 + float(l) * vec2(0.37, 0.71);
+                vec2 cid = floor(q);
+                vec2 f = fract(q) - 0.5;
+                float h = fract(sin(dot(cid, vec2(127.1, 311.7))) * 43758.5453);
+                if (h < dens) {
+                  float h2 = fract(h * 91.7), h3 = fract(h * 47.3), h4 = fract(h * 13.1);
+                  float a = h2 * 6.2832;
+                  vec2 r = mat2(cos(a), -sin(a), sin(a), cos(a)) * (f - (vec2(h3, h4) - 0.5) * 0.36);
+                  float sz = mix(0.2, 0.34, h4);
+                  float e = length(vec2(r.x / sz, r.y / (sz * 0.56 * (1.05 - 0.45 * abs(r.x / sz)))));
+                  float aa = fwidth(e) + 0.03;
+                  float m = 1.0 - smoothstep(1.0 - aa, 1.0, e);
+                  // curled edge casts a soft shadow just outside the leaf
+                  acc *= 1.0 - 0.28 * (1.0 - smoothstep(1.0, 1.35, e)) * (1.0 - m);
+                  vec3 lc = h2 < 0.28 ? vec3(0.46, 0.09, 0.03) : h2 < 0.55 ? vec3(0.58, 0.24, 0.04) : h2 < 0.8 ? vec3(0.24, 0.13, 0.05) : vec3(0.62, 0.44, 0.07);
+                  lc *= mix(0.7, 1.08, h3);
+                  lc *= 1.0 - 0.3 * (1.0 - smoothstep(0.0, 0.05, abs(r.y))) * step(abs(r.x), sz * 0.9);
+                  acc = mix(acc, lc, m);
+                  lm = max(lm, m);
+                }
+              }
+            }
+            diffuseColor.rgb = mix(diffuseColor.rgb, acc, lnear);
+            // beyond resolving range: the drift's average tint instead of shimmering specks
+            diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * 0.7 + vec3(0.07, 0.03, 0.008), min(dens * 0.6, 0.5) * (1.0 - lnear));
+            wfbLeaf = lm * lnear;
+            #if ${litter && litter[2] > 0 ? 1 : 0}
+            {
+              // flattened chewing gum: black fresh discs and pale old ones
+              vec2 qg = wp / 0.29 + vec2(0.13, 0.57);
+              vec2 cg = floor(qg);
+              float hg = fract(sin(dot(cg, vec2(269.5, 183.3))) * 43758.5453);
+              if (hg < ${litter ? litter[2].toFixed(3) : '0.0'}) {
+                float rg = mix(0.035, 0.09, fract(hg * 31.7));
+                float dg = length(fract(qg) - 0.5 - (vec2(fract(hg * 7.3), fract(hg * 5.1)) - 0.5) * 0.6) / rg;
+                float mg = (1.0 - smoothstep(0.75, 1.0, dg)) * (1.0 - smoothstep(0.006, 0.02, px)) * (1.0 - wfbLeaf);
+                vec3 gc = fract(hg * 53.1) < 0.65 ? vec3(0.03, 0.03, 0.032) : diffuseColor.rgb * 1.25 + 0.02;
+                diffuseColor.rgb = mix(diffuseColor.rgb, gc, mg * 0.8);
+              }
+            }
+            #endif
+          }
           #endif
           float wet = uWet;
           wfbPuddle = wet * smoothstep(0.58, 0.72, w1.b * 0.7 + w2.b * 0.45) * ${puddles.toFixed(2)};
@@ -1219,6 +1460,7 @@ function injectGround(mat, opts) {
         #endif
         roughnessFactor = mix(roughnessFactor, roughnessFactor * 0.45, uWet);
         roughnessFactor = mix(roughnessFactor, 0.04, wfbPuddle);
+        roughnessFactor = mix(roughnessFactor, 0.78, wfbLeaf);
         roughnessFactor = mix(roughnessFactor, 0.52, wfbSeal * 0.7);
         #ifdef USE_LANE
           if (vLane.y > 0.5 && vLane.x > 0.0 && vLane.x < vLane.z) {
@@ -1297,22 +1539,22 @@ export function createMaterials(ctx) {
     });
 
   const asphalt = std(asphaltSet, { color: new THREE.Color(0.78, 0.78, 0.8), normalScale: new THREE.Vector2(0.9, 0.9) });
-  injectGround(asphalt, { wear, crack, lane: true, wetUniform, macroTint: [0.7, 1.16], midVar: 0.17, dual: true });
+  injectGround(asphalt, { wear, crack, lane: true, wetUniform, macroTint: [0.7, 1.16], midVar: 0.17, dual: true, aggregate: true, litter: [0.0, 0.05, 0] });
   const dust = makeDustTexture(anisoHi);
   const path = new THREE.MeshStandardMaterial({ map: dust.map, normalMap: dust.normal, normalScale: new THREE.Vector2(1, 1), roughness: 0.95, metalness: 0 });
-  injectGround(path, { wear, crack, wetUniform, macroTint: [0.76, 1.12], crackAmt: 0, patchAmt: 0, puddles: 0.9, midVar: 0.22, bias: -0.35, shuffle: 'dust' });
+  injectGround(path, { wear, crack, wetUniform, macroTint: [0.76, 1.12], crackAmt: 0, patchAmt: 0, puddles: 0.9, midVar: 0.22, bias: -0.35, shuffle: 'dust', litter: [0.06, 0.5, 0] });
   const parking = std(asphaltSet, { color: new THREE.Color(0.7, 0.7, 0.72) });
-  injectGround(parking, { wear, crack, wetUniform, macroTint: [0.75, 1.12], patchAmt: 1.4, dual: true });
+  injectGround(parking, { wear, crack, wetUniform, macroTint: [0.75, 1.12], patchAmt: 1.4, dual: true, aggregate: true, litter: [0.01, 0.12, 0.02] });
   const brick = new THREE.MeshStandardMaterial({ map: pavers.map, normalMap: pavers.normal, normalScale: new THREE.Vector2(1, 1), roughness: 0.84, metalness: 0, color: new THREE.Color(1.02, 0.99, 0.98) });
-  injectGround(brick, { wear, crack, wetUniform, macroTint: [0.86, 1.1], crackAmt: 0, patchAmt: 0, puddles: 0.6, midVar: 0.12, brick: true, bias: -0.25, detail: asphaltSet.normalMap, shuffle: true });
+  injectGround(brick, { wear, crack, wetUniform, macroTint: [0.86, 1.1], crackAmt: 0, patchAmt: 0, puddles: 0.6, midVar: 0.12, brick: true, bias: -0.25, detail: asphaltSet.normalMap, shuffle: true, litter: [0.05, 0.55, 0.04] });
   const plaza = new THREE.MeshStandardMaterial({ map: basket.map, normalMap: basket.normal, roughness: 0.84, metalness: 0, color: new THREE.Color(1.02, 0.98, 0.96) });
-  injectGround(plaza, { wear, crack, wetUniform, macroTint: [0.85, 1.1], crackAmt: 0, patchAmt: 0, puddles: 0.6, midVar: 0.12, brick: true, bias: -0.25, detail: asphaltSet.normalMap, shuffle: 'basket' });
+  injectGround(plaza, { wear, crack, wetUniform, macroTint: [0.85, 1.1], crackAmt: 0, patchAmt: 0, puddles: 0.6, midVar: 0.12, brick: true, bias: -0.25, detail: asphaltSet.normalMap, shuffle: 'basket', litter: [0.04, 0.4, 0.05] });
   const concrete = new THREE.MeshStandardMaterial({ map: slabTex.map, normalMap: slabTex.normal, normalScale: new THREE.Vector2(0.9, 0.9), roughness: 0.9, metalness: 0, color: new THREE.Color(0.98, 0.97, 0.95) });
-  injectGround(concrete, { wear, crack, wetUniform, macroTint: [0.82, 1.1], crackAmt: 0.35, patchAmt: 0, puddles: 0.5, slabs: true, bias: -0.25, detail: asphaltSet.normalMap });
+  injectGround(concrete, { wear, crack, wetUniform, macroTint: [0.82, 1.1], crackAmt: 0.35, patchAmt: 0, puddles: 0.5, slabs: true, bias: -0.25, detail: asphaltSet.normalMap, litter: [0.06, 0.6, 0.06] });
   const yard = new THREE.MeshStandardMaterial({ map: slabTex.map, normalMap: slabTex.normal, normalScale: new THREE.Vector2(0.9, 0.9), roughness: 0.9, metalness: 0, color: new THREE.Color(0.92, 0.91, 0.89) });
-  injectGround(yard, { wear, crack, wetUniform, macroTint: [0.76, 1.08], crackAmt: 0.4, patchAmt: 0, puddles: 0.5, slabs: true, bias: -0.25, detail: asphaltSet.normalMap });
+  injectGround(yard, { wear, crack, wetUniform, macroTint: [0.76, 1.08], crackAmt: 0.4, patchAmt: 0, puddles: 0.5, slabs: true, bias: -0.25, detail: asphaltSet.normalMap, litter: [0.04, 0.4, 0.025] });
   const cobble = std(cobbleSet, { color: new THREE.Color(1.12, 1.07, 1.02), normalScale: new THREE.Vector2(1.7, 1.7) });
-  injectGround(cobble, { wear, crack, wetUniform, macroTint: [0.8, 1.12], crackAmt: 0, patchAmt: 0, puddles: 0.8 });
+  injectGround(cobble, { wear, crack, wetUniform, macroTint: [0.8, 1.12], crackAmt: 0, patchAmt: 0, puddles: 0.8, litter: [0.03, 0.4, 0.02] });
   const grass = std(grassSet, { color: new THREE.Color(0.74, 0.96, 0.58), normalScale: new THREE.Vector2(1, 1) });
   injectGround(grass, { wear, crack, wetUniform, grass: true, macroTint: [0.82, 1.12], puddles: 0.3 });
   const terrain = std(grassSet, { color: new THREE.Color(0.7, 0.78, 0.62) });
@@ -1320,7 +1562,7 @@ export function createMaterials(ctx) {
   const curb = new THREE.MeshStandardMaterial({ map: curbGranite, roughness: 0.72, metalness: 0, color: new THREE.Color(1.08, 1.07, 1.04), vertexColors: true });
   // gutter pan: warm poured concrete in 1.5 m bays, a mid tone between the asphalt and the granite
   const gutter = new THREE.MeshStandardMaterial({ map: slabTex.map, normalMap: slabTex.normal, normalScale: new THREE.Vector2(0.8, 0.8), roughness: 0.88, metalness: 0, color: new THREE.Color(0.97, 0.94, 0.89), vertexColors: true });
-  injectGround(gutter, { wear, crack, wetUniform, macroTint: [0.68, 1.05], crackAmt: 0.3, patchAmt: 0, puddles: 1.0, midVar: 0.08, slabs: true, bias: -0.5 });
+  injectGround(gutter, { wear, crack, wetUniform, macroTint: [0.68, 1.05], crackAmt: 0.3, patchAmt: 0, puddles: 1.0, midVar: 0.08, slabs: true, bias: -0.5, litter: [0.38, 0.62, 0.01] });
   const wall = new THREE.MeshStandardMaterial({ map: ashlar, roughness: 0.9, metalness: 0, vertexColors: true });
   const bridgeConcrete = new THREE.MeshStandardMaterial({ map: granite, color: new THREE.Color(0.9, 0.88, 0.84), roughness: 0.92 });
   const steel = new THREE.MeshStandardMaterial({ color: new THREE.Color(0.16, 0.2, 0.19), roughness: 0.55, metalness: 0.6 });
@@ -1405,8 +1647,11 @@ export function createMaterials(ctx) {
     polygonOffsetUnits: -8,
   });
   const trail = new THREE.MeshStandardMaterial({
-    map: trailTex,
-    roughness: 0.8,
+    map: trailTex.map,
+    normalMap: trailTex.normal,
+    normalScale: new THREE.Vector2(0.8, 0.8),
+    color: new THREE.Color(0.88, 0.86, 0.85),
+    roughness: 0.86,
     transparent: true,
     depthWrite: false,
     polygonOffset: true,
@@ -1446,11 +1691,11 @@ export function createMaterials(ctx) {
   return {
     ...all,
     wetUniform,
-    textures: { wear, crack, granite, ashlar, decalAtlas, trailTex, dust: dust.map, woodTex, pavers: pavers.map, slabs: slabTex.map },
+    textures: { wear, crack, granite, ashlar, decalAtlas, trailTex: trailTex.map, dust: dust.map, woodTex, pavers: pavers.map, slabs: slabTex.map },
     linear: (r, g, b, a = 1) => [srgbToLinear(r), srgbToLinear(g), srgbToLinear(b), a],
     dispose() {
       for (const m of Object.values(all)) m.dispose();
-      for (const t of [wear, crack, granite, ashlar, decalAtlas, trailTex, dust.map, dust.normal, basket.map, basket.normal, curbGranite, woodTex, pavers.map, pavers.normal, soldierTex.map, soldierTex.normal, slabTex.map, slabTex.normal, tactileTex, bleedTex]) t.dispose();
+      for (const t of [wear, crack, granite, ashlar, decalAtlas, trailTex.map, trailTex.normal, dust.map, dust.normal, basket.map, basket.normal, curbGranite, woodTex, pavers.map, pavers.normal, soldierTex.map, soldierTex.normal, slabTex.map, slabTex.normal, tactileTex, bleedTex]) t.dispose();
     },
   };
 }

@@ -752,10 +752,11 @@ export function carvedTextMaps(names, { w = 4096, h = 160, base = '#ece6da', ink
       g.fillStyle = color;
       for (let i = 0; i < n; i++) {
         const tw = g.measureText(names[i]).width;
-        const sx = Math.min(1.25, (bw * fill) / tw);
+        // one letterform for every panel: long names get smaller (a little condensed), short ones are not stretched
+        const fit = (bw * fill) / tw, sx = Math.min(1.0, fit), sy = Math.min(1, Math.max(sx, 0.8));
         g.save();
         g.translate((i + 0.5) * bw, h * 0.54 + dy);
-        g.scale(sx, 1);
+        g.scale(sx, sy);
         g.fillText(names[i], 0, 0);
         g.restore();
       }
@@ -768,7 +769,9 @@ export function carvedTextMaps(names, { w = 4096, h = 160, base = '#ece6da', ink
         g.fillRect(rnd() * w, rnd() * h, 1 + rnd() * 3, 1 + rnd() * 2);
       }
       drawText(g, ink);
-      drawText(g, 'rgba(60,52,44,0.3)', -2);
+      drawText(g, 'rgba(40,34,28,0.45)', -2);
+      drawText(g, 'rgba(255,252,244,0.35)', 2.5);
+      drawText(g, ink);
     });
     const hc = document.createElement('canvas');
     hc.width = w;
@@ -776,7 +779,7 @@ export function carvedTextMaps(names, { w = 4096, h = 160, base = '#ece6da', ink
     const hg = hc.getContext('2d');
     hg.fillStyle = '#fff';
     hg.fillRect(0, 0, w, h);
-    hg.filter = 'blur(2.5px)';
+    hg.filter = 'blur(1.4px)';
     drawText(hg, '#000');
     return { map, normalMap: heightToNormal(hc, 2.6) };
   });
@@ -836,4 +839,54 @@ export function domeStoneMaps() {
     for (const b of blocks) hg.fillRect(b.x * k + 1, b.r * ch * k + 1, bw * k - 2, ch * k - 2);
     return { map, normalMap: heightToNormal(hc, 1.6) };
   });
+}
+
+/** Flag cloth. kind 'us' = stars and stripes (public-domain national flag, stars as small dots);
+ * 'state' = generic white state flag with a blue shield and a gold figure silhouette. */
+export function flagTexture(kind) {
+  return cached(`flag:${kind}`, () => canvasTex(256, 160, (g, w, h) => {
+    if (kind === 'us') {
+      for (let i = 0; i < 13; i++) {
+        g.fillStyle = i % 2 ? '#f4f1ea' : '#b3202e';
+        g.fillRect(0, (i * h) / 13, w, h / 13 + 1);
+      }
+      const cw = w * 0.4, ch = (h * 7) / 13;
+      g.fillStyle = '#2a3266';
+      g.fillRect(0, 0, cw, ch);
+      g.fillStyle = '#f4f1ea';
+      for (let r = 0; r < 9; r++) {
+        const n = r % 2 ? 5 : 6;
+        for (let c = 0; c < n; c++) {
+          g.beginPath();
+          g.arc(((c + (r % 2 ? 1 : 0.5)) * cw) / 6.2 + 1, ((r + 0.7) * ch) / 9.6, 2.1, 0, Math.PI * 2);
+          g.fill();
+        }
+      }
+    } else {
+      g.fillStyle = '#f2efe8';
+      g.fillRect(0, 0, w, h);
+      const cx = w / 2, cy = h / 2;
+      g.fillStyle = '#2b4c8c';
+      g.beginPath();
+      g.moveTo(cx - 34, cy - 44);
+      g.lineTo(cx + 34, cy - 44);
+      g.lineTo(cx + 34, cy + 6);
+      g.quadraticCurveTo(cx + 30, cy + 34, cx, cy + 50);
+      g.quadraticCurveTo(cx - 30, cy + 34, cx - 34, cy + 6);
+      g.closePath();
+      g.fill();
+      g.fillStyle = '#d9b44a';
+      g.fillRect(cx - 4, cy - 30, 8, 46);
+      g.beginPath();
+      g.arc(cx, cy - 34, 6, 0, Math.PI * 2);
+      g.fill();
+      g.fillRect(cx - 16, cy - 16, 32, 5);
+    }
+    // cloth folds: soft vertical shading bands
+    for (let x = 0; x < w; x += 2) {
+      const k = 0.5 + 0.5 * Math.sin(x * 0.07 + 0.6);
+      g.fillStyle = `rgba(0,0,0,${0.12 * k})`;
+      g.fillRect(x, 0, 2, h);
+    }
+  }));
 }
