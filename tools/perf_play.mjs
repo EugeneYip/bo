@@ -6,6 +6,7 @@
 //                            [--w 1280] [--h 720] [--scale 1] [--nobuild] [--noprofile]
 //                            [--phases foot,drive,tab] [--url http://...] [--extra k=v&k2=v2] [--draw]
 //                            [--noalloc] [--dist .shots/perf-dist]   (--nobuild --dist <old build>: A/B)
+//                            [--drive <sec>]  drive phase length (route re-driven back and forth)
 // Takes a machine-wide headless-browser slot (tools/slots.mjs) for the whole session.
 // By default draw calls are no-ops (see NODRAW below): this machine's GPU is CPU SwiftShader shared
 // with other agents, so real rasterisation makes frames take seconds and buries the main-thread work.
@@ -218,7 +219,7 @@ await page.evaluate(() => {
     for (const k of ['fixedUpdate', 'update', 'lateUpdate']) {
       const f = s[k];
       if (typeof f !== 'function') continue;
-      const label = `${s.name || 'anon'}.${k === 'fixedUpdate' ? 'fixed' : k === 'update' ? 'upd' : 'late'}`;
+      const label = `${s.name || `system@${s._order}`}.${k === 'fixedUpdate' ? 'fixed' : k === 'update' ? 'upd' : 'late'}`;
       s[k] = function (...a) {
         const t = performance.now();
         try {
@@ -358,6 +359,20 @@ await page.evaluate(() => {
               break;
             }
           });
+          if (!users.length && /^(depth|distance),/.test(k)) {
+            // shadow-depth variants are not object materials: list casters drawn with a custom depth
+            // material holding this program, else visible casters whose geometry matches the key
+            const noNormals = /,(\d+),/.test(k) && kt[54] !== undefined && !(+kt[54] & (1 << 23));
+            window.__game.ctx.engine.scene.traverse((o) => {
+              if (users.length >= 6 || !o.castShadow || !(o.isMesh || o.isPoints || o.isLine)) return;
+              const cd = o.customDepthMaterial || o.customDistanceMaterial;
+              const hit = cd ? r.properties.get(cd).currentProgram === pr : noNormals && !o.geometry?.attributes?.normal && !o.isInstancedMesh;
+              if (!hit) return;
+              let top = o;
+              while (top.parent && top.parent.type !== 'Scene') top = top.parent;
+              users.push(`${cd ? 'depth of ' : 'caster '}${top.name || top.type}/${o.name || o.type}`);
+            });
+          }
           P.newPrograms.push({ t: s, name: pr.name, key: k.slice(0, 160), vs: best ? best.o.name : null, diff, users });
         }
         progSeen = new Set(r.info.programs.map((p) => p.id));
@@ -590,6 +605,7 @@ async function profStart() {
 async function profStop(label, markerStart) {
   if (!PROFILE) return;
   const t1 = await page.evaluate(() => window.__perfMarker(8));
+  await new Promise((r) => setTimeout(r, 300)); // let the profiler's sample processor catch up (end marker)
   const { profile } = await cdp.send('Profiler.stop');
   profiles.push({ label, profile, markers: [markerStart, t1] });
 }
@@ -678,7 +694,8 @@ if (PHASES.includes('drive') || PHASES.includes('tab')) {
   }
   await setPhase('drive');
   await page.evaluate((p) => window.__perf.drive(p), route);
-  const driveS = 100 * SCALE;
+  const driveS = args.drive ? +args.drive : 100 * SCALE;
+  let leg = 0;
   const t = Date.now();
   let tabDone = !PHASES.includes('tab');
   while ((Date.now() - t) / 1000 < driveS) {
@@ -694,7 +711,12 @@ if (PHASES.includes('drive') || PHASES.includes('tab')) {
       await sleep(3);
       await setPhase('drive');
     }
-    if (await page.evaluate(() => window.__perf.driver.done)) break;
+    if (await page.evaluate(() => window.__perf.driver.done)) {
+      // --drive longer than the route: drive it again the other way
+      if (!args.drive || (Date.now() - t) / 1000 > driveS - 20) break;
+      leg++;
+      await page.evaluate((p) => window.__perf.drive(p), leg % 2 ? route.slice().reverse() : route);
+    }
   }
   await page.evaluate(() => window.__perf.stop());
   await profStop('drive', mk);
@@ -834,23 +856,36 @@ for (const pr of profiles) {
     t += p.timeDeltas[i];
     times[i] = t;
   }
-  // calibrate against the busy-loop markers (__perfMarker at known performance.now())
-  const offs = [];
-  for (const [mi, mStart] of pr.markers.entries()) {
-    if (mStart == null) continue;
-    const inMarker = [];
-    for (let i = 0; i < p.samples.length; i++) {
-      let id = p.samples[i], hit = false;
-      while (id != null) {
-        const n = byId.get(id);
-        if (n.callFrame.functionName === '__perfMarker') { hit = true; break; }
-        id = parent.get(id);
+  // calibrate against the busy-loop markers (__perfMarker at known performance.now()). The marker
+  // samples are split into clusters; the first belongs to the start marker and the last to the end
+  // marker only if they are distinct clusters near the profile's start / end (a missing end cluster
+  // used to be matched to the start one: offsets off by half the phase, i.e. 40-90 s for foot/drive).
+  const inMarker = [];
+  for (let i = 0; i < p.samples.length; i++) {
+    let id = p.samples[i];
+    while (id != null) {
+      const n = byId.get(id);
+      if (n.callFrame.functionName === '__perfMarker') {
+        inMarker.push(times[i]);
+        break;
       }
-      if (hit) inMarker.push(times[i]);
+      id = parent.get(id);
     }
-    if (!inMarker.length) continue;
-    // first marker is at the start of the profile, second at the end: take the matching cluster
-    const cluster = mi === 0 ? inMarker.filter((x) => x - inMarker[0] < 50000) : inMarker.filter((x) => inMarker[inMarker.length - 1] - x < 50000);
+  }
+  inMarker.sort((a, b) => a - b);
+  const clusters = [];
+  for (const x of inMarker) {
+    const c = clusters[clusters.length - 1];
+    if (c && x - c[c.length - 1] < 50000) c.push(x);
+    else clusters.push([x]);
+  }
+  const pStart = times[0] ?? p.startTime, pEnd = times[times.length - 1] ?? p.endTime;
+  const nearStart = (c) => c[0] - pStart < pEnd - c[c.length - 1];
+  const offs = [];
+  const pick = [clusters.find(nearStart), [...clusters].reverse().find((c) => !nearStart(c))];
+  for (const [mi, mStart] of pr.markers.entries()) {
+    const cluster = pick[mi];
+    if (mStart == null || !cluster) continue;
     const mid = (cluster[0] + cluster[cluster.length - 1]) / 2 / 1000;
     offs.push(mid - (mStart + 4));
   }
@@ -870,7 +905,7 @@ for (const pr of profiles) {
 }
 function attribute(t0, t1) {
   const self = new Map(), app = new Map();
-  let total = 0;
+  let total = 0, gap = 0;
   for (const pi of profIndex) {
     if (!pi.calibrated) continue;
     const { p, byId, parent, timesMs } = pi;
@@ -881,6 +916,9 @@ function attribute(t0, t1) {
       const w = (timesMs[i + 1] ?? timesMs[i] + 1) - timesMs[i];
       const leaf = byId.get(p.samples[i]);
       const ld = describe(leaf.callFrame);
+      // sampler gap: the 1 ms CPU sampler went silent this long. A gap close to the hitch length means
+      // the renderer process was not scheduled (machine contention), not game code running long.
+      if (w > gap) gap = w;
       if (ld.name === '(idle)') continue;
       total += w;
       const lk = `${ld.name} ${ld.src}`;
@@ -898,7 +936,7 @@ function attribute(t0, t1) {
     }
   }
   const top = (m) => [...m.entries()].sort((a, b) => b[1] - a[1]).slice(0, 6).map(([k, v]) => [k, r1(v)]);
-  return { sampledMs: r1(total), self: top(self), app: top(app), _self: self, _app: app };
+  return { sampledMs: r1(total), gapMs: r1(gap), self: top(self), app: top(app), _self: self, _app: app };
 }
 
 // hitch list: rAF frames well above the median (relative), plus slow ticks
@@ -919,7 +957,7 @@ for (const f of rafFrames) {
     excess: r1(f.dt - medDt),
     tick: ticksIn.map((s) => ({ ms: s.ms, newPrograms: s.np, newTextures: s.nt, newGeometries: s.ng, parts: s.parts.slice(0, 6) })),
     longtask: data.longtasks.filter((l) => l[0] >= f.t0 - 5 && l[0] <= f.t1).map((l) => r1(l[1])),
-    cpu: { sampledMs: att.sampledMs, self: att.self, app: att.app },
+    cpu: { sampledMs: att.sampledMs, gapMs: att.gapMs, self: att.self, app: att.app },
     _att: att,
   });
 }
@@ -933,7 +971,7 @@ for (const f of ticks) {
   tickHitches.push({
     at: r1((f[0] - tStart) / 1000), phase: phaseAt(f[0]), transition: isTransition(f[0]), ms: r1(f[1]), excess: r1(f[1] - medTick),
     newPrograms: f[3], links: f[8], syncMs: f[9], texMB: f[10], texMs: f[11], bufMB: f[12], bufMs: f[13], allocMB: f[14], calls: f[6], tris: f[7],
-    parts: sl ? sl.parts.slice(0, 6) : [], cpu: { sampledMs: att.sampledMs, self: att.self, app: att.app }, _att: att,
+    parts: sl ? sl.parts.slice(0, 6) : [], cpu: { sampledMs: att.sampledMs, gapMs: att.gapMs, self: att.self, app: att.app }, _att: att,
   });
 }
 const aggTickApp = new Map();
@@ -1085,7 +1123,7 @@ const report = {
   gameErrors: data.gameErrors.slice(0, 40),
   hitches: hitches.sort((a, b) => b.dt - a.dt).slice(0, 80),
   tickThresholdMs: r1(tickThresh),
-  tickHitchCount: { all: tickHitches.length, steady: tickHitches.filter((h) => !h.transition).length },
+  tickHitchCount: { all: tickHitches.length, steady: tickHitches.filter((h) => !h.transition).length, starvedSteady: tickHitches.filter((h) => !h.transition && h.cpu.gapMs >= 0.5 * h.excess).length },
   topTickCausesApp: topAgg(aggTickApp),
   tickHitches: tickHitches.sort((a, b) => b.ms - a.ms).slice(0, 80),
   gpu: { medianCalls: medCalls, medianTris: medTris, maxCalls: Math.max(0, ...ticks.map((f) => f[6])), maxTris: Math.max(0, ...ticks.map((f) => f[7])), spikes: gpuSpikes.length, spikeList: gpuSpikes.slice(0, 60) },
@@ -1145,18 +1183,18 @@ for (const u of bigUploadSites.slice(0, 10)) L.push(`  big upload ${u.MB} MB x${
 L.push(`materials with several program variants: ${(data.variants || []).slice(0, 12).map((v) => `${v.name} ${v.programs}p [${v.states}]`).join('; ')}`);
 L.push(`uploads after start: textures ${uploads.texMB} MB (${uploads.texMs} ms main thread), buffers ${uploads.bufMB} MB (${uploads.bufMs} ms), RT alloc ${uploads.allocMB} MB, program links ${uploads.linksAfterStart} (sync wait ${uploads.syncMs} ms)`);
 L.push('');
-L.push(`main-thread hitches (tick >= ${r1(tickThresh)} ms; median ${r1(medTick)}): ${tickHitches.length} total, ${report.tickHitchCount.steady} steady-state`);
+L.push(`main-thread hitches (tick >= ${r1(tickThresh)} ms; median ${r1(medTick)}): ${tickHitches.length} total, ${report.tickHitchCount.steady} steady-state (${report.tickHitchCount.starvedSteady} of them with a CPU-sampler gap >= half the excess: process not scheduled)`);
 for (const [k, v] of report.topTickCausesApp.slice(0, 12)) L.push(`  ${String(v).padStart(7)}  ${k}`);
 for (const h of report.tickHitches.slice(0, 20)) {
   L.push(`  t=${h.at}s ${h.phase}${h.transition ? ' (transition)' : ''} tick ${h.ms} (+${h.excess})${h.links ? ` links ${h.links} sync ${h.syncMs}ms` : ''}${h.texMB ? ` tex ${h.texMB}MB/${h.texMs}ms` : ''}${h.bufMB ? ` buf ${h.bufMB}MB/${h.bufMs}ms` : ''} [${h.parts.slice(0, 4).map((p) => p.join(' ')).join(', ')}]`);
-  if (h.cpu.app.length) L.push(`      cpu: ${h.cpu.app.slice(0, 3).map(([k, v]) => `${v}ms ${k}`).join(' ; ')}`);
+  if (h.cpu.app.length) L.push(`      cpu (sampled ${h.cpu.sampledMs} ms${h.cpu.gapMs >= 8 ? `, sampler gap ${h.cpu.gapMs} ms` : ''}): ${h.cpu.app.slice(0, 6).map(([k, v]) => `${v}ms ${k}`).join(' ; ')}`);
 }
 L.push('');
 L.push('worst rAF hitches:');
 for (const h of report.hitches.slice(0, 15)) {
   const tk = h.tick[0];
   L.push(`  t=${h.at}s ${h.phase}${h.transition ? ' (transition)' : ''} dt ${h.dt} (+${h.excess})${tk ? ` tick ${tk.ms}${tk.newPrograms ? ` +${tk.newPrograms}prog` : ''}${tk.newTextures ? ` +${tk.newTextures}tex` : ''} [${tk.parts.slice(0, 4).map((p) => p.join(' ')).join(', ')}]` : ''}`);
-  if (h.cpu.app.length) L.push(`      cpu: ${h.cpu.app.slice(0, 3).map(([k, v]) => `${v}ms ${k}`).join(' ; ')}`);
+  if (h.cpu.app.length) L.push(`      cpu (sampled ${h.cpu.sampledMs} ms${h.cpu.gapMs >= 8 ? `, sampler gap ${h.cpu.gapMs} ms` : ''}): ${h.cpu.app.slice(0, 6).map(([k, v]) => `${v}ms ${k}`).join(' ; ')}`);
 }
 const summary = L.join('\n');
 fs.writeFileSync(path.join(out, 'perf_summary.txt'), summary + '\n');

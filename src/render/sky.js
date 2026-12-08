@@ -537,6 +537,9 @@ export function createSky(ctx) {
         }
         if (isBuildings) return applyCaster(o, 'near');
         if (isLandmarks) return applyCaster(o, 'all');
+        // car bodies are instanced but big: they keep their shadow past the first cascade
+        // (parked rows down the avenue must not float beyond ~30 m)
+        if (top.name === 'vehicles' && o.isInstancedMesh) return applyCaster(o, 'cascades');
         if (o.isInstancedMesh) return applyCaster(o, 'near');
         if (o.isBatchedMesh) return applyCaster(o, 'cascades');
         if (!o.geometry.boundingSphere) o.geometry.computeBoundingSphere();
@@ -627,6 +630,10 @@ export function createSky(ctx) {
     // overcast / fog weather: grey-out
     const g = fogBase.r * 0.2126 + fogBase.g * 0.7152 + fogBase.b * 0.0722;
     fogBase.lerp(new THREE.Color(g * 0.95, g, g * 1.04), Math.min(1, W.overcast * 0.9 + (W.fogDensity > 3 ? 0.5 : 0)));
+    // clear-air aerial perspective is a pale, cool blue, not a beige veil: the away/side horizon
+    // chroma is pulled toward a hazy blue (the warm forward scatter stays in fogSun, sun side only)
+    const coolK = 0.6 * smooth(elDeg, -3, 6) * (1 - Math.min(1, W.overcast * 1.2)) * (W.fogDensity > 3 ? 0.3 : 1);
+    fogBase.lerp(new THREE.Color(g * 0.86, g * 0.99, g * 1.2), coolK);
     fogSun.multiplyScalar(1 - W.overcast * 0.8);
     scene.fog.color.copy(fogBase);
     uniforms.uHorizon.value.copy(fogBase);
@@ -684,6 +691,10 @@ export function createSky(ctx) {
     uniforms.uCirrus.value = W.cirrus;
     uniforms.uOvercast.value = W.overcast;
     uniforms.uCloudDensity.value = 1 + W.overcast;
+    // march steps through the cumulus slab (the sky's main per-pixel cost)
+    uniforms.uCloudSteps.value = { low: 7, medium: 9 }[q().name] ?? 12;
+    // soft 2D cumulus by default; ?skydbg=cu3d shows the marched heaps (still terraced, kept for work)
+    uniforms.uCloudModel.value = DBG.has('cu3d') ? 0 : 1;
 
     // ground colour for IBL lower hemisphere
     const sunIrr = api.sunColor.clone().multiplyScalar(Math.max(sd.y, 0));
