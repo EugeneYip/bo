@@ -133,8 +133,12 @@ material.clearcoatF0 = vec3(0.065);
     // skyline ring) and the street shows only on flanks and shoulders, a little blurred, desaturated
     // and never brighter than the sky probe in the same direction
     const vec3 CCL = vec3(0.2126, 0.7152, 0.0722);
-    vec3 ccSky = textureLod(uCCSky, ccD, roughnessToMip(material.clearcoatRoughness)).rgb;
-    vec3 ccLoc = textureLod(uCCEnv, ccD, roughnessToMip(max(material.clearcoatRoughness, 0.14))).rgb;
+    // near the horizon both probes hold distant facades and foliage: at a grazing hood that reads as
+    // a blotchy decal, so the band is blurred into a soft light-to-dark gradient
+    float ccHz = 1.0 - smoothstep(0.1, 0.42, abs(ccR.y));
+    float ccRs = mix(material.clearcoatRoughness, max(material.clearcoatRoughness, 0.3), ccHz);
+    vec3 ccSky = textureLod(uCCSky, ccD, roughnessToMip(ccRs)).rgb;
+    vec3 ccLoc = textureLod(uCCEnv, ccD, roughnessToMip(max(ccRs, 0.16))).rgb;
     float ccLl = dot(ccLoc, CCL);
     ccLoc = mix(vec3(ccLl), ccLoc, 0.55) * min(1.0, (dot(ccSky, CCL) * 1.4 + 0.04) / max(ccLl, 1e-4));
     float ccUp = smoothstep(0.02, 0.4, ccR.y);
