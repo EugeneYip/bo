@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { FrameMonitor } from './perf/monitor.js';
+import { installTwoPassTwins } from './perf/twopass.js';
 
 // Engine: owns the renderer, scene, main camera and the frame loop.
 //
@@ -55,6 +56,8 @@ export class Engine {
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFShadowMap; // r18x: PCF is soft-filtered; PCFSoft was removed
     this.renderer.info.autoReset = false;
+    // transparent double-sided materials: per-pass single-sided twins instead of a program rebuild per pass
+    installTwoPassTwins(this.renderer);
     // Shader errors are checked once per program at link time; with KHR_parallel_shader_compile
     // three polls completion instead of blocking (see perf/warmup.js).
 

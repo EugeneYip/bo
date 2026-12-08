@@ -4,6 +4,7 @@ import { installShaderChunks, FOG_UNIFORMS } from './chunks.js';
 import { createSkyLUT, scatterJS, transmittanceJS } from './atmosphere.js';
 import { createSkyUniforms, createSkyMaterial } from './skyShader.js';
 import { getNoiseTexture } from './noise.js';
+import { chunkable, chunkCaster } from '../core/perf/chunkcast.js';
 
 // Sky, sun/moon, time of day, shadows, image-based lighting, exposure and fog.
 // Public contract (stable):
@@ -62,6 +63,15 @@ class CascadeFrustum extends THREE.Frustum {
     this.margin = 0;
     this.box = new Float64Array(4); // footprint box in the cascade camera frame: left, right, bottom, top
     this.cullCam = new THREE.OrthographicCamera();
+    // sun-side refinement (see refine): light-space slice corners, outward face planes, world up in
+    // light space, the lowest receiver height and the depth slack of the shadow compare
+    this.cn = new Float64Array(24);
+    this.fp = new Float64Array(24);
+    this.ya = new Float64Array(3);
+    this.az = new Float64Array(3); // light-space z axis (towards the sun) in world space
+    this.yMin = -Infinity;
+    this.zSlack = 0;
+    this.rf = false;
   }
   intersectsObject(object) {
     let bs;
@@ -84,8 +94,104 @@ class CascadeFrustum extends THREE.Frustum {
     const x = c.x * a[0] + c.y * a[1] + c.z * a[2], y = c.x * a[3] + c.y * a[4] + c.z * a[5];
     const r = sphere.radius + this.margin;
     for (let k = 0; k < n; k += 3) if (e[k] * x + e[k + 1] * y - e[k + 2] > r) return false;
-    return true;
+    if (!this.rf) return true;
+    const z = this.az;
+    return this.refine(x, y, c.x * z[0] + c.y * z[1] + c.z * z[2], sphere.radius);
   }
+  /**
+   * [perf] A caster only darkens receivers that are farther from the sun than its sun-facing side,
+   * and receivers sit above the lowest surface of the world (river bed). So the part of the slice it
+   * can reach is slice ∩ {world y >= yMin} ∩ {light z <= caster z + radius + slack}; the caster
+   * counts if its light-space disk (radius + margin) overlaps that polytope's light-space footprint.
+   * The polytope's vertices are the slice corners, slice edges cut by either plane, and the line where
+   * both planes meet clipped to the slice; all kept only where they satisfy both constraints.
+   */
+  refine(cx, cy, cz, radius) {
+    const C = this.cn, F = this.fp, a = this.ya, Y = this.yMin, t = cz + radius + this.zSlack, P = _rp;
+    const E = 1e-6;
+    let n = 0, below = 0;
+    for (let i = 0; i < 24; i += 3) {
+      if (C[i + 2] > t) continue;
+      below++;
+      if (a[0] * C[i] + a[1] * C[i + 1] + a[2] * C[i + 2] < Y - E) continue;
+      P[n++] = C[i];
+      P[n++] = C[i + 1];
+    }
+    if (below === 8 && n === 16) return true; // the whole slice is reachable: the hull test above holds
+    for (let k = 0; k < 24; k += 2) {
+      const u = EDGES[k] * 3, v = EDGES[k + 1] * 3;
+      const ux = C[u], uy = C[u + 1], uz = C[u + 2], vx = C[v], vy = C[v + 1], vz = C[v + 2];
+      // edge cut by the receiver floor (kept where it is on the reachable side of the depth plane)
+      const su = a[0] * ux + a[1] * uy + a[2] * uz - Y, sv = a[0] * vx + a[1] * vy + a[2] * vz - Y;
+      if ((su < 0) !== (sv < 0)) {
+        const f = su / (su - sv), pz = uz + (vz - uz) * f;
+        if (pz <= t + E) {
+          P[n++] = ux + (vx - ux) * f;
+          P[n++] = uy + (vy - uy) * f;
+        }
+      }
+      // edge cut by the depth plane (kept where it is above the floor)
+      const du = uz - t, dv = vz - t;
+      if ((du < 0) !== (dv < 0)) {
+        const f = du / (du - dv);
+        const px = ux + (vx - ux) * f, py = uy + (vy - uy) * f;
+        if (a[0] * px + a[1] * py + a[2] * t >= Y - E) {
+          P[n++] = px;
+          P[n++] = py;
+        }
+      }
+    }
+    // where the floor and the depth plane meet, clipped to the slice
+    const dx = a[1], dy = -a[0], h = a[0] * a[0] + a[1] * a[1];
+    if (h > 1e-9) {
+      const l = (Y - a[2] * t) / h, ox = l * a[0], oy = l * a[1];
+      let s0 = -Infinity, s1 = Infinity;
+      for (let i = 0; i < 24 && s0 <= s1; i += 4) {
+        const nd = F[i] * dx + F[i + 1] * dy, rest = F[i + 3] - (F[i] * ox + F[i + 1] * oy + F[i + 2] * t);
+        if (Math.abs(nd) < 1e-12) {
+          if (rest < -E) s1 = -Infinity;
+        } else if (nd > 0) s1 = Math.min(s1, rest / nd);
+        else s0 = Math.max(s0, rest / nd);
+      }
+      if (s0 <= s1 + E) {
+        P[n++] = ox + dx * s0;
+        P[n++] = oy + dy * s0;
+        P[n++] = ox + dx * s1;
+        P[n++] = oy + dy * s1;
+      }
+    }
+    if (n === 0) return false;
+    return discMeetsHull(P, n >> 1, cx, cy, radius + this.margin);
+  }
+}
+const _rp = new Float64Array(2 * 64);
+// slice edges over the corner order of fitSunCascades (_cc: near j = 2j, far j = 2j + 1)
+const EDGES = [0, 2, 2, 4, 4, 6, 6, 0, 1, 3, 3, 5, 5, 7, 7, 1, 0, 1, 2, 3, 4, 5, 6, 7];
+const FACES = [[0, 2, 4, 6], [1, 3, 5, 7], [0, 2, 3, 1], [2, 4, 5, 3], [4, 6, 7, 5], [6, 0, 1, 7]];
+/** Disk (center, radius) vs the convex hull of n 2D points (edges grown by the radius: conservative). */
+function discMeetsHull(P, n, cx, cy, rad) {
+  if (n < 3) return true;
+  let s = 0;
+  for (let j = 1; j < n; j++) if (P[j * 2] < P[s * 2] || (P[j * 2] === P[s * 2] && P[j * 2 + 1] < P[s * 2 + 1])) s = j;
+  let p = s, edges = 0;
+  for (let guard = 0; guard <= n; guard++) {
+    let q = p === 0 ? 1 : 0;
+    const px = P[p * 2], py = P[p * 2 + 1];
+    for (let j = 0; j < n; j++) {
+      if (j === p) continue;
+      const qx = P[q * 2] - px, qy = P[q * 2 + 1] - py, jx = P[j * 2] - px, jy = P[j * 2 + 1] - py;
+      const cr = qx * jy - qy * jx;
+      if (cr < 0 || (cr === 0 && jx * jx + jy * jy > qx * qx + qy * qy)) q = j;
+    }
+    const ex = P[q * 2] - px, ey = P[q * 2 + 1] - py, L = Math.hypot(ex, ey);
+    if (L > 1e-6) {
+      edges++;
+      if ((ey / L) * (cx - px) - (ex / L) * (cy - py) > rad) return false;
+    }
+    p = q;
+    if (p === s) return true;
+  }
+  return true; // degenerate wrap: keep the caster
 }
 // convex hull (gift wrapping, counter-clockwise) of the 8 light-space slice corners -> edge planes
 function setFootprint(fr, pts, lo) {
@@ -228,9 +334,70 @@ function fitSunCascades(sh, light, viewCamera, lambda) {
       k.matrixWorld.copy(cc.matrixWorld);
       k.matrixWorldInverse.copy(cc.matrixWorldInverse);
       fr.cullFrame = (fr.cullFrame || 0) + 1;
+      // [perf] sun-side refinement data (CascadeFrustum.refine)
+      const m = _lo.elements, C = fr.cn, F = fr.fp;
+      for (let j = 0; j < 8; j++) {
+        C[j * 3] = _cc[j].x;
+        C[j * 3 + 1] = _cc[j].y;
+        C[j * 3 + 2] = _cc[j].z;
+      }
+      let gx = 0, gy = 0, gz = 0;
+      for (let j = 0; j < 24; j += 3) {
+        gx += C[j] / 8;
+        gy += C[j + 1] / 8;
+        gz += C[j + 2] / 8;
+      }
+      let planes = 0;
+      for (let f = 0; f < 6; f++) {
+        // a face's plane from its corners (Newell normal), oriented away from the slice centre
+        const q = FACES[f];
+        let nx = 0, ny = 0, nz = 0, px = 0, py = 0, pz = 0;
+        for (let j = 0; j < 4; j++) {
+          const u = q[j] * 3, v = q[(j + 1) % 4] * 3;
+          nx += (C[u + 1] - C[v + 1]) * (C[u + 2] + C[v + 2]);
+          ny += (C[u + 2] - C[v + 2]) * (C[u] + C[v]);
+          nz += (C[u] - C[v]) * (C[u + 1] + C[v + 1]);
+          px += C[u] / 4;
+          py += C[u + 1] / 4;
+          pz += C[u + 2] / 4;
+        }
+        const L = Math.hypot(nx, ny, nz);
+        if (L < 1e-9) continue;
+        nx /= L;
+        ny /= L;
+        nz /= L;
+        let d = nx * px + ny * py + nz * pz;
+        if (nx * gx + ny * gy + nz * gz > d) {
+          nx = -nx;
+          ny = -ny;
+          nz = -nz;
+          d = -d;
+        }
+        // the corners of a slice face are coplanar up to rounding: the plane holds all four
+        let off = d;
+        for (let j = 0; j < 4; j++) off = Math.max(off, nx * C[q[j] * 3] + ny * C[q[j] * 3 + 1] + nz * C[q[j] * 3 + 2]);
+        F[f * 4] = nx;
+        F[f * 4 + 1] = ny;
+        F[f * 4 + 2] = nz;
+        F[f * 4 + 3] = off + 1e-4;
+        planes++;
+      }
+      fr.ya[0] = m[1];
+      fr.ya[1] = m[5];
+      fr.ya[2] = m[9];
+      fr.az[0] = m[8];
+      fr.az[1] = m[9];
+      fr.az[2] = m[10];
+      fr.yMin = RECEIVER_Y_MIN;
+      // the depth compare's own tolerance: normal bias and PCF (in the margin), depth bias, slack
+      fr.zSlack = fr.margin + Math.abs(sh.bias) * (cc.far - cc.near) + 0.5;
+      fr.rf = REFINE && planes === 6 && fr.ne > 0;
     }
   }
 }
+// [perf] lowest surface that can receive sun shadow: the river bed (BED_Y -3.6) with room to spare
+const RECEIVER_Y_MIN = -6;
+const REFINE = !DBG.has('norefine');
 // debug: ?nocasterpolicy renders every caster into every shadow pass (for before/after numbers)
 const NO_CASTER_POLICY = typeof location !== 'undefined' && new URLSearchParams(location.search).has('nocasterpolicy');
 
@@ -595,15 +762,33 @@ export function createSky(ctx) {
   // [perf] batched casters (trees) cull their instances per shadow pass against the cascade camera's
   // square box; inside the cascades they now cull against the box of the cascade's footprint hull
   // (+ the same margin as the per-object test), which is a fraction of that square.
+  const _bm = new THREE.Matrix4(), _bsph = new THREE.Sphere();
   function cullBatchedToFootprint(o) {
     if (o.userData.wfbBatchCull || o.onBeforeShadow !== THREE.BatchedMesh.prototype.onBeforeShadow || typeof o._updateDrawParameters !== 'function') return;
     o.userData.wfbBatchCull = true;
     o.onBeforeShadow = function (renderer_, object_, camera_, shadowCamera, geometry, depthMaterial) {
       if (renderer_.isWebGPURenderer === true) return;
-      let cam = shadowCamera;
+      let cam = shadowCamera, cf = null;
       const fr = sun.shadow._frustums;
-      if (instCullOn && fr) for (let i = 0; i < fr.length; i++) if (shadowCamera === sun.shadow.getCamera(i) && fr[i] instanceof CascadeFrustum && fr[i].ne) cam = fr[i].cullCam;
+      if (instCullOn && fr) for (let i = 0; i < fr.length; i++) if (shadowCamera === sun.shadow.getCamera(i) && fr[i] instanceof CascadeFrustum && fr[i].ne) (cam = fr[i].cullCam), (cf = fr[i]);
       this._updateDrawParameters(cam, geometry, depthMaterial);
+      // [perf] the box above is the footprint's bounding box: the instances it kept are tested
+      // against the footprint hull and its sun-side refinement as well (order kept)
+      if (cf && cf.rf && !this.sortObjects) {
+        const starts = this._multiDrawStarts, counts = this._multiDrawCounts, ind = this._indirectTexture.image.data, info = this._instanceInfo;
+        let w = 0;
+        for (let k = 0, n = this._multiDrawCount; k < n; k++) {
+          const i = ind[k];
+          this.getMatrixAt(i, _bm);
+          this.getBoundingSphereAt(info[i].geometryIndex, _bsph).applyMatrix4(_bm).applyMatrix4(this.matrixWorld);
+          if (!cf.intersectsSphereFootprint(_bsph)) continue;
+          starts[w] = starts[k];
+          counts[w] = counts[k];
+          ind[w] = i;
+          w++;
+        }
+        this._multiDrawCount = w;
+      }
     };
   }
   function hookShadow(o, before, after) {
@@ -672,7 +857,18 @@ export function createSky(ctx) {
           return applyCaster(o, 'all');
         }
         if (isBuildings) return applyCaster(o, 'near');
-        if (isLandmarks) return applyCaster(o, 'all');
+        if (isLandmarks) {
+          // [perf] big merged landmark meshes cast from a cell-split batched twin, so each cascade's
+          // footprint cull drops the cells it cannot see (same triangles and depth; ?skydbg=nochunk)
+          if (!DBG.has('nochunk') && chunkable(o)) {
+            const tw = chunkCaster(o, (1 << 5) | (1 << FAR_CASTER_LAYER));
+            if (tw) {
+              o.userData.wfbCaster = 'chunked';
+              return applyCaster(tw, 'all');
+            }
+          }
+          return applyCaster(o, 'all');
+        }
         // car bodies are instanced but big: they keep their shadow past the first cascade
         // (parked rows down the avenue must not float beyond ~30 m)
         if (top.name === 'vehicles' && o.isInstancedMesh) return applyCaster(o, DBG.has('carnear') ? 'near' : 'cascades'); // (?skydbg=carnear: perf A/B)

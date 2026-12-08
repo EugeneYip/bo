@@ -6,6 +6,7 @@
 //                            [--w 1280] [--h 720] [--scale 1] [--nobuild] [--noprofile]
 //                            [--phases foot,drive,tab] [--url http://...] [--extra k=v&k2=v2] [--draw]
 //                            [--noalloc] [--dist .shots/perf-dist]   (--nobuild --dist <old build>: A/B)
+//                            [--allocmode old]  allocation sampling without objects that die young
 //                            [--drive <sec>]  drive phase length (route re-driven back and forth)
 // Takes a machine-wide headless-browser slot (tools/slots.mjs) for the whole session.
 // By default draw calls are no-ops (see NODRAW below): this machine's GPU is CPU SwiftShader shared
@@ -639,7 +640,9 @@ const ALLOC = !args.noalloc;
 async function allocStart() {
   if (!ALLOC) return;
   await cdp.send('HeapProfiler.enable');
-  await cdp.send('HeapProfiler.startSampling', { samplingInterval: 16384, includeObjectsCollectedByMajorGC: true, includeObjectsCollectedByMinorGC: true });
+  // --allocmode old: leave out objects that die young (scavenged), so the list shows what reaches the
+  // old generation (promoted garbage drives the major GCs, and their pauses)
+  await cdp.send('HeapProfiler.startSampling', { samplingInterval: 16384, includeObjectsCollectedByMajorGC: true, includeObjectsCollectedByMinorGC: args.allocmode !== 'old' });
 }
 async function allocStop() {
   if (!ALLOC) return;

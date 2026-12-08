@@ -67,7 +67,11 @@ export function buildPlayerMesh(gen) {
   const skeleton = new THREE.Skeleton(bones);
   mesh.bind(skeleton);
   mesh.receiveShadow = true;
-  mesh.frustumCulled = false;
+  // [perf] view-culled against a fixed sphere that holds every pose (the hips only shift by small
+  // pose offsets), so an off-screen player costs no ~94k-triangle draw; the shadow proxy below is a
+  // child and is tested on its own
+  mesh.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 0.9, 0), 2.4);
+  mesh.frustumCulled = true;
   // Shadow caster: a crowd-LOD1 copy (~5k tris instead of ~93k) skinned to the same skeleton, drawn
   // only by the sun's shadow cascades (layer 5), like the crowd's shadow proxies in crowd.js.
   mesh.castShadow = !(gen.shadowBody && gen.shadowHead);
