@@ -80,11 +80,12 @@ const TOP_COLORS = {
   puffer: ['#1b1b1d', '#1f2840', '#46503a', '#6b1f2a', '#9e2a2b', '#b8892f', '#9fa3a7', '#24402f', '#7a2e1f', '#c25a2a'],
   overcoat: ['#a5784a', '#8a6646', '#a5784a', '#3a3b3e', '#252d3f', '#5a2228', '#3d4a35', '#6b6a68', '#7a5236'],
   hoodie: ['#8a8b8e', '#232c45', '#5a1e24', '#2c4a35', '#8e1c2a', '#a0522d', '#b8892f', '#4d5a6b', '#3a5a40'],
-  sweater: ['#9a4a2a', '#b88a30', '#2e4934', '#6a2430', '#26304a', '#7d7f84', '#a0522d', '#46602f', '#8e3a2a', '#d9cfbd'],
+  sweater: ['#9a4a2a', '#b88a30', '#2e4934', '#3e5a66', '#26304a', '#7d7f84', '#a0522d', '#46602f', '#8e3a2a', '#d9cfbd'],
   blazer: ['#1f2740', '#36373a', '#8f7350', '#4a3a2c', '#5a2a2e', '#3a4632'],
   athletic: ['#1b1b1d', '#2a6db0', '#c23b3b', '#e0e0e0', '#3a8a5f', '#e07a2f', '#6d6f73'],
   tee: ['#e8e6e1', '#1c1c1e', '#7d7f84'],
 };
+const HERO_TOP = new THREE.Color('#6e2b32'); // the player's sweater (player.js PLAYER_PALETTE[2])
 const TOP2 = ['#e8e6e1', '#b9c9de', '#9a9a9a', '#1d1d1f', '#d9d0bd', '#c4c8cc'];
 const BOTTOM_COLORS = {
   jeans: ['#2f3f5c', '#3d5577', '#4a6688', '#22252b', '#5b6e8a', '#33394a'],
@@ -484,7 +485,8 @@ export async function createPeds(ctx) {
       let hex = rng.pick(opts);
       for (let k = 0; k < 6; k++) {
         _c.set(hex);
-        if (Math.hypot(_c.r - sk[0], _c.g - sk[1], _c.b - sk[2]) > 0.22 && !(_c.r > _c.g && _c.g > _c.b && _c.r - _c.b > 0.08 && _c.r - _c.b < 0.32 && _c.r > 0.45)) break;
+        // (not skin-toned, and not the player's oxblood: nobody in the street dresses like the hero)
+        if (Math.hypot(_c.r - sk[0], _c.g - sk[1], _c.b - sk[2]) > 0.22 && !(_c.r > _c.g && _c.g > _c.b && _c.r - _c.b > 0.08 && _c.r - _c.b < 0.32 && _c.r > 0.45) && Math.hypot(_c.r - HERO_TOP.r, _c.g - HERO_TOP.g, _c.b - HERO_TOP.b) > 0.05) break;
         hex = rng.pick(opts);
       }
       color(hex, pal, 8);
@@ -1428,6 +1430,39 @@ export async function createPeds(ctx) {
     const n = targetCount() + cafeCount();
     let guard = 0;
     while (active.length < n && guard++ < n * 3) spawnOne(fx, fz, 2.5, SPAWN_R, false);
+    fillLawns(fx, fz);
+  }
+  /** Lawns near the focus get their picnickers and chatting circles up front (the population pass
+   *  only adds people far out, and a sparse sprinkle of walkers leaves a big lawn reading empty):
+   *  a few clusters well apart, on open grass, mostly where the camera looks. */
+  function fillLawns(fx, fz) {
+    if (!cand || !cand.parkPts.length) return;
+    const pts = [];
+    for (let k = 0; k < cand.parkPts.length; k += 2) {
+      const x = cand.parkPts[k] + rng.float(-3, 3), z = cand.parkPts[k + 1] + rng.float(-3, 3);
+      const d = Math.hypot(x - fx, z - fz);
+      if (d > 42) continue;
+      const park = inPark(x, z);
+      if (!park || park.dens < 0.08 || !isWalkable(x, z) || clearance(x, z) < 2.6 || inCamNear(x, z, 7, 1.2, 9) || inFrameEdge(x, z)) continue;
+      let w = rng.next() * (1.2 - d / 42);
+      if (CAM.fx != null) {
+        const df = (x - CAM.x) * CAM.fx + (z - CAM.z) * CAM.fz;
+        if (df > 8 && df < 45) w += 0.6;
+      }
+      pts.push([w, x, z]);
+    }
+    pts.sort((a, b) => b[0] - a[0]);
+    const placed = [];
+    const want = Math.min(7, Math.round(pts.length * 0.12) + 2);
+    for (const [, x, z] of pts) {
+      if (placed.length >= want) break;
+      if (placed.some(([qx, qz]) => Math.hypot(qx - x, qz - z) < 9) || pedNear(x, z, 4)) continue;
+      placed.push([x, z]);
+      const u = rng.next();
+      if (u < 0.5) spawnLawnSitters(x, z);
+      else if (u < 0.85) spawnLawnGroup(x, z, rng.weighted([[2, 0.4], [3, 0.4], [4, 0.2]]));
+      else spawnParkWalker(x, z);
+    }
   }
 
   // ---------------------------------------------------------------- staging for character close-up views
@@ -1466,8 +1501,11 @@ export async function createPeds(ctx) {
     pathPoint(path, pr.s);
     const fwdX = -Math.sin(pl.heading), fwdZ = -Math.cos(pl.heading);
     const ahead = PP.tx * fwdX + PP.tz * fwdZ >= 0 ? 1 : -1; // path dir that points where the player looks
-    // clear the area in front of the camera
-    for (const p of [...active]) if (!p.named && !(p.slot && (p.slot.cafe || p.slot.bench)) && Math.hypot(p.x - px, p.z - pz) < 40) deactivate(p);
+    // ambient (any on-foot view without its own staging): the sidewalk under the player gets its
+    // share of the block's foot traffic around whoever is already there; otherwise clear the area
+    // in front of the camera
+    const ambient = kind === 'ambient';
+    if (!ambient) for (const p of [...active]) if (!p.named && !(p.slot && (p.slot.cafe || p.slot.bench)) && Math.hypot(p.x - px, p.z - pz) < 40) deactivate(p);
     const S = (a) => pr.s + ahead * a;
     const half = path.width / 2 - 0.45;
     const bld = -path.roadSide;
@@ -1486,12 +1524,15 @@ export async function createPeds(ctx) {
     // so the flow keeps clear of them
     const taken = [], idlers = [];
     const mark = (q) => q && idlers.push([q.x, q.z]);
-    for (const m of spawnTalkGroup(path, S(kind === 'crowd' ? 17 : 14), 2)) mark(m);
-    mark(spawnStander(path, S(kind === 'crowd' ? 31 : 27), kind === 'crowd' ? 'coffee' : 'phone', { dur: 60, face: kind === 'crowd' ? 1 : -1 }));
+    if (!ambient) {
+      for (const m of spawnTalkGroup(path, S(kind === 'crowd' ? 17 : 14), 2)) mark(m);
+      mark(spawnStander(path, S(kind === 'crowd' ? 31 : 27), kind === 'crowd' ? 'coffee' : 'phone', { dur: 60, face: kind === 'crowd' ? 1 : -1 }));
+    }
     const free = (ss, lat) => {
       pathPoint(path, ss, PP2);
       const x = PP2.x + -PP2.tz * lat, z = PP2.z + PP2.tx * lat;
       if (Math.hypot(x - px, z - pz) < 1.6 || clearance(x, z) < 0.5 || inCamNear(x, z, 4, 0.8, 3)) return false;
+      if (ambient && (pedNear(x, z, 1.8) || edgeOnPath(path, ss))) return false;
       for (const t of idlers) if (Math.hypot(t[0] - x, t[1] - z) < 2.2) return false;
       for (const t of taken) if (Math.hypot(t[0] - x, t[1] - z) < 1.45) return false;
       taken.push([x, z]);
@@ -1501,7 +1542,7 @@ export async function createPeds(ctx) {
     // spread over the block actually ahead (a point past the corner would clamp to the path's end
     // and pile everyone there), the count scaled to the length
     const span = clamp((ahead > 0 ? path.len - pr.s : pr.s) - 1.5, 14, 48);
-    const n = Math.max(10, Math.round(((kind === 'crowd' ? 30 : 24) * span) / 48));
+    const n = ambient ? Math.max(5, Math.round((11 * span) / 48)) : Math.max(10, Math.round(((kind === 'crowd' ? 30 : 24) * span) / 48));
     const closing = v.characters?.move === 'sprint' ? 9 : v.characters?.move === 'walk' ? 2 : 0; // the camera moves too
     const a0T = Math.min(9 + closing, span * 0.55);
     // lanes stratified across the whole usable width (a golden-ratio sequence), so people seen
@@ -1587,7 +1628,30 @@ export async function createPeds(ctx) {
     const ahead = hint && hint.on ? 12 + (v.player ? 0 : Math.min(20, (v.vehicle?.speed || 0) * 1.5)) : 0;
     respawn(hashString(`${Math.round(pl.x)},${Math.round(pl.z)}`), pl.x + (hint ? hint.fx * ahead : 0), pl.z + (hint ? hint.fz * ahead : 0), hint);
     if (v.characters?.stage) stage(v.characters.stage, v);
+    else if (v.player) stage('ambient', v);
+    settleT = 6;
   });
+  // A freshly applied view is a composed still: for its first seconds, anyone in the near field cut
+  // by the frame (half a figure at a side edge, a head poking up from the bottom edge, a face
+  // sliced at the lens) leaves before the shot settles. (Ordinary play never applies a view.)
+  let settleT = 0;
+  const _pv = new THREE.Vector3(), _cr = new THREE.Vector3();
+  function cutByFrame(p) {
+    const c = camera.position;
+    const d = Math.hypot(p.x - c.x, p.z - c.z);
+    if (d > 26) return false;
+    _cr.setFromMatrixColumn(camera.matrixWorld, 0); // camera right
+    const h = 1.72 * p.scale * (p.state === 'sit' ? 0.72 : 1);
+    let inside = 0, outside = 0;
+    for (const [o, y] of [[0, 0.05], [0, h], [-0.3, h * 0.55], [0.3, h * 0.55]]) {
+      _pv.set(p.x + _cr.x * o, p.y + y, p.z + _cr.z * o).applyMatrix4(camera.matrixWorldInverse);
+      if (_pv.z > -camera.near - 0.3) { outside++; continue; }
+      _pv.applyMatrix4(camera.projectionMatrix);
+      if (Math.abs(_pv.x) > 1 || Math.abs(_pv.y) > 1) outside++;
+      else inside++;
+    }
+    return inside > 0 && outside > 0;
+  }
 
   // ---------------------------------------------------------------- per-frame simulation
   const GRID = 2.5;
@@ -2738,9 +2802,14 @@ export async function createPeds(ctx) {
         for (let i = 0; i < active.length; i++) think(active[i], dt, pl);
         separate(pl);
         // the lens check also runs every frame: a fast chase camera closes on people between passes
+        if (settleT > 0) {
+          settleT -= dt;
+          camera.updateMatrixWorld();
+        }
         for (let i = active.length - 1; i >= 0; i--) {
           const p = active[i];
           if (!p.named && !p.shStamp && p.state !== 'sit' && inCamNear(p.x, p.z, 2.8, 0.8, 1.9)) deactivate(p);
+          else if (settleT > 0 && !p.named && !p.shStamp && cutByFrame(p)) deactivate(p);
         }
       }
       // render
