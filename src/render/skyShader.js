@@ -419,9 +419,10 @@ vec4 photoClouds(vec3 dir, float cosSun) {
 	float L = t.r * t.r;
 	vec3 col = uCloudAmb * (0.45 + 0.35 * L) + uCloudSun * 0.62 * L * (0.25 + 0.75 * L);
 	float fwd = max(cosSun, 0.0);
-	// silver lining: thin margins glow when the sun is close behind them
-	// (only close to the sun: a rim on every cloud facing a low sun read as a cut-out outline)
-	col += uCloudSun * pow(fwd, 60.0) * 1.6 * (1.0 - smoothstep(0.2, 0.8, t.a)) * smoothstep(0.02, 0.2, t.a);
+	// close to the sun a cloud is backlit: its thick body darkens and only the thin margins glow
+	// (a bright rim around an evenly lit body read as a cut-out outline)
+	col *= 1.0 - 0.4 * smoothstep(0.9, 0.995, fwd) * smoothstep(0.4, 0.95, t.a);
+	col += uCloudSun * pow(fwd, 60.0) * 0.8 * (1.0 - smoothstep(0.2, 0.8, t.a)) * smoothstep(0.02, 0.2, t.a);
 	// a low sun lights the clouds near it from below, warm
 	float lowS = 1.0 - smoothstep(0.04, 0.3, uSunDir.y);
 	col += uCloudSun * 0.55 * pow(fwd, 3.0) * lowS * (0.4 + 0.6 * L);
