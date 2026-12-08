@@ -86,7 +86,7 @@ const TOP_COLORS = {
   tee: ['#e8e6e1', '#1c1c1e', '#7d7f84'],
 };
 const _hsl = { h: 0, s: 0, l: 0 };
-const BLANKETS = ['#7a2f2a', '#2f4a6b', '#3f5a3a', '#8a6a3a', '#5a3a5a', '#2a5a5a', '#9a8a6a'];
+const BLANKETS = ['#7a2f2a', '#2f4a6b', '#a3362e', '#8a6a3a', '#5a3a5a', '#c9b68a', '#9a8a6a'];
 const HERO_TOP = new THREE.Color('#6e2b32'); // the player's sweater (player.js PLAYER_PALETTE[2])
 const TOP2 = ['#e8e6e1', '#b9c9de', '#9a9a9a', '#1d1d1f', '#d9d0bd', '#c4c8cc'];
 const BOTTOM_COLORS = {
@@ -157,7 +157,40 @@ export async function createPeds(ctx) {
   const tmp = new Pose();
   const world = ctx.world || {};
   const groundHeight = world.groundHeight || (() => 0);
-  const isWalkable = world.isWalkable || (() => true);
+  // (the world counts set-back building aprons and gaps between buildings as walkable ground:
+  // only footprints and stoop strips are lot)
+  const baseWalkable = world.isWalkable || (() => true);
+  // Shop houses (Newbury) drop the stoop, garden bed and fence: their front yard is an open paved
+  // forecourt up to the shop window. Inside the lot for the world, it is walked like the sidewalk.
+  const FCG = 8, fcGrid = new Map();
+  for (const pl of ctx.buildings?.plans || []) {
+    const F = pl.F;
+    if (!F || pl.fam !== 'row' || !pl.shop || !(pl.yard > 0.8) || !(pl.W > 1)) continue;
+    const r = { F, u0: 0.25, u1: pl.W - 0.25, v0: 0.45, v1: pl.yard + 0.6 };
+    let x0 = Infinity, z0 = Infinity, x1 = -Infinity, z1 = -Infinity;
+    for (const [u, v] of [[r.u0, r.v0], [r.u1, r.v0], [r.u0, r.v1], [r.u1, r.v1]]) {
+      const x = F.ox + F.rx * u + F.nx * v, z = F.oz + F.rz * u + F.nz * v;
+      x0 = Math.min(x0, x); x1 = Math.max(x1, x); z0 = Math.min(z0, z); z1 = Math.max(z1, z);
+    }
+    for (let i = Math.floor(x0 / FCG); i <= Math.floor(x1 / FCG); i++)
+      for (let j = Math.floor(z0 / FCG); j <= Math.floor(z1 / FCG); j++) {
+        const k = i * 100003 + j;
+        let a = fcGrid.get(k);
+        if (!a) fcGrid.set(k, (a = []));
+        a.push(r);
+      }
+  }
+  function forecourt(x, z) {
+    const rs = fcGrid.get(Math.floor(x / FCG) * 100003 + Math.floor(z / FCG));
+    if (rs) for (const r of rs) {
+      const dx = x - r.F.ox, dz = z - r.F.oz;
+      const u = dx * r.F.rx + dz * r.F.rz, v = dx * r.F.nx + dz * r.F.nz;
+      if (u > r.u0 && u < r.u1 && v > r.v0 && v < r.v1) return true;
+    }
+    return false;
+  }
+  const isWalkable = fcGrid.size ? (x, z) => baseWalkable(x, z) || forecourt(x, z) : baseWalkable;
+  const classAt = world.groundClassAt || null, surfAt = world.surfaceAt || null;
 
   // ---------------------------------------------------------------- sidewalk network
   const roadByName = new Map(ROADS.map((r) => [r.name, r]));
@@ -304,9 +337,9 @@ export async function createPeds(ctx) {
     const nx = p.x + px * k, nz = p.z + pz * k;
     if (!isWalkable(nx, nz)) return;
     if (p.path && p.mode === 'path') {
+      const [lo, hi] = latLimAt(p.path, p.s, 0, 0);
       pathPoint(p.path, p.s);
-      const half = p.path.width / 2;
-      p.lat = p.latT = clamp(p.lat + (px * -PP.tz + pz * PP.tx) * k, -half, half);
+      p.lat = p.latT = clamp(p.lat + (px * -PP.tz + pz * PP.tx) * k, Math.min(lo, p.lat), Math.max(hi, p.lat));
       p.x = PP.x + -PP.tz * p.lat;
       p.z = PP.z + PP.tx * p.lat;
     } else {
@@ -320,6 +353,63 @@ export async function createPeds(ctx) {
       m = Math.min(m, Math.hypot(x - o.x, z - o.z) - o.r);
     });
     return m;
+  }
+  /** How far the paved, walkable ground of a sidewalk reaches on its wall side, per meter of the
+   * path, relative to the nominal wall edge: positive over a building apron, negative where a lawn
+   * (the Common along Tremont) or a lot cuts in before it, ~0 at a flush facade. The minimum over
+   * +-3 m (a narrow gap between two buildings is no place to walk into); an apron tapers to nothing
+   * near the path ends, so walkers are back on the sidewalk proper by the corner. */
+  const PP3 = { x: 0, y: 0, z: 0, tx: 1, tz: 0 };
+  function pathExt(path) {
+    if (path.ext !== undefined) return path.ext;
+    path.ext = null;
+    if (path.kind !== 'sidewalk' || !path.roadSide || !classAt || path.len < 4) return null;
+    const n = Math.ceil(path.len) + 1;
+    const raw = new Float32Array(n);
+    const ws = -Math.sign(path.roadSide), w2 = path.width / 2;
+    for (let i = 0; i < n; i++) {
+      pathPoint(path, Math.min(path.len, i), PP3);
+      const wx = -PP3.tz * ws, wz = PP3.tx * ws;
+      let run = 0;
+      for (let d = 0.25; d <= w2 + 4.5; d += 0.25) {
+        const x = PP3.x + wx * d, z = PP3.z + wz * d;
+        if (!isWalkable(x, z) || (surfAt && surfAt(x, z) === 'grass') || (d > w2 && clearance(x, z) < 0.35)) break;
+        run = d;
+      }
+      raw[i] = run - w2;
+    }
+    const ext = new Float32Array(n);
+    let any = false;
+    for (let i = 0; i < n; i++) {
+      let m = Infinity;
+      for (let j = Math.max(0, i - 3); j <= Math.min(n - 1, i + 3); j++) m = Math.min(m, raw[j]);
+      if (m > 0) m *= clamp((Math.min(i, n - 1 - i) - 2) / 6, 0, 1);
+      ext[i] = Math.abs(m) < 0.3 ? 0 : m;
+      if (ext[i]) any = true;
+    }
+    path.ext = any ? ext : null;
+    return path.ext;
+  }
+  function extAt(path, s) {
+    const e = path.ext === undefined ? pathExt(path) : path.ext;
+    if (!e) return 0;
+    const f = clamp(s, 0, e.length - 1), i = Math.floor(f), t = f - i;
+    return i + 1 < e.length ? e[i] + (e[i + 1] - e[i]) * t : e[i];
+  }
+  /** latLim with the wall side following the paved ground: widened over a building apron, pulled
+   * in where a lawn borders the walk (looking `look` m ahead along `dir`, so a walker out on the
+   * apron is back on the sidewalk before a flush facade). */
+  function latLimAt(path, s, wall, curb, dir = 0, look = 6) {
+    const lim = latLim(path, wall, curb);
+    if (path.kind !== 'sidewalk') return lim;
+    let e = extAt(path, s);
+    if (e && dir) e = Math.min(e, extAt(path, s + dir * look * 0.5), extAt(path, s + dir * look));
+    if (!e) return lim;
+    const w2 = path.width / 2;
+    let w = e > 0 ? Math.max(w2 - wall, w2 + e - 0.55) : Math.min(w2 - wall, w2 + e - 0.35);
+    if (path.roadSide > 0) lim[0] = Math.min(-w, lim[1] - 0.3);
+    else lim[1] = Math.max(w, lim[0] + 0.3);
+    return lim;
   }
   // segment hash
   const CELL = 16;
@@ -623,12 +713,17 @@ export async function createPeds(ctx) {
     p.waitSignal = false;
     p.heading = headingOf(PP.tx * dir, PP.tz * dir);
   }
-  function laneFor(path, dir) {
+  function laneFor(path, dir, s) {
     const half = Math.max(0.4, path.width / 2 - 0.55);
     // park paths: anywhere across the width; sidewalks: mostly keep right, but the flows overlap
     if (path.kind === 'path') return rng.float(-1, 1) * half;
     const [lo, hi] = latLim(path, 0.55, 0.8);
-    return clamp(dir * rng.float(-0.75, 1) * half, lo, hi);
+    if (s == null) return clamp(dir * rng.float(-0.75, 1) * half, lo, hi);
+    // over a wide building apron some walk the shop-front side, either way
+    const [alo, ahi] = latLimAt(path, s, 0.55, 0.8, dir, 8);
+    const e = Math.max(lo - alo, ahi - hi);
+    if (e > 0.6 && rng.bool(Math.min(0.42, 0.12 + e * 0.08))) return path.roadSide > 0 ? rng.float(alo, lo) : rng.float(hi, ahi);
+    return clamp(dir * rng.float(-0.75, 1) * half, alo, ahi);
   }
   /** Lateral limits on a path: `wall` off the building side, `curb` off the curb (sidewalks only:
    * nobody walks the curb edge, where the parked cars hide their legs). */
@@ -646,7 +741,7 @@ export async function createPeds(ctx) {
     const role = opts.role || pickRole(path.pts[0].x, path.pts[0].z);
     cast(p, role === 'family' ? (rng.bool(0.5) ? 'casual' : 'elder') : role, { shopping: /Newbury/.test(path.road), sex: opts.sex });
     if (p.role === 'elder' && role === 'family') p.role = 'casual';
-    let lat = opts.lat ?? laneFor(path, dir);
+    let lat = opts.lat ?? laneFor(path, dir, s);
     if (opts.lat == null) {
       // never fall in right behind (or ahead of) someone going the same way: take the free lane
       const half = Math.max(0.4, path.width / 2 - 0.55);
@@ -662,7 +757,8 @@ export async function createPeds(ctx) {
           best = cand;
         }
       }
-      lat = best;
+      const [clo, chi] = latLimAt(path, s, 0.42, 0.45);
+      lat = clamp(best, Math.min(clo, lat), Math.max(chi, lat));
     }
     placeOnPath(p, path, s, dir, lat);
     activate(p);
@@ -691,7 +787,10 @@ export async function createPeds(ctx) {
       cast(q, role);
       if (q.body !== leader.body && q.head !== leader.head) break;
     }
-    placeOnPath(q, leader.path, leader.s - leader.dir * 0.1, leader.dir, clamp(leader.lat + side * leader.dir * PAIR_GAP, -leader.path.width / 2 + 0.3, leader.path.width / 2 - 0.3));
+    const [flo, fhi] = latLimAt(leader.path, leader.s, 0.3, 0.3);
+    let flat = leader.lat + side * leader.dir * PAIR_GAP;
+    if (flat < flo || flat > fhi) flat = leader.lat - side * leader.dir * PAIR_GAP;
+    placeOnPath(q, leader.path, leader.s - leader.dir * 0.1, leader.dir, clamp(flat, flo, fhi));
     activate(q);
     q.mode = 'follow';
     q.leader = leader;
@@ -756,8 +855,19 @@ export async function createPeds(ctx) {
     cast(p, opts.role || pickRole(path.pts[0].x, path.pts[0].z));
     const half = path.width / 2 - 0.45;
     const side = -path.roadSide; // building side
-    // stand near the shop fronts but never inside a doorway recess
-    placeOnPath(p, path, s, 1, opts.lat ?? side * half * rng.float(0.1, 0.5));
+    // stand near the shop fronts but never inside a doorway recess; over a building apron, often
+    // right at the shop window
+    let lat = opts.lat, face = opts.face, win = false, wl = half;
+    if (lat == null && path.kind === 'sidewalk') {
+      const [alo, ahi] = latLimAt(path, s, 0, 0);
+      wl = side > 0 ? ahi : -alo;
+      if (wl > path.width / 2 + 1 && (opts.window || rng.bool(0.5))) {
+        lat = side * (wl + 0.2 - rng.float(0, 0.2));
+        face = face ?? -1;
+        win = face < 0;
+      } else if (opts.window) lat = side * Math.max(0, wl - 0.5);
+    }
+    placeOnPath(p, path, s, 1, lat ?? side * Math.max(0, Math.min(half, wl - 0.45)) * rng.float(0.1, 0.5));
     activate(p);
     p.state = 'stand';
     p.dur = opts.dur ?? rng.float(12, 40);
@@ -768,12 +878,14 @@ export async function createPeds(ctx) {
     pathPoint(path, p.s);
     standoff(p);
     pathPoint(path, p.s);
-    const face = opts.face ?? (rng.bool(0.5) ? 1 : -1);
+    face = face ?? (rng.bool(0.5) ? 1 : -1);
     const rx = -PP.tz * path.roadSide * face, rz = PP.tx * path.roadSide * face;
     // never squarely at the street (a row of idlers all facing out reads as a lineup): look up or
     // down the block at an angle
     const off = (rng.bool(0.5) ? 1 : -1) * rng.float(0.45, 1.25);
-    p.heading = p.faceH = openFacing(p.x, p.z, headingOf(rx, rz) + off, face < 0 ? 1.1 : 0.8);
+    // (at the glass: looking in, a little along the display)
+    if (win) p.heading = p.faceH = headingOf(rx, rz) + off * 0.3;
+    else p.heading = p.faceH = openFacing(p.x, p.z, headingOf(rx, rz) + off, face < 0 ? 1.1 : 0.8);
     // someone else idling close by: turn toward them instead of standing side by side in a row
     let mate = null, md = 3.2;
     neighbors(p, (q) => {
@@ -1559,7 +1671,7 @@ export async function createPeds(ctx) {
       const a1 = rng.float(11, Math.min(20, span * 0.6));
       for (const m of spawnTalkGroup(path, S(a1), rng.bool(0.6) ? 2 : 3)) mark(m);
       const a2 = clamp(a1 + rng.float(7, 13) * (rng.bool(0.5) ? 1 : -1), 6, span - 2);
-      mark(spawnStander(path, S(a2), 'none', { dur: 60, face: -1 })); // at the shop window
+      mark(spawnStander(path, S(a2), 'none', { dur: 60, face: -1, window: true })); // at the shop window
       const [lo0, hi0] = latLim(path, 0.42, 0.45);
       const curbLat = path.roadSide > 0 ? hi0 : lo0;
       const a3 = clamp(Math.max(a1, a2) + rng.float(5, 10), 8, span - 1);
@@ -1580,7 +1692,9 @@ export async function createPeds(ctx) {
         for (let tries = 0; tries < 10; tries++) {
           const a0 = toward ? a0t : a0a;
           const a = rng.float(a0, Math.max(a0 + 2, aMax));
-          const lat = rng.float(latLo, latHi);
+          // (over a building apron, the shop-front side too)
+          const [alo, ahi] = latLimAt(P, sOf(a), 0.42, 0.45, dir, 8);
+          const lat = rng.float(Math.min(latLo, alo), Math.max(latHi, ahi));
           if (avoidLat != null && !toward && Math.abs(lat - avoidLat) < 1.1) continue;
           if (!free(P, sOf(a), lat)) continue;
           const w = spawnWalker(P, sOf(a), dir, { role: rng.pick(roles), lat, alone: rng.bool(0.58) });
@@ -1795,7 +1909,7 @@ export async function createPeds(ctx) {
             if (n >= 3) {
               p.dir = -p.dir;
               p.pick = null;
-              p.latT = laneFor(path, p.dir);
+              p.latT = laneFor(path, p.dir, p.s);
               return steerPath(p, dt, pl, true);
             }
           }
@@ -1844,9 +1958,9 @@ export async function createPeds(ctx) {
     p.laneT = (p.laneT ?? rng.float(2, 9)) - dt;
     if (p.laneT < 0) {
       p.laneT = rng.float(5, 13);
-      p.latT = laneFor(path, p.dir);
+      p.latT = laneFor(path, p.dir, p.s);
     }
-    const [lo, hi] = latLim(path, 0.3, 0.6);
+    const [lo, hi] = latLimAt(path, p.s, 0.3, 0.6, p.dir);
     if (blockLat != null && slow < 0.8 && !p.waitSignal) {
       p.blockT = (p.blockT || 0) + dt;
       if (p.blockT > 1.1) {
@@ -1958,8 +2072,9 @@ export async function createPeds(ctx) {
       p.dir = Math.abs(straight) > 0.5 ? (straight > 0 ? 1 : -1) : rng.bool() ? 1 : -1;
       if (p.s < 1) p.dir = 1;
       else if (p.s > p.path.len - 1) p.dir = -1;
-      p.latT = laneFor(p.path, p.dir);
-      p.lat = clamp(next.lat ?? p.lat, -p.path.width / 2, p.path.width / 2);
+      p.latT = laneFor(p.path, p.dir, p.s);
+      const [nlo, nhi] = latLimAt(p.path, p.s, 0, 0);
+      p.lat = clamp(next.lat ?? p.lat, nlo, nhi);
     } else {
       p.dir = -p.dir;
       p.s = clamp(p.s, 0.5, path.len - 0.5);
@@ -2144,7 +2259,7 @@ export async function createPeds(ctx) {
     if (p.mode === 'path' && p.path) {
       pathPoint(p.path, p.s, PP2);
       // (never shoved off the curb or into the shop fronts)
-      const [lo, hi] = latLim(p.path, 0.25, 0.5);
+      const [lo, hi] = latLimAt(p.path, p.s, 0.25, 0.5);
       p.lat = clamp(p.lat + ox * -PP2.tz + oz * PP2.tx, Math.min(lo, p.lat), Math.max(hi, p.lat));
       p.s = clamp(p.s + ox * PP2.tx + oz * PP2.tz, 0.01, p.path.len - 0.01);
     }
@@ -2420,14 +2535,15 @@ export async function createPeds(ctx) {
     if (L.mode === 'path' && L.path) {
       // walk on whichever side of the leader keeps both feet on the sidewalk, never off the curb
       pathPoint(L.path, L.s);
+      const [flo, fhi] = latLimAt(L.path, L.s, 0.3, 0.3, L.dir);
+      pathPoint(L.path, L.s);
       const lat = (tx - PP.x) * -PP.tz + (tz - PP.z) * PP.tx;
-      const lim = L.path.width / 2 - 0.3;
-      if (Math.abs(lat) > lim) {
+      if (lat < flo || lat > fhi) {
         p.side = -p.side;
         tx = L.x + rx * p.side * gap - lf[0] * 0.12;
         tz = L.z + rz * p.side * gap - lf[1] * 0.12;
         const lat2 = (tx - PP.x) * -PP.tz + (tz - PP.z) * PP.tx;
-        if (Math.abs(lat2) > lim) {
+        if (lat2 < flo || lat2 > fhi) {
           // too narrow to walk abreast: fall in just behind
           tx = L.x - lf[0] * (1.15 + (p.slot2 ? 1.1 : 0));
           tz = L.z - lf[1] * (1.15 + (p.slot2 ? 1.1 : 0));
