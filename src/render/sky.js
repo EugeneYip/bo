@@ -60,6 +60,8 @@ class CascadeFrustum extends THREE.Frustum {
     this.ne = 0; // 0 = no footprint test (plain frustum)
     this.ax = new Float64Array(6); // light-space x and y axes in world space
     this.margin = 0;
+    this.box = new Float64Array(4); // footprint box in the cascade camera frame: left, right, bottom, top
+    this.cullCam = new THREE.OrthographicCamera();
   }
   intersectsObject(object) {
     let bs;
@@ -71,13 +73,16 @@ class CascadeFrustum extends THREE.Frustum {
       if (g.boundingSphere === null) g.computeBoundingSphere();
       bs = g.boundingSphere;
     }
-    _cs.copy(bs).applyMatrix4(object.matrixWorld);
-    if (!this.intersectsSphere(_cs)) return false;
+    return this.intersectsSphereFootprint(_cs.copy(bs).applyMatrix4(object.matrixWorld));
+  }
+  /** world-space sphere vs the cascade frustum and its light-space footprint hull */
+  intersectsSphereFootprint(sphere) {
+    if (!this.intersectsSphere(sphere)) return false;
     const n = this.ne;
     if (n === 0) return true;
-    const a = this.ax, c = _cs.center, e = this.en;
+    const a = this.ax, c = sphere.center, e = this.en;
     const x = c.x * a[0] + c.y * a[1] + c.z * a[2], y = c.x * a[3] + c.y * a[4] + c.z * a[5];
-    const r = _cs.radius + this.margin;
+    const r = sphere.radius + this.margin;
     for (let k = 0; k < n; k += 3) if (e[k] * x + e[k + 1] * y - e[k + 2] > r) return false;
     return true;
   }
@@ -177,6 +182,23 @@ function fitSunCascades(sh, light, viewCamera, lambda) {
       _ce.y = Math.round(_ce.y / ty) * ty;
     }
     _ce.z = maxZ + sNear;
+    // [perf] light-space box of the footprint hull (+ margin), in this cascade camera's frame: the
+    // per-instance culling camera for batched casters (see cullBatchedToFootprint)
+    const fr = sh._frustums[i];
+    if (fr instanceof CascadeFrustum) {
+      let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+      for (let j = 0; j < 8; j++) {
+        x0 = Math.min(x0, _cc[j].x);
+        x1 = Math.max(x1, _cc[j].x);
+        y0 = Math.min(y0, _cc[j].y);
+        y1 = Math.max(y1, _cc[j].y);
+      }
+      const m = fr.margin;
+      fr.box[0] = Math.max(-radius, x0 - _ce.x - m);
+      fr.box[1] = Math.min(radius, x1 - _ce.x + m);
+      fr.box[2] = Math.max(-radius, y0 - _ce.y - m);
+      fr.box[3] = Math.min(radius, y1 - _ce.y + m);
+    }
     _ce.applyMatrix4(_lo);
     const cc = sh._cameras[i];
     cc.position.copy(_ce);
@@ -192,6 +214,21 @@ function fitSunCascades(sh, light, viewCamera, lambda) {
     cc.updateProjectionMatrix();
     cc.updateMatrixWorld();
     sh._updateMatrix(cc, sh._matrices[i], sh._frustums[i], sh._viewports[i]);
+    if (fr instanceof CascadeFrustum) {
+      const k = fr.cullCam;
+      k.left = fr.box[0];
+      k.right = fr.box[1];
+      k.bottom = fr.box[2];
+      k.top = fr.box[3];
+      k.near = cc.near;
+      k.far = cc.far;
+      k.coordinateSystem = cc.coordinateSystem;
+      k._reversedDepth = cc._reversedDepth;
+      k.updateProjectionMatrix();
+      k.matrixWorld.copy(cc.matrixWorld);
+      k.matrixWorldInverse.copy(cc.matrixWorldInverse);
+      fr.cullFrame = (fr.cullFrame || 0) + 1;
+    }
   }
 }
 // debug: ?nocasterpolicy renders every caster into every shadow pass (for before/after numbers)
@@ -351,6 +388,12 @@ export function createSky(ctx) {
      * cascades only), 'near' (first cascade only, for crowds / small instanced props), 'lowsun'
      * (cascades, only while the sun is below ~14 degrees: thin ground-hugging casters), 'none'.
      */
+    get instanceCull() {
+      return instCullOn;
+    },
+    set instanceCull(v) {
+      instCullOn = !!v;
+    },
     setShadowCasting(root, mode) {
       root.traverse((o) => {
         if (o.isMesh || o.isInstancedMesh || o.isBatchedMesh) applyCaster(o, mode);
@@ -404,7 +447,10 @@ export function createSky(ctx) {
         rbd(c, sc2, geo, mat, obj, grp);
         let top = obj;
         while (top.parent && top.parent.type !== 'Scene') top = top.parent;
-        const key = `${top.name || top.type}/${obj.name || obj.type}${obj.isInstancedMesh ? `[${obj.count}]` : ''}:${obj.userData.wfbCaster || '-'}`;
+        // pass tag: cascade index, or the far-shadow carrier
+        let pass = 'far';
+        for (let i = 0; i < 4 && sun.shadow.getCamera?.(i); i++) if (sun.shadow.getCamera(i) === c) pass = `c${i}`;
+        const key = `${top.name || top.type}/${obj.name || obj.type}${obj.isInstancedMesh ? `[${obj.count}]` : ''}:${obj.userData.wfbCaster || '-'}@${pass}`;
         profile[key] = (profile[key] || 0) + renderer.info.render.triangles - t1;
       };
     }
@@ -472,6 +518,94 @@ export function createSky(ctx) {
     u.value = object.userData.wfbMask;
     object.userData.wfbMaskU = object.userData.wfbMask = undefined;
   }
+  // [perf] instanced casters in the cascades ('near' / 'cascades', default depth material) draw only
+  // the instances whose bounds reach each cascade's light-space footprint: the same exact test the
+  // shadow pass applies per object. Per cascade, a shadow-only twin (layer 5, child of the caster,
+  // same geometry and material, so the same depth program) receives the passing instance matrices;
+  // the caster itself draws nothing in shadow passes. Vehicle LOD0 bodies drew every car within LOD0
+  // range into the first cascade (~20k triangles each), most of them outside it. ?skydbg=noinstcull
+  const _im = new THREE.Matrix4(), _is = new THREE.Sphere();
+  function instanceCullable(o) {
+    return o.isInstancedMesh && !o.isBatchedMesh && !o.customDepthMaterial && !o.geometry.morphAttributes.position;
+  }
+  let instCullOn = !DBG.has('noinstcull'); // runtime toggle: ctx.sky.instanceCull (A/B pixel checks)
+  function hookInstanceCull(o) {
+    if (o.userData.wfbInstCull) return;
+    const nc = sun.shadow._cameras?.length || 2;
+    const twins = [];
+    for (let ci = 0; ci < nc; ci++) {
+      const t = new THREE.InstancedMesh(o.geometry, o.material, o.instanceMatrix.count);
+      t.name = `${o.name}:shadow-c${ci}`;
+      t.layers.set(5); // shadow passes only
+      t.castShadow = true;
+      t.receiveShadow = false;
+      t.frustumCulled = false;
+      t.count = 0;
+      t.userData.wfbCaster = 'twin';
+      t.userData.wfbFrame = -1;
+      t.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+      t.onBeforeShadow = (r_, obj, c_, shCam) => {
+        if (shCam === sun.shadow.getCamera(ci) && obj.userData.wfbFrame === ctx.engine.frame) return;
+        obj.userData.wfbSavedCount = obj.count;
+        obj.count = 0;
+      };
+      t.onAfterShadow = restoreCount;
+      o.add(t);
+      twins.push(t);
+    }
+    o.userData.wfbInstCull = twins;
+    hookShadow(
+      o,
+      (r_, obj, c_, shCam, geometry) => {
+        const mode = obj.userData.wfbCaster;
+        if (mode !== 'near' && mode !== 'cascades') return;
+        let ci = -1;
+        for (let i = 0; i < nc; i++) if (shCam === sun.shadow.getCamera(i)) ci = i;
+        const n = obj.count;
+        if (!instCullOn) {
+          if (mode === 'near' && ci !== 0) nearCascadeOnly(r_, obj, c_, shCam, geometry);
+          return;
+        }
+        if (ci >= 0 && !(mode === 'near' && ci > 0)) {
+          const t = twins[ci];
+          if (n > t.instanceMatrix.count || obj.geometry !== t.geometry || obj.material !== t.material) return; // changed under us: draw it whole
+          const fr = sun.shadow._frustums?.[ci];
+          if (geometry.boundingSphere === null) geometry.computeBoundingSphere();
+          const src = obj.instanceMatrix.array, dst = t.instanceMatrix.array, bs = geometry.boundingSphere;
+          let k = 0;
+          for (let i = 0; i < n; i++) {
+            _im.fromArray(src, i * 16).premultiply(obj.matrixWorld);
+            _is.copy(bs).applyMatrix4(_im);
+            if (fr && !(fr.intersectsSphereFootprint ? fr.intersectsSphereFootprint(_is) : fr.intersectsSphere(_is))) continue;
+            for (let j = 0; j < 16; j++) dst[k * 16 + j] = src[i * 16 + j];
+            k++;
+          }
+          t.count = k;
+          t.userData.wfbFrame = ctx.engine.frame;
+          t.instanceMatrix.clearUpdateRanges();
+          t.instanceMatrix.addUpdateRange(0, k * 16);
+          t.instanceMatrix.needsUpdate = true;
+        }
+        obj.userData.wfbSavedCount = n; // the twins draw instead
+        obj.count = 0;
+      },
+      restoreCount,
+    );
+  }
+  // [perf] batched casters (trees) cull their instances per shadow pass against the cascade camera's
+  // square box; inside the cascades they now cull against the box of the cascade's footprint hull
+  // (+ the same margin as the per-object test), which is a fraction of that square.
+  function cullBatchedToFootprint(o) {
+    if (o.userData.wfbBatchCull || o.onBeforeShadow !== THREE.BatchedMesh.prototype.onBeforeShadow || typeof o._updateDrawParameters !== 'function') return;
+    o.userData.wfbBatchCull = true;
+    o.onBeforeShadow = function (renderer_, object_, camera_, shadowCamera, geometry, depthMaterial) {
+      if (renderer_.isWebGPURenderer === true) return;
+      let cam = shadowCamera;
+      const fr = sun.shadow._frustums;
+      if (instCullOn && fr) for (let i = 0; i < fr.length; i++) if (shadowCamera === sun.shadow.getCamera(i) && fr[i] instanceof CascadeFrustum && fr[i].ne) cam = fr[i].cullCam;
+      this._updateDrawParameters(cam, geometry, depthMaterial);
+    };
+  }
   function hookShadow(o, before, after) {
     const pb = o.onBeforeShadow, pa = o.onAfterShadow;
     o.onBeforeShadow = function (...a) {
@@ -515,6 +649,8 @@ export function createSky(ctx) {
     }
     if (mode === 'all') o.layers.enable(FAR_CASTER_LAYER);
     else o.layers.disable(FAR_CASTER_LAYER);
+    if (o.isBatchedMesh && o.perObjectFrustumCulled) cullBatchedToFootprint(o);
+    if ((mode === 'near' || mode === 'cascades') && instanceCullable(o)) return hookInstanceCull(o);
     if (mode === 'near' && !o.isBatchedMesh && !o.userData.wfbNearHooked) {
       o.userData.wfbNearHooked = true;
       hookShadow(o, nearCascadeOnly, restoreCount);
