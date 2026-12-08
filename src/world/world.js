@@ -10,7 +10,7 @@ import { Batcher, buildStreets, planCrosswalks, CURB } from './roadsMesh.js';
 import { buildGround, WATER_Y, BED_Y, INNER, POND_Y, POND_BED_Y } from './ground.js';
 import { buildBridges } from './roadsBridges.js';
 import { buildPedGraph, buildSlots, buildFreedomTrail } from './roadsPed.js';
-import { buildRaster, C_RAISED, C_WATER, C_POND, F_BRIDGE, F_LOT, SURFACES } from './roadsRaster.js';
+import { buildRaster, C_RAISED, C_WATER, C_POND, F_BRIDGE, F_LOT, SURFACES, APRON_KEY } from './roadsRaster.js';
 
 // City layout: road graph -> junction geometry -> blocks & lots -> street surfaces, sidewalks,
 // curbs, markings, bridges, ground and water cut, pedestrian network, furniture slots.
@@ -108,7 +108,7 @@ export async function buildWorld(ctx, onProgress = () => {}) {
   const cp = [], ci = [];
   for (const b of bat.buckets.values()) {
     const mk = b.matKey.split(':')[0];
-    if (!COLLIDE_MATS.has(mk)) continue;
+    if (!COLLIDE_MATS.has(mk) || b.matKey === APRON_KEY) continue;
     const off = cp.length / 3;
     for (let i = 0; i < b.pos.length; i++) cp.push(b.pos[i]);
     for (let i = 0; i < b.idx.length; i++) ci.push(b.idx[i] + off);

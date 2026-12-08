@@ -20,9 +20,9 @@ import { createShared, createFacadeMaterial, createLod1DepthMaterial, createWind
 const CELL = 100;
 const REGION = 4;
 
-const LOD0_DIST = { low: 150, medium: 190, high: 225, ultra: 380 };
+const LOD0_DIST = { low: 150, medium: 180, high: 200, ultra: 380 };
 // LOD0 cells nearer than this get the fine detail pass (balusters, pickets, plants, dentils)
-const FINE_DIST = { low: 0, medium: 70, high: 85, ultra: 150 };
+const FINE_DIST = { low: 0, medium: 60, high: 72, ultra: 150 };
 // cells this close (camera to cell bounds) cast detailed facade shadows into the first cascade
 // detailed facades cast into the near cascade only around the camera, and only at ultra;
 // elsewhere the shadow proxies and the analytic window-reveal shadow carry the look
@@ -175,6 +175,7 @@ export async function createBuildings(ctx, onProgress = () => {}) {
     g.matrixAutoUpdate = false;
     if (E.f.vcount) {
       const m = new THREE.Mesh(geo(E.f), lod1 ? M.facade1 : M.facade0);
+      m.name = lod1 ? 'facade-lod1' : 'facade-lod0';
       // LOD1 casts with a depth material that skips cells shown at LOD0; LOD0 detail casts
       // through its low-poly proxy instead (see shadowProxy in generate.js)
       m.castShadow = !E.px && !E.pxFar;
@@ -215,12 +216,14 @@ export async function createBuildings(ctx, onProgress = () => {}) {
     }
     if (E.w.vcount) {
       const m = new THREE.Mesh(geo(E.w), lod1 ? M.window1 : M.window0);
+      m.name = lod1 ? 'windows-lod1' : 'windows-lod0';
       m.receiveShadow = true;
       m.matrixAutoUpdate = false;
       g.add(m);
     }
     if (E.s.vcount) {
       const m = new THREE.Mesh(geo(E.s), lod1 ? M.sign1 : M.sign0);
+      m.name = lod1 ? 'signs-lod1' : 'signs-lod0';
       m.receiveShadow = true;
       m.matrixAutoUpdate = false;
       g.add(m);
@@ -281,8 +284,8 @@ export async function createBuildings(ctx, onProgress = () => {}) {
   }
 
   // --- LOD0 streaming ---
-  let lod0Dist = LOD0_DIST[tier] ?? 225;
-  let fineDist = FINE_DIST[tier] ?? 85;
+  let lod0Dist = LOD0_DIST[tier] ?? 200;
+  let fineDist = FINE_DIST[tier] ?? 72;
   let nearCast = NEAR_CAST_DIST[tier] ?? 0;
   let drawDist = q.drawDistance || 1100;
   const maxBuilt = tier === 'low' ? 16 : tier === 'medium' ? 26 : 40;
@@ -442,8 +445,8 @@ export async function createBuildings(ctx, onProgress = () => {}) {
   onProgress(1);
 
   const unsubQ = ctx.quality.onChange?.((s) => {
-    lod0Dist = LOD0_DIST[s.name] ?? 225;
-    fineDist = FINE_DIST[s.name] ?? 85;
+    lod0Dist = LOD0_DIST[s.name] ?? 200;
+    fineDist = FINE_DIST[s.name] ?? 72;
     nearCast = NEAR_CAST_DIST[s.name] ?? 0;
     tuneLod();
     drawDist = s.drawDistance || 1100;

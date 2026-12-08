@@ -320,7 +320,7 @@ function makeDecalAtlas(aniso) {
 
   // fallen leaves strewn over a cell region (x0, y0, w, h), denser toward the region edges when edge > 0
   const strewLeaves = (g, x0, y0, w, h, n, edge = 0) => {
-    const cols = [[120, 52, 26], [164, 88, 30], [182, 134, 50], [92, 58, 32], [138, 50, 26], [110, 80, 40]];
+    const cols = [[150, 96, 40], [164, 88, 30], [182, 134, 50], [92, 58, 32], [128, 84, 44], [110, 80, 40]];
     for (let i = 0; i < n; i++) {
       let x = rng.float(0, 1), y = rng.float(0, 1);
       if (edge > 0 && rng.bool(edge)) (rng.bool() ? (x = rng.bool() ? rng.float(0, 0.12) : rng.float(0.88, 1)) : (y = rng.bool() ? rng.float(0, 0.12) : rng.float(0.88, 1)));
@@ -401,21 +401,21 @@ function makeDecalAtlas(aniso) {
     noiseFill(22, 14, C - 44, C - 28, [92, 84, 74], 26);
     noiseFill(22, 14, C - 44, C - 28, [112, 72, 44], 18);
     // worn bright arris all round the frame's inner edge
-    g.strokeStyle = 'rgba(196,190,180,0.55)';
-    g.lineWidth = 2;
+    g.strokeStyle = 'rgba(214,208,196,0.85)';
+    g.lineWidth = 3;
     g.strokeRect(33, 25, C - 66, C - 50);
     // the well opening is left transparent: the decal shader looks down into a recessed box there
     g.clearRect(34, 26, C - 68, C - 52);
     // bike-safe bars across the opening, lit tops, a center spine
     for (let y = 30; y < C - 30; y += 15) {
-      g.fillStyle = '#4a4741';
+      g.fillStyle = '#625e56';
       g.fillRect(34, y, C - 68, 6);
-      g.fillStyle = 'rgba(176,168,154,0.5)';
-      g.fillRect(34, y, C - 68, 1.5);
+      g.fillStyle = 'rgba(222,214,198,0.8)';
+      g.fillRect(34, y, C - 68, 2);
       g.fillStyle = 'rgba(16,14,12,0.7)';
       g.fillRect(34, y + 5, C - 68, 1);
     }
-    g.fillStyle = '#4a4741';
+    g.fillStyle = '#625e56';
     g.fillRect(C / 2 - 4, 26, 8, C - 52);
     // a few leaves and grit snagged on the bars
     g.save();
@@ -444,36 +444,68 @@ function makeDecalAtlas(aniso) {
     g.fillRect(C / 2 - 4, 26, 8, C - 52);
   });
   // utility patch: re-laid asphalt close to the surrounding tone, saw-cut outline that wanders a little,
-  // chipped corners, a raised tar sealing band over the cut and a sand-blinded fringe
-  const patch = (k, tone, aggr) => {
-    const R = C / 2 - 20;
-    const corners = [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([sx, sy]) => [C / 2 + sx * R * rng.float(0.84, 1.0), C / 2 + sy * R * rng.float(0.84, 1.0)]);
+  // chipped corners, a raised tar sealing band over the cut and a sand-blinded fringe. `union` makes an
+  // L-shaped repair: a second cut overlapping one corner of the first, sealed along the outer outline only
+  const cutOutline = (cx, cy, rx, ry, jogs) => {
+    const corners = [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([sx, sy]) => [cx + sx * rx * rng.float(0.86, 1.0), cy + sy * ry * rng.float(0.86, 1.0)]);
     const ol = [];
     for (let i = 0; i < 4; i++) {
       const [x0, y0] = corners[i], [x1, y1] = corners[(i + 1) % 4];
       const L = Math.hypot(x1 - x0, y1 - y0), nx = -(y1 - y0) / L, ny = (x1 - x0) / L;
-      const ch = rng.float(5, 16) / L; // chipped / broken-out corner
-      let wob = 0, drift = rng.float(-3, 3);
-      // a stepped jog part-way along one or two edges, where a second cut overlapped the first
-      const jog = rng.bool(0.55) ? { at: rng.float(0.3, 0.7), d: rng.float(8, 20) * (rng.bool() ? 1 : -1) } : null;
+      const ch = rng.float(6, 20) / L; // chipped / broken-out corner
+      let wob = 0;
+      const drift = rng.float(-4, 4);
+      // a stepped jog part-way along an edge, where the cut was re-sawn
+      const jog = jogs && rng.bool(0.55) ? { at: rng.float(0.3, 0.7), d: rng.float(8, 20) * (rng.bool() ? 1 : -1) } : null;
       for (let j = 0; j <= 12; j++) {
         const t = ch + ((1 - 2 * ch) * j) / 12;
-        wob = j === 0 || j === 12 ? 0 : wob * 0.55 + rng.float(-2.4, 2.4) + drift * Math.sin(Math.PI * t);
+        wob = j === 0 || j === 12 ? 0 : wob * 0.55 + rng.float(-3, 3) + drift * Math.sin(Math.PI * t);
         const jg = jog && t > jog.at ? jog.d * Math.min(1, (t - jog.at) * 40) * Math.min(1, (1 - t) * 8) : 0;
         ol.push([x0 + (x1 - x0) * t + nx * (wob + jg), y0 + (y1 - y0) * t + ny * (wob + jg)]);
       }
     }
-    const outline = (gg) => {
+    return ol;
+  };
+  const patch = (k, tone, aggr, union = false) => {
+    const R = C / 2 - 20;
+    const polys = [];
+    if (!union) polys.push(cutOutline(C / 2, C / 2, R, R, true));
+    else {
+      const sx = rng.bool() ? 1 : -1, sy = rng.bool() ? 1 : -1;
+      polys.push(cutOutline(C / 2 - sx * R * 0.18, C / 2 - sy * R * 0.14, R * 0.8, R * 0.84, false));
+      polys.push(cutOutline(C / 2 + sx * R * 0.52, C / 2 + sy * R * 0.5, R * 0.46, R * 0.48, false));
+    }
+    const trace = (gg, ol) => ol.forEach(([px, py], i) => (i ? gg.lineTo(px, py) : gg.moveTo(px, py)));
+    const union_ = (gg) => {
       gg.beginPath();
-      ol.forEach(([px, py], i) => (i ? gg.lineTo(px, py) : gg.moveTo(px, py)));
+      for (const ol of polys) {
+        trace(gg, ol);
+        gg.closePath();
+      }
+    };
+    const outline = (gg, ol) => {
+      gg.beginPath();
+      trace(gg, ol);
       gg.closePath();
     };
+    // clip to everything outside the other cuts, so seams inside the union are not sealed
+    const outsideOthers = (gg, i) => {
+      gg.beginPath();
+      gg.rect(0, 0, C, C);
+      polys.forEach((ol, j) => {
+        if (j === i) return;
+        trace(gg, ol);
+        gg.closePath();
+      });
+      gg.clip('evenodd');
+    };
     cell(k, (g) => {
-      outline(g);
-      g.fillStyle = `rgba(${tone},${tone},${tone + 2},0.76)`;
-      g.fill();
+      union_(g);
+      g.fillStyle = `rgba(${tone},${tone},${tone + 2},0.82)`;
+      g.fill('nonzero');
       g.save();
-      g.clip();
+      union_(g);
+      g.clip('nonzero');
       noiseFill(0, 0, C, C, [tone + 8, tone + 8, tone + 9], 18);
       // exposed aggregate (finer and denser in the fresh mix), a few raveled pits
       for (let i = 0; i < aggr; i++) {
@@ -488,10 +520,12 @@ function makeDecalAtlas(aniso) {
         g.fill();
       }
       // roller-compacted, slightly darker band just inside the cut
-      outline(g);
-      g.strokeStyle = `rgba(${tone * 0.7},${tone * 0.7},${tone * 0.72},0.35)`;
-      g.lineWidth = 30;
-      g.stroke();
+      polys.forEach((ol) => {
+        outline(g, ol);
+        g.strokeStyle = `rgba(${tone * 0.7},${tone * 0.7},${tone * 0.72},0.3)`;
+        g.lineWidth = 30;
+        g.stroke();
+      });
       // one hairline settlement crack
       g.strokeStyle = 'rgba(20,20,22,0.5)';
       g.lineWidth = 1.2;
@@ -506,46 +540,114 @@ function makeDecalAtlas(aniso) {
       }
       g.stroke();
       g.restore();
-      // tar sealing band over the saw cut: ragged width, glossy black core, thinner spill at the edges
-      for (let i = 0; i < ol.length; i++) {
-        const [x0, y0] = ol[i], [x1, y1] = ol[(i + 1) % ol.length];
-        g.strokeStyle = `rgba(22,21,22,${rng.float(0.45, 0.6)})`;
-        g.lineWidth = rng.float(9, 15);
-        g.lineCap = 'round';
-        g.beginPath();
-        g.moveTo(x0 + rng.float(-1, 1), y0 + rng.float(-1, 1));
-        g.lineTo(x1 + rng.float(-1, 1), y1 + rng.float(-1, 1));
+      polys.forEach((ol, pi) => {
+        g.save();
+        outsideOthers(g, pi);
+        // tar sealing band over the saw cut: ragged width, glossy black core, thinner spill at the edges
+        for (let i = 0; i < ol.length; i++) {
+          const [x0, y0] = ol[i], [x1, y1] = ol[(i + 1) % ol.length];
+          g.strokeStyle = `rgba(24,23,24,${rng.float(0.42, 0.6)})`;
+          g.lineWidth = rng.float(8, 13);
+          g.lineCap = 'round';
+          g.beginPath();
+          g.moveTo(x0 + rng.float(-1.5, 1.5), y0 + rng.float(-1.5, 1.5));
+          g.lineTo(x1 + rng.float(-1.5, 1.5), y1 + rng.float(-1.5, 1.5));
+          g.stroke();
+        }
+        outline(g, ol);
+        g.strokeStyle = 'rgba(14,14,15,0.82)';
+        g.lineWidth = 3.8;
         g.stroke();
-      }
-      outline(g);
-      g.strokeStyle = 'rgba(12,12,13,0.88)';
-      g.lineWidth = 4.5;
-      g.stroke();
-      // sand blinded into the fresh tar along the outer edge
-      for (let i = 0; i < 160; i++) {
-        const [x0, y0] = ol[rng.int(0, ol.length - 1)];
-        g.fillStyle = `rgba(${rng.int(120, 170)},${rng.int(116, 160)},${rng.int(108, 150)},${rng.float(0.2, 0.45)})`;
-        g.fillRect(x0 + rng.float(-9, 9), y0 + rng.float(-9, 9), rng.float(1, 3), rng.float(1, 3));
-      }
+        // sand blinded into the fresh tar along the outer edge
+        for (let i = 0; i < 140; i++) {
+          const [x0, y0] = ol[rng.int(0, ol.length - 1)];
+          g.fillStyle = `rgba(${rng.int(120, 170)},${rng.int(116, 160)},${rng.int(108, 150)},${rng.float(0.2, 0.45)})`;
+          g.fillRect(x0 + rng.float(-10, 10), y0 + rng.float(-10, 10), rng.float(1, 3), rng.float(1, 3));
+        }
+        g.restore();
+      });
     });
     // relief: the patch has settled a few mm, the tar band stands proud of both surfaces
     hcell(k, (g) => {
       g.fillStyle = 'rgb(128,128,128)';
       g.fillRect(0, 0, C, C);
-      outline(g);
+      union_(g);
       g.fillStyle = 'rgb(118,118,118)';
-      g.fill();
+      g.fill('nonzero');
       g.lineJoin = 'round';
-      for (const [w, v] of [[15, 140], [10, 154], [5, 164]]) {
-        outline(g);
-        g.strokeStyle = `rgb(${v},${v},${v})`;
-        g.lineWidth = w;
-        g.stroke();
-      }
+      polys.forEach((ol, pi) => {
+        g.save();
+        outsideOthers(g, pi);
+        for (const [w, v] of [[13, 140], [8, 152], [4, 160]]) {
+          outline(g, ol);
+          g.strokeStyle = `rgb(${v},${v},${v})`;
+          g.lineWidth = w;
+          g.stroke();
+        }
+        g.restore();
+      });
     });
   };
-  patch(DECAL.patch, 86, 1700);
-  patch(DECAL.patch2, 108, 1100);
+  patch(DECAL.patch, 78, 1700);
+  patch(DECAL.patch2, 116, 1100);
+  patch(DECAL.patch3, 82, 1500, true);
+  // routed-and-sealed crack: a meandering tar band along the cell's length (canvas y), with a short
+  // branch; across (canvas x) the cell spans about half a metre, so 1 px is ~2 mm there
+  const seal = (k) => {
+    const main = [];
+    let x = C / 2 + rng.float(-20, 20), ang = 0;
+    for (let y = -6; y <= C + 6; y += 7) {
+      ang = ang * 0.82 + rng.float(-0.5, 0.5);
+      x = Math.min(C - 60, Math.max(60, x + Math.sin(ang) * 14 + rng.float(-3, 3)));
+      main.push([x, y]);
+    }
+    const lines = [main];
+    for (let b = 0; b < rng.int(1, 2); b++) {
+      const i0 = rng.int(6, main.length - 12);
+      const br = [main[i0]];
+      let [bx, by] = main[i0];
+      const dir = rng.bool() ? 1 : -1;
+      for (let n = 0; n < rng.int(5, 9); n++) {
+        bx = Math.min(C - 24, Math.max(24, bx + dir * rng.float(4, 12)));
+        by += rng.float(5, 9);
+        br.push([bx, by]);
+      }
+      lines.push(br);
+    }
+    const stroke = (gg, ln, w, style) => {
+      gg.strokeStyle = style;
+      gg.lineWidth = w;
+      gg.lineCap = 'round';
+      gg.lineJoin = 'round';
+      gg.beginPath();
+      ln.forEach(([px, py], i) => (i ? gg.lineTo(px, py) : gg.moveTo(px, py)));
+      gg.stroke();
+    };
+    cell(k, (g) => {
+      lines.forEach((ln, li) => {
+        const s = li ? 0.6 : 1;
+        // overband squeegeed out to a ragged width, then the glossy core, then grit and tyre wear
+        for (let i = 1; i < ln.length; i++) stroke(g, [ln[i - 1], ln[i]], rng.float(30, 46) * s, `rgba(20,20,21,${rng.float(0.34, 0.5)})`);
+        stroke(g, ln, 18 * s, 'rgba(12,12,13,0.8)');
+        for (let i = 0; i < 60 * s; i++) {
+          const [px, py] = ln[rng.int(0, ln.length - 1)];
+          g.fillStyle = `rgba(${rng.int(90, 140)},${rng.int(88, 134)},${rng.int(84, 128)},${rng.float(0.2, 0.5)})`;
+          g.fillRect(px + rng.float(-16, 16), py + rng.float(-4, 4), rng.float(1.5, 4), rng.float(1, 2.5));
+        }
+      });
+    });
+    hcell(k, (g) => {
+      g.fillStyle = 'rgb(128,128,128)';
+      g.fillRect(0, 0, C, C);
+      lines.forEach((ln, li) => {
+        const s = li ? 0.6 : 1;
+        stroke(g, ln, 34 * s, 'rgb(140,140,140)');
+        stroke(g, ln, 20 * s, 'rgb(152,152,152)');
+      });
+    });
+  };
+  seal(DECAL.seal);
+  seal(DECAL.seal2);
   // arrows (white paint; tinted by vertex colour)
   const arrow = (k, kinds) =>
     cell(k, (g) => {
@@ -590,8 +692,6 @@ function makeDecalAtlas(aniso) {
       }
     });
   arrow(DECAL.arrowS, 'S');
-  arrow(DECAL.arrowL, 'L');
-  arrow(DECAL.arrowR, 'R');
   arrow(DECAL.arrowSL, 'SL');
   arrow(DECAL.arrowSR, 'SR');
   // tree pit: granite setts around loose soil and mulch, root flare and fallen leaves
@@ -685,16 +785,6 @@ function makeDecalAtlas(aniso) {
     g.fillText('FREEDOM TRAIL', m, m + 80);
     g.font = 'bold 54px serif';
     g.fillText('★', m, m + 22);
-  });
-  cell(DECAL.only, (g) => {
-    g.fillStyle = '#fff';
-    g.font = 'bold 120px sans-serif';
-    g.textAlign = 'center';
-    g.save();
-    g.translate(C / 2, C / 2);
-    g.scale(0.55, 1.6);
-    g.fillText('ONLY', 0, 36);
-    g.restore();
   });
   cell(DECAL.stain, (g) => {
     for (let k = 0; k < 30; k++) {
@@ -1448,8 +1538,6 @@ function injectGround(mat, opts) {
             diffuseColor.rgb *= mix(vec3(1.08, 1.02, 0.78), vec3(0.86, 1.0, 1.06), w4.g);
             diffuseColor.rgb *= mix(vec3(1.14, 1.05, 0.72), vec3(0.78, 0.97, 0.9), texture2D(uWear, wp / 47.0 + vec2(0.2, 0.6)).r);
             diffuseColor.rgb *= mix(1.0, 0.8, smoothstep(0.6, 0.82, w2.g));
-            float mow = step(0.5, fract(dot(wp, vec2(0.7071, 0.7071)) / 3.2));
-            diffuseColor.rgb *= mix(1.0, mix(0.94, 1.05, mow), midF * 0.8);
             // thin, trampled turf with bare soil showing (2-8 m blotches): rotated, non-repeating
             // coordinates and a 40-130 m gate, so the blotches never line up on the tile grid
             vec2 wr = mat2(0.8, -0.6, 0.6, 0.8) * wp;
@@ -1459,7 +1547,8 @@ function injectGround(mat, opts) {
             diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.16, 0.12, 0.075) * mix(0.8, 1.2, w3.g), bare * 0.6);
             // weed and clover patches (1-3 m): darker blue-green or yellowed
             float wd = texture2D(uWear, wr / 2.2 + vec2(0.15, 0.45)).g;
-            diffuseColor.rgb *= mix(vec3(1.0), mix(vec3(0.82, 0.94, 0.86), vec3(1.1, 1.04, 0.74), step(0.5, fract(wd * 7.0))), smoothstep(0.6, 0.78, wd) * midF);
+            float wk = smoothstep(0.35, 0.65, texture2D(uWear, wr / 7.9 + vec2(0.62, 0.08)).r);
+            diffuseColor.rgb *= mix(vec3(1.0), mix(vec3(0.84, 0.95, 0.87), vec3(1.08, 1.03, 0.78), wk), smoothstep(0.6, 0.8, wd) * midF);
             // tufts (12 cm cells): lit blade tips over dark gaps, a hue shift per clump
             {
               float pxG = length(fwidth(wp));
@@ -1492,14 +1581,19 @@ function injectGround(mat, opts) {
               float r1 = fract(sin(dot(c1, vec2(27.17, 91.31))) * 43758.5), r2 = fract(sin(dot(c2, vec2(27.17, 91.31))) * 43758.5);
               vec2 f1 = abs(fract(q1) - 0.5), f2 = abs(fract(q2) - 0.5);
               float k1 = 1.0 - smoothstep(0.3, 0.48, max(f1.x, f1.y)), k2 = 1.0 - smoothstep(0.3, 0.48, max(f2.x, f2.y));
-              vec4 A = textureGrad(uCrack, q1 + vec2(r1, fract(r1 * 7.3)), dFdx(q1), dFdy(q1));
-              vec4 B = textureGrad(uCrack, q2 + vec2(fract(r2 * 3.7), r2), dFdx(q2), dFdy(q2));
+              vec2 g1 = vec2(fract(r1 * 5.1) > 0.5 ? -1.0 : 1.0, fract(r1 * 9.7) > 0.5 ? -1.0 : 1.0);
+              vec2 g2 = vec2(fract(r2 * 4.3) > 0.5 ? -1.0 : 1.0, fract(r2 * 8.9) > 0.5 ? -1.0 : 1.0);
+              bool t1 = fract(r1 * 3.9) > 0.5, t2 = fract(r2 * 6.7) > 0.5;
+              vec2 dq1x = dFdx(q1), dq1y = dFdy(q1), dq2x = dFdx(q2), dq2y = dFdy(q2);
+              vec2 u1 = (t1 ? q1.yx : q1) * g1, u2 = (t2 ? q2.yx : q2) * g2;
+              vec4 A = textureGrad(uCrack, u1 + vec2(r1, fract(r1 * 7.3)), (t1 ? dq1x.yx : dq1x) * g1, (t1 ? dq1y.yx : dq1y) * g1);
+              vec4 B = textureGrad(uCrack, u2 + vec2(fract(r2 * 3.7), r2), (t2 ? dq2x.yx : dq2x) * g2, (t2 ? dq2y.yx : dq2y) * g2);
               ck = max(A * k1, B * k2);
             }
             vec4 ck2 = texture2D(uCrack, mat2(0.8, -0.6, 0.6, 0.8) * wp / 41.0 + vec2(0.5, 0.2));
-            float crackM = max(ck.r, ck2.r * 0.8) * smoothstep(0.36, 0.66, w1.b) * ${crackAmt.toFixed(2)};
+            float crackM = max(ck.r, ck2.r * 0.55) * smoothstep(0.36, 0.66, w1.b) * ${crackAmt.toFixed(2)};
             diffuseColor.rgb *= 1.0 - crackM * 0.55;
-            float seal = max(ck.g, ck2.g) * smoothstep(0.56, 0.8, w2.b * 0.7 + w1.b * 0.4) * ${crackAmt.toFixed(2)};
+            float seal = max(ck.g, ck2.g * 0.6) * smoothstep(0.56, 0.8, w2.b * 0.7 + w1.b * 0.4) * ${crackAmt.toFixed(2)};
             wfbSeal = seal;
             wfbRelief = seal * 0.004 - crackM * 0.006;
             diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * 0.62 + 0.01, seal * 0.35);
@@ -1550,8 +1644,19 @@ function injectGround(mat, opts) {
             // sorted pebbles (2-5 cm) and darker compacted / lighter loose areas at 0.5-3 m
             float pxP = length(fwidth(wp));
             float mp = texture2D(uWear, wp / 2.9 + vec2(0.37, 0.12)).r * 0.6 + texture2D(uWear, wp / 0.7 + vec2(0.05, 0.6)).g * 0.4;
-            diffuseColor.rgb *= mix(0.8, 1.14, smoothstep(0.2, 0.8, mp));
-            float fP = 1.0 - smoothstep(0.012, 0.04, pxP);
+            diffuseColor.rgb *= mix(0.9, 1.08, smoothstep(0.2, 0.8, mp));
+            float fP = 1.0 - smoothstep(0.016, 0.055, pxP);
+            {
+              // coarse stones (6-8 cm), resolvable to ~15 m
+              float fC = 1.0 - smoothstep(0.03, 0.09, pxP);
+              vec2 qc = wp / 0.075 + 0.53;
+              vec2 cc = floor(qc);
+              float hc = fract(sin(dot(cc, vec2(41.7, 89.3))) * 43758.5453);
+              vec2 fc = fract(qc) - 0.5 - (vec2(fract(hc * 2.3), fract(hc * 6.1)) - 0.5) * 0.3;
+              float pc = step(0.68, hc) * (1.0 - smoothstep(0.22, 0.38, length(fc * vec2(1.0, mix(0.75, 1.25, fract(hc * 9.0))))));
+              float litc = clamp(0.55 - dot(normalize(fc + 1e-4), vec2(0.6, 0.6)) * 0.8, 0.0, 1.0);
+              diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * mix(0.7, 1.45, fract(hc * 17.0)) * mix(0.78, 1.15, litc), pc * fC * 0.85);
+            }
             for (int l = 0; l < 2; l++) {
               vec2 qp = wp / mix(0.045, 0.028, float(l)) + float(l) * 0.37;
               vec2 cp = floor(qp);
@@ -1567,11 +1672,16 @@ function injectGround(mat, opts) {
           #ifdef LITTER
           {
             float px = length(fwidth(wp));
-            float lnear = 1.0 - smoothstep(0.012, 0.04, px);
+            float lnear = 1.0 - smoothstep(0.014, 0.05, px);
             // fallen leaves: wind drifts plus a thin everywhere scatter
             float drift = smoothstep(0.5, 0.8, texture2D(uWear, wp / 8.0 + vec2(0.61, 0.17)).g * 0.75 + texture2D(uWear, wp / 2.7 + vec2(0.3, 0.8)).r * 0.45);
             float under = texture2D(uCanopy, clamp((wp - uCanopyB.xy) / uCanopyB.zw, 0.0, 1.0)).r;
             float dens = min(0.95, (${litter ? litter[0].toFixed(3) : '0.0'} + ${litter ? litter[1].toFixed(3) : '0.0'} * drift) * mix(0.3, 2.4, under) + under * 0.08);
+            #ifdef USE_LANE
+              // outside the travel lanes (parking lane / last metre before the curb) leaves pile up under trees
+              float curbZ = vLane.y > 0.5 ? smoothstep(-0.5, 0.3, vLane.x - vLane.z) : 0.0;
+              dens = min(0.95, dens + curbZ * (under * 0.6 + 0.02));
+            #endif
             vec3 acc = diffuseColor.rgb;
             float lm = 0.0;
             if (lnear > 0.0) {
@@ -1586,13 +1696,20 @@ function injectGround(mat, opts) {
                   float a = h2 * 6.2832;
                   vec2 r = mat2(cos(a), -sin(a), sin(a), cos(a)) * (f - (vec2(h3, h4) - 0.5) * 0.36);
                   float sz = mix(mix(0.13, 0.36, h4 * h4), mix(0.3, 0.46, h4), big);
-                  float e = length(vec2(r.x / sz, r.y / (sz * 0.56 * (1.05 - 0.45 * abs(r.x / sz)))));
+                  vec2 rn = r / sz;
+                  float lobed = step(0.45, h3);
+                  float lobe = mix(1.0, 0.72 + 0.28 * abs(cos(2.5 * atan(rn.y, rn.x + 1e-5))), lobed);
+                  float e = length(vec2(rn.x, rn.y / mix(0.56 * (1.05 - 0.45 * abs(rn.x)), 0.86, lobed))) / lobe;
                   float aa = fwidth(e) + 0.03;
                   float m = 1.0 - smoothstep(1.0 - aa, 1.0, e);
+                  // stem
+                  m = max(m, (1.0 - smoothstep(0.02, 0.05, abs(rn.y))) * step(-1.35, rn.x) * step(rn.x, -0.55) * 0.85);
                   // curled edge casts a soft shadow just outside the leaf
                   acc *= 1.0 - 0.28 * (1.0 - smoothstep(1.0, 1.35, e)) * (1.0 - m);
-                  vec3 lc = h2 < 0.28 ? vec3(0.46, 0.09, 0.03) : h2 < 0.55 ? vec3(0.58, 0.24, 0.04) : h2 < 0.8 ? vec3(0.24, 0.13, 0.05) : vec3(0.62, 0.44, 0.07);
-                  lc *= mix(0.7, 1.08, h3);
+                  vec3 lc = h2 < 0.07 ? vec3(0.42, 0.1, 0.04) : h2 < 0.38 ? vec3(0.56, 0.3, 0.06) : h2 < 0.66 ? vec3(0.28, 0.16, 0.07) : h2 < 0.88 ? vec3(0.6, 0.45, 0.1) : vec3(0.44, 0.35, 0.19);
+                  lc *= mix(0.72, 1.06, fract(h3 * 3.7));
+                  // curled half in its own shade, darker rim
+                  lc *= mix(0.7, 1.0, smoothstep(-0.5, 0.5, rn.y)) * mix(1.0, 0.8, smoothstep(0.7, 1.0, e));
                   lc *= 1.0 - 0.3 * (1.0 - smoothstep(0.0, 0.05, abs(r.y))) * step(abs(r.x), sz * 0.9);
                   acc = mix(acc, lc, m);
                   lm = max(lm, m);
@@ -1728,7 +1845,7 @@ export function createMaterials(ctx) {
   injectGround(asphalt, { wear, crack, lane: true, wetUniform, macroTint: [0.7, 1.16], midVar: 0.17, dual: true, aggregate: true, litter: [0.0, 0.05, 0], detail: asphaltSet.normalMap });
   const dust = makeDustTexture(anisoHi);
   const path = new THREE.MeshStandardMaterial({ map: dust.map, normalMap: dust.normal, normalScale: new THREE.Vector2(1, 1), roughness: 0.95, metalness: 0 });
-  injectGround(path, { wear, crack, wetUniform, macroTint: [0.76, 1.12], crackAmt: 0, patchAmt: 0, puddles: 0.9, midVar: 0.22, bias: -0.35, shuffle: 'dust', litter: [0.015, 0.32, 0], pebbles: true, blend2: true });
+  injectGround(path, { wear, crack, wetUniform, macroTint: [0.8, 1.1], crackAmt: 0, patchAmt: 0, puddles: 0.9, midVar: 0.14, bias: -0.35, shuffle: 'dust', litter: [0.015, 0.32, 0], pebbles: true });
   const parking = std(asphaltSet, { color: new THREE.Color(0.7, 0.7, 0.72) });
   injectGround(parking, { wear, crack, wetUniform, macroTint: [0.75, 1.12], patchAmt: 1.4, dual: true, aggregate: true, litter: [0.01, 0.12, 0.02] });
   const brick = new THREE.MeshStandardMaterial({ map: pavers.map, normalMap: pavers.normal, normalScale: new THREE.Vector2(1, 1), roughness: 0.84, metalness: 0, color: new THREE.Color(1.02, 0.99, 0.98) });
@@ -1894,15 +2011,15 @@ export function createMaterials(ctx) {
             if (isDrain > 0.5) {
               // standing water and leaf mush at the bottom of the basin
               vec4 lv = textureGrad(map, (vec2(3.0, 0.0) + fract(fl * 1.7)) * 0.25, dux * 0.425, duy * 0.425);
-              inner = mix(vec3(0.014, 0.013, 0.012), lv.rgb * 0.22, lv.a * 0.8);
+              inner = mix(vec3(0.004), lv.rgb * 0.1, lv.a * 0.7);
             } else {
               vec4 mu = textureGrad(map, (vec2(0.0, 1.0) + 0.1 + fl * 0.8) * 0.25, dux * 0.2, duy * 0.2);
-              inner = mu.rgb * 0.55;
+              inner = mu.rgb * 0.8;
             }
           } else {
             // the box wall: brick or soil, darker with depth
             float dd = tw / D;
-            inner = (isDrain > 0.5 ? vec3(0.1, 0.092, 0.085) : vec3(0.09, 0.066, 0.045)) * mix(1.0, 0.12, sqrt(dd));
+            inner = (isDrain > 0.5 ? vec3(0.05, 0.046, 0.042) : vec3(0.15, 0.11, 0.075)) * mix(1.0, isDrain > 0.5 ? 0.08 : 0.5, sqrt(dd));
           }
           sampledDiffuseColor = vec4(mix(inner, sampledDiffuseColor.rgb, sampledDiffuseColor.a), 1.0);
         }
