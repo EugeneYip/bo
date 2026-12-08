@@ -74,6 +74,14 @@ export class LaneNet {
       best.outer = true;
       best.perDir = arr.length;
       for (const l of arr) l.perDir = arr.length;
+      // side-by-side lanes of one carriageway: neighbours for lane changes (parallel, similar length)
+      const by = [...arr].sort((p, q) => p.offset - q.offset);
+      for (let i = 1; i < by.length; i++) {
+        const a = by[i - 1], b = by[i];
+        if (Math.abs(b.offset - a.offset - (a.laneW + b.laneW) / 2) > 1.0 || Math.abs(a.len - b.len) > 0.08 * Math.max(a.len, b.len)) continue;
+        a.nbrOut = b;
+        b.nbrIn = a;
+      }
     }
     // spatial grid of lane segments
     this.grid = new Map();
