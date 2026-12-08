@@ -51,6 +51,20 @@ export function buildRoadGraph(roads, types, { snap = 12, cluster = 2.5 } = {}) 
     const a = r.pts[0], b = r.pts[r.pts.length - 1];
     return Math.hypot(a.x - b.x, a.z - b.z) < 0.5;
   };
+  // bounding boxes (grown by `pad`) prune the all-pairs tests below: with a doubled map most road
+  // pairs are kilometres apart. They only skip pairs that cannot interact, so the graph is unchanged.
+  const bbOf = (pts) => {
+    let x0 = Infinity, z0 = Infinity, x1 = -Infinity, z1 = -Infinity;
+    for (const p of pts) {
+      if (p.x < x0) x0 = p.x;
+      if (p.x > x1) x1 = p.x;
+      if (p.z < z0) z0 = p.z;
+      if (p.z > z1) z1 = p.z;
+    }
+    return { x0, z0, x1, z1 };
+  };
+  const nearBB = (bb, x, z, pad) => x >= bb.x0 - pad && x <= bb.x1 + pad && z >= bb.z0 - pad && z <= bb.z1 + pad;
+  for (const r of R) r.bb = bbOf(r.pts);
 
   // --- 1. snap open endpoints onto nearby roads (T-junctions / near misses)
   for (const r of R) {
@@ -62,6 +76,7 @@ export function buildRoadGraph(roads, types, { snap = 12, cluster = 2.5 } = {}) 
       for (const o of R) {
         if (o === r) continue;
         if (o.props.bridge && r.props.bridge) continue;
+        if (!nearBB(o.bb, E.x, E.z, snap)) continue;
         const c = closestOnPolyline(o.pts, E.x, E.z);
         if (c.d < snap && (!best || c.d < best.c.d)) best = { o, c };
       }
@@ -77,6 +92,7 @@ export function buildRoadGraph(roads, types, { snap = 12, cluster = 2.5 } = {}) 
       const segL = Math.hypot(nb.x - E.x, nb.z - E.z);
       if (Math.hypot(target.x - E.x, target.z - E.z) > segL * 0.6) continue;
       r.pts[idx] = target;
+      r.bb = bbOf(r.pts);
     }
   }
 
@@ -89,9 +105,12 @@ export function buildRoadGraph(roads, types, { snap = 12, cluster = 2.5 } = {}) 
     cuts.push({ r, s: r.len, x: r.pts[r.pts.length - 1].x, z: r.pts[r.pts.length - 1].z });
   }
   const nearEnd = (r, s, tol = 3) => s < tol || s > r.len - tol;
+  // endpoint snapping above may have moved an end: refresh the boxes before the crossing tests
+  for (const r of R) r.bb = bbOf(r.pts);
   for (let a = 0; a < R.length; a++) {
     for (let b = a; b < R.length; b++) {
       const A = R[a], B = R[b];
+      if (A.bb.x0 > B.bb.x1 || B.bb.x0 > A.bb.x1 || A.bb.z0 > B.bb.z1 || B.bb.z0 > A.bb.z1) continue;
       for (let i = 1; i < A.pts.length; i++) {
         for (let j = 1; j < B.pts.length; j++) {
           if (A === B && Math.abs(i - j) <= 1) continue;
@@ -114,7 +133,7 @@ export function buildRoadGraph(roads, types, { snap = 12, cluster = 2.5 } = {}) 
     for (const end of [0, 1]) {
       const E = r.pts[end ? r.pts.length - 1 : 0];
       for (const o of R) {
-        if (o === r) continue;
+        if (o === r || !nearBB(o.bb, E.x, E.z, 0.75)) continue;
         const c = closestOnPolyline(o.pts, E.x, E.z);
         if (c.d < 0.75) {
           if (o.props.bridge && !nearEnd(o, c.s)) continue;

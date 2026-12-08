@@ -3,6 +3,7 @@ import { addPoly, addWall, addRows, edging, bleedStrip, wornLine, leafScatter, g
 import { TILE } from './roadsConst.js';
 import { APRON_KEY } from './roadsRaster.js';
 import { fbm2, RNG } from '../core/rng.js';
+import { WORLD_BOUNDS } from './mapdata.js';
 
 // Ground below and around the street network: base terrain with the water cut out, rolling
 // skirt hills beyond the city, riverbed, granite embankments, block fills, parks and paths.
@@ -14,8 +15,14 @@ export const BED_Y = -3.6;
 export const POND_Y = -0.1;
 export const POND_BED_Y = -0.9;
 const SMALL_LOOP = 20000; // m²: water loops below this are ponds
-// Flat terrain extent (contains every water polygon); hills ring it out to the horizon.
-export const INNER = { minX: -2700, maxX: 2400, minZ: -2100, maxZ: 1500 };
+// Flat terrain extent: the playable bounds plus a ~1 km flat margin (it contains every water polygon);
+// the skirt hills ring it out to the horizon. Follows WORLD_BOUNDS, so a bigger map needs no edit here.
+export const INNER = {
+  minX: WORLD_BOUNDS.minX - 950,
+  maxX: WORLD_BOUNDS.maxX + 1050,
+  minZ: WORLD_BOUNDS.minZ - 950,
+  maxZ: WORLD_BOUNDS.maxZ + 1000,
+};
 const SKIRT = 3600;
 
 /** Union of water polygons that share exact edges (edge cancellation). Returns loops of {x,z}. */

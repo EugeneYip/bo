@@ -221,7 +221,11 @@ export function buildBlocks(g0, { districts, parks, water, landmarks }) {
   const blocks = [];
   const lots = [];
   const fps = landmarks.map((l) => ({ id: l.id, rect: footprintRect(l) }));
-  const inWater = (x, z) => water.some((w) => pointInPoly(x, z, w.poly));
+  // bounding boxes first: with a doubled map most lots are far from any given water or park polygon
+  const wbb = water.map((w) => ({ poly: w.poly, bb: polyBounds(w.poly) }));
+  const inWater = (x, z) => wbb.some(({ poly, bb }) => x >= bb.minX && x <= bb.maxX && z >= bb.minZ && z <= bb.maxZ && pointInPoly(x, z, poly));
+  const pbb = parks.map((p) => ({ p, bb: polyBounds(p.poly) }));
+  const inParkBB = (x, z) => pbb.filter(({ bb }) => x >= bb.minX && x <= bb.maxX && z >= bb.minZ && z <= bb.maxZ).map(({ p }) => p);
 
   for (const f of faces) {
     const { prop, curb } = faceOutlines(g, f);
@@ -249,7 +253,7 @@ export function buildBlocks(g0, { districts, parks, water, landmarks }) {
         if (!pointInPoly(x, z, prop)) continue;
         n++;
         if (inWater(x, z)) nw++;
-        for (const p of parks) if (pointInPoly(x, z, p.poly)) parkHits.set(p, (parkHits.get(p) || 0) + 1);
+        for (const p of inParkBB(x, z)) if (pointInPoly(x, z, p.poly)) parkHits.set(p, (parkHits.get(p) || 0) + 1);
       }
     }
     if (n === 0) {
@@ -280,7 +284,7 @@ export function buildBlocks(g0, { districts, parks, water, landmarks }) {
       blk.kind = 'island';
       continue;
     }
-    blk.lots = subdivide(g, blk, f, prop, d, districts, parks, fps, bridgeEdges, inWater, lots);
+    blk.lots = subdivide(g, blk, f, prop, d, districts, pbb, fps, bridgeEdges, inWater, lots);
   }
   return { blocks, lots, faces };
 }
@@ -300,8 +304,11 @@ function underDeck(poly, bridgeEdges) {
         const n = Math.max(1, Math.ceil(Math.hypot(b.x - a.x, b.z - a.z) / 2));
         for (let k = 0; k <= n; k++) S.push({ x: a.x + (b.x - a.x) * (k / n), z: a.z + (b.z - a.z) * (k / n) });
       }
+      S.bb = polyBounds(S);
       deckSamples.set(be, S);
     }
+    // whole deck out of reach of this lot: skip its samples (most lots are nowhere near a bridge)
+    if (S.bb.minX > bb.maxX + lim || S.bb.maxX < bb.minX - lim || S.bb.minZ > bb.maxZ + lim || S.bb.maxZ < bb.minZ - lim) continue;
     for (const s of S) {
       if (s.x < bb.minX - lim || s.x > bb.maxX + lim || s.z < bb.minZ - lim || s.z > bb.maxZ + lim) continue;
       if (pointInPoly(s.x, s.z, poly)) return true;
@@ -314,7 +321,7 @@ function underDeck(poly, bridgeEdges) {
   return false;
 }
 
-function subdivide(g, blk, f, prop, d0, districts, parks, fps, bridgeEdges, inWater, lots) {
+function subdivide(g, blk, f, prop, d0, districts, pbb, fps, bridgeEdges, inWater, lots) {
   const out = [];
   const rng = new RNG(`block-${Math.round(blk.center.x)}-${Math.round(blk.center.z)}`);
   // frontage order: wider/more important streets first so corner lots face them
@@ -326,7 +333,7 @@ function subdivide(g, blk, f, prop, d0, districts, parks, fps, bridgeEdges, inWa
   hs.sort((a, b) => (rank[g.edges[b.e].type] || 0) - (rank[g.edges[a.e].type] || 0) || g.edges[b.e].length - g.edges[a.e].length);
   const blocked = (q) => {
     if (inWater(q.x, q.z)) return true;
-    for (const p of parks) if (pointInPoly(q.x, q.z, p.poly)) return true;
+    for (const { p, bb } of pbb) if (q.x >= bb.minX && q.x <= bb.maxX && q.z >= bb.minZ && q.z <= bb.maxZ && pointInPoly(q.x, q.z, p.poly)) return true;
     return false;
   };
   for (const h of hs) {
