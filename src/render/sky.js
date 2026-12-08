@@ -706,7 +706,7 @@ export function createSky(ctx) {
     // (half desaturated: a golden sun still leaves the shade fill close to neutral)
     const sl = api.sunColor.r * 0.2126 + api.sunColor.g * 0.7152 + api.sunColor.b * 0.0722;
     const facadeIrr = api.sunColor.clone().lerp(new THREE.Color(sl, sl, sl), 0.5).multiplyScalar(Math.cos(el) * smooth(elDeg, -1, 4) * (1 - W.overcast * 0.85));
-    uniforms.uBounce.value.setRGB(0.33, 0.3, 0.26).multiply(facadeIrr).multiplyScalar(0.22 / Math.PI);
+    uniforms.uBounce.value.setRGB(0.33, 0.3, 0.26).multiply(facadeIrr).multiplyScalar(0.3 / Math.PI); // (shaded streets read flat with less)
 
     // environment regeneration thresholds
     if (force || lastEnv.dir.angleTo(sd) > 0.8 * DEG || Math.abs(lastEnv.night - night) > 0.04 || Math.abs(lastEnv.cover - W.cover) > 0.03 || Math.abs(lastEnv.overcast - W.overcast) > 0.03) {

@@ -1431,7 +1431,10 @@ const LITTER = ['#c8641e', '#c08a2a', '#d9a52a', '#7a4a26', '#a8763a', '#b05a22'
               const sc = 0.6 + hash2(t.seed, k, 23) * 0.9;
               // lying flat (only a slight tilt), any heading
               _q.setFromEuler(_e.set((hash2(t.seed, k, 24) - 0.5) * 0.12, hash2(t.seed, k, 25) * TAU, (hash2(t.seed, k, 26) - 0.5) * 0.12));
-              _m.compose(_v1.set(x, cy + hash2(t.seed, k, 27) * 0.006, z), _q, _v2.set(sc, sc, sc));
+              // (park and mall leaves sit on the ground under each leaf, not at the trunk's base height:
+              // across a raised bed, path or slope they no longer float above the gravel)
+              const ly = street || gut ? cy : groundY(x, z) + 0.02;
+              _m.compose(_v1.set(x, ly + hash2(t.seed, k, 27) * 0.006, z), _q, _v2.set(sc, sc, sc));
               litterIM.setMatrixAt(li, _m);
               // October litter: orange, rust, yellow, brown (never green), nudged toward a warm parent crown
               const v = 0.55 + hash2(t.seed, k, 28) * 0.45;
