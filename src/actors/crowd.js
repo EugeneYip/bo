@@ -92,7 +92,7 @@ export function createCrowdRenderer(scene, lib, maxRows, opts = {}) {
       void main() {
         vP = position.xz * 2.0;
         vec4 mv = modelViewMatrix * instanceMatrix * vec4(position, 1.0);
-        vA = aAlpha * (1.0 - smoothstep(32.0, 60.0, -mv.z));
+        vA = aAlpha * (1.0 - smoothstep(45.0, 85.0, -mv.z));
         gl_Position = projectionMatrix * mv;
       }`,
     fragmentShader: /* glsl */ `

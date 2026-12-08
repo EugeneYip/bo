@@ -94,8 +94,9 @@ export function buildHead(spec, lod = 0) {
   // ---- hair
   const style = spec.hair;
   const top = ellipsoid(0, 0.15 * S, -0.008, 0.068 * S, 0.05 * S, 0.084 * S);
-  const clumpAmp = hero ? 0.0024 : lod === 0 ? 0.0016 : 0;
-  const lockAmp = hero ? 0.0035 : lod === 0 ? 0.0055 : lod === 1 ? 0.0065 : 0;
+  // the hero's hair: combed strand grooves and loose locks deep enough to break the silhouette
+  const clumpAmp = hero ? 0.0042 : lod === 0 ? 0.0016 : 0;
+  const lockAmp = hero ? 0.0055 : lod === 0 ? 0.0055 : lod === 1 ? 0.0065 : 0;
   const locks = (x, y, z) => {
     if (!lockAmp) return 0;
     const n = noise3(x * 34 + 3.1, y * 26, z * 34) * 0.7 + noise3(x * 71, y * 60 + 1.7, z * 71) * 0.3;
@@ -122,10 +123,10 @@ export function buildHead(spec, lod = 0) {
     res.shade = (0.72 + 0.28 * smoothstep(0.0, 0.03, up)) * (0.8 + 0.2 * smoothstep(0.003, 0.012, thick));
   };
   const add = (d, region = REGION.HAIR, mat = MAT.HAIR, extra = {}) => hairLayers.push({ d, region, mat, ...(region === REGION.HAIR && !extra.paint ? { paint: roots } : {}), ...extra });
-  const shortShell = shell(0.009);
+  const shortShell = shell(hero && style === 'quiff' ? 0.013 : 0.009);
   const capMode = style === 'cap' || style === 'beanie';
   if (style === 'short' || style === 'quiff' || capMode) {
-    const quiff = style === 'quiff' ? ellipsoid(0, 0.172 * S, -0.05, 0.05, 0.03, 0.045) : null;
+    const quiff = style === 'quiff' ? (hero ? ellipsoid(0, 0.176 * S, -0.046, 0.056, 0.036, 0.052, 0.25) : ellipsoid(0, 0.172 * S, -0.05, 0.05, 0.03, 0.045)) : null;
     add((x, y, z) => {
       let d = shortShell(x, y, z) + noisy(x, y, z, 0.0018, 140);
       if (quiff) d = smin(d, quiff(x, y, z), 0.03);
