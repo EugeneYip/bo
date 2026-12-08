@@ -144,7 +144,7 @@ export function makeCorridorTest(eps = 0.05) {
 // Room each style needs in front of its lot line for ground-level projections that sit outside
 // the facade plane (plinths, shopfronts, entrance canopies, Federal stoops and bays). Brownstones
 // keep their stoops and bows inside their own front yard.
-const FRONT_NEED = { federal_brick: 1.65, brownstone: 0.12, tenement: 1.0, brick_commercial: 0.35, classic_commercial: 0.35, civic: 0.35, campus: 0.35 };
+export const FRONT_NEED = { federal_brick: 1.65, brownstone: 0.12, tenement: 1.0, brick_commercial: 0.35, classic_commercial: 0.35, civic: 0.35, campus: 0.35 };
 
 /**
  * Shrinks a footprint until it and the strip in front of it are clear of every road corridor:
@@ -246,7 +246,8 @@ function fitToCorridors(f, corridors) {
   return false;
 }
 
-const TOWER_STYLES = new Set(['skyscraper', 'highrise', 'glass_modern', 'midrise_modern']);
+// exported (with FRONT_NEED) for the layout walkable-apron pass, so the two cannot drift apart
+export const TOWER_STYLES = new Set(['skyscraper', 'highrise', 'glass_modern', 'midrise_modern']);
 
 function gapIsClear(clear, l, m, d) {
   const depth = Math.min(l.depth, m.depth);

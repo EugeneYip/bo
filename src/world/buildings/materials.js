@@ -157,7 +157,8 @@ vec3 alb = texA.rgb;
 if (roughStone) {
   // pull the scan's high-frequency contrast toward its own mean tone (dressed stone, not gravel)
   vec3 mA = textureLod(uPhotoA, vec3(tUv, pl), 6.0).rgb;
-  alb = mix(mA, alb, vLayer < 1.5 ? 0.42 : 0.65);
+  float sFar = smoothstep(0.01, 0.05, length(fwidth(tUv)));
+  alb = mix(mA, alb, vLayer < 1.5 ? mix(0.5, 0.22, sFar) : mix(0.55, 0.25, smoothstep(0.006, 0.03, length(fwidth(vUvM)))));
 }
 float bLum = dot(alb, vec3(0.299, 0.587, 0.114));
 alb = mix(alb, vec3(bLum) * 1.35, vMatP.y);
@@ -181,6 +182,28 @@ if (brickL) {
   // per-building brick: each wall was laid from a different kiln run (value and warmth differ)
   float bv = fract(bId * 7.77);
   alb *= mix(vec3(0.84, 0.82, 0.85), vec3(1.1, 1.03, 0.95), bv) * (0.92 + 0.16 * fract(bId * 13.1));
+}
+if (vLayer > 0.5 && vLayer < 1.5) {
+  // dressed ashlar: course and head joints drawn analytically and pixel-filtered, so a wall reads as
+  // large dressed blocks at any distance rather than the scan's fine banding (or a blank wall)
+  float cH = 0.58 + 0.16 * fract(bId * 5.7);
+  float cy = vUvM.y / cH, row = floor(cy);
+  float bx = vUvM.x / (cH * 2.2) + 0.5 * mod(row, 2.0) + 0.3 * bHash(vec2(row, bId * 13.0));
+  float dy = min(fract(cy), 1.0 - fract(cy)), dx = min(fract(bx), 1.0 - fract(bx));
+  float jy = 0.011 / cH, jx = 0.011 / (cH * 2.2);
+  float fy = max(fwidth(cy), 1e-4), fx = max(fwidth(bx), 1e-4);
+  float covY = mix(clamp((jy - dy) / fy + 0.5, 0.0, 1.0), 2.0 * jy, smoothstep(0.5 * jy, 3.0 * jy, fy));
+  float covX = mix(clamp((jx - dx) / fx + 0.5, 0.0, 1.0), 2.0 * jx, smoothstep(0.5 * jx, 3.0 * jx, fx));
+  float bt = bHash(vec2(floor(bx), row) + bId * 17.0);
+  alb *= 1.0 + (bt - 0.5) * 0.14 * (1.0 - smoothstep(0.2, 0.8, max(fx, fy)));
+  alb *= 1.0 - 0.5 * max(covX, covY);
+}
+if (vLayer > 1.5 && vLayer < 2.5) {
+  // granite: each course was cut from its own block, so course-to-course tone drifts and the 4.4 m
+  // repeat of the scan never stacks into an obvious tile up a tall wall
+  float cy = tUv.y * 9.0;
+  float cF = 1.0 - smoothstep(0.3, 0.8, fwidth(cy));
+  alb *= 1.0 + cF * (0.14 * bHash(vec2(floor(cy), bId * 53.0 + floor(vUvM.x / 4.4 + 0.5 * floor(cy)))) - 0.07);
 }
 // macro variation: breaks texture repetition over several metres (fading, patch repairs, soot)
 float macroA = bNoise(vUvM * vec2(0.23, 0.31) + bId * 17.0);
@@ -235,7 +258,17 @@ alb *= 1.0 - uWet * 0.3;
 #endif
 diffuseColor.rgb *= alb;`,
       )
-      .replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.rgb = min(diffuseColor.rgb * 2.0, vec3(0.82));')
+      .replace(
+        '#include <color_fragment>',
+        `#include <color_fragment>
+{
+  // painted and timber trim keeps its hue when it saturates (cream, buff and colored paint used to
+  // clip to the same flat white); masonry keeps the per-channel clamp its tints were tuned for
+  vec3 dc = diffuseColor.rgb * 2.0;
+  bool paintL = abs(vLayer - 4.0) < 0.5 || abs(vLayer - 8.0) < 0.5 || abs(vLayer - 9.0) < 0.5 || abs(vLayer - 13.0) < 0.5;
+  diffuseColor.rgb = paintL ? dc * min(1.0, 0.82 / max(max(dc.r, dc.g), max(dc.b, 1e-4))) : min(dc, vec3(0.82));
+}`,
+      )
       .replace(
         '#include <roughnessmap_fragment>',
         `float roughnessFactor = clamp(texB.b + gA * 0.05, 0.04, 1.0);
@@ -249,7 +282,11 @@ roughnessFactor = mix(roughnessFactor, 0.14, uWet * 0.85);`,
   // brick: stronger relief so raked mortar joints read as grooves in raking light
   // (eased off with distance, where the boosted relief only sparkles)
   if (brickL) mapN.xy *= mix(1.9, 0.9, smoothstep(0.012, 0.05, length(fwidth(vTexUv))));
-  else if (vLayer > 0.5 && vLayer < 2.5) mapN.xy *= mix(0.75, 0.35, smoothstep(0.02, 0.08, length(fwidth(vTexUv))));
+  else if (vLayer > 0.5 && vLayer < 1.5) mapN.xy *= mix(0.75, 0.35, smoothstep(0.02, 0.08, length(fwidth(vTexUv))));
+  // rock-faced granite courses bulge strongly (the scan's normals swing from up to down within each
+  // course): beyond arm's length that relief only reads as horizontal stripes, so it eases off by the
+  // wall's real pixel footprint
+  else if (vLayer > 1.5 && vLayer < 2.5) mapN.xy *= mix(0.45, 0.1, smoothstep(0.006, 0.03, length(fwidth(vUvM))));
   mapN.z = sqrt(max(0.0, 1.0 - dot(mapN.xy, mapN.xy)));
   mat3 btbn = bTangentFrame(-vViewPosition, normal, vTexUv);
   normal = normalize(btbn * mapN);
@@ -258,7 +295,10 @@ roughnessFactor = mix(roughnessFactor, 0.14, uWet * 0.85);`,
       .replace(
         '#include <aomap_fragment>',
         `{
-  float bAO = texA.a * vMatP.z;
+  // the rough stone scans bake deep course grooves into their AO: keep only a trace of it, or every
+  // stone wall reads as horizontal stripes at a distance
+  float sAO = vLayer > 0.5 && vLayer < 2.5 ? mix(1.0, texA.a, 0.3) : texA.a;
+  float bAO = sAO * vMatP.z;
   // contact occlusion where facades meet the sidewalk
   float contact = mix(0.42, 1.0, smoothstep(0.08, 1.25, vWPos.y));
   bAO *= contact;
@@ -296,6 +336,9 @@ export function createLod1DepthMaterial(shared) {
 const WINDOW_FRAG_PARS = /* glsl */ `
 float bldEnvMul = 1.0;
 float bldSpecMul = 1.0;
+// world-space pixel footprint at the interior hit point: fine merchandise, shelf boards and ceiling
+// lights fade to their average once they fall under a pixel or two, so shop rooms never stipple
+float bldShopFp = 0.0;
 varying vec2 vGUv;
 flat varying vec4 vGrid;
 flat varying vec4 vWin;
@@ -349,7 +392,8 @@ vec3 shopWallC(vec2 w, float sv, vec3 base, vec2 sd) {
     float ui = floor(uf), ux = (uf - ui) * uw;
     float g = wh(vec2(ui, 23.0) + sd);
     float topY = 1.9 + 0.4 * wh(vec2(ui, 29.0) + sd);
-    if (g < 0.17 || w.y > topY + 0.05) {
+    // chemists and grocers use nearly every metre of wall for stock
+    if (g < (sv == 5.0 || sv > 10.5 ? 0.09 : 0.17) || w.y > topY + 0.05) {
       float pc = abs(ux - uw * 0.5);
       if (g < 0.05 && pc < 0.42 && w.y < 2.05) return pc > 0.38 || w.y > 2.0 ? base * 0.6 : vec3(0.05, 0.045, 0.04);
       if (g < 0.17 && pc < 0.3 && abs(w.y - 1.5) < 0.38) return pc > 0.27 || abs(w.y - 1.5) > 0.35 ? vec3(0.1) : wallPalette(wh(floor(vec2(ux * 4.0, w.y * 3.0)) + ui + sd)) * 0.75;
@@ -389,6 +433,9 @@ vec3 shopWallC(vec2 w, float sv, vec3 base, vec2 sd) {
         float lens = abs(length(vec2(abs(q.x) - 0.2, q.y) * vec2(1.0, 1.4)) - 0.15);
         if (lens < 0.035 || (abs(q.x) < 0.06 && abs(q.y - 0.03) < 0.015)) col = fi < 0.4 ? vec3(0.05) : (fi < 0.6 ? vec3(0.35, 0.18, 0.08) : vec3(0.55, 0.45, 0.25));
       }
+      // the frames are a few millimetres thick: once a frame spans only a few pixels the shelves
+      // resolve to their average tone, or the rows break up into coloured dots across the glass
+      col = mix(col, vec3(0.74, 0.74, 0.72), smoothstep(0.004, 0.016, bldShopFp));
     }
     if (w.y < 0.9) col = w.y > 0.86 ? vec3(0.75) : vec3(0.93, 0.93, 0.92);
   } else if (sv < 0.5) {
@@ -465,12 +512,17 @@ vec3 shopWallC(vec2 w, float sv, vec3 base, vec2 sd) {
       }
     }
   } else if (sv < 4.5) {
-    col = vec3(0.84, 0.83, 0.8);
-    float pi = floor(w.x / 1.7);
-    float pw = 0.3 + 0.32 * wh(vec2(pi, 2.0) + sd), ph = 0.28 + 0.3 * wh(vec2(pi, 4.0) + sd);
-    vec2 pc = vec2(fract(w.x / 1.7) * 1.7 - 0.85, w.y - 1.55);
-    if (abs(pc.x) < pw && abs(pc.y) < ph && wh(vec2(pi, 6.0) + sd) < 0.85)
-      col = (abs(pc.x) > pw - 0.035 || abs(pc.y) > ph - 0.035) ? vec3(0.08) : wallPalette(wh(floor(pc * 2.5) + pi + sd)) * 0.85;
+    // gallery: warm white walls hung close with large canvases, a dark skirting and a track-light
+    // rail, so the room reads as a gallery rather than a blank grey box
+    col = vec3(0.74, 0.73, 0.7);
+    float gp = 1.35;
+    float pi = floor(w.x / gp);
+    float pw = 0.34 + 0.26 * wh(vec2(pi, 2.0) + sd), ph = 0.32 + 0.34 * wh(vec2(pi, 4.0) + sd);
+    vec2 pc = vec2(fract(w.x / gp) * gp - gp * 0.5, w.y - 1.5);
+    if (abs(pc.x) < pw && abs(pc.y) < ph && wh(vec2(pi, 6.0) + sd) < 0.95)
+      col = (abs(pc.x) > pw - 0.035 || abs(pc.y) > ph - 0.035) ? vec3(0.08) : wallPalette(wh(floor(pc * vec2(2.5, 1.8)) + pi + sd)) * 0.8 + 0.04;
+    if (w.y < 0.1) col = vec3(0.16, 0.15, 0.14);
+    if (abs(w.y - 2.55) < 0.025) col = vec3(0.12);
   } else if (sv < 5.5) {
     col = vec3(0.8, 0.83, 0.85);
     float sh = fract(w.y / 0.32);
@@ -503,6 +555,8 @@ vec3 shopWallC(vec2 w, float sv, vec3 base, vec2 sd) {
     else if (w.y < 0.95) col = (fract(w.x / 0.15) < 0.06 || fract(w.y / 0.15) < 0.06) ? vec3(0.55, 0.55, 0.52) : vec3(0.78, 0.8, 0.78);
     else if (w.y < 1.0) col = vec3(0.9);
   }
+  float ds = (sv == 5.0 || sv == 6.0 || sv == 8.0 || sv > 9.5) ? 0.05 : (sv < 3.5 ? 0.09 : 0.14);
+  col = mix(col, mix(base, vec3(0.3, 0.27, 0.24), 0.6), smoothstep(0.4 * ds, 1.3 * ds, bldShopFp));
   return col;
 }
 vec3 curtainPalette(float t) {
@@ -632,6 +686,13 @@ const WINDOW_FRAG_MAIN = /* glsl */ `
   float roomIdx = floor(cid.x / roomCells);
   float RW = roomCells * cs.x;
   float rx = lp.x + (cid.x - roomIdx * roomCells) * cs.x;
+  // a shop or lobby is far wider than one pane: the glass looks into a wide, deep room, so a
+  // window seen at an angle shows floor, fittings and the far wall instead of a side wall up close
+  if (shop || hall) {
+    float RW2 = max(RW, 7.5);
+    rx += (RW2 - RW) * (0.2 + 0.6 * wh(vec2(seed, 61.0)));
+    RW = RW2;
+  }
   vec2 rid = vec2(roomIdx, cid.y);
   float q0 = wh(rid + sd + 1.3), q1 = wh(rid + sd + 2.9), q2 = wh(rid + sd + 4.1), q3 = wh(rid + sd + 6.7), q4 = wh(rid + sd + 9.9);
   float RH = max(2.4, cs.y - 0.25);
@@ -643,6 +704,7 @@ const WINDOW_FRAG_MAIN = /* glsl */ `
   float tz = D * inv.z;
   float t = min(min(tx, ty), tz);
   vec3 H = P + d * t;
+  bldShopFp = length(fwidth(H));
 
   // ---- lighting state ----
   float litP = fract(vWin2.y);
@@ -668,7 +730,8 @@ const WINDOW_FRAG_MAIN = /* glsl */ `
   // ---- surfaces ----
   vec3 wallC = wallPalette(q0);
   if (office) wallC = vec3(0.78, 0.78, 0.76);
-  if (shop) wallC = (sv > 3.5 && sv < 5.5) || sv > 9.5 ? vec3(0.82, 0.82, 0.8) : wallPalette(fract(seed * 0.37)) * 0.75 + 0.05;
+  // galleries and opticians are white boxes; pharmacies and grocers a duller grey-green behind the fixtures
+  if (shop) wallC = sv == 4.0 || sv == 10.0 ? vec3(0.82, 0.82, 0.8) : sv == 5.0 || sv > 10.5 ? vec3(0.62, 0.65, 0.62) : wallPalette(fract(seed * 0.37)) * 0.75 + 0.05;
   if (hall) wallC = q0 < 0.5 ? vec3(0.56, 0.5, 0.43) : vec3(0.36, 0.33, 0.3);
   vec3 col;
   float isCeil = 0.0;
@@ -679,6 +742,24 @@ const WINDOW_FRAG_MAIN = /* glsl */ `
       if (bw.y < 1.15 && fract(bw.x / 2.4) < 0.9) col = vec3(0.42, 0.44, 0.47);
     } else if (shop) {
       col = shopWallC(bw, sv, wallC, sd);
+      // shelving stands 28 cm out from the wall: a ray dropping onto a row of stock first meets the
+      // top of the board above it, a rising one the underside of the board below (depth, not a mural)
+      if (sv == 5.0 || sv == 6.0 || sv > 10.5) {
+        float sy0 = sv == 6.0 ? 0.1 : (sv == 5.0 ? 0.0 : 0.12), sp = sv == 6.0 ? 0.36 : (sv == 5.0 ? 0.32 : 0.36);
+        float sTop = sv == 5.0 ? 2.0 : 2.25;
+        float uw = sv == 6.0 ? 0.95 : 1.2;
+        float ui = floor(bw.x / uw + 0.37 + wh(sd + 3.3));
+        float topY = 1.9 + 0.4 * wh(vec2(ui, 29.0) + sd);
+        float k = floor((bw.y - sy0) / sp);
+        float sl = d.y / d.z;
+        float yb = sy0 + (k + (sl < 0.0 ? 1.0 : 0.0)) * sp + (sl < 0.0 ? 0.03 : 0.0);
+        float dzB = abs(yb - bw.y) / max(abs(sl), 1e-4);
+        bool unit = wh(vec2(ui, 23.0) + sd) >= (sv == 5.0 || sv > 10.5 ? 0.09 : 0.17);
+        if (unit && dzB < 0.28 && yb > 0.15 && yb < min(topY, sTop)) {
+          vec3 bc = sv == 6.0 ? vec3(0.4, 0.27, 0.15) : vec3(0.78, 0.79, 0.8);
+          col = mix(sl < 0.0 ? bc : bc * 0.3, col, smoothstep(0.03, 0.08, bldShopFp));
+        }
+      }
     } else if (hall) {
       // lobby: stone wall, reception desk, a lit artwork panel
       if (bw.y < 1.1 && abs(bw.x - RW * 0.5) < RW * 0.35) col = bw.y > 1.04 ? vec3(0.7, 0.68, 0.64) : vec3(0.12, 0.1, 0.09);
@@ -762,6 +843,7 @@ const WINDOW_FRAG_MAIN = /* glsl */ `
             float sh = fract(Fp.y / 0.3);
             fc = sh < 0.12 ? vec3(0.85) : wallPalette(wh(floor(vec2(u / (sv == 6.0 ? 0.045 : 0.08), Fp.y / 0.3)) + sd + 7.0 + gi)) * (0.65 - 0.25 * smoothstep(0.6, 1.0, sh)) + (sv == 6.0 ? 0.0 : 0.1);
             if (Fp.y > (sv == 6.0 ? 1.25 : 1.45)) fc = vec3(0.75);
+            fc = mix(fc, vec3(0.42, 0.4, 0.38), smoothstep(0.02, 0.065, bldShopFp));
             hitF = true;
           }
         } else if (sv == 7.0) { // barber chairs
@@ -857,7 +939,7 @@ const WINDOW_FRAG_MAIN = /* glsl */ `
           vec2 fc2 = fract(fq + vec2(0.5 * mod(floor(fq.y), 2.0), 0.0)) - 0.5;
           float fr = length(fc2);
           vec3 fruit = ft < 0.22 ? vec3(0.62, 0.08, 0.06) : ft < 0.42 ? vec3(0.85, 0.42, 0.05) : ft < 0.58 ? vec3(0.85, 0.75, 0.15) : ft < 0.78 ? vec3(0.3, 0.55, 0.12) : vec3(0.32, 0.1, 0.22);
-          dc = fruit * (fr < 0.46 ? 0.75 + 0.6 * (0.46 - fr) : 0.3);
+          dc = fruit * mix(fr < 0.46 ? 0.75 + 0.6 * (0.46 - fr) : 0.3, 0.62, smoothstep(0.035, 0.1, bldShopFp));
           hitD = true;
         }
       } else if (sv == 1.0) { // pastry counter end with a cake stand
@@ -888,9 +970,14 @@ const WINDOW_FRAG_MAIN = /* glsl */ `
     if (office) {
       if (fract(H.x / 2.4) < 0.25 && fract(H.z / 1.8) < 0.35) room += lampC * 2.6;
     } else if (shop) {
-      if (length(fract(H.xz / 1.2) - 0.5) < 0.1) room += lampC * 5.0;
+      // downlight discs, coverage-filtered (they average out to a soft glow far away)
+      float dd = length(fract(H.xz / 1.2) - 0.5) * 1.2;
+      float cov = clamp((0.12 - dd) / max(bldShopFp, 1e-4) + 0.5, 0.0, 1.0);
+      room += lampC * 5.0 * mix(cov, 0.031, smoothstep(0.05, 0.18, bldShopFp));
     } else if (hall) {
-      if (fract(H.x / 1.5) < 0.1 || length(fract(H.xz / 1.5) - 0.5) < 0.12) room += lampC * 2.5;
+      float lx = abs(fract(H.x / 1.5) * 1.5 - 0.075);
+      float cov = clamp((0.075 - lx) / max(bldShopFp, 1e-4) + 0.5, 0.0, 1.0);
+      room += lampC * 2.5 * mix(cov, 0.1, smoothstep(0.04, 0.15, bldShopFp));
     } else if (length(H.xz - lampP.xz) < 0.22) room += lampC * 5.0;
   }
   // TV flicker in some dark rooms at night
@@ -945,7 +1032,7 @@ const WINDOW_FRAG_MAIN = /* glsl */ `
   interior /= 1.0 + 0.35 * max(interior.r, max(interior.g, interior.b)); // keep lit rooms from clipping to white
   // a shop seen from the bright street by day is a dim room behind the reflections
   // (lit lobbies too: a room lit at a few hundred lux reads dark against a sunlit street)
-  if (shop || hall) interior *= mix(0.42, 1.0, smoothstep(0.1, 0.5, uNight));
+  if (shop || hall) interior *= mix(shop ? 0.32 : 0.38, 1.0, smoothstep(0.1, 0.5, uNight));
 
   // ---- glass reflection ----
   // per-pane normal jitter (old crown glass is wavy, curtain-wall panels are slightly out of plane)
@@ -974,22 +1061,29 @@ const WINDOW_FRAG_MAIN = /* glsl */ `
     float hgt = vWPos.y + tanUp * Dw;
     float colId = floor(along / 9.0);
     float ch = wh(vec2(colId, 3.1));
-    float Hop = max(vWin2.x, 6.0) * (0.55 + 0.9 * ch);
-    float aw = fwidth(along) + fwidth(hgt);
-    float wk = (1.0 - farN) * (1.0 - smoothstep(0.6, 2.5, aw));
+    // a grazing ray sweeps many metres of the far wall per pixel along the street, but hardly any up
+    // it: past the point where the buildings and window columns blur together, they resolve to their
+    // average while the floors keep reading as bands of dark window rows (as a street seen at a glance)
+    float awA = fwidth(along), awH = fwidth(hgt);
+    float bBlur = smoothstep(2.0, 8.0, awA), cBlur = smoothstep(0.5, 2.0, awA);
+    float Hop = max(vWin2.x, 6.0) * mix(0.55 + 0.9 * ch, 1.0, bBlur);
+    float wk = (1.0 - farN) * (1.0 - smoothstep(0.5, 1.6, awH)) * (1.0 - 0.45 * cBlur);
     if (hgt < Hop) {
       vec3 fac = ch < 0.4 ? vec3(0.3, 0.16, 0.11) : (ch < 0.72 ? vec3(0.52, 0.47, 0.41) : vec3(0.22, 0.27, 0.32));
+      fac = mix(fac, vec3(0.35, 0.29, 0.26), bBlur);
       vec3 facN = mix(vec3(dot(fac, vec3(0.333))), fac, 0.45);
       vec2 fu = vec2(along / (2.2 + 0.8 * ch), hgt / 3.4);
-      float wpat = step(0.45, fract(fu.x)) * step(0.35, fract(fu.y));
-      float wpk = (shop ? 0.4 : 0.55) * wk;
+      float wRow = step(0.35, fract(fu.y));
+      float wpat = mix(step(0.45, fract(fu.x)), 0.55, cBlur) * wRow;
+      float wpk = (shop ? 0.5 : 0.55) * wk;
       vec3 b = facN * (0.12 + 0.75 * uDayLight) * mix(1.0, 0.4, wpat * wpk);
-      b += wpat * wpk * uNight * vec3(1.0, 0.7, 0.4) * 0.6 * step(0.62, wh(floor(fu) + colId));
+      b += wpat * wpk * uNight * vec3(1.0, 0.7, 0.4) * 0.6 * mix(step(0.62, wh(floor(fu) + colId)), 0.38, cBlur);
       if (hgt < 4.2) {
         // ground floor across the street: dark shop glass, signboards and the odd awning
         float sk = wh(vec2(floor(along / 4.5 + 0.5 * ch), 5.3));
         vec3 sf = hgt > 3.2 ? wallPalette(sk) * 0.45 : (sk < 0.3 ? wallPalette(fract(sk * 7.0)) * 0.3 : vec3(0.05, 0.055, 0.06) + 0.05 * uDayLight);
-        b = mix(b, sf * (0.35 + 0.65 * uDayLight), 0.85 * wk);
+        sf = mix(sf, hgt > 3.2 ? vec3(0.2, 0.17, 0.15) : vec3(0.09, 0.085, 0.085) + 0.04 * uDayLight, cBlur);
+        b = mix(b, sf * (0.35 + 0.65 * uDayLight), 0.85 * (1.0 - farN) * (1.0 - smoothstep(0.5, 1.6, awH)));
       }
       refl = mix(envC, b, smoothstep(Hop, Hop - 1.5, hgt) * 0.9);
     }
@@ -1000,7 +1094,7 @@ const WINDOW_FRAG_MAIN = /* glsl */ `
   float cosT = clamp(-dot(V, Np), 0.0, 1.0);
   // coated curtain-wall glass reflects far more than plain sash glass (reflective tints most), and a
   // distant tower integrates sky and cloud over many panes, so it reads lighter still
-  float F0 = office ? ((tintIdx < 1.5 || tintIdx > 3.5) ? 0.22 : 0.15) + 0.08 * farN : (shop ? 0.13 : 0.065);
+  float F0 = office ? ((tintIdx < 1.5 || tintIdx > 3.5) ? 0.22 : 0.15) + 0.08 * farN : (shop ? 0.18 : 0.065);
   vec3 gtint = vec3(1.0);
   if (office) {
     if (tintIdx < 0.5) gtint = vec3(0.55, 0.68, 0.72);
@@ -1014,7 +1108,7 @@ const WINDOW_FRAG_MAIN = /* glsl */ `
   float revealOcc = mix(0.55, 1.0, smoothstep(1.0, 0.82, wuv.y));
   Fr = min(1.0, Fr * 1.15);
   if (!office) {
-    Fr = min(Fr, shop ? 0.8 : 0.6);
+    Fr = min(Fr, 0.6);
     // dust and wiping marks make the reflection uneven across a pane
     if (shop) Fr *= 0.85 + 0.3 * wn(wp * vec2(1.4, 0.9) + sd) * (1.0 - farN);
     float gv = wh(cid + sd + 63.1);

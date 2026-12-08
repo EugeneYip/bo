@@ -35,7 +35,7 @@ export const PHOTO_LAYERS = 4;
 export const isBrick = (layer) => layer === 0 || layer === 16 || layer === 17 || layer === 18;
 
 /** metres covered by one texture repeat, per layer (normalized-UV layers use 1). */
-export const LAYER_METRES = [0.85, 2.0, 3.0, 3.6, 2, 1.5, 2.2, 4, 1, 1, 3, 0.8, 2.5, 1.2, 1.6, 1, 1.8, 1.65, 1.15];
+export const LAYER_METRES = [0.85, 2.0, 4.4, 3.6, 2, 1.5, 2.2, 4, 1, 1, 3, 0.8, 2.5, 1.2, 1.6, 1, 1.8, 1.65, 1.15];
 
 const PHOTO = [
   { id: 'red_brick_03', desat: 0, mean: null },

@@ -37,7 +37,8 @@ export async function createBuildings(ctx, onProgress = () => {}) {
   // --- textures (start async loads first) ---
   const photoP = loadPhotoArrays(tier === 'low' ? 512 : 1024, q.anisotropy || 4);
   const proc = makeProcArrays(tier === 'low' ? 256 : 512, q.anisotropy || 4);
-  const atlas = createSignAtlas(tier === 'low' ? 1024 : 2048, q.anisotropy || 4);
+  // signs are read at grazing angles down the street: full anisotropic filtering keeps them sharp
+  const atlas = createSignAtlas(tier === 'low' ? 1024 : 2048, Math.max(8, q.anisotropy || 4) * 2);
   onProgress(0.1);
 
   // --- plans ---

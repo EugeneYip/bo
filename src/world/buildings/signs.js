@@ -122,10 +122,13 @@ function drawFascia(g, x, y, W, H, name, sub, scheme, k, mode = 'full') {
     g.fillStyle = grd;
     g.fillRect(0, 0, W, H);
   }
-  // border
+  // border (on a neon cabinet only a thin unlit tube: a full-strength accent frame read as a glowing
+  // cyan rectangle around the lettering)
   g.strokeStyle = accent;
-  g.lineWidth = Math.max(2, H * 0.03);
+  g.lineWidth = Math.max(2, H * (style === 'neon' ? 0.016 : 0.03));
+  if (style === 'neon') g.globalAlpha = 0.45;
   g.strokeRect(H * 0.06, H * 0.06, W - H * 0.12, H - H * 0.12);
+  g.globalAlpha = 1;
   if (style === 'gold') {
     g.lineWidth = 1;
     g.strokeRect(H * 0.11, H * 0.11, W - H * 0.22, H - H * 0.22);
@@ -425,7 +428,8 @@ export function createSignAtlas(size = 2048, anisotropy = 8) {
     const x = (i % 4) * 512, y = Math.floor(i / 4) * 128;
     // sign construction: raised letters (gilded and brass boards, some flat ones), internally lit
     // cabinets (neon and some flat ones), or a plain painted board
-    const st = scheme[4] === 'gold' || scheme[4] === 'brass' ? 'raised' : scheme[4] === 'neon' ? 'lit' : scheme[4] === 'flat' ? ['lit', 'raised', 'flat'][i % 3] : 'flat';
+    // (painted boards alternate with raised lettering, so few signs read as a flat decal)
+    const st = scheme[4] === 'gold' || scheme[4] === 'brass' ? 'raised' : scheme[4] === 'neon' ? 'lit' : scheme[4] === 'flat' ? ['lit', 'raised', 'raised'][i % 3] : i % 2 ? 'raised' : 'flat';
     drawFascia(g, x + 4, y + 4, 504, 120, name, sub, scheme, rng.next(), st === 'raised' ? 'shadow' : 'full');
     const lx = (i % 5) * 384, ly = 2048 + Math.floor(i / 5) * 96;
     g.save();

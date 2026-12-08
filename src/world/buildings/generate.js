@@ -180,13 +180,20 @@ function planRowhouse(p, rng, d, brown) {
     p.litP = 0.62;
   } else {
     p.yard = 0;
+    // each house in a row was built (or refaced) on its own: window proportions, lintels and trim
+    // differ from door to door, so a block never repeats a single module (storey heights are left
+    // alone: a house's height decides whether it clears the landmark sightlines)
+    const vh = (k) => hash2(p.index, k, 29);
+    const hK = 0.9 + 0.2 * vh(1);
+    const upL = vh(3) < 0.32 ? 'key' : 'flat';
     const g = rng.float(3.2, 3.5);
     fl.push({ y0: 0, y1: g, row: { sill: 1.0, h: 1.75, pattern: 3, lintel: 'flat' } });
     let y = g;
     for (let i = 1; i < floorsN; i++) {
       const top = i === floorsN - 1;
       const h = i === 1 ? rng.float(3.3, 3.6) : top ? 2.8 : 3.1;
-      fl.push({ y0: y, y1: y + h, row: { sill: i === 1 ? 0.55 : 0.75, h: i === 1 ? 2.25 : top ? 1.45 : 1.8, pattern: 3, lintel: 'flat' } });
+      const wh = Math.min(h - 0.95, (i === 1 ? 2.25 : top ? 1.45 : 1.8) * hK);
+      fl.push({ y0: y, y1: y + h, row: { sill: i === 1 ? 0.55 : 0.75 - (wh - (i === 1 ? 2.25 : top ? 1.45 : 1.8)) * 0.5, h: wh, pattern: 3, lintel: i === 1 && vh(4) < 0.2 ? 'hood' : upL } });
       y += h;
     }
     p.floors = fl;
@@ -194,7 +201,10 @@ function planRowhouse(p, rng, d, brown) {
     p.H = y + 0.45;
     p.wall = pickBrick(rng, 0.1);
     p.stone = mat(L.GRANITE, rng.pick(GRANITE), { grime: 0.4 });
-    p.trim = mat(L.PAINT, PAINT.white, { grime: 0.25 });
+    {
+      const tv = hash2(p.index, 5, 29);
+      p.trim = tv < 0.62 ? mat(L.PAINT, PAINT.white, { grime: 0.25 }) : tv < 0.84 ? mat(L.PAINT, PAINT.cream, { grime: 0.3 }) : tv < 0.93 ? mat(L.PAINT, PAINT.black, { grime: 0.2 }) : p.stone;
+    }
     p.frame = rng.weighted([[FRAME.white, 4], [FRAME.black, 2], [FRAME.cream, 1]]);
     p.roof = rng.weighted([['flat', 4], ['gable', 3], ['mansard', 1]]);
     p.bow = rng.bool(0.18) && !twoBay ? { type: 'bow', proj: rng.float(0.9, 1.2), top: fl.length - 1 } : null;
@@ -514,8 +524,9 @@ function railing(f, F, x0, x1, y, z, h, m, spacing = 0.13) {
   const len = x1 - x0;
   f.box(F, x0, x1, y + h - 0.045, y + h, z - 0.025, z + 0.025, m, 63);
   f.box(F, x0, x1, y + 0.08, y + 0.11, z - 0.015, z + 0.015, m, 1 | 2 | 4 | 16 | 32);
-  const n = Math.max(2, Math.round(len / (FINE ? spacing : 1.4)));
-  const t = FINE ? 0.011 : 0.02;
+  // balusters a little sparser and stouter than life: 2 cm bars shimmer once they fall under a pixel
+  const n = Math.max(2, Math.round(len / (FINE ? spacing * 1.2 : 1.4)));
+  const t = FINE ? 0.015 : 0.02;
   for (let i = 0; i <= n; i++) {
     const x = x0 + (len * i) / n;
     f.box(F, x - t, x + t, y, y + h - 0.045, z - t, z + t, m, 1 | 2 | 16 | 32);
@@ -525,10 +536,10 @@ function railing(f, F, x0, x1, y, z, h, m, spacing = 0.13) {
 function railingZ(f, F, x, za, zb, y, h, m, spacing = 0.13) {
   const z0 = Math.min(za, zb), z1 = Math.max(za, zb);
   f.box(F, x - 0.025, x + 0.025, y + h - 0.045, y + h, z0, z1, m, 63);
-  const n = Math.max(1, Math.round((z1 - z0) / (FINE ? spacing : 1.4)));
+  const n = Math.max(1, Math.round((z1 - z0) / (FINE ? spacing * 1.2 : 1.4)));
   for (let i = 0; i <= n; i++) {
     const z = z0 + ((z1 - z0) * i) / n;
-    f.box(F, x - 0.011, x + 0.011, y, y + h - 0.045, z - 0.011, z + 0.011, m, 1 | 2 | 16 | 32);
+    f.box(F, x - 0.015, x + 0.015, y, y + h - 0.045, z - 0.015, z + 0.015, m, 1 | 2 | 16 | 32);
   }
 }
 
@@ -635,7 +646,7 @@ function facadeGrid(E, p, F, s) {
 
 function windowUnit(E, p, F, s, row, fi, bayI, xa, xb, wy0, wy1, y0, y1, wallR) {
   const f = E.f;
-  const rd = s.reveal ?? 0.16;
+  const rd = s.reveal ?? 0.22;
   const arch = row.arch ? 1 : 0;
   const ww = xb - xa;
   let springY = wy1;
@@ -730,22 +741,25 @@ function windowBoxPlants(E, p, F, xa, xb, wy0, salt) {
   // planting scheme: mixed flowers, geraniums, clipped boxwood, trailing ivy, or grasses
   const kind = Math.floor(h(0) * 5);
   const mh = 0.04 + h(5) * 0.06;
-  f.box(F, xa - 0.03, xb + 0.03, wy0 - 0.04, wy0 + mh, 0.02, 0.29, E.foliage, 1 | 2 | 4 | 16);
+  // box planting reads olive and shaded, not the lime of a sunlit lawn
+  const leafMid = mat(L.FOLIAGE, T(0.72, 0.68, 0.62), { grime: 0 });
+  f.box(F, xa - 0.03, xb + 0.03, wy0 - 0.04, wy0 + mh, 0.02, 0.29, leafMid, 1 | 2 | 4 | 16);
   const pal = kind === 1 ? [FLOWERS[h(1) < 0.6 ? 0 : 1], FLOWERS[h(2) < 0.7 ? 0 : 5]] : [FLOWERS[Math.floor(h(1) * FLOWERS.length)], FLOWERS[Math.floor(h(2) * FLOWERS.length)]];
-  const leafDark = mat(L.FOLIAGE, T(0.42, 0.52, 0.38), { grime: 0 });
+  const leafDark = mat(L.FOLIAGE, T(0.5, 0.42, 0.44), { grime: 0 });
   if (!FINE) {
     if (kind === 2) f.box(F, xa, xb, wy0, wy0 + 0.2, 0.03, 0.27, leafDark, 1 | 2 | 4 | 16);
     else f.box(F, xa, xb, wy0 + 0.02, wy0 + 0.12 + mh, 0.04, 0.27, mat(L.PAINT, pal[0], { grime: 0 }), 1 | 2 | 4 | 16);
     return;
   }
   if (kind === 2) {
-    // clipped boxwood balls or a hedge block
+    // clipped boxwood balls or a hedge block: a rounded, slightly bulging section (no flat-topped
+    // slab), each ball its own height (same triangle count as the two stacked boxes it replaces)
     const nB = h(6) < 0.5 ? Math.max(2, Math.round((xb - xa) / 0.32)) : 1;
     for (let k = 0; k < nB; k++) {
       const a = xa + ((xb - xa) * k) / nB + 0.03, b = xa + ((xb - xa) * (k + 1)) / nB - 0.03;
-      const hh = nB === 1 ? 0.2 : Math.min(0.26, b - a);
-      f.box(F, a, b, wy0, wy0 + hh * 0.75, 0.03, 0.27, leafDark, 1 | 2 | 16 | 32);
-      f.box(F, a + 0.025, b - 0.025, wy0 + hh * 0.75, wy0 + hh, 0.05, 0.25, leafDark, 1 | 2 | 4 | 16 | 32);
+      const hh = (nB === 1 ? 0.2 : Math.min(0.26, b - a)) * (0.85 + 0.3 * h(20 + k));
+      const y0 = wy0;
+      f.profile(F, a, b, [[0.275, y0], [0.29, y0 + hh * 0.5], [0.25, y0 + hh * 0.86], [0.16, y0 + hh], [0.07, y0 + hh * 0.9], [0.03, y0 + hh * 0.55]], leafDark);
     }
     return;
   }
@@ -769,11 +783,16 @@ function windowBoxPlants(E, p, F, xa, xb, wy0, salt) {
   }
   // trailing ivy / geranium strands over the box front
   const strands = kind === 3 ? 5 + Math.floor(h(3) * 3) : kind === 4 ? 0 : Math.floor(h(3) * 4) + (h(4) < 0.5 ? 0 : 1);
+  // each strand is a slim vine that narrows to a point and kinks once on the way down (a broad
+  // hanging sheet read as a green slab from the sidewalk)
   for (let k = 0; k < strands; k++) {
     const sx = xa + 0.08 + h(90 + k) * (xb - xa - 0.16);
-    const sw = 0.05 + h(110 + k) * 0.08;
+    const sw = 0.025 + h(110 + k) * 0.035;
     const len = (kind === 3 ? 0.5 : 0.25) + h(130 + k) * 0.55;
-    f.quadL(F, [[sx - sw, wy0 - 0.08 - len, 0.29], [sx + sw, wy0 - 0.08 - len * 0.8, 0.29], [sx + sw * 0.8, wy0 + 0.02, 0.31], [sx - sw * 0.8, wy0 + 0.02, 0.31]], [0, 0.3, 0.95], leafDark, [0, 0, 1, 0, 1, 1, 0, 1]);
+    const kx = sx + (h(150 + k) - 0.5) * 0.12, ky = wy0 - 0.06 - len * 0.5, tx = kx + (h(170 + k) - 0.5) * 0.1, ty = wy0 - 0.08 - len;
+    const zt = 0.3 + h(190 + k) * 0.015;
+    f.quadL(F, [[kx - sw * 0.7, ky, zt - 0.01], [kx + sw * 0.7, ky, zt - 0.01], [sx + sw, wy0 + 0.02, zt + 0.01], [sx - sw, wy0 + 0.02, zt + 0.01]], [0, 0.3, 0.95], leafDark, [0, 0, 1, 0, 1, 0.5, 0, 0.5]);
+    f.triL(F, [[tx, ty, zt - 0.02], [kx + sw * 0.7, ky, zt - 0.01], [kx - sw * 0.7, ky, zt - 0.01]], [0, 0.3, 0.95], leafDark, [0.5, 0, 1, 0.5, 0, 0.5]);
   }
 }
 
@@ -845,7 +864,7 @@ function storefront(E, p, F, xa, xb, y0, y1, opt) {
   const fasciaB = y1 - (0.8 + kh(1) * 0.3), fasciaT = y1 - 0.12;
   const glassT = fasciaB;
   const bulk = 0.3 + kh(2) * 0.42;
-  const recess = 0.1 + kh(3) * 0.2;
+  const recess = 0.16 + kh(3) * 0.24;
   const glazing = [7, 6, 0, 4, 7][Math.floor(kh(4) * 5)];
   const bulkM = kh(5) < 0.45 ? withAO(trim, 0.9) : kh(5) < 0.75 ? mat(L.GRANITE, GRANITE[Math.floor(kh(6) * 4)], { grime: 0.35 }) : mat(L.POLISHED, T(0.25, 0.22, 0.2), { grime: 0.2 });
   // unsigned storefronts: some sit empty (for lease), the rest pick any interior
@@ -884,7 +903,20 @@ function storefront(E, p, F, xa, xb, y0, y1, opt) {
   }
   // fascia board + cap molding
   f.box(F, xa, xb, fasciaB, fasciaT, 0, 0.1, trim, 8 | 16);
-  f.profile(F, xa - 0.05, xb + 0.05, [[0, 0], [0.16, 0], [0.18, 0.06], [0.22, 0.08], [0.22, 0.14], [0, 0.14]].map(([z, y]) => [z, y + fasciaT - 0.02]), trim);
+  if (FINE && w > 2.2) {
+    // a bolection molding frames the fascia panel, so the board reads as joinery with a shadow line
+    // rather than a flat painted band
+    const mt = 0.045, mz = 0.135, ia = xa + pw + 0.06, ib = xb - pw - 0.06, ja = fasciaB + 0.08, jb = fasciaT - 0.1;
+    if (ib - ia > 0.6 && jb - ja > 0.3) {
+      const mm = withAO(trim, 0.92);
+      f.box(F, ia, ib, ja, ja + mt, 0.1, mz, mm, 1 | 2 | 4 | 8 | 16);
+      f.box(F, ia, ib, jb - mt, jb, 0.1, mz, mm, 1 | 2 | 4 | 8 | 16);
+      f.box(F, ia, ia + mt, ja + mt, jb - mt, 0.1, mz, mm, 1 | 2 | 16);
+      f.box(F, ib - mt, ib, ja + mt, jb - mt, 0.1, mz, mm, 1 | 2 | 16);
+    }
+  }
+  // a real shop cornice: bed molding, cove and a 30 cm drip that throws a shadow line over the fascia
+  f.profile(F, xa - 0.06, xb + 0.06, [[0, 0], [0.07, 0], [0.09, 0.04], [0.15, 0.07], [0.19, 0.11], [0.3, 0.14], [0.3, 0.2], [0, 0.2]].map(([z, y]) => [z, y + fasciaT - 0.08]), trim);
   f.rect(F, xa, xb, fasciaT + 0.12, y1, 0, opt.wall, p.uo);
   // sign
   if (opt.sign >= 0) {
@@ -1089,7 +1121,7 @@ function emitRowhouse(p, E) {
     trim: p.trim,
     frame: frameColor,
     kind: KIND.res,
-    reveal: brown ? 0.3 : 0.24,
+    reveal: brown ? 0.35 : 0.3,
     uo: p.uo,
     shutters: shutterMat,
     boxes: p.boxes,
@@ -1575,15 +1607,20 @@ function emitStoop(E, p, F, doorCx, doorW) {
       f.box(F, bedA, bedB, 0.03, 0.28, 0.6, yard - 0.4, mat(L.GRANITE, GRANITE[0], { grime: 0.5 }), 1 | 2 | 4 | 16 | 32);
       // mulch bed with low ground cover
       f.box(F, bedA + 0.08, bedB - 0.08, 0.28, 0.31, 0.68, yard - 0.48, mat(L.TAR, T(0.55, 0.4, 0.3), { grime: 0.3 }), 4);
-      // lumpy shrubs: clusters of offset blocks in two greens, plus a flowering perennial clump
+      // lumpy shrubs: clusters of rounded clipped mounds in two olive greens (close up) or offset
+      // blocks (mid distance), plus a flowering perennial clump
       const r = new RNG(p.seed * 77);
-      const leafA = mat(L.FOLIAGE, T(0.55, 0.66, 0.5), { grime: 0 }), leafB = mat(L.FOLIAGE, T(0.75, 0.82, 0.6), { grime: 0 });
+      const leafA = mat(L.FOLIAGE, T(0.62, 0.48, 0.55), { grime: 0 }), leafB = mat(L.FOLIAGE, T(0.8, 0.6, 0.62), { grime: 0 });
       const nS = Math.max(1, Math.round((bedB - bedA) / 1.1));
       for (let k = 0; k < nS; k++) {
         const cx = bedA + 0.45 + ((k + 0.5) / nS) * (bedB - bedA - 0.9) + r.float(-0.15, 0.15), cz = r.float(1.0, Math.max(1.05, yard - 0.9)), s = r.float(0.28, 0.45);
         for (let j = 0; j < (FINE ? 4 : 2); j++) {
           const ox = r.float(-0.5, 0.5) * s, oz = r.float(-0.5, 0.5) * s, ss = s * r.float(0.5, 0.8), hh = s * r.float(1.0, 1.9);
-          f.box(F, cx + ox - ss, cx + ox + ss, 0.3, 0.3 + hh, cz + oz - ss, cz + oz + ss, j % 2 ? leafB : leafA, 1 | 2 | 4 | 16 | 32);
+          if (FINE && j === 3) continue; // three rounded mounds (about the triangles of four blocks) read fuller
+          if (FINE) {
+            const z0 = cz + oz - ss, z1 = cz + oz + ss, y0 = 0.3;
+            f.profile(F, cx + ox - ss, cx + ox + ss, [[z1, y0], [z1 + 0.05 * ss, y0 + hh * 0.55], [(z0 + z1) / 2, y0 + hh], [z0 - 0.05 * ss, y0 + hh * 0.55], [z0, y0]], j % 2 ? leafB : leafA);
+          } else f.box(F, cx + ox - ss, cx + ox + ss, 0.3, 0.3 + hh, cz + oz - ss, cz + oz + ss, j % 2 ? leafB : leafA, 1 | 2 | 4 | 16 | 32);
         }
       }
       if (r.bool(0.6) && FINE) {
@@ -1772,7 +1809,7 @@ function emitBlock(p, E) {
     trim: p.trim,
     frame: p.frame,
     kind: officeKind,
-    reveal: p.concrete ? 0.45 : p.classic ? 0.24 : 0.18,
+    reveal: p.concrete ? 0.5 : p.classic ? 0.4 : 0.28,
     uo: p.uo,
     floors,
     custom: [],
