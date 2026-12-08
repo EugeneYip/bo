@@ -58,22 +58,36 @@ export function createParked(ctx, vs) {
   const keepClear = [];
   for (const v of Object.values(VIEWS)) {
     if (v.player) keepClear.push([v.player.x, v.player.z, 6.5]);
-    if (v.vehicle) keepClear.push([v.vehicle.x, v.vehicle.z, 7.5]);
-    if (v.camera) keepClear.push([v.camera.pos[0], v.camera.pos[2], 4.5]);
+    if (v.vehicle) keepClear.push([v.vehicle.x, v.vehicle.z, 6.3]);
+    if (v.camera) keepClear.push([v.camera.pos[0], v.camera.pos[2], 3.0]);
   }
   const nearView = (x, z) => keepClear.some(([vx, vz, r]) => Math.abs(vx - x) < r && Math.abs(vz - z) < r && Math.hypot(vx - x, vz - z) < r);
-  // any fixed camera (views, probes), set up live: circles on the lens and beside it, where a wide lens
-  // stretches a car at the frame edge into an apparent diagonal, and along the line to a close subject
+  // any fixed camera (views, probes), set up live: the lens footprint itself, and the line of sight to a
+  // close subject (a car parked across it would hide the subject); the rest of the kerb stays parked up
   const lensPts = [];
   let lensKey = '';
+  const SQUASH = 0.012;
+  const wrapA = (a) => Math.atan2(Math.sin(a), Math.cos(a));
+  const reseat = (car) => {
+    const sl = car.slot;
+    sl.x = sl.x0;
+    sl.z = sl.z0;
+    sl.yaw = sl.yaw0;
+    car.x = sl.x;
+    car.z = sl.z;
+    car.yaw = sl.yaw;
+    car.y = car.groundY = (world.groundHeight ? world.groundHeight(sl.x, sl.z) : 0) - SQUASH;
+    if (car.body) car.body.teleport(car.x, car.y, car.z, car.yaw);
+    car.updateMatrixFromPose();
+  };
   const inLens = (x, z, L) => lensPts.some(([lx, lz, r]) => Math.hypot(x - lx, z - lz) < r + L * 0.45);
   const setLens = (ov) => {
     lensPts.length = 0;
     if (!ov || !ov.pos) return;
     const [px, , pz] = ov.pos, t = ov.target || ov.pos;
     const td = Math.hypot(t[0] - px, t[2] - pz), fx = td ? (t[0] - px) / td : 0, fz = td ? (t[2] - pz) / td : 0;
-    lensPts.push([px, pz, 3.5], [px + fx * 4, pz + fz * 4, 5]);
-    if (td < 30) for (let s = 7; s <= td + 2; s += 2.5) lensPts.push([px + fx * s, pz + fz * s, 1.6]);
+    lensPts.push([px, pz, 2.5]);
+    if (td < 30) for (let s = 3.5; s <= td - 1; s += 2) lensPts.push([px + fx * s, pz + fz * s, 0.9]);
   };
   const overlaps = (x, z, L) => {
     const cx = Math.floor(x / CELL), cz = Math.floor(z / CELL);
@@ -97,7 +111,7 @@ export function createParked(ctx, vs) {
     const avoid = prev.map((q) => q.key);
     const pk = pickPaint(rng, type, avoid);
     prev = [{ type, key: pk.key }, ...prev].slice(0, 2);
-    const slot = { x, z, yaw, type, paint: pk.paint, plate: (rng.int(0, 7), vs.nextPlate()), dirt: rng.float(0, 0.5), car: null, gone: false };
+    const slot = { x, z, yaw, x0: x, z0: z, yaw0: yaw, type, paint: pk.paint, plate: (rng.int(0, 7), vs.nextPlate()), dirt: rng.float(0, 0.5), car: null, gone: false };
     slots.push(slot);
     const key = `${Math.floor(x / CELL)},${Math.floor(z / CELL)}`;
     if (!grid.has(key)) grid.set(key, []);
@@ -178,7 +192,20 @@ export function createParked(ctx, vs) {
           // right of the edge direction is (-tz, tx)
           const x = a.x + (b.x - a.x) * u + -tz * lat * side, z = a.z + (b.z - a.z) * u + tx * lat * side;
           const occupied = rng.bool(oneSide ? 0.78 : 0.66);
-          if (occupied && okSpot(x, z, tx, tz, L)) {
+          // the kerb must run straight under the whole car: a slot astride a polyline bend would sit
+          // at an angle to the kerb it visibly parks against
+          let straight = true;
+          {
+            const tan = (q) => {
+              let i = 1;
+              while (i < pts.length - 1 && cum[i] < q) i++;
+              const l = cum[i] - cum[i - 1] || 1;
+              return [(pts[i].x - pts[i - 1].x) / l, (pts[i].z - pts[i - 1].z) / l];
+            };
+            const ta = tan(s - L * 0.55), tb = tan(s + L * 0.55);
+            straight = ta[0] * tb[0] + ta[1] * tb[1] > 0.9965 && ta[0] * tx + ta[1] * tz > 0.9965;
+          }
+          if (occupied && straight && okSpot(x, z, tx, tz, L)) {
             const yaw = Math.atan2(-tx * heading, -tz * heading) + rng.float(-0.025, 0.025);
             addSlot(x, z, yaw, type);
           }
@@ -246,11 +273,13 @@ export function createParked(ctx, vs) {
     } else car = vs.makeCar(slot.type, { paint: slot.paint, plate: slot.plate, dirt: slot.dirt });
     // parked cars dissolve in / out (dithered) over the outer band of their range instead of popping
     car.fadeNear = R;
+    car.fadeIn = 0;
     car.role = 'parked';
     car.slot = slot;
     car.x = slot.x;
     car.z = slot.z;
-    car.y = world.groundHeight ? world.groundHeight(slot.x, slot.z) : 0;
+    // tyres settle ~1 cm into their contact patch: never a sliver of light under a wheel
+    car.y = (world.groundHeight ? world.groundHeight(slot.x, slot.z) : 0) - SQUASH;
     car.yaw = slot.yaw;
     car.groundY = car.y;
     car.light[3] = 16; // engine off
@@ -261,10 +290,7 @@ export function createParked(ctx, vs) {
   function despawn(car) {
     const slot = car.slot;
     if (car.body) {
-      const t = car.body.body.translation();
-      slot.x = t.x;
-      slot.z = t.z;
-      slot.yaw = car.yaw;
+      // a car the player shoved is re-parked while nobody is around: the slot keeps its kerb pose
       vs.unregisterBody(car);
       car.body.dispose();
       car.body = null;
@@ -304,14 +330,16 @@ export function createParked(ctx, vs) {
       const f = ov ? { x: ov.pos[0], z: ov.pos[2] } : vs.current || (ctx.player?.active ? ctx.player.position : null) || ctx.focus || ctx.engine.camera.position;
       const jumped = !lastF || Math.hypot(f.x - lastF.x, f.z - lastF.z) > 60;
       const lk = ov && ov.pos ? ov.pos.join(',') + (ov.target ? '>' + ov.target.join(',') : '') : '';
+      let cut = jumped;
       if (lk !== lensKey) {
         // the camera was just set up: the frame is new, so clearing its lens is never a visible pop
+        cut = true;
         lensKey = lk;
         setLens(ov);
         if (lensPts.length) for (const car of [...live]) if (inLens(car.x, car.z, car.spec.L)) despawn(car);
       }
       lastF = { x: f.x, z: f.z };
-      if (timer > 0 && !force && !jumped) return;
+      if (timer > 0 && !force && !cut) return;
       timer = 0.35;
       // the live quality setting caps the kerb fill; trafficCount 0 (tests, drive checks) means no
       // ambient cars at all, so the kerbs are emptied too
@@ -380,13 +408,16 @@ export function createParked(ctx, vs) {
           vs.registerBody(car);
           if (mode === 'parked') car.body.body.sleep();
         } else if (d > R_PHYS + 20 && car.body) {
-          const t = car.body.body.translation();
-          car.slot.x = t.x;
-          car.slot.z = t.z;
-          car.slot.yaw = car.yaw;
           vs.unregisterBody(car);
           car.body.dispose();
           car.body = null;
+        }
+        // knocked askew (the player's bumper, a traffic car's corner): once it is out of sight and
+        // nothing is touching it, it is back square at the kerb (a view cut re-seats it at once)
+        const sl = car.slot;
+        if (sl && (Math.abs(wrapA(car.yaw - sl.yaw0)) > 0.05 || Math.hypot(car.x - sl.x0, car.z - sl.z0) > 0.35)) {
+          const pd = pc ? Math.hypot(pc.x - car.x, pc.z - car.z) : 1e9;
+          if (cut || (pd > car.spec.L + 6 && (!vs.visibleAt || !vs.visibleAt(car.x, car.z, car.spec.L)))) reseat(car);
         }
       }
     },
