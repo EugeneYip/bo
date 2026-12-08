@@ -224,7 +224,7 @@ vec4 traceSSR(vec3 wpos, vec3 R) {
 			vec4 cb = uProj * vec4(b, 1.0);
 			vec2 hit = cb.xy / cb.w * 0.5 + 0.5;
 			vec2 e = smoothstep(0.0, 0.08, hit) * smoothstep(vec2(1.0), vec2(0.92, 0.78), hit);
-			float conf = e.x * e.y * (1.0 - smoothstep(0.5, 1.0, float(i) / float(SSR_STEPS)));
+			float conf = e.x * e.y * (1.0 - 0.5 * smoothstep(0.7, 1.0, float(i) / float(SSR_STEPS)));
 			gSsrHit = hit;
 			return vec4(texture2D(tScene, hit).rgb, conf);
 		}
@@ -580,7 +580,7 @@ export function createWater(ctx) {
       tWaves: { value: getWaveNormalTexture() },
       tNoise: { value: getNoiseTexture() },
       tShore: { value: shore.tex },
-      tEnv: { value: ctx.sky.envCube },
+      tEnv: { value: ctx.sky.reflCube || ctx.sky.envCube },
       uRes: { value: new THREE.Vector2(1, 1) },
       uNear: { value: 0.1 },
       uFar: { value: 4000 },

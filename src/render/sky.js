@@ -240,6 +240,14 @@ export function createSky(ctx) {
   const cubeRT = new THREE.WebGLCubeRenderTarget(128, { type: THREE.HalfFloatType, generateMipmaps: false });
   const cubeCam = new THREE.CubeCamera(1, 1000, cubeRT);
   envScene.add(cubeCam);
+  // the sky as the eye sees it (no sun disc) for the water's mirror reflections: the lighting
+  // capture is graded for fill (clipped aureole, desaturated, dimmed clouds) and made the water
+  // reflect a duller sky than the one above it (murky foreground, pale ghosts of the skyline)
+  const reflScene = new THREE.Scene();
+  const reflDome = new THREE.Mesh(new THREE.SphereGeometry(100, 32, 16), createSkyMaterial(uniforms, false, true));
+  reflDome.frustumCulled = false;
+  reflScene.add(reflDome);
+  const reflRT = new THREE.WebGLCubeRenderTarget(128, { type: THREE.HalfFloatType, generateMipmaps: false });
   const pmrem = new THREE.PMREMGenerator(renderer);
   let pmremRT = null;
 
@@ -336,6 +344,8 @@ export function createSky(ctx) {
     },
     /** unblurred sky cube (HalfFloat) for mirror-like reflections (water) */
     envCube: cubeRT.texture,
+    /** the visible sky (no sun disc), unblurred, for the water's reflections */
+    reflCube: reflRT.texture,
     setTime(h) {
       api.hours = ((h % 24) + 24) % 24;
       apply(true);
@@ -378,6 +388,9 @@ export function createSky(ctx) {
       if (farSun) scene.remove(farSun, farSun.target);
       lut.dispose();
       cubeRT.dispose();
+      reflRT.dispose();
+      reflDome.geometry.dispose();
+      reflDome.material.dispose();
       pmremRT?.dispose();
       pmrem.dispose();
       dome.geometry.dispose();
@@ -766,6 +779,8 @@ export function createSky(ctx) {
       renderer.xr.enabled = false;
       renderer.setRenderTarget(cubeRT, envStage, 0);
       renderer.render(envScene, cubeCam.children[envStage]);
+      renderer.setRenderTarget(reflRT, envStage, 0);
+      renderer.render(reflScene, cubeCam.children[envStage]);
       renderer.setRenderTarget(rt, face, mip);
       renderer.xr.enabled = xr;
       envStage++;
@@ -781,6 +796,17 @@ export function createSky(ctx) {
     const prevAuto = renderer.shadowMap.autoUpdate;
     renderer.shadowMap.autoUpdate = false;
     cubeCam.update(renderer, envScene);
+    {
+      const rt = renderer.getRenderTarget(), face = renderer.getActiveCubeFace(), mip = renderer.getActiveMipmapLevel();
+      const xr = renderer.xr.enabled;
+      renderer.xr.enabled = false;
+      for (let i = 0; i < 6; i++) {
+        renderer.setRenderTarget(reflRT, i, 0);
+        renderer.render(reflScene, cubeCam.children[i]);
+      }
+      renderer.setRenderTarget(rt, face, mip);
+      renderer.xr.enabled = xr;
+    }
     pmremRT = pmrem.fromCubemap(cubeRT.texture, pmremRT);
     renderer.shadowMap.autoUpdate = prevAuto;
     scene.environment = pmremRT.texture;

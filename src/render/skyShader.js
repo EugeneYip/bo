@@ -420,7 +420,7 @@ vec4 photoClouds(vec3 dir, float cosSun) {
 	vec3 col = uCloudAmb * (0.45 + 0.35 * L) + uCloudSun * 0.62 * L * (0.25 + 0.75 * L);
 	float fwd = max(cosSun, 0.0);
 	// silver lining: thin margins glow when the sun is close behind them
-	col += uCloudSun * (pow(fwd, 6.0) * 0.9 + pow(fwd, 40.0) * 2.5) * (1.0 - smoothstep(0.25, 0.9, t.a)) * 0.8;
+	col += uCloudSun * (pow(fwd, 14.0) * 0.6 + pow(fwd, 60.0) * 2.0) * (1.0 - smoothstep(0.2, 0.8, t.a)) * smoothstep(0.02, 0.2, t.a) * 0.7;
 	// a low sun lights the clouds near it from below, warm
 	float lowS = 1.0 - smoothstep(0.04, 0.3, uSunDir.y);
 	col += uCloudSun * 0.55 * pow(fwd, 3.0) * lowS * (0.4 + 0.6 * L);
@@ -514,14 +514,19 @@ void main() {
 	// sun disc with limb darkening + tight aureole
 	float sunR = 0.01;
 	float sd = acos(clamp(cosSun, -1.0, 1.0));
-	float disc = smoothstep(sunR * 1.2, sunR * 0.6, sd);
+	#ifdef REFL_MODE
+	const float discK = 0.0; // (the reflection sky for the water: it draws its own sun glitter)
+	#else
+	const float discK = 1.0;
+	#endif
+	float disc = smoothstep(sunR * 1.2, sunR * 0.6, sd) * discK;
 	float limb = sqrt(max(0.0, 1.0 - (sd / sunR) * (sd / sunR)));
 	col += uSunDisc * disc * (0.45 + 0.55 * limb) * (1.0 - uOvercast);
-	col += uSunDisc * 0.006 * exp(-sd * 90.0) * (1.0 - uOvercast);
+	col += uSunDisc * 0.006 * exp(-sd * 90.0) * (1.0 - uOvercast) * discK;
 	// glare around the disc: a bright core that blooms and a wide glow (a low sun in haze is a
 	// blazing patch of sky, not a small hard disc)
 	float lowG = 1.0 - smoothstep(0.05, 0.35, uSunDir.y);
-	col += uSunDisc * (0.0012 + 0.0042 * lowG) * exp(-sd * 34.0) * (1.0 - uOvercast);
+	col += uSunDisc * (0.0012 + 0.0042 * lowG) * exp(-sd * 34.0) * (1.0 - uOvercast) * discK;
 	// soft halo: the sky brightens broadly around the sun (forward scattering by haze)
 	col += uSunDisc * ((0.0012 + 0.0016 * lowG) * exp(-sd * 13.0) + 0.00012 * exp(-sd * 4.5)) * (1.0 - uOvercast * 0.7);
 	// stars
@@ -596,13 +601,13 @@ void main() {
 	gl_FragColor = vec4(max(col, vec3(0.0)), 1.0);
 }`;
 
-export function createSkyMaterial(uniforms, envMode = false) {
+export function createSkyMaterial(uniforms, envMode = false, reflMode = false) {
   return new THREE.ShaderMaterial({
-    name: envMode ? 'wfb-sky-env' : 'wfb-sky',
+    name: envMode ? 'wfb-sky-env' : reflMode ? 'wfb-sky-refl' : 'wfb-sky',
     uniforms,
     vertexShader: VERT,
     fragmentShader: FRAG,
-    defines: envMode ? { ENV_MODE: 1 } : {},
+    defines: envMode ? { ENV_MODE: 1 } : reflMode ? { REFL_MODE: 1 } : {},
     side: THREE.BackSide,
     depthWrite: false,
     depthTest: !envMode,

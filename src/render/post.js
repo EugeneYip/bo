@@ -98,7 +98,7 @@ void mainImage(const in vec4 inputColor, const in vec2 uv, out vec4 outputColor)
 	c = mix(c, c * c * (3.0 - 2.0 * c), uCurve);
 	// toe lift: shadow detail opens up (deep shade under trees) while true black stays black
 	// (a cool lift: open shade is lit by the blue sky, so it opens up cool, never brown)
-	c += 0.42 * c * pow(1.0 - c, vec3(5.0)) * vec3(0.92, 1.0, 1.14);
+	c += 0.36 * c * pow(1.0 - c, vec3(5.0)) * vec3(0.92, 1.0, 1.14);
 	// highlight shoulder: sunlit pale surfaces roll off instead of clipping to flat tan
 	c = c - 0.3 * max(c - 0.76, 0.0) * max(c - 0.76, 0.0) / 0.24;
 	// hue care: sickly yellow-greens toward a deeper olive, autumn reds less neon
