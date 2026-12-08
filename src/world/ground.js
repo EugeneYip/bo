@@ -514,14 +514,18 @@ export function buildGround({ bat, blocks, parks, water, raisedAt, quality, ramp
             info.footbridges.push({ pts: run(pts), ys: idx.map((k) => ys[k] + lift), hw, surface: 'wood' });
           } else {
             addRows(bat.get('path', mid.x, mid.z), [
-              run(L).map((q, n) => ({ x: q.x, y: ys[idx[n]] + lift, z: q.z, u: cum[idx[n]] / TILE.path, v: 0 })),
-              run(R).map((q, n) => ({ x: q.x, y: ys[idx[n]] + lift, z: q.z, u: cum[idx[n]] / TILE.path, v: path.w / TILE.path })),
+              // v centred on the axis (4 at the centre line): the path shader lays its wheel tracks from it
+              run(L).map((q, n) => ({ x: q.x, y: ys[idx[n]] + lift, z: q.z, u: cum[idx[n]] / TILE.path, v: 4 - hw / TILE.path })),
+              run(R).map((q, n) => ({ x: q.x, y: ys[idx[n]] + lift, z: q.z, u: cum[idx[n]] / TILE.path, v: 4 + hw / TILE.path })),
             ]);
             const eb = bat.get('curb', mid.x, mid.z);
             edging(eb, run(L), idx.map((k) => ys[k]), -1);
             edging(eb, run(R), idx.map((k) => ys[k]), 1);
-            bleedStrip(bat, offsetPolylineMiter(run(L), -0.18, 2), idx.map((k) => ys[k]), -1, 0.5, 0.4);
-            bleedStrip(bat, offsetPolylineMiter(run(R), 0.18, 2), idx.map((k) => ys[k]), 1, 0.5, 0.4);
+            // trodden, soil-showing turf along the edging: a soft blend from the path into the lawn
+            bleedStrip(bat, offsetPolylineMiter(run(L), -0.18, 2), idx.map((k) => ys[k]), -1, 0.85, 0.5);
+            bleedStrip(bat, offsetPolylineMiter(run(R), 0.18, 2), idx.map((k) => ys[k]), 1, 0.85, 0.5);
+            leafScatter(bat, run(L), idx.map((k) => ys[k]), -1, `pp-l-${p.id}-${i0}`, { every: [4, 11], off: 0.45, w: 0.55, l: 1.0, p: 0.55 });
+            leafScatter(bat, run(R), idx.map((k) => ys[k]), 1, `pp-r-${p.id}-${i0}`, { every: [4, 11], off: 0.45, w: 0.55, l: 1.0, p: 0.55 });
             // soiled margins and drifted leaves along both edges of the dust
             const ysl = idx.map((k) => ys[k] + lift);
             bleedStrip(bat, run(L), ysl, 1, 0.4, 0.34, true);

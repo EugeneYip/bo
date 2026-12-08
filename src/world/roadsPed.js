@@ -234,7 +234,9 @@ export function buildSlots(g, streetInfo, bridgeInfo, { districtAt, isWater, blo
         if (put('tree', p.x, p.z, p.rot, 2.0, { edge: e.id, pit: true, empty })) {
           const f = edgeFrame(e, s);
           decalRect(bat.get('decal:under', p.x, p.z, 'decal'), { x: p.x, z: p.z, y: CURB + 0.003, tx: f.tx, tz: f.tz, nx: f.nx, nz: f.nz }, 0, 0, 2.6, 2.6, DECAL.stain, [1, 1, 1, 0.45], 1, hash2(e.id, Math.round(s), 58) * 6.28);
-          decalRect(bat.get('decal:over', p.x, p.z, 'decal'), { x: p.x, z: p.z, y: CURB + 0.004, tx: f.tx, tz: f.tz, nx: f.nx, nz: f.nz }, 0, 0, 1.4, 1.4, GRATE_DISTRICTS.has(did) && !empty ? DECAL.grate : DECAL.treepit, [1, 1, 1, 1]);
+          // every grate its own quarter turn, mirror and iron tone (fresh black to rust-brown)
+          const gq = Math.floor(hash2(e.id, Math.round(s * 5), 64) * 4), gt = 0.78 + hash2(e.id, Math.round(s * 5), 65) * 0.3, gr = hash2(e.id, Math.round(s * 5), 66);
+          decalRect(bat.get('decal:over', p.x, p.z, 'decal'), { x: p.x, z: p.z, y: CURB + 0.004, tx: f.tx, tz: f.tz, nx: f.nx, nz: f.nz }, 0, 0, 1.4 * (gr < 0.5 ? 1 : -1), 1.4, GRATE_DISTRICTS.has(did) && !empty ? DECAL.grate : DECAL.treepit, [gt * (1 + gr * 0.12), gt, gt * (1 - gr * 0.16), 1], 1, (gq * Math.PI) / 2);
           if (!empty) {
             // leaves banked against the curb in the gutter pan beside the tree, drifted to the curb side
             for (const k of [hash2(e.id, Math.round(s * 3), 60) < 0.5 ? -1 : 1]) {
@@ -242,7 +244,8 @@ export function buildSlots(g, streetInfo, bridgeInfo, { districtAt, isWater, blo
               if (sg < ends0 + 1 || sg > ends1 - 1) continue;
               const fg = edgeFrame(e, sg);
               const lg = 1.3 + hash2(e.id, Math.round(sg * 5), 62) * 1.3;
-              decalRect(bat.get('decal:over', fg.x, fg.z, 'decal'), { ...fg, y: 0.007 }, st.side * (st.hw - 0.24), 0, 0.46 * st.side, lg, DECAL.leaves, [1, 1, 1, 0.9], 1, (hash2(e.id, Math.round(sg), 63) - 0.5) * 0.08);
+              const lt = 0.76 + hash2(e.id, Math.round(sg * 3), 67) * 0.3, lh = hash2(e.id, Math.round(sg * 3), 68);
+              decalRect(bat.get('decal:over', fg.x, fg.z, 'decal'), { ...fg, y: 0.007 }, st.side * (st.hw - 0.24), 0, 0.46 * st.side, lg, DECAL.leaves, [lt * (0.96 + lh * 0.12), lt * (0.86 + lh * 0.14), lt * (0.74 + (1 - lh) * 0.24), 0.9], 1, (hash2(e.id, Math.round(sg), 63) - 0.5) * 0.08);
             }
           }
           // cast-iron frame (grated pits only), then a soldier-course (brick walks) or granite surround
@@ -454,7 +457,7 @@ export function buildFreedomTrail(ped, stops, bat) {
   // bronze medallions every ~30 m.
   const W = 0.27;
   const red = [0.34, 0.085, 0.065, 0.78]; // worn red paint across the carriageway
-  let sAcc = 0, nextMed = 12;
+  let sAcc = 0, nextMed = 6;
   const brickRun = (pts) => {
     if (pts.length < 2) return;
     const L = offsetPolylineMiter(pts, -W / 2, 2), R = offsetPolylineMiter(pts, W / 2, 2);
@@ -475,7 +478,7 @@ export function buildFreedomTrail(ped, stops, bat) {
       const dx = b.x - a.x, dz = b.z - a.z, l = Math.hypot(dx, dz) || 1;
       const f = { x: a.x + dx * t, z: a.z + dz * t, y: (a.y ?? CURB) + 0.016, tx: dx / l, tz: dz / l, nx: -dz / l, nz: dx / l };
       decalRect(bat.get('decal:over', f.x, f.z, 'decal'), f, 0, 0, 0.3, 0.3, DECAL.medallion, [1, 1, 1, 1]);
-      nextMed += 30;
+      nextMed += 18;
     }
     sAcc += cum[cum.length - 1];
   };
