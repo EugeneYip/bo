@@ -1,4 +1,6 @@
 import * as THREE from 'three';
+import { equestrian, pedestal } from './statues.js';
+import { onStreet } from '../roads.js';
 
 // Old North Church (1723): Georgian brick nave with round-headed windows and a brick tower carrying
 // the white multi-tier wooden steeple (~58 m). Local facade +z faces Salem Street.
@@ -7,11 +9,11 @@ import * as THREE from 'three';
 
 const TWR = 7.4; // tower width
 
-export default function build(b) {
+export default function build(b, def, ctx) {
   const L = b.lib;
   // weathered 1723 brick: browner, less saturated, sooty, with strong mortar relief
   const brick = L.variant('brickOld', 'on_brick', { rgb: [0.96, 0.86, 0.8], sat: 0.64, macro: 0.44, grime: 0.58, normalScale: 1.5, rough: 0.94, flood: { color: 0xffd7a6, intensity: 0.9, y0: 0, y1: 26, top: 0.3 } });
-  const white = L.variant('whitePaint', 'on_white', { grime: 0.06, flood: { color: 0xfff2dc, intensity: 1.4, y0: 20, y1: 60, top: 0.8 } });
+  const white = L.variant('whitePaint', 'on_white', { grime: 0.2, macro: 0.06, flood: { color: 0xfff2dc, intensity: 1.4, y0: 20, y1: 60, top: 0.8 } });
   L.define('on_void', { color: 0x16130f, rough: 0.95, ao: false });
   L.variant('slate', 'on_slate', { color: 0x8e959d, scale: 1.7, normalScale: 1.7, macro: 0.3, grime: 0.3 });
   L.define('on_lead', { color: 0x5d6266, metal: 0.35, rough: 0.55, macro: 0.2 });
@@ -91,6 +93,9 @@ export default function build(b) {
         }
         // white string courses
         for (const y of [6.2, 12.6, 18.6]) b.box(TW + 0.3, 0.3, 0.25, white, { y0: y, z: 0.05, tier: 'mid' });
+        for (const hl of holes) if (!hl.door) b.stain(hl.w + 0.6, 2.4, { x: hl.x, y: hl.y - 0.1, z: 0.012, k: 0.5 });
+        for (const y of [6.2, 12.6, 18.6]) b.stain(TW, 1.6, { y, z: 0.012, k: 0.25 });
+        b.stain(TW, 4.5, { y: TH - 0.3, z: 0.012, k: 0.75 });
       });
     });
   }
@@ -154,10 +159,16 @@ export default function build(b) {
     b.lathe([[1.8, 0], [1.95, 0.15], [1.95, 0.4], [1.75, 0.55]], white, { y: y4, seg: 8 });
     b.cyl(0.08, 2.2, 'gold', { y0: y4 + 14.4, seg: 6 });
     b.sphere(0.32, 'gold', { y: y4 + 15.3 });
-    b.box(1.6, 0.55, 0.06, 'gold', { y: y4 + 16.2, x: 0.55 });
-    b.add(new THREE.ConeGeometry(0.16, 0.5, 4).rotateZ(Math.PI / 2), 'gold', { y: y4 + 16.2, x: -0.45 });
-    b.box(1.5, 0.05, 0.05, 'gold', { y: y4 + 15.75 });
-    b.box(0.05, 0.05, 1.5, 'gold', { y: y4 + 15.75 });
+    {
+      const pen = new THREE.Shape();
+      pen.moveTo(0, 0.45).lineTo(2.3, 0.62).lineTo(1.85, 0).lineTo(2.3, -0.62).lineTo(0, -0.45).lineTo(0, 0.45);
+      b.extrude(pen, 0.06, 'gold', { x: 0.12, y: y4 + 16.4, z: 0.03 });
+      b.add(new THREE.ConeGeometry(0.22, 0.6, 4).rotateZ(Math.PI / 2), 'gold', { y: y4 + 16.4, x: -0.35 });
+      b.cyl(0.05, 2.9, 'gold', { y: y4 + 16.4, x: 0.9, rz: Math.PI / 2, seg: 6 });
+      b.box(2.2, 0.06, 0.06, 'gold', { y: y4 + 15.8 });
+      b.box(0.06, 0.06, 2.2, 'gold', { y: y4 + 15.8 });
+      for (const [x, z] of [[1.1, 0], [-1.1, 0], [0, 1.1], [0, -1.1]]) b.sphere(0.09, 'gold', { x, y: y4 + 15.83, z, seg: 8, rings: 6 });
+    }
   });
   // ---------------------------------------------------------------- churchyard (keeps the nave in view)
   // north-east: memorial garden (brick paths, lawn beds, clipped box hedges) behind a low brick wall
@@ -194,7 +205,7 @@ export default function build(b) {
     b.solid(wd, 1.9, 0.4, { x: xm, z: 15.0 });
     b.solid(0.4, 2.2, 32, { x: xb - sd * 0.2, z: -1 });
   }
-  reveremall(b, brick);
+  reveremall(b, brick, def, ctx);
   return { lod: { near: 120, mid: 700, cull: 2400 } };
 }
 
@@ -238,16 +249,17 @@ function belfry(b, white, s, h, y0, ow, oh, sill) {
     b.at({ ry: (k * Math.PI) / 2 }, () => {
       b.at({ y: y0, z: s / 2 }, () => {
         const holes = [{ x: 0, y: sill, w: ow, h: oh, arch: true }];
-        b.wall(s, h, 0.4, holes, white);
+        b.wall(s, h, 0.6, holes, white);
         b.glaze(holes.map((o) => ({ ...o, open: true })), null, { trim: white });
-        b.pane(arch(ow, oh), 'on_void', { y: sill, z: -0.42 });
+        b.pane(arch(ow, oh), 'on_void', { y: sill, z: -0.62 });
+        b.aoStrip(ow, 1.2, { y: sill + oh, z: -0.58, k: 0.6 });
         // louvre slats, tilted, clipped to the arch
         const r = ow / 2, spring = sill + oh - r;
         b.inTier('mid', () => {
-          for (let y = sill + 0.18; y < sill + oh - 0.12; y += 0.3) {
+          for (let y = sill + 0.18; y < sill + oh - 0.12; y += 0.26) {
             const w = y <= spring ? ow : 2 * Math.sqrt(Math.max(0, r * r - (y - spring) ** 2));
             if (w < 0.2) continue;
-            b.box(w - 0.04, 0.04, 0.2, white, { y, z: -0.2, rx: -0.5, tint: 0x8a8781 });
+            b.box(w - 0.04, 0.07, 0.3, white, { y, z: -0.32, rx: -0.55, tint: 0xb9b5ac });
           }
         });
         b.box(ow + 0.3, 0.14, 0.32, white, { y0: sill - 0.14, z: 0.05 });
@@ -273,14 +285,58 @@ function urn(b, mat, x, y, z, k) {
  * granite-banded paving with a sett walk on the axis, tree pits for the linden rows (planted by
  * vegetation from def.plant), benches facing the walk, acorn lamps, and a bronze equestrian statue
  * on a granite pedestal at the Fleet Street end, riding toward the church. */
-function reveremall(b, brick) {
+function reveremall(b, brick, def, ctx) {
   const L = b.lib;
-  L.define('on_bronze', { color: 0x3f4b3e, metal: 0.65, rough: 0.48, macro: 0.3, grime: 0.35 });
-  L.define('on_acorn', { color: 0xf2ead8, emissive: 0xffd9a0, emIntensity: 2.4, emDay: 0.05, rough: 0.3 });
+  L.define('on_bronze', { color: 0x3a3226, metal: 0.75, rough: 0.36, noise: 1.0, macro: 0.15, envBoost: 1.3, patina: { color: 0x5d9a83, amount: 0.8 } });
+  L.define('on_tablet', { color: 0x3b3a2c, metal: 0.7, rough: 0.42, macro: 0.1, patina: { color: 0x5d9a83, amount: 0.55 } });
+  L.define('on_pedestal', { color: 0xbab5aa, rough: 0.6, noise: 0.6, macro: 0.12, grime: 0.35 });
+  L.define('on_acorn', { color: 0xbdb8ab, emissive: 0xffd9a0, emIntensity: 2.4, emDay: 0, rough: 0.18, metal: 0.15 });
   const AZ = 3; // axis
   // paving: sett walk on the axis, granite cross bands, edging
-  b.box(33, 0.06, 3.6, 'cobble', { x: 47.5, y0: 0.16, z: AZ });
-  for (const e of [-1, 1]) b.box(33, 0.09, 0.3, 'granite', { x: 47.5, y0: 0.16, z: AZ + e * 1.95, tier: 'mid' });
+  // light warm granite setts (the stock cobble reads as a dark runner against the brick)
+  L.define('on_setts', { pbr: 'cobblestone_floor_04', scale: 2.4, color: 0xffffff, rough: 0.9, macro: 0.18 });
+  b.box(33, 0.06, 3.6, 'on_setts', { x: 47.5, y0: 0.16, z: AZ, tint: 0xf6e4d2 });
+  for (const e of [-1, 1]) b.box(33, 0.08, 0.42, 'granite', { x: 47.5, y0: 0.16, z: AZ + e * 2.0, tier: 'mid', tint: 0xd8cfc4 });
+  // brick side walls on the Mall's long edges (the park outline in local metres): granite coping,
+  // piers every ~6.5 m and framed bronze tablets facing the Mall
+  // the park outline runs into the street at its corners: trim each wall end back until it clears
+  // the paved width (carriageway + sidewalk) of every street by 0.8 m
+  const g = ctx?.world?.roadGraph;
+  const cr = Math.cos(def?.rot ?? 0), sr = Math.sin(def?.rot ?? 0);
+  const paved = (x, z) => !!(g && def?.pos) && onStreet(g, def.pos.x + x * cr + z * sr, def.pos.z - x * sr + z * cr, 0.8);
+  const mallWall = (ax0, az0, bx0, bz0) => {
+    const L0 = Math.hypot(bx0 - ax0, bz0 - az0), ux = (bx0 - ax0) / L0, uz = (bz0 - az0) / L0;
+    let t0 = 0, t1 = L0;
+    while (t0 < L0 * 0.4 && paved(ax0 + ux * t0, az0 + uz * t0)) t0 += 0.5;
+    while (t1 > L0 * 0.6 && paved(ax0 + ux * t1, az0 + uz * t1)) t1 -= 0.5;
+    const ax = ax0 + ux * t0, az = az0 + uz * t0, bx = ax0 + ux * t1, bz = az0 + uz * t1;
+    const dx = bx - ax, dz = bz - az, len = Math.hypot(dx, dz);
+    const ry = Math.atan2(-dz, dx);
+    const nx = Math.sin(ry), nz = Math.cos(ry);
+    const sd = Math.sign((47 - (ax + bx) / 2) * nx + (AZ - (az + bz) / 2) * nz) || 1;
+    b.at({ x: (ax + bx) / 2 + nx * sd * 0.3, y: 0.16, z: (az + bz) / 2 + nz * sd * 0.3, ry }, () => {
+      b.box(len, 2.3, 0.42, brick, {});
+      b.box(len + 0.1, 0.12, 0.58, 'granite', { y0: 2.3 });
+      b.solid(len, 2.6, 0.6, { y0: -0.16 });
+      b.stain(len, 1.4, { y: 2.29, z: sd * 0.215, ry: sd > 0 ? 0 : Math.PI, k: 0.5 });
+      const np = Math.max(2, Math.round(len / 6.5));
+      for (let i = 0; i <= np; i++) {
+        const x = -len / 2 + (len * i) / np;
+        b.box(0.72, 2.62, 0.62, brick, { x });
+        b.box(0.88, 0.14, 0.76, 'granite', { x, y0: 2.62 });
+        if (i < np) {
+          const tx = x + len / np / 2;
+          b.at({ x: tx, y: 1.45, z: sd * 0.215, ry: sd > 0 ? 0 : Math.PI }, () => {
+            b.box(0.95, 1.2, 0.05, 'on_tablet', {});
+            b.box(0.8, 1.05, 0.02, 'on_tablet', { z: 0.03, tint: 0x8a8a8a });
+            for (let k = 0; k < 5; k++) b.box(k === 0 ? 0.5 : 0.66, 0.03, 0.012, 'on_tablet', { y: 0.32 - k * 0.15, z: 0.045, tint: 0xd0d0d0, tier: 'near' });
+          });
+        }
+      }
+    });
+  };
+  mallWall(40.2, -15.2, 66.4, -1.8);
+  mallWall(36.7, 20.9, 61.4, 14.5);
   for (let x = 33; x <= 62; x += 6.5) b.box(0.55, 0.07, 22, 'granite', { x, y0: 0.16, z: AZ + 1, tier: 'mid' });
   // tree pits (granite curbs + iron grates) behind the bench rows
   for (const tz of [AZ - 9, AZ + 9]) {
@@ -310,53 +366,13 @@ function reveremall(b, brick) {
       }
     }
   });
-  // equestrian statue: granite pedestal + bronze horse and rider (generic form), turned three-quarters
-  // toward Fleet Street so the walking silhouette reads from the street end of the Mall
-  const SX = 58.5, SZ = AZ - 4.9;
-  b.collider(SX, 1.8, SZ, 2.7, 1.8, 2.95);
-  b.at({ x: SX, y: 0, z: SZ, ry: -0.95 }, () => {
-    b.box(5.2, 0.45, 2.9, 'granite', { y0: 0.16 });
-    b.box(4.6, 0.3, 2.4, 'granite', { y0: 0.61 });
-    b.box(4.1, 2.2, 1.9, 'graniteWarm', { y0: 0.91 });
-    b.box(4.36, 0.12, 2.16, 'granite', { y0: 2.99 });
-    b.box(4.5, 0.32, 2.3, 'granite', { y0: 3.11 });
-    b.aoStrip(4.1, 0.1, { y: 2.94, z: 0.952, k: 0.62 });
-    for (const e of [-1, 1]) b.box(1.6, 0.7, 0.03, 'on_bronze', { y: 2.0, z: e * 0.96 });
-    b.at({ y: 3.43, ry: Math.PI / 2, s: 1.18 }, () => horseAndRider(b, 'on_bronze'));
-  });
-}
-
-/** Bronze horse (walking, near fore raised) and rider, built from capsules. Faces local +z. */
-function horseAndRider(b, m) {
-  const cap = (r, len, o) => b.add(new THREE.CapsuleGeometry(r, len, 4, 10), m, o);
-  b.inTier('mid', () => {
-    const H = 1.72; // height of the body axis
-    cap(0.42, 1.4, { y: H, rx: Math.PI / 2, sx: 0.88 }); // barrel
-    b.add(new THREE.SphereGeometry(0.5, 12, 10), m, { y: H + 0.06, z: -0.85, sx: 0.92 }); // hindquarters
-    b.add(new THREE.SphereGeometry(0.47, 12, 10), m, { y: H + 0.05, z: 0.8, sx: 0.82 }); // chest
-    b.add(new THREE.SphereGeometry(0.34, 10, 8), m, { y: H + 0.28, z: 0.98, sx: 0.85 }); // base of the neck
-    cap(0.22, 0.72, { y: H + 0.6, z: 1.18, rx: 0.64 }); // neck, rising forward
-    cap(0.13, 0.42, { y: H + 0.72, z: 1.64, rx: 2.5 }); // head, nose down from the poll
-    b.add(new THREE.SphereGeometry(0.15, 10, 8), m, { y: H + 0.86, z: 1.53, sx: 0.8 }); // jaw
-    for (const sx of [-1, 1]) b.add(new THREE.ConeGeometry(0.04, 0.14, 5), m, { x: sx * 0.06, y: H + 1.07, z: 1.43, rx: -0.3 });
-    b.box(0.08, 0.66, 0.12, m, { y: H + 0.74, z: 0.99, rx: 0.64 }); // mane crest
-    b.add(new THREE.ConeGeometry(0.13, 1.0, 6), m, { y: H - 0.2, z: -1.36, rx: -2.75 }); // tail
-    // legs: hind pair planted, off fore planted, near fore raised and bent
-    for (const [lx, lz] of [[-0.22, -0.88], [0.22, -0.72]]) {
-      cap(0.1, 0.62, { x: lx, y: H - 0.58, z: lz - 0.04, rx: -0.12 }); // gaskin
-      cap(0.072, 0.62, { x: lx, y: H - 1.25, z: lz, rx: 0.05 }); // cannon
-    }
-    cap(0.1, 0.55, { x: 0.22, y: H - 0.7, z: 0.74 }); // off fore: forearm + cannon
-    cap(0.072, 0.6, { x: 0.22, y: H - 1.3, z: 0.75 });
-    cap(0.09, 0.52, { x: -0.22, y: H - 0.62, z: 0.92, rx: -0.85 });
-    cap(0.065, 0.5, { x: -0.22, y: H - 0.98, z: 1.14, rx: 0.55 });
-    // rider: torso, head with tricorn hat, arms (reins + raised hand), legs along the barrel
-    cap(0.2, 0.46, { y: H + 0.86, z: -0.05, rx: -0.1 });
-    b.add(new THREE.SphereGeometry(0.13, 10, 8), m, { y: H + 1.38, z: 0.0 });
-    b.add(new THREE.CylinderGeometry(0.25, 0.19, 0.09, 3), m, { y: H + 1.51, z: 0.0 });
-    cap(0.055, 0.42, { x: 0.23, y: H + 0.9, z: 0.22, rx: 1.0 });
-    cap(0.055, 0.46, { x: -0.25, y: H + 1.22, z: 0.06, rz: -0.55 });
-    for (const sx of [-1, 1]) cap(0.075, 0.6, { x: sx * 0.38, y: H + 0.12, z: 0.12, rz: sx * 0.2 });
-    b.box(0.86, 0.05, 0.7, m, { y: H + 0.44, z: -0.05 }); // saddle cloth
+  // equestrian statue on a moulded granite pedestal (generic horse and rider in patinated bronze), turned
+  // three-quarters toward Fleet Street so the walking silhouette reads from the street end of the Mall
+  const SX = 58.5, SZ = AZ - 4.6;
+  b.collider(SX, 1.6, SZ, 2.3, 1.6, 2.3);
+  b.at({ x: SX, y: 0.16, z: SZ, ry: -0.95 }, () => {
+    const top = pedestal(b, 3.0, 1.3, 2.0, 'on_pedestal', 'on_tablet', { back: true });
+    b.aoShape('blob', 5.2, 3.6, { y: 0.012, rx: -Math.PI / 2, k: 0.5 });
+    b.at({ y: top, ry: Math.PI / 2, s: 1.15 }, () => equestrian(b, 'on_bronze', { hat: 'tricorn', arm: 'raised' }));
   });
 }

@@ -890,3 +890,137 @@ export function flagTexture(kind) {
     }
   }));
 }
+
+/** Gilded copper sheathing, one tile = one dome gore: 8 x 3 staggered sheets with standing seams,
+ * per-sheet tone and burnish (roughness), faint leaf squares and dull blotches, so the highlight
+ * breaks up instead of sliding over a smooth shell. {map, roughnessMap, normalMap}. */
+export function gildMaps() {
+  return cached('gild', () => {
+    const S = 1024, nx = 8, ny = 3, cw = S / nx, ch = S / ny, rnd = mulberry32(5151);
+    const sheets = [];
+    for (let j = 0; j < ny; j++) {
+      const off = (j % 2) * cw * 0.5;
+      for (let i = -1; i <= nx; i++) sheets.push({ x: i * cw + off, y: j * ch, v: rnd(), w: rnd(), r: rnd() });
+    }
+    const blots = [];
+    for (let i = 0; i < 70; i++) blots.push({ x: rnd() * S, y: rnd() * S, r: 12 + rnd() * 60, a: rnd() });
+    const leaf = S / 64;
+    const map = canvasTex(S, S, (g) => {
+      for (const s of sheets) {
+        const l = 0.84 + s.v * 0.2;
+        g.fillStyle = `rgb(${(255 * l) | 0},${((214 + s.w * 30) * l) | 0},${((150 + s.w * 48) * l) | 0})`;
+        g.fillRect(s.x, s.y, cw + 1, ch + 1);
+      }
+      // individual leaves: faint squares, a few slightly brighter or redder
+      for (let y = 0; y < S; y += leaf) {
+        for (let x = 0; x < S; x += leaf) {
+          const v = rnd();
+          if (v < 0.3) g.fillStyle = 'rgba(120,70,20,0.06)';
+          else if (v > 0.86) g.fillStyle = 'rgba(255,245,210,0.08)';
+          else continue;
+          g.fillRect(x, y, leaf, leaf);
+        }
+      }
+      for (const b of blots) {
+        const grd = g.createRadialGradient(b.x, b.y, 0, b.x, b.y, b.r);
+        grd.addColorStop(0, `rgba(110,70,25,${0.05 + b.a * 0.09})`);
+        grd.addColorStop(1, 'rgba(110,70,25,0)');
+        g.fillStyle = grd;
+        g.fillRect(b.x - b.r, b.y - b.r, b.r * 2, b.r * 2);
+      }
+      // standing seams: dark crease with a bright lip; vertical seams every sheet, laps between rows
+      for (const s of sheets) {
+        g.fillStyle = 'rgba(90,55,15,0.55)';
+        g.fillRect(s.x - 1, s.y, 3, ch);
+        g.fillStyle = 'rgba(255,240,200,0.35)';
+        g.fillRect(s.x + 2, s.y, 2, ch);
+      }
+      for (let j = 0; j <= ny; j++) {
+        g.fillStyle = 'rgba(90,55,15,0.4)';
+        g.fillRect(0, j * ch - 2, S, 3);
+      }
+    }, { repeat: true });
+    const roughnessMap = canvasTex(S, S, (g) => {
+      for (const s of sheets) {
+        const r = (34 + s.r * 70) | 0;
+        g.fillStyle = `rgb(${r},${r},${r})`;
+        g.fillRect(s.x, s.y, cw + 1, ch + 1);
+      }
+      for (const b of blots) {
+        const grd = g.createRadialGradient(b.x, b.y, 0, b.x, b.y, b.r);
+        grd.addColorStop(0, `rgba(170,170,170,${0.25 + b.a * 0.35})`);
+        grd.addColorStop(1, 'rgba(170,170,170,0)');
+        g.fillStyle = grd;
+        g.fillRect(b.x - b.r, b.y - b.r, b.r * 2, b.r * 2);
+      }
+      for (let i = 0; i < 6000; i++) {
+        const v = (rnd() * 120) | 0;
+        g.fillStyle = `rgba(${v},${v},${v},0.25)`;
+        g.fillRect(rnd() * S, rnd() * S, leaf, leaf);
+      }
+    }, { repeat: true, srgb: false });
+    const N = 512, k = N / S;
+    const hc = document.createElement('canvas');
+    hc.width = hc.height = N;
+    const hg = hc.getContext('2d');
+    hg.fillStyle = '#808080';
+    hg.fillRect(0, 0, N, N);
+    hg.fillStyle = '#e8e8e8';
+    for (const s of sheets) hg.fillRect(s.x * k - 1, s.y * k, 2, ch * k);
+    hg.fillStyle = '#5a5a5a';
+    for (let j = 0; j <= ny; j++) hg.fillRect(0, j * ch * k - 1, N, 2);
+    return { map, roughnessMap, normalMap: heightToNormal(hc, 2.2) };
+  });
+}
+
+/** Wash-down staining: dark streaks hanging from the top edge (under sills, cornices, copings),
+ * irregular lengths and strengths. Alpha only (black), tile 4 m wide, repeats horizontally. */
+export function streakTex() {
+  return cached('streaks', () => canvasTex(256, 128, (g, w, h) => {
+    const rnd = mulberry32(3131);
+    const col = new Float32Array(w * h);
+    for (let s = 0; s < 70; s++) {
+      const x0 = rnd() * w, wd = 2 + rnd() * 9, len = 0.25 + rnd() * 0.75, a = 0.25 + rnd() * 0.75;
+      for (let y = 0; y < h; y++) {
+        const t = y / (h - 1);
+        if (t > len) break;
+        const fall = Math.pow(1 - t / len, 1.4);
+        for (let dx = -Math.ceil(wd); dx <= Math.ceil(wd); dx++) {
+          const x = (Math.round(x0 + dx) + w) % w;
+          const e = Math.exp(-(dx * dx) / (wd * wd * 0.35));
+          col[y * w + x] = Math.max(col[y * w + x], a * fall * e);
+        }
+      }
+    }
+    const img = g.createImageData(w, h);
+    for (let y = 0; y < h; y++) {
+      const top = Math.pow(1 - y / (h - 1), 3) * 0.55; // continuous soot band right under the ledge
+      for (let x = 0; x < w; x++) {
+        const i = (y * w + x) * 4;
+        img.data[i] = img.data[i + 1] = img.data[i + 2] = 0;
+        img.data[i + 3] = Math.round(255 * Math.min(1, col[y * w + x] * 0.8 + top));
+      }
+    }
+    g.putImageData(img, 0, 0);
+  }, { repeat: true, mips: true }));
+}
+
+/** Soft occlusion shapes (alpha only, black): 'band' = vertical band dark on the centre line (contact
+ * shadow on a wall behind a column), 'blob' = radial (floor contact under columns, statues, posts). */
+export function aoShapeTex(kind) {
+  return cached('aoshape:' + kind, () => canvasTex(64, 64, (g, w, h) => {
+    const img = g.createImageData(w, h);
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        const u = (x + 0.5) / w - 0.5, v = (y + 0.5) / h - 0.5;
+        let a;
+        if (kind === 'band') a = Math.exp(-(u * u) / 0.022) * Math.min(1, (0.5 - Math.abs(v)) * 6);
+        else a = Math.exp(-(u * u + v * v) / 0.03);
+        const i = (y * w + x) * 4;
+        img.data[i] = img.data[i + 1] = img.data[i + 2] = 0;
+        img.data[i + 3] = Math.round(255 * Math.max(0, Math.min(1, a)));
+      }
+    }
+    g.putImageData(img, 0, 0);
+  }, { mips: true }));
+}
