@@ -399,7 +399,7 @@ vec4 cirrus(vec3 dir, float cosSun) {
 // pixel footprint, so the streaks never alias toward the horizon
 vec4 cirrusSheet(vec3 dir, float cosSun) {
 	if (dir.y <= 0.0) return vec4(0.0);
-	vec2 p = dir.xz / (dir.y + 0.06) * 0.9 + uWind * uTime * 0.8;
+	vec2 p = dir.xz / (dir.y + 0.06) * 2.2 + uWind * uTime * 0.8;
 	float wa = 0.6 + (vnoise(p * 0.08 + 2.3) - 0.5) * 0.9;
 	vec2 cs = vec2(cos(wa), sin(wa));
 	vec2 q = vec2(cs.x * p.x - cs.y * p.y, cs.y * p.x + cs.x * p.y);
@@ -412,8 +412,9 @@ vec4 cirrusSheet(vec3 dir, float cosSun) {
 	float band = smoothstep(0.35, 0.75, vnoise(q * vec2(0.05, 0.28) + 5.1));
 	float d = smoothstep(0.42, 0.8, n) * band;
 	d *= 0.8 + 0.2 * sin(q.x * 9.0 + n * 5.0) * (1.0 - smoothstep(0.25, 0.7, length(fwidth(q)) * 1.4));
-	float a = d * smoothstep(0.03, 0.3, dir.y) * 0.42;
-	vec3 col = uCirrusColor * (1.0 + 2.5 * pow(max(cosSun, 0.0), 6.0)) + uCloudAmb * 0.45;
+	// (thin and faint, thinner still overhead: a veil of streaks, never a painted brush stroke)
+	float a = d * smoothstep(0.03, 0.3, dir.y) * 0.24 * (1.0 - 0.5 * smoothstep(0.3, 0.8, dir.y));
+	vec3 col = uCirrusColor * (1.0 + 1.8 * pow(max(cosSun, 0.0), 6.0)) + uCloudAmb * 0.45;
 	return vec4(col * a, a);
 }
 
