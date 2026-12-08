@@ -884,7 +884,7 @@ export async function createPeds(ctx) {
     // down the block at an angle
     const off = (rng.bool(0.5) ? 1 : -1) * rng.float(0.45, 1.25);
     // (at the glass: looking in, a little along the display)
-    if (win) p.heading = p.faceH = headingOf(rx, rz) + off * 0.3;
+    if (win) p.heading = p.faceH = headingOf(rx, rz) + off * 0.15;
     else p.heading = p.faceH = openFacing(p.x, p.z, headingOf(rx, rz) + off, face < 0 ? 1.1 : 0.8);
     // someone else idling close by: turn toward them instead of standing side by side in a row
     let mate = null, md = 3.2;
@@ -1696,12 +1696,13 @@ export async function createPeds(ctx) {
           const [alo, ahi] = latLimAt(P, sOf(a), 0.42, 0.45, dir, 8);
           const lat = rng.float(Math.min(latLo, alo), Math.max(latHi, ahi));
           if (avoidLat != null && !toward && Math.abs(lat - avoidLat) < 1.1) continue;
-          if (!free(P, sOf(a), lat)) continue;
+          if (!free(P, sOf(a), lat, toward ? 1.6 : 2.6)) continue;
           const w = spawnWalker(P, sOf(a), dir, { role: rng.pick(roles), lat, alone: rng.bool(0.58) });
           if (w) {
             w.phase = rng.next();
             w.laneT = rng.float(6, 14); // keep the staged lane for a while
             w.cruise = w.speed = w.cruise * rng.float(0.86, 1.14);
+            for (const q of active) if (q.leader === w) taken.push([q.x, q.z]);
           }
           break;
         }
