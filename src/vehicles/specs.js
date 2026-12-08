@@ -164,6 +164,8 @@ export const TYPES = {
     windows: [{ d0: [1.02, 0.95], d1: [1.74, 1.74], g: [0.06, 0.95] }],
     doors: [0.8, 1.8], hood: [0.25, 0.7], trunk: [6.6, 6.6], box: { d0: 1.95 },
     wheel: 'truck', grille: 'mesh', lightsStyle: 'square', livery: 'parcel',
+    // fleet liveries (textures.js BOX_LIVERIES): each truck picks the one least seen nearby
+    liveries: ['parcel', 'movers', 'bakery', 'linen'],
     colors: [[0.95, 0.95, 0.94]], metallic: 0,
     phys: { mass: 4200, engine: 15000, top: 33, grip: 1.0, brake: 26000, steer: 0.55, drive: 'rwd', comY: 0.95, k: 110000, c: 8200, reverse: 7 },
   },
@@ -220,35 +222,37 @@ export const TYPE_IDS = Object.keys(TYPES);
  * some burgundy / green / beige, the occasional bright colour). [rgb, weight, metallic chance]
  */
 export const CITY_PALETTE = [
-  [[0.84, 0.85, 0.86], 8, 0.3], // white
-  [[0.93, 0.93, 0.91], 3, 0.0], // bright white
+  [[0.84, 0.85, 0.86], 7, 0.3], // white
+  [[0.93, 0.93, 0.91], 2, 0.0], // bright white
   [[0.56, 0.58, 0.61], 8, 1.0], // silver
   [[0.42, 0.44, 0.47], 5, 1.0], // light grey metallic
-  [[0.2, 0.21, 0.23], 7, 0.9], // dark grey
+  [[0.2, 0.21, 0.23], 8, 0.9], // dark grey
   [[0.035, 0.037, 0.042], 8, 0.6], // black
   [[0.05, 0.08, 0.19], 7, 0.9], // dark blue
-  [[0.1, 0.18, 0.36], 7, 0.8], // mid blue
+  [[0.1, 0.18, 0.36], 8, 0.8], // mid blue
   [[0.3, 0.04, 0.055], 6, 0.9], // burgundy
   [[0.06, 0.13, 0.1], 5, 0.8], // dark green
-  [[0.5, 0.45, 0.36], 5, 0.7], // beige / champagne
+  [[0.5, 0.45, 0.36], 2, 0.7], // beige / champagne
   [[0.17, 0.12, 0.09], 3, 0.8], // brown
-  [[0.62, 0.05, 0.05], 7, 0.4], // red
-  [[0.85, 0.4, 0.06], 2, 0.3], // orange
-  [[0.92, 0.72, 0.08], 1, 0.2], // yellow
-  [[0.22, 0.45, 0.66], 5, 0.6], // sky blue
-  [[0.34, 0.5, 0.24], 3, 0.4], // green
-  [[0.04, 0.26, 0.28], 3, 0.8], // teal
+  [[0.62, 0.05, 0.05], 8, 0.4], // red
+  [[0.85, 0.4, 0.06], 3, 0.3], // orange
+  [[0.92, 0.72, 0.08], 2, 0.2], // yellow
+  [[0.22, 0.45, 0.66], 6, 0.6], // sky blue
+  [[0.34, 0.5, 0.24], 4, 0.4], // green
+  [[0.04, 0.26, 0.28], 4, 0.8], // teal
   [[0.2, 0.06, 0.2], 2, 0.9], // plum
   [[0.4, 0.015, 0.03], 3, 0.9], // deep cherry
   [[0.15, 0.19, 0.24], 4, 0.9], // gunmetal blue
-  [[0.86, 0.84, 0.78], 3, 0.6], // pearl
-  [[0.23, 0.25, 0.13], 2, 0.5], // olive
-  [[0.4, 0.19, 0.09], 2, 0.9], // copper
-  [[0.6, 0.58, 0.53], 3, 1.0], // champagne silver
+  [[0.86, 0.84, 0.78], 1, 0.6], // pearl
+  [[0.23, 0.25, 0.13], 3, 0.5], // olive
+  [[0.4, 0.19, 0.09], 3, 0.9], // copper
+  [[0.6, 0.58, 0.53], 2, 1.0], // champagne silver
   [[0.07, 0.2, 0.32], 3, 0.8], // petrol blue
 ];
 const PALETTE_TYPES = new Set(['sedan', 'hatch', 'wagon', 'suv', 'pickup', 'crew']);
-const famKey = (idx) => (idx <= 3 ? 'pL' : idx <= 6 ? 'pD' : `p${idx}`);
+// colour families that read alike from the street: white / silver / light grey / beige / pearl /
+// champagne all read cream in low sun (pL), black / dark grey / navy read dark (pD)
+const famKey = (idx) => (idx <= 3 || idx === 10 || idx === 21 || idx === 24 ? 'pL' : idx <= 6 ? 'pD' : `p${idx}`);
 /**
  * Pick a paint for a private car: returns { paint: [r,g,b,metal], key } where key identifies the colour
  * so neighbours can avoid repeating model + colour. `avoid` is a key to steer away from.
@@ -273,7 +277,9 @@ export function pickPaint(rng, type, avoid = null) {
   const [c, , mc] = CITY_PALETTE[idx];
   // value and a slight hue drift: two cars of one palette colour are never quite the same shade
   const jit = rng.float(0.88, 1.08);
-  const hr = rng.float(0.94, 1.06), hb = rng.float(0.94, 1.06);
+  // (a pale colour keeps a smaller hue drift: warmed up it read as cream)
+  const hk = c[0] + c[1] + c[2] > 1.8 ? 0.4 : 1;
+  const hr = 1 + (rng.float(0.94, 1.06) - 1) * hk, hb = 1 + (rng.float(0.94, 1.06) - 1) * hk;
   const metal = rng.bool(mc) ? rng.float(0.3, 0.55) : rng.float(0, 0.06);
   return { paint: [Math.min(1, c[0] * jit * hr), Math.min(1, c[1] * jit), Math.min(1, c[2] * jit * hb), metal], key: famKey(idx) };
 }

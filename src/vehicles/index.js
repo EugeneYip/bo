@@ -32,6 +32,7 @@ const PLAYER_PLATE = plateCode(PLATE_CODES - 4712);
 const _v = new THREE.Vector3(), _v2 = new THREE.Vector3(), _q = new THREE.Quaternion(), _s1 = new THREE.Vector3(1, 1, 1);
 const _frustum = new THREE.Frustum(), _pm = new THREE.Matrix4(), _sphere = new THREE.Sphere();
 const _vis = [], _near = [];
+const _spk = {};
 const smooth01 = (x) => (x <= 0 ? 0 : x >= 1 ? 1 : x * x * (3 - 2 * x));
 // candy red: a bright base with a light flake so the colour (not the reflection) carries it in daylight
 const HERO_PAINT = [0.47, 0.028, 0.034, 0.3];
@@ -66,6 +67,22 @@ export function createVehicles(ctx) {
     net,
     current: null,
     cars,
+    // a type with several liveries (box trucks): the one least seen among that type nearby (closer
+    // ones count more), so two trucks in one street never carry the same livery
+    pickLivery(type, x, z, self = null, list = cars) {
+      const n = TYPES[type].liveries?.length || 0;
+      if (n < 2) return 0;
+      const w = new Array(n).fill(0);
+      for (const c of list) {
+        if (c === self || c.type !== type) continue;
+        const d = Math.hypot(c.x - x, c.z - z);
+        if (d < 320) w[(c.livery | 0) % n] += 1 / (1 + d / 40);
+      }
+      const s0 = Math.abs(Math.floor(x * 0.37 + z * 0.61)) % n;
+      let best = s0;
+      for (let k = 1; k < n; k++) if (w[(s0 + k) % n] < w[best] - 1e-6) best = (s0 + k) % n;
+      return best;
+    },
     makeCar(type, opts = {}) {
       const model = models[type];
       const pos = new THREE.Vector3(), vel = new THREE.Vector3();
@@ -92,6 +109,7 @@ export function createVehicles(ctx) {
         },
         paint: opts.paint ? [...opts.paint] : [0.7, 0.7, 0.72, 0.4],
         misc: [opts.plate ?? vs.nextPlate(), opts.dirt ?? 0, 0, seed++ % 1000],
+        livery: opts.livery | 0,
         light: [0, 0, 0, 0],
         matrix: new THREE.Matrix4(),
         quat: new THREE.Quaternion(),
@@ -232,6 +250,20 @@ export function createVehicles(ctx) {
     if (vs.current) exitPlayerVehicle(true);
     const type = TYPES[model] ? model : 'sedan';
     const spec = TYPES[type];
+    if (speed > 0) {
+      // a rolling start has to be in a lane: snap to the nearest lane centre running the same way
+      // (gp_drive's pose sat 3 m right of the kerb lane, in the parking lane, and hit a planter)
+      const ln = net.nearest(x, z, 4.5, heading);
+      if (ln) {
+        net.sample(ln.lane, ln.s, _spk);
+        x = _spk.x;
+        z = _spk.z;
+        const lh = Math.atan2(-_spk.tx, -_spk.tz);
+        if (Math.abs(wrapAngle(lh - heading)) < 0.35) heading = lh;
+      }
+    }
+    // no traffic car inside the spawn, nor (rolling start) in the first seconds of its path
+    traffic.clearAround(x, z, heading, spec.L, speed * 2.5);
     const car = vs.makeCar(type, { paint: paint || (type === 'sedan' ? HERO_PAINT : [...spec.colors[0], spec.metallic]), plate: vs.playerPlate ?? PLAYER_PLATE, dirt: 0.06 });
     // the player's car is kept fresh: no aged / hazed clear coat (the paint ages per seed)
     car.misc[3] = 0;
@@ -251,7 +283,9 @@ export function createVehicles(ctx) {
     becomePlayer(car);
     if (speed > 0) {
       // rolling start (views / missions): body velocity, wheel spin and a cruise hold
-      car.body.body.setLinvel({ x: -Math.sin(heading) * speed, y: 0, z: -Math.cos(heading) * speed }, true);
+      // (through setVelocity: a bare setLinvel read as a 12 m/s impact on the first step, which shook
+      // the camera, threw sparks and sent the crowd running at every rolling-start view)
+      car.body.setVelocity(-Math.sin(heading) * speed, 0, -Math.cos(heading) * speed);
       for (const w of car.body.wheels) w.spinVel = speed / (w.def?.r || 0.33);
       car.speed = speed;
       car.cruise = speed;
@@ -639,6 +673,10 @@ export function createVehicles(ctx) {
         if (!_frustum.intersectsSphere(_sphere)) continue;
         // rank key with hysteresis: a car already at full detail keeps it until another is 4 m closer
         c._d = d - (c.lod === 0 ? 4 : 0);
+        // full-detail slots go to cars in (or just at the edge of) the view, not to cars beside or behind
+        // the camera that the wide culling sphere above lets through
+        _sphere.radius = c.spec.L * 0.55 + 1.5;
+        c._inV = _frustum.intersectsSphere(_sphere);
         c.lod = d > lod2D ? 2 : 1;
         // dithered dissolve at the edge of the car draw distance (and the parked-car range), so cars
         // never pop in or out of existence at a range boundary
@@ -650,7 +688,7 @@ export function createVehicles(ctx) {
         vis.push(c);
       }
       _near.length = 0;
-      for (const c of vis) if (c._d < lod0D) _near.push(c);
+      for (const c of vis) if (c._d < lod0D && (c._inV || c === vs.current)) _near.push(c);
       _near.sort((a, b) => a._d - b._d);
       let k0 = 0;
       for (const c of _near) if (c === vs.current || k0++ < lod0N) c.lod = 0;
@@ -679,7 +717,7 @@ export function createVehicles(ctx) {
     if (oc.body) {
       const vx = -Math.sin(oc.yaw) * oc.v, vz = -Math.cos(oc.yaw) * oc.v;
       setMode(oc, 'parked');
-      oc.body.body.setLinvel({ x: vx, y: 0, z: vz }, true);
+      oc.body.setVelocity(vx, 0, vz);
       vs.registerBody(oc);
     }
     ctx.events.emit('vehicle:horn', { vehicle: oc, position: new THREE.Vector3(oc.x, 1, oc.z), source: 'traffic' });

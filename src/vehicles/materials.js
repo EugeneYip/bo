@@ -1,10 +1,12 @@
 import * as THREE from 'three';
-import { detailAtlas, lightsAtlas, blobTexture, beamTexture } from './textures.js';
+import { detailAtlas, lightsAtlas, blobTexture, beamTexture, BOX_LIVERIES } from './textures.js';
+import { TYPES } from './specs.js';
 
 // Vehicle materials. Per-instance data arrives as InstancedBufferAttributes shared by every part of
 // a (type, LOD) batch:
 //   aPaint vec4  rgb paint colour, a = metalness
-//   aMisc  vec4  x = licence plate code (see textures.js plateCode), y = dirt, z = fade, w = seed
+//   aMisc  vec4  x = licence plate code (see textures.js plateCode), y = dirt, z = fade,
+//                w = seed (0..999) + 1000 * livery cell
 //   aLight vec4  x = headlights, y = brake, z = indicator bits (1 L, 2 R), w = misc bits
 //                (1 reverse, 2 police A, 4 police B, 8 roof sign, 16 engine off)
 
@@ -53,20 +55,28 @@ float vcHash(float n) { return fract(sin(n * 91.3458) * 47453.5453); }
 vec3 vehCity(vec3 R, float w, vec3 sky, vec3 hor, vec3 bld, vec3 gnd) {
   float az = atan(R.z, R.x) * 0.15915494;
   float y = R.y;
+  // footprint of one pixel in the reflected direction: on tight curves (roof edges, wheel arches,
+  // a car further off) one pixel spans several blocks or window rows, where the pattern only aliases
+  // into sparkle, so it fades to its average there (fract() hides the atan seam from the derivative)
+  float fa = min(fwidth(az), fwidth(fract(az + 0.5)));
+  float fy = fwidth(y);
+  w += fy * 0.75;
+  float blk = 1.0 - smoothstep(0.2, 0.6, fa * 47.0);
+  float winAA = (1.0 - smoothstep(0.15, 0.45, fa * 145.0)) * (1.0 - smoothstep(0.15, 0.45, fy * 17.0));
   vec3 c = mix(hor, sky, smoothstep(0.0, 0.3, y));
   // a street canyon: near facades rise well above the horizon (a flat hood mirrors a single
   // direction, so low silhouettes never reach it), broken by cross-street gaps of open sky, each block
   // its own shade with rows of windows catching the sky; distant towers fill some gaps
   float f2 = floor(az * 47.0);
-  float h2 = (0.12 + 0.3 * vcHash(f2 + 17.0)) * step(0.5, vcHash(f2 + 3.0));
+  float h2 = mix(0.135, (0.12 + 0.3 * vcHash(f2 + 17.0)) * step(0.5, vcHash(f2 + 3.0)), blk);
   float f1 = floor(az * 29.0);
-  float h1 = (0.2 + 0.42 * vcHash(f1)) * step(0.28, vcHash(f1 + 41.0));
+  float h1 = mix(0.3, (0.2 + 0.42 * vcHash(f1)) * step(0.28, vcHash(f1 + 41.0)), blk);
   float b2 = 1.0 - smoothstep(h2 - w, h2 + w, y), b1 = 1.0 - smoothstep(h1 - w, h1 + w, y);
   float win = smoothstep(0.35, 0.5, fract(y * 17.0)) * (1.0 - smoothstep(0.82, 0.95, fract(y * 17.0)));
   win *= smoothstep(0.2, 0.32, fract(az * 29.0 * 5.0)) * (1.0 - smoothstep(0.7, 0.82, fract(az * 29.0 * 5.0)));
-  vec3 fac = bld * (0.65 + 0.7 * vcHash(f1 + 9.0));
-  fac = mix(fac, hor * 0.8, win * (1.0 - min(1.0, w * 12.0)) * 0.55);
-  c = mix(c, bld * (1.1 + 0.5 * vcHash(f2 + 29.0)), b2 * 0.75);
+  vec3 fac = bld * mix(1.0, 0.65 + 0.7 * vcHash(f1 + 9.0), blk);
+  fac = mix(fac, hor * 0.8, mix(0.42, win, winAA) * (1.0 - min(1.0, w * 12.0)) * 0.55);
+  c = mix(c, bld * mix(1.35, 1.1 + 0.5 * vcHash(f2 + 29.0), blk), b2 * 0.75);
   c = mix(c, fac, b1);
   // the street: a sharp dark edge at the horizon (the line a lacquered door is read by)
   c = mix(c, gnd, 1.0 - smoothstep(-w - 0.004, 0.0, y));
@@ -92,6 +102,7 @@ export function createVehicleMaterials(ctx) {
     uGlassGnd: { value: new THREE.Color(0.06, 0.06, 0.06) },
   };
   mats.makePaint = (livery) => {
+    const cellInv = 1 / ((livery && livery.userData.cells) || 1);
     const m = new THREE.MeshPhysicalMaterial({
       map: livery,
       color: 0xffffff,
@@ -104,11 +115,17 @@ export function createVehicleMaterials(ctx) {
     });
     m.onBeforeCompile = (sh) => {
       Object.assign(sh.uniforms, mats.ccEnv, mats.glassUniforms);
+      sh.uniforms.uLivInv = { value: cellInv };
       inject(sh, {
-        vsHead: PAINT_VS[0],
+        vsHead: PAINT_VS[0] + 'uniform float uLivInv;\n',
         vsMain: PAINT_VS[1],
         fsHead: 'varying vec4 vPaint;\nvarying vec4 vMisc;\nuniform samplerCube uCCEnv;\nuniform samplerCube uCCSky;\nuniform float uCCEnvOn;\nuniform vec3 uGlassHor;\nuniform vec3 uGlassZen;\nuniform vec3 uGlassGnd;\n' + VEH_CITY,
         replace: [
+          // a multi-livery type stacks one texture cell per livery: pick this instance's cell
+          ['vs', '#include <uv_vertex>', `#include <uv_vertex>
+#ifdef USE_MAP
+vMapUv.y = (vMapUv.y + floor(aMisc.w / 1000.0)) * uLivInv;
+#endif`],
           ['fs', '#include <map_fragment>', `#include <map_fragment>
 float pMask = 1.0;
 #ifdef USE_MAP
@@ -146,8 +163,11 @@ material.clearcoatF0 = vec3(0.065);
   reflectedLight.directSpecular *= min(1.0, 0.3 / max(bsL, 1e-4));
   #ifdef USE_CLEARCOAT
   float ccL = dot(clearcoatSpecularDirect, LUM);
-  // a tight sun glint on the lacquer is allowed to bloom a little; the broad base lobe stays capped
-  clearcoatSpecularDirect *= min(1.0, 4.5 / max(ccL, 1e-4));
+  // a tight sun glint on the lacquer is allowed to bloom a little on smooth panels; where the normal
+  // turns fast across a pixel (edges, small radii) a glint is sub-pixel and only sparkles, so it is
+  // held below the bloom threshold there
+  float ccCv = length(fwidth(geometryClearcoatNormal));
+  clearcoatSpecularDirect *= min(1.0, mix(4.5, 1.2, smoothstep(0.03, 0.2, ccCv)) / max(ccL, 1e-4));
   #endif
 }`],
           // ground occlusion: reflections that point below the horizon see dark asphalt, not sky
@@ -168,9 +188,12 @@ material.clearcoatF0 = vec3(0.065);
     // dark). Crisp edges and a horizon line read as lacquer; a blurred probe picture read as a decal.
     const vec3 CCL = vec3(0.2126, 0.7152, 0.0722);
     float ccRo = material.clearcoatRoughness;
-    vec3 ccSky = textureLod(uCCSky, envMapRotation * normalize(vec3(ccR.x, max(ccR.y, 0.38), ccR.z)), roughnessToMip(max(ccRo, 0.06))).rgb;
-    vec3 ccLoc = textureLod(uCCEnv, envMapRotation * vec3(ccR.x, min(ccR.y, -0.05), ccR.z), roughnessToMip(max(ccRo, 0.12))).rgb;
+    // both probes are read at a soft mip: at the coat's own roughness a small bright texel (the sun disk,
+    // a lit sign in the street probe) aliased into speckle on curved panels
+    vec3 ccSky = textureLod(uCCSky, envMapRotation * normalize(vec3(ccR.x, max(ccR.y, 0.38), ccR.z)), roughnessToMip(max(ccRo, 0.16))).rgb;
+    vec3 ccLoc = textureLod(uCCEnv, envMapRotation * vec3(ccR.x, min(ccR.y, -0.05), ccR.z), roughnessToMip(max(ccRo, 0.3))).rgb;
     float ccLl = dot(ccLoc, CCL), ccHl = dot(uGlassHor, CCL);
+    ccSky *= min(1.0, ccHl * 1.6 / max(dot(ccSky, CCL), 1e-4));
     vec3 ccGnd = mix(uGlassGnd, vec3(ccLl) * 0.7 + ccLoc * 0.3, 0.6);
     ccGnd *= min(1.0, ccHl * 0.18 / max(dot(ccGnd, CCL), 1e-4));
     vec3 ccHor = mix(uGlassHor, ccSky, 0.5) * 1.05;
@@ -306,12 +329,23 @@ if (vFade > 0.001 && fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.067110
 
   // ---- far LOD: vertex colours; pure-white vertices take the instance paint
   mats.lod1 = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.22, metalness: 0.0, envMapIntensity: 1.25 });
+  // the far LODs bake the first livery's main colour into their vertex colours; other liveries swap it
+  const livSec = (TYPES.van.liveries || ['parcel']).map((n) => new THREE.Vector3(...BOX_LIVERIES[n].lod));
+  while (livSec.length < 4) livSec.push(livSec[0].clone());
   mats.lod1.onBeforeCompile = (sh) => {
+    sh.uniforms.uLivSec = { value: livSec.slice(0, 4) };
     inject(sh, {
-      vsHead: 'attribute vec4 aPaint;\nattribute vec4 aMisc;\nvarying vec4 vPaint;\nvarying float vFade;\n',
+      vsHead: 'attribute vec4 aPaint;\nattribute vec4 aMisc;\nvarying vec4 vPaint;\nvarying float vFade;\nuniform vec3 uLivSec[4];\n',
       vsMain: 'vPaint = aPaint;\nvFade = aMisc.z;\n',
       fsHead: 'varying vec4 vPaint;\nvarying float vFade;\n',
-      replace: [['fs', '#include <clipping_planes_fragment>', `#include <clipping_planes_fragment>
+      replace: [['vs', '#include <color_vertex>', `#include <color_vertex>
+#ifdef USE_COLOR
+{
+  float lv = floor(aMisc.w / 1000.0);
+  vec3 d0 = abs(color.rgb - uLivSec[0]);
+  if (lv > 0.5 && d0.r + d0.g + d0.b < 0.03) vColor.rgb = lv < 1.5 ? uLivSec[1] : lv < 2.5 ? uLivSec[2] : uLivSec[3];
+}
+#endif`],['fs', '#include <clipping_planes_fragment>', `#include <clipping_planes_fragment>
 if (vFade > 0.001 && fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) < vFade) discard;`],
       ['fs', '#include <color_fragment>', `float tintM = step(2.985, vColor.r + vColor.g + vColor.b);
 #include <color_fragment>

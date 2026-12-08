@@ -184,6 +184,15 @@ export class VehicleBody {
     this.lastVel.set(0, 0, 0);
   }
 
+  /**
+   * Sets the body's velocity (a rolling start, a shove) and records it as the last known velocity,
+   * so the next step does not read the jump as a crash (impact = unexplained velocity change).
+   */
+  setVelocity(x, y, z) {
+    this.body.setLinvel({ x, y, z }, true);
+    this.lastVel.set(x, y, z);
+  }
+
   setKinematicPose(x, y, z, q) {
     this.body.setNextKinematicTranslation({ x, y, z });
     this.body.setNextKinematicRotation(q);

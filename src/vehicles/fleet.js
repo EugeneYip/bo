@@ -255,6 +255,7 @@ export class Fleet {
     this.glow(car, b.model);
     A.aPaint.array.set(p, i * 4);
     A.aMisc.array.set(mi, i * 4);
+    A.aMisc.array[i * 4 + 3] = (mi[3] % 1000) + (car.livery | 0) * 1000;
     A.aLight.array.set(li, i * 4);
     this.drawn++;
     // wheels

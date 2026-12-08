@@ -111,11 +111,17 @@ export function createParked(ctx, vs) {
     if (prev.length && type === prev[0].type && (type === 'taxi' || type === 'police' || type === 'van')) type = prev[0].type === 'sedan' ? 'hatch' : 'sedan';
     return type;
   };
+  const liveried = [];
   const addSlot = (x, z, yaw, type) => {
     const avoid = prev.map((q) => q.key);
     const pk = pickPaint(rng, type, avoid);
     prev = [{ type, key: pk.key }, ...prev].slice(0, 2);
-    const slot = { x, z, yaw, x0: x, z0: z, yaw0: yaw, type, paint: pk.paint, plate: (rng.int(0, 7), vs.nextPlate()), dirt: rng.float(0, 0.5), car: null, gone: false };
+    const slot = { x, z, yaw, x0: x, z0: z, yaw0: yaw, type, paint: pk.paint, plate: (rng.int(0, 7), vs.nextPlate()), dirt: rng.float(0, 0.5), car: null, gone: false, livery: 0 };
+    if (TYPES[type].liveries) {
+      // (no rng draw: the kerb layout stays as it was)
+      slot.livery = vs.pickLivery(type, x, z, null, liveried);
+      liveried.push(slot);
+    }
     slots.push(slot);
     const key = `${Math.floor(x / CELL)},${Math.floor(z / CELL)}`;
     if (!grid.has(key)) grid.set(key, []);
@@ -278,9 +284,10 @@ export function createParked(ctx, vs) {
       car.misc[0] = slot.plate;
       car.misc[1] = slot.dirt;
       car.misc[2] = 0;
+      car.livery = slot.livery;
       car.light.fill(0);
       car.body = null;
-    } else car = vs.makeCar(slot.type, { paint: slot.paint, plate: slot.plate, dirt: slot.dirt });
+    } else car = vs.makeCar(slot.type, { paint: slot.paint, plate: slot.plate, dirt: slot.dirt, livery: slot.livery });
     // parked cars dissolve in / out (dithered) over the outer band of their range instead of popping
     car.fadeNear = R;
     car.fadeIn = 0;

@@ -277,6 +277,7 @@ export function createTraffic(ctx, vs) {
     car.sign = type === 'taxi' && r.bool(0.6);
     planNext(car);
     place(car, 0);
+    car.livery = vs.pickLivery(type, car.x, car.z, car);
     cars.push(car);
     return car;
   }
@@ -822,6 +823,18 @@ export function createTraffic(ctx, vs) {
     clearKeepOuts() {
       keepOut.clear();
       blockedPath.clear();
+    },
+    /**
+     * Recycle traffic overlapping a spawn pose and, for a rolling start, the cars in its path for
+     * `ahead` metres, so a car placed by a view or mission never starts inside or right behind another.
+     */
+    clearAround(x, z, heading = 0, L = 5, ahead = 0) {
+      const fx = -Math.sin(heading), fz = -Math.cos(heading);
+      for (const c of [...cars]) {
+        const dx = c.x - x, dz = c.z - z;
+        const lon = dx * fx + dz * fz, lat = Math.abs(dx * fz - dz * fx);
+        if (Math.hypot(dx, dz) < (L + c.spec.L) / 2 + 3 || (lon > 0 && lon < ahead && lat < 2.6)) despawn(c, 'spawn');
+      }
     },
     /** Remove a traffic car from AI control (player takes it / it is wrecked). */
     release(car) {

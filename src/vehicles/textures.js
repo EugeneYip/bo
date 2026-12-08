@@ -596,6 +596,17 @@ export function lightsAtlas() {
 }
 
 // ---------------------------------------------------------------------------------------------
+// Box-truck liveries (all invented). A type with `liveries` gets one texture cell per entry and each
+// instance picks one, so two trucks in one street never read as clones. lod = the main colour as the
+// far LOD's vertex colour (same convention as the parcel blue baked into the LOD1 mesh).
+export const BOX_LIVERIES = {
+  parcel: { main: '#1d4f9c', stripe: '#f08a12', ink: '#2a2c30', name: 'SWIFT PARCEL', line: 'NEXT-DAY ACROSS NEW ENGLAND', lod: [0.11, 0.31, 0.61] },
+  movers: { main: '#1e6a3c', stripe: '#f2c230', ink: '#2a2c30', name: 'HARBORLINE MOVERS', line: 'LOCAL & LONG DISTANCE  \u00b7  617-555-0188', lod: [0.118, 0.416, 0.235] },
+  bakery: { main: '#7d1d2c', stripe: '#e3c98f', ink: '#5a3a26', name: 'MILL POND BAKERY', line: 'FRESH BREAD & PASTRY EVERY MORNING', top: '#7d1d2c', lod: [0.49, 0.114, 0.173] },
+  linen: { main: '#0f5a6b', stripe: '#9fb4ba', ink: '#ffffff', name: 'TIDEWATER LINEN', line: 'HOTEL  \u00b7  RESTAURANT  \u00b7  OFFICE', tall: true, lod: [0.059, 0.353, 0.42] },
+};
+
+// ---------------------------------------------------------------------------------------------
 // Livery: body paint in (u = d/L, v = wrapped t) space. RGB = colour, A = paint mask (1 = takes the
 // instance colour and metal flake, 0 = fixed trim/decal colour).
 export function liveryTexture(spec, id, K = 1) {
@@ -649,8 +660,20 @@ export function liveryTexture(spec, id, K = 1) {
   };
   const bm = monotone(spec.body.belt), bo = monotone(spec.body.bottom);
   const sideH = Math.max(0.3, bm(L / 2) - bo(L / 2));
-  const sxText = (W / L) / (((T.belt - T.side) * H * LIVERY_BODY_V * 0.5) / sideH);
+  // canvas pixels per metre up the side (t) and along the body (d) differ, so lettering is drawn
+  // with a horizontal scale that gives it its natural shape on the body
+  const vPxM = ((T.belt - T.side) * H * LIVERY_BODY_V * 0.5) / sideH;
+  const sxText = (W / L) / vPxM;
+  // size = canvas px at K = 1, or opts.emM = em height in metres; opts.fitM shrinks the whole font
+  // (never squeezes the letters) until the line fits that many metres
   const text = (str, d, t, size, fill, opts = {}) => {
+    const fam = opts.font || '"Barlow Condensed", "Arial Narrow", Arial, sans-serif';
+    let px = opts.emM ? opts.emM * vPxM : size * K;
+    if (opts.fitM) {
+      g.font = `${opts.weight || 900} ${px}px ${fam}`;
+      const wM = (g.measureText(str).width * sxText) / (W / L);
+      if (wM > opts.fitM) px *= opts.fitM / wM;
+    }
     for (const s of opts.sides || [-1, 1]) {
       for (const [ctx, f] of [[g, fill], [m, '#000']]) {
         ctx.save();
@@ -658,7 +681,7 @@ export function liveryTexture(spec, id, K = 1) {
         if (s > 0) ctx.rotate(Math.PI);
         // the canvas maps d and t with different pixel densities: squash horizontally to keep letters square
         ctx.scale(sxText, 1);
-        ctx.font = `${opts.weight || 900} ${size * K}px ${opts.font || '"Barlow Condensed", "Arial Narrow", Arial, sans-serif'}`;
+        ctx.font = `${opts.weight || 900} ${px}px ${fam}`;
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
         ctx.fillStyle = f;
@@ -668,172 +691,180 @@ export function liveryTexture(spec, id, K = 1) {
     }
   };
 
-  // base: everything is paint
-  paint('#ffffff', true);
-  g.fillRect(0, 0, W, H);
-  m.fillRect(0, 0, W, H);
-  // swatch strip (top 12.5%): primary | black gloss | secondary | dark
-  const swY = 0, swH = H * (1 - LIVERY_BODY_V);
-  paint('#ffffff', true);
-  g.fillRect(0, swY, W * 0.25, swH);
-  m.fillRect(0, swY, W * 0.25, swH);
-  paint('#060607', false);
-  g.fillRect(W * 0.25, swY, W * 0.25, swH);
-  m.fillRect(W * 0.25, swY, W * 0.25, swH);
-  const secondary = spec.livery === 'police' ? '#13203d' : spec.livery === 'bus' ? '#f2b705' : spec.livery === 'parcel' ? '#1d4f9c' : spec.livery === 'duck' ? '#e6a400' : '#18191b';
-  paint(secondary, false);
-  g.fillRect(W * 0.5, swY, W * 0.25, swH);
-  m.fillRect(W * 0.5, swY, W * 0.25, swH);
-  paint('#0c0c0d', false);
-  g.fillRect(W * 0.75, swY, W * 0.25, swH);
-  m.fillRect(W * 0.75, swY, W * 0.25, swH);
+  // one full cell per livery, stacked in v (the paint shader offsets v by the instance's livery)
+  const cells = spec.liveries || [spec.livery];
+  const N = cells.length;
+  const data = new Uint8Array(W * H * N * 4);
+  for (let ci = 0; ci < N; ci++) {
+    const liv = cells[ci];
+    // base: everything is paint
+    paint('#ffffff', true);
+    g.fillRect(0, 0, W, H);
+    m.fillRect(0, 0, W, H);
+    // swatch strip (top 12.5%): primary | black gloss | secondary | dark
+    const swY = 0, swH = H * (1 - LIVERY_BODY_V);
+    paint('#ffffff', true);
+    g.fillRect(0, swY, W * 0.25, swH);
+    m.fillRect(0, swY, W * 0.25, swH);
+    paint('#060607', false);
+    g.fillRect(W * 0.25, swY, W * 0.25, swH);
+    m.fillRect(W * 0.25, swY, W * 0.25, swH);
+    const secondary = liv === 'police' ? '#13203d' : liv === 'bus' ? '#f2b705' : BOX_LIVERIES[liv] ? BOX_LIVERIES[liv].main : liv === 'duck' ? '#e6a400' : '#18191b';
+    paint(secondary, false);
+    g.fillRect(W * 0.5, swY, W * 0.25, swH);
+    m.fillRect(W * 0.5, swY, W * 0.25, swH);
+    paint('#0c0c0d', false);
+    g.fillRect(W * 0.75, swY, W * 0.25, swH);
+    m.fillRect(W * 0.75, swY, W * 0.25, swH);
 
-  // underbody + wheel-well liners
-  band(0, L, 0, T.rockerIn + 0.012, '#0e0e10', false);
-  const cab = spec.cabin;
-  // greenhouse (pillars/frames) black by default
-  if (cab) {
-    band(cab.cowl, cab.deck, T.gh0, T.gh1, '#050506', false);
-    // C pillar / D pillar in body colour (follows the slanted rear edge of the last window)
-    const last = spec.windows[spec.windows.length - 1];
-    if (last && spec.kind !== 'truck') {
-      const gt = (g01) => T.gh0 + (T.gh1 - T.gh0) * g01;
-      poly([[last.d1[0] + 0.035, gt(0)], [cab.deck + 0.5, gt(0)], [cab.deck + 0.5, gt(1)], [last.d1[1] + 0.035, gt(1)]], '#ffffff', true);
+    // underbody + wheel-well liners
+    band(0, L, 0, T.rockerIn + 0.012, '#0e0e10', false);
+    const cab = spec.cabin;
+    // greenhouse (pillars/frames) black by default
+    if (cab) {
+      band(cab.cowl, cab.deck, T.gh0, T.gh1, '#050506', false);
+      // C pillar / D pillar in body colour (follows the slanted rear edge of the last window)
+      const last = spec.windows[spec.windows.length - 1];
+      if (last && spec.kind !== 'truck') {
+        const gt = (g01) => T.gh0 + (T.gh1 - T.gh0) * g01;
+        poly([[last.d1[0] + 0.035, gt(0)], [cab.deck + 0.5, gt(0)], [cab.deck + 0.5, gt(1)], [last.d1[1] + 0.035, gt(1)]], '#ffffff', true);
+      }
+      // chrome window sill trim + roof drip
+      for (const w of spec.windows) {
+        band(Math.min(w.d0[0], w.d0[1]) - 0.02, Math.max(w.d1[0], w.d1[1]) + 0.02, T.gh0 - 0.01, T.gh0 + 0.004, '#141518', false);
+      }
+      // windscreen/backlight black frit frames on the top face
+      band(cab.cowl - 0.02, cab.wsTop + 0.02, T.roof - 0.002, 1, '#050506', false);
+      if (cab.deck > cab.roofEnd + 0.05) band(cab.roofEnd - 0.02, cab.deck + 0.02, T.roof - 0.002, 1, '#050506', false);
     }
-    // chrome window sill trim + roof drip
-    for (const w of spec.windows) {
-      band(Math.min(w.d0[0], w.d0[1]) - 0.02, Math.max(w.d1[0], w.d1[1]) + 0.02, T.gh0 - 0.01, T.gh0 + 0.004, '#141518', false);
+    // panel seams: a dark gap with a faint catch-light on one lip (the paint shader also drops the
+    // clear coat in the gap, so shut lines read as real breaks rather than pencil lines)
+    const seam = 'rgba(0,0,0,0.95)';
+    const lip = 'rgba(255,255,255,0.42)';
+    const seamD = (d, t0, t1, w = 3.2) => {
+      line(d + 0.006, t0, d + 0.006, t1, lip, 1);
+      line(d, t0, d, t1, seam, w);
+    };
+    if (spec.doors) {
+      for (const d of spec.doors) seamD(d, T.side + 0.01, T.gh0 - 0.01);
+      if (spec.doors.length >= 2) line(spec.doors[0], T.side + 0.03, spec.doors[spec.doors.length - 1], T.side + 0.03, 'rgba(10,10,12,0.5)', 1.6);
     }
-    // windscreen/backlight black frit frames on the top face
-    band(cab.cowl - 0.02, cab.wsTop + 0.02, T.roof - 0.002, 1, '#050506', false);
-    if (cab.deck > cab.roofEnd + 0.05) band(cab.roofEnd - 0.02, cab.deck + 0.02, T.roof - 0.002, 1, '#050506', false);
-  }
-  // panel seams: a dark gap with a faint catch-light on one lip (the paint shader also drops the
-  // clear coat in the gap, so shut lines read as real breaks rather than pencil lines)
-  const seam = 'rgba(0,0,0,0.95)';
-  const lip = 'rgba(255,255,255,0.42)';
-  const seamD = (d, t0, t1, w = 3.2) => {
-    line(d + 0.006, t0, d + 0.006, t1, lip, 1);
-    line(d, t0, d, t1, seam, w);
-  };
-  if (spec.doors) {
-    for (const d of spec.doors) seamD(d, T.side + 0.01, T.gh0 - 0.01);
-    if (spec.doors.length >= 2) line(spec.doors[0], T.side + 0.03, spec.doors[spec.doors.length - 1], T.side + 0.03, 'rgba(10,10,12,0.5)', 1.6);
-  }
-  if (spec.hood) {
-    // the hood's front cut runs behind the headlamps (a seam across the lamp tops read as a crease)
-    const h0 = spec.kind === 'car' ? Math.max(spec.hood[0], 0.46) : spec.hood[0], h1 = spec.hood[1];
-    seamD(h0, T.belt - 0.005, 1, 2.2);
-    line(h0, T.belt - 0.012, h1, T.belt - 0.012, lip, 1);
-    line(h0, T.belt - 0.005, h1, T.belt - 0.005, seam, 2.2);
-    seamD(h1, T.belt - 0.005, 1, 2.2);
-    // front bumper / fender break below the headlamps
-    line(0.02, T.side + 0.06, h0 + 0.12, T.side + 0.06, 'rgba(0,0,0,0.6)', 1.4);
-  }
-  if (spec.trunk && spec.trunk[1] > spec.trunk[0] + 0.05) {
-    const [k0, k1] = spec.trunk;
-    seamD(k0, T.belt, 1, 2.2);
-    line(k0, T.belt, k1, T.belt, seam, 2);
-    // rear bumper break
-    line(k1 - 0.2, T.side + 0.06, spec.L - 0.02, T.side + 0.06, 'rgba(0,0,0,0.6)', 1.4);
-  }
-  // fuel door (right rear quarter)
-  if (spec.axles && spec.kind === 'car') {
-    const fd = spec.axles[1] - spec.wheelR - 0.28;
-    poly([[fd - 0.09, 0.36], [fd + 0.09, 0.36], [fd + 0.09, 0.42], [fd - 0.09, 0.42]], 'rgba(0,0,0,0)', true, [1]);
-    for (const [a, b, c, d] of [[fd - 0.09, 0.36, fd + 0.09, 0.36], [fd + 0.09, 0.36, fd + 0.09, 0.42], [fd + 0.09, 0.42, fd - 0.09, 0.42], [fd - 0.09, 0.42, fd - 0.09, 0.36]]) line(a, b, c, d, 'rgba(10,10,12,0.7)', 1.6, [1]);
-  }
-  // black lower cladding (SUV / pickup)
-  if (spec.cladding) {
-    band(0, L, 0, T.side + 0.045, '#141416', false);
-    for (const a of spec.axles) band(a - spec.wheelR - 0.12, a + spec.wheelR + 0.12, 0, T.side + 0.06, '#141416', false);
-  }
+    if (spec.hood) {
+      // the hood's front cut runs behind the headlamps (a seam across the lamp tops read as a crease)
+      const h0 = spec.kind === 'car' ? Math.max(spec.hood[0], 0.46) : spec.hood[0], h1 = spec.hood[1];
+      seamD(h0, T.belt - 0.005, 1, 2.2);
+      line(h0, T.belt - 0.012, h1, T.belt - 0.012, lip, 1);
+      line(h0, T.belt - 0.005, h1, T.belt - 0.005, seam, 2.2);
+      seamD(h1, T.belt - 0.005, 1, 2.2);
+      // front bumper / fender break below the headlamps
+      line(0.02, T.side + 0.06, h0 + 0.12, T.side + 0.06, 'rgba(0,0,0,0.6)', 1.4);
+    }
+    if (spec.trunk && spec.trunk[1] > spec.trunk[0] + 0.05) {
+      const [k0, k1] = spec.trunk;
+      seamD(k0, T.belt, 1, 2.2);
+      line(k0, T.belt, k1, T.belt, seam, 2);
+      // rear bumper break
+      line(k1 - 0.2, T.side + 0.06, spec.L - 0.02, T.side + 0.06, 'rgba(0,0,0,0.6)', 1.4);
+    }
+    // fuel door (right rear quarter)
+    if (spec.axles && spec.kind === 'car') {
+      const fd = spec.axles[1] - spec.wheelR - 0.28;
+      poly([[fd - 0.09, 0.36], [fd + 0.09, 0.36], [fd + 0.09, 0.42], [fd - 0.09, 0.42]], 'rgba(0,0,0,0)', true, [1]);
+      for (const [a, b, c, d] of [[fd - 0.09, 0.36, fd + 0.09, 0.36], [fd + 0.09, 0.36, fd + 0.09, 0.42], [fd + 0.09, 0.42, fd - 0.09, 0.42], [fd - 0.09, 0.42, fd - 0.09, 0.36]]) line(a, b, c, d, 'rgba(10,10,12,0.7)', 1.6, [1]);
+    }
+    // black lower cladding (SUV / pickup)
+    if (spec.cladding) {
+      band(0, L, 0, T.side + 0.045, '#141416', false);
+      for (const a of spec.axles) band(a - spec.wheelR - 0.12, a + spec.wheelR + 0.12, 0, T.side + 0.06, '#141416', false);
+    }
 
-  // --- named liveries ---
-  if (spec.livery === 'taxi') {
-    // checker band along the doors: square 5 cm cells (t per metre from the side height)
-    const cell = 0.05, tPerM = (T.belt - T.side) / sideH;
-    const t0 = 0.315, t1 = t0 + 2 * cell * tPerM;
-    const dA = spec.doors[0] + 0.05, dB = spec.doors[spec.doors.length - 1] - 0.05;
-    const n = Math.floor((dB - dA) / cell);
-    for (let i = 0; i < n; i++) {
-      const d0 = dA + i * cell, d1 = d0 + cell;
-      band(d0, d1, t0, (t0 + t1) / 2, i % 2 ? '#111' : '#f4f4f0', false);
-      band(d0, d1, (t0 + t1) / 2, t1, i % 2 ? '#f4f4f0' : '#111', false);
+    // --- named liveries ---
+    if (liv === 'taxi') {
+      // checker band along the doors: square 5 cm cells (t per metre from the side height)
+      const cell = 0.05, tPerM = (T.belt - T.side) / sideH;
+      const t0 = 0.315, t1 = t0 + 2 * cell * tPerM;
+      const dA = spec.doors[0] + 0.05, dB = spec.doors[spec.doors.length - 1] - 0.05;
+      const n = Math.floor((dB - dA) / cell);
+      for (let i = 0; i < n; i++) {
+        const d0 = dA + i * cell, d1 = d0 + cell;
+        band(d0, d1, t0, (t0 + t1) / 2, i % 2 ? '#111' : '#f4f4f0', false);
+        band(d0, d1, (t0 + t1) / 2, t1, i % 2 ? '#f4f4f0' : '#111', false);
+      }
+      // door lettering at real decal sizes (~14 cm / 7 cm letters)
+      text('TAXI', (spec.doors[0] + spec.doors[1]) / 2, 0.235, 16, '#111');
+      text('HUB CAB CO.', (spec.doors[1] + spec.doors[2]) / 2, 0.245, 9, '#111', { weight: 700 });
+      text('617-555-0142', (spec.doors[1] + spec.doors[2]) / 2, 0.205, 8, '#111', { weight: 700 });
+      band(0, 0.35, T.side, T.belt, '#ffffff', true);
+    } else if (liv === 'police') {
+      band(0, L, T.side - 0.02, 0.27, '#13203d', false);
+      band(0.4, L - 0.3, 0.272, 0.286, '#c9a227', false);
+      band(0.4, L - 0.3, 0.29, 0.298, '#b3121c', false);
+      text('POLICE', (spec.doors[0] + spec.doors[2]) / 2, 0.37, 46, '#13203d', { maxW: 300 });
+      text('CITY OF BOSTON', (spec.doors[0] + spec.doors[2]) / 2, 0.205, 17, '#ffffff', { weight: 700 });
+      text('911', spec.axles[1] + 0.02, 0.39, 26, '#13203d');
+      // black hood/roof accent not used: keep a white roof for the light bar
+    } else if (liv === 'bus') {
+      band(0, L, T.side - 0.02, 0.2, '#2b2d31', false);
+      band(0, L, 0.36, T.belt, '#f2b705', false);
+      band(0, L, T.belt, T.gh0 + (T.gh1 - T.gh0) * 0.66, '#060607', false);
+      text('BOSTON TRANSIT', L * 0.5, 0.28, 34, '#1d1f22', { weight: 800 });
+      text('1742', 1.0, 0.28, 26, '#1d1f22', { weight: 700 });
+      text('1742', L - 0.7, 0.86, 22, '#1d1f22', { weight: 700 });
+    } else if (BOX_LIVERIES[liv]) {
+      // colour bands low on the box, the name and a tag line on its flat side (t 0.46+ turns over the
+      // roof edge), at real decal sizes (~45 cm capitals) and their natural letter shape
+      const c = BOX_LIVERIES[liv], d0 = spec.box.d0, dm = (d0 + L) / 2, fit = (L - d0) * 0.86;
+      const bTop = c.tall ? 0.255 : 0.2;
+      band(d0, L, 0.14, bTop, c.main, false);
+      band(d0, L, bTop, bTop + 0.022, c.stripe, false);
+      if (c.top) band(d0, L, 0.428, 0.442, c.top, false);
+      text(c.name, dm, 0.365, 0, c.main, { emM: 0.62, fitM: fit });
+      text(c.line, dm, c.tall ? 0.198 : 0.285, 0, c.ink, { weight: 700, emM: 0.21, fitM: fit * 0.8 });
+      band(0, d0 - 0.05, T.side - 0.02, 0.2, c.main, false);
+    } else if (liv === 'duck') {
+      band(0, L, T.rockerIn, 0.2, '#1b5fa8', false);
+      band(0, L, 0.2, 0.235, '#ffffff', true);
+      band(0, L, 0.36, T.belt + 0.01, '#e6a400', false);
+      text('WICKED DUCK TOURS', L * 0.55, 0.29, 44, '#1b5fa8', { maxW: 560 });
+      // cartoon duck badge near the bow
+      for (const s of [-1, 1]) {
+        const cx = X(1.25), cy = Y(0.3, s);
+        for (const [ctx, isMask] of [[g, false], [m, true]]) {
+          ctx.save();
+          ctx.translate(cx, cy);
+          if (s > 0) ctx.rotate(Math.PI);
+          ctx.scale(K, K);
+          ctx.fillStyle = isMask ? '#000' : '#ffcc1a';
+          ctx.beginPath();
+          ctx.ellipse(0, 6, 26, 15, 0, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.beginPath();
+          ctx.arc(-18, -10, 11, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.fillStyle = isMask ? '#000' : '#f07a10';
+          ctx.beginPath();
+          ctx.moveTo(-28, -10);
+          ctx.lineTo(-40, -6);
+          ctx.lineTo(-28, -4);
+          ctx.fill();
+          ctx.restore();
+        }
+      }
     }
-    // door lettering at real decal sizes (~14 cm / 7 cm letters)
-    text('TAXI', (spec.doors[0] + spec.doors[1]) / 2, 0.235, 16, '#111');
-    text('HUB CAB CO.', (spec.doors[1] + spec.doors[2]) / 2, 0.245, 9, '#111', { weight: 700 });
-    text('617-555-0142', (spec.doors[1] + spec.doors[2]) / 2, 0.205, 8, '#111', { weight: 700 });
-    band(0, 0.35, T.side, T.belt, '#ffffff', true);
-  } else if (spec.livery === 'police') {
-    band(0, L, T.side - 0.02, 0.27, '#13203d', false);
-    band(0.4, L - 0.3, 0.272, 0.286, '#c9a227', false);
-    band(0.4, L - 0.3, 0.29, 0.298, '#b3121c', false);
-    text('POLICE', (spec.doors[0] + spec.doors[2]) / 2, 0.37, 46, '#13203d', { maxW: 300 });
-    text('CITY OF BOSTON', (spec.doors[0] + spec.doors[2]) / 2, 0.205, 17, '#ffffff', { weight: 700 });
-    text('911', spec.axles[1] + 0.02, 0.39, 26, '#13203d');
-    // black hood/roof accent not used: keep a white roof for the light bar
-  } else if (spec.livery === 'bus') {
-    band(0, L, T.side - 0.02, 0.2, '#2b2d31', false);
-    band(0, L, 0.36, T.belt, '#f2b705', false);
-    band(0, L, T.belt, T.gh0 + (T.gh1 - T.gh0) * 0.66, '#060607', false);
-    text('BOSTON TRANSIT', L * 0.5, 0.28, 34, '#1d1f22', { weight: 800 });
-    text('1742', 1.0, 0.28, 26, '#1d1f22', { weight: 700 });
-    text('1742', L - 0.7, 0.86, 22, '#1d1f22', { weight: 700 });
-  } else if (spec.livery === 'parcel') {
-    band(spec.box.d0, L, 0.14, 0.2, '#1d4f9c', false);
-    band(spec.box.d0, L, 0.2, 0.225, '#f08a12', false);
-    // lettering kept on the flat box side (t 0.46+ turns over the roof edge, where it smeared) and
-    // sized to fit its width at the natural letter shape, so maxWidth never squeezes it
-    text('SWIFT PARCEL', (spec.box.d0 + L) / 2, 0.37, 66, '#1d4f9c', { maxW: 900 });
-    text('NEXT-DAY ACROSS NEW ENGLAND', (spec.box.d0 + L) / 2, 0.285, 20, '#2a2c30', { weight: 700, maxW: 900 });
-    band(0, spec.box.d0 - 0.05, T.side - 0.02, 0.2, '#1d4f9c', false);
-  } else if (spec.livery === 'duck') {
-    band(0, L, T.rockerIn, 0.2, '#1b5fa8', false);
-    band(0, L, 0.2, 0.235, '#ffffff', true);
-    band(0, L, 0.36, T.belt + 0.01, '#e6a400', false);
-    text('WICKED DUCK TOURS', L * 0.55, 0.29, 44, '#1b5fa8', { maxW: 560 });
-    // cartoon duck badge near the bow
-    for (const s of [-1, 1]) {
-      const cx = X(1.25), cy = Y(0.3, s);
-      for (const [ctx, isMask] of [[g, false], [m, true]]) {
-        ctx.save();
-        ctx.translate(cx, cy);
-        if (s > 0) ctx.rotate(Math.PI);
-        ctx.scale(K, K);
-        ctx.fillStyle = isMask ? '#000' : '#ffcc1a';
-        ctx.beginPath();
-        ctx.ellipse(0, 6, 26, 15, 0, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.beginPath();
-        ctx.arc(-18, -10, 11, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.fillStyle = isMask ? '#000' : '#f07a10';
-        ctx.beginPath();
-        ctx.moveTo(-28, -10);
-        ctx.lineTo(-40, -6);
-        ctx.lineTo(-28, -4);
-        ctx.fill();
-        ctx.restore();
+
+    // assemble RGBA (row-flipped so v=0 is the canvas bottom); cell ci fills rows [ci*H, (ci+1)*H)
+    const a = g.getImageData(0, 0, W, H).data, b = m.getImageData(0, 0, W, H).data;
+    for (let y = 0; y < H; y++) {
+      const src = y * W * 4, dst = (ci * H + H - 1 - y) * W * 4;
+      for (let x = 0; x < W * 4; x += 4) {
+        data[dst + x] = a[src + x];
+        data[dst + x + 1] = a[src + x + 1];
+        data[dst + x + 2] = a[src + x + 2];
+        data[dst + x + 3] = b[src + x];
       }
     }
   }
-
-  // assemble RGBA DataTexture (row-flipped so v=0 is the canvas bottom)
-  void K;
-  const a = g.getImageData(0, 0, W, H).data, b = m.getImageData(0, 0, W, H).data;
-  const data = new Uint8Array(W * H * 4);
-  for (let y = 0; y < H; y++) {
-    const src = y * W * 4, dst = (H - 1 - y) * W * 4;
-    for (let x = 0; x < W * 4; x += 4) {
-      data[dst + x] = a[src + x];
-      data[dst + x + 1] = a[src + x + 1];
-      data[dst + x + 2] = a[src + x + 2];
-      data[dst + x + 3] = b[src + x];
-    }
-  }
-  const tex = new THREE.DataTexture(data, W, H, THREE.RGBAFormat);
+  const tex = new THREE.DataTexture(data, W, H * N, THREE.RGBAFormat);
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.generateMipmaps = true;
   tex.minFilter = THREE.LinearMipmapLinearFilter;
@@ -841,6 +872,7 @@ export function liveryTexture(spec, id, K = 1) {
   tex.anisotropy = 8;
   tex.needsUpdate = true;
   tex.name = `livery-${id}`;
+  tex.userData.cells = N;
   return tex;
 }
 
