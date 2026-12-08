@@ -113,14 +113,6 @@ const FAR_SHADOW_FN = /* glsl */ `
 `;
 
 const SUN_SMOOTH_FN = /* glsl */ `
-		// receivers grazing the sun (a facade with the light running along it) get more normal offset
-		// and depth bias: the wide filter kernel otherwise reaches across the receiver's own slope in
-		// light space and samples it as an occluder (horizontal stippled acne lines on facades)
-		float sunGraze( mat4 m, vec3 n ) {
-			vec3 lz = normalize( vec3( m[ 0 ][ 2 ], m[ 1 ][ 2 ], m[ 2 ][ 2 ] ) );
-			float c = abs( dot( n * inversesqrt( max( dot( n, n ), 1e-8 ) ), lz ) );
-			return 1.0 + 1.6 * ( 1.0 - smoothstep( 0.12, 0.6, c ) );
-		}
 		#if defined( SHADOWMAP_TYPE_PCF )
 		float getSunShadowSmooth( sampler2DShadow shadowMap, vec2 shadowMapSize, float shadowIntensity, float shadowBias, float shadowRadius, vec4 shadowCoord ) {
 			float shadow = 1.0;
@@ -180,9 +172,9 @@ export function installShaderChunks() {
     sp = sp
       .replace(
         'sunShadowMatrix[ cascadeOffset + i ] * shadowWorldPosition',
-        'sunShadowMatrix[ cascadeOffset + i ] * vec4( vSunShadowWorldPosition.xyz + vSunShadowWorldNormal * sunLightShadow.shadowNormalBias * ( 1.0 + float( i ) * 1.6 ) * sunGraze( sunShadowMatrix[ cascadeOffset + i ], vSunShadowWorldNormal ), 1.0 )',
+        'sunShadowMatrix[ cascadeOffset + i ] * vec4( vSunShadowWorldPosition.xyz + vSunShadowWorldNormal * sunLightShadow.shadowNormalBias * ( 1.0 + float( i ) * 1.6 ), 1.0 )',
       )
-      .replace('sunLightShadow.shadowBias,\n\t\t\t\t\t\tsunLightShadow.shadowRadius', 'sunLightShadow.shadowBias * ( 1.0 + float( i ) ) * sunGraze( sunShadowMatrix[ cascadeOffset + i ], vSunShadowWorldNormal ),\n\t\t\t\t\t\tsunLightShadow.shadowRadius * ( 1.0 + float( i ) * 0.7 )');
+      .replace('sunLightShadow.shadowBias,\n\t\t\t\t\t\tsunLightShadow.shadowRadius', 'sunLightShadow.shadowBias * ( 1.0 + float( i ) ),\n\t\t\t\t\t\tsunLightShadow.shadowRadius * ( 1.0 + float( i ) * 0.7 )');
     // append before the final #endif of the USE_SHADOWMAP block
     const idx = sp.lastIndexOf('#endif');
     sp = sp.slice(0, idx) + FAR_SHADOW_FN + '\n' + sp.slice(idx);

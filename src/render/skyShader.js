@@ -414,7 +414,8 @@ vec4 cirrusSheet(vec3 dir, float cosSun) {
 	d *= 0.8 + 0.2 * sin(q.x * 9.0 + n * 5.0) * (1.0 - smoothstep(0.25, 0.7, length(fwidth(q)) * 1.4));
 	// (thin and faint, thinner still overhead: a veil of streaks, never a painted brush stroke)
 	float a = d * smoothstep(0.03, 0.3, dir.y) * 0.16 * (1.0 - 0.5 * smoothstep(0.3, 0.8, dir.y));
-	vec3 col = uCirrusColor * (1.0 + 1.8 * pow(max(cosSun, 0.0), 6.0)) + uCloudAmb * 0.45;
+	// (the cirrus colour is calibrated for the faint old wisps: a thin veil takes a fraction of it)
+	vec3 col = (uCirrusColor * (1.0 + 1.8 * pow(max(cosSun, 0.0), 6.0)) + uCloudAmb * 0.45) * 0.55;
 	return vec4(col * a, a);
 }
 
