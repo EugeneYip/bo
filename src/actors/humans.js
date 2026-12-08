@@ -7,7 +7,7 @@ import { mergeRaw, rawGeometry } from './humangeo.js';
 import { OPT } from './humangeo.js';
 import { makeRig } from './skeleton.js';
 
-export const PLAYER_SPEC = { type: 'm', build: 0.15, top: 'jacket', bottom: 'jeans', shoes: 'sneakers', opts: [] };
+export const PLAYER_SPEC = { type: 'm', build: 0.15, top: 'sweater', bottom: 'jeans', shoes: 'sneakers', opts: [] };
 export const PLAYER_HEAD = { sex: 'm', hair: 'quiff' };
 
 const O = OPT;

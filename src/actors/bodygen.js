@@ -257,8 +257,9 @@ export function buildBody(spec, lod = 0) {
     region: REGION.TOP,
     mat: top.mat,
     paint(x, y, z, res) {
-      if (ribs && (y - hemY < 0.05 || cuffDist(x, y, z) < 0.055)) res.mat = MAT.KNIT;
-      if (collar && collar(x, y, z) < 0.004 && top.collar === 'crew') res.mat = MAT.KNIT;
+      // rib-knit hem band, cuffs and crew neck (vertical ribbing in the shader)
+      if (ribs && (y - hemY < 0.05 || cuffDist(x, y, z) < 0.055)) res.mat = MAT.RIB;
+      if (collar && collar(x, y, z) < 0.004 && top.collar === 'crew') res.mat = MAT.RIB;
     },
     // coat tails follow hips + thighs like a skirt; automatic weights above the waist
     weights: coatLower
@@ -355,7 +356,8 @@ export function buildBody(spec, lod = 0) {
   parts.push(buildPart({ layers, sources, bounds: { min: [-xr, -0.005, -0.3 * A.K.x], max: [xr, topY, 0.24 * A.K.x] }, h, aoSDF, falloff: 0.02 * A.K.x }));
   // hands
   // near LOD crowd hands get real (relaxed, curled) fingers and a separate thumb; farther ones a mitten
-  for (const side of [-1, 1]) parts.push(cachedHand(rig, side, type, hero || lod === 0 ? 'fingers' : 'mitten', hero ? 0.0042 : [0.0075, 0.016, 0.032][lod]));
+  // (the hero's are a size up: at play distance true-scale hands read as undersized)
+  for (const side of [-1, 1]) parts.push(cachedHand(rig, side, type, hero || lod === 0 ? 'fingers' : 'mitten', hero ? 0.0042 : [0.0075, 0.016, 0.032][lod], hero ? 1.13 : 1));
   // optional accessories
   const opts = new Set(spec.opts || []);
   const accH = hero ? 0.009 : [0.02, 0.04, 0.06][lod];
@@ -506,16 +508,16 @@ function makeShoes(kind, A, type) {
 
 // ---------------------------------------------------------------- hands
 const HANDS = new Map();
-function cachedHand(rig, side, type, style, h) {
-  const key = `${type}|${side}|${style}|${h}`;
+function cachedHand(rig, side, type, style, h, scale = 1) {
+  const key = `${type}|${side}|${style}|${h}|${scale}`;
   let p = HANDS.get(key);
-  if (!p) HANDS.set(key, (p = buildHand(rig, side, type, style, h)));
+  if (!p) HANDS.set(key, (p = buildHand(rig, side, type, style, h, scale)));
   return p; // read-only: parts are copied when merged
 }
 
-export function buildHand(rig, side, type, style, h) {
+export function buildHand(rig, side, type, style, h, scale = 1) {
   const s = side < 0 ? '_L' : '_R';
-  const hs = LIMBS[type].hand;
+  const hs = LIMBS[type].hand * scale;
   const { d, t, n } = handFrame(side);
   const W = rig.v(B['hand' + s]);
   const palmC = add(W, d, 0.048 * hs);
