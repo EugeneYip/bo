@@ -6,7 +6,7 @@ import * as THREE from 'three';
 let WL = -0.1; // pond surface; set from ctx.world.pondLevel at build time
 
 export default function build(b, def, ctx) {
-  WL = ctx?.world?.pondLevel ?? WL;
+  WL = ctx?.world?.pondLevel ?? ctx?.world?.water?.pondLevel ?? WL;
   const L = b.lib;
   L.define('sw_swan', { color: 0xf7f5ef, rough: 0.55, flood: { color: 0xfff6e8, intensity: 0.8, y0: -2, y1: 4, top: 0.6 } });
   // landing with canopy at the shore edge

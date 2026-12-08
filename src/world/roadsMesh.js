@@ -535,8 +535,8 @@ export function buildStreets(g, blocksData, bat, { districtAt, mats, quality }) 
     addRows(pb, [pl.map((p, i) => ({ x: p.x, y: CURB + 0.004, z: p.z, u: cc[i] / TILE.path, v: 0 })), pr.map((p, i) => ({ x: p.x, y: CURB + 0.004, z: p.z, u: cc[i] / TILE.path, v: (2 * pw) / TILE.path }))]);
     edging(bat.get('curb', mid.x, mid.z), pl, pl.map(() => CURB), -1);
     edging(bat.get('curb', mid.x, mid.z), pr, pr.map(() => CURB), 1);
-    bleedStrip(bat, offsetPolylineMiter(pl, -0.18, 2), pl.map(() => CURB), -1);
-    bleedStrip(bat, offsetPolylineMiter(pr, 0.18, 2), pr.map(() => CURB), 1);
+    bleedStrip(bat, offsetPolylineMiter(pl, -0.18, 2), pl.map(() => CURB), -1, 0.75, 0.5);
+    bleedStrip(bat, offsetPolylineMiter(pr, 0.18, 2), pr.map(() => CURB), 1, 0.75, 0.5);
     // soiled margins and leaves drifted against the granite along both edges of the dust
     const py = pl.map(() => CURB + 0.004);
     bleedStrip(bat, pl, py, 1, 0.45, 0.36, true);
@@ -557,6 +557,16 @@ export function buildStreets(g, blocksData, bat, { districtAt, mats, quality }) 
     const per = lay.fwd.length;
     const nA = g.nodes[e.a], nB = g.nodes[e.b];
     const mb = (x, z) => bat.get('marks', x, z, 'mark');
+    // parking-bay ticks: short worn T marks from the parking line toward the curb every ~6 m
+    const parkTicks = (ed, eo, hwE, a, b, col) => {
+      const len = Math.min(0.9, hwE - GUTTER_W - eo - 0.15);
+      if (len < 0.35) return;
+      const ph = hash2(ed.id, 9, 4) * 6.1;
+      for (const sg of [-1, 1]) for (let s = a + 2 + ph; s < b - 2; s += 6.1) {
+        const al = col[3] * (0.62 + hash2(ed.id, Math.round(s * 3) + sg, 41) * 0.3);
+        markRect(mb, edgeFrame(ed, s), sg * (eo + len / 2), 0, len, 0.1, [col[0], col[1], col[2], al]);
+      }
+    };
     if (e.markings !== 'none' && l1 - l0 > 1.5) {
       const line = (off, w, col, dash) => markLine(mb, e, off, w, l0, l1, col, dash);
       if (!e.oneway && M === 0) {
@@ -568,20 +578,27 @@ export function buildStreets(g, blocksData, bat, { districtAt, mats, quality }) 
         line(-M / 2 - 0.35, 0.12, Y);
       }
       if (e.oneway) {
-        for (let k = 1; k < per; k++) line(-(per * lay.laneW) / 2 + lay.laneW * k, 0.12, W, [3, 6]);
+        for (let k = 1; k < per; k++) line(-(per * lay.laneW) / 2 + lay.laneW * k, 0.14, W, [3, 6]);
         if (e.type === 'highway' || e.type === 'bridge' || e.type === 'ramp') {
           line(-(per * lay.laneW) / 2 - 0.15, 0.12, Y);
           line((per * lay.laneW) / 2 + 0.15, 0.12, W);
         } else if (e.type !== 'street') {
-          // city one-ways: no edge line hugging the gutter, only lines that set off a parking lane
+          // city one-ways: a line that sets off the parking lane, or, with no room for one, a worn
+          // edge line just clear of the gutter pan
           if ((per * lay.laneW) / 2 + 0.15 < hw - 1.6) {
             line(-(per * lay.laneW) / 2 - 0.15, 0.12, W);
             line((per * lay.laneW) / 2 + 0.15, 0.12, W);
+            parkTicks(e, (per * lay.laneW) / 2 + 0.15, hw, l0, l1, W);
+          } else {
+            const eo = Math.min((per * lay.laneW) / 2 + 0.15, hw - GUTTER_W - 0.22);
+            line(-eo, 0.12, W);
+            line(eo, 0.12, W);
           }
         } else if (lay.park && (per * lay.laneW) / 2 + 0.15 < hw - 1.6) {
           // parking-lane lines: the travel lanes read as a street, not an open lot
           line(-(per * lay.laneW) / 2 - 0.1, 0.1, W);
           line((per * lay.laneW) / 2 + 0.1, 0.1, W);
+          parkTicks(e, (per * lay.laneW) / 2 + 0.1, hw, l0, l1, W);
         }
       } else {
         if (e.type === 'street' && lay.park) {
@@ -589,11 +606,12 @@ export function buildStreets(g, blocksData, bat, { districtAt, mats, quality }) 
           if (eo < hw - 1.6) {
             line(eo, 0.1, W);
             line(-eo, 0.1, W);
+            parkTicks(e, eo, hw, l0, l1, W);
           }
         }
         for (let k = 1; k < per; k++) {
-          line(M / 2 + lay.laneW * k, 0.12, W, [3, 6]);
-          line(-(M / 2 + lay.laneW * k), 0.12, W, [3, 6]);
+          line(M / 2 + lay.laneW * k, 0.14, W, [3, 6]);
+          line(-(M / 2 + lay.laneW * k), 0.14, W, [3, 6]);
         }
         if (e.type === 'avenue' || e.type === 'highway' || e.type === 'boulevard' || e.type === 'bridge') {
           const eo = M / 2 + per * lay.laneW + 0.15;
@@ -629,7 +647,10 @@ export function buildStreets(g, blocksData, bat, { districtAt, mats, quality }) 
         }
       }
       // stop bar on the incoming half (traffic arriving at this node)
-      if (e.markings !== 'none' && (cw || node.signal)) {
+      // unsignalized junctions without a crosswalk: stop line on the minor approaches (all-way among streets)
+      const rank = (t) => ({ lane: 0, street: 1, avenue: 2, boulevard: 3, bridge: 3, ramp: 3, highway: 4 })[t] ?? 1;
+      const minorApproach = !cw && !node.signal && node.inc.length >= 3 && (node.inc.some((it) => rank(g.edges[it.edge].type) > rank(e.type)) || node.inc.every((it) => g.edges[it.edge].type === 'street'));
+      if (e.markings !== 'none' && (cw || node.signal || minorApproach)) {
         const zs = sNear + dirIn * ((cw || 0) + 1.1);
         if (zs > s0 && zs < s1) {
           const f = edgeFrame(e, zs);
@@ -732,8 +753,10 @@ export function buildStreets(g, blocksData, bat, { districtAt, mats, quality }) 
         const f = edgeFrame(e, s);
         const w = rng.float(1.2, Math.min(4, e.width * 0.4)), l = rng.float(1.5, 6);
         const off = rng.float(-e.width / 2 + w / 2, e.width / 2 - w / 2);
-        const t = rng.bool(0.5) ? rng.float(0.8, 0.9) : rng.float(1.1, 1.26); // fresh dark or sun-bleached old
-        decalRect(bat.get('decal:under', f.x, f.z, 'decal'), f, off, 0, w, l, rng.bool() ? DECAL.patch : DECAL.patch2, [t, t, t * 0.98, rng.float(0.85, 1)], 1);
+        // fresh (a shade darker than the street) or sun-bleached old (a shade lighter)
+        const fresh = rng.bool(0.5);
+        const t = fresh ? rng.float(0.92, 1.0) : rng.float(1.0, 1.1);
+        decalRect(bat.get('decal:under', f.x, f.z, 'decal'), f, off, 0, w, l, fresh ? DECAL.patch : DECAL.patch2, [t, t, t * 0.98, rng.float(0.85, 1)], 1, rng.float(-0.03, 0.03));
       }
       // oil stains in parking lanes
       if (e.parking) {
@@ -770,8 +793,9 @@ export function buildStreets(g, blocksData, bat, { districtAt, mats, quality }) 
     }
     const np = rad > 9 ? nr.int(1, 3) : nr.int(0, 1);
     for (let i = 0; i < np; i++) {
-      const t = nr.float(0.88, 1.08);
-      decalRect(bat.get('decal:under', n.x, n.z, 'decal'), f0, nr.float(-rad, rad) * 0.45, nr.float(-rad, rad) * 0.45, nr.float(1.2, 3.2), nr.float(2.5, 6), nr.bool() ? DECAL.patch : DECAL.patch2, [t, t, t * 0.98, 0.95], 1, nr.float(0, 3.14));
+      const fresh = nr.bool();
+      const t = fresh ? nr.float(0.92, 1.0) : nr.float(1.0, 1.1);
+      decalRect(bat.get('decal:under', n.x, n.z, 'decal'), f0, nr.float(-rad, rad) * 0.45, nr.float(-rad, rad) * 0.45, nr.float(1.2, 3.2), nr.float(2.5, 6), fresh ? DECAL.patch : DECAL.patch2, [t, t, t * 0.98, 0.95], 1, nr.float(0, 3.14));
     }
   }
   return info;
