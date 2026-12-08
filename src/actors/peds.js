@@ -1334,8 +1334,8 @@ export async function createPeds(ctx) {
     return Math.round(n * clamp((cand.total + cand.parkW) / 270, 0.45, 1));
   }
   const _fr = new THREE.Frustum(), _m4 = new THREE.Matrix4(), _sph = new THREE.Sphere();
-  const _dl = [];
-  const LOD0_MAX = 8;
+  const _vis = [];
+  const CROWD_TRIS = 300000; // the crowd's share of a frame's triangles (main pass)
   function spawnOne(fx, fz, rMin, rMax, avoidView) {
     if (!cand) return false;
     const tw = cand.total + cand.parkW;
@@ -1498,7 +1498,12 @@ export async function createPeds(ctx) {
       return true;
     };
     const roles = ['casual', 'student', 'business', 'tourist', 'casual', 'student', 'elder', 'business', 'casual', 'family', 'tourist', 'casual'];
-    const n = kind === 'crowd' ? 30 : 24;
+    // spread over the block actually ahead (a point past the corner would clamp to the path's end
+    // and pile everyone there), the count scaled to the length
+    const span = clamp((ahead > 0 ? path.len - pr.s : pr.s) - 1.5, 14, 48);
+    const n = Math.max(10, Math.round(((kind === 'crowd' ? 30 : 24) * span) / 48));
+    const closing = v.characters?.move === 'sprint' ? 9 : v.characters?.move === 'walk' ? 2 : 0; // the camera moves too
+    const a0T = Math.min(9 + closing, span * 0.55);
     // lanes stratified across the whole usable width (a golden-ratio sequence), so people seen
     // from behind the player do not line up one behind the other; the first few meters ahead of the
     // player get their share too (the near sidewalk must not read empty)
@@ -1507,7 +1512,9 @@ export async function createPeds(ctx) {
       const toward = rng.bool(0.55);
       const dir = toward ? -ahead : ahead;
       for (let tries = 0; tries < 6; tries++) {
-        const a = 2 + ((k + 0.5) / n) * 46 + rng.float(-1, 1) + tries * 0.7;
+        // (people coming toward the camera start well ahead: they close ~2 m before the shot settles)
+        const a0 = toward ? a0T : 2;
+        const a = Math.min(span, a0 + ((k + 0.5) / n) * (span - a0) + rng.float(-1, 1) + tries * 0.7);
         const lat = lo + (hi - lo) * ((k * 0.618034 + tries * 0.29 + 0.13) % 1);
         if (!free(S(a), lat)) continue;
         const w = spawnWalker(path, S(a), dir, { role: rng.pick(roles), lat, alone: rng.bool(0.7) });
@@ -1991,8 +1998,9 @@ export async function createPeds(ctx) {
     p.z += oz;
     if (p.mode === 'path' && p.path) {
       pathPoint(p.path, p.s, PP2);
-      const hw = Math.max(0.3, p.path.width / 2 - 0.3) + 0.08;
-      p.lat = clamp(p.lat + ox * -PP2.tz + oz * PP2.tx, -hw, hw);
+      // (never shoved off the curb or into the shop fronts)
+      const [lo, hi] = latLim(p.path, 0.25, 0.5);
+      p.lat = clamp(p.lat + ox * -PP2.tz + oz * PP2.tx, Math.min(lo, p.lat), Math.max(hi, p.lat));
       p.s = clamp(p.s + ox * PP2.tx + oz * PP2.tz, 0.01, p.path.len - 0.01);
     }
   }
@@ -2702,35 +2710,54 @@ export async function createPeds(ctx) {
       if (dt > 0) {
         for (let i = 0; i < active.length; i++) think(active[i], dt, pl);
         separate(pl);
+        // the lens check also runs every frame: a fast chase camera closes on people between passes
+        for (let i = active.length - 1; i >= 0; i--) {
+          const p = active[i];
+          if (!p.named && !p.shStamp && p.state !== 'sit' && inCamNear(p.x, p.z, 2.8, 0.8, 1.9)) deactivate(p);
+        }
       }
       // render
       renderer.begin();
       const c = camera.position;
-      // full-detail bodies go to the nearest few in view only: a dense sidewalk (or a café terrace,
-      // whose sitters keep LOD0 farther out) would otherwise put a dozen LOD0 figures in frame
-      let lod0Cut = Infinity;
-      _dl.length = 0;
+      // LOD by triangle budget: everyone in view starts at the far LOD, then, nearest first, people
+      // are raised to the LOD their distance asks for while the crowd's share of the frame allows
+      // (a dense sidewalk or a café terrace would otherwise fill the frame with full-detail bodies)
+      _vis.length = 0;
+      let slack = CROWD_TRIS;
       for (const p of active) {
-        const lim = p.state === 'sit' ? lod0D * 1.6 : lod0D;
+        p.lodPrev = p.lodNow ?? -1;
+        p.lodNow = -1;
         const d = Math.hypot(p.x - c.x, p.z - c.z);
-        if (d >= lim) continue;
+        if (d > (p.shStamp ? 175 : cullD)) continue;
         _sph.center.set(p.x, p.y + 0.9, p.z);
-        _sph.radius = 1.3;
-        if (_fr.intersectsSphere(_sph)) _dl.push(d / lim);
+        _sph.radius = d < lod0D ? 3.5 : 1.3; // generous near the camera so off-screen shadows stay
+        if (!_fr.intersectsSphere(_sph)) continue;
+        p.camD = d;
+        p.lodNow = 2;
+        slack -= renderer.cost(p.body, p.head, 2);
+        _vis.push(p);
       }
-      if (_dl.length > LOD0_MAX) {
-        _dl.sort((a, b) => a - b);
-        lod0Cut = _dl[LOD0_MAX - 1];
+      _vis.sort((a, b) => a.camD - b.camD);
+      for (const p of _vis) {
+        // seated patrons hold still and are few: they keep their full-detail body farther out
+        const want = p.camD < (p.state === 'sit' ? lod0D * 1.6 : lod0D) ? 0 : p.camD < lod1D ? 1 : 2;
+        const base = renderer.cost(p.body, p.head, 2);
+        for (let l = want; l < 2; l++) {
+          const extra = renderer.cost(p.body, p.head, l) - base;
+          // (a little hysteresis: whoever already has this LOD keeps it through small swings)
+          if (extra <= slack + (p.lodPrev === l ? 8000 : 0)) {
+            slack -= extra;
+            p.lodNow = l;
+            break;
+          }
+        }
       }
       for (const p of active) {
         p.position.set(p.x, p.y, p.z);
         p.lookTimer = Math.max(0, (p.lookTimer || 0) - dt);
-        const d = Math.hypot(p.x - c.x, p.z - c.z);
         p.accum += dt;
-        if (d > (p.shStamp ? 175 : cullD)) continue; // the State House stair reads from across the Common
-        _sph.center.set(p.x, p.y + 0.9, p.z);
-        _sph.radius = d < lod0D ? 3.5 : 1.3; // generous near the camera so off-screen shadows stay
-        if (!_fr.intersectsSphere(_sph)) continue;
+        if (p.lodNow < 0) continue; // culled (the State House stair reads from across the Common)
+        const d = p.camD;
         if (p.state !== 'sit') renderer.blob(p.x, p.y, p.z, p.heading, 0.92 * p.scale, 0.76 * p.scale, 0.8);
         else if (p.slot?.lawn) renderer.blob(p.x, p.y, p.z, p.heading, 0.85 * p.scale, 1.05 * p.scale, 0.62);
         const interval = d < 14 ? 0 : d < 28 ? 1 / 30 : d < 45 ? 1 / 20 : d < 70 ? 1 / 12 : 1 / 8;
@@ -2742,9 +2769,7 @@ export async function createPeds(ctx) {
         writeMask(p); // cheap compare; picks up sit/stand prop changes
         writeXform(data, p.row * ROW_W * 4, p.x, p.y, p.z, p.heading, p.scale);
         if (d < 40 && p.animated) feetShadows(p);
-        // seated patrons hold still and are few: keep their full-detail body farther out
-        const lim0 = p.state === 'sit' ? lod0D * 1.6 : lod0D;
-        renderer.add(p.row, p.body, p.head, d < lim0 && d / lim0 <= lod0Cut ? 0 : d < lod1D ? 1 : 2);
+        renderer.add(p.row, p.body, p.head, p.lodNow);
       }
       if (pl && pl.object?.visible !== false) {
         const gy = pl.position.y;

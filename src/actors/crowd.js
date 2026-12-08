@@ -132,6 +132,10 @@ export function createCrowdRenderer(scene, lib, maxRows, opts = {}) {
       for (const m of all) m.n = 0;
       nb = 0;
     },
+    /** Main-pass triangles of one person drawn at `lod` (for the crowd's triangle budget). */
+    cost(body, head, lod) {
+      return bodyMeshes[body][lod].tris + (lod < 2 ? headMeshes[head][lod] : farHeads[lib.heads[head].far]).tris;
+    },
     add(row, body, head, lod) {
       const b = bodyMeshes[body][lod];
       b.rows[b.n++] = row;

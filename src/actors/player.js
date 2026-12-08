@@ -12,7 +12,7 @@ import {
   clipDown, clipGetUp, clipEnterVehicle, clipPockets, clipCrossed, IDLE_FIT, UPPER_MASK, ARMS_MASK, RIGHT_ARM_MASK,
 } from './anim.js';
 
-// The player: a procedural, skinned protagonist (blue cable-knit sweater, jeans, white sneakers) on the
+// The player: a procedural, skinned protagonist (oxblood cable-knit sweater, jeans, white sneakers) on the
 // shared human skeleton, driven by a responsive third-person controller.
 //
 // Public contract (stable, see ARCHITECTURE.md):
@@ -31,7 +31,7 @@ import {
 //         'player:land' { speed }, 'player:jump'
 
 export { PLAYER_SPEC };
-const PLAYER_PALETTE = ['#c4957a', '#2a1c13', '#2b4774', '#d8d4cc', '#3d5878', '#f1f0ec', '#c9cbcf', '#7d2a2a', '#4b3424', '#262626'];
+const PLAYER_PALETTE = ['#c4957a', '#2a1c13', '#6e2b32', '#d8d4cc', '#3d5878', '#f1f0ec', '#c9cbcf', '#7d2a2a', '#4b3424', '#262626'];
 
 const parkBoxes = PARKS.filter((p) => p.kind !== 'plaza').map((p) => ({ p, b: polyBounds(p.poly) }));
 export function surfaceAt(ctx, x, y, z) {
