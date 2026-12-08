@@ -176,7 +176,29 @@ export function createWarmer(ctx) {
       onProgress?.(0.7);
       await nextFrame();
       t = performance.now();
-      forceRender(eng.scene);
+      // Stand-in casters for kinds that may not exist yet at load (streamed later): a plain mesh with
+      // no normals (the buildings' LOD0 shadow proxies; its default depth variant compiled ~5.5 s into
+      // play, measured) and one with normals. Degenerate triangles: nothing is rasterized.
+      const stand = new THREE.Group();
+      const mat = new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false });
+      const geos = [false, true].map((normals) => {
+        const g = new THREE.BufferGeometry();
+        g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(9), 3));
+        if (normals) g.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(9), 3));
+        const m = new THREE.Mesh(g, mat);
+        m.castShadow = true;
+        m.layers.set(5); // shadow-only layer: the main pass never draws (or compiles) these
+        stand.add(m);
+        return g;
+      });
+      eng.scene.add(stand);
+      try {
+        forceRender(eng.scene);
+      } finally {
+        eng.scene.remove(stand);
+        for (const g of geos) g.dispose();
+        mat.dispose();
+      }
       // one real frame through the post-processing chain (composer passes, bloom, AA, water SSR):
       // ~20 more programs that would otherwise compile on the first visible frame
       try {

@@ -13,6 +13,9 @@ export const SURFACES = ['grass', 'asphalt', 'brick', 'cobble', 'granite', 'gras
 export const MAT_OF = { asphalt: 1, cobble: 3, brick: 2, plaza: 2, concrete: 4, yard: 4, curb: 4, path: 1, grass: 5, parking: 1, grassLow: 5, plazaLow: 2, parkingLow: 1 };
 const LOW_MATS = new Set(['grassLow', 'plazaLow', 'parkingLow']);
 export const RAISED_MATS = new Set(['brick', 'concrete', 'grass', 'yard', 'plaza', 'parking', 'path', 'curb']);
+/** Bucket key of the building-apron slabs (ground.js): drawn with the yard material, but neither raised
+ * here nor collided (world.js), exactly as the sett fill they replaced. */
+export const APRON_KEY = 'yard:apron';
 
 /** 0.5 m classification raster over the street network (water tested analytically outside). */
 export function buildRaster(g, bat, lots) {
@@ -57,7 +60,7 @@ export function buildRaster(g, bat, lots) {
   const pass = (pred, classify) => {
     for (const b of bat.buckets.values()) {
       const mk = b.matKey.split(':')[0];
-      if (!pred(mk)) continue;
+      if (!pred(mk) || b.matKey === APRON_KEY) continue;
       const p = b.pos, idx = b.idx;
       for (let t = 0; t < idx.length; t += 3) {
         const a = idx[t] * 3, c = idx[t + 1] * 3, d = idx[t + 2] * 3;
