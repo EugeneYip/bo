@@ -363,6 +363,10 @@ vec3 humanSurface() {
       float wB = sin(atan(p.x, p.z) * 17.0 + nz * 4.0) * blouse;
       hBump += (wE * 1.2 + wP * 0.8 + wB) * 0.0024 + (wS * 0.5 + wD * 0.9 + wW) * 0.0016;
       col *= 1.0 + 0.08 * (wE + wP + wB) + 0.04 * (wS + wD);
+    } else {
+      // the hero's jeans: the same creases cut deeper (seen at arm's length, not across the street)
+      hBump += (wJ + wL * 0.6) * 0.0016;
+      col *= 1.0 + 0.05 * clamp(wJ, -1.0, 1.0);
     }
 #endif
     if (vPlaid > 0.5 && reg == 2) {

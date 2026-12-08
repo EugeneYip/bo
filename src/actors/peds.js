@@ -59,7 +59,7 @@ const HOTSPOTS = [
   { x: -950, z: -660, r: 110, w: 1.6 }, // MIT, Killian Court and Mass Ave
   { x: 712, z: -600, r: 90, w: 1.4 }, // Paul Revere Mall / Old North Church
 ];
-const PARK_DENSITY = { common: 0.13, publicgarden: 0.1, greenway: 0.07, esplanade: 0.05, copleysq: 0.08, cityhallplaza: 0.05, killian: 0.1, reveremall: 0.08 };
+const PARK_DENSITY = { common: 0.16, publicgarden: 0.1, greenway: 0.07, esplanade: 0.05, copleysq: 0.08, cityhallplaza: 0.05, killian: 0.1, reveremall: 0.08 };
 const PAIR_GAP = 0.8; // shoulder-to-shoulder spacing of companions walking abreast
 
 const SPOT_NEAR = (x, z) => {
@@ -1349,12 +1349,12 @@ export async function createPeds(ctx) {
         const d = Math.hypot(x - fx, z - fz);
         // (never right against a fence or hedge: a walker there wanders along it, pinned)
         if (d < rMin || d > rMax || !isWalkable(x, z) || !inPark(x, z) || nearHighway(x, z) || inCamNear(x, z, 5, 0.9, 3.2) || pedNear(x, z, 2.4) || clearance(x, z) < 1.4) continue;
-        if (avoidView && inView(x, z, 70)) continue;
+        if (avoidView ? inView(x, z, 70) : inFrameEdge(x, z)) continue;
         const u = rng.next();
-        // mostly people on the move; a few sitters and small chatting groups
-        if (u < 0.12) spawnLawnSitters(x, z);
-        else if (u < 0.2) spawnLawnGroup(x, z, rng.int(2, 3));
-        else if (u < 0.32) {
+        // people on the move, and on the lawns sitters and small chatting groups
+        if (u < 0.15) spawnLawnSitters(x, z);
+        else if (u < 0.26) spawnLawnGroup(x, z, rng.weighted([[2, 0.45], [3, 0.4], [4, 0.15]]));
+        else if (u < 0.36) {
           const j = spawnParkWalker(x, z, 'jogger');
           if (j) j.cruise = j.speed = rng.float(2.6, 3.4);
         } else spawnParkWalker(x, z);
@@ -1369,7 +1369,7 @@ export async function createPeds(ctx) {
       const d = Math.hypot(PP.x - fx, PP.z - fz);
       // (well clear of the lens: walkers placed nearer walk into the frame edge within a second)
       if (d < rMin || d > rMax || nearHighway(PP.x, PP.z, p.y) || inCamNear(PP.x, PP.z, 5, 0.9, 3.2) || pedNear(PP.x, PP.z, 1.7)) continue;
-      if (avoidView && inView(PP.x, PP.z, 66)) continue;
+      if (avoidView ? inView(PP.x, PP.z, 66) : edgeOnPath(p, s)) continue;
       // idlers keep apart: one group or lingerer per stretch of sidewalk, never a knot of them
       // (walkers only need a step of room: they spread out on their own once moving)
       let u = rng.next();
@@ -1508,13 +1508,18 @@ export async function createPeds(ctx) {
     // from behind the player do not line up one behind the other; the first few meters ahead of the
     // player get their share too (the near sidewalk must not read empty)
     const [lo, hi] = latLim(path, 0.42, 0.7);
+    // each direction is spread over its own stretch (interleaved by index, the few going the
+    // player's way would leave the first meters ahead of the player empty)
+    const nA = Math.round(n * 0.45), nT = n - nA;
+    let iA = 0, iT = 0;
     for (let k = 0; k < n; k++) {
-      const toward = rng.bool(0.55);
+      const toward = (iT / nT < iA / nA || iA >= nA) && iT < nT;
+      const i = toward ? iT++ : iA++;
       const dir = toward ? -ahead : ahead;
       for (let tries = 0; tries < 6; tries++) {
         // (people coming toward the camera start well ahead: they close ~2 m before the shot settles)
         const a0 = toward ? a0T : 2;
-        const a = Math.min(span, a0 + ((k + 0.5) / n) * (span - a0) + rng.float(-1, 1) + tries * 0.7);
+        const a = Math.min(span, a0 + ((i + 0.5) / (toward ? nT : nA)) * (span - a0) + rng.float(-0.8, 0.8) + tries * 0.7);
         const lat = lo + (hi - lo) * ((k * 0.618034 + tries * 0.29 + 0.13) % 1);
         if (!free(S(a), lat)) continue;
         const w = spawnWalker(path, S(a), dir, { role: rng.pick(roles), lat, alone: rng.bool(0.7) });
@@ -1957,6 +1962,28 @@ export async function createPeds(ctx) {
     const df = dx * CAM.fx + dz * CAM.fz;
     if (df <= 0 || df > depth) return false;
     return Math.abs(dx * -CAM.fz + dz * CAM.fx) < df * CAM.tanH + pad;
+  }
+  /** Near the left or right frame edge within ~16 m: a figure placed there is cut in half by the
+   *  frame (or hidden behind the minimap at the bottom left). */
+  function inFrameEdge(x, z) {
+    if (!CAM.on || CAM.fx == null) return false;
+    const dx = x - CAM.x, dz = z - CAM.z;
+    const df = dx * CAM.fx + dz * CAM.fz;
+    if (df <= 0 || df > 16) return false;
+    const lat = dx * -CAM.fz + dz * CAM.fx, hw = df * CAM.tanH;
+    // (the minimap covers the lower left corner: a near figure there is hidden behind it)
+    const inner = lat < 0 && df < 9 ? 0.62 : 0.8;
+    return Math.abs(lat) > hw * inner && Math.abs(lat) < hw + 1.2;
+  }
+  /** A walker placed at s on a path reaches the frame edge within the next couple of seconds
+   *  (either way along the path, as the direction is picked later). */
+  function edgeOnPath(path, s) {
+    for (const o of [0, -2.4, 2.4]) {
+      pathPoint(path, clamp(s + o, 0, path.len));
+      if (inFrameEdge(PP.x, PP.z)) return true;
+    }
+    pathPoint(path, s);
+    return false;
   }
   function camNear(p) {
     if (!CAM.on) return false;
@@ -2429,7 +2456,7 @@ export async function createPeds(ctx) {
     locomotion(pose, ar, { phase: p.phase, speed: vm, idleT: p.idleT, style: p.style, turnLean: p.turnLean, lean: 0, stepping: Math.max(p.stepping, smooth(0.04, 0.5, vm)) });
     let upright = true;
     if (p.state === 'sit') {
-      clipSit(pose, ar, p.idleT, p.seatH, p.slot && p.slot.lawn ? 3 : p.slot && p.slot.cafe ? 0 : p.id & 1, p.reach ?? 0.36);
+      clipSit(pose, ar, p.idleT, p.seatH, p.slot && p.slot.lawn ? 3 : p.slot && p.slot.cafe ? 0 : p.id % 3 === 1 ? 1 : 0, p.reach ?? 0.36, p.id);
     } else if (p.state === 'down') {
       clipStagger(pose, ar, smooth(0, 0.3, p.t), p.fallDir, p.t);
       upright = false;

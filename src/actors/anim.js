@@ -645,7 +645,7 @@ export function clipCarry(pose, side, t, phase = 0, move = 0) {
 
 // ------------------------------------------------------------------ full-body clips
 /** Sit on a seat whose surface is `seatH` above the root, root at the seat's front edge. */
-export function clipSit(pose, ar, t, seatH = 0.45, variant = 0, reach = 0.36) {
+export function clipSit(pose, ar, t, seatH = 0.45, variant = 0, reach = 0.36, seed = 0) {
   const H = ar.H / 1.78;
   pose.hip[0] = 0;
   pose.hip[1] = seatH + 0.085 * H - ar.hipY;
@@ -655,8 +655,12 @@ export function clipSit(pose, ar, t, seatH = 0.45, variant = 0, reach = 0.36) {
   pose.e(B.chest, 0.06 + Math.sin(t * 1.5) * 0.008, 0, 0);
   pose.e(B.neck, -0.06, 0, 0);
   pose.e(B.head, -0.04, Math.sin(t * 0.3 + variant) * 0.25, 0);
+  // each sitter settles differently (k from the seed): leaning in or sitting back, one foot drawn
+  // back under the chair or stretched out
+  const k = (((seed * 0.6180339) % 1) + 1) % 1;
+  const legOff = variant === 3 ? 0 : k < 0.33 ? 0.1 : k < 0.66 ? -0.08 : 0;
   for (const side of [-1, 1]) {
-    const fx = side * 0.13 * H, fz = -reach * H - (variant === 2 && side > 0 ? 0.12 : 0);
+    const fx = side * (0.13 + (k > 0.8 ? 0.03 : 0)) * H, fz = -reach * H - (variant === 2 && side > 0 ? 0.12 : 0) - (side > 0 ? legOff : -legOff * 0.5) * H;
     footAnkle(ar, fx, 0, fz, 0, _ank);
     legIK(pose, ar, side, _ank[0], _ank[1], _ank[2], 0, side * -0.12, 0, 0.25);
   }
@@ -676,8 +680,17 @@ export function clipSit(pose, ar, t, seatH = 0.45, variant = 0, reach = 0.36) {
     pose.e(B.neck, -0.35, 0, 0);
     pose.e(B.head, -0.35, 0, 0);
   } else {
-    setArm(pose, -1, 0.55, 0.18, 0.75, 0.6, 0.1, 0.4);
-    setArm(pose, 1, 0.55, 0.18, 0.75, 0.6, 0.1, 0.4);
+    // café chair or bench: one forearm resting forward (on the table or a knee), the other hand in
+    // the lap, coming up to the chin or the mouth now and then; the torso settles and turns slowly
+    const lean = (k < 0.5 ? 0.1 : -0.07) + Math.sin(t * 0.21 + seed) * 0.03;
+    pose.e(B.spine, 0.05 + lean * 0.5, Math.sin(t * 0.17 + seed) * 0.05, 0);
+    pose.e(B.chest, 0.06 + lean * 0.5 + Math.sin(t * 1.5) * 0.008, Math.sin(t * 0.23 + seed * 2) * 0.06, 0);
+    pose.e(B.head, -0.04 - lean * 0.3, Math.sin(t * 0.3 + variant + seed) * 0.25, 0.04 * Math.sin(t * 0.13 + seed));
+    const u = (t * 0.09 + k) % 1;
+    const up = smooth(0.0, 0.08, u) * (1 - smooth(0.24, 0.32, u));
+    const main = (seed & 1) ? 1 : -1; // the hand that rests forward
+    setArm(pose, main, 0.58 + lean * 0.8, 0.17, 0.85 + lean, 0.65, 0.1, 0.4);
+    setArm(pose, -main, lerp(0.28, 0.8, up), lerp(0.1, 0.2, up), lerp(1.1, 2.15, up), lerp(0.45, 1.1, up), 0.1, lerp(0.5, 0.65, up));
   }
 }
 
