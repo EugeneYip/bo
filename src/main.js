@@ -42,6 +42,8 @@ import { createUI } from './ui/hud.js';
 // --- [gameplay] imports ---
 import { createGameplay } from './game/index.js';
 // --- [/gameplay] ---
+// --- [transit] imports ---
+// --- [/transit] ---
 
 // Boot sequence. `ctx` is the shared game context passed to every system — see ARCHITECTURE.md.
 // Each specialist owns ONE bracketed section below ([atmosphere], [layout], ...). Edit only your
@@ -136,6 +138,9 @@ async function boot() {
     ctx.engine.add(veh.render, 950);
   }
   // --- [/vehicles] ---
+
+  // --- [transit] surface Green Line (light rail on street tracks) ---
+  // --- [/transit] ---
 
   // --- [gameplay] missions, economy, collectibles, save, audio ---
   progress(0.93, 'Hiding medallions along the Freedom Trail');
