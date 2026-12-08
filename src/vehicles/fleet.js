@@ -164,10 +164,11 @@ export class Fleet {
     const fk = (1 - (car.misc[2] || 0)) * (dc < 60 ? 1 : Math.max(0, 1 - (dc - 60) / 100));
     if (fk < 0.02) return;
     const n = this.glowNight, head = car.light[0] > 0, brake = car.light[1] > 0;
-    const sy = Math.sin(car.yaw), cy = Math.cos(car.yaw), y0 = car.y ?? car.groundY ?? 0;
+    const sy = Math.sin(car.yaw), cy = Math.cos(car.yaw);
     const put = (p, side, nz, size, r, g, b2, k) => {
-      const px = p[0] * side, pz = p[2];
-      const wx = car.x + px * cy + pz * sy, wz = car.z - px * sy + pz * cy, wy = y0 + p[1];
+      // through the car's own matrix: the halo follows the body's brake dive / roll with the lamp
+      _t.set(p[0] * side, p[1], p[2]).applyMatrix4(car.matrix);
+      const wx = _t.x, wy = _t.y, wz = _t.z;
       // lamp axis: model +z (rear) or -z (front) in world space
       const ax = sy * nz, az = cy * nz;
       const tx = cp.x - wx, ty = cp.y - wy, tz = cp.z - wz, tl = Math.hypot(tx, ty, tz) || 1;
@@ -175,7 +176,6 @@ export class Fleet {
       const face = f <= -0.1 ? 0 : f >= 0.45 ? 1 : ((f + 0.1) / 0.55) ** 2 * (3 - 2 * ((f + 0.1) / 0.55));
       const kk = k * fk * face;
       if (kk < 0.01) return;
-      _t.set(wx, wy, wz);
       _s.set(size, size, size);
       _w.compose(_t, _qI, _s);
       this.glows.setMatrixAt(this.glowN, _w);

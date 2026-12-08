@@ -33,7 +33,7 @@ const _v = new THREE.Vector3(), _v2 = new THREE.Vector3(), _q = new THREE.Quater
 const _frustum = new THREE.Frustum(), _pm = new THREE.Matrix4(), _sphere = new THREE.Sphere();
 const smooth01 = (x) => (x <= 0 ? 0 : x >= 1 ? 1 : x * x * (3 - 2 * x));
 // candy red: a bright base with a light flake so the colour (not the reflection) carries it in daylight
-const HERO_PAINT = [0.66, 0.045, 0.05, 0.28];
+const HERO_PAINT = [0.47, 0.028, 0.034, 0.3];
 
 export function createVehicles(ctx) {
   const t0 = performance.now();
