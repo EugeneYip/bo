@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { smin, smax, sphere, ellipsoid, rcone, capsule, torus, noise3, clamp, smoothstep } from './sdf.js';
 import { B, makeRig } from './skeleton.js';
+import { RNG } from '../core/rng.js';
 import { REGION, MAT, OPT, buildPart, pairWeights } from './humangeo.js';
 
 // Procedural heads: sculpted skull/face (brow ridge, sockets, eyeballs, nose, lips, ears, jaw), neck,
@@ -24,6 +25,68 @@ function hairlineY(x, z, style) {
   if (a < 1.3) y -= (0.0045 * Math.max(0, Math.sin(a * 11 + 0.7)) + 0.0025 * Math.max(0, Math.sin(a * 23 + 2.1))) * (1 - smoothstep(0.9, 1.3, a));
   else if (a > 2.0) y -= (0.009 * Math.max(0, Math.sin(a * 17 + 1.3)) + 0.005 * Math.max(0, Math.sin(a * 31))) * smoothstep(2.0, 2.4, a);
   return y;
+}
+
+/**
+ * The hero's combed locks: ~80 tapered two-segment strands rooted in the hair shell and combed up
+ * and back off the quiff, back over the top, back and down over the sides and down from the crown,
+ * their tips lifting a few millimetres off the surface so the outline breaks up into separate locks
+ * instead of reading as a smooth cap. base: the hair shell SDF (head-local).
+ */
+function hairTufts(base, style, S) {
+  const rng = new RNG('hero-hair-locks');
+  const c = [0, 0.1 * S, 0.006];
+  const segs = []; // [ax, ay, az, bx, by, bz, ra, rb, cx, cy, cz, bound]
+  const seg = (a, b, ra, rb) => {
+    const m = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2];
+    segs.push({ f: rcone(a, b, ra, rb), m, r: Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]) / 2 + Math.max(ra, rb) });
+  };
+  const e = 0.0015;
+  for (let i = 0; i < 150 && segs.length < 160; i++) {
+    const az = rng.float(-Math.PI, Math.PI);
+    const el = Math.asin(rng.float(0.12, 1));
+    const dir = [Math.cos(el) * Math.sin(az), Math.sin(el), -Math.cos(el) * Math.cos(az)]; // az 0: the face (-z)
+    let lo = 0.03, hi = 0.2;
+    for (let k = 0; k < 22; k++) {
+      const m = (lo + hi) / 2;
+      if (base(c[0] + dir[0] * m, c[1] + dir[1] * m, c[2] + dir[2] * m) < 0) lo = m;
+      else hi = m;
+    }
+    const R = [c[0] + dir[0] * lo, c[1] + dir[1] * lo, c[2] + dir[2] * lo];
+    if (R[1] < hairlineY(R[0], R[2], style) + 0.014) continue;
+    const g = (dx, dy, dz) => base(R[0] + dx, R[1] + dy, R[2] + dz);
+    const n = [g(e, 0, 0) - g(-e, 0, 0), g(0, e, 0) - g(0, -e, 0), g(0, 0, e) - g(0, 0, -e)];
+    const nl = Math.hypot(...n) || 1;
+    n[0] /= nl; n[1] /= nl; n[2] /= nl;
+    // combing direction: up and back off the quiff, back over the top, down behind the crown,
+    // back and a little down over the sides
+    const front = smoothstep(-0.02, -0.07, R[2]);
+    const back = smoothstep(0.0, 0.07, R[2]);
+    const side = smoothstep(0.035, 0.07, Math.abs(R[0]));
+    const fl = [R[0] * 2.2 * (1 - front), 0.55 * front - 1.1 * back - 0.4 * side, 1 - 0.6 * back];
+    const dn = fl[0] * n[0] + fl[1] * n[1] + fl[2] * n[2];
+    for (let k = 0; k < 3; k++) fl[k] -= n[k] * dn;
+    const fll = Math.hypot(...fl) || 1;
+    for (let k = 0; k < 3; k++) fl[k] /= fll;
+    const L = rng.float(0.026, 0.046) * (1 + 0.35 * front);
+    const lift = rng.float(0.0015, 0.0065) * (1 + 0.6 * front + 0.4 * back * (1 - side));
+    const sag = (l) => (l * l) / 0.2; // the head curves away under a straight chord
+    const at = (l, up) => [R[0] + fl[0] * l + n[0] * up, R[1] + fl[1] * l + n[1] * up, R[2] + fl[2] * l + n[2] * up];
+    const a = at(-0.004, -0.006);
+    const mid = at(L * 0.5, 0.0012 + lift * 0.35 - sag(L * 0.5) * 0.6);
+    const tip = at(L, lift - sag(L) * 0.7);
+    const r0 = rng.float(0.0062, 0.0085);
+    seg(a, mid, r0, r0 * 0.68);
+    seg(mid, tip, r0 * 0.68, 0.0029);
+  }
+  return (x, y, z) => {
+    let m = 0.02;
+    for (const s of segs) {
+      const dc = Math.hypot(x - s.m[0], y - s.m[1], z - s.m[2]) - s.r;
+      if (dc < m) m = Math.min(m, s.f(x, y, z));
+    }
+    return m;
+  };
 }
 
 /**
@@ -94,8 +157,9 @@ export function buildHead(spec, lod = 0) {
   // ---- hair
   const style = spec.hair;
   const top = ellipsoid(0, 0.15 * S, -0.008, 0.068 * S, 0.05 * S, 0.084 * S);
-  const clumpAmp = hero ? 0.0024 : lod === 0 ? 0.0016 : 0;
-  const lockAmp = hero ? 0.0035 : lod === 0 ? 0.0055 : lod === 1 ? 0.0065 : 0;
+  // the hero's hair: combed strand grooves and loose locks deep enough to break the silhouette
+  const clumpAmp = hero ? 0.0042 : lod === 0 ? 0.0016 : 0;
+  const lockAmp = hero ? 0.0055 : lod === 0 ? 0.0055 : lod === 1 ? 0.0065 : 0;
   const locks = (x, y, z) => {
     if (!lockAmp) return 0;
     const n = noise3(x * 34 + 3.1, y * 26, z * 34) * 0.7 + noise3(x * 71, y * 60 + 1.7, z * 71) * 0.3;
@@ -122,14 +186,22 @@ export function buildHead(spec, lod = 0) {
     res.shade = (0.72 + 0.28 * smoothstep(0.0, 0.03, up)) * (0.8 + 0.2 * smoothstep(0.003, 0.012, thick));
   };
   const add = (d, region = REGION.HAIR, mat = MAT.HAIR, extra = {}) => hairLayers.push({ d, region, mat, ...(region === REGION.HAIR && !extra.paint ? { paint: roots } : {}), ...extra });
-  const shortShell = shell(0.009);
+  const shortShell = shell(hero && style === 'quiff' ? 0.013 : 0.009);
   const capMode = style === 'cap' || style === 'beanie';
   if (style === 'short' || style === 'quiff' || capMode) {
-    const quiff = style === 'quiff' ? ellipsoid(0, 0.172 * S, -0.05, 0.05, 0.03, 0.045) : null;
-    add((x, y, z) => {
+    const quiff = style === 'quiff' ? (hero ? ellipsoid(0, 0.176 * S, -0.046, 0.056, 0.036, 0.052, 0.25) : ellipsoid(0, 0.172 * S, -0.05, 0.05, 0.03, 0.045)) : null;
+    const base = (x, y, z) => {
       let d = shortShell(x, y, z) + noisy(x, y, z, 0.0018, 140);
       if (quiff) d = smin(d, quiff(x, y, z), 0.03);
-      return Math.max(d, mask(x, y, z));
+      return d;
+    };
+    const tufts = hero && quiff ? hairTufts(base, style, S) : null;
+    add((x, y, z) => {
+      const b = base(x, y, z), mk = mask(x, y, z);
+      const d = Math.max(b, mk);
+      // locks only matter in a thin band around the shell (and may hang a little past the hairline)
+      if (!tufts || b > 0.014 || b < -0.008) return d;
+      return smin(d, Math.max(tufts(x, y, z), mk - 0.006), 0.0035);
     });
   } else if (style === 'buzz') {
     add((x, y, z) => Math.max(shell(0.0035)(x, y, z), mask(x, y, z)));

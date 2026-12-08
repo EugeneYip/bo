@@ -231,15 +231,41 @@ export async function buildWorld(ctx, onProgress = () => {}) {
     if (k === C_WATER || k === C_POND) return 'water';
     return SURFACES[c >> 5];
   };
+  // Building-lot flags: until the buildings exist the whole lot counts; once they do, only the ground
+  // each building really stands on (its footprint after any setback off the street, plus the stoop /
+  // pier strip in front), so a set-back facade leaves its apron paving walkable as part of the walk.
+  // FRONT_NEED / TOWER mirror the front strip and pier margin of buildings/lots.js fitToCorridors.
+  const FRONT_NEED = { federal_brick: 1.65, brownstone: 0.12, tenement: 1.0, brick_commercial: 0.35, classic_commercial: 0.35, civic: 0.35, campus: 0.35 };
+  const TOWER = new Set(['skyscraper', 'highrise', 'glass_modern', 'midrise_modern']);
+  let lotsRefined = false;
+  const refineLots = () => {
+    const plans = ctx.buildings?.plans;
+    if (!plans || !plans.length) return;
+    lotsRefined = true;
+    const polys = [];
+    for (const p of plans) {
+      const f = p.fp;
+      if (!f || !(f.width > 0) || !(f.depth > 0)) continue;
+      const need = FRONT_NEED[f.style] ?? 0.6, m = TOWER.has(f.style) ? 0.45 : 0.12;
+      const P = (u, v) => ({ x: f.ox + f.rx * u - f.nx * v, z: f.oz + f.rz * u - f.nz * v });
+      polys.push([P(-m, -need), P(f.width + m, -need), P(f.width + m, f.depth + m), P(-m, f.depth + m)]);
+    }
+    // only ever narrows the lot flags: a stoop strip or tower pier margin never claims the public walk
+    raster.narrowFlag(F_LOT, polys);
+  };
+  const lotAt = (x, z) => {
+    if (!lotsRefined) refineLots();
+    return raster.at(x, z);
+  };
   /** Coarse class: 'road'|'sidewalk'|'water'|'pond'|'bridge'|'ground'|'lot'. */
   const groundClassAt = (x, z) => {
-    const c = raster.at(x, z);
+    const c = lotAt(x, z);
     if (c & F_BRIDGE) return 'bridge';
     if (c & F_LOT) return 'lot';
     return ['ground', 'road', 'sidewalk', 'water', 'pond', 'ground', 'ground', 'ground'][c & 7];
   };
   const isWalkable = (x, z) => {
-    const c = raster.at(x, z);
+    const c = lotAt(x, z);
     if (c & F_BRIDGE) return true;
     const k = c & 7;
     return k !== C_WATER && k !== C_POND && !(c & F_LOT);
