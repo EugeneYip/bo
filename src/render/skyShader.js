@@ -393,45 +393,46 @@ vec4 cirrus(vec3 dir, float cosSun) {
 
 // fair weather: a mid-level altocumulus deck instead of cumulus puffs (sculpted puffs read as
 // single objects) or long fibrous streaks (parallel streaks converge on their vanishing point
-// and fanned out like a starburst around a low sun). Small rounded cells, only a little wider
-// across the one prevailing wind, gather in a few broad fields with clear sky between: merged
-// into a mass in the middle of a field, breaking into separate cells toward its margins. Each
-// cell is shaded by a short march toward the sun (lit sun-side flanks, grey bases, thin margins
-// glowing when backlit). Cells that shrink below the pixel footprint toward the horizon fade into
-// their mean, so the deck becomes a soft band low in the sky instead of aliasing
+// and fanned out like a starburst around a low sun). Small soft cells of two sizes, only a little
+// wider across the one prevailing wind, gather in a few patches with open sky between: denser
+// toward a patch's middle, breaking into scattered flecks toward its margins. Semi-transparent,
+// frayed by fine noise, shaded by a short march toward the sun (lit sun-side flanks, grey bases,
+// thin margins glowing when backlit). Cells that shrink below the pixel footprint toward the
+// horizon fade into their mean, so the deck becomes a soft band low in the sky, never aliasing
 const mat2 ACR = mat2(0.94, 0.34, -0.34, 0.94);
+const vec2 AC_S = vec2(12.0, 15.0);
 float acCells(vec2 c, float fc) {
-	return mix(puffs(c), 0.44, smoothstep(0.2, 0.65, fc));
+	return mix(puffs(c), 0.44, smoothstep(0.2, 0.65, fc)) * 0.65 + mix(puffs(CR2 * c * 2.1 + 0.7), 0.44, smoothstep(0.2, 0.65, fc * 2.1)) * 0.25;
 }
 vec4 altoSheet(vec3 dir, float cosSun) {
 	if (dir.y <= 0.0) return vec4(0.0);
-	vec2 c = ACR * (dir.xz / (dir.y + 0.1)) * vec2(8.0, 11.0) + uWind * uTime * 2.0;
+	vec2 c = ACR * (dir.xz / (dir.y + 0.1)) * AC_S + uWind * uTime * 2.0;
 	float fc = length(fwidth(c));
-	// broad fields with clear sky between (isotropic, low frequency)
-	float cov = vnoise(CR1 * c * 0.045 + 4.1) * 0.6 + vnoise(CR2 * c * 0.12 + 1.3) * 0.28 + vnoise(CR3 * c * 0.3 + 2.2) * 0.12;
-	float fld = smoothstep(0.44, 0.72, cov);
+	// a few patches with open sky between (isotropic, low frequency)
+	float cov = vnoise(CR1 * c * 0.03 + 4.1) * 0.6 + vnoise(CR2 * c * 0.081 + 1.3) * 0.28 + vnoise(CR3 * c * 0.2 + 2.2) * 0.12;
+	float fld = smoothstep(0.57, 0.8, cov);
 	if (fld <= 0.0) return vec4(0.0);
 	vec2 cw = c + (vec2(vnoise(c * 0.35 + 1.7), vnoise(c * 0.35 + 6.1)) - 0.5) * 0.9;
-	float det = cloudSoft(cw * 2.3, fc * 2.3);
+	float det = cloudSoft(cw * 3.1, fc * 3.1);
 	const float TH = 0.8;
-	float b = acCells(cw, fc) + det * 0.3 + fld * 0.55;
-	float ew = 0.1 + min(fc * 0.5, 0.3);
+	float b = acCells(cw, fc) + det * 0.45 + fld * 0.62;
+	float ew = 0.3 + min(fc * 0.5, 0.3);
 	float d = smoothstep(TH - ew * 0.5, TH + ew, b) * smoothstep(0.0, 0.3, fld);
 	if (d <= 0.001) return vec4(0.0);
 	float T = max(b - TH, 0.0);
 	// a short march toward the sun through the deck
-	vec2 sc = normalize(ACR * normalize(uSunDir.xz + 1e-5) * vec2(8.0, 11.0));
-	float od = max(acCells(cw + sc * 0.22, fc) + fld * 0.55 - TH, 0.0) * 0.22 + max(acCells(cw + sc * 0.55, fc) + fld * 0.55 - TH, 0.0) * 0.33;
-	float Ls = exp(-od * 9.0);
-	float baseT = exp(-T * 5.0);
+	vec2 sc = normalize(ACR * normalize(uSunDir.xz + 1e-5) * AC_S);
+	float od = max(acCells(cw + sc * 0.22, fc) + fld * 0.62 - TH, 0.0) * 0.22 + max(acCells(cw + sc * 0.55, fc) + fld * 0.62 - TH, 0.0) * 0.33;
+	float Ls = exp(-od * 5.0);
+	float baseT = exp(-T * 2.5);
 	// overhead we see the bases, low in the sky the flanks
 	float below = smoothstep(0.1, 0.5, dir.y);
-	float sunTerm = mix(Ls, baseT * (0.45 + 0.55 * Ls), below);
+	float sunTerm = mix(Ls, baseT * (0.55 + 0.45 * Ls), below);
 	float silver = (pow(max(cosSun, 0.0), 6.0) * 0.9 + pow(max(cosSun, 0.0), 40.0) * 2.5) * exp(-T * 10.0);
-	vec3 col = uCloudAmb * (0.5 + 0.35 * baseT) + uCloudSun * 0.62 * (sunTerm * (0.5 + 0.5 * baseT) + silver);
+	vec3 col = uCloudAmb * (0.55 + 0.25 * baseT) + uCloudSun * 0.6 * (sunTerm * (0.6 + 0.4 * baseT) + silver * 0.7);
 	// distant cells sink into the horizon haze
 	col = mix(col, horizonFog(dir), (1.0 - smoothstep(0.02, 0.3, dir.y)) * 0.55);
-	float a = d * 0.9 * smoothstep(0.015, 0.14, dir.y) * (1.0 - 0.35 * smoothstep(0.3, 0.8, fc));
+	float a = d * (0.35 + 0.45 * (1.0 - exp(-T * 5.0))) * smoothstep(0.015, 0.14, dir.y) * (1.0 - 0.35 * smoothstep(0.3, 0.8, fc));
 	return vec4(col * a, a);
 }
 
