@@ -7,6 +7,7 @@ import { monotone, clamp, lerp, smooth } from './curves.js';
 // Builds the render templates for a vehicle type:
 //   lod0: { paint, glass, detail, lights }  BufferGeometries (model space, ground at y=0, front -z)
 //   lod1: { body, lights }                   low-poly far LOD (vertex coloured)
+//   lod2                                     coarser body for distant cars (same layout as lod1)
 //   wheels: [{ x, y, z, r, w, side, steer, drive }]
 //   livery: DataTexture, dims, collider boxes, light anchor points (for headlight beams / effects)
 
@@ -346,13 +347,14 @@ export function buildModel(id, spec, detail = 1, liveryK = 1) {
   let pocket = null;
   if (!isBus && !isBoat) {
     const fb = surf.params(0.12), st = spec.lightsStyle;
-    const yH1 = fb.yBelt - (isTruck ? 0.06 : 0.035), yH0 = yH1 - (st === 'square' ? 0.2 : 0.13);
+    // sleek lamps are a full housing filling the fender corner (not a thin strip): taller and deeper
+    const yH1 = fb.yBelt - (isTruck ? 0.06 : 0.035), yH0 = yH1 - (st === 'square' ? 0.2 : 0.168);
     const tH0 = tAtHeight(surf, 0.12, yH0), tH1 = tAtHeight(surf, 0.12, yH1);
     const ts = surf.tSamples;
     let tA = ts[0], tB = ts[ts.length - 1];
     for (const t of ts) if (t <= tH0 + 1e-4) tA = t;
     for (let j = ts.length - 1; j >= 0; j--) if (ts[j] >= tH1 - 1e-4) tB = ts[j];
-    const dE = isTruck ? 0.315 : 0.42;
+    const dE = isTruck ? 0.315 : st === 'sleek' ? 0.47 : 0.42;
     pocket = { tH0, tH1, tA, tB, dE };
     extra.push(dE);
     holes.push({ d0: -1, d1: dE, t0: tA, t1: tB });
@@ -581,11 +583,22 @@ export function buildModel(id, spec, detail = 1, liveryK = 1) {
     // hood), so such fronts carry only the wide lower intake
     const upper = gW >= 0.3;
     const grilleHole = roundRect(0, gY, gW, gH, Math.min(0.035, gH * 0.3), 3);
-    const iy0 = fBot + 0.04, iy1 = Math.min(gb - 0.06, fBot + 0.18);
-    const iW = fitWidth(fOut, fcapW * 1.35, iy0, iy1, 0.06);
+    // lower bumper: modern (non-square) fronts carry the plate in a moulded centre recess flanked by
+    // two intakes; square-lamp and truck fronts keep one wide intake under a bracket-mounted plate
+    const iy0 = fBot + 0.04;
+    const iyM = Math.min(gb - 0.045, fBot + 0.25);
+    const span = fitWidth(fOut, fcapW * 1.5, iy0, iyM, 0.07);
+    const modern = !big && !isTruck && span > 1.05 && iyM - iy0 > 0.185;
+    const iy1 = modern ? iyM : Math.min(gb - 0.06, fBot + 0.18);
     const iY = (iy0 + iy1) / 2;
-    const intakeHole = roundRect(0, iY, iW, iy1 - iy0, 0.03, 3);
-    emitCap(paint, surf, 0, SWATCH.primary, upper ? [...capHoles[0], grilleHole, intakeHole] : [...capHoles[0], intakeHole]);
+    const pw = 0.37, ph = Math.min(0.2, iy1 - iy0 - 0.012);
+    const sx0 = pw / 2 + 0.075;
+    const iW = modern ? span / 2 - sx0 : fitWidth(fOut, fcapW * 1.35, iy0, iy1, 0.06);
+    const icx = modern ? (sx0 + span / 2) / 2 : 0;
+    const lowHoles = modern
+      ? [roundRect(-icx, iY, iW, iy1 - iy0, 0.04, 3), roundRect(icx, iY, iW, iy1 - iy0, 0.04, 3), roundRect(0, iY, pw, ph, 0.025, 3)]
+      : [roundRect(0, iY, iW, iy1 - iy0, 0.03, 3)];
+    emitCap(paint, surf, 0, SWATCH.primary, upper ? [...capHoles[0], grilleHole, ...lowHoles] : [...capHoles[0], ...lowHoles]);
     const zF = -hz;
     if (upper) {
     recess(det, grilleHole, zF, 1, 0.06, DSW.blackGloss, 0.5);
@@ -606,16 +619,31 @@ export function buildModel(id, spec, detail = 1, liveryK = 1) {
       for (const sx of [-1, 1]) addBox(det, 0.016, gH + 0.026, 0.02, 0.007, [sx * (gW / 2 + 0.006), gY, zF - 0.004], sur);
     }
     }
-    recess(det, intakeHole, zF, 1, 0.075, DSW.blackMatte, 0.45);
-    capRect(det, 0, iY, iW, iy1 - iy0, zF + 0.072, -1, DETAIL.grille.honey);
-    addBox(det, iW - 0.03, 0.012, 0.03, 0.004, [0, iY, zF + 0.022], DSW.blackGloss);
+    if (modern) {
+      for (const sx of [-1, 1]) {
+        recess(det, lowHoles[sx < 0 ? 0 : 1], zF, 1, 0.075, DSW.blackMatte, 0.45);
+        capRect(det, sx * icx, iY, iW, iy1 - iy0, zF + 0.072, -1, DETAIL.grille.honey);
+        // a gloss blade across each intake and a chrome accent along its top edge
+        addBox(det, iW - 0.03, 0.014, 0.03, 0.004, [sx * icx, iY - 0.01, zF + 0.022], DSW.blackGloss);
+        addBox(det, iW - 0.02, 0.01, 0.014, 0.004, [sx * icx, iy1 + 0.007, zF - 0.003], DSW.chrome);
+      }
+      // the plate in a shallow moulded pocket: a shadowed back wall, the plate set into it
+      recess(det, lowHoles[2], zF, 1, 0.032, DSW.blackMatte, 0.5);
+      emitFlat(det, lowHoles[2], zF + 0.032, -1, () => DSW.blackMatte, 0.5);
+      capRect(det, 0, iY, 0.305, 0.152, zF + 0.02, -1, DETAIL.plate, true);
+      plateFrame(det, iY, zF + 0.02, -1);
+    } else {
+      recess(det, lowHoles[0], zF, 1, 0.075, DSW.blackMatte, 0.45);
+      capRect(det, 0, iY, iW, iy1 - iy0, zF + 0.072, -1, DETAIL.grille.honey);
+      addBox(det, iW - 0.03, 0.012, 0.03, 0.004, [0, iY, zF + 0.022], DSW.blackGloss);
+      // front plate on a bracket over the intake
+      const fPlateY = Math.min(iY + 0.02, gb - 0.09);
+      addBox(det, 0.322, 0.168, 0.008, 0.003, [0, fPlateY, zF - 0.002], DSW.blackMatte);
+      capRect(det, 0, fPlateY, 0.305, 0.152, zF - 0.0065, -1, DETAIL.plate, true);
+      plateFrame(det, fPlateY, zF - 0.0065, -1);
+    }
     // front splitter lip under the bumper
     addBox(det, fitWidth(fOut, fcapW * 2.0, fBot + 0.005, fBot + 0.03, 0.02), 0.03, 0.12, 0.012, [0, fBot + 0.01, zF + 0.04], DSW.blackMatte);
-    // front plate on a bracket over the intake
-    const fPlateY = Math.min(iY + 0.02, gb - 0.09);
-    addBox(det, 0.322, 0.168, 0.008, 0.003, [0, fPlateY, zF - 0.002], DSW.blackMatte);
-    capRect(det, 0, fPlateY, 0.305, 0.152, zF - 0.0065, -1, DETAIL.plate, true);
-    plateFrame(det, fPlateY, zF - 0.0065, -1);
     // ---- rear: plate sits in a moulded recess with a lamp hood above it, finned diffuser below
     const plateY = spec.bed ? rBot + (rTop - rBot) * 0.3 : rBot + (rTop - rBot) * 0.42;
     const plateHole = roundRect(0, plateY, 0.37, 0.2, 0.025, 3);
@@ -1068,13 +1096,15 @@ export function buildModel(id, spec, detail = 1, liveryK = 1) {
 
   const lod0 = { paint: paint.build(), glass: glass.build(), detail: det.build(), lights: lights.build() };
   const lod1 = buildLod1(spec, wins);
+  const lod2 = buildLod1(spec, wins, true);
   const dims = { L, W: surf.params(L / 2).w * 2, H: surf.params(cab ? (cab.wsTop + cab.roofEnd) / 2 : L / 2).yTop + 0.04 };
   if (isBoat) dims.H = 3.25;
-  return { id, spec, lod0, lod1, wheels, dims, livery: liveryTexture(spec, id, liveryK), surf, glow: glowPts.tail || glowPts.head ? glowPts : null };
+  return { id, spec, lod0, lod1, lod2, wheels, dims, livery: liveryTexture(spec, id, liveryK), surf, glow: glowPts.tail || glowPts.head ? glowPts : null };
 }
 
-function buildLod1(spec, wins) {
-  const surf = new BodySurface(spec, 0);
+function buildLod1(spec, wins, coarse = false) {
+  // coarse: the distant LOD (~110 m+), half the sections around and along, plain wheel discs
+  const surf = new BodySurface(spec, coarse ? -1 : 0);
   const geo = new Geo();
   const L = spec.L, hz = L / 2, cab = spec.cabin;
   const isBus = spec.kind === 'bus';
@@ -1099,7 +1129,7 @@ function buildLod1(spec, wins) {
     holes.push({ d0: spec.deck.d0, d1: spec.deck.d1, t0: T.gh0, t1: 1 });
     extra.push(spec.deck.d0, spec.deck.d1);
   }
-  const st = surf.stations(extra, Math.max(0.25, L / 18));
+  const st = surf.stations(extra, coarse ? Math.max(0.55, L / 8) : Math.max(0.25, L / 18));
   // livery-driven colours: sample a coarse colour per region
   const lowerDark = spec.cladding;
   const col = (d, t) => {
@@ -1174,13 +1204,20 @@ function buildLod1(spec, wins) {
   // wheels: dark cylinders with a lighter hub face
   for (let i = 0; i < spec.axles.length; i++) {
     for (const side of [-1, 1]) {
-      const cyl = new THREE.CylinderGeometry(spec.wheelR, spec.wheelR, spec.wheelW, 10, 1, false);
+      const cyl = new THREE.CylinderGeometry(spec.wheelR, spec.wheelR, spec.wheelW, coarse ? 7 : 10, 1, false);
       cyl.rotateZ(Math.PI / 2);
       _m.makeTranslation(side * (spec.track / 2), spec.wheelR, spec.axles[i] - hz);
       geo.add(cyl, { matrix: _m, color: [0.035, 0.035, 0.038] });
       // rim face at a distance: bright lip, mid-grey spoke field, dark hub (reads as an alloy, not a disc)
       _q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), side * Math.PI / 2);
       _m.makeRotationFromQuaternion(_q).setPosition(side * (spec.track / 2 + spec.wheelW / 2 + 0.003), spec.wheelR, spec.axles[i] - hz);
+      if (coarse) {
+        const disc = new THREE.CircleGeometry(spec.wheelR * 0.68, 7);
+        geo.add(disc, { matrix: _m, color: [0.45, 0.46, 0.48] });
+        cyl.dispose();
+        disc.dispose();
+        continue;
+      }
       const lip = new THREE.RingGeometry(spec.wheelR * 0.58, spec.wheelR * 0.7, 10, 1);
       geo.add(lip, { matrix: _m, color: [0.72, 0.73, 0.75] });
       const field = new THREE.RingGeometry(spec.wheelR * 0.16, spec.wheelR * 0.58, 10, 1);

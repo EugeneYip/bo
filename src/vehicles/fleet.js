@@ -49,10 +49,24 @@ export class Fleet {
           mesh.instanceMatrix = attrs.matrix;
           mesh.count = 0;
           mesh.frustumCulled = false;
-          mesh.castShadow = shadows && part === 'paint';
+          mesh.castShadow = false; // the shadow proxy below casts for the whole car
           mesh.receiveShadow = part !== 'lights';
           mesh.name = `veh-${id}-${part}`;
           if (part === 'glass') mesh.renderOrder = 2;
+          this.group.add(mesh);
+          meshes.push(mesh);
+        }
+        if (shadows) {
+          // shadow caster: the far LOD's closed body (~3.5k tris) on the shadow-only layer stands in
+          // for the ~19k-tri paint shell in every cascade; same instances, so it follows each car
+          const mesh = new THREE.InstancedMesh(model.lod1, mats.lod1, cap);
+          mesh.instanceMatrix = attrs.matrix;
+          mesh.count = 0;
+          mesh.frustumCulled = false;
+          mesh.castShadow = true;
+          mesh.receiveShadow = false;
+          mesh.layers.set(5);
+          mesh.name = `veh-${id}-shadow`;
           this.group.add(mesh);
           meshes.push(mesh);
         }
@@ -80,6 +94,28 @@ export class Fleet {
           meshes.push(mesh);
         }
         b.lod1 = { cap, attrs, meshes, n: 0 };
+      }
+      // LOD2: distant cars, a coarser body (~1/3 of the LOD1 triangles) with the same lamps
+      {
+        const cap = id === 'bus' || id === 'duck' ? 12 : cap1;
+        const attrs = { matrix: new THREE.InstancedBufferAttribute(new Float32Array(cap * 16), 16), aPaint: instAttr(cap, 4), aMisc: instAttr(cap, 4), aLight: instAttr(cap, 4) };
+        attrs.matrix.setUsage(THREE.DynamicDrawUsage);
+        const meshes = [];
+        const bodyGeo = model.lod2 || model.lod1.clone();
+        const lightsGeo = model.lod0.lights.clone();
+        for (const [geo, mat, name] of [[bodyGeo, mats.lod1, 'body'], [lightsGeo, mats.lights, 'lights']]) {
+          for (const k of ['aPaint', 'aMisc', 'aLight']) geo.setAttribute(k, attrs[k]);
+          const mesh = new THREE.InstancedMesh(geo, mat, cap);
+          mesh.instanceMatrix = attrs.matrix;
+          mesh.count = 0;
+          mesh.frustumCulled = false;
+          mesh.castShadow = false;
+          mesh.receiveShadow = name === 'body';
+          mesh.name = `veh-${id}-lod2-${name}`;
+          this.group.add(mesh);
+          meshes.push(mesh);
+        }
+        b.lod2 = { cap, attrs, meshes, n: 0 };
       }
       this.batches[id] = b;
     }
@@ -142,6 +178,7 @@ export class Fleet {
     for (const b of Object.values(this.batches)) {
       b.lod0.n = 0;
       b.lod1.n = 0;
+      b.lod2.n = 0;
     }
     for (const w of Object.values(this.wheelBatches)) w.n = 0;
     this.blobN = 0;
@@ -161,7 +198,8 @@ export class Fleet {
     if (!gp || (car.light[3] & 16) || this.glowN > this.glowCap - 4) return;
     const cp = this.ctx.engine.camera.position;
     const dc = Math.hypot(car.x - cp.x, car.z - cp.z);
-    const fk = (1 - (car.misc[2] || 0)) * (dc < 60 ? 1 : Math.max(0, 1 - (dc - 60) / 100));
+    // close to the lens the lamp's own emission carries it: a halo there reads as a neon blob
+    const fk = (1 - (car.misc[2] || 0)) * (dc < 60 ? 1 : Math.max(0, 1 - (dc - 60) / 100)) * Math.min(1, Math.max(0.2, (dc - 3) / 10));
     if (fk < 0.02) return;
     const n = this.glowNight, head = car.light[0] > 0, brake = car.light[1] > 0;
     const sy = Math.sin(car.yaw), cy = Math.cos(car.yaw);
@@ -182,11 +220,13 @@ export class Fleet {
       this.glows.setColorAt(this.glowN++, _c.setRGB(r * kk, g * kk, b2 * kk));
     };
     if (gp.tail && (brake || head)) {
-      const k = brake ? 1.5 + n * 0.8 : 0.3 + n * 0.6, size = brake ? 0.62 : 0.48;
-      for (const side of [-1, 1]) put(gp.tail, side, 1, size, 1.0, 0.035, 0.025, k);
+      // a soft red bloom around the lens, not a neon halo: half the r6 gain, deep red (a bright
+      // additive red drifts to pink through the tone curve)
+      const k = brake ? 0.7 + n * 0.5 : 0.14 + n * 0.36, size = brake ? 0.46 : 0.38;
+      for (const side of [-1, 1]) put(gp.tail, side, 1, size, 1.0, 0.012, 0.008, k);
     }
     if (gp.head) {
-      const k = head ? 0.8 + n * 1.0 : 0.3, size = head ? 0.72 : 0.42;
+      const k = head ? 0.5 + n * 0.9 : 0.16, size = head ? 0.6 : 0.34;
       for (const side of [-1, 1]) put(gp.head, side, -1, size, 1.0, 0.94, 0.84, k);
     }
   }
@@ -199,9 +239,9 @@ export class Fleet {
   draw(car) {
     const b = this.batches[car.type];
     if (!b) return;
-    let lodSet = car.lod === 0 ? b.lod0 : b.lod1;
+    let lodSet = car.lod === 0 ? b.lod0 : car.lod === 2 ? b.lod2 : b.lod1;
     if (lodSet.n >= lodSet.cap) {
-      lodSet = b.lod1;
+      lodSet = car.lod === 2 ? b.lod1 : b.lod2;
       if (lodSet.n >= lodSet.cap) return;
     }
     const i = lodSet.n++;
@@ -264,7 +304,7 @@ export class Fleet {
 
   end() {
     for (const b of Object.values(this.batches)) {
-      for (const set of [b.lod0, b.lod1]) {
+      for (const set of [b.lod0, b.lod1, b.lod2]) {
         const n = set.n;
         for (const m of set.meshes) {
           m.count = n;

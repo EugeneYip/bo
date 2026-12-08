@@ -101,6 +101,10 @@ export function createParked(ctx, vs) {
   // neighbours along a kerb never repeat model + colour: the type is re-rolled when it matches the
   // previous car, and the paint steers away from the colours of the last two cars of the same type
   let prev = [];
+  const halfWidth = (type) => {
+    const hw = TYPES[type].body?.halfW;
+    return (hw ? Math.max(...hw.map((q) => q[1])) : 0.92) + 0.02;
+  };
   const pickType = () => {
     let type = rng.weighted(PARKED_MIX);
     for (let k = 0; k < 3 && prev.length && type === prev[0].type && (k > 0 || rng.bool(0.8)); k++) type = rng.weighted(PARKED_MIX);
@@ -174,7 +178,6 @@ export function createParked(ctx, vs) {
       const sb = oneSide ? 4 : 13;
       const s0 = (e.setA || 0) + sb, s1 = len - (e.setB || 0) - sb;
       if (s1 - s0 < 6) continue;
-      const curbOff = e.width / 2 - 1.12;
       for (const side of oneSide ? [rng.bool() ? 1 : -1] : [1, -1]) {
         const heading = e.oneway ? 1 : side; // two-way: cars face their side's travel direction
         let s = s0 + rng.float(0, 4);
@@ -188,7 +191,9 @@ export function createParked(ctx, vs) {
           const tx = (b.x - a.x) / sl, tz = (b.z - a.z) / sl;
           const type = pickType();
           const L = TYPES[type].L;
-          const lat = curbOff + rng.float(-0.12, 0.06);
+          // a hand's width (16-26 cm) between the kerb face and the widest point of the body, so the
+          // tyres never look jammed into the granite
+          const lat = e.width / 2 - halfWidth(type) - rng.float(0.16, 0.26);
           // right of the edge direction is (-tz, tx)
           const x = a.x + (b.x - a.x) * u + -tz * lat * side, z = a.z + (b.z - a.z) * u + tx * lat * side;
           const occupied = rng.bool(oneSide ? 0.78 : 0.66);
@@ -206,7 +211,7 @@ export function createParked(ctx, vs) {
             straight = ta[0] * tb[0] + ta[1] * tb[1] > 0.9965 && ta[0] * tx + ta[1] * tz > 0.9965;
           }
           if (occupied && straight && okSpot(x, z, tx, tz, L)) {
-            const yaw = Math.atan2(-tx * heading, -tz * heading) + rng.float(-0.025, 0.025);
+            const yaw = Math.atan2(-tx * heading, -tz * heading) + rng.float(-0.012, 0.012);
             addSlot(x, z, yaw, type);
           }
           s += L + (oneSide ? rng.float(0.6, 2.0) : rng.float(0.8, 3.4)) + (rng.bool(oneSide ? 0.05 : 0.1) ? rng.float(5, 12) : 0);
@@ -225,7 +230,7 @@ export function createParked(ctx, vs) {
         const nx = -p.tz, nz = p.tx;
         const type = pickType();
         const spec = TYPES[type];
-        const off = curb - 0.95 - 0.22;
+        const off = curb - halfWidth(type) - 0.22;
         const x = p.x + nx * off, z = p.z + nz * off;
         const step = spec.L + rng.float(0.8, 3.4) + (rng.bool(0.1) ? rng.float(5, 12) : 0);
         let crossing = false;

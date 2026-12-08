@@ -113,6 +113,28 @@ export const TYPES = {
     metallic: 0.45,
     phys: { mass: 2200, engine: 10800, top: 44, grip: 1.1, brake: 15000, steer: 0.56, drive: 'rwd', comY: 0.66, k: 56000, c: 3900, reverse: 8 },
   },
+  crew: {
+    // the four-door crew cab: a long cab and a short bed on a longer wheelbase, its own face (honeycomb
+    // grille, slim lamps) and alloys, so two pickups down a street never read as one model recoloured
+    label: 'Revere Crew', kind: 'car', L: 5.85, wheelR: 0.385, wheelW: 0.26, track: 1.72, axles: [1.1, 4.72],
+    body: {
+      top: [[0, 1.02], [0.08, 1.11], [0.4, 1.19], [1.0, 1.245], [1.76, 1.3], [2.32, 1.82], [2.58, 1.88], [3.95, 1.87], [4.04, 1.81], [4.12, 1.34], [4.22, 1.29], [5.7, 1.28], [5.85, 1.21]],
+      belt: [[0, 1.0], [0.4, 1.17], [1.76, 1.275], [4.02, 1.29], [4.22, 1.268], [5.7, 1.26], [5.85, 1.19]],
+      bottom: [[0, 0.46], [0.25, 0.36], [0.6, 0.32], [5.2, 0.34], [5.52, 0.5], [5.85, 0.56]],
+      halfW: [[0, 0.9], [0.25, 0.97], [0.7, 1.0], [1.1, 1.01], [5.5, 1.01], [5.85, 0.98]],
+      roofHalfW: 0.8, ghFull: 0.52, shoulder: 0.045, bulge: 0.012, roll: 0.03, rocker: 0.06, roofR: 0.08,
+      crownRoof: 0.025, crownHood: 0.03, endF: 0.2, endR: 0.07, kmin: 0.87, endFy: 0.05, endRy: 0.04, kminY: 0.93,
+      archGap: 0.075, flare: 0.026,
+    },
+    cabin: { cowl: 1.76, wsTop: 2.32, roofEnd: 4.04, deck: 4.13 },
+    windows: [{ d0: [2.04, 1.9], d1: [2.88, 2.88] }, { d0: [3.0, 3.0], d1: [3.92, 3.84] }],
+    bed: { d0: 4.24, d1: 5.72, floor: 0.75 },
+    doors: [1.8, 2.94, 3.98], hood: [0.28, 1.7], trunk: [5.72, 5.72],
+    wheel: 'alloy', grille: 'honey', lightsStyle: 'sleek', cladding: true,
+    colors: [[0.1, 0.11, 0.12], [0.88, 0.88, 0.86], [0.2, 0.26, 0.2], [0.42, 0.44, 0.47], [0.05, 0.08, 0.19]],
+    metallic: 0.5,
+    phys: { mass: 2350, engine: 11400, top: 45, grip: 1.12, brake: 15500, steer: 0.55, drive: 'awd', comY: 0.66, k: 58000, c: 4000, reverse: 8 },
+  },
   taxi: {
     label: 'Hub Cab', kind: 'car', base: 'sedan', livery: 'taxi', sign: 'taxi', rearStyle: 'classic', grille: 'bars', lightsStyle: 'square',
     body: notchBody, wheelR: 0.335, axles: [0.96, 3.8],
@@ -218,7 +240,7 @@ export const CITY_PALETTE = [
   [[0.04, 0.26, 0.28], 3, 0.8], // teal
   [[0.2, 0.06, 0.2], 2, 0.9], // plum
 ];
-const PALETTE_TYPES = new Set(['sedan', 'hatch', 'wagon', 'suv', 'pickup']);
+const PALETTE_TYPES = new Set(['sedan', 'hatch', 'wagon', 'suv', 'pickup', 'crew']);
 const famKey = (idx) => (idx <= 3 ? 'pL' : idx <= 6 ? 'pD' : `p${idx}`);
 /**
  * Pick a paint for a private car: returns { paint: [r,g,b,metal], key } where key identifies the colour
@@ -249,5 +271,5 @@ export function pickPaint(rng, type, avoid = null) {
 const PALETTE_W = CITY_PALETTE.reduce((a, c) => a + c[1], 0);
 /** Traffic mix weights (bus/duck/van are added by the traffic system with their own rules). */
 // a mixed street: no one body dominates (sedan, taxi and police share a chassis, so sedans stay modest)
-export const TRAFFIC_MIX = [['sedan', 17], ['hatch', 20], ['wagon', 12], ['suv', 22], ['pickup', 10], ['taxi', 7], ['police', 2], ['van', 8], ['bus', 2]];
-export const PARKED_MIX = [['sedan', 18], ['hatch', 24], ['wagon', 14], ['suv', 24], ['pickup', 9], ['taxi', 3], ['police', 1], ['van', 5]];
+export const TRAFFIC_MIX = [['sedan', 17], ['hatch', 20], ['wagon', 12], ['suv', 22], ['pickup', 6], ['crew', 6], ['taxi', 7], ['police', 2], ['van', 8], ['bus', 2]];
+export const PARKED_MIX = [['sedan', 18], ['hatch', 24], ['wagon', 14], ['suv', 24], ['pickup', 5], ['crew', 6], ['taxi', 3], ['police', 1], ['van', 5]];

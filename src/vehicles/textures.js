@@ -711,8 +711,8 @@ export function liveryTexture(spec, id, K = 1) {
   // panel seams: a dark gap with a faint catch-light on one lip (the paint shader also drops the
   // clear coat in the gap, so shut lines read as real breaks rather than pencil lines)
   const seam = 'rgba(0,0,0,0.95)';
-  const lip = 'rgba(255,255,255,0.35)';
-  const seamD = (d, t0, t1, w = 2.4) => {
+  const lip = 'rgba(255,255,255,0.42)';
+  const seamD = (d, t0, t1, w = 3.2) => {
     line(d + 0.006, t0, d + 0.006, t1, lip, 1);
     line(d, t0, d, t1, seam, w);
   };

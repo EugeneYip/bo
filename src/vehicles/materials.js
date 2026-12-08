@@ -55,7 +55,7 @@ export function createVehicleMaterials(ctx) {
   // The clear coat samples the vehicles' own street probe (live sky + a skyline ring + dark ground),
   // so roofs, hoods and shoulders mirror a horizon line and building silhouettes instead of a flat
   // sky sheen; the base layer and diffuse fill keep using the atmosphere's scene.environment.
-  mats.ccEnv = { uCCEnv: { value: null }, uCCEnvOn: { value: 0 } };
+  mats.ccEnv = { uCCEnv: { value: null }, uCCSky: { value: null }, uCCEnvOn: { value: 0 } };
   mats.makePaint = (livery) => {
     const m = new THREE.MeshPhysicalMaterial({
       map: livery,
@@ -72,7 +72,7 @@ export function createVehicleMaterials(ctx) {
       inject(sh, {
         vsHead: PAINT_VS[0],
         vsMain: PAINT_VS[1],
-        fsHead: 'varying vec4 vPaint;\nvarying vec4 vMisc;\nuniform samplerCube uCCEnv;\nuniform float uCCEnvOn;\n',
+        fsHead: 'varying vec4 vPaint;\nvarying vec4 vMisc;\nuniform samplerCube uCCEnv;\nuniform samplerCube uCCSky;\nuniform float uCCEnvOn;\n',
         replace: [
           ['fs', '#include <map_fragment>', `#include <map_fragment>
 float pMask = 1.0;
@@ -127,7 +127,18 @@ material.clearcoatF0 = vec3(0.065);
     vec3 ccR = reflect(-geometryViewDir, geometryClearcoatNormal);
     ccR = normalize(mix(ccR, geometryClearcoatNormal, pow4(material.clearcoatRoughness)));
     ccR = inverseTransformDirection(ccR, viewMatrix);
-    clearcoatRadiance = textureLod(uCCEnv, envMapRotation * ccR, roughnessToMip(material.clearcoatRoughness)).rgb * envMapIntensity * 1.5;
+    vec3 ccD = envMapRotation * ccR;
+    // the street probe holds the near scene (facades, trees): looking up it would mirror the canopy as
+    // orange blotches on hoods and roofs, so up-facing reflections take the clean sky probe (sky +
+    // skyline ring) and the street shows only on flanks and shoulders, a little blurred, desaturated
+    // and never brighter than the sky probe in the same direction
+    const vec3 CCL = vec3(0.2126, 0.7152, 0.0722);
+    vec3 ccSky = textureLod(uCCSky, ccD, roughnessToMip(material.clearcoatRoughness)).rgb;
+    vec3 ccLoc = textureLod(uCCEnv, ccD, roughnessToMip(max(material.clearcoatRoughness, 0.14))).rgb;
+    float ccLl = dot(ccLoc, CCL);
+    ccLoc = mix(vec3(ccLl), ccLoc, 0.55) * min(1.0, (dot(ccSky, CCL) * 1.4 + 0.04) / max(ccLl, 1e-4));
+    float ccUp = smoothstep(0.02, 0.4, ccR.y);
+    clearcoatRadiance = mix(ccLoc * 1.5, ccSky * 1.85, ccUp) * envMapIntensity;
   } else
   #endif
   clearcoatRadiance *= gOcc;
@@ -230,8 +241,8 @@ if (vFade > 0.001 && fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.067110
   else if (band < 1.5) k = 2.4;
   else if (band < 2.5) k = myInd * 6.0;
   // tail lamps are dark red lenses by day: they light with the headlamps, or as brake lamps
-  else if (band < 3.5) k = head * 2.0 + brake * 4.2;
-  else if (band < 4.5) k = brake * 6.0;
+  else if (band < 3.5) k = head * 1.7 + brake * 2.9;
+  else if (band < 4.5) k = brake * 3.6;
   else if (band < 5.5) k = rev * 3.5;
   else if (band < 6.5) k = myInd * 6.0;
   else {
@@ -245,10 +256,10 @@ if (vFade > 0.001 && fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.067110
   totalEmissiveRadiance *= k;
   // red lamps: the lens itself glows faintly around the bulb cores (ribs / reflector cups read lit)
   if (band > 2.5 && band < 4.5) {
-    float lensK = band < 3.5 ? (off > 0.5 ? 0.0 : head * 0.8 + brake * 1.6) : brake * 1.8;
+    float lensK = band < 3.5 ? (off > 0.5 ? 0.0 : head * 0.6 + brake * 1.0) : brake * 1.1;
     totalEmissiveRadiance += diffuseColor.rgb * lensK;
     // keep red lamps red through the filmic tone curve (bright reds drift toward salmon / orange)
-    totalEmissiveRadiance *= vec3(1.0, 0.12, 0.13);
+    totalEmissiveRadiance *= vec3(1.0, 0.075, 0.07);
   }
 }`]],
     });
@@ -550,9 +561,12 @@ export function createVehicleEnv(ctx, materials) {
         last.src = src;
         build();
       }
-      const target = loc.ok && locPM ? locPM.texture : pm.texture;
-      materials.ccEnv.uCCEnv.value = target;
+      // the street probe feeds only the clear coat's flank reflections; glass, trim, wheels, the far
+      // LOD and the coat's up-facing half keep the clean sky probe (no canopy smears on windows)
+      materials.ccEnv.uCCEnv.value = loc.ok && locPM ? locPM.texture : pm.texture;
+      materials.ccEnv.uCCSky.value = pm.texture;
       materials.ccEnv.uCCEnvOn.value = 1;
+      const target = pm.texture;
       const envI = ctx.engine.scene.environment ? ctx.engine.scene.environmentIntensity ?? 1 : 1;
       for (const m of [...materials.envTargets, ...extra]) {
         if (m.userData.envBase == null) m.userData.envBase = m.envMapIntensity;

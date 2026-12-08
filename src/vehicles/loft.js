@@ -36,7 +36,7 @@ export class BodySurface {
     this.arches = (spec.axles || []).map((d) => ({ d, y: spec.wheelR, r: spec.wheelR + (b.archGap ?? 0.06), flare: b.flare ?? 0.01 }));
     // t samples for meshing
     // close range: denser rows across the shoulder, belt and hood crown so highlights run smooth
-    const per = detail >= 1 ? [4, 3, 8, 3, 6, 4, 7] : [1, 2, 4, 1, 2, 2, 3];
+    const per = detail >= 1 ? [4, 3, 8, 3, 6, 4, 7] : detail >= 0 ? [1, 2, 4, 1, 2, 2, 3] : [1, 1, 2, 1, 1, 1, 2];
     const ts = [];
     for (let s = 0; s < SEG_T.length - 1; s++) for (let k = 0; k < per[s]; k++) ts.push(lerp(SEG_T[s], SEG_T[s + 1], k / per[s]));
     ts.push(1);

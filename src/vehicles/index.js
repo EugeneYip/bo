@@ -31,6 +31,7 @@ const PLAYER_PLATE = plateCode(PLATE_CODES - 4712);
 
 const _v = new THREE.Vector3(), _v2 = new THREE.Vector3(), _q = new THREE.Quaternion(), _s1 = new THREE.Vector3(1, 1, 1);
 const _frustum = new THREE.Frustum(), _pm = new THREE.Matrix4(), _sphere = new THREE.Sphere();
+const _vis = [], _near = [];
 const smooth01 = (x) => (x <= 0 ? 0 : x >= 1 ? 1 : x * x * (3 - 2 * x));
 // candy red: a bright base with a light flake so the colour (not the reflection) carries it in daylight
 const HERO_PAINT = [0.47, 0.028, 0.034, 0.3];
@@ -231,7 +232,9 @@ export function createVehicles(ctx) {
     if (vs.current) exitPlayerVehicle(true);
     const type = TYPES[model] ? model : 'sedan';
     const spec = TYPES[type];
-    const car = vs.makeCar(type, { paint: paint || (type === 'sedan' ? HERO_PAINT : [...spec.colors[0], spec.metallic]), plate: vs.playerPlate ?? PLAYER_PLATE, dirt: 0.22 });
+    const car = vs.makeCar(type, { paint: paint || (type === 'sedan' ? HERO_PAINT : [...spec.colors[0], spec.metallic]), plate: vs.playerPlate ?? PLAYER_PLATE, dirt: 0.06 });
+    // the player's car is kept fresh: no aged / hazed clear coat (the paint ages per seed)
+    car.misc[3] = 0;
     car.spawned = true;
     car.x = x;
     car.z = z;
@@ -582,7 +585,8 @@ export function createVehicles(ctx) {
       }
       fx.update(dt);
       // local reflection probe on the subject: a scripted view's subject (a close target, or a point
-      // ~20 m down the street), else the player's car, else the camera
+      // ~20 m down the street), else the player's car, else the camera. Captured above the roof line
+      // (~2.5 m) so the street ring reads as facades and the horizon rather than a bumper-height wall
       {
         const ov = ctx.cameraOverride;
         const gh = ctx.world?.groundHeight;
@@ -590,11 +594,11 @@ export function createVehicles(ctx) {
         if (ov && ov.pos) {
           const t = ov.target || ov.pos, dx = t[0] - ov.pos[0], dz = t[2] - ov.pos[2], d = Math.hypot(dx, dz) || 1, s = Math.min(d, 20);
           const x = ov.pos[0] + (dx / d) * s, z = ov.pos[2] + (dz / d) * s;
-          p = { x, y: (gh ? gh(x, z) : 0) + 1.15, z };
-        } else if (car) p = { x: car.x, y: (car.groundY ?? car.y ?? 0) + 1.15, z: car.z };
+          p = { x, y: (gh ? gh(x, z) : 0) + 2.5, z };
+        } else if (car) p = { x: car.x, y: (car.groundY ?? car.y ?? 0) + 2.5, z: car.z };
         else {
           const cp = ctx.engine.camera.position;
-          p = { x: cp.x, y: (gh ? gh(cp.x, cp.z) : 0) + 1.3, z: cp.z };
+          p = { x: cp.x, y: (gh ? gh(cp.x, cp.z) : 0) + 2.5, z: cp.z };
         }
         const key = ov && ov.pos ? ov.pos.join(',') + (ov.target ? '>' + ov.target.join(',') : '') : '';
         const cut = key !== probeKey || !probeLast || Math.hypot(p.x - probeLast.x, p.z - probeLast.z) > 60;
@@ -610,7 +614,13 @@ export function createVehicles(ctx) {
       cam.updateMatrixWorld();
       _pm.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse);
       _frustum.setFromProjectionMatrix(_pm);
-      const lod0D = q.name === 'low' ? 20 : q.name === 'medium' ? 32 : 46;
+      const lod0D = q.name === 'low' ? 20 : q.name === 'medium' ? 32 : 44;
+      // full detail for the nearest few cars only (the player's always): a jam filling the near street
+      // would otherwise put ~20 full-detail cars (~45k tris each with wheels) in a single frame
+      const lod0N = q.name === 'low' ? 4 : q.name === 'medium' ? 7 : 10;
+      const lod2D = q.name === 'low' ? 60 : q.name === 'medium' ? 85 : 110;
+      const vis = _vis;
+      vis.length = 0;
       const maxD = Math.min(q.drawDistance ?? 800, 420);
       fleet.begin();
       const cx = cam.position.x, cz = cam.position.z;
@@ -626,7 +636,9 @@ export function createVehicles(ctx) {
         _sphere.center.set(c.x, c.y + 1, c.z);
         _sphere.radius = c.spec.L * 0.55 + 6;
         if (!_frustum.intersectsSphere(_sphere)) continue;
-        c.lod = c === vs.current || d < lod0D ? 0 : 1;
+        // rank key with hysteresis: a car already at full detail keeps it until another is 4 m closer
+        c._d = d - (c.lod === 0 ? 4 : 0);
+        c.lod = d > lod2D ? 2 : 1;
         // dithered dissolve at the edge of the car draw distance (and the parked-car range), so cars
         // never pop in or out of existence at a range boundary
         let fade = d > fadeFar0 ? smooth01((d - fadeFar0) / 45) : 0;
@@ -634,8 +646,15 @@ export function createVehicles(ctx) {
         if (c.fadeIn > 0) fade = Math.max(fade, smooth01(c.fadeIn));
         c.misc[2] = fade;
         if (fade > 0.995) continue;
-        fleet.draw(c);
+        vis.push(c);
       }
+      _near.length = 0;
+      for (const c of vis) if (c._d < lod0D) _near.push(c);
+      _near.sort((a, b) => a._d - b._d);
+      let k0 = 0;
+      for (const c of _near) if (c === vs.current || k0++ < lod0N) c.lod = 0;
+      if (vs.current) vs.current.lod = 0;
+      for (const c of vis) fleet.draw(c);
       fleet.end();
     },
     dispose() {
