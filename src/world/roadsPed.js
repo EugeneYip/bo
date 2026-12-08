@@ -234,10 +234,20 @@ export function buildSlots(g, streetInfo, bridgeInfo, { districtAt, isWater, blo
         if (put('tree', p.x, p.z, p.rot, 2.0, { edge: e.id, pit: true, empty })) {
           const f = edgeFrame(e, s);
           decalRect(bat.get('decal:under', p.x, p.z, 'decal'), { x: p.x, z: p.z, y: CURB + 0.003, tx: f.tx, tz: f.tz, nx: f.nx, nz: f.nz }, 0, 0, 2.6, 2.6, DECAL.stain, [1, 1, 1, 0.45], 1, hash2(e.id, Math.round(s), 58) * 6.28);
-          decalRect(bat.get('decal:over', p.x, p.z, 'decal'), { x: p.x, z: p.z, y: CURB + 0.004, tx: f.tx, tz: f.tz, nx: f.nx, nz: f.nz }, 0, 0, 1.4, 1.4, GRATE_DISTRICTS.has(did) ? DECAL.grate : DECAL.treepit, [1, 1, 1, 1]);
-          // cast-iron frame, then a soldier-course (brick walks) or granite surround
+          decalRect(bat.get('decal:over', p.x, p.z, 'decal'), { x: p.x, z: p.z, y: CURB + 0.004, tx: f.tx, tz: f.tz, nx: f.nx, nz: f.nz }, 0, 0, 1.4, 1.4, GRATE_DISTRICTS.has(did) && !empty ? DECAL.grate : DECAL.treepit, [1, 1, 1, 1]);
+          if (!empty) {
+            // leaves banked against the curb in the gutter pan beside the tree, drifted to the curb side
+            for (const k of [hash2(e.id, Math.round(s * 3), 60) < 0.5 ? -1 : 1]) {
+              const sg = s + k * (0.6 + hash2(e.id, Math.round(s * 7) + k, 61) * 1.6);
+              if (sg < ends0 + 1 || sg > ends1 - 1) continue;
+              const fg = edgeFrame(e, sg);
+              const lg = 1.3 + hash2(e.id, Math.round(sg * 5), 62) * 1.3;
+              decalRect(bat.get('decal:over', fg.x, fg.z, 'decal'), { ...fg, y: 0.007 }, st.side * (st.hw - 0.24), 0, 0.46 * st.side, lg, DECAL.leaves, [1, 1, 1, 0.9], 1, (hash2(e.id, Math.round(sg), 63) - 0.5) * 0.08);
+            }
+          }
+          // cast-iron frame (grated pits only), then a soldier-course (brick walks) or granite surround
           const fr = { x: p.x, z: p.z, tx: f.tx, tz: f.tz, nx: f.nx, nz: f.nz };
-          squareRing(bat.get('curb', p.x, p.z), fr, 0.7, 0.77, CURB + 0.02, 1, null, [0.2, 0.21, 0.2, 1]);
+          if (GRATE_DISTRICTS.has(did) && !empty) squareRing(bat.get('curb', p.x, p.z), fr, 0.7, 0.77, CURB + 0.02, 1, null, [0.2, 0.21, 0.2, 1]);
           raisedRing(bat.get('curb', p.x, p.z), fr, 0.77, 0.9, CURB, 0.06, [1.02, 1.02, 1.0, 1]);
           if (st.mat === 'brick') squareRing(bat.get('soldier', p.x, p.z), fr, 0.9, 1.1, CURB + 0.002, 1.6, 1);
         }
