@@ -290,6 +290,11 @@ function tube(path, radial, out, vScale = 1.2) {
   const base = pos.length / 3;
   let n0 = new THREE.Vector3(1, 0, 0);
   let lenAcc = 0;
+  // one bark tile count for the whole tube (from its median radius): a count that changed ring
+  // to ring sheared and stretched the bark between them
+  const rMed = path.map((e) => e.r).sort((x, y) => x - y)[path.length >> 1];
+  const uTiles = Math.max(1, Math.round(rMed * 12));
+  const tileW = (TAU * rMed) / uTiles;
   for (let i = 0; i < path.length; i++) {
     const p = path[i].p;
     const t = new THREE.Vector3().subVectors(path[Math.min(i + 1, path.length - 1)].p, path[Math.max(i - 1, 0)].p).normalize();
@@ -300,15 +305,18 @@ function tube(path, radial, out, vScale = 1.2) {
       lenAcc += p.distanceTo(path[i - 1].p);
     }
     const b0 = new THREE.Vector3().crossVectors(t, n0).normalize();
+    // optional buttress lobes: the ring swells into rounded ridges that run down into the roots
+    const lobe = path[i].lobe || 0, nL = path[i].nL || 5, ph = path[i].ph || 0;
     for (let k = 0; k <= radial; k++) {
       const a = (k / radial) * TAU;
       const nx = n0.x * Math.cos(a) + b0.x * Math.sin(a);
       const ny = n0.y * Math.cos(a) + b0.y * Math.sin(a);
       const nz = n0.z * Math.cos(a) + b0.z * Math.sin(a);
-      const r = path[i].r;
+      const r = path[i].r * (1 + lobe * Math.pow(0.5 + 0.5 * Math.cos(nL * a + ph), 3));
       pos.push(p.x + nx * r, p.y + ny * r, p.z + nz * r);
       nor.push(nx, ny, nz);
-      uv.push((k / radial) * Math.max(1, Math.round(r * 12)), lenAcc / (vScale * 0.75));
+      // bark keeps its aspect: v advances at the same metres per tile as u
+      uv.push((k / radial) * uTiles, lenAcc / Math.max(0.2, tileW * vScale * 0.9));
     }
   }
   for (let i = 0; i < path.length - 1; i++) {
@@ -321,34 +329,40 @@ function tube(path, radial, out, vScale = 1.2) {
 
 function buildTrunk(sp, rng, lod) {
   const out = { pos: [], nor: [], uv: [], idx: [] };
-  const radial = lod ? 5 : 8;
+  const radial = lod ? 6 : 12;
   const lean = new THREE.Vector3(rng.float(-0.25, 0.25), 0, rng.float(-0.25, 0.25));
   const top = sp.shape === 'cone' ? sp.cy + sp.ry * 0.8 : sp.cy + sp.ry * 0.25;
   const path = [];
   const segs = lod ? 3 : 6;
   const wob = rng.float(0, TAU);
-  for (let i = 0; i <= segs; i++) {
-    const t = i / segs;
-    const y = t * top;
+  const nL = rng.int(4, 6), ph = rng.float(0, TAU);
+  // the root flare gets its own closely spaced rings (a smooth swelling bole, not a cone), then
+  // the stem rises in even segments
+  const ys = lod ? [0, 0.35] : [0, 0.12, 0.3, 0.55, 0.85];
+  for (let i = 1; i <= segs; i++) ys.push(Math.max(ys[ys.length - 1] + 0.2, (i / segs) * top));
+  for (const y of ys) {
+    const t = Math.min(1, y / top);
     const flare = 1 + Math.pow(1 - Math.min(1, y / 1.1), 3) * 0.95;
     // gentle sinuous wander so the bole is never a straight cylinder
     const wx = Math.sin(t * 4.1 + wob) * 0.05 * t, wz = Math.cos(t * 3.3 + wob) * 0.05 * t;
-    path.push({ p: new THREE.Vector3(lean.x * t * t * 2 + wx, y, lean.z * t * t * 2 + wz), r: sp.trunkR * (1 - t * 0.78) * flare });
+    const lobe = 0.55 * Math.pow(Math.max(0, 1 - y / 0.95), 2);
+    path.push({ p: new THREE.Vector3(lean.x * t * t * 2 + wx, y, lean.z * t * t * 2 + wz), r: sp.trunkR * (1 - t * 0.78) * flare, lobe, nL, ph });
   }
   // roots dip slightly below ground to avoid a floating look
   path[0].p.y = -0.15;
   tube(path, radial, out);
-  // root buttresses spreading into the ground (no floating trunks)
-  const nr = lod ? 3 : 5;
+  // surface roots: low, thick and mostly buried, continuing the buttress lobes into the soil
+  const nr = lod ? 2 : nL;
   for (let k = 0; k < nr; k++) {
-    const a = (k / nr) * TAU + rng.float(-0.35, 0.35);
-    const reach = sp.trunkR * rng.float(2.4, 3.4);
-    const ca = Math.cos(a), sa = Math.sin(a);
+    const a = ((k / nr) * TAU - ph / nL) + rng.float(-0.15, 0.15);
+    const reach = sp.trunkR * rng.float(1.9, 2.8);
+    // (ring angle a sits at (cos a, -sin a) in the tube frame of a vertical bole)
+    const ca = Math.cos(a), sa = -Math.sin(a);
     tube([
-      { p: new THREE.Vector3(ca * sp.trunkR * 0.3, 0.55, sa * sp.trunkR * 0.3), r: sp.trunkR * 0.42 },
-      { p: new THREE.Vector3(ca * reach * 0.55, 0.1, sa * reach * 0.55), r: sp.trunkR * 0.26 },
-      { p: new THREE.Vector3(ca * reach, -0.08, sa * reach), r: sp.trunkR * 0.08 },
-    ], lod ? 3 : 4, out, 0.6);
+      { p: new THREE.Vector3(ca * sp.trunkR * 0.7, 0.22, sa * sp.trunkR * 0.7), r: sp.trunkR * 0.36 },
+      { p: new THREE.Vector3(ca * reach * 0.6, 0.0, sa * reach * 0.6), r: sp.trunkR * 0.24 },
+      { p: new THREE.Vector3(ca * reach, -0.12, sa * reach), r: sp.trunkR * 0.1 },
+    ], lod ? 4 : 6, out, 0.6);
   }
   if (!lod) {
     const nb = sp.branches;
@@ -573,10 +587,10 @@ void RE_Direct_Leaf( const in IncidentLight directLight, const in vec3 geometryP
 	float wrapNL = saturate( ( dot( geometryNormal, directLight.direction ) + 0.35 ) / 1.35 );
 	reflectedLight.directDiffuse += wrapNL * directLight.color * BRDF_Lambert( material.diffuseColor );
 	// thin-leaf transmission: light through the canopy glows in a deeper, more saturated tint
-	float back = pow( saturate( dot( geometryViewDir, - directLight.direction ) ), 3.0 );
+	float back = pow( saturate( dot( geometryViewDir, - directLight.direction ) ), 2.2 );
 	float thru = saturate( dot( geometryNormal, - directLight.direction ) * 0.5 + 0.5 );
 	vec3 transTint = material.diffuseColor * ( material.diffuseColor * 2.2 + 0.25 );
-	reflectedLight.directDiffuse += directLight.color * transTint * ( back * 1.6 + 0.12 ) * ( 0.35 + 0.65 * thru );
+	reflectedLight.directDiffuse += directLight.color * transTint * ( back * 2.2 + 0.14 ) * ( 0.3 + 0.7 * thru );
 	float dotNL = saturate( dot( geometryNormal, directLight.direction ) );
 	reflectedLight.directSpecular += dotNL * directLight.color * BRDF_GGX( directLight.direction, geometryViewDir, geometryNormal, material ) * 0.25;
 }
@@ -589,7 +603,7 @@ void RE_Direct_Leaf( const in IncidentLight directLight, const in vec3 geometryP
     '#include <lights_fragment_maps>',
     `#include <lights_fragment_maps>
 	#if defined( USE_ENVMAP ) && defined( RE_IndirectDiffuse )
-	reflectedLight.indirectDiffuse += BRDF_Lambert( material.diffuseColor ) * ( material.diffuseColor * 1.6 + 0.3 ) * getIBLIrradiance( - geometryNormal ) * 0.62;
+	reflectedLight.indirectDiffuse += BRDF_Lambert( material.diffuseColor ) * ( material.diffuseColor * 1.6 + 0.3 ) * getIBLIrradiance( - geometryNormal ) * 0.85;
 	#endif`,
   );
 };
@@ -870,8 +884,9 @@ export function createVegetation(ctx) {
   }
 
   // ------------------------------------------------------------------ geometry library
-  const VARIANTS = 6;
-  const barkMat = new THREE.MeshStandardMaterial({ color: 0xb8aaa0, roughness: 0.95, metalness: 0 });
+  const VARIANTS = 8;
+  // (a darker, cooler grey-brown: city maple, oak and linden bark, not a washed-out tan)
+  const barkMat = new THREE.MeshStandardMaterial({ color: 0x968a82, roughness: 0.95, metalness: 0 });
   {
     // CC0 Poly Haven bark (loaded directly so nothing uploads before the image exists)
     const loader = new THREE.TextureLoader();
@@ -955,8 +970,10 @@ export function createVegetation(ctx) {
     // random heading, a slight lean and an individually shaped crown (wide/narrow, tall/squat)
     const leanA = tr.float(0, TAU), leanAmt = tr.float(0, 0.075);
     _q.setFromEuler(_e.set(Math.cos(leanA) * leanAmt, tr.float(0, TAU), Math.sin(leanA) * leanAmt, 'YXZ'));
-    const sc = t.scale;
-    const wide = tr.float(0.82, 1.2);
+    // size classes: park groves mix a few big old trees among younger ones; street trees stay closer
+    const sc = t.scale * (t.street ? tr.float(0.9, 1.1) : tr.float(0, 1) < 0.14 ? tr.float(1.18, 1.36) : tr.float(0.84, 1.08));
+    t.scale = sc;
+    const wide = tr.float(0.76, 1.26);
     _m.compose(_v1.set(t.x, t.baseY ?? 0, t.z), _q, _v2.set(sc * wide * tr.float(0.9, 1.1), sc * tr.float(0.86, 1.18), sc * wide * tr.float(0.9, 1.1)));
     barkMesh.setMatrixAt(t.bi, _m);
     leafMesh.setMatrixAt(t.li, _m);
@@ -967,7 +984,8 @@ export function createVegetation(ctx) {
     col.setHSL(hsl.h + tr.float(-0.05, 0.05), Math.min(1, hsl.s * tr.float(0.8, 1.12)), hsl.l * tr.float(0.82, 1.16));
     t.color = col.clone();
     leafMesh.setColorAt(t.li, col);
-    barkMesh.setColorAt(t.bi, col.setRGB(1, 1, 1));
+    const bt = tr.float(0.8, 1.06);
+    barkMesh.setColorAt(t.bi, col.setRGB(bt, bt * tr.float(0.95, 1.0), bt * tr.float(0.9, 0.98)));
     t.crownR = Math.max(sp.rx, sp.ry * 0.6) * sc;
   }
   scene.add(barkMesh, leafMesh);
@@ -1085,7 +1103,17 @@ export function createVegetation(ctx) {
     const RES = 2;
     const W = Math.ceil((x1 - x0) / RES), H = Math.ceil((z1 - z0) / RES);
     const data = new Uint8Array(W * H);
-    for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) data[j * W + i] = ctx.world.surfaceAt(x0 + (i + 0.5) * RES, z0 + (j + 0.5) * RES) === 'grass' ? 255 : 0;
+    // (2x2 supersampled coverage: a trail or edge narrower than a texel stays a continuous soft
+    // line instead of point-sampled dashes of the base turf showing through)
+    const sa = ctx.world.surfaceAt;
+    for (let j = 0; j < H; j++) {
+      for (let i = 0; i < W; i++) {
+        const cx = x0 + (i + 0.5) * RES, cz = z0 + (j + 0.5) * RES;
+        let g = 0;
+        for (const [ox, oz] of [[-0.5, -0.5], [0.5, -0.5], [-0.5, 0.5], [0.5, 0.5]]) if (sa(cx + ox, cz + oz) === 'grass') g++;
+        data[j * W + i] = Math.round((g / 4) * 255);
+      }
+    }
     lawnMask = new THREE.DataTexture(data, W, H, THREE.RedFormat, THREE.UnsignedByteType);
     lawnMask.magFilter = lawnMask.minFilter = THREE.LinearFilter;
     lawnMask.needsUpdate = true;
@@ -1094,8 +1122,56 @@ export function createVegetation(ctx) {
     lawnMat.depthWrite = false;
     lawnMat.userData.noWet = true;
   }
+  // canopy map over the parks (2 m texels): crown colour (rgb) and cover (a). Fallen leaves gather
+  // under the trees in the colour of the crown above them, and the turf darkens and cools in the
+  // shade of the crowns (no flat putting green under a grove)
+  const canopyRect = new THREE.Vector4(0, 0, 1, 1);
+  let canopyTex = null;
+  {
+    let x0 = 1e9, z0 = 1e9, x1 = -1e9, z1 = -1e9;
+    for (const park of PARKS) {
+      if (park.kind === 'plaza') continue;
+      const bb = polyBounds(park.poly);
+      x0 = Math.min(x0, bb.minX); z0 = Math.min(z0, bb.minZ); x1 = Math.max(x1, bb.maxX); z1 = Math.max(z1, bb.maxZ);
+    }
+    if (x1 > x0) {
+      const RES = 2;
+      const W = Math.ceil((x1 - x0) / RES), H = Math.ceil((z1 - z0) / RES);
+      const acc = new Float32Array(W * H * 4);
+      for (const t of trees) {
+        if (t.species === 'pine' || !t.color || t.x < x0 - 12 || t.x > x1 + 12 || t.z < z0 - 12 || t.z > z1 + 12) continue;
+        const R = (t.crownR || 4) * 1.25, r2 = R * R * 0.55;
+        const i0 = Math.max(0, Math.floor((t.x - R - x0) / RES)), i1 = Math.min(W - 1, Math.floor((t.x + R - x0) / RES));
+        const j0 = Math.max(0, Math.floor((t.z - R - z0) / RES)), j1 = Math.min(H - 1, Math.floor((t.z + R - z0) / RES));
+        for (let j = j0; j <= j1; j++) {
+          for (let i = i0; i <= i1; i++) {
+            const dx = x0 + (i + 0.5) * RES - t.x, dz = z0 + (j + 0.5) * RES - t.z;
+            const w = Math.exp(-(dx * dx + dz * dz) / r2);
+            if (w < 0.02) continue;
+            const o = (j * W + i) * 4;
+            acc[o] += t.color.r * w; acc[o + 1] += t.color.g * w; acc[o + 2] += t.color.b * w; acc[o + 3] += w;
+          }
+        }
+      }
+      const data = new Uint8Array(W * H * 4);
+      for (let k = 0; k < W * H; k++) {
+        const w = acc[k * 4 + 3];
+        if (w <= 0) { data[k * 4] = 120; data[k * 4 + 1] = 60; data[k * 4 + 2] = 20; continue; }
+        // (sqrt-encoded linear colour: more precision in the darks)
+        for (let c = 0; c < 3; c++) data[k * 4 + c] = Math.round(Math.sqrt(Math.min(1, acc[k * 4 + c] / w)) * 255);
+        data[k * 4 + 3] = Math.round(Math.min(1, w) * 255);
+      }
+      canopyTex = new THREE.DataTexture(data, W, H, THREE.RGBAFormat, THREE.UnsignedByteType);
+      canopyTex.magFilter = canopyTex.minFilter = THREE.LinearFilter;
+      canopyTex.needsUpdate = true;
+      canopyRect.set(x0, z0, W * RES, H * RES);
+    }
+  }
   lawnMat.onBeforeCompile = (shader) => {
     shader.uniforms.tLawnNoise = { value: getNoiseTexture() };
+    shader.uniforms.tCanopy = { value: canopyTex };
+    shader.uniforms.uCanopyRect = { value: canopyRect };
+    if (canopyTex) shader.defines = { ...(shader.defines || {}), LAWN_CANOPY: 1 };
     shader.uniforms.tLawnMask = { value: lawnMask };
     shader.uniforms.uMaskRect = { value: maskRect };
     if (lawnMask) shader.defines = { ...(shader.defines || {}), LAWN_MASK: 1 };
@@ -1108,6 +1184,8 @@ export function createVegetation(ctx) {
 uniform sampler2D tLawnMask;
 uniform vec4 uMaskRect;
 uniform vec4 uPaths[8];
+uniform sampler2D tCanopy;
+uniform vec4 uCanopyRect;
 varying vec3 vLawnW;
 float lawnSeg(vec2 p, vec2 a, vec2 b) {
 	vec2 pa = p - a, ba = b - a;
@@ -1136,9 +1214,21 @@ void main() {`)
 	// grazing sheen: seen low across a lawn, the blade sides and tips lift and cool the colour
 	float lawnG = 1.0 - abs(normalize(cameraPosition - vLawnW).y);
 	lawn = mix(lawn, lawn * vec3(1.2, 1.22, 1.15) + vec3(0.012, 0.016, 0.01), lawnG * lawnG * lawnG * 0.6);
-	// fallen leaves scattered on the turf
-	float lleaf = smoothstep(0.62, 0.74, texture2D(tLawnNoise, lw * 0.85 + 0.13).b * (0.6 + ln1 * 0.8) * (0.55 + 0.9 * texture2D(tLawnNoise, mat2(0.6, -0.8, 0.8, 0.6) * lw * 0.137 + 0.41).r));
-	lawn = mix(lawn, mix(vec3(0.36, 0.1, 0.025), vec3(0.42, 0.24, 0.04), ln3), lleaf * 0.55);
+	// fallen leaves: gathered under the crowns, in the crown's own colour (red under the red maples,
+	// gold under the elms), browning with age; only a sparse scatter out in the open
+	#ifdef LAWN_CANOPY
+	vec4 cano = texture2D(tCanopy, (lw - uCanopyRect.xy) / uCanopyRect.zw);
+	cano.rgb *= cano.rgb;
+	#else
+	vec4 cano = vec4(0.4, 0.15, 0.03, 0.0);
+	#endif
+	float leafN = texture2D(tLawnNoise, lw * 0.85 + 0.13).b * (0.6 + ln1 * 0.8) * (0.55 + 0.9 * texture2D(tLawnNoise, mat2(0.6, -0.8, 0.8, 0.6) * lw * 0.137 + 0.41).r);
+	float lleaf = smoothstep(0.7 - 0.2 * cano.a, 0.8 - 0.14 * cano.a, leafN) * (0.3 + 0.7 * cano.a);
+	float lage = texture2D(tLawnNoise, lw * 0.53 + 0.71).g;
+	vec3 leafC = mix(cano.rgb * 0.62, vec3(0.2, 0.11, 0.045), 0.2 + 0.45 * lage) * (0.8 + 0.4 * ln3);
+	lawn = mix(lawn, leafC, lleaf * 0.6);
+	// under the crowns the turf is shaded from the open sky: darker and cooler
+	lawn *= mix(vec3(1.0), vec3(0.8, 0.84, 0.9), cano.a * 0.85);
 	// gravel paths
 	// (with layout's surface mask the real paths are already cut out of the tint: no phantom paths)
 	float lpath = 0.0;
@@ -1251,8 +1341,9 @@ const LITTER = ['#c8641e', '#9c3b1a', '#d9a52a', '#7a4a26', '#b8481f', '#a8561c'
           if (surfaceAt) for (const [ox, oz] of EDGE_TAPS) if (surfaceAt(x + ox, z + oz) !== 'grass') edge -= 0.3;
           if (edge < 1 && hash2(cx + 5 * i, cz - 2 * i, 22) > edge + 0.15) continue;
           const fringe = edge < 1 || nearTrunk(x, z);
-          if (!fringe && hash2(cx * 13 + i, cz * 7 - i, 23) > 0.55) continue;
-          const mownH = fringe ? 1 : 0.3 + hash2(cx - 7 * i, cz + 3 * i, 24) * 0.12;
+          // (right at the feet the mown turf keeps most of its blades: a pile, not a flat carpet)
+          if (!fringe && hash2(cx * 13 + i, cz * 7 - i, 23) > (dc < 7 ? 0.85 : 0.55)) continue;
+          const mownH = fringe ? 1 : (dc < 7 ? 0.34 : 0.3) + hash2(cx - 7 * i, cz + 3 * i, 24) * 0.14;
           const sc = (0.75 + hash2(cx + i, cz - i, 13) * 0.6) * (dc < 10 ? 1 : 1.12) * (0.35 + 0.65 * fadeOut) * (0.55 + 0.45 * Math.max(edge, 0));
           // no two clumps alike: random heading, tilt, mirroring and footprint stretch
           _e.set((hash2(i, cz, 17) - 0.5) * 0.4, hash2(cx - i, cz + i, 14) * TAU, (hash2(cx, i, 18) - 0.5) * 0.4, 'YXZ');
@@ -1264,7 +1355,7 @@ const LITTER = ['#c8641e', '#9c3b1a', '#d9a52a', '#7a4a26', '#b8481f', '#a8561c'
           grassIM.setMatrixAt(gi, _m);
           // patchy turf: drier straw clumps in sunny patches, lush deep green in others
           const dry = hash2(cx * 7 + i, cz * 3, 16), patch = hash2(Math.floor(x / 5), Math.floor(z / 5), 21);
-          const d2 = dry * (0.45 + patch * 0.75);
+          const d2 = dry * (0.25 + patch * 0.45);
           grassIM.setColorAt(gi, col.setRGB(0.5 + d2 * 0.42, 0.6 + d2 * 0.14 + (1 - patch) * 0.06, 0.4 + d2 * 0.06));
           gi++;
         }
@@ -1369,6 +1460,25 @@ const LITTER = ['#c8641e', '#9c3b1a', '#d9a52a', '#7a4a26', '#b8481f', '#a8561c'
   if (garden) {
     // hedges tile the last quarter of the ground atlas via a dedicated cropped texture
     const hedgeMat = new THREE.MeshStandardMaterial({ map: cropTexture(groundTex.image, 384, 0, 128, 128), roughness: 0.95 });
+    // world-space leaf mapping: the 6 m hedge blocks no longer stretch one texture tile along their
+    // length, and the foliage breaks up in light and dark clumps
+    hedgeMat.onBeforeCompile = (sh) => {
+      sh.vertexShader = sh.vertexShader.replace(
+        '#include <begin_vertex>',
+        `#include <begin_vertex>
+	#ifdef USE_INSTANCING
+	vec4 hedgeW = modelMatrix * instanceMatrix * vec4(transformed, 1.0);
+	#else
+	vec4 hedgeW = modelMatrix * vec4(transformed, 1.0);
+	#endif
+	vMapUv = vec2(hedgeW.x + hedgeW.z, hedgeW.y * 1.25) * 1.1;
+	vHedgeC = 0.8 + 0.4 * fract(sin(dot(floor(hedgeW.xz * 1.7 + hedgeW.y * 2.3), vec2(12.9898, 78.233))) * 43758.5453);`,
+      ).replace('void main() {', 'varying float vHedgeC;\nvoid main() {');
+      sh.fragmentShader = sh.fragmentShader
+        .replace('void main() {', 'varying float vHedgeC;\nvoid main() {')
+        .replace('#include <map_fragment>', '#include <map_fragment>\n\tdiffuseColor.rgb *= vHedgeC;');
+    };
+    hedgeMat.customProgramCacheKey = () => 'wfb-hedge';
     const hedgeGeo = roundedHedge();
     const hedges = [];
     // low hedges lining the central east-west walk and the north-south walk

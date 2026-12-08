@@ -36,8 +36,9 @@ export async function initPhysics() {
  * The JS maps are already kept in sync by createRigidBody / createCollider / removeRigidBody /
  * removeCollider (each maps or unmaps its own handles, and removing a body unmaps its colliders and
  * joints explicitly). Nothing here creates objects inside the wasm step (no soft bodies, snapshots or
- * deserialisation), so the per-step walk finds nothing. It is kept as a safety net every 600 steps
- * (10 s), and on demand via world.resyncMaps().
+ * deserialisation), so the per-step walk finds nothing. It is kept as a safety net every 3600 steps
+ * (60 s; it is one 10-15 ms step, visible as a hitch every 10 s at the old 600), and on demand via
+ * world.resyncMaps().
  */
 function trimStepBookkeeping(world) {
   const cols = world.colliders;
@@ -55,7 +56,7 @@ function trimStepBookkeeping(world) {
   };
   cols.unmapRemovedColliders = noop; // redundant after RigidBodySet.remove() unmapped the body's colliders
   world.mapNewSoftBodies = () => {
-    if (++steps >= 600) {
+    if (++steps >= 3600) {
       steps = 0;
       resync();
     }

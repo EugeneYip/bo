@@ -2552,6 +2552,7 @@ export async function createPeds(ctx) {
   // ---------------------------------------------------------------- system
   let popTimer = 0;
   const api = {
+    name: 'peds', // [perf] system label in error isolation / frame breakdowns (was "anon")
     object: renderer.group,
     get count() {
       return active.length;
