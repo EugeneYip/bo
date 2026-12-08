@@ -102,6 +102,7 @@ water surface y = -1.2 with stone embankments. Bridges carry their deck height i
 | streetprops | `src/world/props/**` | street furniture models + instancing from `world.slots` |
 | ui | `src/ui/**`, fonts | menus, HUD, minimap, map, touch controls |
 | gameplay | `src/game/**`, `src/audio/**` | missions, story, economy, save, audio |
+| transit | `src/transit/**` | surface Green Line: light-rail cars, street track, overhead wire, surface stops, tram running; track corridors are requested from layout |
 
 ## Conventions
 

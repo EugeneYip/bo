@@ -13,8 +13,8 @@ export const SURFACES = ['grass', 'asphalt', 'brick', 'cobble', 'granite', 'gras
 export const MAT_OF = { asphalt: 1, cobble: 3, brick: 2, plaza: 2, concrete: 4, yard: 4, curb: 4, path: 1, grass: 5, parking: 1, grassLow: 5, plazaLow: 2, parkingLow: 1 };
 const LOW_MATS = new Set(['grassLow', 'plazaLow', 'parkingLow']);
 export const RAISED_MATS = new Set(['brick', 'concrete', 'grass', 'yard', 'plaza', 'parking', 'path', 'curb']);
-/** Bucket key of the building-apron slabs (ground.js): drawn with the yard material, but neither raised
- * here nor collided (world.js), exactly as the sett fill they replaced. */
+/** Bucket key of the building-apron slabs (ground.js): drawn with the yard material and not collided
+ * (world.js), exactly as the sett fill they replaced; here they only claim cells nothing else did. */
 export const APRON_KEY = 'yard:apron';
 
 /** 0.5 m classification raster over the street network (water tested analytically outside). */
@@ -33,7 +33,7 @@ export function buildRaster(g, bat, lots) {
   maxZ += 60;
   const W = Math.ceil((maxX - minX) / RES), H = Math.ceil((maxZ - minZ) / RES);
   const data = new Uint8Array(W * H);
-  const fillTri = (ax, az, bx, bz, cx, cz, val, or) => {
+  const fillTri = (ax, az, bx, bz, cx, cz, val, or, dst = data) => {
     const x0 = (ax - minX) / RES, z0 = (az - minZ) / RES, x1 = (bx - minX) / RES, z1 = (bz - minZ) / RES, x2 = (cx - minX) / RES, z2 = (cz - minZ) / RES;
     const jz0 = Math.max(0, Math.ceil(Math.min(z0, z1, z2) - 0.5)), jz1 = Math.min(H - 1, Math.floor(Math.max(z0, z1, z2) - 0.5));
     const E = [[x0, z0, x1, z1], [x1, z1, x2, z2], [x2, z2, x0, z0]];
@@ -52,15 +52,15 @@ export function buildRaster(g, bat, lots) {
       if (i1 < i0) continue;
       const row = j * W;
       if (or === 2) {
-        for (let i = i0; i <= i1; i++) if (data[row + i] === 0) data[row + i] = val;
-      } else if (or) for (let i = i0; i <= i1; i++) data[row + i] |= val;
-      else data.fill(val, row + i0, row + i1 + 1);
+        for (let i = i0; i <= i1; i++) if (dst[row + i] === 0) dst[row + i] = val;
+      } else if (or) for (let i = i0; i <= i1; i++) dst[row + i] |= val;
+      else dst.fill(val, row + i0, row + i1 + 1);
     }
   };
-  const pass = (pred, classify) => {
+  const pass = (pred, classify, apron = false) => {
     for (const b of bat.buckets.values()) {
       const mk = b.matKey.split(':')[0];
-      if (!pred(mk) || b.matKey === APRON_KEY) continue;
+      if (!pred(mk) || (b.matKey === APRON_KEY) !== apron) continue;
       const p = b.pos, idx = b.idx;
       for (let t = 0; t < idx.length; t += 3) {
         const a = idx[t] * 3, c = idx[t + 1] * 3, d = idx[t + 2] * 3;
@@ -79,6 +79,9 @@ export function buildRaster(g, bat, lots) {
   pass((mk) => RAISED_MATS.has(mk), (mk, y) => (y > 0.08 && y < 0.4 ? { v: C_RAISED | (MAT_OF[mk] << 5), or: false } : null));
   // ground-level parks / plazas outside blocks: material only, never over streets
   pass((mk) => LOW_MATS.has(mk), (mk, y) => (y < 0.08 ? { v: MAT_OF[mk] << 5, or: 2 } : null));
+  // building aprons (paving between the property line and set-back facades, gaps between buildings):
+  // walk height and a slab surface, but only in cells no street, walk or park surface claimed
+  pass((mk) => mk === 'yard', (mk, y) => (y > 0.08 && y < 0.4 ? { v: C_RAISED | (MAT_OF.yard << 5), or: 2 } : null), true);
   // water polygons (scanline, even-odd); do not cover road cells (flat bridges over channels)
   for (const w of WATER) {
     const code = PONDS.has(w.id) ? C_POND : C_WATER;
@@ -118,5 +121,12 @@ export function buildRaster(g, bat, lots) {
   const orPoly = (pts, flag) => {
     for (let k = 1; k + 1 < pts.length; k++) fillTri(pts[0].x, pts[0].z, pts[k].x, pts[k].z, pts[k + 1].x, pts[k + 1].z, flag, true);
   };
-  return { at, orPoly, W, H, minX, minZ, RES, data };
+  /** Narrows `flag` to the cells covered by `polys`: it is kept only where it was set already and a
+   * polygon covers the cell (never added anywhere new). */
+  const narrowFlag = (flag, polys) => {
+    const mark = new Uint8Array(data.length);
+    for (const p of polys) for (let k = 1; k + 1 < p.length; k++) fillTri(p[0].x, p[0].z, p[k].x, p[k].z, p[k + 1].x, p[k + 1].z, 1, true, mark);
+    for (let i = 0; i < data.length; i++) if (data[i] & flag && !mark[i]) data[i] &= ~flag;
+  };
+  return { at, orPoly, narrowFlag, W, H, minX, minZ, RES, data };
 }

@@ -394,7 +394,7 @@ export function gaitParams(v, legLen, style) {
 const _ank = [0, 0, 0];
 /**
  * Locomotion pose. st = { phase, speed, turn, lean, style, idleT }.
- * style: { swing, bounce, slouch, armOut, elbow, width, stoop }
+ * style: { swing, bounce, slouch, armOut, idleOut, elbow, width, stoop, cadence, hips, counter, heel, stagger }
  */
 export function locomotion(pose, ar, st) {
   const v = st.speed;
@@ -410,6 +410,13 @@ export function locomotion(pose, ar, st) {
   const lifts = [0, 0];
   const pitches = [0, 0];
   const toes = [0, 0];
+  // contrapposto while standing: the weight settles on one leg for several seconds (hips over it,
+  // the free side of the pelvis dropped, the free knee bent with that foot forward, heel up and
+  // turned out, the shoulders countering), then slowly moves over to the other leg
+  const it = st.idleT || 0;
+  const idle = 1 - move;
+  const ws = clamp(Math.sin(it * 0.29) * 2.4 + Math.sin(it * 0.83 + 1.3) * 0.5, -1, 1) * idle; // +1: on the right leg
+  const free = [Math.max(0, ws), Math.max(0, -ws)]; // left, right
   for (let i = 0; i < 2; i++) {
     const t = (phi + i * 0.5) % 1;
     let z, lift = 0, pitch = 0, toe = 0;
@@ -417,7 +424,7 @@ export function locomotion(pose, ar, st) {
       const s = t / D;
       z = (s - 0.5) * D * S;
       // heel strike -> flat -> heel off (pivot on the ball)
-      pitch = lerp(0.28, -0.04, run) * (1 - smooth(0, 0.18, s)) - lerp(0.42, 0.7, run) * smooth(0.62, 1, s);
+      pitch = lerp(0.28, -0.04, run) * (style.heel || 1) * (1 - smooth(0, 0.18, s)) - lerp(0.42, 0.7, run) * smooth(0.62, 1, s);
       toe = -pitch * smooth(0.7, 1, s) * 0.8;
     } else {
       const s = (t - D) / (1 - D);
@@ -427,42 +434,44 @@ export function locomotion(pose, ar, st) {
       pitch = lerp(-lerp(0.5, 0.9, run), lerp(0.22, 0.0, run), smooth(0.1, 0.85, s));
       toe = (1 - smooth(0, 0.35, s)) * 0.3;
     }
-    // relaxed idle stance: one foot slightly ahead (alternates with the weight shift)
-    const stag = (1 - move) * H * (i === 0 ? 0.045 : -0.025) * (style.stagger ?? 1);
+    // relaxed stance: the free foot a little ahead, its heel lifted off the ground
+    const stag = idle * H * (0.008 + 0.075 * free[i]) * (style.stagger ?? 1);
     zs[i] = z * move - stag;
     lifts[i] = lift * move;
-    pitches[i] = pitch * move;
-    toes[i] = toe * move;
+    pitches[i] = pitch * move - 0.16 * free[i];
+    toes[i] = toe * move + 0.12 * free[i];
   }
   // ---- pelvis
   const c = Math.cos(4 * Math.PI * (phi - D / 2));
   const bob = lerp(0.02 * smooth(0.3, 1.3, v) * c, -0.034 * (1 - sprint * 0.2) * c, run) * (style.bounce || 1) * H * move;
   const drop = lerp(0.008, lerp(0.045, 0.07, sprint), run) * move * H + (style.crouch || 0);
-  const sway = -lerp(0.016, 0.006, run) * Math.cos(2 * Math.PI * (phi - D / 2)) * move * H;
+  // style.hips scales the pelvis (side-to-side weight transfer, yaw with the stride, drop of the
+  // swing-side hip); style.counter the shoulders turning against it
+  const hips = style.hips || 1, counter = style.counter || 1;
+  const sway = -lerp(0.016, 0.006, run) * hips * Math.cos(2 * Math.PI * (phi - D / 2)) * move * H;
   const zl = zs[0], zr = zs[1];
   const sEff = Math.max(S * D, 0.05);
-  const pelvisYaw = clamp(((zl - zr) / sEff) * lerp(0.13, 0.1, run), -0.25, 0.25) * move;
-  const roll = lerp(0.04, 0.02, run) * Math.cos(2 * Math.PI * (phi - D / 2)) * move;
+  const pelvisYaw = clamp(((zl - zr) / sEff) * lerp(0.13, 0.1, run) * hips, -0.3, 0.3) * move;
+  const roll = lerp(0.04, 0.02, run) * hips * Math.cos(2 * Math.PI * (phi - D / 2)) * move;
   const lean = (lerp(0.03, 0.14, run) + sprint * 0.12) * move + (st.lean || 0) + (style.stoop || 0);
-  // idle weight shift
-  const it = st.idleT || 0;
-  const idle = 1 - move;
-  const shift = (0.55 + Math.sin(it * 0.43) + 0.45 * Math.sin(it * 1.07 + 1.3)) * 0.019 * idle * H;
+  // idle weight shift (hips over the standing leg, a slow sway on top) and breathing
+  const shift = (ws * 0.04 + Math.sin(it * 0.61) * 0.004 * idle) * H;
   const breathe = Math.sin(it * 1.6);
-  // idle glances and a small head nod per step (secondary motion)
-  const glance = (Math.sin(it * 0.23) * 0.22 + Math.sin(it * 0.67 + 2.1) * 0.08) * idle;
+  // idle glances, now and then a real look around, and a small head nod per step
+  const around = Math.pow(Math.max(0, Math.sin(it * 0.13 + 2)), 6) * (Math.sin(it * 0.047) > 0 ? 0.6 : -0.6);
+  const glance = (Math.sin(it * 0.23) * 0.22 + Math.sin(it * 0.67 + 2.1) * 0.08 + around) * idle;
   const nod = 0.025 * c * move * (1 - run * 0.5);
   pose.hip[0] = sway + shift;
-  pose.hip[1] = bob - drop - Math.abs(shift) * 0.35;
+  pose.hip[1] = bob - drop - Math.abs(ws) * 0.016 * H;
   pose.hip[2] = 0;
-  pose.e(B.hips, -0.02 * run, pelvisYaw, roll + shift * 1.5);
+  pose.e(B.hips, -0.02 * run, pelvisYaw - ws * 0.06, roll + ws * 0.075);
   // spine counter-rotation, lean
-  const twist = -pelvisYaw * 0.85;
-  const armYaw = Math.cos(2 * Math.PI * phi) * lerp(0.04, 0.11, run) * move; // shoulders follow the forward arm
-  pose.e(B.spine, -lean * 0.45 + breathe * 0.006 * idle, twist + armYaw * 0.4, -roll * 0.6 - (st.turnLean || 0) * 0.5 - shift * 1.3);
-  pose.e(B.chest, -lean * 0.45 - breathe * 0.012 * idle - (style.slouch || 0), twist + shift * 0.6 + armYaw * 0.7, -roll * 0.3 - shift * 0.7);
-  pose.e(B.neck, lean * 0.35 + (style.slouch || 0) * 0.6 + (style.stoop || 0) * 0.4, -twist * 0.6 + glance * 0.4, roll * 0.3);
-  pose.e(B.head, lean * 0.3 + (style.slouch || 0) * 0.4 + (style.stoop || 0) * 0.5 + nod, -twist * 0.5 + glance * 0.6, roll * 0.3 - shift * 0.8);
+  const twist = -pelvisYaw * lerp(0.85, 1.1, smooth(1, 2, counter));
+  const armYaw = Math.cos(2 * Math.PI * phi) * lerp(0.04, 0.11, run) * counter * move; // shoulders follow the forward arm
+  pose.e(B.spine, -lean * 0.45 + breathe * 0.008 * idle, twist + armYaw * 0.4 + ws * 0.035, -roll * 0.6 - (st.turnLean || 0) * 0.5 - ws * 0.07);
+  pose.e(B.chest, -lean * 0.45 - breathe * 0.018 * idle - (style.slouch || 0), twist + armYaw * 0.7 + ws * 0.025, -roll * 0.3 - ws * 0.06);
+  pose.e(B.neck, lean * 0.35 + (style.slouch || 0) * 0.6 + (style.stoop || 0) * 0.4, -twist * 0.6 + glance * 0.4, roll * 0.3 + ws * 0.025);
+  pose.e(B.head, lean * 0.3 + (style.slouch || 0) * 0.4 + (style.stoop || 0) * 0.5 + nod, -twist * 0.5 + glance * 0.6, roll * 0.3 + ws * 0.03);
   // ---- arms
   const amp = lerp(0.28, lerp(0.7, 1.05, sprint), run) * (style.swing || 1) * move;
   const cs = Math.cos(2 * Math.PI * phi);
@@ -472,16 +481,18 @@ export function locomotion(pose, ar, st) {
     // the forearm lags the upper arm a little (follow-through) and never locks straight
     const lag = Math.cos(2 * Math.PI * (phi - 0.07)) * (side > 0 ? 1 : -1);
     const walkFlex = 0.34 + 0.3 * Math.max(0, lag) * Math.min(1, amp * 2.5);
-    const flex = lerp(walkFlex, lerp(1.4, 1.55, sprint) + 0.25 * sw, run) * (style.elbow || 1) + idle * (-0.03 + 0.04 * Math.sin(it * 0.9 + side));
-    const idleSw = idle * (-0.03 + Math.sin(it * 0.8 + side) * 0.02);
-    const shrug = lerp(0.02, 0.06, run) * move + 0.015 * c * move;
-    setArm(pose, side, sw + idleSw, armOut - idle * 0.01, flex, lerp(-0.32, 0.05, run), 0.14 + 0.06 * run, lerp(0.1, 0.6, run), shrug, 0.12 * idle);
+    // standing: soft elbows (never locked straight), hands a little forward of the thighs, the arm
+    // on the standing-leg side held clear of the hip that pushes out under it
+    const flex = lerp(walkFlex, lerp(1.4, 1.55, sprint) + 0.25 * sw, run) * (style.elbow || 1) + idle * (0.16 + 0.05 * Math.sin(it * 0.9 + side) + 0.08 * Math.max(0, -ws * side));
+    const idleSw = idle * (0.035 + Math.sin(it * 0.8 + side) * 0.02);
+    const shrug = lerp(0.02, 0.06, run) * move + 0.015 * c * move + 0.012 * breathe * idle;
+    setArm(pose, side, sw + idleSw, armOut + idle * (0.01 + (style.idleOut || 0) + 0.05 * Math.max(0, ws * side)), flex, lerp(-0.32, 0.05, run), 0.14 + 0.06 * run, lerp(0.1, 0.6, run) + 0.15 * idle, shrug, 0.12 * idle);
   }
   // ---- legs (IK)
   for (let i = 0; i < 2; i++) {
     const side = i === 0 ? -1 : 1;
-    const toeOut = side * -(0.07 + 0.06 * (1 - move)) * (1 - run * 0.5);
-    footAnkle(ar, side * width, lifts[i], zs[i], pitches[i], _ank);
+    const toeOut = side * -(0.07 + 0.06 * (1 - move) + 0.14 * free[i]) * (1 - run * 0.5);
+    footAnkle(ar, side * (width + 0.012 * free[i] * H), lifts[i], zs[i], pitches[i], _ank);
     legIK(pose, ar, side, _ank[0], _ank[1], _ank[2], pitches[i], toeOut + (i === 0 ? 1 : -1) * 0, toes[i], 0.06);
   }
   return { zs, lifts, run, D, S };
@@ -511,11 +522,28 @@ export function clipCall(pose, t) {
   pose.e(B.head, -0.05 + Math.sin(t * 1.1) * 0.05, Math.sin(t * 0.5) * 0.2, 0.12);
 }
 export function clipTalk(pose, t, seed = 0) {
-  const a = Math.sin(t * 2.1 + seed), b = Math.sin(t * 1.3 + seed * 2), c = Math.sin(t * 3.7 + seed);
-  setArm(pose, 1, 0.25 + 0.15 * a, 0.18 + 0.05 * b, 1.2 + 0.35 * c, 0.9 + 0.3 * b, 0.1, 0.3, 0, 0.25);
-  setArm(pose, -1, 0.12 + 0.12 * b, 0.16, 0.6 + 0.4 * Math.max(0, a), 0.6, 0, 0.3);
-  pose.e(B.head, -0.04 + 0.05 * Math.sin(t * 2.6 + seed), 0.1 * Math.sin(t * 0.6 + seed), 0.04 * b);
-  pose.e(B.chest, -0.02, 0.05 * a, 0);
+  // phrases, not a constant wave: each phrase one hand (or both, or neither) comes up into a
+  // gesture, pulses on the speech beats with the palm turning up, then drops back to rest
+  const per = 3.2 + (Math.abs(seed * 1.7) % 1.6);
+  const u = t / per + seed * 0.37;
+  const ph = Math.floor(u), f = u - ph;
+  const h = (((Math.sin(ph * 12.9898 + seed * 78.233) * 43758.5453) % 1) + 1) % 1;
+  const mode = h < 0.42 ? 1 : h < 0.72 ? -1 : h < 0.88 ? 0 : 2; // right, left, both, rest
+  // each phrase has its own size and hand shape: an open palm turned up, or a flatter chopping or
+  // pointing hand held lower, and its own speech rhythm
+  const h2 = (h * 7.13) % 1, h3 = (h * 13.7 + 0.3) % 1;
+  const amp = 0.7 + 0.55 * h2;
+  const palm = h3 < 0.55 ? 1 : 0.45;
+  const env = smooth(0.04, 0.2, f) * (1 - smooth(0.68, 0.94, f));
+  const beat = Math.pow(Math.max(0, Math.sin(t * (4.4 + 1.8 * h3) + seed * 3)), 3);
+  const sway = Math.sin(t * 1.1 + seed);
+  for (const side of [1, -1]) {
+    const on = mode === 2 ? 0 : mode === 0 || mode === side ? env * (mode === 0 ? 0.8 : 1) : 0;
+    setArm(pose, side, lerp(0.1, (0.28 + 0.12 * beat) * amp + 0.05 * sway, on), lerp(0.16, 0.2 + 0.06 * beat * amp + 0.06 * palm, on), lerp(0.5, (1.15 + 0.28 * beat) * (0.85 + 0.15 * amp), on), lerp(0.3, (0.55 + 0.5 * palm) + 0.25 * sway, on), lerp(0, 0.14, on), lerp(0.35, 0.14 + 0.25 * (1 - palm), on), 0.03 * on * beat + 0.04 * on * (1 - palm) * h2, lerp(0.1, 0.28, on));
+  }
+  const lean = mode === 1 ? env : mode === -1 ? -env : 0;
+  pose.e(B.chest, -0.02 + 0.025 * env * beat, 0.06 * lean + 0.02 * sway, -0.02 * lean);
+  pose.e(B.head, -0.03 + 0.06 * beat * env + 0.02 * Math.sin(t * 0.9 + seed), 0.12 * Math.sin(t * 0.45 + seed) + 0.05 * lean, 0.05 * sway);
 }
 /**
  * Idle arm poses fitted per body archetype against its clothed body volume (offline, see the
@@ -550,7 +578,9 @@ export function clipListen(pose, t, seed = 0, fit = null) {
     clipPockets(pose, t, fit, 1);
     setArm(pose, -1, 0.06, 0.1, 0.42, -0.3, 0.12, 0.15, 0, 0.1);
   }
-  pose.e(B.head, -0.03 + 0.04 * Math.max(0, Math.sin(t * 1.9 + seed)), 0.05 * Math.sin(t * 0.4 + seed), 0.06);
+  // listening: an occasional nod (not a metronome), the head tilting and turning slowly
+  const nod = Math.pow(Math.max(0, Math.sin(t * 1.3 + seed) * Math.sin(t * 0.37 + seed * 2)), 4) * 0.12;
+  pose.e(B.head, -0.02 + nod + 0.02 * Math.sin(t * 0.5 + seed), 0.07 * Math.sin(t * 0.23 + seed) + 0.03 * Math.sin(t * 0.61), 0.05 + 0.04 * Math.sin(t * 0.17 + seed * 3));
 }
 /** Hands in the pockets (front trouser pockets, or a coat's side pockets). only: 1 right, -1 left.
  * fit: the body archetype's IDLE_FIT entry. */
@@ -606,14 +636,16 @@ export function clipPhoto(pose, t) {
   pose.e(B.head, 0.04, 0, 0);
   pose.e(B.chest, 0.04, 0, 0);
 }
-export function clipCarry(pose, side, t) {
-  // arm hanging with a load (bag / briefcase): straighter, slightly out
-  setArm(pose, side, 0.02 + Math.sin(t) * 0.02, 0.2, 0.08, 0.2, 0, 0.9);
+export function clipCarry(pose, side, t, phase = 0, move = 0) {
+  // arm hanging with a load (bag / briefcase): held just clear of the leg with a soft elbow, the load
+  // swinging with the stride at about a third of a free arm's swing (not pinned out stiffly)
+  const sw = Math.cos(2 * Math.PI * phase) * (side > 0 ? 1 : -1) * 0.1 * move + Math.sin(t * 0.9) * 0.015;
+  setArm(pose, side, 0.03 + sw, 0.1, 0.17 + 0.25 * Math.max(0, sw), 0.15, 0, 0.9);
 }
 
 // ------------------------------------------------------------------ full-body clips
 /** Sit on a seat whose surface is `seatH` above the root, root at the seat's front edge. */
-export function clipSit(pose, ar, t, seatH = 0.45, variant = 0, reach = 0.36) {
+export function clipSit(pose, ar, t, seatH = 0.45, variant = 0, reach = 0.36, seed = 0) {
   const H = ar.H / 1.78;
   pose.hip[0] = 0;
   pose.hip[1] = seatH + 0.085 * H - ar.hipY;
@@ -623,8 +655,12 @@ export function clipSit(pose, ar, t, seatH = 0.45, variant = 0, reach = 0.36) {
   pose.e(B.chest, 0.06 + Math.sin(t * 1.5) * 0.008, 0, 0);
   pose.e(B.neck, -0.06, 0, 0);
   pose.e(B.head, -0.04, Math.sin(t * 0.3 + variant) * 0.25, 0);
+  // each sitter settles differently (k from the seed): leaning in or sitting back, one foot drawn
+  // back under the chair or stretched out
+  const k = (((seed * 0.6180339) % 1) + 1) % 1;
+  const legOff = variant === 3 ? 0 : k < 0.33 ? 0.1 : k < 0.66 ? -0.08 : 0;
   for (const side of [-1, 1]) {
-    const fx = side * 0.13 * H, fz = -reach * H - (variant === 2 && side > 0 ? 0.12 : 0);
+    const fx = side * (0.13 + (k > 0.8 ? 0.03 : 0)) * H, fz = -reach * H - (variant === 2 && side > 0 ? 0.12 : 0) - (side > 0 ? legOff : -legOff * 0.5) * H;
     footAnkle(ar, fx, 0, fz, 0, _ank);
     legIK(pose, ar, side, _ank[0], _ank[1], _ank[2], 0, side * -0.12, 0, 0.25);
   }
@@ -644,8 +680,17 @@ export function clipSit(pose, ar, t, seatH = 0.45, variant = 0, reach = 0.36) {
     pose.e(B.neck, -0.35, 0, 0);
     pose.e(B.head, -0.35, 0, 0);
   } else {
-    setArm(pose, -1, 0.55, 0.18, 0.75, 0.6, 0.1, 0.4);
-    setArm(pose, 1, 0.55, 0.18, 0.75, 0.6, 0.1, 0.4);
+    // café chair or bench: one forearm resting forward (on the table or a knee), the other hand in
+    // the lap, coming up to the chin or the mouth now and then; the torso settles and turns slowly
+    const lean = (k < 0.5 ? 0.1 : -0.07) + Math.sin(t * 0.21 + seed) * 0.03;
+    pose.e(B.spine, 0.05 + lean * 0.5, Math.sin(t * 0.17 + seed) * 0.05, 0);
+    pose.e(B.chest, 0.06 + lean * 0.5 + Math.sin(t * 1.5) * 0.008, Math.sin(t * 0.23 + seed * 2) * 0.06, 0);
+    pose.e(B.head, -0.04 - lean * 0.3, Math.sin(t * 0.3 + variant + seed) * 0.25, 0.04 * Math.sin(t * 0.13 + seed));
+    const u = (t * 0.09 + k) % 1;
+    const up = smooth(0.0, 0.08, u) * (1 - smooth(0.24, 0.32, u));
+    const main = (seed & 1) ? 1 : -1; // the hand that rests forward
+    setArm(pose, main, 0.58 + lean * 0.8, 0.17, 0.85 + lean, 0.65, 0.1, 0.4);
+    setArm(pose, -main, lerp(0.28, 0.8, up), lerp(0.1, 0.2, up), lerp(1.1, 2.15, up), lerp(0.45, 1.1, up), 0.1, lerp(0.5, 0.65, up));
   }
 }
 

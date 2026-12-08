@@ -98,8 +98,8 @@ export const VIEWS = {
   char_crowd: { player: { x: 244, z: -60, heading: 0.15 }, time: 16.3, characters: { stage: 'crowd' } },
   char_lineup: { player: { x: 222, z: -118, heading: 1.13 }, camera: { pos: [245.3, 1.45, 60.2], target: [245.3, 1.05, 54], fov: 42 }, time: 16.4, characters: { stage: 'lineup' } },
   char_debug: { player: { x: 222, z: -118, heading: 1.13 }, camera: { pos: [245.3, 1.3, 57.6], target: [245.3, 1.05, 54], fov: 42 }, time: 16.4, characters: { stage: 'lineup', cast: [['business', 'm', 'none', 0, 'm_overcoat', 0], ['business', 'm', 'phone', 0, 'm_overcoat', 0], ['business', 'm', 'none', 512, 'm_overcoat', 0], ['business', 'm', 'phone', 0, 'm_jacket', 0]] } },
-  char_walk: { player: { x: -566, z: 33, heading: -1.5708 }, time: 15.8, characters: { stage: 'street', move: 'walk' } },
-  char_sprint: { player: { x: -660, z: 33, heading: -1.5708 }, time: 15.8, characters: { stage: 'street', move: 'sprint' } },
+  char_walk: { player: { x: -566, z: 32.2, heading: -1.5708 }, time: 15.8, characters: { stage: 'street', move: 'walk' } },
+  char_sprint: { player: { x: -660, z: 32.2, heading: -1.5708 }, time: 15.8, characters: { stage: 'street', move: 'sprint' } },
   char_jogger: { player: { x: 244, z: -40, heading: 0.15 }, time: 16.6, characters: { stage: 'jogger' } },
   char_cafe: { player: { x: -560, z: 33, heading: -1.5708 }, time: 16.2, characters: { stage: 'cafe' } },
   // review sheets: idle stances (front / side / back) and near-LOD crowd faces
