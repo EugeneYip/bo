@@ -1659,7 +1659,8 @@ export async function createPeds(ctx) {
       if (_pv.x < -0.6 && _pv.x > -1 && _pv.y < -0.2 && _pv.y > -1) map = true;
     }
     if (!n || x1 < -1 || x0 > 1 || y1 < -1 || y0 > 1) return false; // out of the frame altogether
-    return map || behind > 0 || x0 < -1 || x1 > 1 || y0 < -1 || y1 > 1;
+    // (a figure grazing the side or bottom edge, feet on the frame line, reads as cut too)
+    return map || behind > 0 || x0 < -0.97 || x1 > 0.97 || y0 < -0.93 || y1 > 1;
   }
 
   // ---------------------------------------------------------------- per-frame simulation
