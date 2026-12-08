@@ -43,7 +43,7 @@ export function surfaceAt(ctx, x, y, z) {
 // the player's walk: a loose, confident gait with a clear weight transfer (the hips swinging over the
 // standing leg and turning with the stride, the shoulders countering), a firm heel strike and a
 // full arm swing
-const _gait = { swing: 1.45, bounce: 1.2, elbow: 1.25, armOut: 0.09, hips: 1.6, counter: 1.6, heel: 1.3, crouch: 0 }; // arms carried clear of the body
+const _gait = { swing: 1.45, bounce: 1.2, elbow: 1.25, armOut: 0.09, idleOut: 0.05, hips: 1.6, counter: 1.6, heel: 1.3, crouch: 0 }; // arms carried clear of the body
 const PLAYER_GAIT = (crouch) => ((_gait.crouch = crouch), _gait);
 
 export function buildPlayerMesh(gen) {

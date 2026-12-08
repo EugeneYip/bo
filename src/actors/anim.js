@@ -394,7 +394,7 @@ export function gaitParams(v, legLen, style) {
 const _ank = [0, 0, 0];
 /**
  * Locomotion pose. st = { phase, speed, turn, lean, style, idleT }.
- * style: { swing, bounce, slouch, armOut, elbow, width, stoop, cadence, hips, counter, heel, stagger }
+ * style: { swing, bounce, slouch, armOut, idleOut, elbow, width, stoop, cadence, hips, counter, heel, stagger }
  */
 export function locomotion(pose, ar, st) {
   const v = st.speed;
@@ -486,7 +486,7 @@ export function locomotion(pose, ar, st) {
     const flex = lerp(walkFlex, lerp(1.4, 1.55, sprint) + 0.25 * sw, run) * (style.elbow || 1) + idle * (0.16 + 0.05 * Math.sin(it * 0.9 + side) + 0.08 * Math.max(0, -ws * side));
     const idleSw = idle * (0.035 + Math.sin(it * 0.8 + side) * 0.02);
     const shrug = lerp(0.02, 0.06, run) * move + 0.015 * c * move + 0.012 * breathe * idle;
-    setArm(pose, side, sw + idleSw, armOut + idle * (0.01 + 0.05 * Math.max(0, ws * side)), flex, lerp(-0.32, 0.05, run), 0.14 + 0.06 * run, lerp(0.1, 0.6, run) + 0.15 * idle, shrug, 0.12 * idle);
+    setArm(pose, side, sw + idleSw, armOut + idle * (0.01 + (style.idleOut || 0) + 0.05 * Math.max(0, ws * side)), flex, lerp(-0.32, 0.05, run), 0.14 + 0.06 * run, lerp(0.1, 0.6, run) + 0.15 * idle, shrug, 0.12 * idle);
   }
   // ---- legs (IK)
   for (let i = 0; i < 2; i++) {

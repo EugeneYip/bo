@@ -523,15 +523,19 @@ export async function createPeds(ctx) {
     // stance width, elbow bend and posture (upright, slouched, forward-leaning)
     const posture = rng.next();
     p.style = {
-      swing: (st.swing || 1) * rng.float(0.65, 1.35),
+      swing: (st.swing || 1) * rng.float(0.8, 1.45),
       bounce: (st.bounce || 1) * rng.float(0.65, 1.4),
       cadence: (st.cadence || 1) * rng.float(0.91, 1.09),
       slouch: (st.slouch || 0) + (posture < 0.3 ? rng.float(0.03, 0.09) : posture > 0.8 ? -0.03 : 0),
       stoop: (st.stoop || 0) + (posture > 0.55 && posture < 0.8 ? rng.float(0.02, 0.07) : 0),
       width: (st.width || 1) * rng.float(0.82, 1.2),
-      armOut: (arch.top === 'puffer' ? 0.08 : arch.top === 'overcoat' ? 0.03 : 0) + rng.float(-0.02, 0.07),
+      armOut: (arch.top === 'puffer' ? 0.08 : arch.top === 'overcoat' ? 0.03 : 0) + rng.float(0.01, 0.09),
       elbow: rng.float(0.75, 1.35),
       stagger: rng.float(0.6, 1.4),
+      // hips that sway and turn with the stride, shoulders countering, a firm or soft heel strike
+      hips: (st.stoop ? 0.8 : 1) * rng.float(0.95, 1.5),
+      counter: rng.float(0.95, 1.45),
+      heel: rng.float(0.9, 1.25),
     };
     const cr = CRUISE[role] || CRUISE.casual;
     p.cruise = rng.float(cr[0], cr[1]) * (type === 'k' ? 1 : p.scale);
@@ -1532,9 +1536,9 @@ export async function createPeds(ctx) {
       pathPoint(path, ss, PP2);
       const x = PP2.x + -PP2.tz * lat, z = PP2.z + PP2.tx * lat;
       if (Math.hypot(x - px, z - pz) < 1.6 || clearance(x, z) < 0.5 || inCamNear(x, z, 4, 0.8, 3)) return false;
-      if (ambient && (pedNear(x, z, 1.8) || edgeOnPath(path, ss))) return false;
+      if (ambient && (pedNear(x, z, 2.6) || edgeOnPath(path, ss))) return false;
       for (const t of idlers) if (Math.hypot(t[0] - x, t[1] - z) < 2.2) return false;
-      for (const t of taken) if (Math.hypot(t[0] - x, t[1] - z) < 1.45) return false;
+      for (const t of taken) if (Math.hypot(t[0] - x, t[1] - z) < (ambient ? 2.6 : 1.45)) return false;
       taken.push([x, z]);
       return true;
     };
@@ -1559,7 +1563,8 @@ export async function createPeds(ctx) {
       const dir = toward ? -ahead : ahead;
       for (let tries = 0; tries < 6; tries++) {
         // (people coming toward the camera start well ahead: they close ~2 m before the shot settles)
-        const a0 = toward ? a0T : 2;
+        // (ambient: the few going the player's way start a few steps off, not at the player's elbow)
+        const a0 = toward ? a0T : ambient ? 6 : 2;
         const a = Math.min(span, a0 + ((i + 0.5) / (toward ? nT : nA)) * (span - a0) + rng.float(-0.8, 0.8) + tries * 0.7);
         const lat = lo + (hi - lo) * ((k * 0.618034 + tries * 0.29 + 0.13) % 1);
         if (!free(S(a), lat)) continue;
@@ -1635,22 +1640,26 @@ export async function createPeds(ctx) {
   // by the frame (half a figure at a side edge, a head poking up from the bottom edge, a face
   // sliced at the lens) leaves before the shot settles. (Ordinary play never applies a view.)
   let settleT = 0;
-  const _pv = new THREE.Vector3(), _cr = new THREE.Vector3();
+  const _pv = new THREE.Vector3();
   function cutByFrame(p) {
     const c = camera.position;
     const d = Math.hypot(p.x - c.x, p.z - c.z);
     if (d > 26) return false;
-    _cr.setFromMatrixColumn(camera.matrixWorld, 0); // camera right
+    // the figure's box (a striding foot reaches ~0.3 m past the body): cut if it overlaps the frame
+    // without fitting in it, or reaches behind the minimap in the lower left corner
     const h = 1.72 * p.scale * (p.state === 'sit' ? 0.72 : 1);
-    let inside = 0, outside = 0;
-    for (const [o, y] of [[0, 0.05], [0, h], [-0.3, h * 0.55], [0.3, h * 0.55]]) {
-      _pv.set(p.x + _cr.x * o, p.y + y, p.z + _cr.z * o).applyMatrix4(camera.matrixWorldInverse);
-      if (_pv.z > -camera.near - 0.3) { outside++; continue; }
+    let behind = 0, n = 0, x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity, map = false;
+    for (let k = 0; k < 8; k++) {
+      _pv.set(p.x + (k & 1 ? 0.3 : -0.3), p.y + (k & 4 ? h : 0.02), p.z + (k & 2 ? 0.3 : -0.3)).applyMatrix4(camera.matrixWorldInverse);
+      if (_pv.z > -camera.near - 0.05) { behind++; continue; }
       _pv.applyMatrix4(camera.projectionMatrix);
-      if (Math.abs(_pv.x) > 1 || Math.abs(_pv.y) > 1) outside++;
-      else inside++;
+      n++;
+      x0 = Math.min(x0, _pv.x); x1 = Math.max(x1, _pv.x);
+      y0 = Math.min(y0, _pv.y); y1 = Math.max(y1, _pv.y);
+      if (_pv.x < -0.6 && _pv.x > -1 && _pv.y < -0.2 && _pv.y > -1) map = true;
     }
-    return inside > 0 && outside > 0;
+    if (!n || x1 < -1 || x0 > 1 || y1 < -1 || y0 > 1) return false; // out of the frame altogether
+    return map || behind > 0 || x0 < -1 || x1 > 1 || y0 < -1 || y1 > 1;
   }
 
   // ---------------------------------------------------------------- per-frame simulation
