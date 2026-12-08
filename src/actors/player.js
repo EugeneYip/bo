@@ -12,7 +12,7 @@ import {
   clipDown, clipGetUp, clipEnterVehicle, clipPockets, clipCrossed, IDLE_FIT, UPPER_MASK, ARMS_MASK, RIGHT_ARM_MASK,
 } from './anim.js';
 
-// The player: a procedural, skinned protagonist (navy field jacket, jeans, white sneakers) on the
+// The player: a procedural, skinned protagonist (blue cable-knit sweater, jeans, white sneakers) on the
 // shared human skeleton, driven by a responsive third-person controller.
 //
 // Public contract (stable, see ARCHITECTURE.md):
@@ -31,7 +31,7 @@ import {
 //         'player:land' { speed }, 'player:jump'
 
 export { PLAYER_SPEC };
-const PLAYER_PALETTE = ['#c4957a', '#2a1c13', '#1d2a4a', '#d8d4cc', '#3d5878', '#f1f0ec', '#c9cbcf', '#7d2a2a', '#4b3424', '#262626'];
+const PLAYER_PALETTE = ['#c4957a', '#2a1c13', '#2b4774', '#d8d4cc', '#3d5878', '#f1f0ec', '#c9cbcf', '#7d2a2a', '#4b3424', '#262626'];
 
 const parkBoxes = PARKS.filter((p) => p.kind !== 'plaza').map((p) => ({ p, b: polyBounds(p.poly) }));
 export function surfaceAt(ctx, x, y, z) {
@@ -39,6 +39,12 @@ export function surfaceAt(ctx, x, y, z) {
   for (const { p, b } of parkBoxes) if (x > b.minX && x < b.maxX && z > b.minZ && z < b.maxZ && pointInPoly(x, z, p.poly)) return 'grass';
   return y > 0.08 ? 'sidewalk' : 'road';
 }
+
+// the player's walk: a loose, confident gait with a clear weight transfer (the hips swinging over the
+// standing leg and turning with the stride, the shoulders countering), a firm heel strike and a
+// full arm swing
+const _gait = { swing: 1.45, bounce: 1.2, elbow: 1.25, armOut: 0.03, hips: 1.6, counter: 1.6, heel: 1.3, crouch: 0 };
+const PLAYER_GAIT = (crouch) => ((_gait.crouch = crouch), _gait);
 
 export function buildPlayerMesh(gen) {
   const geo = mergeGeometries([gen.body, gen.head]);
@@ -406,7 +412,7 @@ export async function createPlayer(ctx) {
     // base locomotion
     const crouch = anim.land > 0 ? anim.land * 0.13 * Math.sin(Math.min(1, anim.land) * Math.PI * 0.5) : 0;
     anim.land = Math.max(0, anim.land - dt * 3.2);
-    locomotion(pose, ar, { phase: anim.phase, speed: v, idleT: anim.idleT, style: { swing: 1.45, bounce: 1.1, elbow: 1.25, armOut: 0.03, crouch }, turnLean: anim.turnLean, lean: 0, stepping: Math.max(anim.stepping, smooth(0.04, 0.5, v)) });
+    locomotion(pose, ar, { phase: anim.phase, speed: v, idleT: anim.idleT, style: PLAYER_GAIT(crouch), turnLean: anim.turnLean, lean: 0, stepping: Math.max(anim.stepping, smooth(0.04, 0.5, v)) });
     // air / landing
     const inAir = !player.grounded && airTime > 0.08;
     anim.air += ((inAir ? 1 : 0) - anim.air) * Math.min(1, dt * (inAir ? 10 : 14));

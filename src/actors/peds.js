@@ -112,7 +112,7 @@ const STYLE = {
   student: { swing: 1.1, bounce: 1.1, slouch: 0.08 },
   casual: { swing: 1, bounce: 1 },
   tourist: { swing: 0.9, bounce: 0.95, cadence: 0.93 },
-  elder: { swing: 0.55, bounce: 0.55, stoop: 0.2, cadence: 0.86, width: 1.2 },
+  elder: { swing: 0.65, bounce: 0.6, stoop: 0.09, slouch: 0.04, cadence: 0.88, width: 1.15 },
   jogger: { swing: 1, bounce: 1.1 },
   kid: { swing: 1.4, bounce: 1.5, cadence: 1.16, width: 1.15, elbow: 1.2 },
 };
@@ -1320,7 +1320,7 @@ export async function createPeds(ctx) {
   function targetCount() {
     const n = Math.min(POOL - 24, Math.round((quality().pedestrianCount ?? 60) * 1.3));
     if (!cand) return n;
-    return Math.round(n * clamp((cand.total + cand.parkW) / 330, 0.3, 1));
+    return Math.round(n * clamp((cand.total + cand.parkW) / 270, 0.45, 1));
   }
   const _fr = new THREE.Frustum(), _m4 = new THREE.Matrix4(), _sph = new THREE.Sphere();
   function spawnOne(fx, fz, rMin, rMax, avoidView) {
@@ -1334,7 +1334,7 @@ export async function createPeds(ctx) {
         const k = rng.int(0, n - 1);
         const x = cand.parkPts[k * 2] + rng.float(-4, 4), z = cand.parkPts[k * 2 + 1] + rng.float(-4, 4);
         const d = Math.hypot(x - fx, z - fz);
-        if (d < rMin || d > rMax || !isWalkable(x, z) || !inPark(x, z) || nearHighway(x, z) || inCamNear(x, z) || pedNear(x, z, 2.4)) continue;
+        if (d < rMin || d > rMax || !isWalkable(x, z) || !inPark(x, z) || nearHighway(x, z) || inCamNear(x, z, 5, 0.9, 3.2) || pedNear(x, z, 2.4)) continue;
         if (avoidView && inView(x, z, 70)) continue;
         const u = rng.next();
         // mostly people on the move; a few sitters and small chatting groups
@@ -1353,11 +1353,13 @@ export async function createPeds(ctx) {
       const s = p.cum[seg.i - 1] + rng.next() * (p.cum[seg.i] - p.cum[seg.i - 1]);
       pathPoint(p, s);
       const d = Math.hypot(PP.x - fx, PP.z - fz);
-      if (d < rMin || d > rMax || nearHighway(PP.x, PP.z, p.y) || inCamNear(PP.x, PP.z) || pedNear(PP.x, PP.z, 2.6)) continue;
+      // (well clear of the lens: walkers placed nearer walk into the frame edge within a second)
+      if (d < rMin || d > rMax || nearHighway(PP.x, PP.z, p.y) || inCamNear(PP.x, PP.z, 5, 0.9, 3.2) || pedNear(PP.x, PP.z, 1.7)) continue;
       if (avoidView && inView(PP.x, PP.z, 66)) continue;
       // idlers keep apart: one group or lingerer per stretch of sidewalk, never a knot of them
+      // (walkers only need a step of room: they spread out on their own once moving)
       let u = rng.next();
-      if (u < 0.14 && idleNear(PP.x, PP.z, 6)) u = 1;
+      if (u < 0.14 && (idleNear(PP.x, PP.z, 7) || pedNear(PP.x, PP.z, 2.8))) u = 1;
       if (u < 0.1) spawnTalkGroup(p, s, rng.weighted([[2, 0.55], [3, 0.35], [4, 0.1]]));
       else if (u < 0.14) spawnStander(p, s, rng.pick(['phone', 'coffee', 'coffee', 'none', 'none', 'photo']));
       else spawnWalker(p, s, rng.bool() ? 1 : -1);
@@ -1464,35 +1466,37 @@ export async function createPeds(ctx) {
       spawnStander(path, S(19), 'phone', { dur: 60 });
       return;
     }
-    // busy sidewalk: two-way flow at mixed speeds spread evenly along the block from just ahead of
-    // the player to the far corner (no knots, nobody stacked at a tree pit), plus a few lingerers
-    // placed first so the flow keeps clear of them
-    const taken = [];
-    const mark = (q) => q && taken.push([q.x, q.z]);
-    for (const m of spawnTalkGroup(path, S(13), 2)) mark(m);
-    mark(spawnStander(path, S(6.5), 'phone', { dur: 60, face: -1 }));
-    mark(spawnStander(path, S(24), 'coffee', { dur: 60, face: 1 }));
+    // busy sidewalk: a Saturday crowd, two-way flow at mixed speeds spread along the block from just
+    // ahead of the player to the far corner, in lanes across the whole width (no knots, nobody
+    // stacked at a tree pit), plus only a couple of lingerers, placed first and facing different ways
+    // so the flow keeps clear of them
+    const taken = [], idlers = [];
+    const mark = (q) => q && idlers.push([q.x, q.z]);
+    for (const m of spawnTalkGroup(path, S(kind === 'crowd' ? 17 : 14), 2)) mark(m);
+    mark(spawnStander(path, S(kind === 'crowd' ? 31 : 27), kind === 'crowd' ? 'coffee' : 'phone', { dur: 60, face: kind === 'crowd' ? 1 : -1 }));
     const free = (ss, lat) => {
       pathPoint(path, ss, PP2);
       const x = PP2.x + -PP2.tz * lat, z = PP2.z + PP2.tx * lat;
-      if (Math.hypot(x - px, z - pz) < 1.8 || clearance(x, z) < 0.75) return false;
-      for (const t of taken) if (Math.hypot(t[0] - x, t[1] - z) < 2.4) return false;
+      if (Math.hypot(x - px, z - pz) < 1.6 || clearance(x, z) < 0.5 || inCamNear(x, z, 4, 0.8, 3)) return false;
+      for (const t of idlers) if (Math.hypot(t[0] - x, t[1] - z) < 2.2) return false;
+      for (const t of taken) if (Math.hypot(t[0] - x, t[1] - z) < 1.45) return false;
       taken.push([x, z]);
       return true;
     };
-    const roles = ['casual', 'student', 'business', 'tourist', 'casual', 'student', 'elder', 'business', 'casual', 'family'];
-    const n = kind === 'crowd' ? 19 : 12;
+    const roles = ['casual', 'student', 'business', 'tourist', 'casual', 'student', 'elder', 'business', 'casual', 'family', 'tourist', 'casual'];
+    const n = kind === 'crowd' ? 30 : 24;
     // lanes stratified across the whole usable width (a golden-ratio sequence), so people seen
-    // from behind the player do not line up one behind the other
-    const [lo, hi] = latLim(path, 0.55, 0.8);
+    // from behind the player do not line up one behind the other; the first few meters ahead of the
+    // player get their share too (the near sidewalk must not read empty)
+    const [lo, hi] = latLim(path, 0.42, 0.7);
     for (let k = 0; k < n; k++) {
-      const toward = rng.bool(0.58);
+      const toward = rng.bool(0.55);
       const dir = toward ? -ahead : ahead;
-      for (let tries = 0; tries < 3; tries++) {
-        const a = 4.5 + ((k + 0.5) / n) * 40 + rng.float(-1.2, 1.2) + tries * 0.9;
-        const lat = lo + (hi - lo) * ((k * 0.618034 + tries * 0.37 + 0.2) % 1);
+      for (let tries = 0; tries < 6; tries++) {
+        const a = 2 + ((k + 0.5) / n) * 46 + rng.float(-1, 1) + tries * 0.7;
+        const lat = lo + (hi - lo) * ((k * 0.618034 + tries * 0.29 + 0.13) % 1);
         if (!free(S(a), lat)) continue;
-        const w = spawnWalker(path, S(a), dir, { role: rng.pick(roles), lat, alone: rng.bool(0.8) });
+        const w = spawnWalker(path, S(a), dir, { role: rng.pick(roles), lat, alone: rng.bool(0.7) });
         if (w) {
           w.phase = rng.next();
           w.laneT = rng.float(6, 14); // keep the staged lane for a while
@@ -2411,7 +2415,7 @@ export async function createPeds(ctx) {
       }
       if (p.carry && p.state !== 'sit') {
         over.copy(pose);
-        clipCarry(over, p.carry, p.idleT);
+        clipCarry(over, p.carry, p.idleT, p.phase, smooth(0.1, 0.8, vm));
         blendPose(pose, pose, over, 1, p.carry > 0 ? RIGHT_ARM_MASK : LEFT_ARM_MASK);
       }
       if (p.flinch > 0.01) {
@@ -2620,6 +2624,11 @@ export async function createPeds(ctx) {
     knockdown,
     respawn,
     stats: () => ({ active: active.length, ...renderer.stats }),
+    /** Debug: the sidewalk path under (x, z): { width, roadSide, kind, lat, s, len } or null. */
+    pathAt(x, z) {
+      const pr = projectToPaths(x, z, 10);
+      return pr ? { width: pr.path.width, roadSide: pr.path.roadSide, kind: pr.path.kind, lat: pr.lat, s: pr.s, len: pr.path.len, road: pr.path.road } : null;
+    },
     update(dt) {
       dt = Math.min(dt, 0.1);
       const pl = ctx.player && ctx.player.object?.visible !== false ? ctx.player : null;
@@ -2642,7 +2651,9 @@ export async function createPeds(ctx) {
           if (!p.named && !p.shStamp && (d > SPAWN_R + 14 || (d > SPAWN_R + 4 && !inView(p.x, p.z, 200)))) deactivate(p);
           // anyone right at the lens would be cut by the frame or the near plane (walkers cannot
           // always be pushed clear: the sidewalk band holds them): they leave
-          else if (!p.named && !p.shStamp && inCamNear(p.x, p.z, 2.4, 0.5, 1.7)) deactivate(p);
+          // (the wedge is padded well past the frame edges: a figure half out of the frame at the
+          // bottom corners reads as a blob at the lens)
+          else if (!p.named && !p.shStamp && inCamNear(p.x, p.z, 2.8, 0.8, 1.9)) deactivate(p);
         }
         fillCafes(fx, fz, true);
         fillStateHouse(fx, fz);
@@ -2679,18 +2690,26 @@ export async function createPeds(ctx) {
         writeMask(p); // cheap compare; picks up sit/stand prop changes
         writeXform(data, p.row * ROW_W * 4, p.x, p.y, p.z, p.heading, p.scale);
         if (d < 40 && p.animated) feetShadows(p);
-        renderer.add(p.row, p.body, p.head, d < lod0D ? 0 : d < lod1D ? 1 : 2);
+        // seated patrons hold still and are few: keep their full-detail body farther out
+        renderer.add(p.row, p.body, p.head, d < (p.state === 'sit' ? lod0D * 1.6 : lod0D) ? 0 : d < lod1D ? 1 : 2);
       }
       if (pl && pl.object?.visible !== false) {
         const gy = pl.position.y;
-        renderer.blob(pl.position.x, gy, pl.position.z, pl.heading, 0.92, 0.78, 0.8);
+        // the player's contact shadow is tighter and darker than a pedestrian's (a soft wide blob gets
+        // lost in dappled tree shade): a body blob, a dense core under the stance and a pad per foot
+        renderer.blob(pl.position.x, gy, pl.position.z, pl.heading, 0.82, 0.72, 0.88);
         const bn = pl.bones;
         if (bn && bn.foot_L && bn.toe_L && pl.grounded !== false) {
+          let mx = 0, mz = 0;
           for (const [f, t] of [[bn.foot_L, bn.toe_L], [bn.foot_R, bn.toe_R]]) {
             f.getWorldPosition(_fv);
             t.getWorldPosition(_tv);
-            renderer.foot((_fv.x + _tv.x) * 0.5, gy, (_fv.z + _tv.z) * 0.5, pl.heading, Math.min(_fv.y - gy - 0.089, _tv.y - gy - 0.022));
+            const fx = (_fv.x + _tv.x) * 0.5, fz = (_fv.z + _tv.z) * 0.5;
+            mx += fx * 0.5;
+            mz += fz * 0.5;
+            renderer.foot(fx, gy, fz, pl.heading, Math.min(_fv.y - gy - 0.089, _tv.y - gy - 0.022), 1.2, 0.95);
           }
+          renderer.blob(mx, gy, mz, pl.heading, 0.42, 0.5, 0.55);
         }
       }
       renderer.end(active.length);

@@ -111,6 +111,65 @@ vec4 fabTri(vec3 p, vec3 n, float s) {
   w /= (w.x + w.y + w.z + 1e-5);
   return texture2D(uFab, p.yz * s) * w.x + texture2D(uFab, p.xz * s) * w.y + texture2D(uFab, p.xy * s) * w.z;
 }
+#ifndef HUMAN_CROWD
+// The hero's sweater is a fisherman knit sized to read at play distance: rope cables up the front
+// and back and down the outside of each sleeve, purl ditches beside them, moss stitch between, and
+// vertical ribbing on the hem band, cuffs and neck. Coordinates are the bind pose of the shared
+// male rig (arms hanging along (0.643, -0.766) with their axis at w = 1.052, z = 0.006).
+float heroRope(float a, float v) {
+  float s = 0.21 * sin(6.2832 * v), c = cos(6.2832 * v);
+  float d1 = (a - s) / 0.23, d2 = (a + s) / 0.23;
+  float h1 = sqrt(max(0.0, 1.0 - d1 * d1)), h2 = sqrt(max(0.0, 1.0 - d2 * d2));
+  float crossing = 1.0 - smoothstep(0.0, 0.16, abs(s));
+  float over1 = smoothstep(0.3, -0.3, c); // a rope: the strand moving toward -a always passes over
+  h1 *= 1.0 - 0.55 * crossing * (1.0 - over1);
+  h2 *= 1.0 - 0.55 * crossing * over1;
+  return max(h1, h2);
+}
+void heroColumn(float u, float v, float c, float w, float per, inout float cab, inout float inside, inout float ditch) {
+  float a = (u - c) / w;
+  float m = abs(a);
+  if (m < 0.5) { cab = max(cab, heroRope(a, v / per)); inside = 1.0; }
+  float e = (m - 0.5) * w;
+  ditch = max(ditch, smoothstep(0.0, 0.0015, e) * smoothstep(0.011, 0.0085, e));
+}
+float heroKnit(vec3 p, vec3 n, bool rib, out float ao) {
+  float fw = length(fwidth(p));
+  float fine = 1.0 - smoothstep(0.0009, 0.0026, fw); // stitch grain only while a stitch spans pixels
+  float ax = abs(p.x);
+  float ua = 0.643 * ax - 0.766 * p.y, wv = 0.766 * ax + 0.643 * p.y;
+  vec2 sq = vec2(wv - 1.052, p.z - 0.006);
+  bool onSleeve = length(sq) < 0.075 && ua > -0.93;
+  if (rib) {
+    float arc = p.y < 1.05 ? atan(p.x, p.z) * 0.15 : onSleeve ? atan(sq.y, sq.x) * 0.042 : atan(p.x, p.z - 0.012) * 0.065;
+    float r = pow(abs(sin(arc * 3.1416 / 0.0042)), 0.6);
+    ao = 0.84 + 0.12 * r * fine;
+    return 0.4 + 0.45 * r * fine;
+  }
+  float cab = 0.0, inside = 0.0, ditch = 0.0, across, along;
+  if (onSleeve) {
+    across = atan(sq.y, sq.x) * 0.045; // arc length around the sleeve, 0 on its outside
+    along = ua;
+    heroColumn(across, along, 0.0, 0.042, 0.05, cab, inside, ditch);
+  } else {
+    float face = smoothstep(0.3, 0.6, abs(n.z)); // cabled front and back panels, moss on the sides
+    across = face > 0.5 ? p.x : p.z;
+    along = p.y;
+    if (face > 0.5) {
+      heroColumn(p.x, along, 0.0, 0.058, 0.06, cab, inside, ditch);
+      heroColumn(ax, along + 0.03, 0.097, 0.044, 0.05, cab, inside, ditch);
+    }
+  }
+  float moss = 0.5 + 0.5 * sin(across * 3.1416 / 0.0045) * sin(along * 3.1416 / 0.0045);
+  float grain = 0.85 + 0.15 * sin((along + abs(across) * 0.6) * 3.1416 / 0.0042) * fine; // V stitches
+  if (inside > 0.5) {
+    ao = (0.68 + 0.38 * cab) * grain;
+    return 0.12 + 0.88 * cab * grain;
+  }
+  ao = (1.0 - 0.3 * ditch) * (0.95 + 0.06 * moss * fine);
+  return 0.3 - 0.22 * ditch + 0.1 * moss * fine;
+}
+#endif
 vec3 hPerturb(vec3 surf_pos, vec3 surf_norm, vec2 dHdxy, float faceDir) {
   vec3 vSigmaX = dFdx(surf_pos.xyz);
   vec3 vSigmaY = dFdy(surf_pos.xyz);
@@ -240,10 +299,17 @@ vec3 humanSurface() {
   } else if (mat == 9) { // rubber
     vec4 f = fabTri(p, n, 20.0);
     hRough = 0.7; hBump = f.r * 0.0002;
-  } else if (mat == 10) { // knit
+  } else if (mat == 10 || mat == 17) { // knit (17: rib-knit hem bands, cuffs and necks)
     vec4 f = fabTri(p, n, 6.5);
-    col *= 0.78 + 0.36 * f.b;
+#ifndef HUMAN_CROWD
+    float kao;
+    float kh = heroKnit(p, n, mat == 17, kao);
+    col *= kao * (0.93 + 0.14 * fabTri(p, n, 2.2).r) * (0.94 + 0.1 * f.b); // heathered yarn
+    hRough = 0.97; hBump = kh * (mat == 17 ? 0.0012 : 0.0032) + f.b * 0.0003;
+#else
+    col *= (0.78 + 0.36 * f.b) * (mat == 17 ? 0.9 : 1.0);
     hRough = 0.97; hBump = f.b * 0.0011;
+#endif
   } else if (mat == 12) { // canvas
     vec4 f = fabTri(p, n, 9.0);
     col *= 0.9 + 0.18 * f.a;
@@ -282,6 +348,23 @@ vec3 humanSurface() {
     }
     hBump += (wS * 0.5 + wL * 0.6 + wD * 0.9 + wW + wJ) * 0.0011;
     col *= 1.0 + 0.05 * (wS + wL + wD);
+#ifndef HUMAN_CROWD
+    if (reg == 2) {
+      // the hero's sweater: bunched creases inside the elbow, drag folds from the armpits toward the
+      // waist, and the body blousing over the hem rib in loose vertical gathers
+      float ax = abs(p.x);
+      float ua2 = 0.643 * ax - 0.766 * p.y, wv2 = 0.766 * ax + 0.643 * p.y;
+      float th = atan(p.z - 0.006, wv2 - 1.052); // -pi/2: the front of the arm (elbow crease)
+      float elbow = sleeve * exp(-pow((ua2 + 0.667) / 0.055, 2.0)) * exp(-pow((th + 1.57) / 1.0, 2.0));
+      float wE = sin(ua2 * 150.0 + nz * 4.0 + th * 1.5) * elbow;
+      float pit = (1.0 - sleeve) * smoothstep(0.08, 0.15, ax) * smoothstep(1.0, 1.22, p.y) * smoothstep(1.38, 1.28, p.y);
+      float wP = sin((p.y - (ax - 0.15) * 1.4) * 70.0 + nz * 3.0) * pit;
+      float blouse = smoothstep(0.93, 0.955, p.y) * smoothstep(1.04, 0.97, p.y) * (1.0 - sleeve);
+      float wB = sin(atan(p.x, p.z) * 17.0 + nz * 4.0) * blouse;
+      hBump += (wE * 1.2 + wP * 0.8 + wB) * 0.0024 + (wS * 0.5 + wD * 0.9 + wW) * 0.0016;
+      col *= 1.0 + 0.08 * (wE + wP + wB) + 0.04 * (wS + wD);
+    }
+#endif
     if (vPlaid > 0.5 && reg == 2) {
       // flannel plaid: overlapping darker bands and a thin light overcheck
       float u = fract(p.x * 8.0 + 0.5), v = fract(p.y * 8.0);

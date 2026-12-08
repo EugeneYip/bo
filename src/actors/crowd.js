@@ -147,8 +147,8 @@ export function createCrowdRenderer(scene, lib, maxRows, opts = {}) {
       blobs.setMatrixAt(nb++, _bm);
     },
     /** Pad under one foot (ground position x/z, foot `lift` in meters above its resting height). */
-    foot(x, y, z, heading, lift, scale = 1) {
-      const a = 0.85 * (1 - Math.min(1, Math.max(0, lift) / 0.13));
+    foot(x, y, z, heading, lift, scale = 1, peak = 0.85) {
+      const a = peak * (1 - Math.min(1, Math.max(0, lift) / 0.13));
       if (a > 0.03) this.blob(x, y, z, heading, 0.15 * scale, 0.31 * scale, a);
     },
     end(rowsUsed) {

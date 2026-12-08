@@ -394,7 +394,7 @@ export function gaitParams(v, legLen, style) {
 const _ank = [0, 0, 0];
 /**
  * Locomotion pose. st = { phase, speed, turn, lean, style, idleT }.
- * style: { swing, bounce, slouch, armOut, elbow, width, stoop }
+ * style: { swing, bounce, slouch, armOut, elbow, width, stoop, cadence, hips, counter, heel, stagger }
  */
 export function locomotion(pose, ar, st) {
   const v = st.speed;
@@ -424,7 +424,7 @@ export function locomotion(pose, ar, st) {
       const s = t / D;
       z = (s - 0.5) * D * S;
       // heel strike -> flat -> heel off (pivot on the ball)
-      pitch = lerp(0.28, -0.04, run) * (1 - smooth(0, 0.18, s)) - lerp(0.42, 0.7, run) * smooth(0.62, 1, s);
+      pitch = lerp(0.28, -0.04, run) * (style.heel || 1) * (1 - smooth(0, 0.18, s)) - lerp(0.42, 0.7, run) * smooth(0.62, 1, s);
       toe = -pitch * smooth(0.7, 1, s) * 0.8;
     } else {
       const s = (t - D) / (1 - D);
@@ -445,11 +445,14 @@ export function locomotion(pose, ar, st) {
   const c = Math.cos(4 * Math.PI * (phi - D / 2));
   const bob = lerp(0.02 * smooth(0.3, 1.3, v) * c, -0.034 * (1 - sprint * 0.2) * c, run) * (style.bounce || 1) * H * move;
   const drop = lerp(0.008, lerp(0.045, 0.07, sprint), run) * move * H + (style.crouch || 0);
-  const sway = -lerp(0.016, 0.006, run) * Math.cos(2 * Math.PI * (phi - D / 2)) * move * H;
+  // style.hips scales the pelvis (side-to-side weight transfer, yaw with the stride, drop of the
+  // swing-side hip); style.counter the shoulders turning against it
+  const hips = style.hips || 1, counter = style.counter || 1;
+  const sway = -lerp(0.016, 0.006, run) * hips * Math.cos(2 * Math.PI * (phi - D / 2)) * move * H;
   const zl = zs[0], zr = zs[1];
   const sEff = Math.max(S * D, 0.05);
-  const pelvisYaw = clamp(((zl - zr) / sEff) * lerp(0.13, 0.1, run), -0.25, 0.25) * move;
-  const roll = lerp(0.04, 0.02, run) * Math.cos(2 * Math.PI * (phi - D / 2)) * move;
+  const pelvisYaw = clamp(((zl - zr) / sEff) * lerp(0.13, 0.1, run) * hips, -0.3, 0.3) * move;
+  const roll = lerp(0.04, 0.02, run) * hips * Math.cos(2 * Math.PI * (phi - D / 2)) * move;
   const lean = (lerp(0.03, 0.14, run) + sprint * 0.12) * move + (st.lean || 0) + (style.stoop || 0);
   // idle weight shift (hips over the standing leg, a slow sway on top) and breathing
   const shift = (ws * 0.04 + Math.sin(it * 0.61) * 0.004 * idle) * H;
@@ -463,8 +466,8 @@ export function locomotion(pose, ar, st) {
   pose.hip[2] = 0;
   pose.e(B.hips, -0.02 * run, pelvisYaw - ws * 0.06, roll + ws * 0.075);
   // spine counter-rotation, lean
-  const twist = -pelvisYaw * 0.85;
-  const armYaw = Math.cos(2 * Math.PI * phi) * lerp(0.04, 0.11, run) * move; // shoulders follow the forward arm
+  const twist = -pelvisYaw * lerp(0.85, 1.1, smooth(1, 2, counter));
+  const armYaw = Math.cos(2 * Math.PI * phi) * lerp(0.04, 0.11, run) * counter * move; // shoulders follow the forward arm
   pose.e(B.spine, -lean * 0.45 + breathe * 0.008 * idle, twist + armYaw * 0.4 + ws * 0.035, -roll * 0.6 - (st.turnLean || 0) * 0.5 - ws * 0.07);
   pose.e(B.chest, -lean * 0.45 - breathe * 0.018 * idle - (style.slouch || 0), twist + armYaw * 0.7 + ws * 0.025, -roll * 0.3 - ws * 0.06);
   pose.e(B.neck, lean * 0.35 + (style.slouch || 0) * 0.6 + (style.stoop || 0) * 0.4, -twist * 0.6 + glance * 0.4, roll * 0.3 + ws * 0.025);
@@ -526,12 +529,17 @@ export function clipTalk(pose, t, seed = 0) {
   const ph = Math.floor(u), f = u - ph;
   const h = (((Math.sin(ph * 12.9898 + seed * 78.233) * 43758.5453) % 1) + 1) % 1;
   const mode = h < 0.42 ? 1 : h < 0.72 ? -1 : h < 0.88 ? 0 : 2; // right, left, both, rest
+  // each phrase has its own size and hand shape: an open palm turned up, or a flatter chopping or
+  // pointing hand held lower, and its own speech rhythm
+  const h2 = (h * 7.13) % 1, h3 = (h * 13.7 + 0.3) % 1;
+  const amp = 0.7 + 0.55 * h2;
+  const palm = h3 < 0.55 ? 1 : 0.45;
   const env = smooth(0.04, 0.2, f) * (1 - smooth(0.68, 0.94, f));
-  const beat = Math.pow(Math.max(0, Math.sin(t * 5.3 + seed * 3)), 3);
+  const beat = Math.pow(Math.max(0, Math.sin(t * (4.4 + 1.8 * h3) + seed * 3)), 3);
   const sway = Math.sin(t * 1.1 + seed);
   for (const side of [1, -1]) {
     const on = mode === 2 ? 0 : mode === 0 || mode === side ? env * (mode === 0 ? 0.8 : 1) : 0;
-    setArm(pose, side, lerp(0.1, 0.36 + 0.12 * beat + 0.05 * sway, on), lerp(0.16, 0.24 + 0.06 * beat, on), lerp(0.5, 1.3 + 0.28 * beat, on), lerp(0.3, 1.05 + 0.25 * sway, on), lerp(0, 0.14, on), lerp(0.35, 0.14, on), 0.03 * on * beat, lerp(0.1, 0.28, on));
+    setArm(pose, side, lerp(0.1, (0.28 + 0.12 * beat) * amp + 0.05 * sway, on), lerp(0.16, 0.2 + 0.06 * beat * amp + 0.06 * palm, on), lerp(0.5, (1.15 + 0.28 * beat) * (0.85 + 0.15 * amp), on), lerp(0.3, (0.55 + 0.5 * palm) + 0.25 * sway, on), lerp(0, 0.14, on), lerp(0.35, 0.14 + 0.25 * (1 - palm), on), 0.03 * on * beat + 0.04 * on * (1 - palm) * h2, lerp(0.1, 0.28, on));
   }
   const lean = mode === 1 ? env : mode === -1 ? -env : 0;
   pose.e(B.chest, -0.02 + 0.025 * env * beat, 0.06 * lean + 0.02 * sway, -0.02 * lean);
@@ -570,7 +578,9 @@ export function clipListen(pose, t, seed = 0, fit = null) {
     clipPockets(pose, t, fit, 1);
     setArm(pose, -1, 0.06, 0.1, 0.42, -0.3, 0.12, 0.15, 0, 0.1);
   }
-  pose.e(B.head, -0.03 + 0.04 * Math.max(0, Math.sin(t * 1.9 + seed)), 0.05 * Math.sin(t * 0.4 + seed), 0.06);
+  // listening: an occasional nod (not a metronome), the head tilting and turning slowly
+  const nod = Math.pow(Math.max(0, Math.sin(t * 1.3 + seed) * Math.sin(t * 0.37 + seed * 2)), 4) * 0.12;
+  pose.e(B.head, -0.02 + nod + 0.02 * Math.sin(t * 0.5 + seed), 0.07 * Math.sin(t * 0.23 + seed) + 0.03 * Math.sin(t * 0.61), 0.05 + 0.04 * Math.sin(t * 0.17 + seed * 3));
 }
 /** Hands in the pockets (front trouser pockets, or a coat's side pockets). only: 1 right, -1 left.
  * fit: the body archetype's IDLE_FIT entry. */
@@ -626,9 +636,11 @@ export function clipPhoto(pose, t) {
   pose.e(B.head, 0.04, 0, 0);
   pose.e(B.chest, 0.04, 0, 0);
 }
-export function clipCarry(pose, side, t) {
-  // arm hanging with a load (bag / briefcase): straighter, slightly out
-  setArm(pose, side, 0.02 + Math.sin(t) * 0.02, 0.2, 0.08, 0.2, 0, 0.9);
+export function clipCarry(pose, side, t, phase = 0, move = 0) {
+  // arm hanging with a load (bag / briefcase): held just clear of the leg with a soft elbow, the load
+  // swinging with the stride at about a third of a free arm's swing (not pinned out stiffly)
+  const sw = Math.cos(2 * Math.PI * phase) * (side > 0 ? 1 : -1) * 0.1 * move + Math.sin(t * 0.9) * 0.015;
+  setArm(pose, side, 0.03 + sw, 0.1, 0.17 + 0.25 * Math.max(0, sw), 0.15, 0, 0.9);
 }
 
 // ------------------------------------------------------------------ full-body clips
