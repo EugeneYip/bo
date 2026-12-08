@@ -517,8 +517,8 @@ export function buildGround({ bat, blocks, parks, water, raisedAt, quality, ramp
             const eb = bat.get('curb', mid.x, mid.z);
             edging(eb, run(L), idx.map((k) => ys[k]), -1);
             edging(eb, run(R), idx.map((k) => ys[k]), 1);
-            bleedStrip(bat, offsetPolylineMiter(run(L), -0.18, 2), idx.map((k) => ys[k]), -1);
-            bleedStrip(bat, offsetPolylineMiter(run(R), 0.18, 2), idx.map((k) => ys[k]), 1);
+            bleedStrip(bat, offsetPolylineMiter(run(L), -0.18, 2), idx.map((k) => ys[k]), -1, 0.75, 0.5);
+            bleedStrip(bat, offsetPolylineMiter(run(R), 0.18, 2), idx.map((k) => ys[k]), 1, 0.75, 0.5);
             // soiled margins and drifted leaves along both edges of the dust
             const ysl = idx.map((k) => ys[k] + lift);
             bleedStrip(bat, run(L), ysl, 1, 0.4, 0.34, true);
