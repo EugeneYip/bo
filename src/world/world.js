@@ -87,6 +87,7 @@ export async function buildWorld(ctx, onProgress = () => {}) {
   await tick();
   const ped = buildPedGraph(g, streetInfo, bridgeInfo, groundInfo);
   const slots = buildSlots(g, streetInfo, bridgeInfo, { districtAt, isWater, blocks, parks: PARKS, groundInfo, lots, bat });
+  mats.setLeafCanopy([...slots.tree, ...slots.parkTree]);
   const trail = buildFreedomTrail(ped, FREEDOM_TRAIL, bat);
   onProgress(0.6);
   await tick();

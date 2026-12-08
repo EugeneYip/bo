@@ -306,7 +306,7 @@ export function buildGround({ bat, blocks, parks, water, raisedAt, quality, ramp
     }
     // harbor quay: timber fender piles, a wale along their faces, bollards and ladders
     const tb = bat.get('timber', mx, mz);
-    const nP = Math.max(1, Math.round(L / 2.4));
+    const nP = Math.max(1, Math.round(L / 3.2));
     for (let k = 0; k <= nP; k++) {
       const s = (L * k) / nP;
       const p = off({ x: a.x + tx * s, z: a.z + tz * s }, 0.2);
@@ -384,7 +384,7 @@ export function buildGround({ bat, blocks, parks, water, raisedAt, quality, ramp
       edging(bat.get('curb', c.x, c.z), ring, ring.map(() => CURB), inw);
       bleedStrip(bat, offsetPolylineMiter(ring, inw * 0.18, 2), ring.map(() => CURB), inw, 0.45, 0.5);
       // soil kicked over the granite onto the walk
-      bleedStrip(bat, ring, ring.map(() => CURB), -inw, 0.24, 0.34, true);
+      bleedStrip(bat, ring, ring.map(() => CURB), -inw, 0.5, 0.45, true);
     }
   }
   // parks that are not a whole block: inside a raised block (Killian Court, City Hall Plaza) they sit
@@ -417,7 +417,7 @@ export function buildGround({ bat, blocks, parks, water, raisedAt, quality, ramp
       edging(bat.get('curb', c.x, c.z), ring, ring.map(() => CURB), inw);
       bleedStrip(bat, offsetPolylineMiter(ring, inw * 0.18, 2), ring.map(() => CURB), inw, 0.45, 0.5);
       // soil kicked over the granite onto the walk
-      bleedStrip(bat, ring, ring.map(() => CURB), -inw, 0.24, 0.34, true);
+      bleedStrip(bat, ring, ring.map(() => CURB), -inw, 0.5, 0.45, true);
     }
   }
 
@@ -436,7 +436,7 @@ export function buildGround({ bat, blocks, parks, water, raisedAt, quality, ramp
       const tgt = { x: h.x + h.tx * al, z: h.z + h.tz * al };
       const mid = { x: (q.x + tgt.x) / 2 + rr.float(-3, 3), z: (q.z + tgt.z) / 2 + rr.float(-3, 3) };
       const pts = densify([q, mid, tgt], 3);
-      wornLine(bat, pts, pts.map((pt) => (raisedAt(pt.x, pt.z) ? CURB : 0)), rr.float(0.7, 1.1), rr.float(0.4, 0.6));
+      wornLine(bat, pts, pts.map((pt) => (raisedAt(pt.x, pt.z) ? CURB : 0)), rr.float(1.0, 1.6), rr.float(0.55, 0.75));
     }
     // corner cutting: walkers wear a curved shortcut across the inside of every sharp bend and
     // T-junction of the path network
@@ -446,7 +446,7 @@ export function buildGround({ bat, blocks, parks, water, raisedAt, quality, ramp
       const m = { x: (a.x + b.x) / 2 + (v.x - (a.x + b.x) / 2) * k, z: (a.z + b.z) / 2 + (v.z - (a.z + b.z) / 2) * k };
       const pts = densify([a, m, b], 2);
       if (pts.some((q) => !pointInPoly(q.x, q.z, p.poly) || water.some((w) => pointInPoly(q.x, q.z, w.poly)))) return;
-      wornLine(bat, pts, pts.map((pt) => (raisedAt(pt.x, pt.z) ? CURB : 0)), rr.float(0.6, 1.0), rr.float(0.35, 0.55));
+      wornLine(bat, pts, pts.map((pt) => (raisedAt(pt.x, pt.z) ? CURB : 0)), rr.float(0.9, 1.4), rr.float(0.5, 0.7));
     };
     const unit = (a, b) => {
       const l = Math.hypot(b.x - a.x, b.z - a.z) || 1;
@@ -517,14 +517,12 @@ export function buildGround({ bat, blocks, parks, water, raisedAt, quality, ramp
             const eb = bat.get('curb', mid.x, mid.z);
             edging(eb, run(L), idx.map((k) => ys[k]), -1);
             edging(eb, run(R), idx.map((k) => ys[k]), 1);
-            bleedStrip(bat, offsetPolylineMiter(run(L), -0.18, 2), idx.map((k) => ys[k]), -1);
-            bleedStrip(bat, offsetPolylineMiter(run(R), 0.18, 2), idx.map((k) => ys[k]), 1);
+            bleedStrip(bat, offsetPolylineMiter(run(L), -0.18, 2), idx.map((k) => ys[k]), -1, 0.75, 0.5);
+            bleedStrip(bat, offsetPolylineMiter(run(R), 0.18, 2), idx.map((k) => ys[k]), 1, 0.75, 0.5);
             // soiled margins and drifted leaves along both edges of the dust
             const ysl = idx.map((k) => ys[k] + lift);
             bleedStrip(bat, run(L), ysl, 1, 0.4, 0.34, true);
             bleedStrip(bat, run(R), ysl, -1, 0.4, 0.34, true);
-            leafScatter(bat, run(L), ysl, 1, `pl-${p.id}-${i0}-L`, { every: [3, 9], off: 0.2, w: 0.45, p: 0.5, dens: quality.propDensity ?? 1 });
-            leafScatter(bat, run(R), ysl, -1, `pl-${p.id}-${i0}-R`, { every: [3, 9], off: 0.2, w: 0.45, p: 0.5, dens: quality.propDensity ?? 1 });
           }
         }
         i0 = i;

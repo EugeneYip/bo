@@ -371,7 +371,7 @@ function drawAll(g, put, streets, stations) {
     drawRoundel(g, r.x + r.w / 2, r.y + r.h / 2, r.w / 2 - 1);
   }
   {
-    const r = put('roadwork', 192, 192);
+    const r = put('roadwork', 256, 256);
     const cx = r.x + r.w / 2, cy = r.y + r.h / 2, R = r.w / 2 - 1;
     const dia = (rad) => {
       g.beginPath();
@@ -390,10 +390,10 @@ function drawAll(g, put, streets, stations) {
     g.fillStyle = '#111';
     g.textAlign = 'center';
     g.textBaseline = 'middle';
-    fitFont(g, 'AHEAD', R * 0.8, 30, 700);
-    g.fillText('ROAD', cx, cy - 26);
+    fitFont(g, 'AHEAD', R * 0.98, 50, 700);
+    g.fillText('ROAD', cx, cy - 44);
     g.fillText('WORK', cx, cy + 2);
-    g.fillText('AHEAD', cx, cy + 30);
+    g.fillText('AHEAD', cx, cy + 46);
   }
   for (const dir of [1, -1]) {
     const r = put(dir > 0 ? 'oneway_r' : 'oneway_l', 384, 128);
@@ -594,10 +594,14 @@ function drawAll(g, put, streets, stations) {
     const chalk = (t, y, size, color, weight) => {
       fitFont(g, t, r.w - 28, size, weight);
       g.fillStyle = color;
+      g.globalAlpha = 0.12;
+      g.fillText(t, r.x + r.w / 2 + 3.5, y - 1.5); // smudged by a sleeve
+      g.fillText(t, r.x + r.w / 2 - 2.5, y + 2.5);
       g.globalAlpha = 0.35;
       g.fillText(t, r.x + r.w / 2 + 1.2, y + 1.2);
-      g.globalAlpha = 1;
+      g.globalAlpha = 0.92;
       g.fillText(t, r.x + r.w / 2, y);
+      g.globalAlpha = 1;
     };
     chalk(lines[0], r.y + 48, 46, '#fdfaf0', 800);
     g.strokeStyle = CHALK_ACC[i];
@@ -627,6 +631,16 @@ function drawAll(g, put, streets, stations) {
     g.lineTo(r.x + r.w - 44, r.y + 192);
     g.lineTo(r.x + r.w - 58, r.y + 201);
     g.stroke();
+    // chalk grain: slate shows through the strokes in tiny gaps, loose dust settles low on the board
+    let sd = 101 + i * 17;
+    const rnd = () => ((sd = (sd * 9301 + 49297) % 233280) / 233280);
+    g.fillStyle = '#3a4a43';
+    g.globalAlpha = 0.5;
+    for (let k = 0; k < 520; k++) g.fillRect(r.x + rnd() * r.w, r.y + rnd() * r.h, 1 + rnd() * 1.5, 1);
+    g.fillStyle = '#e8ece4';
+    g.globalAlpha = 0.18;
+    for (let k = 0; k < 140; k++) g.fillRect(r.x + rnd() * r.w, r.y + r.h * (0.6 + rnd() * 0.4), 1, 1);
+    g.globalAlpha = 1;
     g.restore();
   });
   // --- posters (bus shelters, kiosks) ---
@@ -725,4 +739,174 @@ function drawAll(g, put, streets, stations) {
     g.fillText(st.name.toUpperCase(), r.x + 104, r.y + r.h / 2 + 3);
   }
 
+  // --- headhouse stair well: wayfinding band and system map ---
+  drawWellSign(g, put('wellSign', 1024, 248));
+  drawWellMap(g, put('wellMap', 512, 690));
 }
+
+// Headhouse stair well prints (sampled by the well portal shader): the wayfinding band across the
+// passage lintel and the framed rapid transit map on the cross wall beside it.
+function drawWellSign(g, r) {
+  const { x, y, w, h } = r;
+  const bg = g.createLinearGradient(0, y, 0, y + h);
+  bg.addColorStop(0, '#232a31');
+  bg.addColorStop(1, '#151a1f');
+  g.fillStyle = bg;
+  g.fillRect(x - 4, y - 4, w + 8, h + 8);
+  // brushed aluminium trims top and bottom
+  for (const ty of [y, y + h - 12]) {
+    const tg = g.createLinearGradient(0, ty, 0, ty + 12);
+    tg.addColorStop(0, '#c4c9cc');
+    tg.addColorStop(1, '#80868a');
+    g.fillStyle = tg;
+    g.fillRect(x - 4, ty, w + 8, 12);
+  }
+  drawRoundel(g, x + 108, y + h / 2, 78);
+  g.fillStyle = '#ffffff';
+  g.textAlign = 'left';
+  g.textBaseline = 'middle';
+  fitFont(g, 'TO TRAINS', 390, 128, 700);
+  g.fillText('TO TRAINS', x + 212, y + h / 2 + 6);
+  const tag = (tx, color, label) => {
+    g.fillStyle = color;
+    roundRect(g, tx, y + 50, 118, h - 100, 14);
+    g.fill();
+    g.fillStyle = '#ffffff';
+    g.textAlign = 'center';
+    fitFont(g, label, 100, 44, 700);
+    g.fillText(label, tx + 59, y + h / 2 + 3);
+    g.textAlign = 'left';
+  };
+  tag(x + 618, LINE_COLORS.red, 'RED');
+  tag(x + 748, LINE_COLORS.green, 'GREEN');
+  // arrow: straight ahead and down the steps
+  g.fillStyle = '#ffffff';
+  const ax = x + 940, ay = y + h / 2, s = 62;
+  g.beginPath();
+  g.moveTo(ax - s * 0.3, ay - s);
+  g.lineTo(ax + s * 0.3, ay - s);
+  g.lineTo(ax + s * 0.3, ay + s * 0.1);
+  g.lineTo(ax + s * 0.75, ay + s * 0.1);
+  g.lineTo(ax, ay + s);
+  g.lineTo(ax - s * 0.75, ay + s * 0.1);
+  g.lineTo(ax - s * 0.3, ay + s * 0.1);
+  g.closePath();
+  g.fill();
+  // soot along the lower edge and a few scuffs
+  const dg = g.createLinearGradient(0, y + h * 0.55, 0, y + h);
+  dg.addColorStop(0, 'rgba(30,24,18,0)');
+  dg.addColorStop(1, 'rgba(30,24,18,0.38)');
+  g.fillStyle = dg;
+  g.fillRect(x, y, w, h);
+  let sd = 7;
+  const rnd = () => ((sd = (sd * 9301 + 49297) % 233280) / 233280);
+  g.fillStyle = 'rgba(255,255,255,0.05)';
+  for (let i = 0; i < 40; i++) g.fillRect(x + rnd() * w, y + 14 + rnd() * (h - 28), 6 + rnd() * 40, 1 + rnd() * 2);
+}
+
+function drawWellMap(g, r) {
+  const { x, y, w, h } = r;
+  g.fillStyle = '#efece3';
+  g.fillRect(x - 4, y - 4, w + 8, h + 8);
+  // header
+  g.fillStyle = '#1d2329';
+  g.fillRect(x - 4, y - 4, w + 8, 78);
+  drawRoundel(g, x + 40, y + 37, 26);
+  g.fillStyle = '#ffffff';
+  g.textAlign = 'left';
+  g.textBaseline = 'middle';
+  fitFont(g, 'RAPID TRANSIT', w - 100, 46, 700);
+  g.fillText('RAPID TRANSIT', x + 78, y + 40);
+  const fx0 = x + 18, fy0 = y + 92, fw = w - 36, fh = h - 214;
+  const M = (u, v) => [fx0 + u * fw, fy0 + v * fh];
+  const poly = (pts, fill) => {
+    g.fillStyle = fill;
+    g.beginPath();
+    pts.forEach(([u, v], i) => (i ? g.lineTo(...M(u, v)) : g.moveTo(...M(u, v))));
+    g.closePath();
+    g.fill();
+  };
+  // harbor, the Charles, the Common
+  poly([[0.74, 0], [1, 0], [1, 1], [0.93, 1], [0.86, 0.74], [0.76, 0.58], [0.7, 0.4], [0.8, 0.2]], '#cfe1ea');
+  g.strokeStyle = '#cfe1ea';
+  g.lineWidth = 26;
+  g.lineCap = 'round';
+  g.beginPath();
+  g.moveTo(...M(0, 0.3));
+  g.lineTo(...M(0.35, 0.22));
+  g.lineTo(...M(0.6, 0.12));
+  g.lineTo(...M(0.76, 0.06));
+  g.stroke();
+  poly([[0.34, 0.47], [0.46, 0.44], [0.48, 0.56], [0.36, 0.6]], '#d6e7c9');
+  const line = (color, pts, lw = 9) => {
+    g.strokeStyle = color;
+    g.lineWidth = lw;
+    g.lineJoin = 'round';
+    g.lineCap = 'round';
+    g.beginPath();
+    pts.forEach(([u, v], i) => (i ? g.lineTo(...M(u, v)) : g.moveTo(...M(u, v))));
+    g.stroke();
+  };
+  line(LINE_COLORS.silver, [[0.58, 0.64], [0.62, 0.86], [0.7, 1]], 7);
+  line(LINE_COLORS.blue, [[1, 0.16], [0.8, 0.28], [0.62, 0.4]]);
+  line(LINE_COLORS.orange, [[0.5, 0], [0.56, 0.36], [0.56, 0.5], [0.48, 0.74], [0.42, 1]]);
+  line(LINE_COLORS.green, [[0, 0.62], [0.28, 0.58], [0.42, 0.52], [0.5, 0.5], [0.56, 0.4], [0.62, 0.22], [0.7, 0]]);
+  line(LINE_COLORS.green, [[0.28, 0.58], [0.14, 0.78], [0.06, 1]]);
+  line(LINE_COLORS.green, [[0.2, 0.6], [0, 0.82]]);
+  line(LINE_COLORS.red, [[0.28, 0], [0.3, 0.2], [0.45, 0.42], [0.5, 0.5], [0.58, 0.64], [0.58, 1]]);
+  line(LINE_COLORS.red, [[0.58, 0.8], [0.86, 1]]);
+  const stops = [
+    [0.3, 0.2, 'Kendall', 1], [0.4, 0.34, 'Charles', 1], [0.5, 0.5, 'Park St', 2], [0.56, 0.44, 'Downtown Crossing', 2], [0.56, 0.36, 'State', 2],
+    [0.62, 0.22, 'Haymarket', 1], [0.67, 0.1, 'North Station', 2], [0.42, 0.52, 'Boylston', 1], [0.28, 0.58, 'Copley', 1], [0.14, 0.6, 'Kenmore', 1],
+    [0.58, 0.64, 'South Station', 2], [0.52, 0.66, 'Chinatown', 1], [0.47, 0.77, 'Back Bay', 1], [0.8, 0.28, 'Aquarium', 1], [0.92, 0.2, 'Airport', 1],
+    [0.58, 0.9, 'Andrew', 1], [0.74, 0.92, 'JFK', 1], [0.1, 0.84, 'Fenway', 1],
+  ];
+  g.font = `600 15px ${FONT}`;
+  for (const [u, v, name, big] of stops) {
+    const [px, py] = M(u, v);
+    g.fillStyle = '#ffffff';
+    g.strokeStyle = '#1b1b1b';
+    g.lineWidth = big > 1 ? 3.5 : 2.5;
+    g.beginPath();
+    g.arc(px, py, big > 1 ? 9 : 5.5, 0, Math.PI * 2);
+    g.fill();
+    g.stroke();
+    g.fillStyle = '#26282a';
+    g.textAlign = u > 0.6 ? 'right' : 'left';
+    g.fillText(name, px + (u > 0.6 ? -12 : 12), py - 1);
+  }
+  // you are here
+  const [hx, hy] = M(0.5, 0.5);
+  g.strokeStyle = '#da291c';
+  g.lineWidth = 4;
+  g.beginPath();
+  g.arc(hx, hy, 17, 0, Math.PI * 2);
+  g.stroke();
+  // legend
+  const ly = y + h - 108;
+  g.fillStyle = '#dedbd2';
+  g.fillRect(x, ly - 6, w, 2);
+  const leg = [['red', 'Red Line'], ['green', 'Green Line'], ['orange', 'Orange Line'], ['blue', 'Blue Line'], ['silver', 'Silver Line']];
+  g.font = `600 19px ${FONT}`;
+  g.textAlign = 'left';
+  leg.forEach(([k, name], i) => {
+    const lx = x + 22 + (i % 2) * 240, yy = ly + 18 + Math.floor(i / 2) * 30;
+    g.fillStyle = LINE_COLORS[k];
+    g.fillRect(lx, yy - 6, 34, 12);
+    g.fillStyle = '#26282a';
+    g.fillText(name, lx + 44, yy);
+  });
+  // aged print: yellowed edges, a faint glare across the glazing
+  const eg = g.createRadialGradient(x + w / 2, y + h / 2, Math.min(w, h) * 0.3, x + w / 2, y + h / 2, Math.max(w, h) * 0.75);
+  eg.addColorStop(0, 'rgba(120,96,50,0)');
+  eg.addColorStop(1, 'rgba(120,96,50,0.22)');
+  g.fillStyle = eg;
+  g.fillRect(x, y, w, h);
+  const gl = g.createLinearGradient(x, y, x + w, y + h);
+  gl.addColorStop(0.3, 'rgba(255,255,255,0)');
+  gl.addColorStop(0.42, 'rgba(255,255,255,0.1)');
+  gl.addColorStop(0.5, 'rgba(255,255,255,0)');
+  g.fillStyle = gl;
+  g.fillRect(x, y, w, h);
+}
+
