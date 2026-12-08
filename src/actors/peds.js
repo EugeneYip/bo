@@ -826,12 +826,23 @@ export async function createPeds(ctx) {
     p.state = p.role === 'jogger' ? 'jog' : 'walk';
     pickWaypoint(p);
   }
+  /** True when a straight walk from (x0, z0) to (x1, z1) crosses no wall, fence or water. */
+  function lineClear(x0, z0, x1, z1) {
+    const L = Math.hypot(x1 - x0, z1 - z0), n = Math.ceil(L / 1.2);
+    for (let i = 1; i <= n; i++) {
+      const t = i / n, x = x0 + (x1 - x0) * t, z = z0 + (z1 - z0) * t;
+      if (!isWalkable(x, z) || (t * L > 1 && clearance(x, z) < 0.3)) return false;
+    }
+    return true;
+  }
   function pickWaypoint(p) {
     const k = inPark(p.x, p.z);
-    for (let i = 0; i < 10; i++) {
+    p.wBest = Infinity;
+    p.wStuck = 0;
+    for (let i = 0; i < 12; i++) {
       const a = rng.float(0, TAU), r = rng.float(10, 45);
       const x = p.x + Math.sin(a) * r, z = p.z + Math.cos(a) * r;
-      if ((k ? pointInPoly(x, z, k.p.poly) : true) && isWalkable(x, z) && !nearHighway(x, z) && clearance(x, z) > 1.0) {
+      if ((k ? pointInPoly(x, z, k.p.poly) : true) && isWalkable(x, z) && !nearHighway(x, z) && clearance(x, z) > 1.0 && (i > 8 || lineClear(p.x, p.z, x, z))) {
         p.wx = x;
         p.wz = z;
         return;
@@ -1323,6 +1334,8 @@ export async function createPeds(ctx) {
     return Math.round(n * clamp((cand.total + cand.parkW) / 270, 0.45, 1));
   }
   const _fr = new THREE.Frustum(), _m4 = new THREE.Matrix4(), _sph = new THREE.Sphere();
+  const _dl = [];
+  const LOD0_MAX = 8;
   function spawnOne(fx, fz, rMin, rMax, avoidView) {
     if (!cand) return false;
     const tw = cand.total + cand.parkW;
@@ -1334,7 +1347,8 @@ export async function createPeds(ctx) {
         const k = rng.int(0, n - 1);
         const x = cand.parkPts[k * 2] + rng.float(-4, 4), z = cand.parkPts[k * 2 + 1] + rng.float(-4, 4);
         const d = Math.hypot(x - fx, z - fz);
-        if (d < rMin || d > rMax || !isWalkable(x, z) || !inPark(x, z) || nearHighway(x, z) || inCamNear(x, z, 5, 0.9, 3.2) || pedNear(x, z, 2.4)) continue;
+        // (never right against a fence or hedge: a walker there wanders along it, pinned)
+        if (d < rMin || d > rMax || !isWalkable(x, z) || !inPark(x, z) || nearHighway(x, z) || inCamNear(x, z, 5, 0.9, 3.2) || pedNear(x, z, 2.4) || clearance(x, z) < 1.4) continue;
         if (avoidView && inView(x, z, 70)) continue;
         const u = rng.next();
         // mostly people on the move; a few sitters and small chatting groups
@@ -1542,7 +1556,9 @@ export async function createPeds(ctx) {
   }
 
   ctx.events?.on?.('view:applied', (v) => {
-    const pl = v.player || (v.camera ? { x: v.camera.pos[0], z: v.camera.pos[2] } : { x: 0, z: 0 });
+    // (a drive view gives only the car: center on it, not on the map origin, or the sidewalks it
+    // drives past start out empty)
+    const pl = v.player || v.vehicle || (v.camera ? { x: v.camera.pos[0], z: v.camera.pos[2] } : { x: 0, z: 0 });
     // where the camera will be once it settles (the rig has not moved yet): the view's own camera,
     // or the chase camera behind the player; the population is centered a little ahead of it
     let hint = null;
@@ -1550,11 +1566,13 @@ export async function createPeds(ctx) {
       const [px, py, pz] = v.camera.pos, [tx, , tz] = v.camera.target;
       const l = Math.hypot(tx - px, tz - pz) || 1;
       hint = { x: px, z: pz, fx: (tx - px) / l, fz: (tz - pz) / l, on: py - groundAt(px, pz, py) < 3.5, fov: v.camera.fov || 55 };
-    } else if (v.player) {
-      const h = v.player.heading ?? 0, fx = -Math.sin(h), fz = -Math.cos(h);
-      hint = { x: pl.x - fx * 3.8, z: pl.z - fz * 3.8, fx, fz, on: true, fov: camera.fov || 62 };
+    } else if (v.player || v.vehicle) {
+      const h = pl.heading ?? 0, fx = -Math.sin(h), fz = -Math.cos(h);
+      const back = v.player ? 3.8 : 6.5;
+      hint = { x: pl.x - fx * back, z: pl.z - fz * back, fx, fz, on: true, fov: camera.fov || 62 };
     }
-    const ahead = hint && hint.on ? 12 : 0;
+    // a moving car covers ground before the shot settles: center the crowd on where it will be
+    const ahead = hint && hint.on ? 12 + (v.player ? 0 : Math.min(20, (v.vehicle?.speed || 0) * 1.5)) : 0;
     respawn(hashString(`${Math.round(pl.x)},${Math.round(pl.z)}`), pl.x + (hint ? hint.fx * ahead : 0), pl.z + (hint ? hint.fz * ahead : 0), hint);
     if (v.characters?.stage) stage(v.characters.stage, v);
   });
@@ -2033,6 +2051,14 @@ export async function createPeds(ctx) {
         else if (p.mode === 'commute') commute(p, dt, pl);
         else {
           const d = steerFree(p, dt, pl, p.wx, p.wz, p.cruise);
+          if (!p.named && p.state !== 'flee') {
+            // no headway for a few seconds (pinned against a fence, a hedge or a crowd): pick another
+            // goal instead of treading in place
+            if (d < (p.wBest ?? Infinity) - 0.4) {
+              p.wBest = d;
+              p.wStuck = 0;
+            } else if ((p.wStuck = (p.wStuck || 0) + dt) > 3) pickWaypoint(p);
+          }
           if (p.named && d < 0.6) {
             p.mode = 'fixed';
             p.state = 'stand';
@@ -2149,7 +2175,16 @@ export async function createPeds(ctx) {
         break;
       case 'flee': {
         const v = p.fleeSpeed * (p.t < p.dur ? 1 : clamp(1 - (p.t - p.dur) / 1.5, 0.3, 1));
+        const x0 = p.x, z0 = p.z;
         steerFree(p, dt, pl, p.x + p.fleeX * 10, p.z + p.fleeZ * 10, v);
+        // running into a fence, hedge or wall: break along it instead of treading in place against it
+        const made = dt > 0 ? ((p.x - x0) * p.fleeX + (p.z - z0) * p.fleeZ) / dt : v;
+        p.fleeStuck = made < v * 0.3 ? (p.fleeStuck || 0) + dt : 0;
+        if (p.fleeStuck > 0.6) {
+          const sd = p.id & 1 ? 1 : -1;
+          [p.fleeX, p.fleeZ] = [-p.fleeZ * sd, p.fleeX * sd];
+          p.fleeStuck = 0;
+        }
         p.y += (groundAt(p.x, p.z) - p.y) * Math.min(1, dt * 10);
         if (p.t > p.dur + 1.5) {
           p.state = 'walk';
@@ -2670,6 +2705,22 @@ export async function createPeds(ctx) {
       // render
       renderer.begin();
       const c = camera.position;
+      // full-detail bodies go to the nearest few in view only: a dense sidewalk (or a café terrace,
+      // whose sitters keep LOD0 farther out) would otherwise put a dozen LOD0 figures in frame
+      let lod0Cut = Infinity;
+      _dl.length = 0;
+      for (const p of active) {
+        const lim = p.state === 'sit' ? lod0D * 1.6 : lod0D;
+        const d = Math.hypot(p.x - c.x, p.z - c.z);
+        if (d >= lim) continue;
+        _sph.center.set(p.x, p.y + 0.9, p.z);
+        _sph.radius = 1.3;
+        if (_fr.intersectsSphere(_sph)) _dl.push(d / lim);
+      }
+      if (_dl.length > LOD0_MAX) {
+        _dl.sort((a, b) => a - b);
+        lod0Cut = _dl[LOD0_MAX - 1];
+      }
       for (const p of active) {
         p.position.set(p.x, p.y, p.z);
         p.lookTimer = Math.max(0, (p.lookTimer || 0) - dt);
@@ -2691,7 +2742,8 @@ export async function createPeds(ctx) {
         writeXform(data, p.row * ROW_W * 4, p.x, p.y, p.z, p.heading, p.scale);
         if (d < 40 && p.animated) feetShadows(p);
         // seated patrons hold still and are few: keep their full-detail body farther out
-        renderer.add(p.row, p.body, p.head, d < (p.state === 'sit' ? lod0D * 1.6 : lod0D) ? 0 : d < lod1D ? 1 : 2);
+        const lim0 = p.state === 'sit' ? lod0D * 1.6 : lod0D;
+        renderer.add(p.row, p.body, p.head, d < lim0 && d / lim0 <= lod0Cut ? 0 : d < lod1D ? 1 : 2);
       }
       if (pl && pl.object?.visible !== false) {
         const gy = pl.position.y;
