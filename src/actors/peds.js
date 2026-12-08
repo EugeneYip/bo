@@ -1683,8 +1683,8 @@ export async function createPeds(ctx) {
     // beyond where the sprint ends, off the line the player runs (nobody gets run into)
     const a0T = Math.min(9 + closing, span * 0.55);
     const a0A = ambient ? 6 : move === 'sprint' ? closing + 5 : 3;
-    const [lo, hi] = latLim(path, 0.42, 0.45);
-    const flow = (P, sOf, fwd, count, a0t, a0a, latLo, latHi, avoidLat, aMax = span) => {
+    // (each walker's lateral spot comes from the paved width where it starts: apron, lawn edge)
+    const flow = (P, sOf, fwd, count, a0t, a0a, avoidLat, aMax = span) => {
       const nA = Math.round(count * 0.45);
       for (let k = 0; k < count; k++) {
         const toward = k >= nA;
@@ -1694,7 +1694,7 @@ export async function createPeds(ctx) {
           const a = rng.float(a0, Math.max(a0 + 2, aMax));
           // (over a building apron, the shop-front side too)
           const [alo, ahi] = latLimAt(P, sOf(a), 0.42, 0.45, dir, 8);
-          const lat = rng.float(Math.min(latLo, alo), Math.max(latHi, ahi));
+          const lat = rng.float(alo, ahi);
           if (avoidLat != null && !toward && Math.abs(lat - avoidLat) < 1.1) continue;
           if (!free(P, sOf(a), lat, toward ? 1.6 : 2.6)) continue;
           const w = spawnWalker(P, sOf(a), dir, { role: rng.pick(roles), lat, alone: rng.bool(0.58) });
@@ -1708,7 +1708,7 @@ export async function createPeds(ctx) {
         }
       }
     };
-    flow(path, S, ahead, n, a0T, a0A, lo, hi, move === 'sprint' ? pr.lat : null);
+    flow(path, S, ahead, n, a0T, a0A, move === 'sprint' ? pr.lat : null);
     if (ambient) return;
     // the sidewalk across the street
     pathPoint(path, pr.s);
@@ -1723,10 +1723,9 @@ export async function createPeds(ctx) {
       pathPoint(P2, opp.s);
       const ahead2 = PP.tx * fwdX + PP.tz * fwdZ >= 0 ? 1 : -1;
       const S2 = (a) => opp.s + ahead2 * (a - 4);
-      const [lo2, hi2] = latLim(P2, 0.42, 0.45);
       mark(spawnStander(P2, S2(rng.float(10, 22)), rng.bool(0.5) ? 'phone' : 'none', { dur: 60, face: -1 }));
       const max2 = Math.min(span, (ahead2 > 0 ? P2.len - opp.s : opp.s) + 4 - 1.5);
-      if (max2 > 10) flow(P2, S2, ahead2, Math.max(6, Math.round((n * 0.55 * max2) / span)), 6, 0, lo2, hi2, null, max2);
+      if (max2 > 10) flow(P2, S2, ahead2, Math.max(6, Math.round((n * 0.55 * max2) / span)), 6, 0, null, max2);
     }
     void bld;
   }
