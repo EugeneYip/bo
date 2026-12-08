@@ -564,7 +564,8 @@ export function createVehicles(ctx) {
           car.beamK = 1 - 0.7 * night; // the real headlight spot takes over at night
           car.light[1] = brakeLit;
           car.light[2] = 0;
-          car.light[3] = (b.reversing && car.speed < 0.5 ? 1 : 0) | (car.type === 'taxi' ? 8 : 0);
+          // auto lamps: the tail lamps run with the daytime lights whenever the headlamps are off
+          car.light[3] = (b.reversing && car.speed < 0.5 ? 1 : 0) | (car.type === 'taxi' ? 8 : 0) | (head ? 0 : 64);
           if (car.type === 'police' && inp?.down('horn')) car.light[3] |= (simTime * 3) % 1 < 0.5 ? 2 : 4;
           const hs = headSpot;
           hs.intensity = head ? 2600 * night : 0;

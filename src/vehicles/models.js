@@ -347,14 +347,14 @@ export function buildModel(id, spec, detail = 1, liveryK = 1) {
   let pocket = null;
   if (!isBus && !isBoat) {
     const fb = surf.params(0.12), st = spec.lightsStyle;
-    // sleek lamps are a full housing filling the fender corner (not a thin strip): taller and deeper
-    const yH1 = fb.yBelt - (isTruck ? 0.06 : 0.035), yH0 = yH1 - (st === 'square' ? 0.2 : 0.168);
+    // sleek lamps: a short wrap round the fender corner; the main unit sits on the fascia
+    const yH1 = fb.yBelt - (isTruck ? 0.06 : 0.035), yH0 = yH1 - (st === 'square' ? 0.2 : 0.15);
     const tH0 = tAtHeight(surf, 0.12, yH0), tH1 = tAtHeight(surf, 0.12, yH1);
     const ts = surf.tSamples;
     let tA = ts[0], tB = ts[ts.length - 1];
     for (const t of ts) if (t <= tH0 + 1e-4) tA = t;
     for (let j = ts.length - 1; j >= 0; j--) if (ts[j] >= tH1 - 1e-4) tB = ts[j];
-    const dE = isTruck ? 0.315 : st === 'sleek' ? 0.47 : 0.42;
+    const dE = isTruck ? 0.315 : st === 'sleek' ? 0.3 : 0.42;
     pocket = { tH0, tH1, tA, tB, dE };
     extra.push(dE);
     holes.push({ d0: -1, d1: dE, t0: tA, t1: tB });
@@ -556,6 +556,7 @@ export function buildModel(id, spec, detail = 1, liveryK = 1) {
   }
 
   // ---------------- front & rear fascia: grilles, plates, lights ----------------
+  let headFace = null;
   const front = surf.params(0.0005), rear = surf.params(L - 0.0005);
   const fz = -hz - 0.004, rz = hz + 0.004;
   const fcapW = front.w * front.kx, rcapW = rear.w * rear.kx;
@@ -574,31 +575,71 @@ export function buildModel(id, spec, detail = 1, liveryK = 1) {
     const xinH = Math.abs(_p.x) - 0.012 - (style === 'square' ? 0.2 : 0.17);
     const fH = fTop - fBot;
     const big = isTruck || style === 'square';
-    const gt = fTop - 0.024;
+    let gt = fTop - 0.024;
     const gb = fBot + Math.max(0.19, fH * (big ? 0.4 : spec.grille === 'bars' ? 0.5 : 0.55));
+    const gWmax = Math.min(fcapW * (spec.grille === 'bars' ? 1.2 : big ? 1.25 : 1.05), 2 * (xinH - 0.035));
+    let gW = fitWidth(fOut, gWmax, gb, gt, 0.04);
+    // a rounded nose leaves little flat cap at the top: the opening drops to a slimmer band lower on
+    // the fascia where the nose is wide; below ~0.3 m the slot would read as a post through the hood
+    if (gW < 0.42 && !big) {
+      const gt2 = Math.min(gt, gb + 0.115), gW2 = fitWidth(fOut, gWmax, gb, gt2, 0.04);
+      if (gW2 > gW + 0.08) {
+        gt = gt2;
+        gW = gW2;
+      }
+    }
     const gH = gt - gb, gY = (gt + gb) / 2;
-    const gW = fitWidth(fOut, Math.min(fcapW * (spec.grille === 'bars' ? 1.2 : big ? 1.25 : 1.05), 2 * (xinH - 0.035)), gb, gt, 0.04);
-    // a rounded nose leaves little flat cap between the headlamp inner pieces: below ~0.3 m the upper
-    // opening would collapse into a narrow black slot standing on the nose (read as a post through the
-    // hood), so such fronts carry only the wide lower intake
     const upper = gW >= 0.3;
     const grilleHole = roundRect(0, gY, gW, gH, Math.min(0.035, gH * 0.3), 3);
+    // front-face lamp units: the headlamp continues from the short fender wrap onto the fascia as a
+    // housed assembly (black-gloss bowl, chrome reflector, projector lens, DRL light guide), so it
+    // reads as one modern lamp rather than a sliver stretched round the corner
+    const lampUnits = [];
+    const zFace = -hz;
+    if (pocket && !big && !isTruck && style === 'sleek') {
+      surf.point(0.0005, pocket.tH0, 1, _p);
+      const lyA = _p.y + 0.008;
+      surf.point(0.0005, pocket.tH1, 1, _p);
+      const lyB = Math.min(_p.y - 0.008, fTop - 0.03);
+      const xo = Math.min(capHalfWidthAt(fOut, lyA), capHalfWidthAt(fOut, lyB)) - 0.022;
+      const xi = Math.max(upper ? gW / 2 + 0.05 : 0.3, xo - 0.22);
+      if (xo - xi > 0.12 && lyB - lyA > 0.07) {
+        const cy = (lyA + lyB) / 2, w = xo - xi, h = lyB - lyA;
+        for (const sx of [-1, 1]) lampUnits.push({ sx, xi, xo, cx: (sx * (xi + xo)) / 2, cy, w, h, hole: roundRect((sx * (xi + xo)) / 2, cy, w, h, 0.026, 3) });
+      }
+    }
     // lower bumper: modern (non-square) fronts carry the plate in a moulded centre recess flanked by
-    // two intakes; square-lamp and truck fronts keep one wide intake under a bracket-mounted plate
+    // two intakes (stopping short of the lamp units); square-lamp and truck fronts keep one wide
+    // intake under a bracket-mounted plate
+    const lampIn = lampUnits.length ? lampUnits[0].xi - 0.035 : Infinity;
     const iy0 = fBot + 0.04;
     const iyM = Math.min(gb - 0.045, fBot + 0.25);
     const span = fitWidth(fOut, fcapW * 1.5, iy0, iyM, 0.07);
-    const modern = !big && !isTruck && span > 1.05 && iyM - iy0 > 0.185;
+    const pw = 0.37;
+    const sx0 = pw / 2 + 0.075;
+    const sOut = Math.min(span / 2, lampIn);
+    const modern = !big && !isTruck && span > 1.05 && iyM - iy0 > 0.185 && sOut - sx0 > 0.14;
     const iy1 = modern ? iyM : Math.min(gb - 0.06, fBot + 0.18);
     const iY = (iy0 + iy1) / 2;
-    const pw = 0.37, ph = Math.min(0.2, iy1 - iy0 - 0.012);
-    const sx0 = pw / 2 + 0.075;
-    const iW = modern ? span / 2 - sx0 : fitWidth(fOut, fcapW * 1.35, iy0, iy1, 0.06);
-    const icx = modern ? (sx0 + span / 2) / 2 : 0;
+    const ph = Math.min(0.19, iy1 - iy0 - 0.012);
+    const iW = modern ? sOut - sx0 : Math.min(fitWidth(fOut, fcapW * 1.35, iy0, iy1, 0.06), 2 * lampIn);
+    const icx = modern ? (sx0 + sOut) / 2 : 0;
     const lowHoles = modern
       ? [roundRect(-icx, iY, iW, iy1 - iy0, 0.04, 3), roundRect(icx, iY, iW, iy1 - iy0, 0.04, 3), roundRect(0, iY, pw, ph, 0.025, 3)]
       : [roundRect(0, iY, iW, iy1 - iy0, 0.03, 3)];
-    emitCap(paint, surf, 0, SWATCH.primary, upper ? [...capHoles[0], grilleHole, ...lowHoles] : [...capHoles[0], ...lowHoles]);
+    emitCap(paint, surf, 0, SWATCH.primary, [...capHoles[0], ...(upper ? [grilleHole] : []), ...lowHoles, ...lampUnits.map((u) => u.hole)]);
+    for (const u of lampUnits) {
+      recess(det, u.hole, zFace, 1, 0.05, DSW.blackGloss, 0.5);
+      emitFlat(det, u.hole, zFace + 0.05, -1, () => DSW.darkChrome, 0.55);
+      const R = Math.min(0.046, u.h * 0.34);
+      const px = u.sx * (u.xi + R + 0.03), ox = u.sx * (u.xo - R - 0.025);
+      // projector lens (inner) and a chrome reflector bowl (outer), a light guide along the bottom
+      lensDisc(lights, det, px, u.cy + 0.004, R, zFace + 0.032, -1, lightRect(LBAND.head), 0.022, DSW.chrome);
+      addCyl(det, R * 0.7, R * 0.95, 0.03, [ox, u.cy + 0.004, zFace + 0.034], new THREE.Euler(Math.PI / 2, 0, 0), DSW.chrome, 16);
+      capRect(lights, ox, u.cy + 0.004, R * 0.8, R * 0.8, zFace + 0.0165, -1, lightRect(LBAND.head, 0.25, 0.5));
+      capRect(lights, u.cx, u.cy - u.h / 2 + 0.014, u.w - 0.05, 0.011, zFace + 0.008, -1, lightRect(LBAND.drl));
+      headFace = [Math.abs(px), u.cy + 0.004, zFace - 0.02];
+    }
     const zF = -hz;
     if (upper) {
     recess(det, grilleHole, zF, 1, 0.06, DSW.blackGloss, 0.5);
@@ -625,8 +666,8 @@ export function buildModel(id, spec, detail = 1, liveryK = 1) {
         capRect(det, sx * icx, iY, iW, iy1 - iy0, zF + 0.072, -1, DETAIL.grille.honey);
         // a gloss blade across each intake and a chrome accent along its top edge
         addBox(det, iW - 0.03, 0.014, 0.03, 0.004, [sx * icx, iY - 0.01, zF + 0.022], DSW.blackGloss);
-        addBox(det, iW - 0.02, 0.01, 0.014, 0.004, [sx * icx, iy1 + 0.007, zF - 0.003], DSW.chrome);
       }
+
       // the plate in a shallow moulded pocket: a shadowed back wall, the plate set into it
       recess(det, lowHoles[2], zF, 1, 0.032, DSW.blackMatte, 0.5);
       emitFlat(det, lowHoles[2], zF + 0.032, -1, () => DSW.blackMatte, 0.5);
@@ -692,7 +733,7 @@ export function buildModel(id, spec, detail = 1, liveryK = 1) {
     pocketWalls(det, surf, 0, dE, tH0, tH1, dep, DSW.blackGloss);
     surf.point(dE * 0.4, (tI + tD) / 2, 1, _p);
     surf.normal(dE * 0.4, (tI + tD) / 2, 1, _n);
-    glowPts.head = [Math.abs(_p.x), _p.y, _p.z - 0.01];
+    glowPts.head = headFace || [Math.abs(_p.x), _p.y, _p.z - 0.01];
     }
     // tail lights: every model family gets its own rear fascia; lamps are raised lenses in rims
     const rBelt = rear.cy + (rear.yBelt - rear.cy) * rear.ky;
@@ -1138,6 +1179,8 @@ function buildLod1(spec, wins, coarse = false) {
     if (spec.livery === 'police' && t < 0.27) return [0.075, 0.13, 0.24];
     if (spec.livery === 'bus' && t > 0.36 && t < T.belt) return [0.95, 0.72, 0.02];
     if (spec.livery === 'duck' && t < 0.2) return [0.1, 0.37, 0.66];
+    // parcel truck: the blue lower band and cab read at a distance too
+    if (spec.livery === 'parcel' && t < 0.23 && (d < spec.box.d0 - 0.05 || t > 0.13)) return [0.11, 0.31, 0.61];
     return [1, 1, 1];
   };
   // body

@@ -45,6 +45,27 @@ function inject(shader, { vsHead = '', vsMain = '', fsHead = '', replace = [] })
   }
 }
 
+
+// Shared art-directed city reflection: the sky colour above a crisp skyline of block silhouettes (two
+// rows, hashed per azimuth step), a bright haze at the horizon and the street below. w = edge softness.
+const VEH_CITY = `
+float vcHash(float n) { return fract(sin(n * 91.3458) * 47453.5453); }
+vec3 vehCity(vec3 R, float w, vec3 sky, vec3 hor, vec3 bld, vec3 gnd) {
+  float az = atan(R.z, R.x) * 0.15915494;
+  float y = R.y;
+  vec3 c = mix(hor, sky, smoothstep(0.0, 0.3, y));
+  float f2 = floor(az * 61.0);
+  float h2 = (0.07 + 0.22 * vcHash(f2 + 17.0)) * step(0.4, vcHash(f2 + 3.0));
+  float f1 = floor(az * 23.0);
+  float h1 = (0.03 + 0.1 * vcHash(f1)) * step(0.3, vcHash(f1 + 41.0));
+  c = mix(c, bld * 1.35, (1.0 - smoothstep(h2 - w, h2 + w, y)) * 0.8);
+  c = mix(c, bld, 1.0 - smoothstep(h1 - w, h1 + w, y));
+  // the street: a sharp dark edge at the horizon (the line a lacquered door is read by)
+  c = mix(c, gnd, 1.0 - smoothstep(-w - 0.004, 0.0, y));
+  return c;
+}
+`;
+
 export function createVehicleMaterials(ctx) {
   const qn = ctx.quality?.name;
   const detail = detailAtlas(qn === 'high' || qn === 'ultra' ? 2 : 1);
@@ -56,6 +77,12 @@ export function createVehicleMaterials(ctx) {
   // so roofs, hoods and shoulders mirror a horizon line and building silhouettes instead of a flat
   // sky sheen; the base layer and diffuse fill keep using the atmosphere's scene.environment.
   mats.ccEnv = { uCCEnv: { value: null }, uCCSky: { value: null }, uCCEnvOn: { value: 0 } };
+  // sky / horizon / ground colours of the live sky (fed each frame), shared by the coat and the glass
+  mats.glassUniforms = {
+    uGlassHor: { value: new THREE.Color(0.75, 0.8, 0.86) },
+    uGlassZen: { value: new THREE.Color(0.3, 0.45, 0.75) },
+    uGlassGnd: { value: new THREE.Color(0.06, 0.06, 0.06) },
+  };
   mats.makePaint = (livery) => {
     const m = new THREE.MeshPhysicalMaterial({
       map: livery,
@@ -68,11 +95,11 @@ export function createVehicleMaterials(ctx) {
       envMapIntensity: 1.0,
     });
     m.onBeforeCompile = (sh) => {
-      Object.assign(sh.uniforms, mats.ccEnv);
+      Object.assign(sh.uniforms, mats.ccEnv, mats.glassUniforms);
       inject(sh, {
         vsHead: PAINT_VS[0],
         vsMain: PAINT_VS[1],
-        fsHead: 'varying vec4 vPaint;\nvarying vec4 vMisc;\nuniform samplerCube uCCEnv;\nuniform samplerCube uCCSky;\nuniform float uCCEnvOn;\n',
+        fsHead: 'varying vec4 vPaint;\nvarying vec4 vMisc;\nuniform samplerCube uCCEnv;\nuniform samplerCube uCCSky;\nuniform float uCCEnvOn;\nuniform vec3 uGlassHor;\nuniform vec3 uGlassZen;\nuniform vec3 uGlassGnd;\n' + VEH_CITY,
         replace: [
           ['fs', '#include <map_fragment>', `#include <map_fragment>
 float pMask = 1.0;
@@ -111,7 +138,8 @@ material.clearcoatF0 = vec3(0.065);
   reflectedLight.directSpecular *= min(1.0, 0.3 / max(bsL, 1e-4));
   #ifdef USE_CLEARCOAT
   float ccL = dot(clearcoatSpecularDirect, LUM);
-  clearcoatSpecularDirect *= min(1.0, 2.2 / max(ccL, 1e-4));
+  // a tight sun glint on the lacquer is allowed to bloom a little; the broad base lobe stays capped
+  clearcoatSpecularDirect *= min(1.0, 4.5 / max(ccL, 1e-4));
   #endif
 }`],
           // ground occlusion: reflections that point below the horizon see dark asphalt, not sky
@@ -127,22 +155,19 @@ material.clearcoatF0 = vec3(0.065);
     vec3 ccR = reflect(-geometryViewDir, geometryClearcoatNormal);
     ccR = normalize(mix(ccR, geometryClearcoatNormal, pow4(material.clearcoatRoughness)));
     ccR = inverseTransformDirection(ccR, viewMatrix);
-    vec3 ccD = envMapRotation * ccR;
-    // the street probe holds the near scene (facades, trees): looking up it would mirror the canopy as
-    // orange blotches on hoods and roofs, so up-facing reflections take the clean sky probe (sky +
-    // skyline ring) and the street shows only on flanks and shoulders, a little blurred, desaturated
-    // and never brighter than the sky probe in the same direction
+    // the coat mirrors a clean city: the live sky above a crisp skyline of block silhouettes with a
+    // bright haze line at the horizon, and the street below (the street probe, desaturated and kept
+    // dark). Crisp edges and a horizon line read as lacquer; a blurred probe picture read as a decal.
     const vec3 CCL = vec3(0.2126, 0.7152, 0.0722);
-    // near the horizon both probes hold distant facades and foliage: at a grazing hood that reads as
-    // a blotchy decal, so the band is blurred into a soft light-to-dark gradient
-    float ccHz = 1.0 - smoothstep(0.1, 0.42, abs(ccR.y));
-    float ccRs = mix(material.clearcoatRoughness, max(material.clearcoatRoughness, 0.3), ccHz);
-    vec3 ccSky = textureLod(uCCSky, ccD, roughnessToMip(ccRs)).rgb;
-    vec3 ccLoc = textureLod(uCCEnv, ccD, roughnessToMip(max(ccRs, 0.16))).rgb;
-    float ccLl = dot(ccLoc, CCL);
-    ccLoc = mix(vec3(ccLl), ccLoc, 0.55) * min(1.0, (dot(ccSky, CCL) * 1.4 + 0.04) / max(ccLl, 1e-4));
-    float ccUp = smoothstep(0.02, 0.4, ccR.y);
-    clearcoatRadiance = mix(ccLoc * 1.5, ccSky * 1.85, ccUp) * envMapIntensity;
+    float ccRo = material.clearcoatRoughness;
+    vec3 ccSky = textureLod(uCCSky, envMapRotation * normalize(vec3(ccR.x, max(ccR.y, 0.38), ccR.z)), roughnessToMip(max(ccRo, 0.06))).rgb;
+    vec3 ccLoc = textureLod(uCCEnv, envMapRotation * vec3(ccR.x, min(ccR.y, -0.05), ccR.z), roughnessToMip(max(ccRo, 0.12))).rgb;
+    float ccLl = dot(ccLoc, CCL), ccHl = dot(uGlassHor, CCL);
+    vec3 ccGnd = mix(uGlassGnd, vec3(ccLl) * 0.7 + ccLoc * 0.3, 0.6);
+    ccGnd *= min(1.0, ccHl * 0.18 / max(dot(ccGnd, CCL), 1e-4));
+    vec3 ccHor = mix(uGlassHor, ccSky, 0.5) * 1.05;
+    vec3 ccBld = uGlassHor * vec3(0.3, 0.29, 0.28);
+    clearcoatRadiance = vehCity(ccR, 0.006 + ccRo * 0.45, ccSky, ccHor, ccBld, ccGnd) * envMapIntensity * 1.5;
   } else
   #endif
   clearcoatRadiance *= gOcc;
@@ -158,25 +183,18 @@ material.clearcoatF0 = vec3(0.065);
   // ---- tinted glass with a Fresnel-driven opacity (reflective at grazing angles)
   // The env probe alone is too soft to read as glass from the chase camera, so a sky/horizon/ground
   // gradient (colours fed from the live sky each frame) is reflected on top with Schlick Fresnel.
-  mats.glassUniforms = {
-    uGlassHor: { value: new THREE.Color(0.75, 0.8, 0.86) },
-    uGlassZen: { value: new THREE.Color(0.3, 0.45, 0.75) },
-    uGlassGnd: { value: new THREE.Color(0.06, 0.06, 0.06) },
-  };
-  mats.glass = new THREE.MeshStandardMaterial({ color: 0x080b0e, roughness: 0.03, metalness: 0.0, transparent: true, opacity: 0.64, envMapIntensity: 1.6, side: THREE.DoubleSide });
+  mats.glass = new THREE.MeshStandardMaterial({ color: 0x0a0d10, roughness: 0.03, metalness: 0.0, transparent: true, opacity: 0.5, envMapIntensity: 1.6, side: THREE.DoubleSide });
   mats.glass.onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, mats.glassUniforms);
     inject(sh, {
-      fsHead: 'uniform vec3 uGlassHor;\nuniform vec3 uGlassZen;\nuniform vec3 uGlassGnd;\n',
+      fsHead: 'uniform vec3 uGlassHor;\nuniform vec3 uGlassZen;\nuniform vec3 uGlassGnd;\n' + VEH_CITY,
       replace: [['fs', '#include <opaque_fragment>', `vec3 gN = normalize(normal), gV = normalize(vViewPosition);
 float gNdV = clamp(abs(dot(gN, gV)), 0.0, 1.0);
 float vfres = 0.1 + 0.9 * pow(1.0 - gNdV, 3.0);
 vec3 gR = inverseTransformDirection(reflect(-gV, gN * sign(dot(gN, gV) + 1e-4)), viewMatrix);
-vec3 gSky = mix(uGlassHor, uGlassZen, smoothstep(0.02, 0.55, gR.y));
-// a soft dark band just above the horizon stands in for the city skyline
-gSky = mix(gSky, uGlassGnd * 2.2, (1.0 - smoothstep(0.02, 0.16, gR.y)) * step(0.0, gR.y) * 0.55);
-vec3 gRefl = mix(uGlassGnd, gSky, smoothstep(-0.04, 0.02, gR.y));
-outgoingLight += gRefl * (0.2 + 0.8 * vfres) * 0.85;
+// the same crisp skyline as the paint: windows show the sky, block silhouettes and a horizon line
+vec3 gRefl = vehCity(gR, 0.005, uGlassZen, uGlassHor * 1.05, uGlassHor * vec3(0.26, 0.25, 0.25), uGlassGnd);
+outgoingLight += gRefl * (0.16 + 0.84 * vfres) * 0.9;
 gl_FragColor = vec4(outgoingLight, mix(diffuseColor.a, 0.98, vfres));`]],
     });
   };
@@ -238,15 +256,19 @@ if (vFade > 0.001 && fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.067110
   float indL = mod(ind, 2.0), indR = mod(floor(ind / 2.0), 2.0);
   float rev = mod(misc, 2.0), polA = mod(floor(misc / 2.0), 2.0), polB = mod(floor(misc / 4.0), 2.0);
   float sgn = mod(floor(misc / 8.0), 2.0), off = mod(floor(misc / 16.0), 2.0);
+  // running tail lamps (lit with the daytime lamps, without the headlamps)
+  float tl = max(head, mod(floor(misc / 64.0), 2.0));
   float myInd = vSideX < 0.0 ? indL : indR;
   float k = 0.0;
   // by day an unlit headlamp still shows a little reflector sparkle; the DRL strip is always on
-  if (band < 0.5) k = 0.22 + head * 3.0;
-  else if (band < 1.5) k = 2.4;
+  if (band < 0.5) k = 0.22 + head * 2.2;
+  else if (band < 1.5) k = 1.35;
   else if (band < 2.5) k = myInd * 6.0;
   // tail lamps are dark red lenses by day: they light with the headlamps, or as brake lamps
-  else if (band < 3.5) k = head * 1.7 + brake * 2.9;
-  else if (band < 4.5) k = brake * 3.6;
+  // tail and brake read apart: a dim running glow, the brake well above it (kept below the tone
+  // curve's shoulder so the lens pattern survives instead of flattening into a glowing block)
+  else if (band < 3.5) k = tl * 1.1 + brake * 2.0;
+  else if (band < 4.5) k = brake * 2.7;
   else if (band < 5.5) k = rev * 3.5;
   else if (band < 6.5) k = myInd * 6.0;
   else {
@@ -260,7 +282,7 @@ if (vFade > 0.001 && fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.067110
   totalEmissiveRadiance *= k;
   // red lamps: the lens itself glows faintly around the bulb cores (ribs / reflector cups read lit)
   if (band > 2.5 && band < 4.5) {
-    float lensK = band < 3.5 ? (off > 0.5 ? 0.0 : head * 0.6 + brake * 1.0) : brake * 1.1;
+    float lensK = band < 3.5 ? (off > 0.5 ? 0.0 : tl * 0.4 + brake * 0.75) : brake * 0.8;
     totalEmissiveRadiance += diffuseColor.rgb * lensK;
     // keep red lamps red through the filmic tone curve (bright reds drift toward salmon / orange)
     totalEmissiveRadiance *= vec3(1.0, 0.075, 0.07);
@@ -314,7 +336,8 @@ void main() {
   vec2 p = vUv * 2.0 - 1.0;
   float r2 = dot(p, p);
   if (r2 > 1.0) discard;
-  float a = (exp(-r2 * 14.0) * 0.75 + exp(-r2 * 3.5) * 0.25) * (1.0 - r2);
+  // a hot core with a fast falloff: a soft disc of even glow read as a pink halo
+  float a = (exp(-r2 * 24.0) * 0.85 + exp(-r2 * 7.0) * 0.15) * (1.0 - r2);
   gl_FragColor = vec4(vC * a, 1.0);
 }`,
     transparent: true,

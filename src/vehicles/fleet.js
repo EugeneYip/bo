@@ -219,10 +219,11 @@ export class Fleet {
       this.glows.setMatrixAt(this.glowN, _w);
       this.glows.setColorAt(this.glowN++, _c.setRGB(r * kk, g * kk, b2 * kk));
     };
-    if (gp.tail && (brake || head)) {
-      // a soft red bloom around the lens, not a neon halo: half the r6 gain, deep red (a bright
-      // additive red drifts to pink through the tone curve)
-      const k = brake ? 0.7 + n * 0.5 : 0.14 + n * 0.36, size = brake ? 0.46 : 0.38;
+    const run = (car.light[3] & 64) !== 0;
+    if (gp.tail && (brake || head || run)) {
+      // a tight red bloom around the lens, not a neon halo: brake clearly above the running tail
+      // (deep red: a bright additive red drifts to pink through the tone curve)
+      const k = brake ? 0.85 + n * 0.5 : 0.06 + n * 0.3, size = brake ? 0.44 : 0.34;
       for (const side of [-1, 1]) put(gp.tail, side, 1, size, 1.0, 0.012, 0.008, k);
     }
     if (gp.head) {

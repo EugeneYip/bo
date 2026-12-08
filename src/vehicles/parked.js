@@ -193,7 +193,7 @@ export function createParked(ctx, vs) {
           const L = TYPES[type].L;
           // a hand's width (16-26 cm) between the kerb face and the widest point of the body, so the
           // tyres never look jammed into the granite
-          const lat = e.width / 2 - halfWidth(type) - rng.float(0.16, 0.26);
+          const lat = e.width / 2 - halfWidth(type) - (rng.bool(0.12) ? rng.float(0.34, 0.52) : rng.float(0.15, 0.32));
           // right of the edge direction is (-tz, tx)
           const x = a.x + (b.x - a.x) * u + -tz * lat * side, z = a.z + (b.z - a.z) * u + tx * lat * side;
           const occupied = rng.bool(oneSide ? 0.78 : 0.66);
@@ -211,10 +211,11 @@ export function createParked(ctx, vs) {
             straight = ta[0] * tb[0] + ta[1] * tb[1] > 0.9965 && ta[0] * tx + ta[1] * tz > 0.9965;
           }
           if (occupied && straight && okSpot(x, z, tx, tz, L)) {
-            const yaw = Math.atan2(-tx * heading, -tz * heading) + rng.float(-0.012, 0.012);
+            // nobody parks dead square: a slight toe in or out, now and then a sloppier one
+            const yaw = Math.atan2(-tx * heading, -tz * heading) + (rng.bool(0.15) ? rng.float(-0.045, 0.045) : rng.float(-0.02, 0.02));
             addSlot(x, z, yaw, type);
           }
-          s += L + (oneSide ? rng.float(0.6, 2.0) : rng.float(0.8, 3.4)) + (rng.bool(oneSide ? 0.05 : 0.1) ? rng.float(5, 12) : 0);
+          s += L + (oneSide ? rng.float(0.5, 2.4) : rng.float(0.6, 4.4)) + (rng.bool(oneSide ? 0.06 : 0.14) ? rng.float(4, 12) : 0);
         }
       }
     }

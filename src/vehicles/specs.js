@@ -11,7 +11,7 @@ const sedanBody = {
   halfW: [[0, 0.8], [0.2, 0.872], [0.6, 0.9], [1.0, 0.91], [2.6, 0.916], [3.8, 0.912], [4.5, 0.892], [4.82, 0.84]],
   roofHalfW: 0.69, ghFull: 0.45, shoulder: 0.052, bulge: 0.007, roll: 0.028, rocker: 0.065, roofR: 0.08,
   crownRoof: 0.035, crownHood: 0.016, endF: 0.11, endR: 0.11, kmin: 0.92, endFy: 0.045, endRy: 0.05, kminY: 0.93,
-  archGap: 0.055, flare: 0.009,
+  archGap: 0.04, flare: 0.009,
 };
 // upright fleet notchback (taxi / police): boxy ends, tall glass, flat hood and deck
 const notchBody = {
@@ -239,6 +239,13 @@ export const CITY_PALETTE = [
   [[0.34, 0.5, 0.24], 3, 0.4], // green
   [[0.04, 0.26, 0.28], 3, 0.8], // teal
   [[0.2, 0.06, 0.2], 2, 0.9], // plum
+  [[0.4, 0.015, 0.03], 3, 0.9], // deep cherry
+  [[0.15, 0.19, 0.24], 4, 0.9], // gunmetal blue
+  [[0.86, 0.84, 0.78], 3, 0.6], // pearl
+  [[0.23, 0.25, 0.13], 2, 0.5], // olive
+  [[0.4, 0.19, 0.09], 2, 0.9], // copper
+  [[0.6, 0.58, 0.53], 3, 1.0], // champagne silver
+  [[0.07, 0.2, 0.32], 3, 0.8], // petrol blue
 ];
 const PALETTE_TYPES = new Set(['sedan', 'hatch', 'wagon', 'suv', 'pickup', 'crew']);
 const famKey = (idx) => (idx <= 3 ? 'pL' : idx <= 6 ? 'pD' : `p${idx}`);
@@ -264,9 +271,11 @@ export function pickPaint(rng, type, avoid = null) {
     if (!avoid || (Array.isArray(avoid) ? !avoid.includes(k) : k !== avoid)) break;
   }
   const [c, , mc] = CITY_PALETTE[idx];
-  const jit = rng.float(0.92, 1.06);
+  // value and a slight hue drift: two cars of one palette colour are never quite the same shade
+  const jit = rng.float(0.88, 1.08);
+  const hr = rng.float(0.94, 1.06), hb = rng.float(0.94, 1.06);
   const metal = rng.bool(mc) ? rng.float(0.3, 0.55) : rng.float(0, 0.06);
-  return { paint: [Math.min(1, c[0] * jit), Math.min(1, c[1] * jit), Math.min(1, c[2] * jit), metal], key: famKey(idx) };
+  return { paint: [Math.min(1, c[0] * jit * hr), Math.min(1, c[1] * jit), Math.min(1, c[2] * jit * hb), metal], key: famKey(idx) };
 }
 const PALETTE_W = CITY_PALETTE.reduce((a, c) => a + c[1], 0);
 /** Traffic mix weights (bus/duck/van are added by the traffic system with their own rules). */

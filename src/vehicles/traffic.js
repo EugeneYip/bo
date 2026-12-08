@@ -259,6 +259,9 @@ export function createTraffic(ctx, vs) {
     car.lampEl = r.float(3, 9);
     // by day some drivers run dipped headlamps anyway (auto lamps, habit, dull light)
     car.dayLamp = r.next();
+    // drivers hold their own line in the lane (a queue of cars dead on the centre line reads staged)
+    car.laneBias = r.float(-0.24, 0.24);
+    car.stopAt = -1;
     car.fadeIn = 0;
     car.acc = 0;
     car.wait = 0;
@@ -363,7 +366,7 @@ export function createTraffic(ctx, vs) {
     samplePath(car, wb, _p);
     samplePath(car, -wb, _p2);
     // lateral shift (blend through connectors)
-    const latT = lateralFor(car.seg);
+    const latT = lateralFor(car.seg) + (car.laneBias || 0) * (car.seg.lane == null ? 0.4 : 1);
     const lat0 = car.lat;
     if (car.lcD > 0) {
       // lane change: an S-curve from the old lane's line onto the new one
@@ -484,7 +487,12 @@ export function createTraffic(ctx, vs) {
       const px = f.x + Math.cos(ang) * rad, pz = f.z + Math.sin(ang) * rad;
       const cands = net.near(px, pz, 30).filter(([l]) => usable.has(l));
       if (!cands.length) continue;
-      const [lane, si] = cands[Math.floor(rng.next() * cands.length)];
+      let [lane, si] = cands[Math.floor(rng.next() * cands.length)];
+      // arterials carry most of the traffic: a boulevard / avenue lane near the pick usually wins
+      if (lane.type !== 'boulevard' && lane.type !== 'avenue' && rng.bool(0.7)) {
+        const art = cands.filter(([l]) => l.type === 'boulevard' || l.type === 'avenue');
+        if (art.length) [lane, si] = art[Math.floor(rng.next() * art.length)];
+      }
       let s = clamp(lane.cum[si - 1] + rng.float(0, lane.cum[si] - lane.cum[si - 1]), 4, lane.len - 4);
       const type = pickType(lane);
       const half = TYPES[type].L / 2;
@@ -761,7 +769,11 @@ export function createTraffic(ctx, vs) {
     const share = 0.24 + dull * 0.4 + (el < 22 ? 0.18 : 0);
     const head = el < (car.lampEl ?? 5) || (w?.wetness || 0) > 0.6 || (car.dayLamp ?? 1) < share ? 1 : 0;
     // brake lamps: on the pedal while slowing, and held while stopped or creeping in a queue
-    const brake = car.acc < -0.45 || car.v < 1.2 ? 1 : 0;
+    // a few drivers ease off the pedal (parking brake) once they have sat at a light for a while
+    if (car.v > 0.15) car.stopAt = -1;
+    else if (!(car.stopAt >= 0)) car.stopAt = time;
+    const eased = car.v <= 0.15 && car.stopAt >= 0 && time - car.stopAt > 2.2 && ((car.dayLamp ?? 0.5) * 9.73) % 1 < 0.33;
+    const brake = car.acc < -0.45 || (car.v < 1.2 && !eased) ? 1 : 0;
     const blinkOn = (time * 1.6 + car.blink) % 1 < 0.5;
     const ind = car.indicator && blinkOn ? car.indicator : 0;
     let misc = 0;
@@ -770,6 +782,8 @@ export function createTraffic(ctx, vs) {
       misc |= ph < 0.5 ? 2 : 4;
     }
     if (car.sign) misc |= 8;
+    // auto lamps: a share of the cars without headlamps on run their tail lamps with the DRL
+    if (!head && (car.dayLamp ?? 1) < share + 0.26) misc |= 64;
     car.light[0] = head;
     car.light[1] = brake;
     car.light[2] = ind;
