@@ -393,7 +393,7 @@ function shopTypeOf(t) {
   if (/Cleaners|Tailor|Outfitter|Apparel/.test(t)) return 0;
   if (/Pharmacy|Hardware|Drug|Apothecary/.test(t)) return 5;
   if (/Antique|Silversmith|JEWELRY|Gallery/.test(t)) return 4;
-  if (/Bakery|Forno|Sweets|BUNS|Bagels|Donuts|CANNOLI|Salumeria|Deli|CHEESE|Panificio/.test(t)) return 3;
+  if (/Bakery|Forno|Sweets|BUNS|Bagels|Donuts|Cannoli|Pastry|Pasticceria|Salumeria|Deli|CHEESE|Panificio/i.test(t)) return 3;
   if (/Market|PRODUCE|GROCERY|Grocer|Bodega/.test(t)) return 11;
   if (/Florist|FLOWERS/.test(t)) return 2;
   if (/Tavern|Pub|Enoteca|WINE|ALES/.test(t)) return 8;

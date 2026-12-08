@@ -392,11 +392,19 @@ vec3 shopWallC(vec2 w, float sv, vec3 base, vec2 sd) {
     }
     if (w.y < 0.9) col = w.y > 0.86 ? vec3(0.75) : vec3(0.93, 0.93, 0.92);
   } else if (sv < 0.5) {
-    if (w.y > 0.8 && w.y < 1.76) {
-      float gi = floor(w.x / 0.11);
+    // boutique: garments on a rail, each with its own length, sloping shoulders and folds, in
+    // separate rails with bare wall between
+    float ri = floor(w.x / 1.6 + wh(sd + 1.7));
+    if (w.y > 0.8 && w.y < 1.8 && wh(vec2(ri, 4.0) + sd) > 0.2) {
+      float gx = w.x / 0.13, gi = floor(gx), fx = fract(gx) - 0.5;
       float h = wh(vec2(gi, 3.0) + sd);
-      if (w.y > 1.74 - (0.5 + 0.4 * h) && h < 0.82) col = wallPalette(fract(h * 5.3)) * (0.45 + 0.4 * wh(vec2(gi, 8.0) + sd));
-      if (w.y > 1.73) col = vec3(0.18);
+      float yy = 1.74 - w.y;
+      float halfW = 0.36 + 0.14 * smoothstep(0.0, 0.09, yy);
+      if (yy > 0.0 && yy < 0.45 + 0.45 * h && abs(fx) < halfW && h < 0.86) {
+        col = wallPalette(fract(h * 5.3)) * (0.45 + 0.4 * wh(vec2(gi, 8.0) + sd));
+        col *= 0.62 + 0.38 * cos(fx * 3.4) * (0.85 + 0.15 * sin(w.y * 40.0 + h * 9.0));
+      }
+      if (abs(w.y - 1.77) < 0.012) col = vec3(0.62, 0.6, 0.56);
     }
     if (w.y > 1.98 && w.y < 2.04) col = vec3(0.16, 0.12, 0.1);
     else if (w.y > 2.04 && w.y < 2.28 && fract(w.x / 0.45) < 0.62) col = wallPalette(wh(vec2(floor(w.x / 0.45), 1.0) + sd)) * 0.7;
@@ -937,7 +945,7 @@ const WINDOW_FRAG_MAIN = /* glsl */ `
   interior /= 1.0 + 0.35 * max(interior.r, max(interior.g, interior.b)); // keep lit rooms from clipping to white
   // a shop seen from the bright street by day is a dim room behind the reflections
   // (lit lobbies too: a room lit at a few hundred lux reads dark against a sunlit street)
-  if (shop || hall) interior *= mix(0.5, 1.0, smoothstep(0.1, 0.5, uNight));
+  if (shop || hall) interior *= mix(0.42, 1.0, smoothstep(0.1, 0.5, uNight));
 
   // ---- glass reflection ----
   // per-pane normal jitter (old crown glass is wavy, curtain-wall panels are slightly out of plane)
@@ -992,7 +1000,7 @@ const WINDOW_FRAG_MAIN = /* glsl */ `
   float cosT = clamp(-dot(V, Np), 0.0, 1.0);
   // coated curtain-wall glass reflects far more than plain sash glass (reflective tints most), and a
   // distant tower integrates sky and cloud over many panes, so it reads lighter still
-  float F0 = office ? ((tintIdx < 1.5 || tintIdx > 3.5) ? 0.22 : 0.15) + 0.08 * farN : (shop ? 0.105 : 0.065);
+  float F0 = office ? ((tintIdx < 1.5 || tintIdx > 3.5) ? 0.22 : 0.15) + 0.08 * farN : (shop ? 0.13 : 0.065);
   vec3 gtint = vec3(1.0);
   if (office) {
     if (tintIdx < 0.5) gtint = vec3(0.55, 0.68, 0.72);
