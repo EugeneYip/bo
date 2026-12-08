@@ -693,6 +693,8 @@ export function createSky(ctx) {
     uniforms.uCloudDensity.value = 1 + W.overcast;
     // march steps through the cumulus slab (the sky's main per-pixel cost)
     uniforms.uCloudSteps.value = { low: 7, medium: 9 }[q().name] ?? 12;
+    // soft 2D cumulus by default; ?skydbg=cu3d shows the marched heaps (still terraced, kept for work)
+    uniforms.uCloudModel.value = DBG.has('cu3d') ? 0 : 1;
 
     // ground colour for IBL lower hemisphere
     const sunIrr = api.sunColor.clone().multiplyScalar(Math.max(sd.y, 0));
