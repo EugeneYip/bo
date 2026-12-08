@@ -152,12 +152,12 @@ vec3 waveN(vec2 p, float dist, float fp) {
 	vec2 w1 = texture2D(tWaves, qw * 0.027 + uTime * vec2(0.0, 0.011)).xy * 2.0 - 1.0;
 	// (the swell blends two decorrelated samples under a large mask: no repeat across the river)
 	vec2 w1b = texture2D(tWaves, mat2(0.94, 0.34, -0.34, 0.94) * qw * 0.021 + vec2(0.37, 0.71) + uTime * vec2(0.003, 0.009)).xy * 2.0 - 1.0;
-	w1 = mix(w1, w1b, smoothstep(0.3, 0.7, texture2D(tNoise, p * 0.0036 + 0.17).b));
+	w1 = mix(w1, w1b, smoothstep(0.15, 0.85, texture2D(tNoise, p * 0.0036 + 0.17).b));
 	vec2 w2 = texture2D(tWaves, mat2(0.97, -0.24, 0.24, 0.97) * qw * 0.071 + uTime * vec2(0.004, 0.02)).xy * 2.0 - 1.0;
 	// (the mid swell too: a third, differently rotated and scaled sample under its own mask, so
 	// the 14 m ripple tile never lines up across the river)
 	vec2 w2b = texture2D(tWaves, mat2(0.53, 0.85, -0.85, 0.53) * qw * 0.059 + vec2(0.61, 0.13) + uTime * vec2(-0.012, 0.016)).xy * 2.0 - 1.0;
-	w2 = mix(w2, mat2(0.53, -0.85, 0.85, 0.53) * w2b, smoothstep(0.3, 0.7, texture2D(tNoise, p * 0.0081 - 0.29).r));
+	w2 = mix(w2, mat2(0.53, -0.85, 0.85, 0.53) * w2b, smoothstep(0.12, 0.88, texture2D(tNoise, p * 0.0081 - 0.29).r));
 	w1 = mat2(0.6, 0.8, -0.8, 0.6) * w1;
 	w2 = mat2(0.6, 0.8, -0.8, 0.6) * w2;
 	vec2 w3 = texture2D(tWaves, q3 * 0.19 + uTime * vec2(0.024, -0.031)).xy * 2.0 - 1.0;
@@ -165,8 +165,8 @@ vec3 waveN(vec2 p, float dist, float fp) {
 	// each fine octave blends two decorrelated samples under an irregular mask: no visible repeat
 	vec2 w3b = texture2D(tWaves, q2 * 0.157 + vec2(0.31, 0.77) + uTime * vec2(-0.021, 0.027)).xy * 2.0 - 1.0;
 	vec2 w4b = texture2D(tWaves, q3 * 0.61 + vec2(0.53, 0.19) + uTime * vec2(0.043, -0.052)).xy * 2.0 - 1.0;
-	w3 = mix(w3, w3b, smoothstep(0.32, 0.68, texture2D(tNoise, p * 0.013 + 0.21).g));
-	w4 = mix(w4, w4b, smoothstep(0.32, 0.68, texture2D(tNoise, p * 0.037 - 0.37).b));
+	w3 = mix(w3, w3b, smoothstep(0.15, 0.85, texture2D(tNoise, p * 0.013 + 0.21).g));
+	w4 = mix(w4, w4b, smoothstep(0.15, 0.85, texture2D(tNoise, p * 0.037 - 0.37).b));
 	float patchy = texture2D(tNoise, p * 0.0047 - uTime * 0.002).r;
 	float gust = 0.55 + 0.9 * smoothstep(0.3, 0.75, patchy);
 	float fade = 1.0 / (1.0 + dist * 0.012);
@@ -175,7 +175,7 @@ vec3 waveN(vec2 p, float dist, float fp) {
 	vec2 w5 = texture2D(tWaves, q3 * 1.43 + vec2(0.11, 0.6) + uTime * vec2(0.071, 0.058)).xy * 2.0 - 1.0;
 	// (the near ripples blend two differently rotated, scaled samples: no visible tile repeat)
 	vec2 w5b = texture2D(tWaves, qw.yx * 1.17 + vec2(0.47, 0.29) + uTime * vec2(-0.063, 0.069)).xy * 2.0 - 1.0;
-	w5 = mix(w5, w5b, smoothstep(0.3, 0.7, texture2D(tNoise, p * 0.09 + 0.53).r));
+	w5 = mix(w5, w5b, smoothstep(0.15, 0.85, texture2D(tNoise, p * 0.09 + 0.53).r));
 	// each octave fades once a pixel covers a sizeable part of its wavelength (no sparkle/aliasing)
 	float k2 = 1.0 - smoothstep(0.12, 0.6, fp * 0.071 * 4.0);
 	float k3 = 1.0 - smoothstep(0.12, 0.6, fp * 0.19 * 4.0);
@@ -184,7 +184,7 @@ vec3 waveN(vec2 p, float dist, float fp) {
 	// and the fine octaves leave the mid-distance entirely (no grainy, shimmering ripples there)
 	float kd = 1.0 - smoothstep(50.0, 460.0, dist);
 	k3 *= kd; k4 *= kd; k5 *= kd; k2 *= 1.0 - 0.6 * smoothstep(120.0, 900.0, dist);
-	vec2 n = (w1 * 0.45 + w2 * 0.4 * k2) * (0.4 + 0.6 * fade) * mix(1.0, 0.8, nearF) + (w3 * 0.35 * fade * k3 + w4 * 0.24 * fade * fade * k4) * gust + w5 * 0.2 * nearF * gust * k5;
+	vec2 n = (w1 * 0.45 + w2 * 0.4 * k2) * (0.4 + 0.6 * fade) * mix(1.0, 0.8, nearF) + (w3 * 0.35 * fade * k3 + w4 * (0.24 + 0.1 * nearF) * fade * fade * k4) * gust + w5 * 0.32 * nearF * gust * k5;
 	// far water calms toward a glossy mirror (reflections stay coherent, no glitter noise)
 	// wind slicks and rough cat's-paw patches over the whole swell: the even repeat breaks up into
 	// large calm and ruffled areas, as on a real river basin
@@ -266,7 +266,7 @@ void main() {
 	if (ssr.a > 0.0) {
 		// the coherent trace finds the skyline; the full ripple normal then breaks it up so
 		// the reflection keeps facade detail without reading as a smeared rectangle
-		vec2 jit = (N.xz - Ns.xz) * 0.022 / (1.0 + dist * 0.008);
+		vec2 jit = (N.xz - Ns.xz) * 0.034 / (1.0 + dist * 0.005);
 		vec2 sm = vec2(0.0, 0.003 + 0.006 * length(N.xz));
 		vec2 hu = gSsrHit + jit;
 		ssr.rgb = (texture2D(tScene, clamp(hu, 0.001, 0.999)).rgb * 0.5 + texture2D(tScene, clamp(hu + sm, 0.001, 0.999)).rgb * 0.25 + texture2D(tScene, clamp(hu - sm, 0.001, 0.999)).rgb * 0.25);
@@ -303,10 +303,9 @@ void main() {
 	float spec = (pow(NdH, shin) * 60.0 * (shin / 1200.0) + pow(NdH, 180.0) * 2.4 * (0.35 + 0.65 * smoothstep(8.0, 45.0, dist))) / (1.0 + fp * 6.0);
 	vec3 Hc = normalize(mix(vec3(0.0, 1.0, 0.0), N, 0.55));
 	float path = pow(max(dot(Hc, H), 0.0), 90.0 / (1.0 + fp * 2.0));
-	float fpN = smoothstep(0.08, 0.6, fp);
-	float spN = mix(texture2D(tNoise, vWorld.xz * 0.021 + uTime * vec2(0.031, -0.027)).a * texture2D(tNoise, vWorld.xz * 0.017 - uTime * vec2(0.023, 0.035)).r,
-		texture2D(tNoise, vWorld.xz * 0.0052 + uTime * vec2(0.009, -0.007)).a * texture2D(tNoise, vWorld.xz * 0.0043 - uTime * vec2(0.006, 0.01)).r, fpN);
-	float spark = smoothstep(0.42, 0.62, spN) * path * 9.0;
+	// (a smooth path glow under the glints, never noise-masked: masked sparkle blobs read as
+	// stacked blocky rectangles across the path)
+	float spark = path * 0.9;
 	vec3 glitter = uSunColor * (spec + spark) * (1.0 - ssrA) * step(0.0, uSunDir.y + 0.02);
 
 	vec3 col = mix(under, refl, F) + glitter;
@@ -333,12 +332,15 @@ void main() {
 		float integ = abs(k) > 1e-3 ? (1.0 - exp(-k)) / k : 1.0 - 0.5 * k;
 		float od = fogDensity * exp(-fb * h0) * fdist * integ;
 		float ff = (1.0 - exp(-od)) * (wfbFogParams.w > 0.0 ? wfbFogParams.w : 1.0);
-		float hz = 0.66 * (1.0 - exp(-max(dist - 40.0, 0.0) / 300.0)) * exp(-max(cameraPosition.y, 0.0) / 150.0) * min(fogDensity * 3000.0, 3.0);
+		float hd = max(dist - 40.0, 0.0);
+		float hz = (0.36 * (1.0 - exp(-hd / 260.0)) + 0.42 * (1.0 - exp(-hd / 1600.0))) * exp(-max(cameraPosition.y, 0.0) / 150.0) * min(fogDensity * 3000.0, 3.0);
 		ff = 1.0 - (1.0 - ff) * (1.0 - hz);
-		ff = max(ff, smoothstep(700.0, 3200.0, dist) * 0.72);
+		ff = max(ff, smoothstep(700.0, 3200.0, dist) * 0.62);
 		float fmu = max(dot(rd, wfbFogSunDir), 0.0);
 		vec3 fc = fogColor + wfbFogSunColor * (pow(fmu, 4.0) * 0.16 + pow(fmu, 32.0) * 1.2) * wfbFogParams.z;
-		col = mix(col, fc * mix(vec3(1.0), vec3(0.86, 0.9, 0.95), smoothstep(250.0, 1800.0, dist)), ff);
+		fc *= mix(vec3(1.0), vec3(0.9, 0.97, 1.08), 1.0 - smoothstep(400.0, 2600.0, dist));
+		// (far water stays a touch darker and bluer than the horizon sky: a horizon line, not a void)
+		col = mix(col, fc * mix(vec3(1.0), vec3(0.8, 0.86, 0.93), smoothstep(250.0, 1800.0, dist)), ff);
 	}
 	#ifdef SSR_DEBUG
 	col = vec3(ssrA, fract(sceneZ * 0.01), 0.0) * 2.0;

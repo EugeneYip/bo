@@ -667,7 +667,7 @@ export function createSky(ctx) {
     scene.fog.color.add(uniforms.uTwiHorizon.value);
     uniforms.uHorizon.value.copy(scene.fog.color);
     renderer.setClearColor(scene.fog.color);
-    uniforms.uHazeHeight.value = 0.042 + 0.04 * W.fogDensity * 0.3 + W.overcast * 0.06;
+    uniforms.uHazeHeight.value = 0.034 + 0.04 * W.fogDensity * 0.3 + W.overcast * 0.06;
 
     // clouds lit by sun/moon + sky ambient
     const zen = new THREE.Color(zenith[0], zenith[1], zenith[2]).multiplyScalar(skyScale);

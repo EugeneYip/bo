@@ -343,7 +343,7 @@ function buildTrunk(sp, rng, lod) {
   for (let i = 1; i <= segs; i++) ys.push(Math.max(ys[ys.length - 1] + 0.2, (i / segs) * top));
   for (const y of ys) {
     const t = Math.min(1, y / top);
-    const flare = 1 + Math.pow(1 - Math.min(1, y / 1.1), 3) * 0.95;
+    const flare = 1 + Math.pow(1 - Math.min(1, y / 1.3), 3) * 1.25;
     // gentle sinuous wander so the bole is never a straight cylinder
     const wx = Math.sin(t * 4.1 + wob) * 0.05 * t, wz = Math.cos(t * 3.3 + wob) * 0.05 * t;
     const lobe = 0.55 * Math.pow(Math.max(0, 1 - y / 0.95), 2);
@@ -573,7 +573,7 @@ const LEAF_FRAGMENT = (shader) => {
 	float leafMip = max(0.0, 0.5 * log2(max(dot(ldx, ldx), dot(ldy, ldy))));
 	diffuseColor.a *= 1.0 + leafMip * 0.22;
 	#endif
-	diffuseColor.a = clamp((diffuseColor.a - 0.5) / max(fwidth(diffuseColor.a) * 1.6, 1e-4) + 0.5, 0.0, 1.0);
+	diffuseColor.a = clamp((diffuseColor.a - 0.5) / max(fwidth(diffuseColor.a) * 2.4, 1e-4) + 0.5, 0.0, 1.0);
 	#ifdef ALPHA_TO_COVERAGE
 	if (diffuseColor.a <= 0.01) discard;
 	#else
@@ -604,7 +604,7 @@ void RE_Direct_Leaf( const in IncidentLight directLight, const in vec3 geometryP
     '#include <lights_fragment_maps>',
     `#include <lights_fragment_maps>
 	#if defined( USE_ENVMAP ) && defined( RE_IndirectDiffuse )
-	reflectedLight.indirectDiffuse += BRDF_Lambert( material.diffuseColor ) * ( material.diffuseColor * 1.6 + 0.3 ) * getIBLIrradiance( - geometryNormal ) * 1.1;
+	reflectedLight.indirectDiffuse += BRDF_Lambert( material.diffuseColor ) * ( material.diffuseColor * 1.6 + 0.3 ) * getIBLIrradiance( - geometryNormal ) * 1.4;
 	#endif`,
   );
 };
@@ -885,7 +885,7 @@ export function createVegetation(ctx) {
   }
 
   // ------------------------------------------------------------------ geometry library
-  const VARIANTS = 8;
+  const VARIANTS = 12;
   // (a darker, cooler grey-brown: city maple, oak and linden bark, not a washed-out tan)
   const barkMat = new THREE.MeshStandardMaterial({ color: 0x968a82, roughness: 0.95, metalness: 0 });
   {

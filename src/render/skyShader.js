@@ -391,31 +391,47 @@ vec4 cirrus(vec3 dir, float cosSun) {
 	return vec4(col * a, a);
 }
 
-// fair weather: a high, thin sheet of wind-sheared cirrus / altocumulus streaks instead of
-// cumulus puffs (sculpted puffs kept reading as single objects hung in the sky). One prevailing
-// upper wind with a slow wander shears long fibrous streaks; they come in a few broad bands with
-// clear sky between, carry faint billows across them, have soft edges and are brightest toward
-// the sun (gold to rose at sunset, from the sun-lit cirrus colour). Finer octaves fade out at the
-// pixel footprint, so the streaks never alias toward the horizon
-vec4 cirrusSheet(vec3 dir, float cosSun) {
+// fair weather: a mid-level altocumulus deck instead of cumulus puffs (sculpted puffs read as
+// single objects) or long fibrous streaks (parallel streaks converge on their vanishing point
+// and fanned out like a starburst around a low sun). Small rounded cells, only a little wider
+// across the one prevailing wind, gather in a few broad fields with clear sky between: merged
+// into a mass in the middle of a field, breaking into separate cells toward its margins. Each
+// cell is shaded by a short march toward the sun (lit sun-side flanks, grey bases, thin margins
+// glowing when backlit). Cells that shrink below the pixel footprint toward the horizon fade into
+// their mean, so the deck becomes a soft band low in the sky instead of aliasing
+const mat2 ACR = mat2(0.94, 0.34, -0.34, 0.94);
+float acCells(vec2 c, float fc) {
+	return mix(puffs(c), 0.44, smoothstep(0.2, 0.65, fc));
+}
+vec4 altoSheet(vec3 dir, float cosSun) {
 	if (dir.y <= 0.0) return vec4(0.0);
-	vec2 p = dir.xz / (dir.y + 0.06) * 2.2 + uWind * uTime * 0.8;
-	float wa = 0.6 + (vnoise(p * 0.08 + 2.3) - 0.5) * 0.9;
-	vec2 cs = vec2(cos(wa), sin(wa));
-	vec2 q = vec2(cs.x * p.x - cs.y * p.y, cs.y * p.x + cs.x * p.y);
-	q += (vec2(vnoise(p * 0.3 + 1.1), vnoise(p * 0.3 + 7.7)) - 0.5) * 1.2;
-	vec2 st = q * vec2(0.22, 2.6);
-	float fw = length(fwidth(st));
-	float n = 0.55 * vnoise(st)
-		+ 0.3 * (0.5 + (vnoise(st * 2.1 + 3.7) - 0.5) * (1.0 - smoothstep(0.25, 0.7, fw * 2.1)))
-		+ 0.15 * (0.5 + (vnoise(st * 4.3 + 1.3) - 0.5) * (1.0 - smoothstep(0.25, 0.7, fw * 4.3)));
-	float band = smoothstep(0.48, 0.85, vnoise(q * vec2(0.05, 0.28) + 5.1));
-	float d = smoothstep(0.42, 0.8, n) * band;
-	d *= 0.8 + 0.2 * sin(q.x * 9.0 + n * 5.0) * (1.0 - smoothstep(0.25, 0.7, length(fwidth(q)) * 1.4));
-	// (thin and faint, thinner still overhead: a veil of streaks, never a painted brush stroke)
-	float a = d * smoothstep(0.03, 0.3, dir.y) * 0.16 * (1.0 - 0.5 * smoothstep(0.3, 0.8, dir.y));
-	// (the cirrus colour is calibrated for the faint old wisps: a thin veil takes a fraction of it)
-	vec3 col = (uCirrusColor * (1.0 + 1.8 * pow(max(cosSun, 0.0), 6.0)) + uCloudAmb * 0.45) * 0.55;
+	vec2 c = ACR * (dir.xz / (dir.y + 0.1)) * vec2(8.0, 11.0) + uWind * uTime * 2.0;
+	float fc = length(fwidth(c));
+	// broad fields with clear sky between (isotropic, low frequency)
+	float cov = vnoise(CR1 * c * 0.045 + 4.1) * 0.6 + vnoise(CR2 * c * 0.12 + 1.3) * 0.28 + vnoise(CR3 * c * 0.3 + 2.2) * 0.12;
+	float fld = smoothstep(0.44, 0.72, cov);
+	if (fld <= 0.0) return vec4(0.0);
+	vec2 cw = c + (vec2(vnoise(c * 0.35 + 1.7), vnoise(c * 0.35 + 6.1)) - 0.5) * 0.9;
+	float det = cloudSoft(cw * 2.3, fc * 2.3);
+	const float TH = 0.8;
+	float b = acCells(cw, fc) + det * 0.3 + fld * 0.55;
+	float ew = 0.1 + min(fc * 0.5, 0.3);
+	float d = smoothstep(TH - ew * 0.5, TH + ew, b) * smoothstep(0.0, 0.3, fld);
+	if (d <= 0.001) return vec4(0.0);
+	float T = max(b - TH, 0.0);
+	// a short march toward the sun through the deck
+	vec2 sc = normalize(ACR * normalize(uSunDir.xz + 1e-5) * vec2(8.0, 11.0));
+	float od = max(acCells(cw + sc * 0.22, fc) + fld * 0.55 - TH, 0.0) * 0.22 + max(acCells(cw + sc * 0.55, fc) + fld * 0.55 - TH, 0.0) * 0.33;
+	float Ls = exp(-od * 9.0);
+	float baseT = exp(-T * 5.0);
+	// overhead we see the bases, low in the sky the flanks
+	float below = smoothstep(0.1, 0.5, dir.y);
+	float sunTerm = mix(Ls, baseT * (0.45 + 0.55 * Ls), below);
+	float silver = (pow(max(cosSun, 0.0), 6.0) * 0.9 + pow(max(cosSun, 0.0), 40.0) * 2.5) * exp(-T * 10.0);
+	vec3 col = uCloudAmb * (0.5 + 0.35 * baseT) + uCloudSun * 0.62 * (sunTerm * (0.5 + 0.5 * baseT) + silver);
+	// distant cells sink into the horizon haze
+	col = mix(col, horizonFog(dir), (1.0 - smoothstep(0.02, 0.3, dir.y)) * 0.55);
+	float a = d * 0.9 * smoothstep(0.015, 0.14, dir.y) * (1.0 - 0.35 * smoothstep(0.3, 0.8, fc));
 	return vec4(col * a, a);
 }
 
@@ -545,18 +561,16 @@ void main() {
 	// (fair-weather soft clouds are drawn smaller: a finer pattern, higher in the sky)
 	float fS = 1.0 + 0.8 * cuFair;
 	if (wSoft > 0.0 && cuFair < 1.0) cu = mix(cu, cumulus(dir, cosSun, cp * fS, cfw * fS), wSoft);
-	// fair weather draws no distinct puffs (they read as single objects): the streak sheet instead
+	// fair weather draws no distinct puffs (they read as single objects): the altocumulus deck instead
 	cu *= 1.0 - cuFair;
+	if (cuFair > 0.0) cu += altoSheet(dir, cosSun) * cuFair;
 	#ifdef ENV_MODE
 	// (sky-dome clouds are graded bright for the eye; as a light source they must stay near their
-	// physical radiance, or the sunlit cumulus flood every shadow with fill)
+	// physical radiance, or the sunlit cumulus flood every shadow with fill; the deck keeps the open
+	// blue between its fields as the cool shade fill)
 	cu *= vec4(vec3(0.28), 0.6);
 	#endif
 	vec4 ci = cirrus(dir, cosSun);
-	if (cuFair > 0.0) {
-		vec4 sh = cirrusSheet(dir, cosSun) * cuFair;
-		ci = ci * (1.0 - sh.a) + sh;
-	}
 	col = col * (1.0 - ci.a) + ci.rgb;
 	col = col * (1.0 - cu.a) + cu.rgb;
 
@@ -567,7 +581,7 @@ void main() {
 
 	#ifdef ENV_MODE
 	// image-based lighting: a little toward neutral, open shade keeps a cool sky-blue fill (never brown)
-	col = mix(col, vec3(dot(col, vec3(0.2126, 0.7152, 0.0722))), 0.3);
+	col = mix(col, vec3(dot(col, vec3(0.2126, 0.7152, 0.0722))), 0.18);
 	#endif
 	if (dir.y < 0.0) {
 		#ifdef ENV_MODE

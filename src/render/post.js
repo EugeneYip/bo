@@ -97,7 +97,8 @@ void mainImage(const in vec4 inputColor, const in vec2 uv, out vec4 outputColor)
 	// gentle filmic S-curve around mid grey (AgX already has a soft toe and shoulder)
 	c = mix(c, c * c * (3.0 - 2.0 * c), uCurve);
 	// toe lift: shadow detail opens up (deep shade under trees) while true black stays black
-	c += 0.22 * c * pow(1.0 - c, vec3(5.0));
+	// (a cool lift: open shade is lit by the blue sky, so it opens up cool, never brown)
+	c += 0.3 * c * pow(1.0 - c, vec3(5.0)) * vec3(0.94, 1.0, 1.1);
 	// highlight shoulder: sunlit pale surfaces roll off instead of clipping to flat tan
 	c = c - 0.3 * max(c - 0.76, 0.0) * max(c - 0.76, 0.0) / 0.24;
 	// hue care: sickly yellow-greens toward a deeper olive, autumn reds less neon
@@ -239,7 +240,7 @@ void main() {
 }
 
 // Sun shafts (high / ultra): a single-pass radial march from each pixel toward the sun's screen
-// position over the depth buffer; open sky near the sun (depth at the far plane, above the
+// position over the depth buffer, gated on occluders near the sun; open sky near the sun (depth at the far plane, above the
 // horizon) scatters light along the ray, so shafts stream through foliage and past cornices.
 const SHAFT_FRAG = /* glsl */ `
 uniform vec2 uSunUv;
@@ -250,6 +251,19 @@ uniform vec3 uHz;
 void mainImage(const in vec4 inputColor, const in vec2 uv, const in float depth, out vec4 outputColor) {
 	outputColor = vec4(0.0);
 	if (uStrength <= 0.0) return;
+	// only where something actually breaks up the sun (foliage, a cornice, a tower) do shafts
+	// form: a sun in open sky has no shadowed air beside it, and the march drew a radial filter
+	// across the clear sky. A ring of samples around the sun measures how much of it is occluded
+	float occ = 0.0;
+	for (int k = 0; k < 6; k++) {
+		float an = float(k) * 1.0472 + 0.35;
+		vec2 o = vec2(cos(an) / uAspect, sin(an));
+		vec2 p1 = clamp(uSunUv + o * 0.045, 0.0, 1.0), p2 = clamp(uSunUv + o * 0.1, 0.0, 1.0);
+		occ += 1.0 - step(0.99999, readDepth(p1)) * step(0.0, dot(vec3(p1, 1.0), uHz));
+		occ += 1.0 - step(0.99999, readDepth(p2)) * step(0.0, dot(vec3(p2, 1.0), uHz));
+	}
+	float gate = smoothstep(0.12, 0.45, occ / 12.0);
+	if (gate <= 0.0) return;
 	const int N = 26;
 	vec2 d = (uSunUv - uv) / float(N);
 	float j = fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453);
@@ -263,7 +277,7 @@ void mainImage(const in vec4 inputColor, const in vec2 uv, const in float depth,
 		p += d;
 	}
 	float fall = exp(-length((uSunUv - uv) * vec2(uAspect, 1.0)) * 3.2);
-	outputColor = vec4(uShaftColor * (acc / float(N)) * fall * uStrength, 0.0);
+	outputColor = vec4(uShaftColor * (acc / float(N)) * fall * uStrength * gate, 0.0);
 }`;
 
 // Contrast-adaptive sharpening (after AA): restores the crispness MSAA/SMAA soften, strongest on
@@ -483,7 +497,7 @@ export function createPost(ctx) {
       const golden = THREE.MathUtils.smoothstep(el, -2, 4) * (1 - THREE.MathUtils.smoothstep(el, 14, 30));
       gradeU.get('uWarmth').value = 0.2 + golden * 0.12 - n * 0.2;
       api.grade.highTint.set(1.012 + golden * 0.012, 1.0, 0.985 - golden * 0.015).lerp(new THREE.Vector3(1.02, 1.0, 0.97), n);
-      api.grade.shadowTint.set(0.93, 0.975, 1.075).lerp(new THREE.Vector3(0.94, 0.98, 1.07), n);
+      api.grade.shadowTint.set(0.92, 0.98, 1.09).lerp(new THREE.Vector3(0.94, 0.98, 1.07), n);
       gradeU.get('uSaturation').value = 1.02 + golden * 0.08 - n * 0.08;
       // daytime: only the sun disc and true hot spots bloom (no halos on sunlit clear-coat)
       // low golden sun: higher threshold and less spread, so the disc doesn't wash a third of the frame
