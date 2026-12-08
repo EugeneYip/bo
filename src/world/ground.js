@@ -1,5 +1,5 @@
 import { offsetPolylineMiter, cumLengths, pointInPoly, polyArea, polyBounds, closestOnPolyline } from './geom.js';
-import { addPoly, addWall, addRows, edging, bleedStrip, wornLine, leafScatter, CURB, BRICK_DISTRICTS } from './roadsMesh.js';
+import { addPoly, addWall, addRows, edging, bleedStrip, wornLine, leafScatter, gravelSpill, CURB, BRICK_DISTRICTS } from './roadsMesh.js';
 import { TILE } from './roadsConst.js';
 import { APRON_KEY } from './roadsRaster.js';
 import { fbm2, RNG } from '../core/rng.js';
@@ -285,13 +285,16 @@ export function buildGround({ bat, blocks, parks, water, raisedAt, quality, ramp
       shadeLast(wb, 4, [0.22, 0.24, 0.2, 1], [0.42, 0.43, 0.38, 1]);
       return;
     }
-    // wet, algae-stained band at the waterline (same ashlar mapping, 1.5 cm proud of the face)
+    // wet, algae-stained band at the waterline (same ashlar mapping, 1.5 cm proud of the face): near
+    // black-green weed at the water, dark wet stone to the high-tide line, then a short drying fringe
     const a3 = off(a, 0.015), c3 = off(c, 0.015);
-    const wet = [0.34, 0.36, 0.3, 1];
-    addWall(wb, [a3, c3], WATER_Y + 0.15, WATER_Y - 0.9, f, 1 / 2.4, 1 / 2.4);
-    shadeLast(wb, 4, wet, wet);
-    addWall(wb, [a3, c3], WATER_Y + 0.75, WATER_Y + 0.15, f, 1 / 2.4, 1 / 2.4);
-    shadeLast(wb, 4, wet, [1, 1, 1, 1]);
+    const weed = [0.13, 0.15, 0.11, 1], wet = [0.27, 0.28, 0.24, 1], damp = [0.62, 0.62, 0.58, 1];
+    addWall(wb, [a3, c3], WATER_Y + 0.18, WATER_Y - 0.9, f, 1 / 2.4, 1 / 2.4);
+    shadeLast(wb, 4, weed, weed);
+    addWall(wb, [a3, c3], WATER_Y + 0.62, WATER_Y + 0.18, f, 1 / 2.4, 1 / 2.4);
+    shadeLast(wb, 4, weed, wet);
+    addWall(wb, [a3, c3], WATER_Y + 0.82, WATER_Y + 0.62, f, 1 / 2.4, 1 / 2.4);
+    shadeLast(wb, 4, damp, [1, 1, 1, 1]);
     const tx = (c.x - a.x) / L, tz = (c.z - a.z) / L;
     if (style === 'river') {
       // riprap toe: irregular granite stones breaking the waterline
@@ -425,6 +428,8 @@ export function buildGround({ bat, blocks, parks, water, raisedAt, quality, ramp
   }
 
   // --- worn desire lines: shortcuts from the paths across the lawn to the park edge ---
+  // (trodden turf and compacted soil read paler and warmer than the dark path-edge soil)
+  const TAN = [2.6, 2.4, 2.1];
   for (const p of parks) {
     if (!p.paths || p.kind !== 'park') continue;
     const rr = new RNG(`desire-${p.id}`);
@@ -439,7 +444,30 @@ export function buildGround({ bat, blocks, parks, water, raisedAt, quality, ramp
       const tgt = { x: h.x + h.tx * al, z: h.z + h.tz * al };
       const mid = { x: (q.x + tgt.x) / 2 + rr.float(-3, 3), z: (q.z + tgt.z) / 2 + rr.float(-3, 3) };
       const pts = densify([q, mid, tgt], 3);
-      wornLine(bat, pts, pts.map((pt) => (raisedAt(pt.x, pt.z) ? CURB : 0)), rr.float(1.0, 1.6), rr.float(0.55, 0.75));
+      wornLine(bat, pts, pts.map((pt) => (raisedAt(pt.x, pt.z) ? CURB : 0)), rr.float(1.0, 1.6), rr.float(0.55, 0.75), TAN);
+    }
+    // entry shortcuts: from the walk along the park edge straight across the lawn to the nearest path
+    {
+      const er = new RNG(`entry-${p.id}`);
+      const rd = densify(ring, 2);
+      let next = er.float(5, 20), acc = 0;
+      for (let i = 1; i < rd.length; i++) {
+        acc += Math.hypot(rd[i].x - rd[i - 1].x, rd[i].z - rd[i - 1].z);
+        if (acc < next) continue;
+        next = acc + er.float(16, 34);
+        if (!er.bool(0.45)) continue;
+        const q = rd[i];
+        let best = null;
+        for (const path of p.paths) {
+          const h = closestOnPolyline(path.pts, q.x, q.z);
+          if (!best || h.d < best.d) best = h;
+        }
+        if (!best || best.d < 5 || best.d > 28) continue;
+        const m = { x: (q.x + best.x) / 2 + er.float(-1.5, 1.5), z: (q.z + best.z) / 2 + er.float(-1.5, 1.5) };
+        const pts = densify([q, m, { x: best.x, z: best.z }], 2.5);
+        if (pts.some((t) => water.some((w) => pointInPoly(t.x, t.z, w.poly)))) continue;
+        wornLine(bat, pts, pts.map((pt) => (raisedAt(pt.x, pt.z) ? CURB : 0)), er.float(0.8, 1.3), er.float(0.5, 0.7), TAN);
+      }
     }
     // corner cutting: walkers wear a curved shortcut across the inside of every sharp bend and
     // T-junction of the path network
@@ -449,7 +477,7 @@ export function buildGround({ bat, blocks, parks, water, raisedAt, quality, ramp
       const m = { x: (a.x + b.x) / 2 + (v.x - (a.x + b.x) / 2) * k, z: (a.z + b.z) / 2 + (v.z - (a.z + b.z) / 2) * k };
       const pts = densify([a, m, b], 2);
       if (pts.some((q) => !pointInPoly(q.x, q.z, p.poly) || water.some((w) => pointInPoly(q.x, q.z, w.poly)))) return;
-      wornLine(bat, pts, pts.map((pt) => (raisedAt(pt.x, pt.z) ? CURB : 0)), rr.float(0.9, 1.4), rr.float(0.5, 0.7));
+      wornLine(bat, pts, pts.map((pt) => (raisedAt(pt.x, pt.z) ? CURB : 0)), rr.float(0.9, 1.4), rr.float(0.5, 0.7), TAN);
     };
     const unit = (a, b) => {
       const l = Math.hypot(b.x - a.x, b.z - a.z) || 1;
@@ -521,15 +549,13 @@ export function buildGround({ bat, blocks, parks, water, raisedAt, quality, ramp
             const eb = bat.get('curb', mid.x, mid.z);
             edging(eb, run(L), idx.map((k) => ys[k]), -1);
             edging(eb, run(R), idx.map((k) => ys[k]), 1);
+            gravelSpill(bat, run(L), idx.map((k) => ys[k]), -1, hw, 0.5);
+            gravelSpill(bat, run(R), idx.map((k) => ys[k]), 1, hw, 0.5);
             // trodden, soil-showing turf along the edging: a soft blend from the path into the lawn
             bleedStrip(bat, offsetPolylineMiter(run(L), -0.18, 2), idx.map((k) => ys[k]), -1, 0.85, 0.5);
             bleedStrip(bat, offsetPolylineMiter(run(R), 0.18, 2), idx.map((k) => ys[k]), 1, 0.85, 0.5);
             leafScatter(bat, run(L), idx.map((k) => ys[k]), -1, `pp-l-${p.id}-${i0}`, { every: [4, 11], off: 0.45, w: 0.55, l: 1.0, p: 0.55 });
             leafScatter(bat, run(R), idx.map((k) => ys[k]), 1, `pp-r-${p.id}-${i0}`, { every: [4, 11], off: 0.45, w: 0.55, l: 1.0, p: 0.55 });
-            // soiled margins and drifted leaves along both edges of the dust
-            const ysl = idx.map((k) => ys[k] + lift);
-            bleedStrip(bat, run(L), ysl, 1, 0.4, 0.34, true);
-            bleedStrip(bat, run(R), ysl, -1, 0.4, 0.34, true);
           }
         }
         i0 = i;

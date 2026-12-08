@@ -1,6 +1,6 @@
 import { offsetPolylineMiter, slicePolyline, locate, lerpAt, cumLengths, pointInPoly, distToSegment, polyBounds } from './geom.js';
 import { edgeFrame } from './roads.js';
-import { addRows, decalRect, paintPolyline, squareRing, raisedRing, CURB } from './roadsMesh.js';
+import { addRows, vtx, triUp, decalRect, paintPolyline, squareRing, raisedRing, CURB } from './roadsMesh.js';
 import { DECAL } from './roadsConst.js';
 import { RNG, hash2 } from '../core/rng.js';
 
@@ -151,6 +151,26 @@ export function buildSlots(g, streetInfo, bridgeInfo, { districtAt, isWater, blo
     take(x, z, r);
     return s;
   };
+  // lawn height (block tops are raised to curb height) for the soil rings under trees on grass
+  const rbk = (blocks || []).filter((b) => b.kind !== 'outer' && b.kind !== 'water').map((b) => ({ b, bb: polyBounds(b.prop) }));
+  const raisedY = (x, z) => (rbk.some(({ b, bb }) => x >= bb.minX && x <= bb.maxX && z >= bb.minZ && z <= bb.maxZ && pointInPoly(x, z, b.prop)) ? CURB : 0);
+  // bare, root-heaved soil around a trunk on grass (the mower never gets close): a soft, lobed disc of
+  // the path-edge soil decal (the leaf litter on it comes from the ground shader under the canopy)
+  const soilRing = (x, z, y, r) => {
+    if (!bat) return;
+    const b = bat.get('bleed', x, z, 'decal');
+    const N = 9, ph = hash2(Math.round(x * 10), Math.round(z * 10), 79) * 6.28;
+    const c0 = vtx(b, x, y + 0.004, z, 0, 1, 0, x / 2.3, z / 2.3);
+    b.col.push(1.5, 1.3, 1.1, 0.85);
+    for (let k = 0; k < N; k++) {
+      const a = ph + (k / N) * Math.PI * 2;
+      const rr = r * (0.8 + 0.18 * Math.sin(a * 3 + ph) + 0.1 * Math.sin(a * 5 + ph * 2));
+      const px = x + Math.cos(a) * rr, pz = z + Math.sin(a) * rr;
+      vtx(b, px, y + 0.004, pz, 0, 1, 0, px / 2.3, pz / 2.3);
+      b.col.push(1.5, 1.3, 1.1, 0);
+    }
+    for (let k = 0; k < N; k++) triUp(b, c0, c0 + 1 + k, c0 + 1 + ((k + 1) % N));
+  };
   // signals first (fixed positions at signalized corners)
   for (const n of g.nodes) {
     if (!n.signal) continue;
@@ -201,6 +221,13 @@ export function buildSlots(g, streetInfo, bridgeInfo, { districtAt, isWater, blo
       }
     }
   }
+  // catch basins per curb run (edge:side -> stations), so no tree pit stands in front of one
+  const drainS = new Map();
+  for (const d of streetInfo.drains || []) {
+    const k = `${d.edge}:${d.side}`;
+    if (!drainS.has(k)) drainS.set(k, []);
+    drainS.get(k).push(d.s);
+  }
   // along sidewalk strips
   for (const st of streetInfo.strips) {
     const e = g.edges[st.edge];
@@ -226,7 +253,21 @@ export function buildSlots(g, streetInfo, bridgeInfo, { districtAt, isWater, blo
     // street trees in pits
     if (st.sw >= 3 && TREE_DISTRICTS.has(did) && st.mat !== 'grass') {
       const step = 8.5 + hash2(e.id, st.side, 4) * 3;
-      for (let s = ends0 + 3 + hash2(e.id, st.side, 5) * 4; s < ends1 - 2; s += step) {
+      // planted and replaced over decades: every gap its own length, and some pits were never cut
+      const dS = drainS.get(`${e.id}:${st.side}`) || [];
+      for (let s = ends0 + 3 + hash2(e.id, st.side, 5) * 4; s < ends1 - 2; s += step * (0.72 + hash2(e.id, Math.round(s * 3), 69) * 0.62)) {
+        if (hash2(e.id, Math.round(s * 7), 70) < 0.13) continue;
+        // slide the pit clear of a catch basin (keeps the inlet in view instead of behind a trunk)
+        const dn = dS.find((ds) => Math.abs(ds - s) < 2.2);
+        let away = 0;
+        if (dn !== undefined) {
+          away = s >= dn ? 1 : -1;
+          const s2 = dn + away * 2.3;
+          // never onto the block's hydrant station (placed after the trees, it would lose its spot)
+          const hy = len > 30 && hash2(e.id, st.side, 6) < 0.7 && !lane ? ends0 + 8 : -99;
+          if (s2 < ends0 + 1 || s2 > ends1 - 1 || Math.abs(s2 - hy) < 3 || dS.some((ds) => Math.abs(ds - s2) < 2.2)) continue;
+          s = s2;
+        }
         const p = at(s, 1.15);
         if (!free(p.x, p.z, 2.2)) continue;
         // a few pits stay empty (recently removed trees): slot.empty tells vegetation to leave it
@@ -239,7 +280,7 @@ export function buildSlots(g, streetInfo, bridgeInfo, { districtAt, isWater, blo
           decalRect(bat.get('decal:over', p.x, p.z, 'decal'), { x: p.x, z: p.z, y: CURB + 0.004, tx: f.tx, tz: f.tz, nx: f.nx, nz: f.nz }, 0, 0, 1.4 * (gr < 0.5 ? 1 : -1), 1.4, GRATE_DISTRICTS.has(did) && !empty ? DECAL.grate : DECAL.treepit, [gt * (1 + gr * 0.12), gt, gt * (1 - gr * 0.16), 1], 1, (gq * Math.PI) / 2);
           if (!empty) {
             // leaves banked against the curb in the gutter pan beside the tree, drifted to the curb side
-            for (const k of [hash2(e.id, Math.round(s * 3), 60) < 0.5 ? -1 : 1]) {
+            for (const k of [away || (hash2(e.id, Math.round(s * 3), 60) < 0.5 ? -1 : 1)]) {
               const sg = s + k * (0.6 + hash2(e.id, Math.round(s * 7) + k, 61) * 1.6);
               if (sg < ends0 + 1 || sg > ends1 - 1) continue;
               const fg = edgeFrame(e, sg);
@@ -256,9 +297,10 @@ export function buildSlots(g, streetInfo, bridgeInfo, { districtAt, isWater, blo
         }
       }
     } else if (st.mat === 'grass' && st.sw >= 2.5) {
-      for (let s = ends0 + 5; s < ends1 - 3; s += 14 + hash2(e.id, 9, 1) * 6) {
+      for (let s = ends0 + 5; s < ends1 - 3; s += (14 + hash2(e.id, 9, 1) * 6) * (0.7 + hash2(e.id, Math.round(s * 3), 71) * 0.6)) {
+        if (hash2(e.id, Math.round(s * 7), 72) < 0.1) continue;
         const p = at(s, st.sw / 2);
-        put('tree', p.x, p.z, p.rot, 3, { edge: e.id, verge: true });
+        if (put('tree', p.x, p.z, p.rot, 3, { edge: e.id, verge: true })) soilRing(p.x, p.z, CURB, 0.9 + hash2(e.id, Math.round(s), 73) * 0.4);
       }
     }
     // hydrant near the start of the block
@@ -303,11 +345,15 @@ export function buildSlots(g, streetInfo, bridgeInfo, { districtAt, isWater, blo
   // Comm Ave mall trees + benches
   for (const e of g.edges) {
     if (!e.mall) continue;
-    for (let s = e.mall.a0 + 4; s < e.mall.a1 - 3; s += 9) {
-      const f = edgeFrame(e, s);
+    for (let s0 = e.mall.a0 + 4; s0 < e.mall.a1 - 3; s0 += 9) {
       for (const side of [-1, 1]) {
-        const off = side * (e.mall.path + (e.mall.half - e.mall.path) * 0.5);
-        put('tree', f.x + f.nx * off, f.z + f.nz * off, 0, 2, { edge: e.id, mall: true });
+        // the allee was replanted tree by tree: each one a little off the 9 m rhythm, a few gaps
+        if (hash2(e.id, Math.round(s0 * 3) + side, 74) < 0.08) continue;
+        const s = Math.min(e.mall.a1 - 3, s0 + (hash2(e.id, Math.round(s0 * 5) + side, 75) - 0.5) * 2.6);
+        const f = edgeFrame(e, s);
+        const off = side * (e.mall.path + (e.mall.half - e.mall.path) * (0.42 + hash2(e.id, Math.round(s0 * 7) + side, 76) * 0.16));
+        const x = f.x + f.nx * off, z = f.z + f.nz * off;
+        if (put('tree', x, z, 0, 2, { edge: e.id, mall: true })) soilRing(x, z, CURB, 0.8 + hash2(e.id, Math.round(s0), 77) * 0.4);
       }
     }
     for (let s = e.mall.a0 + 12; s < e.mall.a1 - 6; s += 38) {
@@ -336,7 +382,7 @@ export function buildSlots(g, streetInfo, bridgeInfo, { districtAt, isWater, blo
           if (!ok) break;
         }
         if (!ok) continue;
-        put('parkTree', px, pz, rng.float(0, Math.PI * 2), 3, { park: p.id });
+        if (put('parkTree', px, pz, rng.float(0, Math.PI * 2), 3, { park: p.id })) soilRing(px, pz, raisedY(px, pz), 1.0 + hash2(Math.round(px * 10), Math.round(pz * 10), 78) * 0.6);
       }
     }
     // planted rows (e.g. the Esplanade allee): one tree every `every` m along the row
@@ -350,11 +396,10 @@ export function buildSlots(g, streetInfo, bridgeInfo, { districtAt, isWater, blo
         const px = row.pts[i].x + (row.pts[i + 1].x - row.pts[i].x) * t + rng.float(-0.6, 0.6);
         const pz = row.pts[i].z + (row.pts[i + 1].z - row.pts[i].z) * t + rng.float(-0.6, 0.6);
         if (!pointInPoly(px, pz, p.poly) || isWater(px, pz)) continue;
-        put('parkTree', px, pz, rng.float(0, Math.PI * 2), 3, { park: p.id, row: true });
+        if (put('parkTree', px, pz, rng.float(0, Math.PI * 2), 3, { park: p.id, row: true })) soilRing(px, pz, raisedY(px, pz), 0.9 + hash2(Math.round(px * 10), Math.round(pz * 10), 78) * 0.4);
       }
     }
   }
-  void blocks;
   void lots;
   void locate;
   void lerpAt;
@@ -458,8 +503,27 @@ export function buildFreedomTrail(ped, stops, bat) {
   const W = 0.27;
   const red = [0.34, 0.085, 0.065, 0.78]; // worn red paint across the carriageway
   let sAcc = 0, nextMed = 6;
-  const brickRun = (pts) => {
-    if (pts.length < 2) return;
+  const brickRun = (pts0) => {
+    if (pts0.length < 2) return;
+    // the two brick rows were relaid by hand over two centuries: resample every 1.8 m and let the
+    // run wander a few centimetres sideways and settle a few millimetres, never a ruled line
+    const c0 = cumLengths(pts0);
+    const tot0 = c0[c0.length - 1];
+    const n = Math.max(1, Math.round(tot0 / 1.8));
+    const pts = [];
+    for (let k = 0; k <= n; k++) {
+      const s = (tot0 * k) / n;
+      let j = 1;
+      while (j < c0.length - 1 && c0[j] < s) j++;
+      const t = (s - c0[j - 1]) / (c0[j] - c0[j - 1] || 1);
+      const a = pts0[j - 1], b = pts0[j];
+      const dx = b.x - a.x, dz = b.z - a.z, l = Math.hypot(dx, dz) || 1;
+      const g = sAcc + s;
+      const end = Math.min(1, s / 1.5, (tot0 - s) / 1.5);
+      const off = (0.028 * Math.sin(g * 0.83 + 1.3) + 0.014 * Math.sin(g * 2.71 + 0.4)) * end;
+      const y = (a.y ?? CURB) + ((b.y ?? CURB) - (a.y ?? CURB)) * t - 0.003 * (0.5 + 0.5 * Math.sin(g * 1.9 + 2.1)) * end;
+      pts.push({ x: a.x + dx * t - (dz / l) * off, y, z: a.z + dz * t + (dx / l) * off });
+    }
     const L = offsetPolylineMiter(pts, -W / 2, 2), R = offsetPolylineMiter(pts, W / 2, 2);
     const cum = cumLengths(pts);
     const mid = pts[Math.floor(pts.length / 2)];
