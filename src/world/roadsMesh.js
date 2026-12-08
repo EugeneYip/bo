@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { offsetPolylineMiter, slicePolyline, locate, lerpAt, cumLengths, polyArea, pointInPoly } from './geom.js';
+import { offsetPolylineMiter, slicePolyline, locate, lerpAt, cumLengths, polyArea, pointInPoly, polyBounds } from './geom.js';
 import { curbHalf, sideWalkWidth, deckHeight, laneLayout, edgeFrame } from './roads.js';
 import { TILE, DECAL } from './roadsConst.js';
 import { RNG, hash2 } from '../core/rng.js';
@@ -190,6 +190,12 @@ export function planCrosswalks(g) {
 export function buildStreets(g, blocksData, bat, { districtAt, mats, quality }) {
   const info = { strips: [], ramps: [], curbLines: [] };
   const parkProps = (blocksData.blocks || []).filter((b) => b.kind === 'park' || b.kind === 'garden').map((b) => b.prop);
+  const parkBoxes = parkProps.map((pp) => polyBounds(pp));
+  const inPark = (x, z) =>
+    parkProps.some((pp, i) => {
+      const bb = parkBoxes[i];
+      return x >= bb.minX && x <= bb.maxX && z >= bb.minZ && z <= bb.maxZ && pointInPoly(x, z, pp);
+    });
   const rng = new RNG('street-decals');
   const white = mats.linear(0.93, 0.93, 0.9);
   const yellow = mats.linear(0.96, 0.72, 0.14);
@@ -371,37 +377,49 @@ export function buildStreets(g, blocksData, bat, { districtAt, mats, quality }) 
       }
       // soldier-course borders on brick walks (curb side and building line)
       if (matKey === 'brick' && sw >= 1.8) {
-        const sbIn = offsetPolylineMiter(e.pts, side * (hw + T + 0.2), 3), sbOut = offsetPolylineMiter(e.pts, side * (hw + sw - 0.2), 3);
-        const A = [], B = [], C = [], D = [];
+        const sbIn = offsetPolylineMiter(e.pts, side * (hw + T + 0.2), 3);
+        const A = [], B = [];
         for (const sv of ss) {
           const loc = locate(e.cum, sv);
           A.push(lerpAt(topL, loc));
           B.push(lerpAt(sbIn, loc));
-          C.push(lerpAt(sbOut, loc));
-          D.push(lerpAt(propL, loc));
         }
-        const fmS = edgeFrame(e, (s0 + s1) / 2);
-        const oxS = fmS.x + fmS.nx * side * (hw + sw + 2), ozS = fmS.z + fmS.nz * side * (hw + sw + 2);
-        const parkSide = parkProps.some((pp) => pointInPoly(oxS, ozS, pp));
         for (const [i0, i1, ramp] of runsOf(ss, inRamp)) {
           if (ramp) continue;
           const sl = (r) => r.slice(i0, i1 + 1);
           soldierBand(bat, sl(A), sl(B), sl(ss).map(() => CURB), sl(ss));
         }
-        if (parkSide) soldierBand(bat, C, D, ss.map(() => CURB + 0.001), ss);
       }
-      // building frontage: a raised granite plinth band along the property line (not along parks)
-      {
-        const fm = edgeFrame(e, (s0 + s1) / 2);
-        const ox = fm.x + fm.nx * side * (hw + sw + 2), oz = fm.z + fm.nz * side * (hw + sw + 2);
-        if (sw >= 2.4 && matKey !== 'grass' && !parkProps.some((pp) => pointInPoly(ox, oz, pp))) {
-          const fp = ss.map((sv) => lerpAt(propL, locate(e.cum, sv)));
-          edging(curbB(midPt.x, midPt.z), fp, fp.map(() => CURB), -side, 0.42, 0.016);
-          // dirt and splash-back collected along the plinth, fading out over the walk
-          const gl = offsetPolylineMiter(e.pts, side * (hw + sw - 0.42), 3);
-          bleedStrip(bat, ss.map((sv) => lerpAt(gl, locate(e.cum, sv))), ss.map(() => CURB + 0.001), -side, 0.45, 0.5, true);
-        } else if (matKey !== 'grass') {
-          bleedStrip(bat, ss.map((sv) => lerpAt(propL, locate(e.cum, sv))), ss.map(() => CURB), -side, 0.38, 0.45, true);
+      // building frontage: a raised granite plinth band along the property line. Decided every 3 m: where a
+      // park lies behind the walk there is no plinth, but a soldier course (brick walks) and a soil spill
+      if (matKey !== 'grass') {
+        const parkAt = (sv) => {
+          const f = edgeFrame(e, sv);
+          return [1.5, 4].some((o) => inPark(f.x + f.nx * side * (hw + sw + o), f.z + f.nz * side * (hw + sw + o)));
+        };
+        // resample every 3 m only where the frontage changes between park and buildings
+        const probe = [];
+        for (let sv = s0 + 1.5; sv < s1; sv += 3) probe.push(parkAt(sv));
+        let fs = ss;
+        if (probe.some((v) => v !== probe[0])) {
+          fs = [...ss];
+          for (let sv = s0 + 3; sv < s1 - 1; sv += 3) fs.push(sv);
+          fs.sort((p, q) => p - q);
+        }
+        const at = (L, sv) => lerpAt(L, locate(e.cum, sv));
+        const gl = offsetPolylineMiter(e.pts, side * (hw + sw - 0.42), 3);
+        const sbOut = offsetPolylineMiter(e.pts, side * (hw + sw - 0.2), 3);
+        for (const [i0, i1, park] of runsOf(fs, parkAt)) {
+          const sl = fs.slice(i0, i1 + 1);
+          if (!park && sw >= 2.4) {
+            const fp = sl.map((sv) => at(propL, sv));
+            edging(curbB(midPt.x, midPt.z), fp, fp.map(() => CURB), -side, 0.42, 0.016);
+            // dirt and splash-back collected along the plinth, fading out over the walk
+            bleedStrip(bat, sl.map((sv) => at(gl, sv)), sl.map(() => CURB + 0.001), -side, 0.45, 0.5, true);
+          } else {
+            if (park && matKey === 'brick' && sw >= 1.8) soldierBand(bat, sl.map((sv) => at(sbOut, sv)), sl.map((sv) => at(propL, sv)), sl.map(() => CURB + 0.001), sl);
+            bleedStrip(bat, sl.map((sv) => at(propL, sv)), sl.map(() => CURB), -side, 0.38, 0.45, true);
+          }
         }
       }
       info.strips.push({ edge: e.id, side, s0, s1, sw, hw, mat: matKey });
@@ -1059,7 +1077,7 @@ function gutterStrip(b, pts, facing, s) {
   const seam = offsetPolylineMiter(pts, facing * (GUTTER_W - 0.025), 2);
   const shade = offsetPolylineMiter(pts, facing * 0.1, 2);
   const row = (arr, off, c) => arr.map((p, i) => ({ x: p.x, y: 0.004, z: p.z, u: cum[i] / 3, v: (GUTTER_W - off) / 3, c }));
-  addRows(b, [row(out, GUTTER_W, [0.3, 0.3, 0.31, 1]), row(seam, GUTTER_W - 0.025, [0.94, 0.94, 0.93, 1]), row(shade, 0.1, [0.76, 0.75, 0.73, 1]), row(pts, 0, [0.4, 0.39, 0.38, 1])]);
+  addRows(b, [row(out, GUTTER_W, [0.3, 0.3, 0.31, 1]), row(seam, GUTTER_W - 0.025, [0.9, 0.9, 0.88, 1]), row(shade, 0.1, [0.62, 0.6, 0.58, 1]), row(pts, 0, [0.26, 0.25, 0.24, 1])]);
 }
 
 /** Painted line along the edge between s0..s1 at lateral offset; dash = [on, off]. */
@@ -1109,9 +1127,9 @@ export function edging(b, pts, ys, outward, w = 0.18, h = 0.07) {
   if (h > 0.03) {
     addWall(b, pts, ys.map((y) => y + h), ys.map((y) => y - 0.02), -outward, 1, 1);
     addWall(b, out, ys.map((y) => y + h), ys.map((y) => y - 0.02), outward, 1, 1);
-    if (b.col) for (let v = v0; v < b.pos.length / 3; v++) setCol(b, v, (v - v0) % 4 < 2 ? 0.36 : 0.72);
+    if (b.col) for (let v = v0; v < b.pos.length / 3; v++) setCol(b, v, (v - v0) % 4 < 2 ? 0.2 : 0.56);
   }
-  const lit = [1.14, 1.14, 1.11, 1];
+  const lit = [1.04, 1.04, 1.02, 1];
   addRows(b, [
     pts.map((p, i) => ({ x: p.x, y: ys[i] + h, z: p.z, u: cum[i] / TILE.granite, v: 0, c: lit })),
     out.map((p, i) => ({ x: p.x, y: ys[i] + h, z: p.z, u: cum[i] / TILE.granite, v: w / TILE.granite, c: lit })),

@@ -546,8 +546,8 @@ function makeDecalAtlas(aniso) {
         // tar sealing band over the saw cut: ragged width, glossy black core, thinner spill at the edges
         for (let i = 0; i < ol.length; i++) {
           const [x0, y0] = ol[i], [x1, y1] = ol[(i + 1) % ol.length];
-          g.strokeStyle = `rgba(24,23,24,${rng.float(0.42, 0.6)})`;
-          g.lineWidth = rng.float(8, 13);
+          g.strokeStyle = `rgba(24,23,24,${rng.float(0.32, 0.5)})`;
+          g.lineWidth = rng.float(7, 12);
           g.lineCap = 'round';
           g.beginPath();
           g.moveTo(x0 + rng.float(-1.5, 1.5), y0 + rng.float(-1.5, 1.5));
@@ -555,8 +555,8 @@ function makeDecalAtlas(aniso) {
           g.stroke();
         }
         outline(g, ol);
-        g.strokeStyle = 'rgba(14,14,15,0.82)';
-        g.lineWidth = 3.8;
+        g.strokeStyle = 'rgba(14,14,15,0.72)';
+        g.lineWidth = 3.2;
         g.stroke();
         // sand blinded into the fresh tar along the outer edge
         for (let i = 0; i < 140; i++) {
@@ -1464,7 +1464,7 @@ function injectGround(mat, opts) {
           vec4 sampledDiffuseColor = ${mapSample};
           {
             vec4 s2 = texture2D( map, mat2(0.8, -0.6, 0.6, 0.8) * vMapUv * 0.37 + 0.31 );
-            float bm = smoothstep(0.28, 0.72, texture2D(uWear, vWPos.xz / 9.0 + vec2(0.33, 0.71)).g * 0.7 + texture2D(uWear, vWPos.xz / 3.1 + vec2(0.6, 0.2)).r * 0.3);
+            float bm = smoothstep(0.32, 0.68, texture2D(uWear, vWPos.xz / 9.0 + vec2(0.33, 0.71)).b * 0.7 + texture2D(uWear, vWPos.xz / 3.1 + vec2(0.6, 0.2)).r * 0.3);
             sampledDiffuseColor = mix(sampledDiffuseColor, s2, bm);
           }
           diffuseColor *= sampledDiffuseColor;
@@ -1483,7 +1483,7 @@ function injectGround(mat, opts) {
           vec2 wq = vWPos.xz;
           float sp = texture2D(uWear, wq / 1.7 + vec2(0.41, 0.13)).b * 0.6 + texture2D(uWear, wq / 0.53 + vec2(0.8, 0.3)).r * 0.4;
           diffuseColor.rgb *= mix(1.0, 0.78, smoothstep(0.6, 0.78, sp) * step(0.4, fract(hs * 3.9)));
-          float rs = texture2D(uWear, wq / 0.9 + vec2(0.13, 0.66)).g;
+          float rs = texture2D(uWear, wq / 0.9 + vec2(0.13, 0.66)).b;
           diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.9, 0.8, 0.66), smoothstep(0.7, 0.86, rs) * step(0.78, fract(hs * 11.3)) * 0.7);
           diffuseColor.rgb *= mix(1.0, mix(0.9, 1.06, texture2D(uWear, wq / 0.37 + vec2(0.5, 0.1)).r), 1.0 - smoothstep(0.01, 0.05, length(fwidth(wq))));
           // frost-heaved slabs sit a degree or two out of level
@@ -1504,10 +1504,10 @@ function injectGround(mat, opts) {
           vec4 w3 = texture2D(uWear, wp / 5.3 + vec2(0.13, 0.57));
           vec4 w4 = texture2D(uWear, wp / 13.7 + vec2(0.71, 0.29));
           float midF = 1.0 - smoothstep(0.08, 0.5, length(fwidth(wp)));
-          diffuseColor.rgb *= mix(1.0, mix(${(1 - midVar).toFixed(3)}, ${(1 + midVar).toFixed(3)}, w3.r * 0.6 + w4.g * 0.4), midF);
+          diffuseColor.rgb *= mix(1.0, mix(${(1 - midVar).toFixed(3)}, ${(1 + midVar).toFixed(3)}, w3.r * 0.6 + w4.b * 0.4 - 0.2), midF);
           #ifdef BRICK
             // macro layer (20-60 m): sun-faded vs. weathered darker areas, so the field never reads uniform
-            diffuseColor.rgb *= mix(vec3(0.86, 0.86, 0.85), vec3(1.08, 1.04, 0.98), texture2D(uWear, wp / 29.0 + vec2(0.37, 0.11)).g);
+            diffuseColor.rgb *= mix(vec3(0.78, 0.78, 0.77), vec3(0.98, 0.95, 0.9), smoothstep(0.2, 0.8, texture2D(uWear, wp / 29.0 + vec2(0.37, 0.11)).r));
             diffuseColor.rgb *= mix(vec3(1.05, 0.98, 0.92), vec3(0.94, 0.95, 0.96), w4.r);
             diffuseColor.rgb *= mix(vec3(0.86, 0.88, 0.92), vec3(1.1, 1.03, 0.95), texture2D(uWear, wp / 7.3 + vec2(0.52, 0.18)).r) * mix(0.88, 1.08, texture2D(uWear, wp / 15.0 + vec2(0.07, 0.81)).b);
             diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.78, 0.8, 0.84) + vec3(0.03), smoothstep(0.62, 0.8, w3.b) * 0.5);
@@ -1547,20 +1547,20 @@ function injectGround(mat, opts) {
             diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * 0.7 + dry * 0.22, dmask * 0.32);
             diffuseColor.rgb *= mix(0.8, 1.08, w1.b);
             // lawn variation: yellow-green vs blue-green drifts, clover patches, mowing bands
-            diffuseColor.rgb *= mix(vec3(1.06, 1.03, 0.84), vec3(0.88, 1.0, 1.02), w4.g);
+            diffuseColor.rgb *= mix(vec3(1.06, 1.03, 0.84), vec3(0.88, 1.0, 1.02), smoothstep(0.2, 0.8, w4.b));
             diffuseColor.rgb *= mix(vec3(1.1, 1.05, 0.8), vec3(0.8, 1.0, 0.96), texture2D(uWear, wp / 47.0 + vec2(0.2, 0.6)).r);
             // large drifts (60-200 m): lusher low ground vs thinner, paler turf, so a lawn never reads as one tile
-            diffuseColor.rgb *= mix(vec3(0.84, 0.96, 0.9), vec3(1.1, 1.06, 0.92), smoothstep(0.25, 0.75, texture2D(uWear, mat2(0.6, 0.8, -0.8, 0.6) * wp / 113.0 + vec2(0.1, 0.4)).g));
-            diffuseColor.rgb *= mix(1.0, 0.8, smoothstep(0.6, 0.82, w2.g));
+            diffuseColor.rgb *= mix(vec3(0.84, 0.96, 0.9), vec3(1.1, 1.06, 0.92), smoothstep(0.25, 0.75, texture2D(uWear, mat2(0.6, 0.8, -0.8, 0.6) * wp / 113.0 + vec2(0.1, 0.4)).r));
+            diffuseColor.rgb *= mix(1.0, 0.84, smoothstep(0.6, 0.82, w2.b * 0.6 + w4.r * 0.5));
             // thin, trampled turf with bare soil showing (2-8 m blotches): rotated, non-repeating
             // coordinates and a 40-130 m gate, so the blotches never line up on the tile grid
             vec2 wr = mat2(0.8, -0.6, 0.6, 0.8) * wp;
             float bareN = texture2D(uWear, wr / 6.7 + vec2(0.4, 0.15)).b * 0.55 + texture2D(uWear, wp / 17.3 + vec2(0.2, 0.9)).r * 0.35;
-            float gate = smoothstep(0.35, 0.65, w1.g * 0.6 + texture2D(uWear, wr / 43.0 + vec2(0.7, 0.3)).b * 0.5);
+            float gate = smoothstep(0.45, 0.7, w1.r * 0.6 + texture2D(uWear, wr / 43.0 + vec2(0.7, 0.3)).b * 0.5);
             float bare = smoothstep(0.58, 0.8, bareN + dmask * 0.3) * gate;
-            diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.16, 0.12, 0.075) * mix(0.8, 1.2, w3.g), bare * 0.6);
+            diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.16, 0.12, 0.075) * mix(0.8, 1.2, w3.b), bare * 0.6);
             // weed and clover patches (1-3 m): darker blue-green or yellowed
-            float wd = texture2D(uWear, wr / 2.2 + vec2(0.15, 0.45)).g;
+            float wd = texture2D(uWear, wr / 2.2 + vec2(0.15, 0.45)).b;
             float wk = smoothstep(0.35, 0.65, texture2D(uWear, wr / 7.9 + vec2(0.62, 0.08)).r);
             diffuseColor.rgb *= mix(vec3(1.0), mix(vec3(0.84, 0.95, 0.87), vec3(1.08, 1.03, 0.78), wk), smoothstep(0.6, 0.8, wd) * midF);
             // tufts (12 cm cells): lit blade tips over dark gaps, a hue shift per clump
@@ -1584,10 +1584,11 @@ function injectGround(mat, opts) {
               }
             }
             // rolling ground (metres): +-25 cm swells every few metres, read through the lighting
-            wfbUnd = (texture2D(uWear, wp / 31.0 + vec2(0.45, 0.2)).g - 0.5) * 0.5 + (w4.r - 0.5) * 0.14;
+            wfbUnd = (texture2D(uWear, wp / 31.0 + vec2(0.45, 0.2)).r - 0.5) * 0.5 + (w4.r - 0.5) * 0.14;
           #else
             float patchM = w1.g * ${patchAmt.toFixed(2)};
-            diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * mix(0.55, 0.78, w2.r), smoothstep(0.33, 0.45, patchM));
+            // overlay / resurfacing areas: a subtle tone step (the outlined repair cuts are decals)
+            diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * mix(0.8, 0.92, w2.r), smoothstep(0.33, 0.45, patchM));
             vec4 ck;
             {
               vec2 q1 = wp / 23.0, q2 = wp / 23.0 + 0.5;
@@ -1616,7 +1617,7 @@ function injectGround(mat, opts) {
           #ifdef PAVER_SHUFFLE
           {
             // the walk has dished and settled over the years: shallow hollows that hold damp and grit
-            float dish = texture2D(uWear, wp / 2.3 + vec2(0.61, 0.27)).g * 0.6 + texture2D(uWear, wp / 0.9 + vec2(0.1, 0.5)).r * 0.4;
+            float dish = texture2D(uWear, wp / 2.3 + vec2(0.61, 0.27)).b * 0.6 + texture2D(uWear, wp / 0.9 + vec2(0.1, 0.5)).r * 0.4;
             wfbRelief += (dish - 0.5) * 0.024;
             diffuseColor.rgb *= mix(1.0, 0.84, smoothstep(0.36, 0.22, dish));
           }
@@ -1652,12 +1653,12 @@ function injectGround(mat, opts) {
             diffuseColor.rgb = mix(vec3(dot(diffuseColor.rgb, vec3(0.3, 0.59, 0.11))), diffuseColor.rgb, 0.62);
             float lat = (vMapUv.y - 4.0) * ${TILE.path.toFixed(2)};
             float wob = (texture2D(uWear, vec2(vMapUv.x * 0.06, 0.31)).r - 0.5) * 0.6;
-            float trk = exp(-pow((abs(lat + wob) - 0.78) / 0.16, 2.0));
+            float trk = exp(-pow((abs(lat + wob) - 0.78) / 0.21, 2.0));
             float ctr = exp(-pow((lat + wob * 0.5) / 0.5, 2.0));
-            float brk = smoothstep(0.25, 0.6, texture2D(uWear, wp / 3.3 + vec2(0.2, 0.8)).g);
+            float brk = smoothstep(0.3, 0.6, texture2D(uWear, wp / 3.3 + vec2(0.2, 0.8)).r);
             vec3 fines = diffuseColor.rgb / max(sampledDiffuseColor.rgb, vec3(0.02)) * texture2D(map, vMapUv, 7.0).rgb;
-            diffuseColor.rgb = mix(diffuseColor.rgb, fines * vec3(0.86, 0.84, 0.82), trk * 0.75 * brk);
-            diffuseColor.rgb = mix(diffuseColor.rgb, fines * vec3(1.08, 1.06, 1.02), ctr * 0.4);
+            diffuseColor.rgb = mix(diffuseColor.rgb, fines * vec3(0.7, 0.68, 0.66), trk * 0.9 * brk);
+            diffuseColor.rgb = mix(diffuseColor.rgb, fines * vec3(1.12, 1.1, 1.05), ctr * 0.5);
             // damp, darker hollows and scattered loose stones heaped between the tracks
             diffuseColor.rgb *= mix(1.0, 0.8, smoothstep(0.62, 0.8, texture2D(uWear, wp / 2.1 + vec2(0.7, 0.4)).b) * (0.4 + 0.6 * trk));
             wfbRelief = -trk * brk * 0.012 - ctr * 0.004;
@@ -1679,8 +1680,8 @@ function injectGround(mat, opts) {
             float gr1 = texture2D(uWear, wp / 0.41 + vec2(0.17, 0.53)).r, gr2 = texture2D(uWear, wp / 1.3 + vec2(0.61, 0.07)).b;
             diffuseColor.rgb *= mix(1.0, mix(0.82, 1.14, gr1 * 0.6 + gr2 * 0.4), gF);
             // 0.3-3 m mottling (binder-rich dark vs ravelled light areas), mip-safe out to ~40 m
-            float mot = texture2D(uWear, wp / 2.3 + vec2(0.29, 0.83)).g * 0.55 + texture2D(uWear, wp / 0.83 + vec2(0.71, 0.11)).r * 0.45;
-            diffuseColor.rgb *= mix(0.8, 1.16, smoothstep(0.2, 0.8, mot));
+            float mot = texture2D(uWear, wp / 2.3 + vec2(0.29, 0.83)).b * 0.55 + texture2D(uWear, wp / 0.83 + vec2(0.71, 0.11)).r * 0.45;
+            diffuseColor.rgb *= mix(0.66, 0.96, smoothstep(0.2, 0.8, mot));
             // coarse stone speckle (3-4 cm), resolvable to ~12 m, then its mean lift
             float fS = 1.0 - smoothstep(0.012, 0.035, pxA);
             vec2 qs = wp / 0.034;
@@ -1695,7 +1696,7 @@ function injectGround(mat, opts) {
           {
             // sorted pebbles (2-5 cm) and darker compacted / lighter loose areas at 0.5-3 m
             float pxP = length(fwidth(wp));
-            float mp = texture2D(uWear, wp / 2.9 + vec2(0.37, 0.12)).r * 0.6 + texture2D(uWear, wp / 0.7 + vec2(0.05, 0.6)).g * 0.4;
+            float mp = texture2D(uWear, wp / 2.9 + vec2(0.37, 0.12)).r * 0.6 + texture2D(uWear, wp / 0.7 + vec2(0.05, 0.6)).b * 0.4;
             diffuseColor.rgb *= mix(0.9, 1.08, smoothstep(0.2, 0.8, mp));
             float fP = 1.0 - smoothstep(0.016, 0.055, pxP);
             {
@@ -1726,7 +1727,7 @@ function injectGround(mat, opts) {
             float px = length(fwidth(wp));
             float lnear = 1.0 - smoothstep(0.014, 0.05, px);
             // fallen leaves: wind drifts plus a thin everywhere scatter
-            float drift = smoothstep(0.5, 0.8, texture2D(uWear, wp / 8.0 + vec2(0.61, 0.17)).g * 0.75 + texture2D(uWear, wp / 2.7 + vec2(0.3, 0.8)).r * 0.45);
+            float drift = smoothstep(0.6, 0.84, texture2D(uWear, wp / 8.0 + vec2(0.61, 0.17)).b * 0.75 + texture2D(uWear, wp / 2.7 + vec2(0.3, 0.8)).r * 0.45);
             float under = texture2D(uCanopy, clamp((wp - uCanopyB.xy) / uCanopyB.zw, 0.0, 1.0)).r;
             float dens = min(0.95, (${litter ? litter[0].toFixed(3) : '0.0'} + ${litter ? litter[1].toFixed(3) : '0.0'} * drift) * mix(0.3, 2.4, under) + under * 0.08);
             #ifdef USE_LANE
@@ -1737,7 +1738,7 @@ function injectGround(mat, opts) {
             vec3 acc = diffuseColor.rgb;
             float lm = 0.0;
             // leaves gather in clumps (0.5-1 m) rather than an even sprinkle
-            float clump = mix(0.35, 1.7, smoothstep(0.3, 0.72, texture2D(uWear, wp / 0.93 + vec2(0.5, 0.25)).g * 0.7 + texture2D(uWear, wp / 0.41 + vec2(0.2, 0.9)).r * 0.4));
+            float clump = mix(0.35, 1.7, smoothstep(0.42, 0.68, texture2D(uWear, wp / 0.93 + vec2(0.5, 0.25)).b * 0.6 + texture2D(uWear, wp / 0.41 + vec2(0.2, 0.9)).r * 0.4));
             if (lnear > 0.0) {
               for (int l = 0; l < 3; l++) {
                 float big = l == 2 ? 1.0 : 0.0;
@@ -1803,7 +1804,7 @@ function injectGround(mat, opts) {
         '#include <roughnessmap_fragment>',
         `${dual ? THREE.ShaderChunk.roughnessmap_fragment.replace('vec4 texelRoughness = texture2D( roughnessMap, vRoughnessMapUv );', 'vec4 texelRoughness = mix( texture2D( roughnessMap, vRoughnessMapUv ), texture2D( roughnessMap, mat2(0.8, -0.6, 0.6, 0.8) * vRoughnessMapUv * 0.37 + 0.31 ), 0.5 );') : '#include <roughnessmap_fragment>'}
         #ifdef DUAL_SAMPLE
-          roughnessFactor *= mix(0.86, 1.12, texture2D(uWear, vWPos.xz / 53.0 + vec2(0.21, 0.63)).g);
+          roughnessFactor *= mix(0.86, 1.12, smoothstep(0.2, 0.8, texture2D(uWear, vWPos.xz / 53.0 + vec2(0.21, 0.63)).b));
         #endif
         #ifdef GRASS
           // turf scatters light: no dusty-concrete sheen when looking toward the sun
@@ -1921,7 +1922,7 @@ export function createMaterials(ctx) {
   injectGround(grass, { wear, crack, wetUniform, grass: true, macroTint: [0.82, 1.12], puddles: 0.3, blend2: true, dual: true, litter: [0.004, 0.2, 0] });
   const terrain = std(grassSet, { color: new THREE.Color(0.7, 0.78, 0.62) });
   injectGround(terrain, { wear, crack, wetUniform, grass: true, macroTint: [0.7, 1.15], puddles: 0, blend2: true, dual: true });
-  const curb = new THREE.MeshStandardMaterial({ map: curbGranite, roughness: 0.72, metalness: 0, color: new THREE.Color(1.08, 1.07, 1.04), vertexColors: true });
+  const curb = new THREE.MeshStandardMaterial({ map: curbGranite, roughness: 0.72, metalness: 0, color: new THREE.Color(1.0, 0.99, 0.97), vertexColors: true });
   curb.customProgramCacheKey = () => 'wfb-curb';
   curb.onBeforeCompile = (sh) => {
     sh.fragmentShader = sh.fragmentShader
@@ -1957,7 +1958,8 @@ export function createMaterials(ctx) {
       );
   };
   // gutter pan: warm poured concrete in 1.5 m bays, a mid tone between the asphalt and the granite
-  const gutter = new THREE.MeshStandardMaterial({ map: slabTex.map, normalMap: slabTex.normal, normalScale: new THREE.Vector2(0.8, 0.8), roughness: 0.88, metalness: 0, color: new THREE.Color(0.97, 0.94, 0.89), vertexColors: true });
+  // (darker and grimier than the walk slabs, so the pan reads as its own surface a step below the curb)
+  const gutter = new THREE.MeshStandardMaterial({ map: slabTex.map, normalMap: slabTex.normal, normalScale: new THREE.Vector2(0.8, 0.8), roughness: 0.88, metalness: 0, color: new THREE.Color(0.8, 0.77, 0.72), vertexColors: true });
   injectGround(gutter, { wear, crack, wetUniform, macroTint: [0.68, 1.05], crackAmt: 0.3, patchAmt: 0, puddles: 1.0, midVar: 0.08, slabs: true, bias: -0.5, litter: [0.38, 0.62, 0.01] });
   const wall = new THREE.MeshStandardMaterial({ map: ashlar, roughness: 0.9, metalness: 0, vertexColors: true });
   const bridgeConcrete = new THREE.MeshStandardMaterial({ map: granite, color: new THREE.Color(0.9, 0.88, 0.84), roughness: 0.92 });
@@ -2020,14 +2022,14 @@ export function createMaterials(ctx) {
           float n2 = texture2D(uWear, wp / 0.9 + 0.3).b;
           float chipRaw = smoothstep(0.06, 0.3, n1 * 0.7 + n2 * 0.5 - (1.0 - vColor.a) * 0.35);
           // coarse wear (metre scale, mip-safe) survives at distance: tyre-worn, uneven paint
-          float coarse = mix(0.64, 1.0, smoothstep(0.2, 0.62, n1 - (1.0 - vColor.a) * 0.6 + texture2D(uWear, wp / 11.0 + 0.6).g * 0.3));
+          float coarse = mix(0.64, 1.0, smoothstep(0.2, 0.62, n1 - (1.0 - vColor.a) * 0.6 + (texture2D(uWear, wp / 11.0 + 0.6).b - 0.5) * 0.3));
           float chip = mix(coarse * 0.92, chipRaw * mix(0.8, 1.0, coarse), near);
           float ck = texture2D(uCrack, wp / 23.0).r;
           diffuseColor.a = cov * chip * (1.0 - ck * 0.7 * near);
           diffuseColor.rgb = vColor.rgb * mix(0.86, 1.0, n1) * mix(1.0, mix(0.84, 1.0, n2), near);
           diffuseColor.rgb *= mix(0.8, 1.0, smoothstep(0.25, 0.7, texture2D(uWear, wp / 2.7 + 0.4).b * 0.6 + n1 * 0.5));
           // tyre grime: brown-grey smears and streaks where wheels roll over the paint
-          float tg = smoothstep(0.35, 0.75, texture2D(uWear, wp / 1.6 + vec2(0.21, 0.66)).g * 0.6 + texture2D(uWear, vec2(wp.x * 0.9, wp.y * 0.25) + 0.13).r * 0.5);
+          float tg = smoothstep(0.35, 0.75, (texture2D(uWear, wp / 1.6 + vec2(0.21, 0.66)).b - 0.25) * 0.6 + texture2D(uWear, vec2(wp.x * 0.9, wp.y * 0.25) + 0.13).r * 0.5);
           diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.62, 0.6, 0.56), tg * 0.42);
         }`,
       )
@@ -2112,7 +2114,7 @@ export function createMaterials(ctx) {
           float nearW = 1.0 - smoothstep(0.03, 0.12, length(fwidth(wq)));
           float keep = mix(mix(0.6, 1.0, smoothstep(0.2, 0.6, n1)), smoothstep(0.1, 0.36, n1 * 0.7 + n2 * 0.5), nearW);
           sampledDiffuseColor.a *= keep;
-          float tg = smoothstep(0.35, 0.75, texture2D(uWear, wq / 1.6 + vec2(0.21, 0.66)).g * 0.6 + n2 * 0.5);
+          float tg = smoothstep(0.45, 0.85, texture2D(uWear, wq / 1.6 + vec2(0.21, 0.66)).b * 0.6 + n2 * 0.5);
           sampledDiffuseColor.rgb *= mix(vec3(1.0), vec3(0.6, 0.58, 0.54), tg * 0.55) * mix(0.84, 1.0, n1);
         }
       }
