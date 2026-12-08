@@ -613,7 +613,10 @@ export function liveryTexture(spec, id, K = 1) {
   // K = 2 on high tiers: crisper seams, lettering and checker bands
   const W = 1024 * K, H = 512 * K;
   const col = canvas(W, H), msk = canvas(W, H);
-  const g = col.getContext('2d'), m = msk.getContext('2d');
+  // a multi-livery type reads each canvas back once per cell: CPU-backed canvases for that (and no
+  // repeated-readback warning)
+  const rb = (spec.liveries || []).length > 1 ? { willReadFrequently: true } : undefined;
+  const g = col.getContext('2d', rb), m = msk.getContext('2d', rb);
   const L = spec.L;
   const X = (d) => (d / L) * W;
   // canvas y for (t, side): texture v = 0 at canvas bottom
