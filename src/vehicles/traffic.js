@@ -278,6 +278,22 @@ export function createTraffic(ctx, vs) {
     planNext(car);
     place(car, 0);
     car.livery = vs.pickLivery(type, car.x, car.z, car);
+    // a car beside one of the same model and colour family (in traffic or at the kerb) reads as a
+    // clone pair: it is repainted (palette types; fleet colours such as taxis stay as they are)
+    car.paintKey = pk.key;
+    for (let k = 0; k < 3 && car.paintKey[0] === 'p'; k++) {
+      let clash = false;
+      for (const o of vs.cars) {
+        if (o !== car && o.type === type && o.paintKey === car.paintKey && Math.abs(o.x - car.x) + Math.abs(o.z - car.z) < 50) {
+          clash = true;
+          break;
+        }
+      }
+      if (!clash) break;
+      const pk2 = pickPaint(r, type, [car.paintKey, ...recentPaint]);
+      for (let q = 0; q < 4; q++) car.paint[q] = pk2.paint[q];
+      car.paintKey = pk2.key;
+    }
     cars.push(car);
     return car;
   }

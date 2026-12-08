@@ -230,7 +230,8 @@ export class Fleet {
       for (const side of [-1, 1]) put(gp.tail, side, 1, size, 1.0, 0.012, 0.008, k);
     }
     if (gp.head) {
-      const k = head ? 0.5 + n * 0.9 : 0.16, size = head ? 0.6 : 0.34;
+      // (dipped lamps by day read as lit lenses, not glowing orbs: the halo grows with the dark)
+      const k = head ? 0.3 + n * 1.1 : 0.16, size = head ? 0.6 : 0.34;
       for (const side of [-1, 1]) put(gp.head, side, -1, size, 1.0, 0.94, 0.84, k);
     }
   }
