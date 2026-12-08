@@ -184,9 +184,12 @@ vec3 waveN(vec2 p, float dist, float fp) {
 	// and the fine octaves leave the mid-distance entirely (no grainy, shimmering ripples there)
 	float kd = 1.0 - smoothstep(70.0, 280.0, dist);
 	k3 *= kd; k4 *= kd; k5 *= kd; k2 *= 1.0 - 0.6 * smoothstep(150.0, 600.0, dist);
-	vec2 n = (w1 * 0.45 + w2 * 0.4 * k2) * (0.4 + 0.6 * fade) * mix(1.0, 0.62, nearF) + (w3 * 0.35 * fade * k3 + w4 * 0.24 * fade * fade * k4) * gust + w5 * 0.2 * nearF * gust * k5;
+	vec2 n = (w1 * 0.45 + w2 * 0.4 * k2) * (0.4 + 0.6 * fade) * mix(1.0, 0.8, nearF) + (w3 * 0.35 * fade * k3 + w4 * 0.24 * fade * fade * k4) * gust + w5 * 0.2 * nearF * gust * k5;
 	// far water calms toward a glossy mirror (reflections stay coherent, no glitter noise)
-	n *= uChop * mix(1.0, 0.45, vPond) * mix(0.85, 1.1, patchy) * mix(1.0, 0.32, smoothstep(25.0, 220.0, dist));
+	// wind slicks and rough cat's-paw patches over the whole swell: the even repeat breaks up into
+	// large calm and ruffled areas, as on a real river basin
+	float slick = smoothstep(0.25, 0.75, texture2D(tNoise, p * 0.0013 + vec2(0.37, 0.11) + uTime * 0.0009).a);
+	n *= uChop * mix(1.0, 0.45, vPond) * mix(0.85, 1.1, patchy) * mix(0.5, 1.25, slick) * mix(1.0, 0.32, smoothstep(25.0, 220.0, dist));
 	// rain rings: high-frequency jitter
 	n += (texture2D(tNoise, p * 1.7 + uTime * 0.7).ga - 0.5) * uRain * 0.6 * fade;
 	return normalize(vec3(n.x, 1.0, n.y));
@@ -295,8 +298,9 @@ void main() {
 	vec3 H = normalize(uSunDir + V);
 	float NdH = max(dot(N, H), 0.0);
 	// (the lobe widens and dims with the pixel footprint: a soft glitter path, never sparkle noise)
-	float shin = 1200.0 / (1.0 + fp * 120.0);
-	float spec = (pow(NdH, shin) * 60.0 * (shin / 1200.0) + pow(NdH, 180.0) * 2.4) / (1.0 + fp * 6.0);
+	// (right under the camera the lobe tightens: the path breaks into sparkles, no smeared pool)
+	float shin = 1200.0 / (1.0 + fp * 120.0) * (1.0 + 1.5 * (1.0 - smoothstep(6.0, 40.0, dist)));
+	float spec = (pow(NdH, shin) * 60.0 * (shin / 1200.0) + pow(NdH, 180.0) * 2.4 * (0.35 + 0.65 * smoothstep(8.0, 45.0, dist))) / (1.0 + fp * 6.0);
 	vec3 glitter = uSunColor * spec * (1.0 - ssrA) * step(0.0, uSunDir.y + 0.02);
 
 	vec3 col = mix(under, refl, F) + glitter;
@@ -308,10 +312,10 @@ void main() {
 	float foam = band * mix(0.35, 1.0, lap) * smoothstep(0.3, 0.85, texture2D(tNoise, vWorld.xz * 0.12 + uTime * 0.02).a * 0.7 + texture2D(tNoise, vWorld.xz * 0.04 - uTime * 0.01).r * 0.3 + band * 0.25);
 	// contact foam / wet churn where the surface meets quay walls, piles, rocks and hulls (from the
 	// depth difference, so it follows the real geometry instead of the coarse shore field)
-	float contact = (1.0 - smoothstep(0.04, 1.1 + dist * 0.009, thick)) * step(0.001, thick);
+	float contact = (1.0 - smoothstep(0.04, 1.3 + dist * 0.016, thick)) * step(0.001, thick);
 	foam = max(foam, contact * (0.45 + 0.55 * texture2D(tNoise, vWorld.xz * 0.35 + uTime * 0.05).a));
 	foam *= 1.0 - vPond * 0.6;
-	col = mix(col, (uAmbient * 1.2 + uSunColor * sunUp * 0.5) * 0.8, clamp(foam, 0.0, 1.0) * 0.6);
+	col = mix(col, (uAmbient * 1.2 + uSunColor * sunUp * 0.5) * 0.85, clamp(foam, 0.0, 1.0) * mix(0.6, 0.8, contact));
 
 	// height fog (same model as the scene)
 	{
@@ -323,12 +327,12 @@ void main() {
 		float integ = abs(k) > 1e-3 ? (1.0 - exp(-k)) / k : 1.0 - 0.5 * k;
 		float od = fogDensity * exp(-fb * h0) * fdist * integ;
 		float ff = (1.0 - exp(-od)) * (wfbFogParams.w > 0.0 ? wfbFogParams.w : 1.0);
-		float hz = 0.5 * (1.0 - exp(-max(dist - 40.0, 0.0) / 430.0)) * exp(-max(cameraPosition.y, 0.0) / 150.0) * min(fogDensity * 3000.0, 3.0);
+		float hz = 0.6 * (1.0 - exp(-max(dist - 40.0, 0.0) / 340.0)) * exp(-max(cameraPosition.y, 0.0) / 150.0) * min(fogDensity * 3000.0, 3.0);
 		ff = 1.0 - (1.0 - ff) * (1.0 - hz);
-		ff = max(ff, smoothstep(700.0, 3200.0, dist) * 0.8);
+		ff = max(ff, smoothstep(700.0, 3200.0, dist) * 0.72);
 		float fmu = max(dot(rd, wfbFogSunDir), 0.0);
-		vec3 fc = fogColor + wfbFogSunColor * (pow(fmu, 4.0) * 0.3 + pow(fmu, 32.0) * 1.2) * wfbFogParams.z;
-		col = mix(col, fc, ff);
+		vec3 fc = fogColor + wfbFogSunColor * (pow(fmu, 4.0) * 0.16 + pow(fmu, 32.0) * 1.2) * wfbFogParams.z;
+		col = mix(col, fc * mix(vec3(1.0), vec3(0.86, 0.9, 0.95), smoothstep(250.0, 1800.0, dist)), ff);
 	}
 	#ifdef SSR_DEBUG
 	col = vec3(ssrA, fract(sceneZ * 0.01), 0.0) * 2.0;
@@ -575,8 +579,8 @@ export function createWater(ctx) {
       uSunColor: { value: new THREE.Color() },
       uAmbient: { value: new THREE.Color() },
       uShoreBounds: { value: new THREE.Vector4(BOUNDS.minX, BOUNDS.minZ, BOUNDS.maxX - BOUNDS.minX, BOUNDS.maxZ - BOUNDS.minZ) },
-      uDeep: { value: new THREE.Color(0.012, 0.05, 0.065) },
-      uShallow: { value: new THREE.Color(0.05, 0.11, 0.09) },
+      uDeep: { value: new THREE.Color(0.026, 0.06, 0.078) },
+      uShallow: { value: new THREE.Color(0.06, 0.11, 0.1) },
       uRain: { value: 0 },
       uChop: { value: 0.42 },
       uProj: { value: new THREE.Matrix4() },

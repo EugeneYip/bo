@@ -603,7 +603,7 @@ void RE_Direct_Leaf( const in IncidentLight directLight, const in vec3 geometryP
     '#include <lights_fragment_maps>',
     `#include <lights_fragment_maps>
 	#if defined( USE_ENVMAP ) && defined( RE_IndirectDiffuse )
-	reflectedLight.indirectDiffuse += BRDF_Lambert( material.diffuseColor ) * ( material.diffuseColor * 1.6 + 0.3 ) * getIBLIrradiance( - geometryNormal ) * 0.62;
+	reflectedLight.indirectDiffuse += BRDF_Lambert( material.diffuseColor ) * ( material.diffuseColor * 1.6 + 0.3 ) * getIBLIrradiance( - geometryNormal ) * 0.85;
 	#endif`,
   );
 };
@@ -1103,7 +1103,17 @@ export function createVegetation(ctx) {
     const RES = 2;
     const W = Math.ceil((x1 - x0) / RES), H = Math.ceil((z1 - z0) / RES);
     const data = new Uint8Array(W * H);
-    for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) data[j * W + i] = ctx.world.surfaceAt(x0 + (i + 0.5) * RES, z0 + (j + 0.5) * RES) === 'grass' ? 255 : 0;
+    // (2x2 supersampled coverage: a trail or edge narrower than a texel stays a continuous soft
+    // line instead of point-sampled dashes of the base turf showing through)
+    const sa = ctx.world.surfaceAt;
+    for (let j = 0; j < H; j++) {
+      for (let i = 0; i < W; i++) {
+        const cx = x0 + (i + 0.5) * RES, cz = z0 + (j + 0.5) * RES;
+        let g = 0;
+        for (const [ox, oz] of [[-0.5, -0.5], [0.5, -0.5], [-0.5, 0.5], [0.5, 0.5]]) if (sa(cx + ox, cz + oz) === 'grass') g++;
+        data[j * W + i] = Math.round((g / 4) * 255);
+      }
+    }
     lawnMask = new THREE.DataTexture(data, W, H, THREE.RedFormat, THREE.UnsignedByteType);
     lawnMask.magFilter = lawnMask.minFilter = THREE.LinearFilter;
     lawnMask.needsUpdate = true;
@@ -1345,7 +1355,7 @@ const LITTER = ['#c8641e', '#9c3b1a', '#d9a52a', '#7a4a26', '#b8481f', '#a8561c'
           grassIM.setMatrixAt(gi, _m);
           // patchy turf: drier straw clumps in sunny patches, lush deep green in others
           const dry = hash2(cx * 7 + i, cz * 3, 16), patch = hash2(Math.floor(x / 5), Math.floor(z / 5), 21);
-          const d2 = dry * (0.45 + patch * 0.75);
+          const d2 = dry * (0.25 + patch * 0.45);
           grassIM.setColorAt(gi, col.setRGB(0.5 + d2 * 0.42, 0.6 + d2 * 0.14 + (1 - patch) * 0.06, 0.4 + d2 * 0.06));
           gi++;
         }
