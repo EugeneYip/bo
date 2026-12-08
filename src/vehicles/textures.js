@@ -784,8 +784,10 @@ export function liveryTexture(spec, id, K = 1) {
   } else if (spec.livery === 'parcel') {
     band(spec.box.d0, L, 0.14, 0.2, '#1d4f9c', false);
     band(spec.box.d0, L, 0.2, 0.225, '#f08a12', false);
-    text('SWIFT PARCEL', (spec.box.d0 + L) / 2, 0.5, 80, '#1d4f9c', { maxW: 640 });
-    text('NEXT-DAY ACROSS NEW ENGLAND', (spec.box.d0 + L) / 2, 0.33, 26, '#2a2c30', { weight: 700, maxW: 520 });
+    // lettering kept on the flat box side (t 0.46+ turns over the roof edge, where it smeared) and
+    // sized to fit its width at the natural letter shape, so maxWidth never squeezes it
+    text('SWIFT PARCEL', (spec.box.d0 + L) / 2, 0.37, 66, '#1d4f9c', { maxW: 900 });
+    text('NEXT-DAY ACROSS NEW ENGLAND', (spec.box.d0 + L) / 2, 0.285, 20, '#2a2c30', { weight: 700, maxW: 900 });
     band(0, spec.box.d0 - 0.05, T.side - 0.02, 0.2, '#1d4f9c', false);
   } else if (spec.livery === 'duck') {
     band(0, L, T.rockerIn, 0.2, '#1b5fa8', false);

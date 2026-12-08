@@ -1250,7 +1250,7 @@ function buildLod1(spec, wins, coarse = false) {
   // wheels: dark cylinders with a lighter hub face
   for (let i = 0; i < spec.axles.length; i++) {
     for (const side of [-1, 1]) {
-      const cyl = new THREE.CylinderGeometry(spec.wheelR, spec.wheelR, spec.wheelW, coarse ? 7 : 10, 1, false);
+      const cyl = new THREE.CylinderGeometry(spec.wheelR, spec.wheelR, spec.wheelW, coarse ? 8 : 16, 1, false);
       cyl.rotateZ(Math.PI / 2);
       _m.makeTranslation(side * (spec.track / 2), spec.wheelR, spec.axles[i] - hz);
       geo.add(cyl, { matrix: _m, color: [0.035, 0.035, 0.038] });
@@ -1264,9 +1264,9 @@ function buildLod1(spec, wins, coarse = false) {
         disc.dispose();
         continue;
       }
-      const lip = new THREE.RingGeometry(spec.wheelR * 0.58, spec.wheelR * 0.7, 10, 1);
+      const lip = new THREE.RingGeometry(spec.wheelR * 0.58, spec.wheelR * 0.7, 16, 1);
       geo.add(lip, { matrix: _m, color: [0.72, 0.73, 0.75] });
-      const field = new THREE.RingGeometry(spec.wheelR * 0.16, spec.wheelR * 0.58, 10, 1);
+      const field = new THREE.RingGeometry(spec.wheelR * 0.16, spec.wheelR * 0.58, 16, 1);
       geo.add(field, { matrix: _m, color: [0.36, 0.37, 0.39] });
       const hub = new THREE.CircleGeometry(spec.wheelR * 0.16, 6);
       geo.add(hub, { matrix: _m, color: [0.1, 0.1, 0.11] });

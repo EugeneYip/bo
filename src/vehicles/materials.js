@@ -65,7 +65,7 @@ vec3 vehCity(vec3 R, float w, vec3 sky, vec3 hor, vec3 bld, vec3 gnd) {
   float win = smoothstep(0.35, 0.5, fract(y * 17.0)) * (1.0 - smoothstep(0.82, 0.95, fract(y * 17.0)));
   win *= smoothstep(0.2, 0.32, fract(az * 29.0 * 5.0)) * (1.0 - smoothstep(0.7, 0.82, fract(az * 29.0 * 5.0)));
   vec3 fac = bld * (0.65 + 0.7 * vcHash(f1 + 9.0));
-  fac = mix(fac, hor * 0.75, win * (1.0 - min(1.0, w * 12.0)) * 0.45);
+  fac = mix(fac, hor * 0.8, win * (1.0 - min(1.0, w * 12.0)) * 0.55);
   c = mix(c, bld * (1.1 + 0.5 * vcHash(f2 + 29.0)), b2 * 0.75);
   c = mix(c, fac, b1);
   // the street: a sharp dark edge at the horizon (the line a lacquered door is read by)
@@ -175,7 +175,7 @@ material.clearcoatF0 = vec3(0.065);
     ccGnd *= min(1.0, ccHl * 0.18 / max(dot(ccGnd, CCL), 1e-4));
     vec3 ccHor = mix(uGlassHor, ccSky, 0.5) * 1.05;
     vec3 ccBld = uGlassHor * vec3(0.3, 0.29, 0.28);
-    clearcoatRadiance = vehCity(ccR, 0.006 + ccRo * 0.45, ccSky, ccHor, ccBld, ccGnd) * envMapIntensity * 1.5;
+    clearcoatRadiance = vehCity(ccR, 0.006 + ccRo * 0.45, ccSky, ccHor, ccBld, ccGnd) * envMapIntensity * 1.75;
     // at extreme grazing (a hood seen from eye height) the Fresnel rise would wash the whole panel
     // out to the sky colour; held back there so the paint colour still carries the panel
     float ccNV = clamp(dot(geometryClearcoatNormal, geometryViewDir), 0.0, 1.0);
@@ -274,7 +274,7 @@ if (vFade > 0.001 && fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.067110
   float k = 0.0;
   // by day an unlit headlamp still shows a little reflector sparkle; the DRL strip is always on
   if (band < 0.5) k = 0.22 + head * 2.2;
-  else if (band < 1.5) k = 1.35;
+  else if (band < 1.5) k = 1.0;
   else if (band < 2.5) k = myInd * 6.0;
   // tail lamps are dark red lenses by day: they light with the headlamps, or as brake lamps
   // tail and brake read apart: a dim running glow, the brake well above it (kept below the tone

@@ -183,13 +183,16 @@ export function createParked(ctx, vs) {
         let s = s0 + rng.float(0, 4);
         let seg = 1;
         prev = [];
+        // slots are spaced centre to centre by both cars' half lengths, so a long truck after a short
+        // car keeps the same bumper gap (spacing by the current car alone jammed them together)
+        let nextType = null;
         while (s < s1) {
           while (seg < pts.length - 1 && cum[seg] < s) seg++;
           const a = pts[seg - 1], b = pts[seg];
           const sl = cum[seg] - cum[seg - 1] || 1;
           const u = (s - cum[seg - 1]) / sl;
           const tx = (b.x - a.x) / sl, tz = (b.z - a.z) / sl;
-          const type = pickType();
+          const type = nextType || pickType();
           const L = TYPES[type].L;
           // a hand's width (16-26 cm) between the kerb face and the widest point of the body, so the
           // tyres never look jammed into the granite
@@ -215,7 +218,8 @@ export function createParked(ctx, vs) {
             const yaw = Math.atan2(-tx * heading, -tz * heading) + (rng.bool(0.15) ? rng.float(-0.045, 0.045) : rng.float(-0.02, 0.02));
             addSlot(x, z, yaw, type);
           }
-          s += L + (oneSide ? rng.float(0.5, 2.4) : rng.float(0.6, 4.4)) + (rng.bool(oneSide ? 0.06 : 0.14) ? rng.float(4, 12) : 0);
+          nextType = pickType();
+          s += (L + TYPES[nextType].L) / 2 + (oneSide ? rng.float(0.6, 2.4) : rng.float(0.8, 4.4)) + (rng.bool(oneSide ? 0.06 : 0.14) ? rng.float(4, 12) : 0);
         }
       }
     }

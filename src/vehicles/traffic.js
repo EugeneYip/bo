@@ -766,13 +766,15 @@ export function createTraffic(ctx, vs) {
     const el = ctx.sky ? ctx.sky.sunElevation : 45;
     const w = ctx.weather;
     const dull = w && w.current && w.current !== 'clear' ? 1 : 0;
-    const share = 0.24 + dull * 0.4 + (el < 22 ? 0.18 : 0);
+    // by day only a few drivers run dipped headlamps (more in dull weather and low sun); the rest show
+    // their daytime running lamps
+    const share = 0.07 + dull * 0.35 + (el < 12 ? 0.15 : 0);
     const head = el < (car.lampEl ?? 5) || (w?.wetness || 0) > 0.6 || (car.dayLamp ?? 1) < share ? 1 : 0;
     // brake lamps: on the pedal while slowing, and held while stopped or creeping in a queue
     // a few drivers ease off the pedal (parking brake) once they have sat at a light for a while
     if (car.v > 0.15) car.stopAt = -1;
     else if (!(car.stopAt >= 0)) car.stopAt = time;
-    const eased = car.v <= 0.15 && car.stopAt >= 0 && time - car.stopAt > 2.2 && ((car.dayLamp ?? 0.5) * 9.73) % 1 < 0.33;
+    const eased = car.v <= 0.15 && car.stopAt >= 0 && time - car.stopAt > 1.2 && ((car.dayLamp ?? 0.5) * 9.73) % 1 < 0.45;
     const brake = car.acc < -0.45 || (car.v < 1.2 && !eased) ? 1 : 0;
     const blinkOn = (time * 1.6 + car.blink) % 1 < 0.5;
     const ind = car.indicator && blinkOn ? car.indicator : 0;

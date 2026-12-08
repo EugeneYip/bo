@@ -656,7 +656,7 @@ export function createVehicles(ctx) {
       for (const c of _near) if (c === vs.current || k0++ < lod0N) c.lod = 0;
       if (vs.current) vs.current.lod = 0;
       for (const c of vis) {
-        c.wheelLo = c !== vs.current && c._d > 13;
+        c.wheelLo = c !== vs.current && c._d > 17;
         fleet.draw(c);
       }
       fleet.end();
