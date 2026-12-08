@@ -74,7 +74,7 @@ const FOG_FRAGMENT = /* glsl */ `
 			// layer of the skyline sits paler again instead of all of it in one uniform wash); it thins
 			// with height, so tower tops stand clearer than their bases
 			float fogHd = max( length( vFogOffset ) - 40.0, 0.0 );
-			float fogHz = ( 0.36 * ( 1.0 - exp( - fogHd / 260.0 ) ) + 0.42 * ( 1.0 - exp( - fogHd / 1600.0 ) ) ) * exp( - max( cameraPosition.y + vFogOffset.y * 0.5, 0.0 ) / 150.0 );
+			float fogHz = ( 0.27 * ( 1.0 - exp( - fogHd / 260.0 ) ) + 0.46 * ( 1.0 - exp( - fogHd / 1600.0 ) ) ) * exp( - max( cameraPosition.y + vFogOffset.y * 0.5, 0.0 ) / 150.0 );
 			fogFactor = 1.0 - ( 1.0 - fogFactor ) * ( 1.0 - fogHz * min( fogDensity * 3000.0, 3.0 ) );
 		#else
 			float fogFactor = smoothstep( fogNear, fogFar, fogDist );

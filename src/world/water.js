@@ -334,7 +334,7 @@ void main() {
 		float od = fogDensity * exp(-fb * h0) * fdist * integ;
 		float ff = (1.0 - exp(-od)) * (wfbFogParams.w > 0.0 ? wfbFogParams.w : 1.0);
 		float hd = max(dist - 40.0, 0.0);
-		float hz = (0.36 * (1.0 - exp(-hd / 260.0)) + 0.42 * (1.0 - exp(-hd / 1600.0))) * exp(-max(cameraPosition.y, 0.0) / 150.0) * min(fogDensity * 3000.0, 3.0);
+		float hz = (0.27 * (1.0 - exp(-hd / 260.0)) + 0.46 * (1.0 - exp(-hd / 1600.0))) * exp(-max(cameraPosition.y, 0.0) / 150.0) * min(fogDensity * 3000.0, 3.0);
 		ff = 1.0 - (1.0 - ff) * (1.0 - hz);
 		ff = max(ff, smoothstep(700.0, 3200.0, dist) * 0.62);
 		ff *= 1.0 - 0.75 * F * ssrA;
