@@ -99,7 +99,7 @@ vec3 horizonFog(vec3 dir) {
 	// with unshadowed sunlight and flattened the sun shadows
 	return uHorizon + uHorizonSun * (pow(mu, 4.0) * 0.08);
 	#else
-	return uHorizon + uHorizonSun * (pow(mu, 4.0) * 0.3 + pow(mu, 32.0) * 1.2);
+	return uHorizon + uHorizonSun * (pow(mu, 4.0) * 0.16 + pow(mu, 32.0) * 1.2);
 	#endif
 }
 
@@ -174,15 +174,21 @@ float cuFair = 0.0; // 1 when the soft model draws fair-weather clouds (fewer, d
 vec4 cumulus(vec3 dir, float cosSun, vec2 p, float fw) {
 	if (dir.y <= 0.0) return vec4(0.0);
 	// clouds bank up a little toward the horizon (long sight lines through the layer)
-	float lo = 1.0 - uCloudCover - 0.04 * (1.0 - smoothstep(0.03, 0.32, dir.y)) + cuFair * (0.07 + 0.2 * smoothstep(0.12, 0.5, dir.y));
+	float lo = 1.0 - uCloudCover - 0.04 * (1.0 - smoothstep(0.03, 0.32, dir.y)) + cuFair * (0.11 + 0.2 * smoothstep(0.12, 0.5, dir.y));
 	vec2 pw = cloudWarp(p);
 	float cov = cloudCover(pw) + 0.06;
 	// puffs swell where the coverage gathers them and stay weak in the clear patches (no scraps)
 	float hm = 0.4 + 0.6 * smoothstep(-0.19, 0.26, cov);
-	float b = cov + cloudHeads(pw) * hm;
+	// fair weather: the coverage gathers the clouds into fields (more, bigger clouds where it is
+	// high, fewer lone puffs out in the clear sky)
+	float fld = cuFair * 0.1 * smoothstep(0.0, 0.25, cov);
+	float b = cov + cloudHeads(pw) * hm + fld;
 	float w = smoothstep(lo - 0.06, lo + 0.02, b);
 	if (w <= 0.0) return vec4(0.0);
-	float n = b + cloudSoft(p * 6.0, fw * 6.0) * 0.42 * w;
+	float det = cloudSoft(p * 6.0, fw * 6.0);
+	// (fair weather: the detail frays the margins only, it never eats holes into a cloud's body)
+	det *= mix(1.0, det > 0.0 ? 1.0 : 1.0 - smoothstep(lo + 0.04, lo + 0.22, b), cuFair);
+	float n = b + det * 0.42 * w;
 	// soft margin, never narrower than the pixel footprint (no torn or noisy edges)
 	float ew = min(fw * 8.0, 0.1) + 0.032 + uOvercast * 0.5;
 	float d = smoothstep(lo - 0.01, lo + ew, n);
@@ -194,7 +200,7 @@ vec4 cumulus(vec3 dir, float cosSun, vec2 p, float fw) {
 	for (int i = 1; i <= 4; i++) {
 		float fi = float(i);
 		float t = 0.025 * fi + 0.01 * fi * fi;
-		od += max(cov + cloudHeads(pw + sdir * t) * hm - lo, 0.0) * (t - tPrev);
+		od += max(cov + cloudHeads(pw + sdir * t) * hm + fld - lo, 0.0) * (t - tPrev);
 		tPrev = t;
 	}
 	float Ls = exp(-od * 40.0 * uCloudDensity) * (1.0 - uOvercast * 0.6);
@@ -434,7 +440,7 @@ void main() {
 	// low sun): lift it toward a moderately saturated sky blue, more so as the sun gets low
 	float lowSunZ = (1.0 - smoothstep(0.08, 0.55, uSunDir.y)) * (1.0 - uNight);
 	float zl = dot(col, vec3(0.2126, 0.7152, 0.0722));
-	float zk = (0.28 + 0.27 * lowSunZ) * smoothstep(0.04, 0.7, up) * (1.0 - uNight) * (1.0 - uOvercast);
+	float zk = (0.28 + 0.27 * lowSunZ) * smoothstep(0.03, 0.55, up) * (1.0 - uNight) * (1.0 - uOvercast);
 	#ifdef ENV_MODE
 	// (the lighting capture only takes the cleaner hue, not the lift: a brighter dome would flood
 	// the shade with fill and wash the sun shadows out)
@@ -458,7 +464,7 @@ void main() {
 	}
 	#ifndef ENV_MODE
 	// sunset bands: a warm wash over the sun-side sky and a deeper orange band just above the horizon
-	col += uHorizonSun * (0.16 * sunSide * sunSide * pow(1.0 - up, 1.5) + 0.45 * sunSide * sunSide * sunSide * exp(-up * 10.0)) * lowSunZ;
+	col += uHorizonSun * (0.08 * sunSide * sunSide * pow(1.0 - up, 1.5) + 0.45 * sunSide * sunSide * sunSide * exp(-up * 10.0)) * lowSunZ;
 	#endif
 
 	#ifndef ENV_MODE
@@ -474,7 +480,7 @@ void main() {
 	float lowG = 1.0 - smoothstep(0.05, 0.35, uSunDir.y);
 	col += uSunDisc * (0.0009 + 0.0026 * lowG) * exp(-sd * 34.0) * (1.0 - uOvercast);
 	// soft halo: the sky brightens broadly around the sun (forward scattering by haze)
-	col += uSunDisc * ((0.0012 + 0.0016 * lowG) * exp(-sd * 13.0) + 0.00025 * exp(-sd * 4.5)) * (1.0 - uOvercast * 0.7);
+	col += uSunDisc * ((0.0012 + 0.0016 * lowG) * exp(-sd * 13.0) + 0.00012 * exp(-sd * 4.5)) * (1.0 - uOvercast * 0.7);
 	// stars
 	if (uStars > 0.001 && dir.y > 0.0) col += stars(dir) * uStars * smoothstep(0.0, 0.25, dir.y);
 	// moon disc

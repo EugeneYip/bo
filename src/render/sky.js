@@ -539,7 +539,7 @@ export function createSky(ctx) {
         if (isLandmarks) return applyCaster(o, 'all');
         // car bodies are instanced but big: they keep their shadow past the first cascade
         // (parked rows down the avenue must not float beyond ~30 m)
-        if (top.name === 'vehicles' && o.isInstancedMesh) return applyCaster(o, 'cascades');
+        if (top.name === 'vehicles' && o.isInstancedMesh) return applyCaster(o, DBG.has('carnear') ? 'near' : 'cascades'); // (?skydbg=carnear: perf A/B)
         if (o.isInstancedMesh) return applyCaster(o, 'near');
         if (o.isBatchedMesh) return applyCaster(o, 'cascades');
         if (!o.geometry.boundingSphere) o.geometry.computeBoundingSphere();
