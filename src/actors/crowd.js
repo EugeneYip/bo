@@ -92,7 +92,7 @@ export function createCrowdRenderer(scene, lib, maxRows, opts = {}) {
       void main() {
         vP = position.xz * 2.0;
         vec4 mv = modelViewMatrix * instanceMatrix * vec4(position, 1.0);
-        vA = aAlpha * (1.0 - smoothstep(32.0, 60.0, -mv.z));
+        vA = aAlpha * (1.0 - smoothstep(45.0, 85.0, -mv.z));
         gl_Position = projectionMatrix * mv;
       }`,
     fragmentShader: /* glsl */ `
@@ -132,6 +132,10 @@ export function createCrowdRenderer(scene, lib, maxRows, opts = {}) {
       for (const m of all) m.n = 0;
       nb = 0;
     },
+    /** Main-pass triangles of one person drawn at `lod` (for the crowd's triangle budget). */
+    cost(body, head, lod) {
+      return bodyMeshes[body][lod].tris + (lod < 2 ? headMeshes[head][lod] : farHeads[lib.heads[head].far]).tris;
+    },
     add(row, body, head, lod) {
       const b = bodyMeshes[body][lod];
       b.rows[b.n++] = row;
@@ -147,8 +151,8 @@ export function createCrowdRenderer(scene, lib, maxRows, opts = {}) {
       blobs.setMatrixAt(nb++, _bm);
     },
     /** Pad under one foot (ground position x/z, foot `lift` in meters above its resting height). */
-    foot(x, y, z, heading, lift, scale = 1) {
-      const a = 0.85 * (1 - Math.min(1, Math.max(0, lift) / 0.13));
+    foot(x, y, z, heading, lift, scale = 1, peak = 0.85) {
+      const a = peak * (1 - Math.min(1, Math.max(0, lift) / 0.13));
       if (a > 0.03) this.blob(x, y, z, heading, 0.15 * scale, 0.31 * scale, a);
     },
     end(rowsUsed) {

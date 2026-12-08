@@ -5,7 +5,7 @@ import { B, NB, PARENT } from './skeleton.js';
 // Palette regions (per-instance colors) and material ids shared by geometry generation and shaders.
 export const REGION = { SKIN: 0, HAIR: 1, TOP: 2, TOP2: 3, BOTTOM: 4, SHOES: 5, SOLE: 6, ACC: 7, IRIS: 8, LEG: 9, BLACK: 10, WHITE: 11, METAL: 12, SCREEN: 13 };
 export const NPAL = 10; // palette entries stored per instance (regions 0..9)
-export const MAT = { SKIN: 0, FACE: 1, HAIR: 2, EYE: 3, COTTON: 4, DENIM: 5, WOOL: 6, NYLON: 7, LEATHER: 8, RUBBER: 9, KNIT: 10, JACKET: 11, CANVAS: 12, PLASTIC: 13, METAL: 14, PAPER: 15, FACEFAR: 16 };
+export const MAT = { SKIN: 0, FACE: 1, HAIR: 2, EYE: 3, COTTON: 4, DENIM: 5, WOOL: 6, NYLON: 7, LEATHER: 8, RUBBER: 9, KNIT: 10, JACKET: 11, CANVAS: 12, PLASTIC: 13, METAL: 14, PAPER: 15, FACEFAR: 16, RIB: 17 };
 // Optional sub-parts toggled per instance (bit = 1 << (opt - 1)).
 export const OPT = { SCARF: 1, BEARD: 2, GLASSES: 3, BACKPACK: 4, BAG: 5, CAMERA: 6, CUP: 7, PHONE: 8, SHOPBAG: 9, BRIEFCASE: 10, POMPOM: 11, EARBUDS: 12 };
 
