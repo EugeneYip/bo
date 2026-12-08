@@ -18,6 +18,8 @@ export function createSkyUniforms(noiseTex, lutTex) {
     uTime: { value: 0 },
     uCloudCover: { value: 0.36 },
     uCloudDensity: { value: 1 },
+    uCloudSteps: { value: 12 },
+    uCloudModel: { value: 0 },
     uCirrus: { value: 0.55 },
     uCloudSun: { value: new THREE.Color(1, 1, 1) },
     uCloudAmb: { value: new THREE.Color(0.5, 0.6, 0.8) },
@@ -167,10 +169,12 @@ float cloudCover(vec2 pw) {
 float cloudHeads(vec2 pw) {
 	return puffs(CR2 * pw * 1.5 + 0.13) * 0.6 + puffs(CR3 * pw * 4.0 + 0.42) * 0.15;
 }
+uniform float uCloudModel;
+float cuFair = 0.0; // 1 when the soft model draws fair-weather clouds (fewer, darker-based)
 vec4 cumulus(vec3 dir, float cosSun, vec2 p, float fw) {
 	if (dir.y <= 0.0) return vec4(0.0);
 	// clouds bank up a little toward the horizon (long sight lines through the layer)
-	float lo = 1.0 - uCloudCover - 0.04 * (1.0 - smoothstep(0.03, 0.32, dir.y));
+	float lo = 1.0 - uCloudCover - 0.04 * (1.0 - smoothstep(0.03, 0.32, dir.y)) + cuFair * (0.07 + 0.2 * smoothstep(0.12, 0.5, dir.y));
 	vec2 pw = cloudWarp(p);
 	float cov = cloudCover(pw) + 0.06;
 	// puffs swell where the coverage gathers them and stay weak in the clear patches (no scraps)
@@ -196,7 +200,7 @@ vec4 cumulus(vec3 dir, float cosSun, vec2 p, float fw) {
 	float Ls = exp(-od * 40.0 * uCloudDensity) * (1.0 - uOvercast * 0.6);
 	float T = max(n - lo, 0.0);
 	// transmittance up through the cloud to its sunlit top: thin parts glow, thick cores go grey
-	float baseT = exp(-T * 9.0 * uCloudDensity);
+	float baseT = exp(-T * (9.0 + 5.0 * cuFair) * uCloudDensity);
 	// overhead we see the bases, toward the horizon the flanks (lit on the side facing the sun;
 	// looking away from the sun, the visible face is the sunlit one)
 	float below = smoothstep(0.1, 0.55, dir.y);
@@ -205,9 +209,162 @@ vec4 cumulus(vec3 dir, float cosSun, vec2 p, float fw) {
 	// silver lining: thin margins glow when the sun is behind the cloud
 	float silver = (pow(max(cosSun, 0.0), 6.0) * 1.2 + pow(max(cosSun, 0.0), 40.0) * 3.0) * exp(-T * 16.0);
 	vec3 col = uCloudAmb * (0.6 + 0.4 * baseT) + uCloudSun * (sunTerm * 0.95 + silver);
+	// fair weather: tops kept out of the tone curve's shoulder so the grey bases and shaded flanks read
+	col = mix(col, uCloudAmb * (0.4 + 0.4 * baseT) + uCloudSun * 0.62 * (sunTerm * (0.45 + 0.55 * baseT) + silver), cuFair);
 	// distant clouds sink into the horizon haze above the treeline
 	col = mix(col, horizonFog(dir), (1.0 - smoothstep(0.02, 0.3, dir.y)) * 0.65);
-	float a = d * smoothstep(0.02, 0.2, dir.y);
+	// fair weather keeps its clouds low over the skyline: overhead only thin, faded scraps
+	float a = d * smoothstep(0.02, 0.2, dir.y) * (1.0 - cuFair * 0.6 * smoothstep(0.2, 0.5, dir.y));
+	return vec4(col * a, a);
+}
+
+// ---- fair-weather cumulus as a 2.5D height field marched through a slab (flat bases, heaped
+// tops, real self-shadowing). Each heap is a union of sphere caps at three scales (big heaps,
+// a second rotated lattice that breaks the grid, small turrets on top): where caps meet the
+// surface creases, so billows read with shadowed crevices instead of one smooth cotton ball.
+// Coordinates: p = horizontal position in units of the cloud-base altitude, q = p * CU_F0 (the
+// pattern space), s = 0..1 through the slab.
+const float CU_C = 0.12;   // projection offset (bounded distance at the horizon)
+const float CU_TH = 0.5;   // slab thickness relative to the base altitude
+const float CU_F0 = 1.0;   // pattern scale
+const float CU_HS = 1.5 / (CU_F0 * CU_TH); // cap height (q units) -> slab fraction
+uniform float uCloudSteps;
+float cuThin = 0.0;        // per-pixel thinning of the field (clearer sky overhead)
+// union of jittered sphere caps: height of the tallest cap over x (cell units)
+float sphLat(vec2 x, float rad, float j, float rv) {
+	vec2 i = floor(x), f = fract(x);
+	float m = 0.0;
+	for (int y = -1; y <= 1; y++) {
+		for (int xx = -1; xx <= 1; xx++) {
+			vec2 o = vec2(float(xx), float(y));
+			vec2 h = hash22(i + o);
+			vec2 r = o + 0.5 - j * 0.5 + h * j - f;
+			float R = rad * (1.0 - rv + rv * h.y);
+			m = max(m, R * R - dot(r, r));
+		}
+	}
+	return sqrt(max(m, 0.0));
+}
+// coverage drive of the heaps at a warped position
+float cuK(vec2 w) {
+	return (cloudCover(w) + 0.06 + uCloudCover - 0.66 - cuThin) / 0.22;
+}
+// heap height (slab fraction) at warped position w for coverage drive k (0 in clear sky). The
+// heaps switch on quickly with coverage: whole clouds or none, never a scatter of tiny pebbles.
+float cuSph(vec2 w, float k) {
+	k = clamp(k * 3.0, 0.0, 1.0);
+	if (k <= 0.0) return 0.0;
+	float hb = sphLat(CR2 * w * 1.5 + 0.13, 0.7 * k, 0.8, 0.5) * (1.0 / 1.5);
+	hb = max(hb, sphLat(CR1 * w * 2.3 + vec2(0.71, 0.29), 0.6 * k, 0.8, 0.6) * (0.85 / 2.3));
+	if (hb > 0.0) hb = max(hb, hb * 0.8 + sphLat(CR3 * w * 4.0 + 0.42, 0.5 * min(hb * 8.0, 1.0), 0.9, 0.5) * 0.25);
+	return hb * CU_HS;
+}
+float cuField(vec2 q) {
+	vec2 w = cloudWarp(q);
+	return cuSph(w, cuK(w));
+}
+vec2 cuDq, cuOff;
+// heap height along the current ray at slab fraction s
+float cuRay(float s) {
+	return cuField(cuDq * (1.0 + CU_TH * s) + cuOff);
+}
+float cuHG(float c, float g) {
+	return (1.0 - g * g) / pow(1.0 + g * g - 2.0 * g * c, 1.5);
+}
+vec4 cumulus3(vec3 dir, float cosSun, vec2 dp, vec2 off, float fw) {
+	if (dir.y <= 0.0) return vec4(0.0);
+	vec2 dq = dp * CU_F0;
+	// fewer heaps high overhead: the clouds bank toward the horizon, the top of the frame stays
+	// open blue (no single huge blob above the camera)
+	cuThin = 0.2 * smoothstep(0.16, 0.6, dir.y);
+	// the low-frequency coverage at five points through the slab: rays that pass well clear of
+	// every formation skip the march
+	cuDq = dq;
+	cuOff = off;
+	float kMax = -1e3;
+	for (int c = 0; c < 5; c++) kMax = max(kMax, cuK(cloudWarp(dq * (1.0 + CU_TH * float(c) * 0.25) + off)));
+	if (kMax < -0.9) return vec4(0.0);
+	#ifdef ENV_MODE
+	float N = 8.0;
+	#else
+	// more steps low in the sky, where a ray crosses the slab over a long horizontal run
+	float N = floor(uCloudSteps * (1.0 + 1.0 * (1.0 - smoothstep(0.08, 0.45, dir.y))));
+	#endif
+	// march up through the slab to the first crossing (bracketed, then refined by secant steps)
+	float sa = -1.0, da = -1.0, sb = 0.0, db = 0.0;
+	float dPrev = -1.0, sPrev = 0.0, pen = -1.0, sPen = 0.0;
+	bool hit = false;
+	for (int i = 0; i <= 32; i++) {
+		if (float(i) > N) break;
+		float s = float(i) / N;
+		float f = cuRay(s);
+		float d = f - s;
+		if (f > 0.0 && d > pen) { pen = d; sPen = s; }
+		if (d > 0.0) {
+			if (i > 0) { sa = sPrev; da = dPrev; }
+			sb = s; db = d; hit = true;
+			break;
+		}
+		dPrev = d; sPrev = s;
+	}
+	if (!hit && pen < -0.2) return vec4(0.0);
+	float sh = sPen;
+	if (hit) {
+		// how deep the ray goes in just past the crossing: solid interior vs a grazed rim
+		float sIn = min(sb + 1.2 / N, 1.0);
+		float dIn = cuRay(sIn) - sIn;
+		pen = max(db, dIn);
+		if (sa < 0.0) sh = 0.0; // entered through the flat base
+		else {
+			for (int r = 0; r < 3; r++) {
+				float sm = sa + (sb - sa) * clamp(-da / max(db - da, 1e-5), 0.1, 0.9);
+				float dm = cuRay(sm) - sm;
+				if (dm > 0.0) { sb = sm; db = dm; } else { sa = sm; da = dm; }
+			}
+			sh = sa + (sb - sa) * clamp(-da / max(db - da, 1e-5), 0.0, 1.0);
+		}
+	}
+	vec2 q = dq * (1.0 + CU_TH * sh) + off;
+	vec2 wq = cloudWarp(q);
+	float kq = cuK(wq);
+	// fine billow detail: bumps the surface normal and frays the silhouette
+	float det = cloudSoft(q * 6.0, fw * CU_F0 * 6.0);
+	// surface normal of the heap (finite differences over p), or straight down on the base
+	vec3 nrm = vec3(0.0, -1.0, 0.0);
+	if (sh > 0.001) {
+		const float dd = 0.01;
+		vec2 ox = vec2(dd * CU_F0, 0.0), oz = vec2(0.0, dd * CU_F0);
+		float h0 = cuSph(wq, kq) + det * 0.08;
+		float hx = cuSph(wq + ox, kq) + cloudSoft((q + ox) * 6.0, fw * CU_F0 * 6.0) * 0.08;
+		float hz = cuSph(wq + oz, kq) + cloudSoft((q + oz) * 6.0, fw * CU_F0 * 6.0) * 0.08;
+		nrm = normalize(vec3(-(hx - h0) / dd, 1.0 / CU_TH, -(hz - h0) / dd));
+	}
+	float wrapL = clamp((dot(nrm, uSunDir) + 0.3) / 1.3, 0.0, 1.0);
+	// light march toward the sun through neighbouring heaps (self-shadowing, dark crevices)
+	vec2 sxz = normalize(uSunDir.xz + 1e-5);
+	float tanEl = uSunDir.y / max(length(uSunDir.xz), 0.05);
+	float secEl = sqrt(1.0 + tanEl * tanEl);
+	float tl = 0.0, tp = 0.0;
+	for (int j = 0; j < 5; j++) {
+		float fj = float(j) + 1.0;
+		float t = 0.018 * fj + 0.0125 * fj * fj;
+		float sj = sh + tanEl * t / CU_TH;
+		float hj = sj < 1.0 ? cuField(q + sxz * (t * CU_F0)) : 0.0;
+		tl += smoothstep(0.0, 0.35, hj - sj) * (t - tp) * secEl;
+		tp = t;
+	}
+	float od = tl * 24.0 * uCloudDensity;
+	float Ls = exp(-od) * wrapL * (1.0 - uOvercast * 0.6);
+	// many-times-scattered light: thick heaps transmit a soft grey glow (bases are grey, not black)
+	float Lms = (0.75 + 0.25 * wrapL) / (1.0 + tl * 8.0);
+	float phase = min(0.6 * cuHG(cosSun, 0.55) + 0.4 * cuHG(cosSun, -0.25), 4.0);
+	// silver lining: thin rims glow when the sun is behind the cloud
+	float rim = 3.0 * pow(max(cosSun, 0.0), 6.0) * exp(-max(pen, 0.0) * 12.0);
+	float ao = 0.3 + 0.7 * smoothstep(0.0, 0.7, sh);
+	vec3 col = uCloudSun * 0.7 * (Ls * phase + 0.6 * Lms + rim) + uCloudAmb * ao;
+	col = mix(col, horizonFog(dir), (1.0 - smoothstep(0.02, 0.3, dir.y)) * 0.6);
+	// soft, frayed margins (never a hard cut-out edge)
+	float a = smoothstep(-0.12, 0.3, pen + det * 1.1) * smoothstep(0.0, 0.12, dir.y);
 	return vec4(col * a, a);
 }
 
@@ -277,7 +434,7 @@ void main() {
 	// low sun): lift it toward a moderately saturated sky blue, more so as the sun gets low
 	float lowSunZ = (1.0 - smoothstep(0.08, 0.55, uSunDir.y)) * (1.0 - uNight);
 	float zl = dot(col, vec3(0.2126, 0.7152, 0.0722));
-	float zk = (0.28 + 0.27 * lowSunZ) * smoothstep(0.1, 0.85, up) * (1.0 - uNight);
+	float zk = (0.28 + 0.27 * lowSunZ) * smoothstep(0.04, 0.7, up) * (1.0 - uNight) * (1.0 - uOvercast);
 	#ifdef ENV_MODE
 	// (the lighting capture only takes the cleaner hue, not the lift: a brighter dome would flood
 	// the shade with fill and wash the sun shadows out)
@@ -289,22 +446,35 @@ void main() {
 	// band at the horizon
 	vec2 hdz = normalize(dir.xz + vec2(1e-5));
 	float sunSide = max(dot(hdz, normalize(uSunDir.xz + vec2(1e-5))), 0.0);
+	// clear-air low sky away from the sun is a pale, cool blue (the single-scattering LUT runs
+	// beige there); the sun side keeps its warm glow
+	{
+		float lc = dot(col, vec3(0.2126, 0.7152, 0.0722));
+		float coolS = 0.55 * (1.0 - uOvercast) * (1.0 - uNight) * (1.0 - 0.75 * sunSide * sunSide * lowSunZ) * (1.0 - smoothstep(0.0, 0.55, up));
+		#ifdef ENV_MODE
+		coolS *= 0.5;
+		#endif
+		col = mix(col, lc * vec3(0.86, 0.99, 1.2), coolS);
+	}
 	#ifndef ENV_MODE
-	col += uHorizonSun * (0.16 * sunSide * sunSide * pow(1.0 - up, 1.5)) * lowSunZ;
+	// sunset bands: a warm wash over the sun-side sky and a deeper orange band just above the horizon
+	col += uHorizonSun * (0.16 * sunSide * sunSide * pow(1.0 - up, 1.5) + 0.45 * sunSide * sunSide * sunSide * exp(-up * 10.0)) * lowSunZ;
 	#endif
 
 	#ifndef ENV_MODE
 	// sun disc with limb darkening + tight aureole
-	float sunR = 0.0085;
+	float sunR = 0.01;
 	float sd = acos(clamp(cosSun, -1.0, 1.0));
 	float disc = smoothstep(sunR * 1.2, sunR * 0.6, sd);
 	float limb = sqrt(max(0.0, 1.0 - (sd / sunR) * (sd / sunR)));
 	col += uSunDisc * disc * (0.45 + 0.55 * limb) * (1.0 - uOvercast);
 	col += uSunDisc * 0.006 * exp(-sd * 90.0) * (1.0 - uOvercast);
-	// modest glare around the disc
-	col += uSunDisc * 0.0009 * exp(-sd * 38.0) * (1.0 - uOvercast);
+	// glare around the disc: a bright core that blooms and a wide glow (a low sun in haze is a
+	// blazing patch of sky, not a small hard disc)
+	float lowG = 1.0 - smoothstep(0.05, 0.35, uSunDir.y);
+	col += uSunDisc * (0.0009 + 0.0026 * lowG) * exp(-sd * 34.0) * (1.0 - uOvercast);
 	// soft halo: the sky brightens broadly around the sun (forward scattering by haze)
-	col += uSunDisc * (0.0012 * exp(-sd * 16.0) + 0.00025 * exp(-sd * 4.5)) * (1.0 - uOvercast * 0.7);
+	col += uSunDisc * ((0.0012 + 0.0016 * lowG) * exp(-sd * 13.0) + 0.00025 * exp(-sd * 4.5)) * (1.0 - uOvercast * 0.7);
 	// stars
 	if (uStars > 0.001 && dir.y > 0.0) col += stars(dir) * uStars * smoothstep(0.0, 0.25, dir.y);
 	// moon disc
@@ -326,7 +496,16 @@ void main() {
 	// thin streaks)
 	vec2 cp = dir.xz * (0.42 / (max(dir.y, 0.0) + 0.4)) + uWind * uTime * 0.5;
 	float cfw = max(length(fwidth(cp)), 1e-5);
-	vec4 cu = cumulus(dir, cosSun, cp, cfw);
+	// fair weather: marched heaps; overcast: the soft layer model (blended through the change)
+	vec2 dq = dir.xz / (max(dir.y, 0.0) + CU_C);
+	float qfw = max(length(fwidth(dq)), 1e-5);
+	float wSoft = max(smoothstep(0.3, 0.6, uOvercast), uCloudModel);
+	cuFair = uCloudModel * (1.0 - smoothstep(0.3, 0.6, uOvercast));
+	vec4 cu = vec4(0.0);
+	if (wSoft < 1.0) cu = cumulus3(dir, cosSun, dq, uWind * uTime * 0.5 + vec2(3.7, 1.3), qfw);
+	// (fair-weather soft clouds are drawn smaller: a finer pattern, higher in the sky)
+	float fS = 1.0 + 0.8 * cuFair;
+	if (wSoft > 0.0) cu = mix(cu, cumulus(dir, cosSun, cp * fS, cfw * fS), wSoft);
 	#ifdef ENV_MODE
 	// (sky-dome clouds are graded bright for the eye; as a light source they must stay near their
 	// physical radiance, or the sunlit cumulus flood every shadow with fill)
