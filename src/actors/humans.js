@@ -95,7 +95,9 @@ function makePool() {
   function runLocal(job) {
     try {
       const r = job.kind === 'body' ? buildBody(job.spec, job.lod) : buildHead(job.spec, job.lod);
-      job.resolve(mergeRaw(r.parts));
+      const raw = mergeRaw(r.parts);
+      if (r.cards) raw.cards = r.cards;
+      job.resolve(raw);
     } catch (err) {
       job.reject(err);
     }

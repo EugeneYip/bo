@@ -7,7 +7,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { playerGeometry, PLAYER_SPEC } from './humans.js';
 import { createSkinnedHumanMaterial } from './humanmat.js';
 import {
-  Pose, animRig, locomotion, gaitParams, blendPose, applyLook, clamp, smooth,
+  Pose, animRig, locomotion, gaitParams, blendPose, applyLook, clamp, smooth, setArm,
   clipPhone, clipCall, clipTalk, clipWave, clipCoffee, clipPhoto, clipSit, clipDrive, clipAir,
   clipDown, clipGetUp, clipEnterVehicle, clipPockets, clipCrossed, IDLE_FIT, UPPER_MASK, ARMS_MASK, RIGHT_ARM_MASK,
 } from './anim.js';
@@ -46,7 +46,65 @@ export function surfaceAt(ctx, x, y, z) {
 const _gait = { swing: 1.45, bounce: 1.2, elbow: 1.25, armOut: 0.09, idleOut: 0.05, hips: 1.6, counter: 1.6, heel: 1.3, crouch: 0 }; // arms carried clear of the body
 const PLAYER_GAIT = (crouch) => ((_gait.crouch = crouch), _gait);
 
+/** The hero's hair cards (see headgen heroHairCards): alpha-cut strands, a few per card, with an
+ *  anisotropic highlight running across them; tips a touch lighter than the roots. */
+function buildHairCards(cards, color, skeleton, bindMatrix) {
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(cards.position, 3));
+  g.setAttribute('normal', new THREE.BufferAttribute(cards.normal, 3));
+  g.setAttribute('tangent', new THREE.BufferAttribute(cards.tangent, 4));
+  g.setAttribute('aCardUv', new THREE.BufferAttribute(cards.cuv, 3));
+  const nv = cards.position.length / 3;
+  const si = new Uint16Array(nv * 4), sw = new Float32Array(nv * 4);
+  for (let i = 0; i < nv; i++) {
+    si[i * 4] = B.head;
+    sw[i * 4] = 1;
+  }
+  g.setAttribute('skinIndex', new THREE.BufferAttribute(si, 4));
+  g.setAttribute('skinWeight', new THREE.BufferAttribute(sw, 4));
+  g.setIndex(new THREE.BufferAttribute(cards.index, 1));
+  g.computeBoundingSphere();
+  const mat = new THREE.MeshPhysicalMaterial({
+    color: new THREE.Color(color).multiplyScalar(1.2),
+    roughness: 0.46,
+    metalness: 0,
+    specularIntensity: 0.8,
+    anisotropy: 0.85,
+    anisotropyRotation: Math.PI / 2, // rough across the strands: the highlight runs across them
+    side: THREE.DoubleSide,
+  });
+  mat.onBeforeCompile = (sh) => {
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', '#include <common>\nattribute vec3 aCardUv;\nvarying vec3 vCardUv;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvCardUv = aCardUv;');
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vCardUv;')
+      .replace(
+        '#include <alphatest_fragment>',
+        `{
+          // two or three strands per card, each its own length and width, tapering to the tip
+          float sx = vCardUv.x * (fract(vCardUv.z * 0.618) < 0.5 ? 2.0 : 3.0);
+          float id = floor(sx), f = fract(sx);
+          float h = fract(sin((id * 7.13 + vCardUv.z * 1.618) * 12.9898) * 43758.5453);
+          float h2 = fract(h * 91.3 + vCardUv.z * 0.37);
+          float t = vCardUv.y / mix(0.62, 1.0, h);
+          float wid = mix(0.46, 0.14, smoothstep(0.35, 1.0, t)) * mix(0.85, 1.15, h2);
+          if (t > 1.0 || abs(f - 0.5 + (h2 - 0.5) * 0.2) > wid) discard;
+          diffuseColor.rgb *= mix(0.88, 1.08, h2) * mix(0.95, 1.12, t);
+        }`,
+      );
+  };
+  const mesh = new THREE.SkinnedMesh(g, mat);
+  mesh.name = 'player_hair_cards';
+  mesh.bind(skeleton, bindMatrix);
+  mesh.frustumCulled = false;
+  mesh.castShadow = false;
+  mesh.receiveShadow = true;
+  return mesh;
+}
+
 export function buildPlayerMesh(gen) {
+  const cards = gen.head.userData?.cards;
   const geo = mergeGeometries([gen.body, gen.head]);
   gen.body.dispose();
   gen.head.dispose();
@@ -90,6 +148,7 @@ export function buildPlayerMesh(gen) {
     shadow.frustumCulled = false;
     mesh.add(shadow);
   }
+  if (cards) mesh.add(buildHairCards(cards, PLAYER_PALETTE[1], skeleton, mesh.bindMatrix));
   return { mesh, shadow, bones, rig, material: mat, uniforms: mat.userData.uniforms };
 }
 
@@ -435,7 +494,13 @@ export async function createPlayer(ctx) {
           over.copy(pose);
           if (vi === 0) clipPockets(over, anim.idleT, ar.idle);
           else if (vi === 2) clipCrossed(over, anim.idleT, ar.idle);
-          else clipPockets(over, anim.idleT, ar.idle, 1);
+          else {
+            // one hand in a pocket; the other arm relaxed, not hanging: elbow soft, the hand a little
+            // forward of the thigh and clear of the hip, drifting with the weight shift
+            clipPockets(over, anim.idleT, ar.idle, 1);
+            const it = anim.idleT;
+            setArm(over, -1, 0.15 + 0.035 * Math.sin(it * 0.61), 0.31 + 0.025 * Math.sin(it * 0.43 + 1), 0.78 + 0.08 * Math.sin(it * 0.77), -0.28, 0.18, 0.55, 0.02, 0.14);
+          }
           blendPose(pose, pose, over, w, ARMS_MASK);
         }
       }

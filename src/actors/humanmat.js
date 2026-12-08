@@ -215,7 +215,13 @@ vec3 humanSurface() {
       col *= 1.0 + 0.05 * max(ex, 0.0) * exp(-pow((abs(lp.x) - 0.038) / 0.012, 2.0) - pow((lp.y - 0.04) / 0.012, 2.0)) * front;
       vec3 lip = skin * mix(vec3(0.74, 0.44, 0.42), vec3(0.76, 0.34, 0.4), step(1.5, v) * step(v, 2.5));
       col = mix(col, lip, ft.b);
-      col = mix(col, vHairC.rgb * 0.55, hairG);
+      // read from across the street: brows a little heavier and the eye sockets deeper the
+      // farther the face is (at a few meters the painted detail carries on its own)
+      float far = smoothstep(3.5, 13.0, length(vViewPosition));
+      col = mix(col, vHairC.rgb * mix(0.55, 0.42, far), clamp(hairG * (1.0 + 0.7 * far * browZone), 0.0, 1.0));
+      float sock = exp(-pow((abs(lp.x) - 0.031) / 0.019, 2.0) - pow((lp.y - 0.073) / 0.0105, 2.0)) * front;
+      float underBrow = exp(-pow((abs(lp.x) - 0.03) / 0.022, 2.0) - pow((lp.y - 0.086) / 0.006, 2.0)) * front;
+      col *= 1.0 - (0.1 + 0.26 * far) * sock - 0.12 * far * underBrow;
       // the jaw shades the neck below it; the collar adds a contact shadow at the base of the neck
       float jy = -0.026 + abs(lp.x) * 0.3;
       float neck = smoothstep(jy, jy - 0.012, lp.y) * step(lp.z, 0.03);

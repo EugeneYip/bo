@@ -13,7 +13,7 @@ export const VIEWS = {
   // Gameplay-representative third-person views (compare directly with reference street shots)
   spawn: { player: { x: 222, z: -118, heading: 1.13 }, time: 16.2 },
   tremont_sidewalk: { player: { x: 244, z: -60, heading: 0.15 }, time: 15.5 },
-  newbury_shops: { player: { x: -560, z: 33, heading: -1.5708 }, time: 14.8 }, // sun still clears the rooflines
+  newbury_shops: { player: { x: -556, z: 32.2, heading: -1.5708 }, time: 14.8 }, // sun still clears the rooflines; [characters] off the tree line, the nearest trunk behind the camera
   commave_mall: { player: { x: -650, z: -60, heading: -1.5708 }, time: 16.8 },
   beaconhill_lane: { player: { x: -90, z: -230, heading: 1.5708 }, time: 15.0 },
   northend_street: { player: { x: 600, z: -470, heading: -0.8 }, time: 17.0 },
