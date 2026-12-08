@@ -121,17 +121,20 @@ export class Fleet {
     }
     // wheels: one InstancedMesh per wheel style
     const styles = new Set(Object.values(models).map((m) => m.spec.wheel));
+    // (plus a lighter wheel for full-detail cars past ~13 m: ~0.75k instead of ~2k triangles)
     for (const st of styles) {
-      const cap = (cap0 + 8) * 6;
-      const mesh = new THREE.InstancedMesh(buildWheel(st, 1), mats.wheel, cap);
-      mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-      mesh.count = 0;
-      mesh.frustumCulled = false;
-      mesh.castShadow = false; // the body shadow + contact blob cover the wheels
-      mesh.receiveShadow = true;
-      mesh.name = `veh-wheels-${st}`;
-      this.group.add(mesh);
-      this.wheelBatches[st] = { mesh, cap, n: 0 };
+      for (const lo of [false, true]) {
+        const cap = (cap0 + 8) * 6;
+        const mesh = new THREE.InstancedMesh(buildWheel(st, lo ? 0 : 1), mats.wheel, cap);
+        mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+        mesh.count = 0;
+        mesh.frustumCulled = false;
+        mesh.castShadow = false; // the body shadow + contact blob cover the wheels
+        mesh.receiveShadow = true;
+        mesh.name = `veh-wheels-${st}${lo ? '-lo' : ''}`;
+        this.group.add(mesh);
+        this.wheelBatches[st + (lo ? ':lo' : '')] = { mesh, cap, n: 0 };
+      }
     }
     // contact shadows
     const blobGeo = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
@@ -257,7 +260,7 @@ export class Fleet {
     // wheels
     if (lodSet === b.lod0) {
       const model = b.model;
-      const wb = this.wheelBatches[model.spec.wheel];
+      const wb = (car.wheelLo && this.wheelBatches[model.spec.wheel + ':lo']) || this.wheelBatches[model.spec.wheel];
       const ws = car.wheelState;
       for (let k = 0; k < model.wheels.length; k++) {
         if (wb.n >= wb.cap) break;

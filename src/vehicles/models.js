@@ -935,9 +935,12 @@ export function buildModel(id, spec, detail = 1, liveryK = 1) {
     const p = surf.params(d);
     const y = p.yTop + p.crown;
     addBox(det, 0.9, 0.05, 0.36, 0.02, [0, y + 0.03, d - hz], DSW.blackMatte);
-    addBox(det, 0.86, 0.27, 0.27, 0.05, [0, y + 0.19, d - hz], DSW.white);
-    capRect(lights, 0, y + 0.19, 0.76, 0.21, d - hz - 0.137, -1, lightRect(LBAND.special, 0.5, 0.75));
-    capRect(lights, 0, y + 0.19, 0.76, 0.21, d - hz + 0.137, 1, lightRect(LBAND.special, 0.5, 0.75));
+    // a moulded roof topper: a lit body with a rounded, narrower crown on top (not a plain box)
+    addBox(det, 0.86, 0.18, 0.3, 0.06, [0, y + 0.145, d - hz], DSW.white);
+    addBox(det, 0.72, 0.09, 0.2, 0.045, [0, y + 0.26, d - hz], DSW.white);
+    addBox(det, 0.88, 0.014, 0.31, 0.006, [0, y + 0.058, d - hz], DSW.chrome);
+    capRect(lights, 0, y + 0.15, 0.76, 0.13, d - hz - 0.152, -1, lightRect(LBAND.special, 0.5, 0.75));
+    capRect(lights, 0, y + 0.15, 0.76, 0.13, d - hz + 0.152, 1, lightRect(LBAND.special, 0.5, 0.75));
   }
   if (spec.lightbar) {
     const d = (cab.wsTop + cab.roofEnd) / 2 - 0.1;

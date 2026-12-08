@@ -54,12 +54,20 @@ vec3 vehCity(vec3 R, float w, vec3 sky, vec3 hor, vec3 bld, vec3 gnd) {
   float az = atan(R.z, R.x) * 0.15915494;
   float y = R.y;
   vec3 c = mix(hor, sky, smoothstep(0.0, 0.3, y));
-  float f2 = floor(az * 61.0);
-  float h2 = (0.07 + 0.22 * vcHash(f2 + 17.0)) * step(0.4, vcHash(f2 + 3.0));
-  float f1 = floor(az * 23.0);
-  float h1 = (0.03 + 0.1 * vcHash(f1)) * step(0.3, vcHash(f1 + 41.0));
-  c = mix(c, bld * 1.35, (1.0 - smoothstep(h2 - w, h2 + w, y)) * 0.8);
-  c = mix(c, bld, 1.0 - smoothstep(h1 - w, h1 + w, y));
+  // a street canyon: near facades rise well above the horizon (a flat hood mirrors a single
+  // direction, so low silhouettes never reach it), broken by cross-street gaps of open sky, each block
+  // its own shade with rows of windows catching the sky; distant towers fill some gaps
+  float f2 = floor(az * 47.0);
+  float h2 = (0.12 + 0.3 * vcHash(f2 + 17.0)) * step(0.5, vcHash(f2 + 3.0));
+  float f1 = floor(az * 29.0);
+  float h1 = (0.2 + 0.42 * vcHash(f1)) * step(0.28, vcHash(f1 + 41.0));
+  float b2 = 1.0 - smoothstep(h2 - w, h2 + w, y), b1 = 1.0 - smoothstep(h1 - w, h1 + w, y);
+  float win = smoothstep(0.35, 0.5, fract(y * 17.0)) * (1.0 - smoothstep(0.82, 0.95, fract(y * 17.0)));
+  win *= smoothstep(0.2, 0.32, fract(az * 29.0 * 5.0)) * (1.0 - smoothstep(0.7, 0.82, fract(az * 29.0 * 5.0)));
+  vec3 fac = bld * (0.65 + 0.7 * vcHash(f1 + 9.0));
+  fac = mix(fac, hor * 0.75, win * (1.0 - min(1.0, w * 12.0)) * 0.45);
+  c = mix(c, bld * (1.1 + 0.5 * vcHash(f2 + 29.0)), b2 * 0.75);
+  c = mix(c, fac, b1);
   // the street: a sharp dark edge at the horizon (the line a lacquered door is read by)
   c = mix(c, gnd, 1.0 - smoothstep(-w - 0.004, 0.0, y));
   return c;

@@ -21,7 +21,7 @@ const notchBody = {
   halfW: [[0, 0.85], [0.16, 0.895], [0.5, 0.912], [1.0, 0.918], [2.6, 0.922], [3.8, 0.918], [4.6, 0.905], [4.82, 0.875]],
   roofHalfW: 0.72, ghFull: 0.47, shoulder: 0.035, bulge: 0.006, roll: 0.022, rocker: 0.055, roofR: 0.055,
   crownRoof: 0.028, crownHood: 0.012, endF: 0.1, endR: 0.08, kmin: 0.92, endFy: 0.045, endRy: 0.045, kminY: 0.94,
-  archGap: 0.06, flare: 0.01,
+  archGap: 0.045, flare: 0.01,
 };
 export const TYPES = {
   sedan: {
