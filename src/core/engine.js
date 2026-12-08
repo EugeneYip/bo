@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { FrameMonitor } from './perf/monitor.js';
 import { installTwoPassTwins } from './perf/twopass.js';
+import { installViewCull } from './perf/viewcull.js';
 
 // Engine: owns the renderer, scene, main camera and the frame loop.
 //
@@ -62,6 +63,8 @@ export class Engine {
     // three polls completion instead of blocking (see perf/warmup.js).
 
     this.scene = new THREE.Scene();
+    // instanced vehicle meshes: the camera draws only the instances in view (see perf/viewcull.js)
+    installViewCull(this);
     this.camera = new THREE.PerspectiveCamera(62, 1, 0.1, 4000);
     this.camera.position.set(0, 20, 40);
 
@@ -204,7 +207,10 @@ export class Engine {
       this._fail(s, phase, err);
     }
     if (prof) {
-      const k = `${s.name || `system@${s._order}`}.${phase}`;
+      // per-system profile keys are built once (a template string per system per phase per frame
+      // was the profiler's own garbage)
+      const ks = s._profKeys || (s._profKeys = {});
+      const k = ks[phase] || (ks[phase] = `${s.name || `system@${s._order}`}.${phase}`);
       prof[k] = (prof[k] || 0) + performance.now() - t0;
     }
   }
