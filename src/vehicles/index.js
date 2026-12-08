@@ -33,7 +33,7 @@ const _v = new THREE.Vector3(), _v2 = new THREE.Vector3(), _q = new THREE.Quater
 const _frustum = new THREE.Frustum(), _pm = new THREE.Matrix4(), _sphere = new THREE.Sphere();
 const smooth01 = (x) => (x <= 0 ? 0 : x >= 1 ? 1 : x * x * (3 - 2 * x));
 // candy red: a bright base with a light flake so the colour (not the reflection) carries it in daylight
-const HERO_PAINT = [0.66, 0.045, 0.05, 0.28];
+const HERO_PAINT = [0.47, 0.028, 0.034, 0.3];
 
 export function createVehicles(ctx) {
   const t0 = performance.now();
@@ -56,6 +56,7 @@ export function createVehicles(ctx) {
   const colliderMap = new Map();
   let seed = 1;
   let plateN = 0;
+  let probeKey = null, probeLast = null;
 
   const vs = {
     /** A licence plate code no live car shares (textures.js plateCode). */
@@ -580,6 +581,27 @@ export function createVehicles(ctx) {
         if ((c.role === 'loose' || c.role === 'wreck') && Math.hypot(c.x - f.x, c.z - f.z) > 320) vs.releaseCar(c);
       }
       fx.update(dt);
+      // local reflection probe on the subject: a scripted view's subject (a close target, or a point
+      // ~20 m down the street), else the player's car, else the camera
+      {
+        const ov = ctx.cameraOverride;
+        const gh = ctx.world?.groundHeight;
+        let p;
+        if (ov && ov.pos) {
+          const t = ov.target || ov.pos, dx = t[0] - ov.pos[0], dz = t[2] - ov.pos[2], d = Math.hypot(dx, dz) || 1, s = Math.min(d, 20);
+          const x = ov.pos[0] + (dx / d) * s, z = ov.pos[2] + (dz / d) * s;
+          p = { x, y: (gh ? gh(x, z) : 0) + 1.15, z };
+        } else if (car) p = { x: car.x, y: (car.groundY ?? car.y ?? 0) + 1.15, z: car.z };
+        else {
+          const cp = ctx.engine.camera.position;
+          p = { x: cp.x, y: (gh ? gh(cp.x, cp.z) : 0) + 1.3, z: cp.z };
+        }
+        const key = ov && ov.pos ? ov.pos.join(',') + (ov.target ? '>' + ov.target.join(',') : '') : '';
+        const cut = key !== probeKey || !probeLast || Math.hypot(p.x - probeLast.x, p.z - probeLast.z) > 60;
+        probeKey = key;
+        probeLast = p;
+        env.local(p, dt, cut, fleet.group);
+      }
       env.update(false);
     },
     lateUpdate() {
@@ -609,6 +631,7 @@ export function createVehicles(ctx) {
         // never pop in or out of existence at a range boundary
         let fade = d > fadeFar0 ? smooth01((d - fadeFar0) / 45) : 0;
         if (c.fadeNear) fade = Math.max(fade, smooth01((d - c.fadeNear * 0.8) / (c.fadeNear * 0.2)));
+        if (c.fadeIn > 0) fade = Math.max(fade, smooth01(c.fadeIn));
         c.misc[2] = fade;
         if (fade > 0.995) continue;
         fleet.draw(c);

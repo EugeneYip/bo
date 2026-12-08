@@ -9,6 +9,7 @@ import { buildWheel } from './wheels.js';
 const _m = new THREE.Matrix4(), _w = new THREE.Matrix4(), _q = new THREE.Quaternion(), _e = new THREE.Euler(), _s = new THREE.Vector3(), _t = new THREE.Vector3();
 const Y_AXIS = new THREE.Vector3(0, 1, 0);
 const _c = new THREE.Color();
+const _qI = new THREE.Quaternion();
 
 function instAttr(cap, size) {
   const a = new THREE.InstancedBufferAttribute(new Float32Array(cap * size), size);
@@ -121,6 +122,19 @@ export class Fleet {
     this.group.add(this.beams);
     this.beamN = 0;
     this.beamGain = 0;
+    // lamp halos (one camera-facing quad per lit lamp, one draw call for the whole fleet)
+    this.glowCap = (cap0 + cap1) * 4;
+    this.glows = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1), mats.glow, this.glowCap);
+    this.glows.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    this.glows.setColorAt(0, new THREE.Color(0, 0, 0));
+    this.glows.instanceColor.setUsage(THREE.DynamicDrawUsage);
+    this.glows.count = 0;
+    this.glows.frustumCulled = false;
+    this.glows.renderOrder = 3;
+    this.glows.name = 'veh-glows';
+    this.group.add(this.glows);
+    this.glowN = 0;
+    this.glowNight = 0;
     this.drawn = 0;
   }
 
@@ -136,7 +150,45 @@ export class Fleet {
     const el = this.ctx.sky ? this.ctx.sky.sunElevation : 45;
     const dk = Math.min(1, Math.max(0, (10 - el) / 16));
     this.beamGain = dk * dk * (3 - 2 * dk) * 0.6;
+    this.glowN = 0;
+    this.glowNight = Math.min(1, Math.max(0, (8 - el) / 14));
     this.drawn = 0;
+  }
+
+  /** Lamp halos for car c: tail / brake at the rear, head or DRL at the front (model-space anchors). */
+  glow(car, model) {
+    const gp = model.glow;
+    if (!gp || (car.light[3] & 16) || this.glowN > this.glowCap - 4) return;
+    const cp = this.ctx.engine.camera.position;
+    const dc = Math.hypot(car.x - cp.x, car.z - cp.z);
+    const fk = (1 - (car.misc[2] || 0)) * (dc < 60 ? 1 : Math.max(0, 1 - (dc - 60) / 100));
+    if (fk < 0.02) return;
+    const n = this.glowNight, head = car.light[0] > 0, brake = car.light[1] > 0;
+    const sy = Math.sin(car.yaw), cy = Math.cos(car.yaw);
+    const put = (p, side, nz, size, r, g, b2, k) => {
+      // through the car's own matrix: the halo follows the body's brake dive / roll with the lamp
+      _t.set(p[0] * side, p[1], p[2]).applyMatrix4(car.matrix);
+      const wx = _t.x, wy = _t.y, wz = _t.z;
+      // lamp axis: model +z (rear) or -z (front) in world space
+      const ax = sy * nz, az = cy * nz;
+      const tx = cp.x - wx, ty = cp.y - wy, tz = cp.z - wz, tl = Math.hypot(tx, ty, tz) || 1;
+      const f = (ax * tx + az * tz) / tl;
+      const face = f <= -0.1 ? 0 : f >= 0.45 ? 1 : ((f + 0.1) / 0.55) ** 2 * (3 - 2 * ((f + 0.1) / 0.55));
+      const kk = k * fk * face;
+      if (kk < 0.01) return;
+      _s.set(size, size, size);
+      _w.compose(_t, _qI, _s);
+      this.glows.setMatrixAt(this.glowN, _w);
+      this.glows.setColorAt(this.glowN++, _c.setRGB(r * kk, g * kk, b2 * kk));
+    };
+    if (gp.tail && (brake || head)) {
+      const k = brake ? 1.5 + n * 0.8 : 0.3 + n * 0.6, size = brake ? 0.62 : 0.48;
+      for (const side of [-1, 1]) put(gp.tail, side, 1, size, 1.0, 0.035, 0.025, k);
+    }
+    if (gp.head) {
+      const k = head ? 0.8 + n * 1.0 : 0.3, size = head ? 0.72 : 0.42;
+      for (const side of [-1, 1]) put(gp.head, side, -1, size, 1.0, 0.94, 0.84, k);
+    }
   }
 
   /**
@@ -156,6 +208,7 @@ export class Fleet {
     const A = lodSet.attrs;
     car.matrix.toArray(A.matrix.array, i * 16);
     const p = car.paint, mi = car.misc, li = car.light;
+    this.glow(car, b.model);
     A.aPaint.array.set(p, i * 4);
     A.aMisc.array.set(mi, i * 4);
     A.aLight.array.set(li, i * 4);
@@ -234,6 +287,12 @@ export class Fleet {
       w.mesh.count = w.n;
       w.mesh.visible = w.n > 0;
       if (w.n) w.mesh.instanceMatrix.needsUpdate = true;
+    }
+    this.glows.count = this.glowN;
+    this.glows.visible = this.glowN > 0;
+    if (this.glowN) {
+      this.glows.instanceMatrix.needsUpdate = true;
+      this.glows.instanceColor.needsUpdate = true;
     }
     this.beams.count = this.beamN;
     this.beams.visible = this.beamN > 0;
