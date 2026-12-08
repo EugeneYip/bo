@@ -440,7 +440,7 @@ export function createSky(ctx) {
           while (top2.parent && top2.parent.type !== 'Scene') top2 = top2.parent;
           const k2 = `${top2.name || top2.type}/${obj.name || obj.type}`;
           mainProfile[k2] = (mainProfile[k2] || 0) + renderer.info.render.triangles - t2;
-          ctx.engine.stats.mainProfile = Object.entries(mainProfile).sort((x, y) => y[1] - x[1]).slice(0, 16);
+          ctx.engine.stats.mainProfile = Object.entries(mainProfile).sort((x, y) => y[1] - x[1]).slice(0, 60);
           return;
         }
         const t1 = renderer.info.render.triangles;
@@ -460,7 +460,7 @@ export function createSky(ctx) {
       if (profile && shadowStats.frame !== ctx.engine.frame) for (const k in profile) delete profile[k];
       orig(lights, sc, cam);
       shadowStats.inPass = false;
-      if (profile) ctx.engine.stats.shadowProfile = Object.entries(profile).sort((x, y) => y[1] - x[1]).slice(0, 14);
+      if (profile) ctx.engine.stats.shadowProfile = Object.entries(profile).sort((x, y) => y[1] - x[1]).slice(0, 40);
       if (profile) ctx.engine.stats.shadowCascades = { data: sun.shadow._cascadeData.map((v) => v.toArray().map((x) => +x.toFixed(2))), half: [0, 1].map((i) => +sun.shadow.getCamera(i).right.toFixed(2)), map: sun.shadow.mapSize.toArray(), near: cam.near, far: cam.far, fov: cam.fov };
       if (shadowStats.frame !== ctx.engine.frame) {
         shadowStats.frame = ctx.engine.frame;
