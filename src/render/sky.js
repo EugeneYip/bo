@@ -208,6 +208,23 @@ export function createSky(ctx) {
   const noise = getNoiseTexture();
   const lut = createSkyLUT(renderer);
   const uniforms = createSkyUniforms(noise, lut.texture);
+  // [atmosphere] fair-weather cloud layer: coverage + lightness separated offline from the CC0
+  // Poly Haven sky kloofendal_48d_partly_cloudy_puresky (upper hemisphere, equirect, 0.86 MB).
+  // Its own sun (u = 0.595) is turned to face away from the game's mid-afternoon sun, so sun-facing
+  // views look at the evenly lit side of that sky (a fixed turn: the clouds never swing with time)
+  {
+    const ref = solarDir(16.8, -9, 12.75, new THREE.Vector3());
+    uniforms.uCloudRot.value = 0.595 - (Math.atan2(ref.z, ref.x) / (2 * Math.PI) + 0.5);
+    new THREE.TextureLoader().load(`${import.meta.env.BASE_URL}assets/tex/sky_clouds/kloofendal_48d_clouds.webp`, (t) => {
+      t.colorSpace = THREE.NoColorSpace;
+      t.wrapS = THREE.RepeatWrapping;
+      t.wrapT = THREE.ClampToEdgeWrapping;
+      t.anisotropy = 8;
+      uniforms.tClouds.value = t;
+      uniforms.uCloudTex.value = 1;
+      envDirty = envForce = true;
+    });
+  }
   const dome = new THREE.Mesh(new THREE.SphereGeometry(3000, 48, 24), createSkyMaterial(uniforms));
   dome.name = 'sky-dome';
   dome.frustumCulled = false;
@@ -649,7 +666,7 @@ export function createSky(ctx) {
     // (the exposure meter opens up shaded frames), low enough that sun shadows keep a clear ~3:1
     // (post.js trims it only while the camera looks into a low sun, so backlit skylines read as
     // silhouettes while lanes and courtyards in shade keep their fill)
-    api.envIntensity = DBG.has('noenv') ? 0 : 2.0 - night * 0.6;
+    api.envIntensity = DBG.has('noenv') ? 0 : 2.3 - night * 0.75;
     scene.environmentIntensity = api.envIntensity;
     FOG_UNIFORMS.wfbFogParams.y = 0;
     FOG_UNIFORMS.wfbFogParams.z = 1;
@@ -706,7 +723,7 @@ export function createSky(ctx) {
     // (half desaturated: a golden sun still leaves the shade fill close to neutral)
     const sl = api.sunColor.r * 0.2126 + api.sunColor.g * 0.7152 + api.sunColor.b * 0.0722;
     const facadeIrr = api.sunColor.clone().lerp(new THREE.Color(sl, sl, sl), 0.5).multiplyScalar(Math.cos(el) * smooth(elDeg, -1, 4) * (1 - W.overcast * 0.85));
-    uniforms.uBounce.value.setRGB(0.33, 0.3, 0.26).multiply(facadeIrr).multiplyScalar(0.3 / Math.PI); // (shaded streets read flat with less)
+    uniforms.uBounce.value.setRGB(0.31, 0.3, 0.29).multiply(facadeIrr).multiplyScalar(0.3 / Math.PI); // (shaded streets read flat with less)
 
     // environment regeneration thresholds
     if (force || lastEnv.dir.angleTo(sd) > 0.8 * DEG || Math.abs(lastEnv.night - night) > 0.04 || Math.abs(lastEnv.cover - W.cover) > 0.03 || Math.abs(lastEnv.overcast - W.overcast) > 0.03) {

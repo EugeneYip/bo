@@ -543,7 +543,11 @@ function patchWind(material, uniforms, isLeaf, extra) {
   material.customProgramCacheKey = () => (isLeaf ? 'wfb-leaf' : 'wfb-bark') + (extra ? '-x' : '');
 }
 
+// the key light for the crown's diffused glow (unshadowed, set each frame from the sky)
+const LEAF_SUN = { dir: { value: new THREE.Vector3(0, 1, 0) }, col: { value: new THREE.Color(0, 0, 0) } };
 const LEAF_FRAGMENT = (shader) => {
+	shader.uniforms.uLeafSunDir = LEAF_SUN.dir;
+	shader.uniforms.uLeafSunCol = LEAF_SUN.col;
   shader.vertexShader = shader.vertexShader
     .replace('void main() {', 'attribute vec2 leafVar;\nvarying vec2 vLeafVar;\nvoid main() {\n\tvLeafVar = leafVar;');
   shader.fragmentShader = shader.fragmentShader
@@ -584,6 +588,8 @@ const LEAF_FRAGMENT = (shader) => {
   shader.fragmentShader = shader.fragmentShader.replace(
     '#include <lights_physical_pars_fragment>',
     `#include <lights_physical_pars_fragment>
+uniform vec3 uLeafSunDir;
+uniform vec3 uLeafSunCol;
 void RE_Direct_Leaf( const in IncidentLight directLight, const in vec3 geometryPosition, const in vec3 geometryNormal, const in vec3 geometryViewDir, const in vec3 geometryClearcoatNormal, const in PhysicalMaterial material, inout ReflectedLight reflectedLight ) {
 	float wrapNL = saturate( ( dot( geometryNormal, directLight.direction ) + 0.35 ) / 1.35 );
 	reflectedLight.directDiffuse += wrapNL * directLight.color * BRDF_Lambert( material.diffuseColor );
@@ -604,8 +610,18 @@ void RE_Direct_Leaf( const in IncidentLight directLight, const in vec3 geometryP
     '#include <lights_fragment_maps>',
     `#include <lights_fragment_maps>
 	#if defined( USE_ENVMAP ) && defined( RE_IndirectDiffuse )
-	reflectedLight.indirectDiffuse += BRDF_Lambert( material.diffuseColor ) * ( material.diffuseColor * 1.6 + 0.3 ) * getIBLIrradiance( - geometryNormal ) * 1.4;
-	#endif`,
+	reflectedLight.indirectDiffuse += BRDF_Lambert( material.diffuseColor ) * ( material.diffuseColor * 2.0 + 0.55 ) * getIBLIrradiance( - geometryNormal ) * 1.4;
+	// light scattered inside the crown: every leaf also sees some of the open sky above (the
+	// underside of a crown is never a crushed black mass)
+	reflectedLight.indirectDiffuse += BRDF_Lambert( material.diffuseColor ) * getIBLIrradiance( normalize( ( viewMatrix * vec4( 0.0, 1.0, 0.0, 0.0 ) ).xyz ) ) * 0.3;
+	#endif
+	{
+		// a low sun behind the crown: light diffused through several leaf layers (deep inside the
+		// crown the shadow map blocks the direct term, but the canopy still glows against the sun)
+		vec3 lsv = normalize( ( viewMatrix * vec4( uLeafSunDir, 0.0 ) ).xyz );
+		float lb = pow( saturate( dot( geometryViewDir, - lsv ) ), 3.0 );
+		reflectedLight.indirectDiffuse += uLeafSunCol * material.diffuseColor * ( material.diffuseColor * 2.2 + 0.25 ) * lb * 0.35;
+	}`,
   );
 };
 
@@ -846,13 +862,16 @@ export function createVegetation(ctx) {
       if (inCorridor(x, z)) continue;
       // lighter canopy around the bandstand lawn (keeps its views open and under budget)
       if (park.id === 'common' && Math.hypot(x - 155, z - 95) < 65 && hash2(Math.floor(x), Math.floor(z), 57) < 0.45) continue;
-      // open lawns: low-frequency noise thins trees in patches
-      const lawn = hash2(Math.floor(x / 40), Math.floor(z / 40), 9);
-      if (park.id === 'common' && lawn < 0.28) continue;
+      // open lawns: smooth low-frequency noise opens glades (a hash per 40 m cell cut them along a
+      // square grid, which lined the remaining trees up in rows)
+      const lawn = tileFbm(x * 0.021 + 7.3, z * 0.021 + 2.9, 1024, 2, 8);
+      if (park.id === 'common' && lawn < 0.37) continue;
       // smooth grove field: dense clumps and open glades
       const grove = tileFbm(x * 0.012 + 3.1, z * 0.012 - 1.7, 1024, 3, 8);
       if (prng.next() > THREE.MathUtils.smoothstep(grove, 0.3, 0.62)) continue;
-      const r = spacing * prng.float(0.5, 1.0) * (1.25 - grove * 0.5);
+      // (clumps: closer together inside a grove, wider apart toward its glades; an even minimum
+      // spacing everywhere read as an orchard)
+      const r = spacing * prng.float(0.45, 1.0) * (1.35 - grove * 0.7);
       if (!okSpacing(x, z, r)) continue;
       let sp = prng.weighted(mix);
       // weeping willows ring the Public Garden lagoon
@@ -1046,12 +1065,12 @@ export function createVegetation(ctx) {
   })();
   const aoGeo = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
   const mkAO = (opacity) => new THREE.MeshBasicMaterial({ map: aoTex, color: 0x000000, transparent: true, opacity, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -4 });
-  const baseAO = new THREE.InstancedMesh(aoGeo, mkAO(0.9), N);
+  const baseAO = new THREE.InstancedMesh(aoGeo, mkAO(0.65), N);
   // (kept faint: a black decal also dims direct sun, so a strong one reads as a mushy fake shadow)
   const crownAO = new THREE.InstancedMesh(aoGeo, mkAO(0.13), N);
   trees.forEach((t, i) => {
     const y = (t.baseY ?? groundY(t.x, t.z)) + 0.03;
-    const rb = SPECIES[t.species].trunkR * t.scale * 14;
+    const rb = SPECIES[t.species].trunkR * t.scale * 10;
     _m.compose(_v1.set(t.x, y, t.z), _q.identity(), _v2.set(rb, 1, rb));
     baseAO.setMatrixAt(i, _m);
     const rc = t.crownR * 2.0;
@@ -1599,6 +1618,11 @@ const LITTER = ['#c8641e', '#c08a2a', '#d9a52a', '#7a4a26', '#a8763a', '#b05a22'
     },
     update() {
       uniforms.time.value = ctx.engine.time;
+      const sky = ctx.sky;
+      if (sky?.sun) {
+        LEAF_SUN.dir.value.copy(sky.sun.position).normalize();
+        LEAF_SUN.col.value.copy(sky.sun.color).multiplyScalar(sky.sun.intensity * (1 - (sky.weather?.overcast ?? 0)));
+      }
       const cp = camera.position;
       if (cp.distanceToSquared(lastLod) > 64) updateLod();
       const f = ctx.focus || cp;

@@ -248,7 +248,8 @@ void main() {
 	vec3 N = waveN(vWorld.xz, dist, fp);
 	// fresnel from a calmer normal: grazing ripples facing away from the eye would otherwise flip
 	// between mirror and body per pixel (a grainy, oily sheen)
-	float NdV = max(dot(normalize(mix(vec3(0.0, 1.0, 0.0), N, 0.6)), V), 0.0);
+	// (close to the camera the ripple facets keep more of their own fresnel: sky glints in the near chop)
+	float NdV = max(dot(normalize(mix(vec3(0.0, 1.0, 0.0), N, mix(0.6, 0.85, 1.0 - smoothstep(15.0, 60.0, dist)))), V), 0.0);
 	float F = 0.02 + 0.98 * pow(1.0 - NdV, 5.0);
 	// distant water reads as a glossy mirror (sub-pixel waves average out toward grazing reflection)
 	F = mix(F, max(F, 0.55), smoothstep(60.0, 400.0, dist));
@@ -267,7 +268,7 @@ void main() {
 		// the coherent trace finds the skyline; the full ripple normal then breaks it up so
 		// the reflection keeps facade detail without reading as a smeared rectangle
 		vec2 jit = (N.xz - Ns.xz) * 0.034 / (1.0 + dist * 0.005);
-		vec2 sm = vec2(0.0, 0.003 + 0.006 * length(N.xz));
+		vec2 sm = vec2(0.0, 0.0015 + 0.004 * length(N.xz));
 		vec2 hu = gSsrHit + jit;
 		ssr.rgb = (texture2D(tScene, clamp(hu, 0.001, 0.999)).rgb * 0.5 + texture2D(tScene, clamp(hu + sm, 0.001, 0.999)).rgb * 0.25 + texture2D(tScene, clamp(hu - sm, 0.001, 0.999)).rgb * 0.25);
 	}
@@ -317,7 +318,7 @@ void main() {
 	float foam = band * mix(0.35, 1.0, lap) * smoothstep(0.3, 0.85, texture2D(tNoise, vWorld.xz * 0.12 + uTime * 0.02).a * 0.7 + texture2D(tNoise, vWorld.xz * 0.04 - uTime * 0.01).r * 0.3 + band * 0.25);
 	// contact foam / wet churn where the surface meets quay walls, piles, rocks and hulls (from the
 	// depth difference, so it follows the real geometry instead of the coarse shore field)
-	float contact = (1.0 - smoothstep(0.04, 1.3 + dist * 0.016, thick)) * step(0.001, thick);
+	float contact = (1.0 - smoothstep(0.04, 1.3 + dist * 0.05, thick)) * step(0.001, thick);
 	foam = max(foam, contact * (0.45 + 0.55 * texture2D(tNoise, vWorld.xz * 0.35 + uTime * 0.05).a));
 	foam *= 1.0 - vPond * 0.6;
 	col = mix(col, uAmbient * 1.7 + uSunColor * sunUp * 0.75, clamp(foam, 0.0, 1.0) * mix(0.65, 0.9, contact));
@@ -336,6 +337,7 @@ void main() {
 		float hz = (0.36 * (1.0 - exp(-hd / 260.0)) + 0.42 * (1.0 - exp(-hd / 1600.0))) * exp(-max(cameraPosition.y, 0.0) / 150.0) * min(fogDensity * 3000.0, 3.0);
 		ff = 1.0 - (1.0 - ff) * (1.0 - hz);
 		ff = max(ff, smoothstep(700.0, 3200.0, dist) * 0.62);
+		ff *= 1.0 - 0.75 * F * ssrA;
 		float fmu = max(dot(rd, wfbFogSunDir), 0.0);
 		vec3 fc = fogColor + wfbFogSunColor * (pow(fmu, 4.0) * 0.16 + pow(fmu, 32.0) * 1.2) * wfbFogParams.z;
 		fc *= mix(vec3(1.0), vec3(0.9, 0.97, 1.08), 1.0 - smoothstep(400.0, 2600.0, dist));

@@ -37,6 +37,9 @@ export function createSkyUniforms(noiseTex, lutTex) {
     uHazeHeight: { value: 0.08 },
     uTwiZenith: { value: new THREE.Color(0, 0, 0) },
     uTwiHorizon: { value: new THREE.Color(0, 0, 0) },
+    tClouds: { value: null },
+    uCloudTex: { value: 0 },
+    uCloudRot: { value: 0 },
   };
 }
 
@@ -391,48 +394,38 @@ vec4 cirrus(vec3 dir, float cosSun) {
 	return vec4(col * a, a);
 }
 
-// fair weather: a mid-level altocumulus deck instead of cumulus puffs (sculpted puffs read as
-// single objects) or long fibrous streaks (parallel streaks converge on their vanishing point
-// and fanned out like a starburst around a low sun). Small soft cells of two sizes, only a little
-// wider across the one prevailing wind, gather in a few patches with open sky between: denser
-// toward a patch's middle, breaking into scattered flecks toward its margins. Semi-transparent,
-// frayed by fine noise, shaded by a short march toward the sun (lit sun-side flanks, grey bases,
-// thin margins glowing when backlit). Cells that shrink below the pixel footprint toward the
-// horizon fade into their mean, so the deck becomes a soft band low in the sky, never aliasing
-const mat2 ACR = mat2(0.94, 0.34, -0.34, 0.94);
-const vec2 AC_S = vec2(12.0, 15.0);
-float acCells(vec2 c, float fc) {
-	return mix(puffs(c), 0.44, smoothstep(0.2, 0.65, fc)) * 0.65 + mix(puffs(CR2 * c * 2.1 + 0.7), 0.44, smoothstep(0.2, 0.65, fc * 2.1)) * 0.25;
-}
-vec4 altoSheet(vec3 dir, float cosSun) {
-	if (dir.y <= 0.0) return vec4(0.0);
-	vec2 c = ACR * (dir.xz / (dir.y + 0.1)) * AC_S + uWind * uTime * 2.0;
-	float fc = length(fwidth(c));
-	// a few patches with open sky between (isotropic, low frequency)
-	float cov = vnoise(CR1 * c * 0.03 + 4.1) * 0.6 + vnoise(CR2 * c * 0.081 + 1.3) * 0.28 + vnoise(CR3 * c * 0.2 + 2.2) * 0.12;
-	float fld = smoothstep(0.57, 0.8, cov);
-	if (fld <= 0.0) return vec4(0.0);
-	vec2 cw = c + (vec2(vnoise(c * 0.35 + 1.7), vnoise(c * 0.35 + 6.1)) - 0.5) * 0.9;
-	float det = cloudSoft(cw * 3.1, fc * 3.1);
-	const float TH = 0.8;
-	float b = acCells(cw, fc) + det * 0.45 + fld * 0.62;
-	float ew = 0.3 + min(fc * 0.5, 0.3);
-	float d = smoothstep(TH - ew * 0.5, TH + ew, b) * smoothstep(0.0, 0.3, fld);
-	if (d <= 0.001) return vec4(0.0);
-	float T = max(b - TH, 0.0);
-	// a short march toward the sun through the deck
-	vec2 sc = normalize(ACR * normalize(uSunDir.xz + 1e-5) * AC_S);
-	float od = max(acCells(cw + sc * 0.22, fc) + fld * 0.62 - TH, 0.0) * 0.22 + max(acCells(cw + sc * 0.55, fc) + fld * 0.62 - TH, 0.0) * 0.33;
-	float Ls = exp(-od * 5.0);
-	float baseT = exp(-T * 2.5);
-	// overhead we see the bases, low in the sky the flanks
-	float below = smoothstep(0.1, 0.5, dir.y);
-	float sunTerm = mix(Ls, baseT * (0.55 + 0.45 * Ls), below);
-	float silver = (pow(max(cosSun, 0.0), 6.0) * 0.9 + pow(max(cosSun, 0.0), 40.0) * 2.5) * exp(-T * 10.0);
-	vec3 col = uCloudAmb * (0.55 + 0.25 * baseT) + uCloudSun * 0.6 * (sunTerm * (0.6 + 0.4 * baseT) + silver * 0.7);
-	// distant cells sink into the horizon haze
+// fair weather: a photographed cloud layer instead of any procedural cloud field (puffs read as
+// sprites, streaks fanned out around the sun, cell noise read as a print). The layer is the upper
+// hemisphere of a CC0 Poly Haven sky (kloofendal_48d_partly_cloudy_puresky), separated offline
+// into cloud coverage (alpha) and cloud lightness (rgb, stored as a square root) so it can be
+// relit here: grey-blue sky-lit bases, sun-coloured lit parts, a silver lining on the thin
+// margins toward the sun and warm underlighting from a low sun. The panorama is turned so its
+// own (cleared) sun sector faces away from the game's sun, and drifts slowly
+uniform sampler2D tClouds;
+uniform float uCloudTex;
+uniform float uCloudRot;
+vec4 photoClouds(vec3 dir, float cosSun) {
+	// (derivatives taken before any branch; the azimuth seam picks the continuous of two
+	// parameterizations, so mip selection never jumps there)
+	float u1 = atan(dir.z, dir.x) * 0.15915494;
+	float u2 = fract(u1);
+	vec2 g1 = vec2(dFdx(u1), dFdy(u1)), g2 = vec2(dFdx(u2), dFdy(u2));
+	vec2 gu = dot(g1, g1) < dot(g2, g2) ? g1 : g2;
+	float v = asin(clamp(dir.y, 0.0, 1.0)) * 0.63661977;
+	vec2 gv = vec2(dFdx(v), dFdy(v));
+	vec4 t = textureGrad(tClouds, vec2(u1 + uCloudRot + uTime * 0.00012, v), vec2(gu.x, gv.x), vec2(gu.y, gv.y));
+	float a = t.a * smoothstep(0.005, 0.07, dir.y) * uCloudTex;
+	if (a <= 0.002) return vec4(0.0);
+	float L = t.r * t.r;
+	vec3 col = uCloudAmb * (0.45 + 0.35 * L) + uCloudSun * 0.62 * L * (0.25 + 0.75 * L);
+	float fwd = max(cosSun, 0.0);
+	// silver lining: thin margins glow when the sun is close behind them
+	col += uCloudSun * (pow(fwd, 6.0) * 0.9 + pow(fwd, 40.0) * 2.5) * (1.0 - smoothstep(0.25, 0.9, t.a)) * 0.8;
+	// a low sun lights the clouds near it from below, warm
+	float lowS = 1.0 - smoothstep(0.04, 0.3, uSunDir.y);
+	col += uCloudSun * 0.55 * pow(fwd, 3.0) * lowS * (0.4 + 0.6 * L);
+	// distant clouds sink into the horizon haze
 	col = mix(col, horizonFog(dir), (1.0 - smoothstep(0.02, 0.3, dir.y)) * 0.55);
-	float a = d * (0.35 + 0.45 * (1.0 - exp(-T * 5.0))) * smoothstep(0.015, 0.14, dir.y) * (1.0 - 0.35 * smoothstep(0.3, 0.8, fc));
 	return vec4(col * a, a);
 }
 
@@ -528,7 +521,7 @@ void main() {
 	// glare around the disc: a bright core that blooms and a wide glow (a low sun in haze is a
 	// blazing patch of sky, not a small hard disc)
 	float lowG = 1.0 - smoothstep(0.05, 0.35, uSunDir.y);
-	col += uSunDisc * (0.0009 + 0.0026 * lowG) * exp(-sd * 34.0) * (1.0 - uOvercast);
+	col += uSunDisc * (0.0012 + 0.0042 * lowG) * exp(-sd * 34.0) * (1.0 - uOvercast);
 	// soft halo: the sky brightens broadly around the sun (forward scattering by haze)
 	col += uSunDisc * ((0.0012 + 0.0016 * lowG) * exp(-sd * 13.0) + 0.00012 * exp(-sd * 4.5)) * (1.0 - uOvercast * 0.7);
 	// stars
@@ -562,9 +555,9 @@ void main() {
 	// (fair-weather soft clouds are drawn smaller: a finer pattern, higher in the sky)
 	float fS = 1.0 + 0.8 * cuFair;
 	if (wSoft > 0.0 && cuFair < 1.0) cu = mix(cu, cumulus(dir, cosSun, cp * fS, cfw * fS), wSoft);
-	// fair weather draws no distinct puffs (they read as single objects): the altocumulus deck instead
+	// fair weather draws no procedural puffs (they read as single objects): the photographed layer instead
 	cu *= 1.0 - cuFair;
-	if (cuFair > 0.0) cu += altoSheet(dir, cosSun) * cuFair;
+	if (cuFair > 0.0) cu += photoClouds(dir, cosSun) * cuFair;
 	#ifdef ENV_MODE
 	// (sky-dome clouds are graded bright for the eye; as a light source they must stay near their
 	// physical radiance, or the sunlit cumulus flood every shadow with fill; the deck keeps the open

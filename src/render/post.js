@@ -98,7 +98,7 @@ void mainImage(const in vec4 inputColor, const in vec2 uv, out vec4 outputColor)
 	c = mix(c, c * c * (3.0 - 2.0 * c), uCurve);
 	// toe lift: shadow detail opens up (deep shade under trees) while true black stays black
 	// (a cool lift: open shade is lit by the blue sky, so it opens up cool, never brown)
-	c += 0.3 * c * pow(1.0 - c, vec3(5.0)) * vec3(0.94, 1.0, 1.1);
+	c += 0.42 * c * pow(1.0 - c, vec3(5.0)) * vec3(0.92, 1.0, 1.14);
 	// highlight shoulder: sunlit pale surfaces roll off instead of clipping to flat tan
 	c = c - 0.3 * max(c - 0.76, 0.0) * max(c - 0.76, 0.0) / 0.24;
 	// hue care: sickly yellow-greens toward a deeper olive, autumn reds less neon
@@ -355,8 +355,8 @@ export function createPost(ctx) {
   const ao = new N8AOPostPass(scene, camera, size.x, size.y);
   ao.configuration.aoRadius = 1.5;
   ao.configuration.distanceFalloff = 0.8;
-  ao.configuration.intensity = 2.4;
-  ao.configuration.color = new THREE.Color(0.02, 0.025, 0.04);
+  ao.configuration.intensity = 1.9; // (stacked on the sun shadow and the sky fill's own falloff it crushed the shade)
+  ao.configuration.color = new THREE.Color(0.03, 0.04, 0.07);
   ao.configuration.gammaCorrection = false;
 
   const bloom = new BloomEffect({
@@ -495,9 +495,9 @@ export function createPost(ctx) {
       const n = ctx.sky?.nightFactor ?? 0;
       const el = ctx.sky?.sunElevation ?? 30;
       const golden = THREE.MathUtils.smoothstep(el, -2, 4) * (1 - THREE.MathUtils.smoothstep(el, 14, 30));
-      gradeU.get('uWarmth').value = 0.2 + golden * 0.12 - n * 0.2;
-      api.grade.highTint.set(1.012 + golden * 0.012, 1.0, 0.985 - golden * 0.015).lerp(new THREE.Vector3(1.02, 1.0, 0.97), n);
-      api.grade.shadowTint.set(0.92, 0.98, 1.09).lerp(new THREE.Vector3(0.94, 0.98, 1.07), n);
+      gradeU.get('uWarmth').value = 0.18 + golden * 0.06 - n * 0.18; // (a stronger golden push drifted muddy brown)
+      api.grade.highTint.set(1.012 + golden * 0.006, 1.0, 0.985 - golden * 0.008).lerp(new THREE.Vector3(1.02, 1.0, 0.97), n);
+      api.grade.shadowTint.set(0.9, 0.975, 1.12).lerp(new THREE.Vector3(0.94, 0.98, 1.07), n);
       gradeU.get('uSaturation').value = 1.02 + golden * 0.08 - n * 0.08;
       // daytime: only the sun disc and true hot spots bloom (no halos on sunlit clear-coat)
       // low golden sun: higher threshold and less spread, so the disc doesn't wash a third of the frame
@@ -507,8 +507,8 @@ export function createPost(ctx) {
       // the sun in frame: its glare blooms into a soft blaze (not a small hard disc)
       if (shaftsOn) {
         const sk = shaftU.get('uStrength').value;
-        bloom.intensity += 0.55 * sk;
-        bloom.luminanceMaterial.threshold *= 1 - 0.3 * sk;
+        bloom.intensity += 0.75 * sk;
+        bloom.luminanceMaterial.threshold *= 1 - 0.4 * sk;
       }
       // metering: looking into a low sun, expose for the bright sky so the skyline reads as a
       // contrasty silhouette and the sunset keeps its colour (instead of a washed haze)
