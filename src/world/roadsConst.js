@@ -5,5 +5,5 @@ export const TILE = { asphalt: 5, brick: 1.4, concrete: 2.6, cobble: 2.4, grass:
 
 /** Decal atlas (4x4 cells of 256 px): manhole, drain, patch, arrows, tree pit, tactile, medallion... */
 export const DECAL = {
-  manhole: 0, drain: 1, patch: 2, arrowS: 3, arrowL: 4, arrowR: 5, arrowSL: 6, arrowSR: 7, treepit: 8, tactile: 9, medallion: 10, patch2: 11, only: 12, stain: 13, grate: 14, leaves: 15,
+  manhole: 0, drain: 1, patch: 2, arrowS: 3, seal: 4, seal2: 5, arrowSL: 6, arrowSR: 7, treepit: 8, tactile: 9, medallion: 10, patch2: 11, patch3: 12, stain: 13, grate: 14, leaves: 15,
 };

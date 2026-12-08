@@ -535,8 +535,8 @@ export function buildStreets(g, blocksData, bat, { districtAt, mats, quality }) 
     addRows(pb, [pl.map((p, i) => ({ x: p.x, y: CURB + 0.004, z: p.z, u: cc[i] / TILE.path, v: 0 })), pr.map((p, i) => ({ x: p.x, y: CURB + 0.004, z: p.z, u: cc[i] / TILE.path, v: (2 * pw) / TILE.path }))]);
     edging(bat.get('curb', mid.x, mid.z), pl, pl.map(() => CURB), -1);
     edging(bat.get('curb', mid.x, mid.z), pr, pr.map(() => CURB), 1);
-    bleedStrip(bat, offsetPolylineMiter(pl, -0.18, 2), pl.map(() => CURB), -1, 0.75, 0.5);
-    bleedStrip(bat, offsetPolylineMiter(pr, 0.18, 2), pr.map(() => CURB), 1, 0.75, 0.5);
+    bleedStrip(bat, offsetPolylineMiter(pl, -0.18, 2), pl.map(() => CURB), -1, 0.5, 0.4);
+    bleedStrip(bat, offsetPolylineMiter(pr, 0.18, 2), pr.map(() => CURB), 1, 0.5, 0.4);
     // soiled margins and leaves drifted against the granite along both edges of the dust
     const py = pl.map(() => CURB + 0.004);
     bleedStrip(bat, pl, py, 1, 0.45, 0.36, true);
@@ -737,26 +737,48 @@ export function buildStreets(g, blocksData, bat, { districtAt, mats, quality }) 
     const lay = e.layout || laneLayout(e);
     const lanesOff = [...lay.fwd, ...lay.back];
     if (e.surface !== 'cobble' && lanesOff.length) {
-      for (let s = s0 + rng.float(3, 12); s < s1; s += rng.float(10, 24) / dens) {
+      // narrow city streets are the most dug-up: denser covers, cuts and sealed cracks
+      const narrow = e.type === 'street' || e.width <= 12;
+      for (let s = s0 + rng.float(3, 12); s < s1; s += (narrow ? rng.float(9, 18) : rng.float(10, 24)) / dens) {
         const f = edgeFrame(e, s);
         const off = rng.pick(lanesOff) + rng.float(-0.6, 0.6);
         decalRect(bat.get('decal:over', f.x, f.z, 'decal'), { ...f, y: f.y }, off, 0, 0.8, 0.8, DECAL.manhole, [1, 1, 1, 1], 1, rng.float(0, 6.28));
       }
       // small water / gas valve covers near the curb lanes
-      for (let s = s0 + rng.float(3, 9); s < s1; s += rng.float(7, 16) / dens) {
+      for (let s = s0 + rng.float(3, 9); s < s1; s += rng.float(11, 22) / dens) {
         const f = edgeFrame(e, s);
         const side = rng.bool() ? 1 : -1;
         decalRect(bat.get('decal:over', f.x, f.z, 'decal'), f, side * (e.width / 2 - rng.float(0.9, 2.2)), 0, 0.34, 0.34, DECAL.manhole, [0.9, 0.9, 0.9, 1], 1, rng.float(0, 6.28));
       }
       // utility patches (under the paint)
-      for (let s = s0 + rng.float(0, 9); s < s1; s += rng.float(7, 18) / dens) {
+      // city streets carry a cut or a sealed crack every few metres (2-4 in any near view); highways fewer
+      const city = e.type !== 'highway' && e.type !== 'ramp' && !e.bridge;
+      for (let s = s0 + rng.float(0, 6); s < s1; s += (narrow ? rng.float(4, 8) : city ? rng.float(6, 13) : rng.float(8, 18)) / dens) {
         const f = edgeFrame(e, s);
         const w = rng.float(1.2, Math.min(4, e.width * 0.4)), l = rng.float(1.5, 6);
-        const off = rng.float(-e.width / 2 + w / 2, e.width / 2 - w / 2);
-        // fresh (a shade darker than the street) or sun-bleached old (a shade lighter)
+        // mostly in the travel lanes (where they show), some anywhere across the width
+        const lim = e.width / 2 - w / 2;
+        const off = Math.max(-lim, Math.min(lim, rng.bool(0.7) ? rng.pick(lanesOff) + rng.float(-1, 1) : rng.float(-lim, lim)));
+        // fresh (a shade darker than the street) or sun-bleached old (a shade lighter); flipped and
+        // mirrored at random so the few cut shapes never repeat side by side
         const fresh = rng.bool(0.5);
         const t = fresh ? rng.float(0.92, 1.0) : rng.float(1.0, 1.1);
-        decalRect(bat.get('decal:under', f.x, f.z, 'decal'), f, off, 0, w, l, fresh ? DECAL.patch : DECAL.patch2, [t, t, t * 0.98, rng.float(0.85, 1)], 1, rng.float(-0.03, 0.03));
+        const cellP = fresh ? (rng.bool() ? DECAL.patch : DECAL.patch3) : DECAL.patch2;
+        decalRect(bat.get('decal:under', f.x, f.z, 'decal'), f, off, 0, w * (rng.bool() ? 1 : -1), l, cellP, [t, t, t * 0.98, rng.float(0.85, 1)], rng.bool() ? 1 : -1, rng.float(-0.03, 0.03));
+      }
+      // routed-and-sealed cracks: transverse across part of the street, or along a paving joint
+      for (let s = s0 + rng.float(1, 6); s < s1; s += (narrow ? rng.float(4, 8) : city ? rng.float(7, 15) : rng.float(12, 26)) / dens) {
+        const f = edgeFrame(e, s);
+        const hwE = e.width / 2;
+        const trans = rng.bool(0.6);
+        const L = trans ? rng.float(1.8, Math.max(2, Math.min(6, e.width - 1.2))) : rng.float(3, 7);
+        let off;
+        if (trans) {
+          const lo = -hwE + L / 2 + 0.5, hi = hwE - L / 2 - 0.5;
+          off = lo < hi ? rng.float(lo, hi) : 0;
+        } else off = rng.float(-hwE + 0.9, hwE - 0.9);
+        const rot = trans ? Math.PI / 2 + rng.float(-0.35, 0.35) : rng.float(-0.05, 0.05);
+        decalRect(bat.get('decal:under', f.x, f.z, 'decal'), f, off, 0, 0.5 * (rng.bool() ? 1 : -1), L, rng.bool() ? DECAL.seal : DECAL.seal2, [1, 1, 1, rng.float(0.75, 0.95)], rng.bool() ? 1 : -1, rot);
       }
       // oil stains in parking lanes
       if (e.parking) {
@@ -795,7 +817,7 @@ export function buildStreets(g, blocksData, bat, { districtAt, mats, quality }) 
     for (let i = 0; i < np; i++) {
       const fresh = nr.bool();
       const t = fresh ? nr.float(0.92, 1.0) : nr.float(1.0, 1.1);
-      decalRect(bat.get('decal:under', n.x, n.z, 'decal'), f0, nr.float(-rad, rad) * 0.45, nr.float(-rad, rad) * 0.45, nr.float(1.2, 3.2), nr.float(2.5, 6), fresh ? DECAL.patch : DECAL.patch2, [t, t, t * 0.98, 0.95], 1, nr.float(0, 3.14));
+      decalRect(bat.get('decal:under', n.x, n.z, 'decal'), f0, nr.float(-rad, rad) * 0.45, nr.float(-rad, rad) * 0.45, nr.float(1.2, 3.2) * (nr.bool() ? 1 : -1), nr.float(2.5, 6), fresh ? (nr.bool() ? DECAL.patch : DECAL.patch3) : DECAL.patch2, [t, t, t * 0.98, 0.95], 1, nr.float(0, 3.14));
     }
   }
   return info;

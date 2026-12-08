@@ -1,6 +1,7 @@
 import { offsetPolylineMiter, cumLengths, pointInPoly, polyArea, polyBounds, closestOnPolyline } from './geom.js';
 import { addPoly, addWall, addRows, edging, bleedStrip, wornLine, leafScatter, CURB, BRICK_DISTRICTS } from './roadsMesh.js';
 import { TILE } from './roadsConst.js';
+import { APRON_KEY } from './roadsRaster.js';
 import { fbm2, RNG } from '../core/rng.js';
 
 // Ground below and around the street network: base terrain with the water cut out, rolling
@@ -370,13 +371,15 @@ export function buildGround({ bat, blocks, parks, water, raisedAt, quality, ramp
     else if (blk.kind === 'plaza') mat = 'plaza';
     else if (blk.kind === 'parking') mat = 'parking';
     else if (blk.kind === 'island') mat = Math.abs(blk.area) < 400 ? 'concrete' : 'grass';
-    // building aprons: brick continuing the walk in the brick districts, a granite-sett forecourt
-    // elsewhere (a deliberate change of material where the slab walk ends)
-    if (mat === 'yard') mat = BRICK_DISTRICTS.has(blk.district) ? 'brick' : 'cobble'; // granite setts elsewhere
+    // building aprons (forecourts, arcades, gaps between buildings): brick continuing the walk in the
+    // brick districts, edge-aligned concrete slabs elsewhere (granite setts read as a dark flat slab in shade)
+    if (mat === 'yard') mat = BRICK_DISTRICTS.has(blk.district) ? 'brick' : 'yard';
     if (blk.park) parkBlock.add(blk.park);
     const c = blk.center || blk.prop[0];
     const tile = TILE[mat === 'yard' ? 'concrete' : mat] || 4;
-    addPoly(bat.get(mat, c.x, c.z), blk.prop, blk.holes, CURB, mat === 'grass' ? (x, z) => [x / tile, z / tile] : edgeAlignedUv(blk.prop, tile));
+    // apron slabs keep the bucket tag 'yard:apron': drawn as yard, but (as the old sett fill) neither
+    // collided nor raised in the raster (world.js / roadsRaster.js skip the tag)
+    addPoly(bat.get(mat === 'yard' ? APRON_KEY : mat, c.x, c.z), blk.prop, blk.holes, CURB, mat === 'grass' ? (x, z) => [x / tile, z / tile] : edgeAlignedUv(blk.prop, tile));
     if (blk.kind === 'park' || blk.kind === 'garden') {
       // granite border where the walk meets the lawn, with worn soil just inside it
       const ring = [...blk.prop, blk.prop[0]];
@@ -517,8 +520,8 @@ export function buildGround({ bat, blocks, parks, water, raisedAt, quality, ramp
             const eb = bat.get('curb', mid.x, mid.z);
             edging(eb, run(L), idx.map((k) => ys[k]), -1);
             edging(eb, run(R), idx.map((k) => ys[k]), 1);
-            bleedStrip(bat, offsetPolylineMiter(run(L), -0.18, 2), idx.map((k) => ys[k]), -1, 0.75, 0.5);
-            bleedStrip(bat, offsetPolylineMiter(run(R), 0.18, 2), idx.map((k) => ys[k]), 1, 0.75, 0.5);
+            bleedStrip(bat, offsetPolylineMiter(run(L), -0.18, 2), idx.map((k) => ys[k]), -1, 0.5, 0.4);
+            bleedStrip(bat, offsetPolylineMiter(run(R), 0.18, 2), idx.map((k) => ys[k]), 1, 0.5, 0.4);
             // soiled margins and drifted leaves along both edges of the dust
             const ysl = idx.map((k) => ys[k] + lift);
             bleedStrip(bat, run(L), ysl, 1, 0.4, 0.34, true);

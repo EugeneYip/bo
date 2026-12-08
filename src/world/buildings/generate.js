@@ -250,6 +250,15 @@ function planTenement(p, rng, d) {
   p.frame = rng.weighted([[FRAME.white, 2], [FRAME.brown, 2], [FRAME.black, 2], [FRAME.green, 1], [FRAME.cream, 1.5]]);
   p.cornice = 'bracket';
   p.fireEscape = rng.bool(0.6) && floorsN >= 4 && p.bay.n >= 2 ? { b0: 0, b1: Math.min(p.bay.n - 1, 1 + rng.int(0, 1)) } : null;
+  if (p.fireEscape) {
+    // no two escapes alike: which end of the front it hangs from, its depth, the stair hand and paint
+    const h = (k) => hash2(p.index * 31 + 7, k, 252);
+    const span = p.fireEscape.b1;
+    if (h(1) < 0.45) Object.assign(p.fireEscape, { b0: p.bay.n - 1 - span, b1: p.bay.n - 1 });
+    p.fireEscape.dep = 0.85 + 0.35 * h(2);
+    p.fireEscape.flip = h(3) < 0.5;
+    p.fireEscape.paint = h(4);
+  }
   p.shop = { sign: -1, awning: rng.bool(0.7) ? rng.int(0, 6) : -1, blade: rng.bool(0.45) ? rng.int(0, 15) : -1 };
   p.doorSide = rng.bool() ? 'left' : 'right';
   p.roof = 'flat';
@@ -688,12 +697,12 @@ function windowUnit(E, p, F, s, row, fi, bayI, xa, xb, wy0, wy1, y0, y1, wallR) 
   }
   // window air conditioners in some upper-floor apartment windows
   if (kind === KIND.res && fi > 0 && !arch && !(s.boxes && row.box) && ww > 0.7 && hash2(p.index * 17 + bayI, fi, 71) < (p.acP ?? 0.07)) {
-    const ac = mat(L.PAINT, T(0.76, 0.75, 0.7), { grime: 0.5 });
+    const ac = mat(L.PAINT, T(0.64, 0.63, 0.58), { grime: 0.6 });
     const cx = (xa + xb) / 2 + (hash2(p.index * 17 + bayI, fi, 72) - 0.5) * (ww - 0.66) * 0.8;
     const ay0 = wy0 + 0.03, ay1 = wy0 + 0.4;
     f.box(F, cx - 0.31, cx + 0.31, ay0, ay1, -rd + 0.06, 0.3, ac, 1 | 2 | 4 | 8 | 16);
     // dark louvered front grille and accordion side panels closing the sash gap
-    f.quadL(F, [[cx - 0.27, ay0 + 0.04, 0.302], [cx + 0.27, ay0 + 0.04, 0.302], [cx + 0.27, ay1 - 0.05, 0.302], [cx - 0.27, ay1 - 0.05, 0.302]], [0, 0, 1], withAO(ac, 0.45), [0, 0, 1, 0, 1, 1, 0, 1]);
+    f.quadL(F, [[cx - 0.27, ay0 + 0.04, 0.302], [cx + 0.27, ay0 + 0.04, 0.302], [cx + 0.27, ay1 - 0.05, 0.302], [cx - 0.27, ay1 - 0.05, 0.302]], [0, 0, 1], mat(L.LOUVER, T(0.6, 0.59, 0.55), { grime: 0.6 }), [0, 0, 1, 0, 1, 1, 0, 1]);
     f.box(F, xa + 0.04, xb - 0.04, ay0, ay1 + 0.02, -rd + 0.02, -rd + 0.05, mat(L.PAINT, T(0.6, 0.6, 0.58), { grime: 0.3 }), 16);
     if (FINE) f.box(F, cx - 0.25, cx - 0.21, ay0 - 0.25, ay0, 0, 0.26, E.iron, 1 | 2 | 8 | 16);
   }
@@ -840,7 +849,7 @@ function storefront(E, p, F, xa, xb, y0, y1, opt) {
   const glazing = [7, 6, 0, 4, 7][Math.floor(kh(4) * 5)];
   const bulkM = kh(5) < 0.45 ? withAO(trim, 0.9) : kh(5) < 0.75 ? mat(L.GRANITE, GRANITE[Math.floor(kh(6) * 4)], { grime: 0.35 }) : mat(L.POLISHED, T(0.25, 0.22, 0.2), { grime: 0.2 });
   // unsigned storefronts: some sit empty (for lease), the rest pick any interior
-  const stype = 1 + (opt.sign >= 0 && E.atlas.shopType ? E.atlas.shopType(opt.sign) : kh(7) < 0.15 ? 9 : [0, 1, 2, 3, 4, 5, 6, 7, 8, 10][Math.floor(kh(8) * 10)]);
+  const stype = 1 + (opt.sign >= 0 && E.atlas.shopType ? E.atlas.shopType(opt.sign) : kh(7) < 0.15 ? 9 : [0, 1, 2, 3, 4, 5, 6, 7, 8, 10, 11][Math.floor(kh(8) * 11)]);
   const w = xb - xa;
   if (!lod0) {
     f.rect(F, xa, xb, fasciaB, y1, 0.1, trim);
@@ -865,6 +874,14 @@ function storefront(E, p, F, xa, xb, y0, y1, opt) {
   }
   f.box(F, xa, xa + pw, y0, fasciaT, 0, 0.14, trim, 1 | 2 | 16);
   f.box(F, xb - pw, xb, y0, fasciaT, 0, 0.14, trim, 1 | 2 | 16);
+  if (FINE && pw > 0.2) {
+    // pilaster plinth, capital and a raised panel, so the frame reads as joinery rather than a slab
+    for (const [a, b] of [[xa, xa + pw], [xb - pw, xb]]) {
+      f.box(F, a - 0.025, b + 0.025, y0, y0 + 0.3, 0, 0.17, withAO(trim, 0.85), 1 | 2 | 4 | 16);
+      f.box(F, a - 0.025, b + 0.025, fasciaB - 0.17, fasciaB, 0, 0.18, trim, 1 | 2 | 8 | 16);
+      f.box(F, a + 0.06, b - 0.06, y0 + 0.5, fasciaB - 0.4, 0.14, 0.158, withAO(trim, 0.9), 1 | 2 | 4 | 8 | 16);
+    }
+  }
   // fascia board + cap molding
   f.box(F, xa, xb, fasciaB, fasciaT, 0, 0.1, trim, 8 | 16);
   f.profile(F, xa - 0.05, xb + 0.05, [[0, 0], [0.16, 0], [0.18, 0.06], [0.22, 0.08], [0.22, 0.14], [0, 0.14]].map(([z, y]) => [z, y + fasciaT - 0.02]), trim);
@@ -881,9 +898,11 @@ function storefront(E, p, F, xa, xb, y0, y1, opt) {
       f.box(F, cx - sw / 2 - 0.05, cx + sw / 2 + 0.05, yc - sh / 2 - 0.05, yc + sh / 2 + 0.05, 0.1, 0.24, mat(L.PAINT, T(0.07, 0.07, 0.075), { grime: 0.2 }), 1 | 2 | 4 | 8 | 16);
       sb.rect(F, cx - sw / 2, cx + sw / 2, yc - sh / 2, yc + sh / 2, 0.243, E.atlas.fascia(opt.sign), 1);
     } else {
-      sb.rect(F, cx - sw / 2, cx + sw / 2, yc - sh / 2, yc + sh / 2, 0.104, E.atlas.fascia(opt.sign), 0.8);
+      // the signboard is a real board with thickness and a molded edge, standing off the fascia
+      f.box(F, cx - sw / 2 - 0.05, cx + sw / 2 + 0.05, yc - sh / 2 - 0.05, yc + sh / 2 + 0.05, 0.1, 0.14, withAO(trim, 0.8), 1 | 2 | 4 | 8 | 16);
+      sb.rect(F, cx - sw / 2, cx + sw / 2, yc - sh / 2, yc + sh / 2, 0.143, E.atlas.fascia(opt.sign), 0.8);
       // raised letters: the main line stands 4 cm proud of the board, its shadow painted beneath
-      if (sst === 'raised') sb.rect(F, cx - sw / 2, cx + sw / 2, yc - sh / 2, yc + sh / 2, 0.144, E.atlas.letters(opt.sign), 0.8);
+      if (sst === 'raised') sb.rect(F, cx - sw / 2, cx + sw / 2, yc - sh / 2, yc + sh / 2, 0.183, E.atlas.letters(opt.sign), 0.8);
     }
     // gooseneck lamps
     if (w > 3) {
@@ -937,6 +956,13 @@ function storefront(E, p, F, xa, xb, y0, y1, opt) {
   // glass door + transom
   const Wd = [0.05, W[1] + 9.1, opt.kind ?? KIND.shop, flagsOf(5, opt.frame)];
   E.w.rect(F, doorX, doorX + doorW, y0, glassT, dz, doorX, y0, [doorW, h, doorW - 0.02, glassT - y0 - 0.05], Wd, W2);
+  if (FINE) {
+    // door hardware: pull bars on standoffs at the meeting stiles and a metal kick plate
+    const hw = mat(L.POLISHED, kh(12) < 0.5 ? T(0.78, 0.6, 0.3) : T(0.62, 0.62, 0.6), { grime: 0.1 });
+    const xm = doorX + doorW / 2;
+    for (const hx of [xm - 0.11, xm + 0.075]) f.box(F, hx, hx + 0.035, y0 + 0.8, y0 + 1.5, dz, dz + 0.075, hw, 1 | 2 | 4 | 8 | 16);
+    f.box(F, doorX + 0.04, doorX + doorW - 0.04, y0 + 0.03, y0 + 0.27, dz, dz + 0.012, hw, 4 | 16);
+  }
   // awning
   // awnings keep 2.3 m of headroom over the sidewalk (its top is 0.15 m above the building base)
   const AWN_CLEAR = 2.53;
@@ -1856,15 +1882,16 @@ function emitBlock(p, E) {
   // fire escape
   if (p.fireEscape && E.px) {
     const xa = bay.x0 + p.fireEscape.b0 * bay.cell + 0.15, xb = bay.x0 + (p.fireEscape.b1 + 1) * bay.cell - 0.15;
-    for (const fl of floors) if (fl.fi > 0) E.px.box(F, xa, xb, fl.y0 - 0.06, fl.y0 + 0.02, 0.05, 0.9);
+    for (const fl of floors) if (fl.fi > 0) E.px.box(F, xa, xb, fl.y0 - 0.06, fl.y0 + 0.02, 0.05, (p.fireEscape.dep ?? 0.95) - 0.05);
   }
   if (p.fireEscape && lod0) fireEscape(E, p, F, floors);
   else if (p.fireEscape) {
     const xa = bay.x0 + p.fireEscape.b0 * bay.cell + 0.15, xb = bay.x0 + (p.fireEscape.b1 + 1) * bay.cell - 0.15;
     for (const fl of floors) {
       if (fl.fi <= 0) continue;
-      f.box(F, xa, xb, fl.y0 - 0.06, fl.y0, 0.05, 0.9, E.iron, 1 | 2 | 4 | 8 | 16);
-      f.box(F, xa, xb, fl.y0 + 0.1, fl.y0 + 0.95, 0.88, 0.9, mat(L.GRILLE, T(0.28, 0.28, 0.29), { grime: 0.3 }), 16);
+      const dp = (p.fireEscape.dep ?? 0.95) - 0.05;
+      f.box(F, xa, xb, fl.y0 - 0.06, fl.y0, 0.05, dp, E.iron, 1 | 2 | 4 | 8 | 16);
+      f.box(F, xa, xb, fl.y0 + 0.1, fl.y0 + 0.95, dp - 0.02, dp, mat(L.GRILLE, T(0.28, 0.28, 0.29), { grime: 0.3 }), 16);
     }
   }
   if (p.portico && lod0) portico(E, p, F, floors);
@@ -1936,13 +1963,20 @@ function groundBase(E, p, F, xa, xb, y0, yt, spec) {
   }
 }
 
+const FE_PAINT = [T(0.13, 0.13, 0.13), T(0.08, 0.15, 0.1), T(0.28, 0.12, 0.08), T(0.36, 0.36, 0.37)];
 function fireEscape(E, p, F, floors) {
   const f = E.f;
-  const iron = E.iron;
-  const grate = mat(L.GRILLE, T(0.28, 0.28, 0.29), { grime: 0.3 });
+  const fe = p.fireEscape;
+  const pi = fe.paint ?? 0;
+  const iron = pi < 0.55 ? E.iron : mat(L.IRON, FE_PAINT[1 + Math.floor((pi - 0.55) / 0.15)], { grime: 0.45 });
+  const grate = mat(L.GRILLE, pi < 0.55 ? T(0.28, 0.28, 0.29) : T(iron.r * 2, iron.g * 2, iron.b * 2), { grime: 0.3 });
   const bay = p.bay;
-  const xa = bay.x0 + p.fireEscape.b0 * bay.cell + 0.1, xb = bay.x0 + (p.fireEscape.b1 + 1) * bay.cell - 0.1;
-  const dep = 0.95;
+  const xa = bay.x0 + fe.b0 * bay.cell + 0.1, xb = bay.x0 + (fe.b1 + 1) * bay.cell - 0.1;
+  const dep = fe.dep ?? 0.95;
+  // mirrored stair hand on some buildings
+  const mx = (x) => (fe.flip ? xa + xb - x : x);
+  const pot = mat(L.PAINT, T(0.62, 0.3, 0.18), { grime: 0.4 });
+  const leaf = mat(L.FOLIAGE, T(0.42, 0.62, 0.3), { grime: 0.1 });
   const ups = floors.filter((fl) => fl.fi > 0);
   for (let k = 0; k < ups.length; k++) {
     const y = ups[k].y0 + 0.05;
@@ -1959,9 +1993,22 @@ function fireEscape(E, p, F, floors) {
       f.box(F, xa, xb, y + 0.1, y + 0.9, dep - 0.025, dep - 0.015, grate, 16 | 32);
       for (const x of [xa + 0.02, xb - 0.02]) f.box(F, x - 0.02, x + 0.02, y, y + 0.95, 0.05, dep, grate, 1 | 2 | 4);
     }
+    // what tenants keep out there: a few pots of herbs and geraniums, a crate
+    if (FINE) {
+      const hc = hash2(p.index * 13 + k, 5, 77);
+      if (hc < 0.35) {
+        const px = xa + 0.3 + (xb - xa - 0.9) * hash2(p.index * 13 + k, 6, 77);
+        for (let j = 0; j < 1 + Math.floor(hc * 6); j++) {
+          const x = px + j * 0.32;
+          if (x > xb - 0.3) break;
+          f.box(F, x, x + 0.22, y, y + 0.2, dep - 0.34, dep - 0.12, pot, 1 | 2 | 4 | 16);
+          f.box(F, x - 0.03, x + 0.25, y + 0.18, y + 0.42 + 0.1 * hash2(k, j, 78), dep - 0.37, dep - 0.09, leaf, 1 | 2 | 4 | 16);
+        }
+      }
+    }
     // drop ladder under the lowest platform
     if (k === 0) {
-      const lx = xa + 0.25;
+      const lx = fe.flip ? xb - 0.67 : xa + 0.25;
       for (const x of [lx, lx + 0.42]) f.box(F, x - 0.02, x + 0.02, y - 2.3, y - 0.07, dep - 0.12, dep - 0.08, iron, 63);
       for (let ry = y - 2.2; ry < y - 0.2; ry += 0.3) f.box(F, lx, lx + 0.42, ry - 0.015, ry + 0.015, dep - 0.115, dep - 0.085, iron, 1 | 2 | 4 | 8 | 16 | 32);
     }
@@ -1973,14 +2020,15 @@ function fireEscape(E, p, F, floors) {
       const sx0 = xb - 0.75, sx1 = xb - 0.15;
       const z0 = 0.15, z1 = dep - 0.15;
       // stringers diagonal along x
-      beam(f, F, sx0 - 0.4, yb, (z0 + z1) / 2 - 0.25, xa + 0.35 + 0.4, y, (z0 + z1) / 2 - 0.25, 0.05, iron);
-      beam(f, F, sx0 - 0.4, yb, (z0 + z1) / 2 + 0.25, xa + 0.35 + 0.4, y, (z0 + z1) / 2 + 0.25, 0.05, iron);
+      const zc = Math.min((z0 + z1) / 2, dep - 0.42);
+      beam(f, F, mx(sx0 - 0.4), yb, zc - 0.25, mx(xa + 0.35 + 0.4), y, zc - 0.25, 0.05, iron);
+      beam(f, F, mx(sx0 - 0.4), yb, zc + 0.25, mx(xa + 0.35 + 0.4), y, zc + 0.25, 0.05, iron);
       const nT = 9;
       for (let t = 1; t < nT; t++) {
         const tt = t / nT;
         const x = sx0 - 0.4 + (xa + 0.75 - (sx0 - 0.4)) * tt;
         const yy = yb + (y - yb) * tt;
-        f.box(F, x - 0.1, x + 0.1, yy - 0.02, yy + 0.01, (z0 + z1) / 2 - 0.25, (z0 + z1) / 2 + 0.25, iron, 4 | 8 | 16 | 32);
+        f.box(F, mx(x) - 0.1, mx(x) + 0.1, yy - 0.02, yy + 0.01, zc - 0.25, zc + 0.25, iron, 4 | 8 | 16 | 32);
       }
       void sx1;
     }
@@ -1988,8 +2036,9 @@ function fireEscape(E, p, F, floors) {
   // drop ladder below the first platform
   if (ups.length) {
     const y = ups[0].y0;
-    for (const z of [dep - 0.3, dep - 0.7]) f.box(F, xa + 0.3 - 0.02, xa + 0.3 + 0.02, y - 1.4, y, z - 0.02, z + 0.02, iron, 1 | 2 | 16 | 32);
-    for (let t = 0; t < 5; t++) f.box(F, xa + 0.29, xa + 0.31, y - 1.3 + t * 0.28, y - 1.28 + t * 0.28, dep - 0.7, dep - 0.3, iron, 4 | 8 | 16 | 32);
+    const lx = mx(xa + 0.3);
+    for (const z of [dep - 0.3, dep - 0.7]) f.box(F, lx - 0.02, lx + 0.02, y - 1.4, y, z - 0.02, z + 0.02, iron, 1 | 2 | 16 | 32);
+    for (let t = 0; t < 5; t++) f.box(F, lx - 0.01, lx + 0.01, y - 1.3 + t * 0.28, y - 1.28 + t * 0.28, dep - 0.7, dep - 0.3, iron, 4 | 8 | 16 | 32);
   }
 }
 
@@ -2182,11 +2231,14 @@ function towerFace(E, p, Ff, len, t, ti, side, exposed) {
     const n = Math.max(1, Math.round(len / 6));
     const cell = len / n;
     const shopOn = (!!p.shop || p.retail) && side !== 'back';
+    // office towers without a retail frontage still let the odd bay to a cafe, bank or pharmacy
+    const someShops = !shopOn && side !== 'back' && (p.district === 'financial' || p.district === 'downtown');
     const entry = Math.floor(n / 2);
     for (let i = 0; i < n; i++) {
       const xa = i * cell + pw / 2, xb = (i + 1) * cell - pw / 2;
       if (lod0) f.box(Ff, i * cell - pw / 2, i * cell + pw / 2, 0, bh, 0, 0.25, p.base, 1 | 2 | 16);
-      if (shopOn && i !== entry && (i + ti) % 3 !== 2 && xb - xa > 2.5) {
+      const letBay = someShops && i !== entry && hash2(p.index + i * 3, ti, 41) < 0.4;
+      if (((shopOn && (i + ti) % 3 !== 2) || letBay) && i !== entry && xb - xa > 2.5) {
         const si = pickSign(E, { ...p, index: p.index + i * 5 + (side === 'front' ? 0 : 17) });
         const aw = hash2(p.index + i, 31, 7) < 0.35 ? Math.floor(hash2(p.index + i, 31, 8) * 7) : -1;
         storefront(E, p, Ff, xa, xb, 0, bh, { trim: p.base, wall: p.base, sign: si, awning: aw, blade: -1, frame: FRAME.bronze, doorAt: i % 2 ? 'left' : 'right', kind: KIND.shop });

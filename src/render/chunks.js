@@ -69,15 +69,16 @@ const FOG_FRAGMENT = /* glsl */ `
 				fogOd = fogDensity * fogDist;
 			}
 			float fogFactor = 1.0 - exp( - fogOd );
-			// aerial perspective: a bounded haze that starts at ~60 m and builds over the next few
-			// hundred metres (far trees and blocks lose contrast; the skyline keeps its silhouette)
-			float fogHz = 0.36 * ( 1.0 - exp( - max( length( vFogOffset ) - 60.0, 0.0 ) / 280.0 ) ) * exp( - max( cameraPosition.y + vFogOffset.y * 0.5, 0.0 ) / 260.0 );
+			// aerial perspective: a bounded haze that starts at ~40 m and keeps building out to the
+			// horizon (blocks a few hundred metres off lose contrast, the far skyline sits in a pale
+			// band); it thins with height, so tower tops stand clearer than their bases
+			float fogHz = 0.6 * ( 1.0 - exp( - max( length( vFogOffset ) - 40.0, 0.0 ) / 340.0 ) ) * exp( - max( cameraPosition.y + vFogOffset.y * 0.5, 0.0 ) / 150.0 );
 			fogFactor = 1.0 - ( 1.0 - fogFactor ) * ( 1.0 - fogHz * min( fogDensity * 3000.0, 3.0 ) );
 		#else
 			float fogFactor = smoothstep( fogNear, fogFar, fogDist );
 		#endif
 		float fogMu = max( dot( fogRd, wfbFogSunDir ), 0.0 );
-		float fogSun = ( pow( fogMu, 4.0 ) * 0.3 + pow( fogMu, 32.0 ) * 1.2 ) * wfbFogParams.z;
+		float fogSun = ( pow( fogMu, 4.0 ) * 0.16 + pow( fogMu, 32.0 ) * 1.2 ) * wfbFogParams.z;
 		vec3 fogCol = fogColor + wfbFogSunColor * fogSun;
 		fogFactor *= ( wfbFogParams.w > 0.0 ? wfbFogParams.w : 1.0 );
 		gl_FragColor.rgb = mix( gl_FragColor.rgb, fogCol, fogFactor );
@@ -123,15 +124,22 @@ const SUN_SMOOTH_FN = /* glsl */ `
 			#endif
 			bool inFrustum = shadowCoord.x >= 0.0 && shadowCoord.x <= 1.0 && shadowCoord.y >= 0.0 && shadowCoord.y <= 1.0;
 			if ( inFrustum && shadowCoord.z <= 1.0 ) {
-				vec2 d = ( shadowRadius * 0.62 ) / shadowMapSize;
+				// 4x4 grid of hardware-bilinear taps with cubic B-spline weights (1,3,3,1)/8 per axis:
+				// a smooth, fixed (temporally stable) kernel; sub-texel leaf and blade shadows resolve
+				// to clean dappling instead of a stippled, dithered speckle
+				vec2 d = ( shadowRadius * 0.7 ) / shadowMapSize;
 				vec3 c = shadowCoord.xyz;
-				shadow = (
-					texture( shadowMap, vec3( c.xy + vec2( -d.x, -d.y ), c.z ) ) + texture( shadowMap, vec3( c.xy + vec2( d.x, -d.y ), c.z ) ) +
-					texture( shadowMap, vec3( c.xy + vec2( -d.x, d.y ), c.z ) ) + texture( shadowMap, vec3( c.xy + vec2( d.x, d.y ), c.z ) ) +
-					2.0 * ( texture( shadowMap, vec3( c.xy + vec2( 0.0, -d.y ), c.z ) ) + texture( shadowMap, vec3( c.xy + vec2( 0.0, d.y ), c.z ) ) +
-					texture( shadowMap, vec3( c.xy + vec2( -d.x, 0.0 ), c.z ) ) + texture( shadowMap, vec3( c.xy + vec2( d.x, 0.0 ), c.z ) ) ) +
-					4.0 * texture( shadowMap, vec3( c.xy, c.z ) )
-				) * ( 1.0 / 16.0 );
+				shadow = 0.0;
+				for ( int y = 0; y < 4; y ++ ) {
+					float fy = float( y ) - 1.5;
+					float wy = ( y == 0 || y == 3 ) ? 1.0 : 3.0;
+					for ( int x = 0; x < 4; x ++ ) {
+						float fx = float( x ) - 1.5;
+						float wx = ( x == 0 || x == 3 ) ? 1.0 : 3.0;
+						shadow += wx * wy * texture( shadowMap, vec3( c.xy + vec2( fx, fy ) * d, c.z ) );
+					}
+				}
+				shadow *= 1.0 / 64.0;
 			}
 			return mix( 1.0, shadow, shadowIntensity );
 		}
