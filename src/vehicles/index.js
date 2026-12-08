@@ -618,8 +618,8 @@ export function createVehicles(ctx) {
       const lod0D = q.name === 'low' ? 20 : q.name === 'medium' ? 32 : 44;
       // full detail for the nearest few cars only (the player's always): a jam filling the near street
       // would otherwise put ~20 full-detail cars (~45k tris each with wheels) in a single frame
-      const lod0N = q.name === 'low' ? 4 : q.name === 'medium' ? 7 : 10;
-      const lod2D = q.name === 'low' ? 60 : q.name === 'medium' ? 85 : 110;
+      const lod0N = q.name === 'low' ? 4 : q.name === 'medium' ? 6 : 8;
+      const lod2D = q.name === 'low' ? 50 : q.name === 'medium' ? 65 : 80;
       const vis = _vis;
       vis.length = 0;
       const maxD = Math.min(q.drawDistance ?? 800, 420);

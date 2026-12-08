@@ -176,6 +176,10 @@ material.clearcoatF0 = vec3(0.065);
     vec3 ccHor = mix(uGlassHor, ccSky, 0.5) * 1.05;
     vec3 ccBld = uGlassHor * vec3(0.3, 0.29, 0.28);
     clearcoatRadiance = vehCity(ccR, 0.006 + ccRo * 0.45, ccSky, ccHor, ccBld, ccGnd) * envMapIntensity * 1.5;
+    // at extreme grazing (a hood seen from eye height) the Fresnel rise would wash the whole panel
+    // out to the sky colour; held back there so the paint colour still carries the panel
+    float ccNV = clamp(dot(geometryClearcoatNormal, geometryViewDir), 0.0, 1.0);
+    clearcoatRadiance *= mix(0.5, 1.0, smoothstep(0.03, 0.3, ccNV));
   } else
   #endif
   clearcoatRadiance *= gOcc;
