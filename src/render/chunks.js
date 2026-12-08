@@ -72,7 +72,7 @@ const FOG_FRAGMENT = /* glsl */ `
 			// aerial perspective: a bounded haze that starts at ~40 m and keeps building out to the
 			// horizon (blocks a few hundred metres off lose contrast, the far skyline sits in a pale
 			// band); it thins with height, so tower tops stand clearer than their bases
-			float fogHz = 0.6 * ( 1.0 - exp( - max( length( vFogOffset ) - 40.0, 0.0 ) / 340.0 ) ) * exp( - max( cameraPosition.y + vFogOffset.y * 0.5, 0.0 ) / 150.0 );
+			float fogHz = 0.66 * ( 1.0 - exp( - max( length( vFogOffset ) - 40.0, 0.0 ) / 300.0 ) ) * exp( - max( cameraPosition.y + vFogOffset.y * 0.5, 0.0 ) / 150.0 );
 			fogFactor = 1.0 - ( 1.0 - fogFactor ) * ( 1.0 - fogHz * min( fogDensity * 3000.0, 3.0 ) );
 		#else
 			float fogFactor = smoothstep( fogNear, fogFar, fogDist );

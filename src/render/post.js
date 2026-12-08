@@ -502,7 +502,7 @@ export function createPost(ctx) {
         camera.matrixWorld.extractBasis(_cr, _cu, _cf);
         const facing = -_cf.dot(ctx.sky.sunDir);
         const k = THREE.MathUtils.smoothstep(facing, 0.25, 0.85) * (1 - THREE.MathUtils.smoothstep(el, 6, 16)) * THREE.MathUtils.smoothstep(el, -3, 0.5) * (1 - n);
-        gradeU.get('uExposure').value = 1 - 0.3 * k;
+        gradeU.get('uExposure').value = 1 - 0.18 * k;
         gradeU.get('uCurve').value = 0.2 + 0.16 * k;
         // backlit: facades facing the camera go toward silhouette instead of evenly lit tan
         if (ctx.sky.envIntensity != null) scene.environmentIntensity = ctx.sky.envIntensity * (1 - 0.45 * k);

@@ -342,7 +342,7 @@ export function createSky(ctx) {
       dome.matrixWorld.copy(dome.matrix);
       updateFarShadow();
       if (!NO_CASTER_POLICY) updateLowSun();
-      if (envDirty) regenerateEnv();
+      stepEnv();
       // keep classifying new shadow casters
       if (!NO_CASTER_POLICY && (ctx.engine.time - casterScanT > 1.5 || casterScanT < 0)) casterPolicy();
     },
@@ -554,6 +554,7 @@ export function createSky(ctx) {
   const lastLut = { el: -99 };
   const lastEnv = { dir: new THREE.Vector3(), night: -1, cover: -1, overcast: -1 };
   let envDirty = true;
+  let envForce = true, envStage = -1; // (staged environment refresh, see stepEnv)
 
   function apply(force) {
     const h = api.hours;
@@ -666,7 +667,7 @@ export function createSky(ctx) {
     scene.fog.color.add(uniforms.uTwiHorizon.value);
     uniforms.uHorizon.value.copy(scene.fog.color);
     renderer.setClearColor(scene.fog.color);
-    uniforms.uHazeHeight.value = 0.034 + 0.04 * W.fogDensity * 0.3 + W.overcast * 0.06;
+    uniforms.uHazeHeight.value = 0.042 + 0.04 * W.fogDensity * 0.3 + W.overcast * 0.06;
 
     // clouds lit by sun/moon + sky ambient
     const zen = new THREE.Color(zenith[0], zenith[1], zenith[2]).multiplyScalar(skyScale);
@@ -710,15 +711,56 @@ export function createSky(ctx) {
     // environment regeneration thresholds
     if (force || lastEnv.dir.angleTo(sd) > 0.8 * DEG || Math.abs(lastEnv.night - night) > 0.04 || Math.abs(lastEnv.cover - W.cover) > 0.03 || Math.abs(lastEnv.overcast - W.overcast) > 0.03) {
       envDirty = true;
+      if (force) envForce = true;
     }
   }
 
-  function regenerateEnv() {
+  // [perf] a routine refresh (the sun creeping on, a weather change) re-renders the environment one
+  // cube face per frame and prefilters it on the seventh (all at once it was a ~16 ms frame); a
+  // forced refresh (time jump, quality change, first frame) stays immediate
+  function markEnv() {
     envDirty = false;
     lastEnv.dir.copy(api.sunDir);
     lastEnv.night = api.nightFactor;
     lastEnv.cover = api.weather.cover;
     lastEnv.overcast = api.weather.overcast;
+  }
+  function stepEnv() {
+    if (envDirty && envForce) {
+      envForce = false;
+      envStage = -1;
+      return regenerateEnv();
+    }
+    if (envDirty && envStage < 0) {
+      markEnv();
+      envStage = 0;
+    }
+    if (envStage < 0) return;
+    const prevAuto = renderer.shadowMap.autoUpdate;
+    renderer.shadowMap.autoUpdate = false;
+    if (envStage < 6) {
+      if (cubeCam.parent === null) cubeCam.updateMatrixWorld();
+      if (cubeCam.coordinateSystem !== renderer.coordinateSystem) {
+        cubeCam.coordinateSystem = renderer.coordinateSystem;
+        cubeCam.updateCoordinateSystem();
+      }
+      const rt = renderer.getRenderTarget(), face = renderer.getActiveCubeFace(), mip = renderer.getActiveMipmapLevel();
+      const xr = renderer.xr.enabled;
+      renderer.xr.enabled = false;
+      renderer.setRenderTarget(cubeRT, envStage, 0);
+      renderer.render(envScene, cubeCam.children[envStage]);
+      renderer.setRenderTarget(rt, face, mip);
+      renderer.xr.enabled = xr;
+      envStage++;
+    } else {
+      pmremRT = pmrem.fromCubemap(cubeRT.texture, pmremRT);
+      scene.environment = pmremRT.texture;
+      envStage = -1;
+    }
+    renderer.shadowMap.autoUpdate = prevAuto;
+  }
+  function regenerateEnv() {
+    markEnv();
     const prevAuto = renderer.shadowMap.autoUpdate;
     renderer.shadowMap.autoUpdate = false;
     cubeCam.update(renderer, envScene);

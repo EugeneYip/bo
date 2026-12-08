@@ -38,13 +38,14 @@ const SPECIES_IDS = Object.keys(SPECIES);
 // ----------------------------------------------------------------------------- leaf atlas
 function leafPath(g, type, s) {
   g.beginPath();
-  if (type === 0) {
-    // palmate maple leaf
+  if (type === 0 || type === 9) {
+    // palmate maple leaf (9: the fallen leaf, with deeper, pointed lobes so it reads as a leaf
+    // lying on the ground, not a round splat)
     const pts = 60;
     for (let i = 0; i <= pts; i++) {
       const a = (i / pts) * TAU;
-      const lobe = Math.pow(Math.abs(Math.cos(2.5 * a)), 0.7);
-      const notch = 0.42 + 0.58 * lobe;
+      const lobe = Math.pow(Math.abs(Math.cos(2.5 * a)), type === 9 ? 0.45 : 0.7);
+      const notch = type === 9 ? 0.28 + 0.72 * lobe : 0.42 + 0.58 * lobe;
       const r = s * notch * (a > Math.PI * 0.75 && a < Math.PI * 1.25 ? 0.75 : 1);
       const x = Math.sin(a) * r, y = -Math.cos(a) * r;
       i ? g.lineTo(x, y) : g.moveTo(x, y);
@@ -202,7 +203,7 @@ function makeGroundAtlas() {
   lg.addColorStop(0.7, '#e8e0d6');
   lg.addColorStop(1, '#b9ab9c');
   g.fillStyle = lg;
-  leafPath(g, 0, 54);
+  leafPath(g, 9, 54);
   g.fill();
   g.strokeStyle = 'rgba(120,90,70,0.75)';
   g.lineWidth = 2;
@@ -590,7 +591,7 @@ void RE_Direct_Leaf( const in IncidentLight directLight, const in vec3 geometryP
 	float back = pow( saturate( dot( geometryViewDir, - directLight.direction ) ), 2.2 );
 	float thru = saturate( dot( geometryNormal, - directLight.direction ) * 0.5 + 0.5 );
 	vec3 transTint = material.diffuseColor * ( material.diffuseColor * 2.2 + 0.25 );
-	reflectedLight.directDiffuse += directLight.color * transTint * ( back * 2.2 + 0.14 ) * ( 0.3 + 0.7 * thru );
+	reflectedLight.directDiffuse += directLight.color * transTint * ( back * 2.2 + 0.2 ) * ( 0.3 + 0.7 * thru );
 	float dotNL = saturate( dot( geometryNormal, directLight.direction ) );
 	reflectedLight.directSpecular += dotNL * directLight.color * BRDF_GGX( directLight.direction, geometryViewDir, geometryNormal, material ) * 0.25;
 }
@@ -603,7 +604,7 @@ void RE_Direct_Leaf( const in IncidentLight directLight, const in vec3 geometryP
     '#include <lights_fragment_maps>',
     `#include <lights_fragment_maps>
 	#if defined( USE_ENVMAP ) && defined( RE_IndirectDiffuse )
-	reflectedLight.indirectDiffuse += BRDF_Lambert( material.diffuseColor ) * ( material.diffuseColor * 1.6 + 0.3 ) * getIBLIrradiance( - geometryNormal ) * 0.85;
+	reflectedLight.indirectDiffuse += BRDF_Lambert( material.diffuseColor ) * ( material.diffuseColor * 1.6 + 0.3 ) * getIBLIrradiance( - geometryNormal ) * 1.1;
 	#endif`,
   );
 };
@@ -875,7 +876,7 @@ export function createVegetation(ctx) {
   for (let i = 0; i < slots.length; i++) {
     if (hash2(i, 3, 77) > density) continue;
     const sl = slots[i];
-    if (hash2(i, 9, 31) < 0.1) continue; // missing trees / empty pits
+    if (sl.empty) continue; // layout's empty pits (layout already leaves ~8% of the slots empty)
     // trunks sit centred in the layout's tree grates (no jitter)
     const jx = 0, jz = 0;
     if (!okSpacing(sl.x + jx, sl.z + jz, 3.5)) continue;
@@ -1045,12 +1046,12 @@ export function createVegetation(ctx) {
   })();
   const aoGeo = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
   const mkAO = (opacity) => new THREE.MeshBasicMaterial({ map: aoTex, color: 0x000000, transparent: true, opacity, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -4 });
-  const baseAO = new THREE.InstancedMesh(aoGeo, mkAO(0.8), N);
+  const baseAO = new THREE.InstancedMesh(aoGeo, mkAO(0.9), N);
   // (kept faint: a black decal also dims direct sun, so a strong one reads as a mushy fake shadow)
-  const crownAO = new THREE.InstancedMesh(aoGeo, mkAO(0.09), N);
+  const crownAO = new THREE.InstancedMesh(aoGeo, mkAO(0.13), N);
   trees.forEach((t, i) => {
     const y = (t.baseY ?? groundY(t.x, t.z)) + 0.03;
-    const rb = SPECIES[t.species].trunkR * t.scale * 11;
+    const rb = SPECIES[t.species].trunkR * t.scale * 14;
     _m.compose(_v1.set(t.x, y, t.z), _q.identity(), _v2.set(rb, 1, rb));
     baseAO.setMatrixAt(i, _m);
     const rc = t.crownR * 2.0;
@@ -1303,7 +1304,7 @@ void main() {`)
   const lastCover = new THREE.Vector3(1e9, 0, 0);
   const R_GRASS = 25, R_LEAF = 48;
   const EDGE_TAPS = [[0.9, 0], [-0.9, 0], [0, 0.9], [0, -0.9]];
-const LITTER = ['#c8641e', '#9c3b1a', '#d9a52a', '#7a4a26', '#b8481f', '#a8561c'].map((h) => new THREE.Color(h));
+const LITTER = ['#c8641e', '#c08a2a', '#d9a52a', '#7a4a26', '#a8763a', '#b05a22', '#8a5a2a', '#c9902e', '#9a6630', '#9c3b1a'].map((h) => new THREE.Color(h));
   const isStreetTree = new Set(trees.filter((t) => t.street));
 
   function nearTrunk(x, z) {
@@ -1392,7 +1393,7 @@ const LITTER = ['#c8641e', '#9c3b1a', '#d9a52a', '#7a4a26', '#b8481f', '#a8561c'
             let ccx = t.x + Math.cos(hc2 * TAU) * radius * Math.sqrt(hc1);
             let ccz = t.z + Math.sin(hc2 * TAU) * radius * Math.sqrt(hc1);
             let cy = y;
-            let spread = 0.5 + hash2(t.seed, c, 43) * 1.1;
+            let spread = 0.8 + hash2(t.seed, c, 43) * 1.4;
             let gut = null;
             if (street && c < 2) {
               // gutter drift: slide the cluster onto the road edge along the curb
@@ -1435,7 +1436,8 @@ const LITTER = ['#c8641e', '#9c3b1a', '#d9a52a', '#7a4a26', '#b8481f', '#a8561c'
               // October litter: orange, rust, yellow, brown (never green), nudged toward a warm parent crown
               const v = 0.55 + hash2(t.seed, k, 28) * 0.45;
               col.copy(LITTER[Math.floor(hash2(t.seed, k, 30) * LITTER.length)]);
-              if (t.color.r > t.color.g) col.lerp(t.color, 0.35);
+              // (only a hint of a red crown: red splats read as a decal bug)
+              if (t.color.r > t.color.g) col.lerp(t.color, 0.12);
               col.multiplyScalar(v * 0.72); // leaf albedo in line with the turf (no glowing stickers)
               const age = hash2(t.seed, k, 29);
               col.lerp(C('#5e4128'), age < 0.4 ? 0.55 : age * 0.2); // older, browned leaves

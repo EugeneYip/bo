@@ -182,8 +182,8 @@ vec3 waveN(vec2 p, float dist, float fp) {
 	float k4 = 1.0 - smoothstep(0.12, 0.6, fp * 0.55 * 4.0);
 	float k5 = 1.0 - smoothstep(0.12, 0.6, fp * 1.43 * 4.0);
 	// and the fine octaves leave the mid-distance entirely (no grainy, shimmering ripples there)
-	float kd = 1.0 - smoothstep(70.0, 280.0, dist);
-	k3 *= kd; k4 *= kd; k5 *= kd; k2 *= 1.0 - 0.6 * smoothstep(150.0, 600.0, dist);
+	float kd = 1.0 - smoothstep(50.0, 460.0, dist);
+	k3 *= kd; k4 *= kd; k5 *= kd; k2 *= 1.0 - 0.6 * smoothstep(120.0, 900.0, dist);
 	vec2 n = (w1 * 0.45 + w2 * 0.4 * k2) * (0.4 + 0.6 * fade) * mix(1.0, 0.8, nearF) + (w3 * 0.35 * fade * k3 + w4 * 0.24 * fade * fade * k4) * gust + w5 * 0.2 * nearF * gust * k5;
 	// far water calms toward a glossy mirror (reflections stay coherent, no glitter noise)
 	// wind slicks and rough cat's-paw patches over the whole swell: the even repeat breaks up into
@@ -267,9 +267,9 @@ void main() {
 		// the coherent trace finds the skyline; the full ripple normal then breaks it up so
 		// the reflection keeps facade detail without reading as a smeared rectangle
 		vec2 jit = (N.xz - Ns.xz) * 0.022 / (1.0 + dist * 0.008);
-		vec2 sm = vec2(0.0, 0.006 + 0.01 * length(N.xz));
+		vec2 sm = vec2(0.0, 0.003 + 0.006 * length(N.xz));
 		vec2 hu = gSsrHit + jit;
-		ssr.rgb = (texture2D(tScene, clamp(hu, 0.001, 0.999)).rgb * 0.4 + texture2D(tScene, clamp(hu + sm, 0.001, 0.999)).rgb * 0.3 + texture2D(tScene, clamp(hu - sm, 0.001, 0.999)).rgb * 0.3);
+		ssr.rgb = (texture2D(tScene, clamp(hu, 0.001, 0.999)).rgb * 0.5 + texture2D(tScene, clamp(hu + sm, 0.001, 0.999)).rgb * 0.25 + texture2D(tScene, clamp(hu - sm, 0.001, 0.999)).rgb * 0.25);
 	}
 	ssrA = ssr.a;
 	refl = mix(refl, ssr.rgb, ssr.a);
@@ -301,7 +301,13 @@ void main() {
 	// (right under the camera the lobe tightens: the path breaks into sparkles, no smeared pool)
 	float shin = 1200.0 / (1.0 + fp * 120.0) * (1.0 + 1.5 * (1.0 - smoothstep(6.0, 40.0, dist)));
 	float spec = (pow(NdH, shin) * 60.0 * (shin / 1200.0) + pow(NdH, 180.0) * 2.4 * (0.35 + 0.65 * smoothstep(8.0, 45.0, dist))) / (1.0 + fp * 6.0);
-	vec3 glitter = uSunColor * spec * (1.0 - ssrA) * step(0.0, uSunDir.y + 0.02);
+	vec3 Hc = normalize(mix(vec3(0.0, 1.0, 0.0), N, 0.55));
+	float path = pow(max(dot(Hc, H), 0.0), 90.0 / (1.0 + fp * 2.0));
+	float fpN = smoothstep(0.08, 0.6, fp);
+	float spN = mix(texture2D(tNoise, vWorld.xz * 0.021 + uTime * vec2(0.031, -0.027)).a * texture2D(tNoise, vWorld.xz * 0.017 - uTime * vec2(0.023, 0.035)).r,
+		texture2D(tNoise, vWorld.xz * 0.0052 + uTime * vec2(0.009, -0.007)).a * texture2D(tNoise, vWorld.xz * 0.0043 - uTime * vec2(0.006, 0.01)).r, fpN);
+	float spark = smoothstep(0.42, 0.62, spN) * path * 9.0;
+	vec3 glitter = uSunColor * (spec + spark) * (1.0 - ssrA) * step(0.0, uSunDir.y + 0.02);
 
 	vec3 col = mix(under, refl, F) + glitter;
 
@@ -315,7 +321,7 @@ void main() {
 	float contact = (1.0 - smoothstep(0.04, 1.3 + dist * 0.016, thick)) * step(0.001, thick);
 	foam = max(foam, contact * (0.45 + 0.55 * texture2D(tNoise, vWorld.xz * 0.35 + uTime * 0.05).a));
 	foam *= 1.0 - vPond * 0.6;
-	col = mix(col, (uAmbient * 1.2 + uSunColor * sunUp * 0.5) * 0.85, clamp(foam, 0.0, 1.0) * mix(0.6, 0.8, contact));
+	col = mix(col, uAmbient * 1.7 + uSunColor * sunUp * 0.75, clamp(foam, 0.0, 1.0) * mix(0.65, 0.9, contact));
 
 	// height fog (same model as the scene)
 	{
@@ -327,7 +333,7 @@ void main() {
 		float integ = abs(k) > 1e-3 ? (1.0 - exp(-k)) / k : 1.0 - 0.5 * k;
 		float od = fogDensity * exp(-fb * h0) * fdist * integ;
 		float ff = (1.0 - exp(-od)) * (wfbFogParams.w > 0.0 ? wfbFogParams.w : 1.0);
-		float hz = 0.6 * (1.0 - exp(-max(dist - 40.0, 0.0) / 340.0)) * exp(-max(cameraPosition.y, 0.0) / 150.0) * min(fogDensity * 3000.0, 3.0);
+		float hz = 0.66 * (1.0 - exp(-max(dist - 40.0, 0.0) / 300.0)) * exp(-max(cameraPosition.y, 0.0) / 150.0) * min(fogDensity * 3000.0, 3.0);
 		ff = 1.0 - (1.0 - ff) * (1.0 - hz);
 		ff = max(ff, smoothstep(700.0, 3200.0, dist) * 0.72);
 		float fmu = max(dot(rd, wfbFogSunDir), 0.0);
