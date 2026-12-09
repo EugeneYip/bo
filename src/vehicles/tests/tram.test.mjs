@@ -18,7 +18,9 @@ await withGame('paused=1&quality=low&autostart=1', async ({ eval: ev, errors }) 
         const cam = ctx.engine.camera.position;
         for (const c of V.cars) {
           if (c.role !== 'traffic' || !c.seg || !c.seg.lane || c.v < 2 || c.seg.len - c.s < ahead + 8) continue;
-          if (Math.hypot(c.x - cam.x, c.z - cam.z) > 160) continue;
+          // in front of the camera and near it, so the traffic system never recycles it mid-test
+          const me = ctx.engine.camera.matrixWorld.elements;
+          if (Math.hypot(c.x - cam.x, c.z - cam.z) > 110 || (c.x - cam.x) * -me[8] + (c.z - cam.z) * -me[10] < 5) continue;
           const [hx, hz] = fwd(c);
           const ok = [0.5, 1].every((u) => {
             const n = net.nearest(c.x + hx * ahead * u, c.z + hz * ahead * u, 2.0, c.yaw);
@@ -66,8 +68,12 @@ await withGame('paused=1&quality=low&autostart=1', async ({ eval: ev, errors }) 
       if (!b) return { ...out, skip: 'tram' };
       const [bx, bz] = fwd(b);
       S = { x: b.x + bx * 26, z: b.z + bz * 26, yaw: b.yaw, halfLen: 5.45, halfWidth: 1.345 };
-      for (let i = 0; i < 60; i++) g.advance(0.2);
-      out.queued = { alive: V.cars.has(b), v: +b.v.toFixed(2), gap: +along(b, S.x, S.z).toFixed(2) };
+      let minGap = 1e9;
+      for (let i = 0; i < 60 && V.cars.has(b); i++) {
+        g.advance(0.2);
+        minGap = Math.min(minGap, along(b, S.x, S.z));
+      }
+      out.queued = { alive: V.cars.has(b), v: +b.v.toFixed(2), gap: +along(b, S.x, S.z).toFixed(2), minGap: +minGap.toFixed(2) };
       const sx = S.x, sz = S.z;
       S = null;
       for (let i = 0; i < 40; i++) g.advance(0.2);
