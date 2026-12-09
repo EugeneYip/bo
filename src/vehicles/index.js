@@ -526,7 +526,8 @@ export function createVehicles(ctx) {
               if (oc && oc !== car) {
                 other = 'vehicle';
                 if (oc.role === 'traffic') wreck(oc, car);
-              } else if (!oc && other === 'static') other = (o.collisionGroups() >>> 16) & 2 ? 'prop' : 'static';
+              } else if (!oc && ctx.transit?.isTramBody?.(o.parent())) other = 'tram';
+              else if (!oc && other === 'static') other = (o.collisionGroups() >>> 16) & 2 ? 'prop' : 'static';
               world.contactPair(col, o, (m) => {
                 if (!point && m.numSolverContacts() > 0) point = m.solverContactPoint(0);
               });
@@ -534,7 +535,7 @@ export function createVehicles(ctx) {
           }
           const pt = point ? new THREE.Vector3(point.x, point.y, point.z) : new THREE.Vector3(car.x, car.y + 0.5, car.z);
           ctx.events.emit('vehicle:collision', { vehicle: car, intensity: lastImpactT, speed: lastImpactT, impulse: lastImpactT * 2, vehicleSpeed: Math.abs(car.speed), mass: car.spec.phys.mass, point: pt, position: pt, other });
-          if (lastImpactT > 3 && (other === 'static' || other === 'vehicle')) {
+          if (lastImpactT > 3 && (other === 'static' || other === 'vehicle' || other === 'tram')) {
             const nx = pt.x - car.x, nz = pt.z - car.z;
             const l = Math.hypot(nx, nz) || 1;
             fx.sparks(pt.x, Math.max(0.3, pt.y), pt.z, nx / l, nz / l, Math.abs(car.speed), Math.min(24, 6 + lastImpactT * 2));

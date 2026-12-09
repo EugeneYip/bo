@@ -439,6 +439,39 @@ export function createTraffic(ctx, vs) {
     if (p.length < 24) p.push(car);
   }
 
+  // ---- trams (ctx.transit, when the surface Green Line is running): each train's body sections as
+  // oriented boxes, and the track crossings a tram is on or due at within 8 s. Refreshed once per
+  // update; everything below is a no-op while ctx.transit is absent.
+  const tramBoxes = [], tramHolds = [];
+  const boxOf = (x, z, yaw, hl, hw, v) => ({ x, z, fx: -Math.sin(yaw), fz: -Math.cos(yaw), rx: Math.cos(yaw), rz: -Math.sin(yaw), hl, hw, v });
+  const inObb = (B, x, z, mL, mW) => {
+    const ex = x - B.x, ez = z - B.z;
+    return Math.abs(ex * B.fx + ez * B.fz) < B.hl + mL && Math.abs(ex * B.rx + ez * B.rz) < B.hw + mW;
+  };
+  function refreshTrams() {
+    tramBoxes.length = 0;
+    tramHolds.length = 0;
+    const T = ctx.transit;
+    if (!T) return;
+    if (typeof T.trams === 'function') {
+      for (const t of T.trams() || []) for (const s of t.sections || []) tramBoxes.push(boxOf(s.x, s.z, s.yaw, s.halfLen, s.halfWidth, t.v || 0));
+    }
+    if (typeof T.crossings === 'function') {
+      for (const c of T.crossings() || []) if (c.occupied || c.eta < 8) {
+        const B = boxOf(c.x, c.z, c.yaw, c.halfLen, c.halfWidth, 0);
+        B.occupied = !!c.occupied;
+        tramHolds.push(B);
+      }
+    }
+  }
+  /** On a tram reservation (with pad) or within `margin` m of a tram body section. */
+  const tramNear = (x, z, margin = 6, pad = 1.0) => {
+    const T = ctx.transit;
+    if (!T) return false;
+    for (const B of tramBoxes) if (inObb(B, x, z, margin, margin)) return true;
+    return typeof T.reservationAt === 'function' && !!T.reservationAt(x, z, pad);
+  };
+
   const queueTail = new Map();
   function clashAt(lane, half, v0) {
     // moving cars get a cruising headway plus a random extra, so spawns do not arrive as a clump
@@ -474,6 +507,7 @@ export function createTraffic(ctx, vs) {
       const type = pickType(lane);
       net.sample(lane, s, _p);
       if (clashAt(lane, TYPES[type].L / 2, null)) continue;
+      if (ctx.transit && tramNear(_p.x, _p.z, TYPES[type].L / 2 + 6)) continue;
       if (!initial && !hiddenAt(_p.x, _p.y || 0, _p.z, TYPES[type].L, _p.tx, _p.tz)) continue;
       const car = spawnAt(lane, s, type, lane.speed * rng.float(0.7, 0.95));
       car.far = true;
@@ -549,6 +583,7 @@ export function createTraffic(ctx, vs) {
       // never right against the lens of a fixed camera (scripted views)
       if (lens.on && (lensFoot(_p.x, _p.z, half) || lensLine(_p.x, _p.z, half))) continue;
       if (clashAt(lane, half, v0)) continue;
+      if (ctx.transit && tramNear(_p.x, _p.z, half + 6)) continue;
       if (keepOut.size && (pathBlocked(lane) || inKeepOut(_p.x, _p.z, half + 2))) continue;
       if (vs.parkedNear && vs.parkedNear(_p.x, _p.z, 3.0)) continue;
       if (!near) {
@@ -742,6 +777,40 @@ export function createTraffic(ctx, vs) {
         }
       }
     }
+    // trams: a body section in the corridor ahead is a leader (moving along our way: follow it; across
+    // it: wait); a crossing a tram is on, or due at within 8 s, holds us short of the box (a car
+    // already on the crossing drives on off it; one too close to stop for a tram still 8 s out goes)
+    if (tramBoxes.length || tramHolds.length) {
+      const hx = -Math.sin(car.yaw), hz = -Math.cos(car.yaw);
+      for (const B of tramBoxes) {
+        const dx0 = B.x - car.x, dz0 = B.z - car.z, Rr = look + half + B.hl + 4;
+        if (dx0 * dx0 + dz0 * dz0 > Rr * Rr) continue;
+        for (let k = 0; k < nPts; k += 3) {
+          if (!inObb(B, pts[k], pts[k + 1], 0.8, hw + 0.4)) continue;
+          const g = pts[k + 2] - half - 1.5;
+          if (g < gap) {
+            gap = Math.max(0.01, g);
+            vLead = Math.max(0, B.v * (B.fx * hx + B.fz * hz));
+          }
+          break;
+        }
+      }
+      for (const C of tramHolds) {
+        const dx0 = C.x - car.x, dz0 = C.z - car.z, Rr = look + half + C.hl + C.hw + 4;
+        if (dx0 * dx0 + dz0 * dz0 > Rr * Rr) continue;
+        if (inObb(C, car.x, car.z, 0.5, 0.5) || (nPts && inObb(C, pts[0], pts[1], 0.3, 0.3))) continue;
+        for (let k = 0; k < nPts; k += 3) {
+          if (!inObb(C, pts[k], pts[k + 1], 1.0, 1.2)) continue;
+          const g = pts[k + 2] - half - 1.25;
+          const canStop = g > (car.v * car.v) / (2 * 5.5);
+          if ((C.occupied || canStop) && g < gap) {
+            gap = Math.max(0.01, g);
+            vLead = 0;
+          }
+          break;
+        }
+      }
+    }
     // IDM
     const a = car.idmA ?? 2.2, b = 3.2, s0 = car.idmS0 ?? 2.2, Th = car.idmT ?? 1.25;
     const v = car.v;
@@ -826,6 +895,8 @@ export function createTraffic(ctx, vs) {
      * routes avoid it (a junction whose every exit crosses it becomes a stop line), cars stop short of
      * it, and cars caught inside a new zone drive out or are recycled once unseen. Returns remove().
      */
+    /** On a tram reservation or within `margin` m of a tram (false while there are no trams). */
+    tramNear: (x, z, margin, pad) => tramNear(x, z, margin, pad),
     addKeepOut({ x, z, r }) {
       const k = { x, z, r };
       keepOut.add(k);
@@ -874,6 +945,7 @@ export function createTraffic(ctx, vs) {
     update(dt) {
       if (!net.lanes.length) return;
       time += dt;
+      refreshTrams();
       target = densityOverride ?? Math.round((ctx.quality.settings.trafficCount ?? 30) * DENSITY);
       // the subject itself (not the camera rig's lagging focus) so a teleport repopulates in the same
       // frame the new location first renders

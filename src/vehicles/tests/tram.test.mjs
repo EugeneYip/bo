@@ -1,0 +1,91 @@
+#!/usr/bin/env node
+// Headless traffic / tram check: a traffic car holds short of a tram crossing while a tram is on it
+// and drives on once it clears; a traffic car queues behind a tram standing in its lane and moves off
+// once it has gone. Runs against a stub ctx.transit (a real one is swapped out for the test and put
+// back), so it needs no particular tram line in the map.
+//   node src/vehicles/tests/tram.test.mjs
+import { withGame, check, failed } from '../../game/tests/harness.mjs';
+
+const t0 = Date.now();
+await withGame('paused=1&quality=low&autostart=1', async ({ eval: ev, errors }) => {
+  const r = await ev(() => {
+    const g = window.__game, ctx = g.ctx, V = ctx.vehicles, net = ctx.traffic.net;
+    for (let i = 0; i < 24; i++) g.advance(0.25);
+    const fwd = (c) => [-Math.sin(c.yaw), -Math.cos(c.yaw)];
+    // a moving traffic car near the camera with a straight run of lane `ahead` m in front
+    const pick = (ahead) => {
+      for (let tries = 0; tries < 12; tries++) {
+        const cam = ctx.engine.camera.position;
+        for (const c of V.cars) {
+          if (c.role !== 'traffic' || !c.seg || !c.seg.lane || c.v < 2 || c.seg.len - c.s < ahead + 8) continue;
+          if (Math.hypot(c.x - cam.x, c.z - cam.z) > 160) continue;
+          const [hx, hz] = fwd(c);
+          const ok = [0.5, 1].every((u) => {
+            const n = net.nearest(c.x + hx * ahead * u, c.z + hz * ahead * u, 2.0, c.yaw);
+            return n && n.dist < 2.0;
+          });
+          if (!ok) continue;
+          // (no lane change during the test: the car stays on the lane the stub sits on)
+          c.lcT = 1e6;
+          return c;
+        }
+        for (let i = 0; i < 8; i++) g.advance(0.25);
+      }
+      return null;
+    };
+    const along = (c, x, z) => {
+      const [hx, hz] = fwd(c);
+      return (x - c.x) * hx + (z - c.z) * hz - c.spec.L / 2; // from the front bumper
+    };
+    const real = ctx.transit;
+    let X = null, S = null;
+    ctx.transit = {
+      stub: true,
+      layouts: [],
+      reservationAt: () => null,
+      isTramBody: () => false,
+      crossings: () => (X ? [X] : []),
+      trams: () => (S ? [{ id: 1, x: S.x, z: S.z, yaw: S.yaw, v: 0, a: 0, len: 45.55, halfWidth: 1.345, holdIn: 0, sections: [S], bodies: [], path: () => [] }] : []),
+    };
+    const out = { n: V.cars.size };
+    try {
+      // 1. an occupied crossing 26 m ahead, its track across the car's lane
+      const a = pick(26);
+      if (!a) return { skip: 'crossing', n: V.cars.size };
+      const [ax, az] = fwd(a);
+      X = { x: a.x + ax * 26, z: a.z + az * 26, yaw: a.yaw + Math.PI / 2, halfLen: 4, halfWidth: 3.6, occupied: true, eta: 0 };
+      for (let i = 0; i < 60; i++) g.advance(0.2);
+      out.held = { alive: V.cars.has(a), v: +a.v.toFixed(2), gap: +along(a, X.x, X.z).toFixed(2) };
+      X.occupied = false;
+      X.eta = Infinity;
+      for (let i = 0; i < 40; i++) g.advance(0.2);
+      out.goneOnA = { alive: V.cars.has(a), gap: +along(a, X.x, X.z).toFixed(2) };
+      X = null;
+      // 2. a tram standing in the lane 26 m ahead
+      const b = pick(26);
+      if (!b) return { ...out, skip: 'tram' };
+      const [bx, bz] = fwd(b);
+      S = { x: b.x + bx * 26, z: b.z + bz * 26, yaw: b.yaw, halfLen: 5.45, halfWidth: 1.345 };
+      for (let i = 0; i < 60; i++) g.advance(0.2);
+      out.queued = { alive: V.cars.has(b), v: +b.v.toFixed(2), gap: +along(b, S.x, S.z).toFixed(2) };
+      const sx = S.x, sz = S.z;
+      S = null;
+      for (let i = 0; i < 40; i++) g.advance(0.2);
+      out.goneOnB = { alive: V.cars.has(b), gap: +along(b, sx, sz).toFixed(2) };
+    } finally {
+      ctx.transit = real;
+    }
+    return out;
+  });
+  if (r.skip) {
+    check(false, `found a moving traffic car on a straight lane (${r.skip})`, JSON.stringify(r));
+    return;
+  }
+  check(r.held.alive && r.held.v < 0.4 && r.held.gap > 3.6 && r.held.gap < 3.6 + 14, 'a car approaching an occupied tram crossing stops short of it', JSON.stringify(r.held));
+  check(!r.goneOnA.alive || r.goneOnA.gap < r.held.gap - 6, 'it drives on over the crossing once the tram has cleared', JSON.stringify(r.goneOnA));
+  check(r.queued.alive && r.queued.v < 0.4 && r.queued.gap > 5.45 && r.queued.gap < 5.45 + 14, 'a car queues behind a tram standing in its lane', JSON.stringify(r.queued));
+  check(!r.goneOnB.alive || r.goneOnB.gap < r.queued.gap - 6, 'it moves off once the tram has gone', JSON.stringify(r.goneOnB));
+  check(errors.length === 0, 'no console errors or warnings', errors.slice(0, 5).join('\n'));
+});
+console.log(`\n${failed() ? `${failed()} FAILED` : 'ALL PASSED'} in ${((Date.now() - t0) / 1000).toFixed(1)} s`);
+process.exit(failed() ? 1 : 0);

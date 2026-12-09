@@ -395,8 +395,18 @@ export function createParked(ctx, vs) {
       }
       cands.sort((a, b) => a[0] - b[0]);
       const pv = vs.current;
+      const T = ctx.transit;
+      const trams = T && typeof T.trams === 'function' ? T.trams() || [] : null;
       for (const [d, s] of cands) {
         if (live.size >= cap) break;
+        if (T) {
+          if (s.tramRes === undefined) s.tramRes = typeof T.reservationAt === 'function' && !!T.reservationAt(s.x, s.z, 1.2);
+          if (s.tramRes) {
+            s.gone = true;
+            continue;
+          }
+          if (trams && trams.some((t) => (t.sections || []).some((q) => Math.hypot(q.x - s.x, q.z - s.z) < q.halfLen + 4))) continue;
+        }
         if (pv && Math.hypot(s.x - pv.x, s.z - pv.z) < 7) continue;
         if (lensPts.length && inLens(s.x, s.z, TYPES[s.type].L)) continue;
         // slots are picked up just beyond R (fully dissolved) and fade in as they near; inside the band
