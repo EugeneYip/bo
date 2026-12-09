@@ -8,7 +8,10 @@ import { LAYER as L, isBrick } from './textures.js';
 //   emitBuilding(plan, E)                   (geometry for E.lod0 ? detailed : far LOD)
 //   colliders(plan) -> [{ x, y, z, hx, hy, hz, yaw, pitch }]
 // Styles: brownstone, federal_brick (rowhouses), tenement, brick_commercial, classic_commercial,
-// civic, campus (block buildings), skyscraper, highrise, glass_modern, midrise_modern (towers).
+// civic, campus (block buildings), skyscraper, highrise, glass_modern, midrise_modern (towers), and
+// the westward district styles (see WESTWARD DISTRICT STYLES below): triple_decker,
+// brighton_commercial, bu_brownstone, midcentury_tower, campus_brick, georgian_hall,
+// harvard_sq_commercial.
 
 // Storey ranges from the City of Boston / Cambridge open-data height guide (src/world/geo/
 // buildings_guide.json, ODC-PDDL), trimmed to the districts the map data over-builds: Copley reads
@@ -104,11 +107,35 @@ export function planBuilding(fp, index) {
     case 'campus':
       planBlock(p, rng, d);
       break;
+    case 'bu_brownstone':
+      planRowhouse(p, rng, styleFloors(d, [4, 5]), true);
+      planBayState(p);
+      break;
+    case 'triple_decker':
+      planTripleDecker(p, rng, styleFloors(d, [3, 3]));
+      break;
+    case 'brighton_commercial':
+    case 'harvard_sq_commercial':
+      p.st0 = 'brick_commercial';
+      p.retail = p.shopStreet = true;
+      planBlock(p, rng, styleFloors(d, fp.style === 'brighton_commercial' ? [1, 2] : [2, 5]));
+      break;
+    case 'campus_brick':
+      p.st0 = 'campus';
+      planBlock(p, rng, styleFloors(d, [5, 8]));
+      break;
+    case 'georgian_hall':
+      planGeorgian(p, rng, styleFloors(d, [3, 4]));
+      break;
+    case 'midcentury_tower':
+      planTower(p, rng, styleFloors(d, [10, 22]));
+      break;
     default:
       planTower(p, rng, d);
   }
-  // facade frame (shifted back by the front yard)
-  p.F = new Frame(fp.ox - fp.nx * p.yard, 0, fp.oz - fp.nz * p.yard, fp.rx, fp.rz, fp.nx, fp.nz);
+  // facade frame (shifted back by the front yard, and along the lot for detached houses)
+  const xo = p.xOff || 0;
+  p.F = new Frame(fp.ox + fp.rx * xo - fp.nx * p.yard, fp.y0 || 0, fp.oz + fp.rz * xo - fp.nz * p.yard, fp.rx, fp.rz, fp.nx, fp.nz);
   p.Dm = p.D - p.yard; // depth of the mass behind the facade plane
   delete p.rng;
   return p;
@@ -275,11 +302,12 @@ function planTenement(p, rng, d) {
 
 function planBlock(p, rng, d) {
   p.fam = 'block';
-  const st = p.style;
+  const st = p.st0 || p.style;
+  const nu = p.style === 'campus_brick', hsq = p.style === 'harvard_sq_commercial', bri = p.style === 'brighton_commercial';
   let floorsN = rng.int(d.floors[0], d.floors[1]);
   if (st === 'classic_commercial' && rng.bool(0.3)) floorsN = Math.min(d.floors[1], floorsN + 3);
   const W = p.W;
-  const classic = st === 'classic_commercial' || (st === 'campus' && rng.bool(0.45)) || (st === 'civic' && rng.bool(0.3));
+  const classic = st === 'classic_commercial' || (st === 'campus' && !nu && rng.bool(0.45)) || (st === 'civic' && rng.bool(0.3)) || (hsq && hash2(p.index, 1, 59) < 0.22);
   const concrete = st === 'civic' && !classic;
   p.classic = classic;
   p.concrete = concrete;
@@ -337,12 +365,47 @@ function planBlock(p, rng, d) {
   p.curtainP = st === 'campus' || st === 'civic' ? 0.4 : 0.5;
   p.litP = st === 'brick_commercial' ? 0.55 : 0.45;
   p.officeRows = st !== 'brick_commercial';
+  if (nu) {
+    // Northeastern: red brick between cast-concrete floor bands, wide windows set deep in the wall,
+    // some with a concrete frame of piers
+    const nv = (k) => hash2(p.index, k, 67);
+    p.wall = pickBrick(new RNG(`nu-${p.seed}`), 0, [3, 1.5, 0.4, 2.5]);
+    p.stone = mat(L.CONCRETE, nv(5) < 0.5 ? T(1.12, 1.08, 1.0) : T(0.95, 0.93, 0.9), { grime: 0.45 });
+    p.trim = p.base = p.bands = p.stone;
+    p.deepReveal = 0.55;
+    p.ww = p.bay.cell * (0.66 + 0.12 * nv(1));
+    const pat = nv(2) < 0.5 ? 6 : nv(2) < 0.8 ? 7 : 4;
+    for (const fl of p.floors) if (fl.row) Object.assign(fl.row, { pattern: pat, lintel: 'none', sill: 0.75, h: fl.y1 - fl.y0 - 1.25 });
+    p.cornice = 'none';
+    p.parapet = 0.8;
+    p.parapetPanel = null;
+    p.fins = nv(3) < 0.35;
+    p.finMat = p.stone;
+    p.frame = nv(4) < 0.6 ? FRAME.bronze : FRAME.black;
+    p.officeRows = true;
+    p.curtainP = 0.4;
+  } else if (hsq && !classic) {
+    // Harvard Square: brick of every shade (some painted), metal or corbelled cornices, mixed sash
+    const hv = (k) => hash2(p.index, k, 73);
+    if (hv(1) < 0.18) p.wall = mat(L.BRICK, [T(1.1, 1.02, 0.86), T(0.6, 0.62, 0.6), T(0.45, 0.16, 0.12)][Math.floor(hv(2) * 3)], { rec: 0.9, grime: 0.45 });
+    p.cornice = hv(3) < 0.5 ? 'bracket' : 'corbel';
+    if (p.cornice === 'bracket') p.trim = mat(L.PAINT, [PAINT.cream, PAINT.green, T(0.2, 0.2, 0.21), PAINT.oxblood][Math.floor(hv(4) * 4)], { grime: 0.35 });
+    const pat = [1, 2, 3, 5][Math.floor(hv(5) * 4)];
+    for (const fl of p.floors) if (fl.row) fl.row.pattern = pat;
+  } else if (bri) {
+    // Brighton Avenue: low shop blocks with a raised name panel over the parapet
+    const bv = (k) => hash2(p.index, k, 79);
+    if (bv(1) < 0.25) p.wall = mat(L.BRICK, [T(1.0, 0.82, 0.58), T(1.12, 1.06, 0.92), T(0.78, 0.52, 0.36)][Math.floor(bv(2) * 3)], { rec: 1, grime: 0.5 });
+    p.base = p.wall;
+    p.parapetPanel = W > 8 && bv(3) < 0.7 ? (bv(4) < 0.55 ? 'stepped' : 'pediment') : null;
+  }
   p.top = p.H + p.parapet;
 }
 
 function planTower(p, rng, d) {
   p.fam = 'tower';
-  const st = p.style;
+  const mid = p.style === 'midcentury_tower';
+  const st = mid ? 'midrise_modern' : p.style;
   const [f0, f1] = d.floors;
   let floorsN;
   if (st === 'skyscraper') floorsN = Math.round(f0 + (f1 - f0) * Math.pow(rng.next(), 1.6));
@@ -357,7 +420,7 @@ function planTower(p, rng, d) {
     skyscraper: [['curtain', 5], ['grid', 3], ['ribbon', 2]],
     highrise: [['curtain', 3], ['grid', 3], ['ribbon', 2], ['punched', 2]],
     glass_modern: [['curtain', 6], ['grid', 2], ['ribbon', 1]],
-    midrise_modern: [['punched', 4], ['ribbon', 3], ['grid', 2]],
+    midrise_modern: mid ? [['grid', 4], ['ribbon', 3], ['punched', 2]] : [['punched', 4], ['ribbon', 3], ['grid', 2]],
   }[st];
   const skin = rng.weighted(skins);
   p.skin = skin;
@@ -381,7 +444,7 @@ function planTower(p, rng, d) {
     z0 = -p.D + ins;
     z1 = -ins * rng.float(0.6, 1.2);
   }
-  const nSet = floorsN > 28 ? rng.int(1, 2) : floorsN > 16 && rng.bool(0.5) ? 1 : 0;
+  const nSet = mid ? 0 : floorsN > 28 ? rng.int(1, 2) : floorsN > 16 && rng.bool(0.5) ? 1 : 0;
   const segH = (totalH - y) / (nSet + 1);
   for (let k = 0; k <= nSet; k++) {
     const y1 = k === nSet ? totalH : y + Math.round(segH / fh) * fh;
@@ -425,8 +488,164 @@ function planTower(p, rng, d) {
   p.kind = st === 'midrise_modern' || (st === 'highrise' && skin === 'punched') ? KIND.res : KIND.office;
   p.litP = p.kind === KIND.office ? 0.5 : 0.6;
   p.curtainP = p.kind === KIND.res ? 0.7 : 0.3;
+  if (mid) {
+    // mid-century slab: precast concrete grid or ribbon (a few brick-clad punched slabs), deep fins,
+    // dormitory rooms or offices, a plain mechanical penthouse
+    const cv = (k) => hash2(p.index, k, 71);
+    const conc = mat(L.CONCRETE, cv(1) < 0.5 ? T(1.15, 1.1, 1.02) : T(0.95, 0.93, 0.9), { grime: 0.5 });
+    p.clad = skin === 'punched' && cv(2) < 0.4 ? pickBrick(new RNG(`mid-${p.seed}`), 0, [2, 2, 1, 1]) : conc;
+    p.base = conc;
+    p.frame = cv(3) < 0.6 ? FRAME.bronze : FRAME.alu;
+    p.balconies = false;
+    if (skin === 'grid') p.cellW = 1.6 + 0.8 * cv(4);
+    p.spandrel = 0.9 + 0.5 * cv(5);
+    p.finEvery = 1 + Math.floor(cv(6) * 2);
+    p.finD = 0.3 + 0.35 * cv(7);
+    p.kind = cv(8) < 0.7 ? KIND.res : KIND.office;
+    p.litP = p.kind === KIND.office ? 0.5 : 0.6;
+    p.curtainP = p.kind === KIND.res ? 0.75 : 0.3;
+    p.shop = null;
+  }
   p.roofStuff = { hvac: true, antenna: rng.bool(0.5), tank: false };
   p.top = totalH + (p.crown === 'spire' ? 45 : p.crown === 'pyramid' || p.crown === 'stepped' ? 22 : p.crown === 'slant' ? 14 : 9);
+}
+
+// =================================================================================================
+// WESTWARD DISTRICT STYLES (Allston-Brighton, BU, Northeastern, Harvard)
+//   triple_decker          clapboard three-deckers with stacked porches and a bay (detached, yards)
+//   brighton_commercial    one- and two-storey brick shop blocks
+//   bu_brownstone          Bay State Road brick and brownstone bow fronts
+//   midcentury_tower       BU / Northeastern precast concrete towers
+//   campus_brick           Northeastern brick mid-rise with cast-concrete bands, deep windows
+//   georgian_hall          Harvard Yard / HBS red brick halls: white trim, slate roof, cupola
+//   harvard_sq_commercial  mixed brick commercial blocks with storefronts
+// =================================================================================================
+
+/** A district style's storey range, narrowed to its district's own range where the two overlap. */
+function styleFloors(d, r) {
+  if (!d.id) return { ...d, floors: r };
+  const a = Math.max(r[0], d.floors[0]), b = Math.min(r[1], d.floors[1]);
+  return { ...d, floors: a <= b ? [a, b] : r };
+}
+
+/** Bay State Road: more brick fronts with limestone trim, bowed or angled bays most of the way up. */
+function planBayState(p) {
+  const h = (k) => hash2(p.index, k, 53);
+  const r = new RNG(`bay-state-${p.seed}`);
+  if (h(1) < 0.62) {
+    p.isBrownstone = false;
+    p.wall = pickBrick(r, 0.05, [2, 1.6, 2.2, 3]);
+    p.stone = mat(L.ASHLAR, r.pick(h(2) < 0.6 ? LIMESTONE : BROWNSTONE), { grime: 0.5 });
+    p.trim = p.stone;
+  }
+  if (!p.shop && p.bay.n === 3 && h(3) < 0.8) p.bow = { type: h(4) < 0.68 ? 'bow' : 'bay', proj: 1.05 + 0.35 * h(5), top: p.floors.length - 1 - (h(6) < 0.3 ? 1 : 0) };
+  p.roof = h(7) < 0.4 ? 'mansard' : 'flat';
+  p.top = p.H + (p.roof === 'mansard' ? p.mansardH : 0.35);
+}
+
+// muted siding colors: pale grey, grey-blue, sage, butter yellow, white, tan, dusty rose, slate blue,
+// taupe and beige
+const SIDING = [T(0.8, 0.82, 0.82), T(0.6, 0.68, 0.74), T(0.66, 0.7, 0.58), T(0.95, 0.88, 0.64), T(0.95, 0.94, 0.9), T(0.76, 0.68, 0.55), T(0.8, 0.64, 0.6), T(0.5, 0.56, 0.62), T(0.64, 0.6, 0.55), T(0.86, 0.8, 0.7)];
+
+function planTripleDecker(p, rng, d) {
+  p.fam = 'triple';
+  const tv = (k) => hash2(p.index, k, 47);
+  // a detached house on its lot: side yards (one wide enough for a driveway), a front yard and a
+  // back yard
+  const lotW = p.W;
+  const Wh = Math.max(6.2, Math.min(lotW - 1.4, 7.2 + 1.8 * tv(1)));
+  p.lotW = lotW;
+  p.xOff = Math.max(0, lotW - Wh) * (0.15 + 0.7 * tv(2));
+  p.W = Wh;
+  p.endL = p.endR = true;
+  const floorsN = Math.max(2, Math.min(3, d.floors[1]));
+  const fnd = 0.7 + 0.25 * tv(4);
+  const nR = Math.max(3, Math.round(fnd / 0.19));
+  p.stepRun = (nR - 1) * 0.27;
+  p.yard = Math.max(2.9 + 1.6 * tv(3), p.stepRun + 1.6);
+  p.porchDep = Math.max(1.4, Math.min(2.3, p.yard - p.stepRun - 0.15));
+  p.D = p.yard + Math.max(9, Math.min(15.5, p.D - p.yard - 3.5));
+  const fh = 2.9 + 0.12 * tv(5);
+  const pattern = tv(6) < 0.55 ? 1 : tv(6) < 0.85 ? 2 : 3;
+  p.ww = 0.8 + 0.12 * tv(7);
+  const wh = 1.5 + 0.18 * tv(8);
+  const fl = [{ y0: 0, y1: fnd, row: null }];
+  let y = fnd;
+  for (let i = 0; i < floorsN; i++) {
+    fl.push({ y0: y, y1: y + fh, row: { sill: 0.78, h: wh, pattern, lintel: 'casing' } });
+    y += fh;
+  }
+  p.floors = fl;
+  p.H = y + 0.8;
+  p.bay = { x0: 0.15, cell: (Wh - 0.3) / 3, n: 3 };
+  p.bowSide = tv(9) < 0.5 ? 0 : 2;
+  p.doorBay = 1;
+  p.bow = { type: 'bay', proj: 0.55 + 0.15 * tv(10), top: fl.length - 1 };
+  p.gable = tv(12) < 0.35;
+  p.gableRise = Wh * 0.5 * (0.62 + 0.2 * tv(13));
+  const vinyl = tv(14) < 0.55;
+  p.wall = mat(L.CLAPBOARD, SIDING[Math.floor(tv(15) * SIDING.length)], { grime: vinyl ? 0.12 : 0.32 });
+  const tr = tv(16);
+  p.trim = mat(L.PAINT, tr < 0.72 ? PAINT.white : tr < 0.86 ? PAINT.cream : tr < 0.94 ? T(0.3, 0.32, 0.3) : PAINT.oxblood, { grime: 0.25 });
+  p.stone = p.trim;
+  p.frame = tv(17) < 0.7 ? FRAME.white : tv(17) < 0.9 ? FRAME.black : FRAME.brown;
+  p.found = tv(18) < 0.6 ? mat(L.CONCRETE, T(0.95, 0.93, 0.88), { grime: 0.55 }) : mat(L.BRICK, T(0.9, 0.85, 0.82), { grime: 0.6 });
+  p.deck = mat(L.PAINT, tv(19) < 0.5 ? T(0.42, 0.44, 0.42) : T(0.34, 0.26, 0.2), { grime: 0.35 });
+  p.roofM = mat(L.SLATE, tv(20) < 0.5 ? T(0.55, 0.52, 0.5) : T(0.42, 0.36, 0.32), { grime: 0.2 });
+  p.doorColor = DOOR_COLORS[Math.floor(tv(21) * DOOR_COLORS.length)];
+  p.roof = 'flat';
+  p.parapet = 0.2;
+  p.chimneys = tv(22) < 0.6 ? [{ x: tv(23) < 0.5 ? 0.35 : Wh - 0.35, z: -(p.D - p.yard) * 0.55, h: p.gable ? p.gableRise * 0.5 + 1.0 : 1.1 }] : [];
+  p.roofStuff = { hatch: !p.gable, antenna: !p.gable && rng.bool(0.15) };
+  p.curtainP = 0.85;
+  p.litP = 0.62;
+  p.top = p.H + (p.gable ? p.gableRise : 0.3);
+}
+
+function planGeorgian(p, rng, d) {
+  p.fam = 'georgian';
+  const gv = (k) => hash2(p.index, k, 61);
+  const floorsN = rng.int(d.floors[0], d.floors[1]);
+  const W = p.W;
+  p.bay = bays(W, 2.7, 3.3, 1.3);
+  p.ww = Math.min(1.15, p.bay.cell * 0.42);
+  // a raised ground floor over a granite water table
+  const wt = gv(1) < 0.5 ? 0.85 : 0.45;
+  const lintel = gv(2) < 0.55 ? 'key' : 'flat';
+  const fl = [];
+  let y = 0;
+  for (let i = 0; i < floorsN; i++) {
+    const top = i === floorsN - 1 && i > 0;
+    const h = i === 0 ? 3.7 + wt : top ? 3.2 : 3.5;
+    fl.push({ y0: y, y1: y + h, row: { sill: i === 0 ? wt + 0.75 : 0.85, h: i === 0 ? 2.15 : top ? 1.6 : 2.0, pattern: 3, lintel } });
+    y += h;
+  }
+  p.floors = fl;
+  p.waterTable = wt;
+  p.corniceH = 0.92;
+  p.H = y + 0.55;
+  p.wall = pickBrick(rng, 0, [2, 0.6, 0, 3]);
+  p.trim = mat(L.PAINT, PAINT.white, { grime: 0.22 });
+  p.portico = W > 28 && p.D > 13 && gv(5) < 0.4;
+  p.stone = p.portico || gv(3) < 0.6 ? p.trim : mat(L.ASHLAR, rng.pick(LIMESTONE), { grime: 0.45 });
+  p.base = mat(L.GRANITE, GRANITE[Math.floor(gv(10) * 4)], { grime: 0.4 });
+  p.frame = FRAME.white;
+  p.roof = 'gable';
+  p.endL = p.endR = true;
+  p.cupola = W > 24 && gv(4) < 0.75;
+  p.cupolaGold = gv(11) < 0.45;
+  p.pediment = !p.portico && W > 22 && gv(6) < 0.6;
+  p.quoins = gv(7) < 0.45;
+  const run = Math.max(2, Math.round(wt / 0.17)) * 0.3;
+  p.yard = p.portico ? 4.6 : Math.max(run + 0.6, Math.min(5, p.D * 0.18));
+  const Dm = p.D - p.yard;
+  p.chimneys = gv(8) < 0.7 ? [{ x: 0.4, z: -Dm / 2, h: 1.5 }, { x: W - 0.4, z: -Dm / 2, h: 1.5 }] : [];
+  p.roofStuff = {};
+  p.officeRows = gv(9) < 0.5;
+  p.curtainP = p.officeRows ? 0.4 : 0.7;
+  p.litP = 0.55;
+  p.doorColor = rng.pick([T(0.03, 0.09, 0.05), T(0.04, 0.04, 0.04), T(0.38, 0.04, 0.04), T(0.03, 0.06, 0.16)]);
+  p.top = p.H + Dm * 0.25 + (p.cupola ? 4.6 : 1.6);
 }
 
 /** After all plans exist: record neighbor heights so party walls are only built where exposed. */
@@ -669,6 +888,13 @@ function windowUnit(E, p, F, s, row, fi, bayI, xa, xb, wy0, wy1, y0, y1, wallR) 
     f.profile(F, xa - 0.18, xb + 0.18, PROFILES.hood.map(([z, y]) => [z, y + wy1 + 0.02]), s.trim);
     // little console brackets
     if (FINE) for (const x of [xa - 0.13, xb + 0.05]) f.box(F, x, x + 0.08, wy1 - 0.32, wy1 + 0.02, 0, 0.13, s.trim, 1 | 2 | 8 | 16);
+  } else if (lt === 'casing') {
+    // painted wood casing on frame houses: side boards and a head board with a drip cap
+    const tm = s.trim || s.stone;
+    f.box(F, xa - 0.11, xb + 0.11, wy1, wy1 + 0.17, 0, 0.04, tm, fc);
+    f.box(F, xa - 0.13, xb + 0.13, wy1 + 0.17, wy1 + 0.22, 0, 0.07, tm, fc);
+    f.box(F, xa - 0.11, xa, wy0, wy1, 0, 0.035, tm, 1 | 2 | 16);
+    f.box(F, xb, xb + 0.11, wy0, wy1, 0, 0.035, tm, 1 | 2 | 16);
   } else if (lt === 'arch') {
     const dark = withAO(s.wall, 0.85);
     f.box(F, xa - 0.06, xb + 0.06, wy1, wy1 + 0.24, 0, 0.05, dark, 1 | 2 | 4 | 8 | 16);
@@ -1772,7 +1998,7 @@ function emitBlock(p, E) {
     trim: p.trim,
     frame: p.frame,
     kind: officeKind,
-    reveal: p.concrete ? 0.45 : p.classic ? 0.24 : 0.18,
+    reveal: p.deepReveal ?? (p.concrete ? 0.45 : p.classic ? 0.24 : 0.18),
     uo: p.uo,
     floors,
     custom: [],
@@ -1823,11 +2049,12 @@ function emitBlock(p, E) {
       }
     }
     if (p.fins) {
+      const fm = p.finMat || p.wall;
       for (let i = 0; i <= bay.n; i++) {
         const x = bay.x0 + i * bay.cell;
-        f.box(F, x - 0.18, x + 0.18, groundH, H, 0, 0.75, p.wall, 1 | 2 | 16 | 4);
+        f.box(F, x - 0.18, x + 0.18, groundH, H, 0, 0.75, fm, 1 | 2 | 16 | 4);
       }
-      for (const fl of floors) if (fl.fi > 0) f.box(F, 0, W, fl.y0 - 0.25, fl.y0 + 0.1, 0, 0.45, p.wall, 4 | 8 | 16);
+      for (const fl of floors) if (fl.fi > 0) f.box(F, 0, W, fl.y0 - 0.25, fl.y0 + 0.1, 0, 0.45, fm, 4 | 8 | 16);
     }
     if (p.classic) {
       // quoins
@@ -1837,6 +2064,12 @@ function emitBlock(p, E) {
         if (p.endR) f.box(F, W - wq, W, y + 0.04, y + 0.66, 0, 0.06, p.stone, 2 | 4 | 8 | 16);
       }
     }
+  }
+  // cast-concrete floor bands (campus brick): proud of the brick, wrapping the ends
+  if (p.bands) {
+    const ends = (p.endL ? 2 : 0) | (p.endR ? 1 : 0);
+    for (const fl of floors) if (fl.fi > 0) f.box(F, -0.02, W + 0.02, fl.y0 - 0.12, fl.y0 + 0.36, 0, 0.1, p.bands, lod0 ? 4 | 8 | 16 | ends : 16);
+    f.box(F, -0.02, W + 0.02, H - 0.45, H, 0, 0.1, p.bands, lod0 ? 4 | 8 | 16 | ends : 16);
   }
   // cornice
   if (p.cornice !== 'none') {
@@ -2067,6 +2300,431 @@ function portico(E, p, F, floors) {
 }
 
 // =================================================================================================
+// WESTWARD STYLES: EMITTERS
+// =================================================================================================
+
+/** Grass and a paved walk across a front yard (local z from 0 to the lot front at p.yard). */
+function frontYard(E, p, F, x0, x1, walkX, walkW, walkZ0) {
+  const f = E.f;
+  const z1 = p.yard - 0.02;
+  if (z1 <= 0.2) return;
+  const grass = mat(L.FOLIAGE, T(0.95, 1.05, 0.72), { grime: 0 });
+  const walk = mat(L.CONCRETE, T(1.0, 0.98, 0.94), { grime: 0.5 });
+  const wa = walkX - walkW / 2, wb = walkX + walkW / 2;
+  const quad = (a, b, za, zb, m) => {
+    if (b - a < 0.05 || zb - za < 0.05) return;
+    f.quadL(F, [[a, 0.025, zb], [b, 0.025, zb], [b, 0.025, za], [a, 0.025, za]], [0, 1, 0], m, [a, -zb, b, -zb, b, -za, a, -za]);
+  };
+  quad(x0, wa, 0, z1, grass);
+  quad(wb, x1, 0, z1, grass);
+  quad(wa, wb, walkZ0, z1, walk);
+}
+
+/** A house front door: panelled leaf with a glazed upper half, set in a shallow cased opening. */
+function houseDoor(E, p, F, xa, xb, y0, yt) {
+  const f = E.f;
+  const rd = 0.12, dh = yt - y0;
+  const wr = withAO(p.wall, 0.75);
+  f.quadL(F, [[xa, y0, 0], [xa, y0, -rd], [xa, yt, -rd], [xa, yt, 0]], [1, 0, 0], wr, [0, y0, rd, y0, rd, yt, 0, yt]);
+  f.quadL(F, [[xb, y0, -rd], [xb, y0, 0], [xb, yt, 0], [xb, yt, -rd]], [-1, 0, 0], wr, [0, y0, rd, y0, rd, yt, 0, yt]);
+  f.quadL(F, [[xa, yt, -rd], [xb, yt, -rd], [xb, yt, 0], [xa, yt, 0]], [0, -1, 0], wr, [0, 0, 1, 0, 1, rd, 0, rd]);
+  f.quadL(F, [[xa, y0, -rd], [xb, y0, -rd], [xb, yt, -rd], [xa, yt, -rd]], [0, 0, 1], mat(L.DOOR, p.doorColor || DOOR_COLORS[0], { grime: 0.3 }), [0, 0, 1, 0, 1, 1, 0, 1]);
+  const gw = xb - xa - 0.36, gh = dh * 0.42 - 0.18;
+  if (gw > 0.2 && gh > 0.2) {
+    const { W, W2 } = winData(p, KIND.res, 2, p.frame, 40, rd);
+    W[0] = 0;
+    E.w.rect(F, xa + 0.18, xb - 0.18, yt - 0.18 - gh, yt - 0.18, -rd + 0.012, xa + 0.18, yt - 0.18 - gh, [gw, gh, gw, gh], W, W2);
+  }
+  if (E.lod0) {
+    f.box(F, xa - 0.12, xa, y0, yt, 0, 0.03, p.trim, 1 | 2 | 4 | 16);
+    f.box(F, xb, xb + 0.12, y0, yt, 0, 0.03, p.trim, 1 | 2 | 4 | 16);
+    f.box(F, xa - 0.16, xb + 0.16, yt, yt + 0.18, 0, 0.05, p.trim, 1 | 2 | 4 | 8 | 16);
+  }
+}
+
+/** Railing between two local points along x of frame Fr at height y: rails plus balusters (or a filtered panel). */
+function porchRail(E, F, x0, x1, y, z, m, gap) {
+  const f = E.f;
+  const segs = gap ? [[x0, gap[0]], [gap[1], x1]] : [[x0, x1]];
+  for (const [a, b] of segs) {
+    if (b - a < 0.15) continue;
+    f.box(F, a, b, y + 0.86, y + 0.95, z - 0.05, z + 0.05, m, 4 | 8 | 16 | 32);
+    f.box(F, a, b, y + 0.07, y + 0.13, z - 0.04, z + 0.04, m, 4 | 16 | 32);
+    if (FINE) {
+      const n = Math.max(1, Math.round((b - a) / 0.14));
+      for (let k = 1; k < n; k++) {
+        const x = a + ((b - a) * k) / n;
+        f.box(F, x - 0.02, x + 0.02, y + 0.13, y + 0.86, z - 0.02, z + 0.02, m, 1 | 2 | 16 | 32);
+      }
+    } else {
+      // balusters filtered into a striped panel (grille texture turned on its side)
+      const g = withAO(m, 0.9);
+      const u0 = a / 3.36, u1 = b / 3.36;
+      f.quadL(F, [[a, y + 0.13, z], [b, y + 0.13, z], [b, y + 0.86, z], [a, y + 0.86, z]], [0, 0, 1], { ...g, layer: L.GRILLE, r: g.r * 1.3, g: g.g * 1.3, b: g.b * 1.3 }, [0, u0, 0, u1, 1, u1, 1, u0]);
+    }
+  }
+}
+
+function emitTriple(p, E) {
+  const f = E.f;
+  const F = p.F;
+  const lod0 = E.lod0;
+  const W = p.W, D = p.Dm, H = p.H;
+  const bay = p.bay;
+  const floors = p.floors.map((fl, fi) => ({ ...fl, fi }));
+  const nF = floors.length - 1;
+  const fnd = floors[0].y1, topY = floors[nF].y1;
+  const bwI = p.bowSide;
+  const hb0 = bay.x0 + bwI * bay.cell, hb1 = hb0 + bay.cell;
+  // the stacked porches span the two thirds beside the bay window
+  const qx0 = bwI === 0 ? hb1 + 0.03 : 0, qx1 = bwI === 0 ? W : hb0 - 0.03;
+  const dep = p.porchDep;
+  const dc = bay.x0 + 1.5 * bay.cell, dw = 0.92;
+  const spec = {
+    W,
+    H,
+    x0: bay.x0,
+    cell: bay.cell,
+    n: 3,
+    ww: p.ww,
+    wall: p.wall,
+    stone: p.trim,
+    trim: p.trim,
+    frame: p.frame,
+    kind: KIND.res,
+    reveal: 0.12,
+    uo: p.uo,
+    floors: floors.slice(1),
+    skip: (fi, i) => (i === bwI ? 'hide' : i === 1 ? 'solid' : null),
+    custom: [],
+  };
+  for (let fi = 1; fi <= nF; fi++) spec.custom.push({ fi, xa: dc - dw / 2, xb: dc + dw / 2, top: floors[fi].y0 + 2.2, fn: (E2, F2, xa, xb, y0, yt) => houseDoor(E2, p, F2, xa, xb, y0, yt) });
+  // foundation, living floors, and the frieze zone up to the roof
+  f.rect(F, 0, W, 0, fnd, 0, p.found, p.uo);
+  if (lod0) facadeGrid(E, p, F, spec);
+  else {
+    facadeFlat(E, p, F, { ...spec, H: topY });
+    f.rect(F, 0, W, 0, fnd, 0.01, p.found, p.uo);
+    for (let fi = 1; fi <= nF; fi++) f.rect(F, dc - dw / 2, dc + dw / 2, floors[fi].y0, floors[fi].y0 + 2.2, 0.01, mat(L.DOOR, p.doorColor, { grime: 0.3 }));
+  }
+  f.rect(F, 0, W, topY, H, 0, p.wall, p.uo);
+  // the bay: three-sided, from the foundation to under the cornice (or the eaves)
+  const bayTop = p.gable ? topY : H - 0.92;
+  const bowFloors = p.gable ? floors : [...floors, { y0: topY, y1: bayTop, row: null, fi: nF + 1 }];
+  const bow = p.bow;
+  bow.top = bowFloors.length - 1;
+  const bx0 = hb0 - 0.03, bx1 = hb1 + 0.03, proj = bow.proj;
+  emitBow(E, p, F, bx0, bx1, { ...spec, floors: null, skip: null }, bowFloors);
+  const pts = [[bx0, 0], [bx0 + proj, proj], [bx1 - proj, proj], [bx1, 0]];
+  for (let k = 0; k < 3; k++) {
+    const [ax, az] = pts[k], [bx, bz] = pts[k + 1];
+    const len = Math.hypot(bx - ax, bz - az);
+    const Fk = F.sub(ax, 0, az, Math.atan2(bz - az, bx - ax));
+    f.box(Fk, -0.02, len + 0.02, 0, fnd, 0, 0.035, p.found, 4 | 16);
+    if (lod0) {
+      // corner boards up the bay
+      f.box(Fk, -0.02, 0.1, fnd, bayTop, 0, 0.03, p.trim, 1 | 2 | 16);
+      if (!p.gable) f.profile(Fk, -0.03, len + 0.03, PROFILES.bracket.map(([z, y]) => [z * 0.85, y + H - 0.92]), p.trim, 0);
+      else f.box(Fk, -0.03, len + 0.03, bayTop - 0.3, bayTop, 0, 0.08, p.trim, 4 | 8 | 16);
+    }
+  }
+  if (!p.gable) {
+    // the bay's flat top under the cornice line
+    const lid = (y, m) => {
+      for (let k = 0; k < 3; k++) {
+        const [ax, az] = pts[k], [bx, bz] = pts[k + 1], cx = (bx0 + bx1) / 2;
+        f.triL(F, [[cx, y, 0], [bx, y, bz], [ax, y, az]], [0, 1, 0], m, [cx, 0, bx, -bz, ax, -az]);
+      }
+    };
+    lid(H, E.tar);
+  }
+  // corner boards and frieze
+  if (lod0) {
+    f.box(F, -0.02, 0.15, fnd, H - (p.gable ? 0 : 0.9), 0, 0.035, p.trim, 1 | 2 | 16);
+    f.box(F, W - 0.15, W + 0.02, fnd, H - (p.gable ? 0 : 0.9), 0, 0.035, p.trim, 1 | 2 | 16);
+    for (const Fs of [F.left(W, D), F.right(W, D)]) {
+      f.box(Fs, -0.02, 0.15, fnd, H, 0, 0.035, p.trim, 1 | 2 | 16);
+      f.box(Fs, D - 0.15, D + 0.02, fnd, H, 0, 0.035, p.trim, 1 | 2 | 16);
+      f.box(Fs, 0, D, 0, fnd, 0, 0.03, p.found, 4 | 16);
+    }
+  }
+  // ---- stacked porches ----
+  const trim = p.trim;
+  const posts = [qx0 + 0.1, qx1 - 0.1];
+  if (qx1 - qx0 > 4.4) posts.splice(1, 0, (qx0 + qx1) / 2);
+  const stepW = 1.25;
+  for (let fi = 1; fi <= nF; fi++) {
+    const y = floors[fi].y0;
+    const yEnd = fi < nF ? floors[fi + 1].y0 - 0.24 : topY;
+    // deck: fascia and painted ceiling below, floor boards on top
+    f.box(F, qx0, qx1, y - 0.24, y - 0.02, 0, dep, trim, 1 | 2 | 8 | 16);
+    f.box(F, qx0, qx1, y - 0.02, y, 0, dep, p.deck, 4 | 16);
+    for (const x of posts) {
+      f.box(F, x - 0.08, x + 0.08, y, yEnd, dep - 0.2, dep - 0.04, trim, 1 | 2 | 16 | 32);
+      if (lod0 && FINE) {
+        f.box(F, x - 0.11, x + 0.11, y, y + 0.22, dep - 0.23, dep - 0.01, trim, 1 | 2 | 4 | 16 | 32);
+        f.box(F, x - 0.11, x + 0.11, yEnd - 0.14, yEnd, dep - 0.23, dep - 0.01, trim, 1 | 2 | 8 | 16 | 32);
+      }
+    }
+    if (lod0) {
+      porchRail(E, F, qx0 + 0.18, qx1 - 0.18, y, dep - 0.12, trim, fi === 1 ? [dc - stepW / 2, dc + stepW / 2] : null);
+      // side railings
+      const sx = bwI === 0 ? qx1 - 0.1 : qx0 + 0.1;
+      const Fs = F.sub(sx, 0, 0, Math.PI / 2);
+      porchRail(E, Fs, 0.1, dep - 0.22, y, 0, trim, null);
+    }
+  }
+  // porch roof: frieze, roof slab and a small cornice
+  f.box(F, qx0 - 0.04, qx1 + 0.04, topY, topY + 0.42, 0, dep + 0.06, trim, 1 | 2 | 8 | 16 | 4);
+  if (lod0) f.profile(F.sub(0, 0, dep + 0.06, 0), qx0 - 0.04, qx1 + 0.04, PROFILES.simple.map(([z, y]) => [z * 0.8, y + topY + 0.24]), trim, 3);
+  // lattice skirt under the first deck, and the front steps
+  f.box(F, qx0, qx1, 0, fnd - 0.24, dep - 0.14, dep - 0.1, mat(L.GRILLE, T(1.25, 1.25, 1.22), { grime: 0.3 }), 16);
+  {
+    const nR = Math.max(3, Math.round(fnd / 0.19)), rH = fnd / nR;
+    for (let k = 1; k < nR; k++) f.box(F, dc - stepW / 2, dc + stepW / 2, 0, fnd - k * rH, dep - 0.05, dep + k * 0.27, p.deck, 1 | 2 | 4 | 16);
+  }
+  if (E.px) {
+    E.px.box(F, qx0, qx1, topY, topY + 0.42, 0, dep);
+    for (let fi = 1; fi <= nF; fi++) E.px.box(F, qx0, qx1, floors[fi].y0 - 0.24, floors[fi].y0, 0, dep);
+    E.px.hull(F, pts.map(([x, z]) => [x, 0, z * 0.9]), pts.map(([x, z]) => [x, bayTop - 0.05, z * 0.9]));
+  }
+  // ---- roof ----
+  if (!p.gable) {
+    // deep bracketed cornice across the front (wrapping the bay), flat tar roof behind a low parapet
+    const prof = PROFILES.bracket.map(([z, y]) => [z * 0.85, y + H - 0.92]);
+    if (lod0) {
+      if (bx0 > 0.05) f.profile(F, -0.06, bx0, prof, trim, 1);
+      if (bx1 < W - 0.05) f.profile(F, bx1, W + 0.06, prof, trim, 2);
+      const nB = Math.max(3, Math.round(W / 0.9));
+      for (let k = 0; k <= nB; k++) {
+        const x = 0.1 + ((W - 0.2) * k) / nB;
+        if (x > bx0 - 0.1 && x < bx1 + 0.1) continue;
+        f.box(F, x - 0.06, x + 0.06, H - 1.15, H - 0.3, 0.03, 0.42, trim, 1 | 2 | 8 | 16);
+      }
+      for (const Fs of [F.left(W, D), F.right(W, D)]) f.profile(Fs, 0, D, prof, trim, 0);
+    } else f.box(F, 0, W, H - 0.92, H, 0, 0.5, trim, 1 | 2 | 4 | 8 | 16);
+    roofs(E, p, F, W, D, H, bay);
+  } else {
+    // front-facing gable: shingled slopes on the eaves, clapboard pediment with an attic window
+    const R = p.gableRise, half = W / 2, ov = 0.32;
+    const ye = H - (ov * R) / half, zf = ov, zb = -D - ov;
+    const sl = Math.hypot(half + ov, R + (ov * R) / half);
+    const nl = [-R / Math.hypot(R, half), half / Math.hypot(R, half), 0], nr = [-nl[0], nl[1], 0];
+    f.quadL(F, [[-ov, ye, zb], [-ov, ye, zf], [half, H + R, zf], [half, H + R, zb]], nl, p.roofM, [zb, 0, zf, 0, zf, sl, zb, sl]);
+    f.quadL(F, [[W + ov, ye, zf], [W + ov, ye, zb], [half, H + R, zb], [half, H + R, zf]], nr, p.roofM, [zf, 0, zb, 0, zb, sl, zf, sl]);
+    f.triL(F, [[0, H, 0], [W, H, 0], [half, H + R, 0]], [0, 0, 1], p.wall, [0, H, W, H, half, H + R]);
+    const Fb = F.back(W, D);
+    f.triL(Fb, [[0, H, 0], [W, H, 0], [half, H + R, 0]], [0, 0, 1], p.wall, [0, H, W, H, half, H + R]);
+    // eave soffits and fascia, rake boards, frieze across the front
+    for (const [a, b] of [[-ov, 0], [W, W + ov]]) f.box(F, a, b, ye - 0.16, ye + 0.02, zb, zf, trim, 1 | 2 | 8 | 16 | 32);
+    if (lod0) {
+      for (const z of [zf - 0.08, zb + 0.08]) {
+        beam(f, F, -ov, ye + 0.02, z, half, H + R + 0.04, z, 0.16, trim);
+        beam(f, F, half, H + R + 0.04, z, W + ov, ye + 0.02, z, 0.16, trim);
+      }
+      f.box(F, -0.04, W + 0.04, H - 0.32, H, 0, 0.06, trim, 1 | 2 | 4 | 8 | 16);
+      f.box(F, half - 0.12, half + 0.12, H + R - 0.06, H + R + 0.08, zb, zf, mat(L.SLATE, T(0.4, 0.38, 0.37), { grime: 0.2 }), 1 | 2 | 4 | 16 | 32);
+    }
+    // attic windows in the pediment
+    const aw = 0.62, ah = Math.min(1.15, R * 0.48);
+    const nA = W > 7.6 ? 2 : 1;
+    for (let k = 0; k < nA; k++) {
+      const xc = nA === 1 ? half : half + (k ? 0.5 : -0.5) * (aw + 0.25);
+      const ay = H + 0.35;
+      const { W: Wd, W2 } = winData(p, KIND.res, 1, p.frame, 50 + k, 0.08);
+      Wd[0] = 0;
+      E.w.rect(F, xc - aw / 2, xc + aw / 2, ay, ay + ah, -0.04, xc - aw / 2, ay, [aw, ah, aw, ah], Wd, W2);
+      if (lod0) {
+        f.box(F, xc - aw / 2 - 0.1, xc + aw / 2 + 0.1, ay - 0.1, ay, 0, 0.06, trim, 1 | 2 | 4 | 8 | 16);
+        f.box(F, xc - aw / 2 - 0.1, xc + aw / 2 + 0.1, ay + ah, ay + ah + 0.12, 0, 0.05, trim, 1 | 2 | 4 | 8 | 16);
+        f.box(F, xc - aw / 2 - 0.1, xc - aw / 2, ay, ay + ah, 0, 0.04, trim, 1 | 2 | 16);
+        f.box(F, xc + aw / 2, xc + aw / 2 + 0.1, ay, ay + ah, 0, 0.04, trim, 1 | 2 | 16);
+      }
+    }
+    roofItems(E, p, F, W, D, H);
+  }
+  massWalls(E, p, F, W, D, H);
+  if (lod0) {
+    // front yard (lawn, walk to the steps), a driveway down the wider side yard, and a low fence
+    const lx0 = -p.xOff, lx1 = p.lotW - p.xOff;
+    frontYard(E, p, F, lx0, lx1, dc, 1.1, dep + p.stepRun);
+    const wideR = lx1 - W > -lx0;
+    const dwA = wideR ? W + 0.25 : lx0 + 0.1, dwB = wideR ? lx1 - 0.1 : -0.25;
+    if (dwB - dwA > 1.8) {
+      const dm = mat(L.TAR, T(0.95, 0.95, 0.95), { grime: 0.3 });
+      f.quadL(F, [[dwA, 0.04, p.yard], [dwB, 0.04, p.yard], [dwB, 0.04, -D * 0.7], [dwA, 0.04, -D * 0.7]], [0, 1, 0], dm, [dwA, -p.yard, dwB, -p.yard, dwB, D * 0.7, dwA, D * 0.7]);
+    }
+    if (FINE) {
+      const fz = p.yard - 0.12, galv = mat(L.IRON, T(1.1, 1.1, 1.12), { grime: 0.3 });
+      for (const [a, b] of [[lx0 + 0.1, dc - 0.7], [dc + 0.7, wideR ? W + 0.1 : lx1 - 0.1]]) {
+        if (b - a < 0.6) continue;
+        f.box(F, a, b, 0.86, 0.9, fz - 0.02, fz + 0.02, galv, 4 | 16 | 32);
+        for (let x = a; x <= b + 0.01; x += Math.max(0.6, (b - a) / Math.max(1, Math.round((b - a) / 2.4)))) f.box(F, x - 0.025, x + 0.025, 0, 0.95, fz - 0.025, fz + 0.025, galv, 1 | 2 | 4 | 16 | 32);
+        f.quadL(F, [[a, 0.05, fz], [b, 0.05, fz], [b, 0.86, fz], [a, 0.86, fz]], [0, 0, 1], mat(L.GRILLE, T(0.9, 0.9, 0.92), { grime: 0.3 }), [0, a * 1.2, 0, b * 1.2, 0.7, b * 1.2, 0.7, a * 1.2]);
+      }
+    }
+  }
+}
+
+/** Georgian entrance: panelled door under a fanlight, framed by pilasters and a pediment, on granite steps. */
+function georgianDoor(E, p, F, xa, xb, wt, doorTop, yt) {
+  const f = E.f;
+  const rd = 0.3;
+  const wr = withAO(p.wall, 0.72);
+  f.rect(F, xa, xb, 0, wt, 0, p.base);
+  f.quadL(F, [[xa, wt, 0], [xa, wt, -rd], [xa, yt, -rd], [xa, yt, 0]], [1, 0, 0], wr, [0, wt, rd, wt, rd, yt, 0, yt]);
+  f.quadL(F, [[xb, wt, -rd], [xb, wt, 0], [xb, yt, 0], [xb, yt, -rd]], [-1, 0, 0], wr, [0, wt, rd, wt, rd, yt, 0, yt]);
+  f.quadL(F, [[xa, yt, -rd], [xb, yt, -rd], [xb, yt, 0], [xa, yt, 0]], [0, -1, 0], wr, [0, 0, 1, 0, 1, rd, 0, rd]);
+  f.quadL(F, [[xa, wt, -rd], [xb, wt, -rd], [xb, doorTop, -rd], [xa, doorTop, -rd]], [0, 0, 1], mat(L.DOOR, p.doorColor, { grime: 0.25 }), [0, 0, 1, 0, 1, 1, 0, 1]);
+  // fanlight
+  const fw = xb - xa;
+  const { W, W2 } = winData(p, KIND.hall, 2, FRAME.white, 12, rd, { arch: 1, litP: 0.95 });
+  W[0] = 0;
+  E.w.rect(F, xa, xb, doorTop, yt, -rd + 0.01, xa, doorTop, [fw, yt - doorTop, fw, yt - doorTop], W, W2);
+  f.rect(F, xa, xb, doorTop, yt, -rd - 0.01, p.trim);
+  if (!E.lod0) return;
+  // pilasters, entablature and a triangular pediment in white
+  const t = p.trim;
+  for (const [a, b] of [[xa - 0.34, xa - 0.06], [xb + 0.06, xb + 0.34]]) {
+    f.box(F, a, b, wt, yt, 0, 0.1, t, 1 | 2 | 16);
+    f.box(F, a - 0.03, b + 0.03, wt, wt + 0.3, 0, 0.13, t, 1 | 2 | 4 | 16);
+    f.box(F, a - 0.03, b + 0.03, yt - 0.18, yt, 0, 0.14, t, 1 | 2 | 8 | 16);
+  }
+  const ea = xa - 0.45, eb = xb + 0.45;
+  f.box(F, ea, eb, yt, yt + 0.42, 0, 0.2, t, 1 | 2 | 4 | 8 | 16);
+  const cx = (ea + eb) / 2, pr = (eb - ea) * 0.2;
+  f.triL(F, [[ea, yt + 0.42, 0.18], [eb, yt + 0.42, 0.18], [cx, yt + 0.42 + pr, 0.18]], [0, 0, 1], t, [ea, 0, eb, 0, cx, pr]);
+  beam(f, F, ea - 0.05, yt + 0.45, 0.17, cx, yt + 0.46 + pr, 0.17, 0.12, t);
+  beam(f, F, cx, yt + 0.46 + pr, 0.17, eb + 0.05, yt + 0.45, 0.17, 0.12, t);
+  // granite steps up to the raised floor
+  const nR = Math.max(2, Math.round(wt / 0.17)), rH = wt / nR;
+  for (let k = 0; k < nR; k++) f.box(F, xa - 0.5 - k * 0.04, xb + 0.5 + k * 0.04, 0, wt - k * rH, 0, 0.3 + k * 0.3, p.base, 1 | 2 | 4 | 16);
+}
+
+function emitGeorgian(p, E) {
+  const f = E.f;
+  const F = p.F;
+  const lod0 = E.lod0;
+  const W = p.W, D = p.Dm, H = p.H;
+  const bay = p.bay;
+  const kind = p.officeRows ? KIND.office : KIND.res;
+  const floors = p.floors.map((fl, fi) => ({ ...fl, fi, row: { ...fl.row, kind } }));
+  const mid = Math.floor(bay.n / 2);
+  const cx = bay.x0 + (mid + 0.5) * bay.cell;
+  const wt = p.waterTable;
+  const dw = Math.min(1.5, bay.cell * 0.55);
+  const doorTop = wt + 2.45, fanTop = doorTop + dw / 2;
+  const xa = cx - dw / 2, xb = cx + dw / 2;
+  const spec = {
+    W,
+    H,
+    x0: bay.x0,
+    cell: bay.cell,
+    n: bay.n,
+    ww: p.ww,
+    wall: p.wall,
+    stone: p.stone,
+    trim: p.trim,
+    frame: p.frame,
+    kind,
+    reveal: 0.3,
+    uo: p.uo,
+    floors,
+    skip: (fi, i) => (fi === 0 && i === mid ? 'solid' : null),
+    custom: [{ fi: 0, xa, xb, top: fanTop, fn: (E2, F2, a, b) => georgianDoor(E2, p, F2, a, b, wt, doorTop, fanTop) }],
+  };
+  if (lod0) facadeGrid(E, p, F, spec);
+  else {
+    facadeFlat(E, p, F, spec);
+    f.rect(F, xa, xb, wt, doorTop, 0.01, mat(L.DOOR, p.doorColor, { grime: 0.25 }));
+  }
+  const g1 = floors[1] ? floors[1].y0 : floors[0].y1;
+  // granite water table under the raised ground floor (and the base course over it)
+  for (const [a, b] of [[-0.04, xa - 0.55], [xb + 0.55, W + 0.04]]) {
+    f.box(F, a, b, 0, wt, 0, 0.08, p.base, 1 | 2 | 4 | 16);
+    if (lod0) f.box(F, a, b, wt, wt + 0.14, 0, 0.11, p.stone, 1 | 2 | 4 | 8 | 16);
+  }
+  if (lod0) {
+    f.profile(F, -0.04, W + 0.04, PROFILES.course.map(([z, y]) => [z, y + g1 - 0.12]), p.stone, 3);
+    if (p.quoins) {
+      const qm = p.stone;
+      for (let y = wt + 0.2; y < H - 1.1; y += 0.62) {
+        const wq = Math.round((y - wt) / 0.62) % 2 ? 0.5 : 0.8;
+        f.box(F, 0, wq, y + 0.03, y + 0.59, 0, 0.05, qm, 1 | 4 | 8 | 16);
+        f.box(F, W - wq, W, y + 0.03, y + 0.59, 0, 0.05, qm, 2 | 4 | 8 | 16);
+      }
+    }
+  }
+  // white modillion cornice along both eaves
+  const cy = H - 0.92;
+  const prof = PROFILES.bracket.map(([z, y]) => [z, y + cy]);
+  const Fb = F.back(W, D);
+  for (const Fc of [F, Fb]) {
+    if (!lod0 && Fc !== F) continue;
+    if (lod0) {
+      f.profile(Fc, -0.1, W + 0.1, prof, p.trim, 3);
+      if (FINE && Fc === F) {
+        for (let x = 0.2; x < W - 0.1; x += 0.5) f.box(F, x - 0.06, x + 0.06, cy + 0.46, cy + 0.58, 0.12, 0.5, p.trim, 1 | 2 | 8 | 16);
+        for (let x = 0.1; x < W - 0.05; x += 0.17) f.box(F, x, x + 0.09, cy + 0.3, cy + 0.42, 0.05, 0.12, p.trim, 1 | 2 | 8 | 16);
+      }
+    } else f.box(Fc, -0.1, W + 0.1, cy, H, 0, 0.6, p.trim, 1 | 2 | 4 | 8 | 16);
+  }
+  if (p.portico && lod0) portico(E, p, F, floors);
+  massWalls(E, p, F, W, D, H);
+  // slate gable roof with dormers over every other bay
+  const nd = Math.floor(bay.n / 2);
+  const dBay = { x0: bay.x0 + 0.5 * bay.cell, cell: bay.cell * 2, n: nd };
+  roofs(E, p, F, W, D, H, dBay);
+  const rise = D * 0.25, ridge = H + rise;
+  // center pediment: a cross gable over the middle bays, with an oval window
+  if (p.pediment) {
+    const span = Math.min(W * 0.45, bay.cell * (bay.n >= 7 ? 5 : 3));
+    const pa = cx - span / 2, pb = cx + span / 2, pr = span * 0.2;
+    const zs = 0.15 - (pr * (0.15 + D / 2)) / rise;
+    const t = p.trim;
+    f.triL(F, [[pa, H, 0.08], [pb, H, 0.08], [cx, H + pr, 0.08]], [0, 0, 1], t, [pa, 0, pb, 0, cx, pr]);
+    const ln = Math.hypot(pr, cx - pa);
+    f.triL(F, [[pa, H, 0.1], [cx, H + pr, 0.1], [cx, H + pr, zs]], [-pr / ln, (cx - pa) / ln, 0], E.slate, [0, 0, ln, 0, ln, -zs]);
+    f.triL(F, [[cx, H + pr, 0.1], [pb, H, 0.1], [cx, H + pr, zs]], [pr / ln, (cx - pa) / ln, 0], E.slate, [0, 0, ln, 0, 0, -zs]);
+    if (lod0) {
+      beam(f, F, pa - 0.15, H + 0.02, 0.3, cx, H + pr + 0.1, 0.3, 0.26, t);
+      beam(f, F, cx, H + pr + 0.1, 0.3, pb + 0.15, H + 0.02, 0.3, 0.26, t);
+      const ow = Math.min(1.1, span * 0.12), oy = H + pr * 0.42;
+      const { W: Wo, W2 } = winData(p, KIND.res, 0, FRAME.white, 60, 0.1, { arch: 1 });
+      Wo[0] = 0;
+      E.w.rect(F, cx - ow / 2, cx + ow / 2, oy - ow * 0.3, oy + ow * 0.5, 0.095, cx - ow / 2, oy - ow * 0.3, [ow, ow * 0.8, ow, ow * 0.8], Wo, W2);
+      f.box(F, cx - ow / 2 - 0.08, cx + ow / 2 + 0.08, oy - ow * 0.3 - 0.1, oy - ow * 0.3, 0.08, 0.13, t, 1 | 2 | 4 | 16);
+    }
+  }
+  // cupola on the ridge: square base, open octagonal belfry, dome and finial
+  if (p.cupola) {
+    const cz = -D / 2, t = p.trim;
+    const seg = lod0 ? 8 : 6;
+    f.box(F, cx - 1.15, cx + 1.15, ridge - 1.3, ridge + 0.95, cz - 1.15, cz + 1.15, t, 1 | 2 | 4 | 16 | 32);
+    if (lod0) f.box(F, cx - 1.3, cx + 1.3, ridge + 0.95, ridge + 1.12, cz - 1.3, cz + 1.3, t, 63);
+    f.cylinder(F, cx, cz, 0.6, ridge + 1.1, ridge + 2.5, mat(L.PAINT, T(0.08, 0.08, 0.085), { grime: 0 }), seg, false);
+    for (let k = 0; k < (lod0 ? 8 : 0); k++) {
+      const a = (k / 8) * Math.PI * 2 + Math.PI / 8;
+      const px = cx + Math.cos(a) * 0.86, pz = cz + Math.sin(a) * 0.86;
+      f.box(F, px - 0.09, px + 0.09, ridge + 1.12, ridge + 2.5, pz - 0.09, pz + 0.09, t, 1 | 2 | 16 | 32);
+    }
+    if (lod0) for (let k = 0; k < 8; k++) {
+      const a0 = (k / 8) * Math.PI * 2 + Math.PI / 8, a1 = ((k + 1) / 8) * Math.PI * 2 + Math.PI / 8;
+      beam(f, F, cx + Math.cos(a0) * 0.86, ridge + 1.6, cz + Math.sin(a0) * 0.86, cx + Math.cos(a1) * 0.86, ridge + 1.6, cz + Math.sin(a1) * 0.86, 0.06, t);
+    }
+    f.cylinder(F, cx, cz, 1.0, ridge + 2.5, ridge + 2.78, t, seg, true);
+    const dm = p.cupolaGold ? mat(L.IRON, T(1.9, 1.4, 0.55), { grime: 0.05 }) : E.copper;
+    f.cone(F, cx, cz, 0.98, ridge + 2.78, ridge + 4.0, dm, seg);
+    if (lod0) {
+      f.box(F, cx - 0.025, cx + 0.025, ridge + 3.9, ridge + 4.9, cz - 0.025, cz + 0.025, E.iron, 1 | 2 | 4 | 16 | 32);
+      f.box(F, cx - 0.32, cx + 0.32, ridge + 4.55, ridge + 4.6, cz - 0.015, cz + 0.015, E.iron, 4 | 8 | 16 | 32);
+    }
+    if (E.px) E.px.box(F, cx - 1.1, cx + 1.1, ridge - 0.5, ridge + 2.7, cz - 1.1, cz + 1.1);
+  }
+  if (lod0 && !p.portico) frontYard(E, p, F, 0, W, cx, Math.max(2.2, dw + 1.2), Math.max(0.3, Math.round(wt / 0.17)) * 0.3 + 0.35);
+}
+
+// =================================================================================================
 // TOWERS
 // =================================================================================================
 
@@ -2174,7 +2832,8 @@ function emitTower(p, E) {
   let ph = 0;
   if (flatTop) {
     ph = Math.min(6.5, 3 + tw * 0.1);
-    const insX = Math.min(5, tw * 0.22), insZ = Math.min(5, td * 0.22);
+    // (mid-century slabs keep a compact plant room in the middle of the roof)
+    const insX = p.style === 'midcentury_tower' ? tw * 0.3 : Math.min(5, tw * 0.22), insZ = p.style === 'midcentury_tower' ? td * 0.28 : Math.min(5, td * 0.22);
     const base = p.crown === 'stepped' ? yTop : top.y1;
     const x0 = p.crown === 'stepped' ? tw * 0.34 : insX, x1 = p.crown === 'stepped' ? tw * 0.66 : tw - insX;
     const z0 = p.crown === 'stepped' ? -td * 0.66 : -td + insZ, z1 = p.crown === 'stepped' ? -td * 0.34 : -insZ;
@@ -2370,6 +3029,8 @@ export function emitBuilding(p, E) {
   FINE = !!E.lod0 && E.fine !== false;
   if (p.fam === 'row') emitRowhouse(p, E);
   else if (p.fam === 'block') emitBlock(p, E);
+  else if (p.fam === 'triple') emitTriple(p, E);
+  else if (p.fam === 'georgian') emitGeorgian(p, E);
   else emitTower(p, E);
   if (E.px) shadowProxy(p, E.px);
   if (E.pxFar) shadowProxy(p, E.pxFar);
@@ -2396,6 +3057,10 @@ export function shadowProxy(p, P) {
   } else if (p.roof === 'gable') {
     const r = H + D * 0.25 - 0.08;
     P.hull(F, base, [[0, r, -D / 2], [W, r, -D / 2], [W, r, -D / 2], [0, r, -D / 2]], false);
+  } else if (p.fam === 'triple' && p.gable) {
+    // front-facing gable: ridge runs back from the facade
+    const r = p.top - 0.08, m = W / 2;
+    P.hull(F, base, [[m, r, zf], [m, r, zf], [m, r, -D], [m, r, -D]], false);
   } else if (p.top - H > 0.15) {
     P.box(F, 0, W, H, p.top - 0.05, -D, zf);
   }
@@ -2432,12 +3097,20 @@ export function colliders(p) {
   const yaw = Math.atan2(F.nx, F.nz); // three.js rotation.y mapping local x -> R, local z -> N
   const add = (x0, x1, y0, y1, z0, z1, pitch = 0) => {
     const cx = (x0 + x1) / 2, cz = (z0 + z1) / 2;
-    out.push({ x: F.px(cx, cz), y: (y0 + y1) / 2, z: F.pz(cx, cz), hx: (x1 - x0) / 2, hy: (y1 - y0) / 2, hz: (z1 - z0) / 2, yaw, pitch });
+    out.push({ x: F.px(cx, cz), y: F.oy + (y0 + y1) / 2, z: F.pz(cx, cz), hx: (x1 - x0) / 2, hy: (y1 - y0) / 2, hz: (z1 - z0) / 2, yaw, pitch });
   };
   if (p.fam === 'tower') {
     for (const t of p.tiers) add(t.x0, t.x1, t.y0, t.y1, t.z0, t.z1);
   } else {
     add(0, p.W, 0, p.top, -p.Dm, 0);
+    if (p.fam === 'triple') {
+      // the bay and the stacked porches
+      const hb0 = p.bay.x0 + p.bowSide * p.bay.cell;
+      add(hb0, hb0 + p.bay.cell, 0, p.H, 0, p.bow.proj * 0.9);
+      add(p.bowSide === 0 ? hb0 + p.bay.cell : 0, p.bowSide === 0 ? p.W : hb0, 0, p.floors[p.floors.length - 1].y1 + 0.42, 0, p.porchDep);
+      return out;
+    }
+    if (p.fam === 'georgian' && p.portico) add(p.W * 0.18 - 1.2, p.W * 0.82 + 1.2, 0, p.floors[Math.min(p.floors.length - 1, 2)].y1 + 0.9, 0, 3.3);
     if (p.bow) add(0.3, p.W - 0.3, 0, p.floors[p.bow.top].y1, 0, p.bow.proj * 0.9);
     if (p.stoop && p.fam === 'row' && !p.shop) {
       const cx = p.bay.x0 + (p.doorBay + 0.5) * p.bay.cell;
@@ -2448,7 +3121,14 @@ export function colliders(p) {
         const len = Math.hypot(run, rise);
         // tilted ramp plate (pitch about local x)
         const pitch = Math.atan2(rise, run);
-        out.push({ x: F.px(cx, run / 2), y: rise / 2 - 0.1, z: F.pz(cx, run / 2), hx: sw / 2, hy: 0.1, hz: len / 2, yaw, pitch });
+        out.push({ x: F.px(cx, run / 2), y: F.oy + rise / 2 - 0.1, z: F.pz(cx, run / 2), hx: sw / 2, hy: 0.1, hz: len / 2, yaw, pitch });
+      } else {
+        // federal granite steps out onto the walk (as emitStoop: 30 cm treads, one per riser)
+        const rise = p.stoop.rise;
+        const run = Math.max(2, Math.round(rise / 0.175)) * 0.3;
+        const len = Math.hypot(run, rise);
+        const pitch = Math.atan2(rise, run);
+        out.push({ x: F.px(cx, run / 2), y: F.oy + rise / 2 - 0.1, z: F.pz(cx, run / 2), hx: sw / 2, hy: 0.1, hz: len / 2, yaw, pitch });
       }
     }
   }

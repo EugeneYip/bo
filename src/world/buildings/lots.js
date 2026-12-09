@@ -25,6 +25,14 @@ export const WIDTHS = {
   highrise: [22, 40],
   skyscraper: [26, 46],
   glass_modern: [24, 42],
+  // westward district styles (Allston-Brighton, BU, Northeastern, Harvard)
+  triple_decker: [9.0, 12.5], // the lot: the house itself is 6.2-9 m wide, set between side yards
+  brighton_commercial: [12, 30],
+  bu_brownstone: [6.0, 8.5],
+  midcentury_tower: [24, 44],
+  campus_brick: [24, 44],
+  georgian_hall: [30, 60],
+  harvard_sq_commercial: [10, 24],
 };
 
 function centroid(poly) {
@@ -144,7 +152,22 @@ export function makeCorridorTest(eps = 0.05) {
 // Room each style needs in front of its lot line for ground-level projections that sit outside
 // the facade plane (plinths, shopfronts, entrance canopies, Federal stoops and bays). Brownstones
 // keep their stoops and bows inside their own front yard.
-const FRONT_NEED = { federal_brick: 1.65, brownstone: 0.12, tenement: 1.0, brick_commercial: 0.35, classic_commercial: 0.35, civic: 0.35, campus: 0.35 };
+export const FRONT_NEED = {
+  federal_brick: 1.65,
+  brownstone: 0.12,
+  tenement: 1.0,
+  brick_commercial: 0.35,
+  classic_commercial: 0.35,
+  civic: 0.35,
+  campus: 0.35,
+  // front yards, porches, stoops and entrance steps of these stay inside their own lots
+  triple_decker: 0.12,
+  bu_brownstone: 0.12,
+  georgian_hall: 0.35,
+  brighton_commercial: 0.35,
+  harvard_sq_commercial: 0.35,
+  campus_brick: 0.35,
+};
 
 /**
  * Shrinks a footprint until it and the strip in front of it are clear of every road corridor:
@@ -246,7 +269,8 @@ function fitToCorridors(f, corridors) {
   return false;
 }
 
-const TOWER_STYLES = new Set(['skyscraper', 'highrise', 'glass_modern', 'midrise_modern']);
+// exported (with FRONT_NEED) for the layout walkable-apron pass, so the two cannot drift apart
+export const TOWER_STYLES = new Set(['skyscraper', 'highrise', 'glass_modern', 'midrise_modern', 'midcentury_tower']);
 
 function gapIsClear(clear, l, m, d) {
   const depth = Math.min(l.depth, m.depth);

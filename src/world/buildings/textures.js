@@ -30,12 +30,14 @@ export const LAYER = {
   BRICK_DARK: 16,
   BRICK_BUFF: 17,
   BRICK_RED: 18,
+  // procedural again (proc array slot 12): painted lap siding for the wood-frame houses
+  CLAPBOARD: 19,
 };
 export const PHOTO_LAYERS = 4;
 export const isBrick = (layer) => layer === 0 || layer === 16 || layer === 17 || layer === 18;
 
 /** metres covered by one texture repeat, per layer (normalized-UV layers use 1). */
-export const LAYER_METRES = [0.85, 2.0, 3.0, 3.6, 2, 1.5, 2.2, 4, 1, 1, 3, 0.8, 2.5, 1.2, 1.6, 1, 1.8, 1.65, 1.15];
+export const LAYER_METRES = [0.85, 2.0, 3.0, 3.6, 2, 1.5, 2.2, 4, 1, 1, 3, 0.8, 2.5, 1.2, 1.6, 1, 1.8, 1.65, 1.15, 1.2];
 
 const PHOTO = [
   { id: 'red_brick_03', desat: 0, mean: null },
@@ -287,6 +289,22 @@ const GEN = {
       return { h: slab ? 0.3 : 0.6, c: [v, v * 0.98, v * 0.96], r: 0.18 + n * 0.08, ao: slab ? 0.7 : 1 };
     });
   },
+  [LAYER.CLAPBOARD](S, p) {
+    // eight 15 cm boards per 1.2 m repeat: each board thick at its butt edge and thinning upward
+    // under the board above, with a shadow line beneath every lap and the odd staggered butt joint
+    const rows = 8, rowH = S / rows;
+    p.each((x, y) => {
+      const row = Math.floor(y / rowH);
+      const fy = (y - row * rowH) / rowH;
+      const jx = (x + hash2(row, 3, 101) * S) % (S * 0.5);
+      const joint = jx < 1.5;
+      const n = fbm(x / 32, y / 32, S / 32, 3, 103);
+      const k = hash2(row, Math.floor((x + hash2(row, 3, 101) * S) / (S * 0.5)), 105);
+      const h = 0.22 + 0.7 * (1 - fy) + n * 0.03 - (joint ? 0.12 : 0);
+      const v = 0.85 + (n - 0.5) * 0.05 + (k - 0.5) * 0.025 - (fy > 0.9 ? 0.1 : 0);
+      return { h, c: [v, v * 0.995, v * 0.985], r: 0.5 + n * 0.12, ao: fy > 0.86 ? 0.6 : joint ? 0.8 : 1 };
+    });
+  },
   [LAYER.GRILLE](S, p) {
     p.each((x, y) => {
       const f = ((y / S) * 24) % 1;
@@ -298,13 +316,13 @@ const GEN = {
 
 export function makeProcArrays(size = 512, anisotropy = 8) {
   const S = size;
-  const nLayers = 16 - PHOTO_LAYERS;
+  const nLayers = 16 - PHOTO_LAYERS + 1;
   const layerBytes = S * S * 4;
   const A = new Uint8Array(layerBytes * nLayers);
   const B = new Uint8Array(layerBytes * nLayers);
   const H = new Float32Array(S * S);
   for (let li = 0; li < nLayers; li++) {
-    const gen = GEN[li + PHOTO_LAYERS];
+    const gen = GEN[li < 16 - PHOTO_LAYERS ? li + PHOTO_LAYERS : li + 7];
     const o = li * layerBytes;
     const p = {
       each(fn) {
