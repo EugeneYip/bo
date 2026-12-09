@@ -101,7 +101,7 @@ def export_streets(W, out):
     return write(out, 'streets.json', doc)
 
 
-def export_water_parks(W, out):
+def export_water_parks(W, out, extra_notes=''):
     water = []
     for rings in W['water']:
         rr = [enc(np.vstack([r, r[:1]]), 0.6) for r in rings if abs(ring_area(r)) > 30]
@@ -113,15 +113,17 @@ def export_water_parks(W, out):
         if polys:
             parks.append({'name': o['name'], 'type': o['type'], 'polys': polys})
     doc = header('water_parks', {'water_notes': 'open water (Charles River, harbour shoreline polygon, ponds); each polygon = [outer, ...holes], rings closed',
-                                 'parks_notes': 'City of Boston open space (no Cambridge open space: no licence was stated for it)',
+                                 'parks_notes': 'City of Boston open space (no Cambridge open space: no licence was stated for it)' + extra_notes,
                                  'water': water, 'parks': parks})
     return write(out, 'water_parks.json', doc)
 
 
-def export_buildings(W, game, out, cell=25.0, grain=None):
+def export_buildings(W, game, out, cell=25.0, grain=None, extent=None):
     wb = game['WORLD_BOUNDS']
     x0, z0 = wb['minX'], -1150.0  # include the river/Cambridge/Charlestown strip north of WORLD_BOUNDS
     x1, z1 = wb['maxX'], wb['maxZ']
+    if extent is not None:  # phase 5: the recommended WORLD_BOUNDS of the westward extension
+        x0, z0, x1, z1 = (float(v) for v in extent)
     nx, nz = int(math.ceil((x1 - x0) / cell)), int(math.ceil((z1 - z0) / cell))
     cov = np.zeros((nz, nx))
     hs = [[[] for _ in range(nx)] for _ in range(nz)]
@@ -199,8 +201,12 @@ def export_buildings(W, game, out, cell=25.0, grain=None):
 
 
 def export_transform(info, anchors, sim, tps, out):
+    return write(out, 'transform.json', transform_doc(info, anchors, sim, tps))
+
+
+def transform_doc(info, anchors, sim, tps):
     s, th, t = sim
-    doc = header('transform', {
+    return header('transform', {
         'projection': {'type': 'local tangent plane (equirectangular on the WGS84 ellipsoid)', 'lat0': LAT0, 'lon0': LON0,
                        'm_per_deg_lat': M_PER_DEG_LAT, 'm_per_deg_lon': M_PER_DEG_LON, 'E': '(lon - lon0) * m_per_deg_lon', 'N': '(lat - lat0) * m_per_deg_lat'},
         'similarity': {'scale': s, 'theta_rad': th, 'tx': float(t[0]), 'tn': float(t[1]),
@@ -210,7 +216,6 @@ def export_transform(info, anchors, sim, tps, out):
         'fit': info,
         'anchors': [{'id': a['id'], 'label': a['label'], 'tier': a['tier'], 'game': {'x': round(float(a['game'][0]), 1), 'z': round(float(-a['game'][1]), 1)},
                      'similarity_residual_m': round(a['res_m'], 1), 'how': a['how']} for a in anchors]})
-    return write(out, 'transform.json', doc)
 
 
 def write(out, name, doc):
