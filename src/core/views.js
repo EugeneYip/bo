@@ -177,6 +177,12 @@ export const VIEWS = {
   geo_zakim_north: { camera: { pos: [85, 1.6, -990], target: [190, 6, -850], fov: 60 }, time: 16.0 },
   geo_zakim_aerial: { camera: { pos: [520, 300, -560], target: [170, 0, -640], fov: 60 }, time: 15.5 },
   // [/geodata]
+  // [transit] views (surface Green Line)
+  transit_scout_hunt: { camera: { pos: [-960, 3, 300], target: [-1100, 1, 327], fov: 60 }, time: 16.2 },
+  transit_scout_comm: { camera: { pos: [-1480, 3, -69], target: [-1650, 1, -62], fov: 60 }, time: 16.2 },
+  transit_scout_aerial_hunt: { camera: { pos: [-950, 160, 420], target: [-1050, 0, 300], fov: 55 }, time: 15.5 },
+  transit_scout_aerial_comm: { camera: { pos: [-1500, 160, 60], target: [-1600, 0, -65], fov: 55 }, time: 15.5 },
+  // [/transit]
 };
 
 export const DEFAULT_SHOT_VIEWS = ['spawn', 'newbury_shops', 'statehouse', 'downtown_skyline', 'drive_boylston', 'night_newbury'];
