@@ -18,7 +18,6 @@ Derived open space (no PDDL polygon exists for it): Harvard Yard and the HBS cam
 fill between street centrelines); Centennial Common is the open ground between Northeastern roofprints around a seed.
 """
 import collections
-import json
 import math
 import os
 
