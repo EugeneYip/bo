@@ -198,7 +198,8 @@ export function mergeRaw(parts) {
 
 /** Typed-array buffers of a raw mesh (for postMessage transfer lists). */
 export function rawBuffers(raw) {
-  return [raw.position, raw.normal, raw.skinIndex, raw.skinWeight, raw.info, raw.opt, raw.index].map((a) => a.buffer);
+  const c = raw.cards;
+  return [raw.position, raw.normal, raw.skinIndex, raw.skinWeight, raw.info, raw.opt, raw.index, ...(c ? [c.position, c.normal, c.tangent, c.cuv, c.index] : [])].map((a) => a.buffer);
 }
 
 export function rawGeometry(raw) {
@@ -212,6 +213,7 @@ export function rawGeometry(raw) {
   g.setAttribute('aOpt', new THREE.BufferAttribute(opt, 1));
   g.setIndex(new THREE.BufferAttribute(index, 1));
   g.computeBoundingSphere();
+  if (raw.cards) g.userData.cards = raw.cards;
   return g;
 }
 

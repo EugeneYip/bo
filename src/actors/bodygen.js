@@ -217,8 +217,41 @@ export function buildBody(spec, lod = 0) {
     return 0.009 * Math.sqrt(Math.abs(Math.sin(Math.PI * u)));
   } : null;
   const ribs = top.ribs;
+  // the hero's knit, shaped (not only shaded): the body blousing over the hem rib in loose vertical
+  // gathers, soft rings bunched at the elbows (deepest in the crease) and drag folds from the
+  // armpits; wavelengths of 4-8 cm, so they show in the outline at the hero mesh's resolution
+  const heroFolds = lod === 'hero' && ribs ? (() => {
+    const arms = A.arms.map((a) => {
+      const d = norm([a.W[0] - a.S[0], a.W[1] - a.S[1], a.W[2] - a.S[2]]);
+      return { E: a.E, d, ph: a.side > 0 ? 0.7 : 2.1 };
+    });
+    return (x, y, z, q) => {
+      let t = 0;
+      const band = y - hemY;
+      if (band > 0.04 && band < 0.17) {
+        const th = Math.atan2(x, z - 0.01);
+        const gat = 0.5 + 0.5 * Math.sin(th * 11 + 1.4 * Math.sin(th * 3 + 0.7));
+        t += 0.0105 * Math.sin((Math.PI * (band - 0.04)) / 0.13) * (0.35 + 0.65 * gat);
+      }
+      const arm = Math.min(q.aL, q.aR);
+      if (arm < q.torso - 0.004) {
+        const a = arms[q.aL < q.aR ? 0 : 1];
+        const u = (x - a.E[0]) * a.d[0] + (y - a.E[1]) * a.d[1] + (z - a.E[2]) * a.d[2];
+        const env = Math.exp(-(((u + 0.01) / 0.085) ** 2));
+        if (env > 0.02) {
+          const crease = 0.45 + 0.55 * smoothstep(0.015, -0.035, z - a.E[2]);
+          t += 0.0088 * env * crease * (0.5 + 0.5 * Math.sin((u * 2 * Math.PI) / 0.05 + a.ph));
+        }
+      } else if (Math.abs(x) > 0.09 && band > 0.12 && y < A.arms[0].S[1] - 0.06) {
+        const env = smoothstep(0.09, 0.14, Math.abs(x)) * smoothstep(0.12, 0.2, band);
+        t += 0.0044 * env * (0.5 + 0.5 * Math.sin(((band - (Math.abs(x) - 0.1) * 1.3) * 2 * Math.PI) / 0.07));
+      }
+      return t;
+    };
+  })() : null;
   const topShell = (x, y, z) => {
     let t = tT;
+    if (heroFolds) t += heroFolds(x, y, z, g(x, y, z));
     if (quilt) t += quilt(x, y, z) * sc;
     if (ribs) {
       const band = y - hemY;
@@ -341,7 +374,7 @@ export function buildBody(spec, lod = 0) {
   layers.push({ d: skin, region: REGION.SKIN, mat: MAT.SKIN });
 
   const hero = lod === 'hero';
-  const h = hero ? 0.0145 : [0.033, 0.046, 0.085][lod];
+  const h = hero ? 0.0115 : [0.033, 0.046, 0.085][lod];
   const bodySDF = (x, y, z) => {
     let m = Infinity;
     for (const L of layers) m = Math.min(m, L.d(x, y, z));
