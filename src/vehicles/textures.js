@@ -849,8 +849,8 @@ export function liveryTexture(spec, id, K = 1) {
       band(d0, L, 0.14, bTop, c.main, false);
       band(d0, L, bTop, bTop + 0.022, c.stripe, false);
       if (c.top) band(d0, L, 0.428, 0.442, c.top, false);
-      text(c.name, dm, 0.365, 0, c.main, { emM: 0.62, fitM: fit });
-      text(c.line, dm, c.tall ? 0.198 : 0.285, 0, c.ink, { weight: 700, emM: 0.21, fitM: fit * 0.8 });
+      text(c.name, dm, 0.345, 0, c.main, { emM: 0.56, fitM: fit });
+      text(c.line, dm, c.tall ? 0.198 : 0.272, 0, c.ink, { weight: 700, emM: 0.2, fitM: fit * 0.8 });
       band(0, d0 - 0.05, T.side - 0.02, 0.2, c.main, false);
       // rear door decal (swatch strip, u 0.59-0.78): the name on a main-colour panel over the stripe
       const rx = W * 0.59, rw = W * 0.19;

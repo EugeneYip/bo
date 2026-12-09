@@ -65,6 +65,7 @@ export function createVehicles(ctx) {
   let plateN = 0;
   let probeKey = null, probeLast = null;
 
+  let parkedRef = null;
   const vs = {
     /** A licence plate code no live car shares (textures.js plateCode). */
     nextPlate: () => plateCode(plateN++),
@@ -77,15 +78,29 @@ export function createVehicles(ctx) {
     pickLivery(type, x, z, self = null, list = cars) {
       const n = TYPES[type].liveries?.length || 0;
       if (n < 2) return 0;
-      const w = new Array(n).fill(0);
-      for (const c of list) {
-        if (c === self || c.type !== type) continue;
+      // a livery already on a truck within sight (~170 m) is out while another one is free; among the
+      // rest the least seen further out wins
+      const w = new Array(n).fill(0), seen = new Array(n).fill(false);
+      const add = (c) => {
+        if (c === self || c.type !== type) return;
         const d = Math.hypot(c.x - x, c.z - z);
-        if (d < 320) w[(c.livery | 0) % n] += 1 / (1 + d / 40);
-      }
+        const lv = (c.livery | 0) % n;
+        if (d < 170) seen[lv] = true;
+        if (d < 320) w[lv] += 1 / (1 + d / 40);
+      };
+      for (const c of list) add(c);
+      // live traffic picks also see the kerb's trucks that have not been filled yet
+      if (list === cars && parkedRef) for (const s of parkedRef.slots) if (!s.car && !s.gone && s.livery != null && TYPES[s.type].liveries) add(s);
       const s0 = Math.abs(Math.floor(x * 0.37 + z * 0.61)) % n;
-      let best = s0;
-      for (let k = 1; k < n; k++) if (w[(s0 + k) % n] < w[best] - 1e-6) best = (s0 + k) % n;
+      let best = -1;
+      for (let k = 0; k < n; k++) {
+        const i = (s0 + k) % n;
+        if (!seen[i] && (best < 0 || w[i] < w[best] - 1e-6)) best = i;
+      }
+      if (best < 0) {
+        best = s0;
+        for (let k = 1; k < n; k++) if (w[(s0 + k) % n] < w[best] - 1e-6) best = (s0 + k) % n;
+      }
       return best;
     },
     makeCar(type, opts = {}) {
@@ -197,6 +212,7 @@ export function createVehicles(ctx) {
   }
 
   const parked = createParked(ctx, vs);
+  parkedRef = parked;
   const traffic = createTraffic(ctx, vs);
 
   // ----------------------------------------------------------------------------------------

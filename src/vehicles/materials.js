@@ -292,8 +292,11 @@ if (vFade > 0.001 && fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.067110
     float row = mod(floor(vSeed * 0.37), SIGN_ROWS);
     totalEmissiveRadiance = emissive * texture2D(uSignTex, vec2((lu - 0.75) * 4.0, 1.0 - (row + sf) / SIGN_ROWS)).rgb * 2.6 * (1.0 - off);
   }
-  // red lamps: the lens itself glows faintly around the bulb cores (ribs / reflector cups read lit)
+  // red lamps: the lens itself glows faintly around the bulb cores (ribs / reflector cups read lit);
+  // an unlit lens is a deeper, darker red so a parked car never looks as if its lamps were on
   if (band > 2.5 && band < 4.5) {
+    float litK = clamp(band < 3.5 ? (off > 0.5 ? 0.0 : tl + brake) : brake, 0.0, 1.0);
+    diffuseColor.rgb *= mix(0.5, 1.0, litK);
     float lensK = band < 3.5 ? (off > 0.5 ? 0.0 : tl * 0.4 + brake * 0.75) : brake * 0.8;
     totalEmissiveRadiance += diffuseColor.rgb * lensK;
     // keep red lamps red through the filmic tone curve (bright reds drift toward salmon / orange)
