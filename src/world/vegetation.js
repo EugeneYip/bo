@@ -577,6 +577,11 @@ const LEAF_FRAGMENT = (shader) => {
 	float leafMip = max(0.0, 0.5 * log2(max(dot(ldx, ldx), dot(ldy, ldy))));
 	diffuseColor.a *= 1.0 + leafMip * 0.22;
 	#endif
+	// a near card seen edge-on squeezes its twig spray into thin radiating spikes (against the sky
+	// a crossed pair read as a floating spiky starburst): near cards fade out toward grazing
+	vec3 leafFaceN = normalize( cross( dFdx( vViewPosition ), dFdy( vViewPosition ) ) );
+	float leafEdgeOn = abs( dot( leafFaceN, normalize( vViewPosition ) ) );
+	diffuseColor.a *= mix( smoothstep( 0.12, 0.42, leafEdgeOn ), 1.0, smoothstep( 25.0, 60.0, length( vViewPosition ) ) );
 	diffuseColor.a = clamp((diffuseColor.a - 0.5) / max(fwidth(diffuseColor.a) * 2.4, 1e-4) + 0.5, 0.0, 1.0);
 	#ifdef ALPHA_TO_COVERAGE
 	if (diffuseColor.a <= 0.01) discard;
