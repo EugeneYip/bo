@@ -293,9 +293,52 @@ export function makeSignAtlas(names, maps) {
     }
     g.textAlign = 'center';
   }
+  // backlit shelter poster (x 512..768, y 1600..2048): a generic, fictional community notice
+  {
+    const x = 512, y = 1600, w = 256, h = 448;
+    const grd = g.createLinearGradient(x, y, x, y + h);
+    grd.addColorStop(0, '#f6c445');
+    grd.addColorStop(1, '#e8743b');
+    g.fillStyle = grd;
+    g.fillRect(x, y, w, h);
+    g.fillStyle = 'rgba(255,255,255,0.22)';
+    g.beginPath();
+    g.arc(x + 190, y + 120, 92, 0, Math.PI * 2);
+    g.fill();
+    g.fillStyle = '#20302a';
+    g.textAlign = 'left';
+    g.textBaseline = 'alphabetic';
+    g.font = FONT(800, 44);
+    g.fillText('Read', x + 22, y + 250);
+    g.fillText('local.', x + 22, y + 298);
+    g.font = FONT(500, 19);
+    g.fillText('Your neighborhood library:', x + 22, y + 350);
+    g.fillText('books, music, events.', x + 22, y + 374);
+    g.fillRect(x + 22, y + 398, 120, 4);
+    g.font = FONT(700, 18);
+    g.fillText('Free card at any branch', x + 22, y + 428);
+  }
+  // countdown display under the shelter roof (x 768..1024, y 1600..1664): amber LEDs on black
+  {
+    const x = 768, y = 1600;
+    g.fillStyle = '#050403';
+    g.fillRect(x, y, 256, 64);
+    g.fillStyle = '#ffb02e';
+    g.textBaseline = 'middle';
+    g.font = FONT(700, 22, 'monospace');
+    g.textAlign = 'left';
+    g.fillText('Next train', x + 10, y + 17);
+    g.fillText('Following', x + 10, y + 47);
+    g.textAlign = 'right';
+    g.fillText('2 min', x + 246, y + 17);
+    g.fillText('9 min', x + 246, y + 47);
+    g.textAlign = 'center';
+  }
   const texture = tex(c);
   return {
     texture,
+    posterUV: [512 / W, 1 - 2048 / H, 768 / W, 1 - 1600 / H],
+    ledUV: [768 / W, 1 - 1664 / H, 1, 1 - 1600 / H],
     nameUV: (i) => [0, 1 - ((i + 1) * 128) / H, 1, 1 - (i * 128) / H],
     mapUV: (i) => [(i * 512) / W, 1 - (1024 + 512) / H, ((i + 1) * 512) / W, 1 - 1024 / H],
     panelUV: (k) => [[0, 1 - (1536 + 256) / H, 256 / W, 1 - 1536 / H], [256 / W, 1 - (1536 + 64) / H, 1, 1 - 1536 / H], [256 / W, 1 - (1536 + 512) / H, 512 / W, 1 - (1536 + 64) / H]][k],

@@ -488,7 +488,7 @@ export function createSim(ctx, layouts, opts = {}) {
         let panto = -1;
         if (sc.part === 'A') {
           const sPan = sc.sP + (sc.sB - sc.sP) * (5.3 / LRV.bogie);
-          panto = clamp(contactY(t.L, sPan) - t.L.rail(sPan) - PANTO_BASE, 0.4, 2.3);
+          panto = clamp(contactY(t.L, sPan) - (t.L.contactSag ? t.L.contactSag(sPan) : 0) - t.L.rail(sPan) - PANTO_BASE, 0.4, 2.3);
         }
         const it = items[items.length] || {};
         it.m = sc.m;

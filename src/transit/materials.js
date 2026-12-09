@@ -109,7 +109,7 @@ export function createTransitMaterials(ctx, { lrvAtlas, signAtlas } = {}) {
     uNight: { value: 0 },
     uTime: { value: 0 },
     uRes: { value: new THREE.Vector2(1280, 720) },
-    uMinPx: { value: 0.8 },
+    uMinPx: { value: 0.75 },
     uAtlas: { value: lrvAtlas || null },
   };
 
@@ -154,17 +154,25 @@ export function createTransitMaterials(ctx, { lrvAtlas, signAtlas } = {}) {
     float n = tN( vPw.xz * 2.3 + vPw.y * 1.7 );
     diffuseColor.rgb *= ( 0.86 + 0.22 * n ) * ( 0.82 + 0.18 * smoothstep( 0.0, 1.2, vPw.y ) );
   }
-  // flag 3: tactile paving (truncated domes on a 6 cm grid, yellow)
+  // flag 3: tactile paving (truncated domes on a 5 cm grid, yellow): lit tops, a dark ring of grime
+  // at each foot; faded to the mean where the grid gets under a pixel
   if ( vMat.w > 2.5 && vMat.w < 3.5 ) {
-    vec2 g = fract( vPw.xz / 0.06 ) - 0.5;
-    float d = smoothstep( 0.32, 0.22, length( g ) );
-    diffuseColor.rgb *= 0.86 + 0.2 * d;
+    vec2 q = vPw.xz / 0.05;
+    vec2 g = fract( q ) - 0.5;
+    float r = length( g );
+    float fadeT = 1.0 - smoothstep( 0.25, 0.6, max( fwidth( q.x ), fwidth( q.y ) ) );
+    float top = smoothstep( 0.24, 0.14, r ), foot = smoothstep( 0.2, 0.3, r ) * smoothstep( 0.42, 0.3, r );
+    diffuseColor.rgb *= mix( 0.92, 0.9 + 0.16 * top - 0.3 * foot, fadeT );
   }`)
         .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
   if ( vMat.w > 2.5 && vMat.w < 3.5 ) {
-    vec2 g = fract( vPw.xz / 0.06 ) - 0.5;
+    // dome flanks: the normal tilts outward from the dome axis (flat truncated top, flat ground)
+    vec2 q = vPw.xz / 0.05;
+    vec2 g = fract( q ) - 0.5;
     float r = length( g );
-    vec2 sl = r < 0.3 && r > 0.18 ? normalize( g ) * 0.7 : vec2( 0.0 );
+    float fadeT = 1.0 - smoothstep( 0.25, 0.6, max( fwidth( q.x ), fwidth( q.y ) ) );
+    float k = smoothstep( 0.12, 0.2, r ) * smoothstep( 0.34, 0.27, r ) * 1.6 * fadeT;
+    vec2 sl = r > 1e-3 ? g / r * k : vec2( 0.0 );
     normal = normalize( normal + ( viewMatrix * vec4( sl.x, 0.0, sl.y, 0.0 ) ).xyz );
   }`)
         .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
@@ -179,9 +187,47 @@ export function createTransitMaterials(ctx, { lrvAtlas, signAtlas } = {}) {
     return withCut(m, `tex-${id}`);
   };
 
-  const ballast = pbrTex('gravel_floor', [1, 1], { ns: 1.3 });
+  const ballast = pbrTex('gravel_floor', [1, 1], { ns: 1.0 });
   const sleeper = pbrTex('concrete_wall_008', [1, 1], { ns: 0.6 });
   const concrete = pbrTex('concrete_wall_008', [1, 1], { ns: 0.9 });
+  const HASH = /* glsl */ `
+float tH( vec2 p ) { return fract( sin( dot( p, vec2( 127.1, 311.7 ) ) ) * 43758.5453 ); }
+float tV( vec2 p ) {
+  vec2 i = floor( p ), f = fract( p );
+  vec2 u = f * f * ( 3.0 - 2.0 * f );
+  return mix( mix( tH( i ), tH( i + vec2( 1.0, 0.0 ) ), u.x ), mix( tH( i + vec2( 0.0, 1.0 ) ), tH( i + vec2( 1.0, 1.0 ) ), u.x ), u.y );
+}`;
+  // ballast: crushed grey granite (the texture's warm pebbles desaturated), patches of fresher and
+  // older stone, a darker band of fines where the sleepers pump
+  patch(ballast, 'tballast', (sh) => {
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <common>', `#include <common>\n${HASH}`)
+      .replace('#include <map_fragment>', `#include <map_fragment>
+  {
+    float l = dot( diffuseColor.rgb, vec3( 0.3, 0.59, 0.11 ) );
+    diffuseColor.rgb = mix( vec3( l ), diffuseColor.rgb, 0.35 ) * vec3( 1.0, 0.99, 0.97 );
+    float n = tV( vTWorld.xz * 0.35 ) * 0.6 + tV( vTWorld.xz * 1.7 ) * 0.4;
+    diffuseColor.rgb *= 0.84 + 0.3 * n;
+  }`);
+  });
+  // cast concrete (trough walls, headwall): formwork panel joints every 6 m with a recessed
+  // construction joint, run-off streaks under the coping, darker damp foot
+  patch(concrete, 'tconcrete', (sh) => {
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <common>', `#include <common>\n${HASH}`)
+      .replace('#include <map_fragment>', `#include <map_fragment>
+  {
+    vec2 m = vMapUv * 2.0; // metres: along the wall, up from its foot
+    float jx = abs( fract( m.x / 6.0 + 0.5 ) - 0.5 ) * 6.0;
+    float fw = max( fwidth( m.x ), 1e-4 );
+    float joint = 1.0 - smoothstep( 0.008, 0.008 + 1.2 * fw, jx );
+    float tie = 1.0 - smoothstep( 0.02, 0.02 + 1.2 * max( fwidth( m.y ), 1e-4 ), abs( fract( m.y / 1.2 + 0.5 ) - 0.5 ) * 1.2 );
+    float streak = tV( vec2( m.x * 2.3, 0.5 ) ) * tV( vec2( m.x * 7.1, m.y * 0.25 ) );
+    float top = smoothstep( -3.0, 1.0, vTWorld.y );
+    float damp = 1.0 - smoothstep( 0.0, 0.9, m.y );
+    diffuseColor.rgb *= ( 1.0 - 0.55 * joint ) * ( 1.0 - 0.06 * tie ) * ( 1.0 - 0.28 * streak * top ) * ( 1.0 - 0.22 * damp ) * ( 0.92 + 0.16 * tV( m * vec2( 0.4, 0.9 ) ) );
+  }`);
+  });
   const granite = pbrTex('granite_tile_04', [1, 1], { ns: 0.8 });
   const grass = pbrTex('leafy_grass', [1, 1], { ns: 1.0 });
   const props = vertexPbr('props');
@@ -194,17 +240,22 @@ export function createTransitMaterials(ctx, { lrvAtlas, signAtlas } = {}) {
     sh.uniforms.uNight = U.uNight;
     sh.fragmentShader = sh.fragmentShader
       .replace('#include <common>', '#include <common>\nuniform float uNight;')
-      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n totalEmissiveRadiance = diffuseColor.rgb * ( 0.06 + 1.25 * uNight );');
+      // (atlas regions: the shelter countdown display glows by day too, the backlit poster a little)
+      .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+  float tLed = step( 0.75, vMapUv.x ) * step( 0.1875, vMapUv.y ) * step( vMapUv.y, 0.21875 );
+  float tAd = step( 0.5, vMapUv.x ) * step( vMapUv.x, 0.75 ) * step( vMapUv.y, 0.21875 );
+  totalEmissiveRadiance = diffuseColor.rgb * ( 0.06 + 1.25 * uNight + 2.2 * tLed + 0.25 * tAd );`);
   });
 
   // ------------------------------------------------------------------ overhead wires
-  // Screen-space ribbons: every segment is a quad expanded to max(true width, uMinPx) pixels with
-  // alpha = coverage, so a 12 mm wire neither shimmers nor vanishes; it fades as it really thins.
+  // Screen-space ribbons: every segment is a quad expanded to max(true width, uMinPx) pixels plus a
+  // one-pixel feather (analytic edge antialiasing), alpha = coverage, so a 12 mm wire neither
+  // stair-steps, shimmers nor vanishes; it fades as it really thins (never below a visible floor).
   const wire = new THREE.MeshBasicMaterial({ color: 0x2a2724, transparent: true, depthWrite: false, side: THREE.DoubleSide });
   patch(wire, 'twire', (sh) => {
     Object.assign(sh.uniforms, { uRes: U.uRes, uMinPx: U.uMinPx });
     sh.vertexShader = sh.vertexShader
-      .replace('#include <common>', '#include <common>\nattribute vec3 aOther;\nattribute vec2 aWire;\nuniform vec2 uRes;\nuniform float uMinPx;\nvarying float vCov;\n' + CUT_PARS_V)
+      .replace('#include <common>', '#include <common>\nattribute vec3 aOther;\nattribute vec2 aWire;\nuniform vec2 uRes;\nuniform float uMinPx;\nvarying float vCov;\nvarying float vSide;\nvarying float vHw;\n' + CUT_PARS_V)
       .replace(
         '#include <project_vertex>',
         `vec4 mvPosition = modelViewMatrix * vec4( transformed, 1.0 );
@@ -225,14 +276,18 @@ export function createTransitMaterials(ctx, { lrvAtlas, signAtlas } = {}) {
   float radPx = aWire.y * projectionMatrix[1][1] * uRes.y * 0.5 / max( cp.w, 0.01 );
   float px = max( radPx, uMinPx );
   vCov = clamp( radPx / px, 0.0, 1.0 );
-  cp.xy += perp * aWire.x * px * 2.0 / uRes * cp.w;
+  // the quad reaches a pixel past the core; the fragment fades that pixel out
+  float hw = px + 1.0;
+  vSide = aWire.x * hw;
+  vHw = px;
+  cp.xy += perp * aWire.x * hw * 2.0 / uRes * cp.w;
   gl_Position = pBack && qBack ? vec4( 0.0, 0.0, 2.0, 1.0 ) : cp;
   ${CUT_V}`,
       );
     sh.fragmentShader = sh.fragmentShader
-      .replace('#include <common>', '#include <common>\nvarying float vCov;\n' + CUT_PARS_F)
+      .replace('#include <common>', '#include <common>\nvarying float vCov;\nvarying float vSide;\nvarying float vHw;\n' + CUT_PARS_F)
       .replace('#include <clipping_planes_fragment>', '#include <clipping_planes_fragment>\n tPortalDepth();')
-      .replace('#include <opaque_fragment>', 'outgoingLight *= 0.6 + 0.4 * tTunnelLight( vTWorld );\n diffuseColor.a *= max( vCov, 0.14 );\n#include <opaque_fragment>');
+      .replace('#include <opaque_fragment>', 'outgoingLight *= 0.6 + 0.4 * tTunnelLight( vTWorld );\n diffuseColor.a *= max( vCov, 0.3 ) * clamp( vHw + 0.5 - abs( vSide ), 0.0, 1.0 );\n#include <opaque_fragment>');
   });
 
   // ------------------------------------------------------------------ light-rail vehicle

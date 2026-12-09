@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { resolveTramways, layoutLine, reservationAt, sameStop, LRV, TRAIN_LEN } from './corridors.js';
 import { createTransitMaterials, MAX_PORTALS, DEST_ROWS } from './materials.js';
 import { makeLrvAtlas, makeSignAtlas } from './textures.js';
-import { buildTrack, createBatches, CHUNK } from './track.js';
+import { buildTrack, createBatches, fasteningGeometry, CHUNK } from './track.js';
 import { buildCatenary } from './catenary.js';
 import { buildStops } from './stops.js';
 import { createLrvRenderer } from './lrv.js';
@@ -127,9 +127,11 @@ export function createTransit(ctx) {
   // ---------------------------------------------------------------- static build
   const bodies = [];
   const keepOuts = [];
+  const seatSets = [];
   layouts.forEach((L, li) => {
     const B = createBatches();
     const track = buildTrack(ctx, L, M, B);
+    seatSets.push(track.seats);
     const ocs = buildCatenary(ctx, L, M, B);
     const stops = buildStops(ctx, L, M, B, signAtlas, li, nameIndex);
     root.add(track.group, ocs.group);
@@ -173,13 +175,45 @@ export function createTransit(ctx) {
       }
     }
   });
+  // rail fastening detail (shoulders + clips) on the sleepers within FAST_R of the camera: one
+  // instanced mesh refilled as the camera moves (a few hundred instances, ~120 triangles each)
+  const FAST_R = 32, FAST_CAP = 320;
+  const fast = new THREE.InstancedMesh(fasteningGeometry(), M.sleeper, FAST_CAP);
+  fast.name = 'transit-fastenings';
+  fast.frustumCulled = false;
+  fast.castShadow = false;
+  fast.receiveShadow = true;
+  fast.count = 0;
+  fast.visible = false;
+  root.add(fast);
+  const fastAt = { x: Infinity, y: 0, z: Infinity };
+  const refillFastenings = (cp) => {
+    if (Math.abs(cp.x - fastAt.x) + Math.abs(cp.z - fastAt.z) + Math.abs(cp.y - fastAt.y) < 1.5) return;
+    fastAt.x = cp.x;
+    fastAt.y = cp.y;
+    fastAt.z = cp.z;
+    const dst = fast.instanceMatrix.array;
+    let n = 0;
+    const r2 = FAST_R * FAST_R;
+    for (const set of seatSets) {
+      for (let o = 0; o < set.length && n < FAST_CAP; o += 16) {
+        const dx = set[o + 12] - cp.x, dy = set[o + 13] - cp.y, dz = set[o + 14] - cp.z;
+        if (dx * dx + dy * dy + dz * dz > r2) continue;
+        for (let k = 0; k < 16; k++) dst[n * 16 + k] = set[o + k];
+        n++;
+      }
+    }
+    fast.count = n;
+    fast.visible = n > 0;
+    fast.instanceMatrix.needsUpdate = true;
+  };
   scene.add(root);
   const farCulled = [];
   root.traverse((o) => o.userData.maxDist && (o.geometry.computeBoundingSphere(), farCulled.push(o)));
   const unpainted = hideRoadPaint(scene, layouts.filter((L) => L.source === 'fallback'));
 
   // ---------------------------------------------------------------- trains
-  const lrv = createLrvRenderer(ctx, M, 32);
+  const lrv = createLrvRenderer(ctx, M, 64);
   scene.add(lrv.group);
   const sim = createSim(ctx, layouts);
   const WARM = 420;
@@ -206,15 +240,21 @@ export function createTransit(ctx) {
     };
     return { pos: pt(cam.eye), target: pt(cam.look), fov: cam.fov || 60 };
   };
+  // (view.transit.layout: { cam, trains } used instead on the layout alignment, whose cross-section,
+  // orientation and light differ from the fallback's)
+  const onLayout = layouts.some((L) => L.source === 'layout');
+  const specOf = (v) => (v && v.transit ? (onLayout && v.transit.layout ? { ...v.transit, ...v.transit.layout } : v.transit) : null);
   for (const v of Object.values(VIEWS)) {
-    if (!v || !v.transit || !v.transit.cam) continue;
-    const c = camOf(v.transit.cam);
+    const T = specOf(v);
+    if (!T || !T.cam) continue;
+    const c = camOf(T.cam);
     if (c) v.camera = c;
   }
   ctx.events?.on?.('view:applied', (v) => {
     const key = JSON.stringify(v.camera?.pos || v.player || v.vehicle || 'none');
     sim.prerun(hashString(`transit:${key}`), WARM);
-    if (v.transit?.trains) sim.stage(v.transit.trains);
+    const T = specOf(v);
+    if (T?.trains) sim.stage(T.trains);
     sim.syncBodies(true);
   });
 
@@ -323,6 +363,8 @@ export function createTransit(ctx) {
     trams,
     crossings,
     isTramBody: (body) => !!body && tramBodies().has(body.handle),
+    /** Camera { pos, target, fov } for a view.transit.cam spec (shot composition tools). */
+    camFor: (cam) => camOf(cam),
     status() {
       return { lines: layouts.map((L) => ({ id: L.id, source: L.source, stops: L.stops.map((s) => s.name), length: Math.round(L.sEnd - (L.sMouth ?? L.sStart)), portal: L.sMouth != null, terminal: !!L.termStop })), dropped, conflicts, trains: sim.trains.map((t) => ({ line: t.L.id, route: t.route.key, s: Math.round(t.s * 10) / 10, v: Math.round(t.v * 10) / 10, state: t.state, fade: t.fade })) };
     },
@@ -335,6 +377,7 @@ export function createTransit(ctx) {
       timeAcc += dt;
       sim.setView(camera);
       const cp = camera.position;
+      refillFastenings(cp);
       for (const o of farCulled) {
         const bs = o.boundingSphere || o.geometry.boundingSphere;
         o.visible = !bs || bs.center.distanceTo(cp) - bs.radius < o.userData.maxDist;

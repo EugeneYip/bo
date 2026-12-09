@@ -377,6 +377,17 @@ function layoutCorridor(line, tw) {
   const len = cum(pts)[pts.length - 1];
   if (!(len > 60)) return null;
   let portals = portalArcs(tw, pts, cum(pts));
+  // published ends: kind at s = 0 and s = len ('portal' | 'hidden' | 'terminus' | 'open')
+  let kind0 = null, kind1 = null;
+  for (const en of Array.isArray(tw.ends) ? tw.ends : []) {
+    if (!en || typeof en.kind !== 'string') continue;
+    let s = typeof en.s === 'number' ? en.s : null;
+    if (s == null && typeof en.x === 'number' && typeof en.z === 'number') s = project(pts, cum(pts), en.x, en.z).s;
+    if (s == null) continue;
+    if (s < len / 2) kind0 = en.kind;
+    else kind1 = en.kind;
+    if (en.kind === 'portal' && !portals.some((p) => Math.abs(p - s) < 5)) portals.push(s);
+  }
   const sgn = (v) => (v < 0 ? -1 : 1);
   let stops = (tw.stops || [])
     .filter((st) => st && st.s1 > st.s0 + 5)
@@ -401,6 +412,7 @@ function layoutCorridor(line, tw) {
     portals = portals.map((s) => len - s);
     stops = stops.map((st) => ({ ...st, s0: len - st.s1, s1: len - st.s0, side: -st.side, dir: -st.dir }));
     beds = beds.map(([a, b]) => [len - b, len - a]);
+    [kind0, kind1] = [kind1, kind0];
   }
   stops.sort((a, b) => a.s0 - b.s0);
   beds.sort((a, b) => a[0] - b[0]);
@@ -408,7 +420,7 @@ function layoutCorridor(line, tw) {
   return {
     id: line.id, line, name: tw.name || line.road, pts, nodes: [], width: tw.width || 7.5, bedY: tw.bedY ?? 0.04,
     trackOffset: tw.trackOffset || HALF, beds, stops, portalS: portals.length && portals[0] < len * 0.5 ? portals[0] : null,
-    source: 'layout',
+    startKind: kind0, endKind: kind1, source: 'layout',
   };
 }
 
@@ -430,6 +442,10 @@ function layoutLineBed(corr, opts = {}) {
   let stops0 = corr.stops.map((st) => ({ ...st, s0: remap(st.s0), s1: remap(st.s1) }));
   let sMouth = corr.portalS != null ? remap(corr.portalS) : null;
   if (sMouth != null) {
+    // the ramp ends clear of the first platform: where the layout put one within a ramp's length of
+    // the portal end (B: Boston University East), the mouth moves back past the chain start
+    const first = stops0.reduce((m, st) => (st.s1 > sMouth ? Math.min(m, st.s0) : m), Infinity);
+    if (first < sMouth + RAMP_LEN + 4) sMouth = first - 4 - RAMP_LEN;
     // extend the centreline straight back into the tunnel
     const back = Math.max(0, TUNNEL_LEN + 10 - sMouth);
     if (back > 0) {
@@ -498,12 +514,16 @@ function layoutLineBed(corr, opts = {}) {
       return { name: st.name, kind: 'layout', c: (st.s0 + st.s1) / 2, s0: st.s0, s1: st.s1, r0: st.s0, r1: st.s1, w, edge, y: st.height ?? 0.15, sideLat: st.side, dir: st.dir, at, hs: 0, terminal: false };
     });
   const outStops = stops.filter((st) => st.dir > 0 && st.at < bed1 - 0.8);
-  // far end: a stub terminal at the last outbound platform when the line ends soon after it, with
-  // the crossover in the junction box before that platform (or on the bed ahead of it)
+  // far end: a stub terminal at the last outbound platform when the layout marks the end a terminus
+  // (tail tracks run on to the bed end) or, unauthored, when the line ends soon after it; the
+  // crossover goes in the junction box before that platform (or on the bed ahead of it). Hidden and
+  // portal far ends stay open: the cars run on out of sight.
   let xover = null, T = null;
   let sEnd = bed1 - 0.6;
   const last = outStops[outStops.length - 1];
-  if (last && bed1 - last.s1 < 90) {
+  const endKind = corr.endKind || 'open';
+  const terminus = endKind === 'terminus';
+  if (last && (terminus || (endKind === 'open' && bed1 - last.s1 < 90))) {
     const j = [...junctions].reverse().find((q) => q.b <= last.s0 + 2 && q.b > last.s0 - 30);
     if (j && j.b - j.a >= 16) {
       const L2 = Math.min(XOVER_LEN, j.b - j.a - 2);
@@ -517,7 +537,7 @@ function layoutLineBed(corr, opts = {}) {
     if (xover) {
       T = last;
       T.terminal = true;
-      sEnd = Math.min(bed1 - 0.6, T.at + 4);
+      sEnd = terminus ? bed1 - 0.6 : Math.min(bed1 - 0.6, T.at + 4);
     }
   }
   const inStops = stops.filter((st) => st.dir < 0 && (!T || (!sameStop(st.name, T.name) && st.at < T.at))).reverse();
@@ -560,7 +580,7 @@ function layoutLineBed(corr, opts = {}) {
   };
   return {
     id: corr.id, line: corr.line, name: corr.name, source: 'layout', width: corr.width, bedY: corr.bedY, trackOffset: HT,
-    pts, c, length, beds, sStart, sMouth, sTop, sSpawn: routeOut.s0, sGone: routeIn.s1, sEnd, rail, stops, xover, termStop: T,
+    pts, c, length, beds, sStart, sMouth, sTop, sSpawn: routeOut.s0, sGone: routeIn.s1, sEnd, rail, stops, xover, termStop: T, endKind,
     junctions, spread, latA, latB, latX, latOut: latA, latIn, half, routes: { out: routeOut, in: routeIn }, P,
   };
 }

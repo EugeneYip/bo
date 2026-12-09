@@ -618,6 +618,11 @@ export function createLrvRenderer(ctx, M, cap = 32) {
   group.add(b0.m, g0.m, b1.m, proxy);
   const _p = new THREE.Vector3();
   const LOD_D = 75;
+  // per-section culling: the instanced meshes are drawn without frustum culling, so sections out of
+  // view (or past FAR_D) are left out of the instance lists; the nearest are kept when over cap
+  const FAR_D = 1400, SHADOW_D = 260;
+  const _fr = new THREE.Frustum(), _pm = new THREE.Matrix4(), _sp = new THREE.Sphere(new THREE.Vector3(), 7.5);
+  const _order = [];
 
   const write = (o, k, it) => {
     o.m.setMatrixAt(k, it.m);
@@ -637,10 +642,23 @@ export function createLrvRenderer(ctx, M, cap = 32) {
     update(list, camera) {
       let n0 = 0, n1 = 0, np = 0;
       const cp = camera.position;
+      camera.updateMatrixWorld();
+      _pm.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
+      _fr.setFromProjectionMatrix(_pm);
+      _order.length = 0;
       for (const it of list) {
+        // section centre: (0, 1.8, -5) in section space
+        _sp.center.set(0, 1.8, -5).applyMatrix4(it.m);
+        const d = _sp.center.distanceTo(cp);
+        if (it.i0[0] < 0.5 && d < SHADOW_D && np < cap) proxy.setMatrixAt(np++, it.m);
+        if (d > FAR_D || !_fr.intersectsSphere(_sp)) continue;
+        it.d = d;
+        _order.push(it);
+      }
+      if (_order.length > cap) _order.sort((a, b) => a.d - b.d);
+      for (const it of _order) {
         if (n0 + n1 >= cap) break;
-        _p.setFromMatrixPosition(it.m);
-        const d = _p.distanceTo(cp);
+        const d = it.d;
         if (d < LOD_D) {
           write(b0, n0, it);
           write(g0, n0, it);
@@ -649,7 +667,6 @@ export function createLrvRenderer(ctx, M, cap = 32) {
           write(b1, n1, it);
           n1++;
         }
-        if (it.i0[0] < 0.5 && np < cap) proxy.setMatrixAt(np++, it.m);
       }
       flush(b0, n0);
       flush(g0, n0);

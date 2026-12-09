@@ -12,7 +12,7 @@ import { col, sweep, samples } from './track.js';
 // tactile strip); transit adds the furniture on it: back-edge railing, shelter, totems, validator.
 
 export const PLAT_Y = 0.47; // platform top above the street (0.27 above the rail head)
-const COPING = 0.3, TACTILE = 0.5;
+const COPING = 0.16, TACTILE = 0.46; // granite edge, then the detectable warning strip
 const SHELTER_L = 8.4, ROOF_Y = PLAT_Y + 2.62;
 
 /**
@@ -221,6 +221,76 @@ export function buildStops(ctx, L, M, B, signAtlas, lineIndex, nameIndex) {
         B.flat.color(col(0.92, 0.93, 0.92)).set('aMat', [0.5, 0, 0, 0]);
         for (const o of [-0.004, 0.004]) {
           B.flat.quadN(at(a, spine + o, PY + 1.42), at(b, spine + o, PY + 1.42), at(b, spine + o, PY + 1.5), at(a, spine + o, PY + 1.5), o > 0 ? n : [-n[0], 0, -n[2]]);
+        }
+      }
+      // post feet: base plates with bolt caps
+      B.cast.color(col(0.2, 0.22, 0.22)).set('aMat', [0.5, 0.7, 0, 2]);
+      for (const s of posts) {
+        const p = at(s, spine, PY);
+        B.cast.box(p[0] - 0.13, PY, p[2] - 0.13, p[0] + 0.13, PY + 0.02, p[2] + 0.13, { skip: '-y' });
+      }
+      // ends of the shelter: a glass end screen at the start, a backlit poster case at the far end
+      const depth = isl ? [-0.9, 0.9] : [U(0.05), U(1.2)];
+      const latDir = (f) => [-f.tz, 0, f.tx];
+      {
+        const s = posts[0] + 0.06;
+        const f = L.P(s, 0, {});
+        const n = [f.tx, 0, f.tz];
+        B.glass.quadN(at(s, depth[0], PY + 0.12), at(s, depth[1], PY + 0.12), at(s, depth[1], ROOF - 0.08), at(s, depth[0], ROOF - 0.08), n);
+        B.glass.quadN(at(s, depth[1], PY + 0.12), at(s, depth[0], PY + 0.12), at(s, depth[0], ROOF - 0.08), at(s, depth[1], ROOF - 0.08), [-n[0], 0, -n[2]]);
+        B.cast.color(col(0.2, 0.22, 0.22)).set('aMat', [0.42, 0.75, 0, 2]);
+        B.cast.cyl(at(s, depth[0], PY + 0.12), at(s, depth[1], PY + 0.12), 0.025, 6, false); // bottom rail
+        B.cast.cyl(at(s, depth[0], ROOF - 0.06), at(s, depth[1], ROOF - 0.06), 0.025, 6, false); // top rail
+        const outer = isl ? null : depth[1];
+        if (outer != null) B.cast.cyl(at(s, outer, PY), at(s, outer, ROOF), 0.04, 8); // front post
+      }
+      {
+        const sP = posts[3] - 0.08;
+        const f = L.P(sP, 0, {});
+        const mt = new THREE.Matrix4().makeRotationY(Math.atan2(f.tx, f.tz));
+        const o = at(sP, 0, 0);
+        mt.setPosition(o[0], 0, o[2]);
+        // (local frame: z along the track, x = -lateral)
+        const xa = Math.min(-depth[0], -depth[1]), xb = Math.max(-depth[0], -depth[1]);
+        B.cast.transform(mt);
+        B.cast.color(col(0.16, 0.18, 0.18)).set('aMat', [0.4, 0.7, 0, 2]);
+        B.cast.box(xa, PY + 0.06, -0.07, xb, PY + 2.1, 0.07);
+        B.cast.transform(null);
+        const uvq = signAtlas.posterUV;
+        const la = Math.min(depth[0], depth[1]) + 0.08, lb = Math.max(depth[0], depth[1]) - 0.08;
+        const w = lb - la, hP = Math.min(1.85, w / 0.571);
+        const y0 = PY + 0.15, y1 = y0 + hP;
+        for (const dir of [-1, 1]) {
+          const sF = sP + dir * 0.0725;
+          const n = [f.tx * dir, 0, f.tz * dir];
+          // viewer looking along -dir * t: +lat is on the right when dir < 0
+          const l0 = dir < 0 ? la : lb, l1 = dir < 0 ? lb : la;
+          B.signs.quadN(at(sF, l0, y0), at(sF, l1, y0), at(sF, l1, y1), at(sF, l0, y1), n, n, n, n, [[uvq[0], uvq[1]], [uvq[2], uvq[1]], [uvq[2], uvq[3]], [uvq[0], uvq[3]]]);
+        }
+        colliders.push({ c: { x: at(sP, (la + lb) / 2, 0)[0], y: PY + 1.05, z: at(sP, (la + lb) / 2, 0)[2] }, h: { x: (lb - la) / 2 + 0.08, y: 1.0, z: 0.07 }, yaw: Math.atan2(f.tx, f.tz) });
+      }
+      // countdown display hanging under the roof, facing the track(s)
+      {
+        const uvq = signAtlas.ledUV;
+        const lat = isl ? 0 : U(0.95);
+        const yA = ROOF - 0.46, yB = ROOF - 0.24;
+        const f = L.P(sc, 0, {});
+        const mt = new THREE.Matrix4().makeRotationY(Math.atan2(f.tx, f.tz));
+        const o = at(sc, lat, 0);
+        mt.setPosition(o[0], 0, o[2]);
+        B.cast.transform(mt);
+        B.cast.color(col(0.1, 0.1, 0.11)).set('aMat', [0.45, 0.6, 0, 2]);
+        B.cast.box(-0.05, yA - 0.03, -0.5, 0.05, yB + 0.03, 0.5);
+        B.cast.box(-0.012, yB + 0.03, -0.32, 0.012, ROOF, -0.3);
+        B.cast.box(-0.012, yB + 0.03, 0.3, 0.012, ROOF, 0.32);
+        B.cast.transform(null);
+        const ld = latDir(f);
+        for (const ns of isl ? [1, -1] : [-sg]) {
+          const lf = lat + ns * 0.052;
+          const n = [ld[0] * ns, 0, ld[2] * ns];
+          // text runs along ns * t for a viewer facing the display
+          const sa = sc - ns * 0.44, sb = sc + ns * 0.44;
+          B.signs.quadN(at(sa, lf, yA), at(sb, lf, yA), at(sb, lf, yB), at(sa, lf, yB), n, n, n, n, [[uvq[0], uvq[1]], [uvq[2], uvq[1]], [uvq[2], uvq[3]], [uvq[0], uvq[3]]]);
         }
       }
       const fc = L.P(sc, 0, {});
