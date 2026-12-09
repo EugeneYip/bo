@@ -177,13 +177,15 @@ export const VIEWS = {
   geo_zakim_north: { camera: { pos: [85, 1.6, -990], target: [190, 6, -850], fov: 60 }, time: 16.0 },
   geo_zakim_aerial: { camera: { pos: [520, 300, -560], target: [170, 0, -640], fov: 60 }, time: 15.5 },
   // [/geodata]
-  // [transit] views (surface Green Line, E branch on Huntington Ave; staged trains via view.transit)
-  transit_huntington: { camera: { pos: [-999.1, 1.7, 314.5], target: [-1030, 1.8, 312.7], fov: 60 }, time: 16.2, transit: { trains: [{ line: 'E', route: 'in', stop: 'Northeastern University', state: 'dwell', t: 7 }] } },
-  transit_closeup: { camera: { pos: [-997.5, 1.6, 310.2], target: [-1006.2, 1.9, 309.7], fov: 50 }, time: 17.4, transit: { trains: [{ line: 'E', route: 'in', stop: 'Northeastern University', state: 'dwell', t: 2 }] } },
-  transit_wire: { camera: { pos: [-1014.4, 1.6, 299.0], target: [-957.4, 5.5, 298.9], fov: 60 }, time: 16.2, transit: { trains: [{ line: 'E', route: 'in', s: 282, v: 7 }] } },
-  transit_portal: { camera: { pos: [-974.0, 4.6, 308.3], target: [-908.6, -3.2, 289.2], fov: 56 }, time: 16.2, transit: { trains: [{ line: 'E', route: 'out', s: 236, v: 5 }] } },
-  transit_stop: { camera: { pos: [-1007.7, 2.12, 307.4], target: [-1037.3, 2.0, 314.0], fov: 60 }, time: 16.6, transit: { trains: [{ line: 'E', route: 'out', stop: 'Northeastern University', state: 'dwell', t: 6 }] } },
-  transit_aerial: { camera: { pos: [-930, 48, 352], target: [-1015, 0, 303], fov: 55 }, time: 15.5 },
+  // [transit] views (surface Green Line, E branch on Huntington Ave; staged trains via view.transit;
+  // transit.cam re-places the camera relative to a stop mark / the portal on whatever alignment the
+  // line is laid, the fixed camera is the fallback)
+  transit_huntington: { camera: { pos: [-999.1, 1.7, 314.5], target: [-1030, 1.8, 312.7], fov: 60 }, time: 16.2, transit: { cam: { line: 'E', route: 'in', stop: 'Northeastern', eye: [7.96, 7.54, 1.5], look: [-22.06, 0, 1.6], fov: 60 }, trains: [{ line: 'E', route: 'in', stop: 'Northeastern', state: 'dwell', t: 7 }] } },
+  transit_closeup: { camera: { pos: [-997.5, 1.6, 310.2], target: [-1006.2, 1.9, 309.7], fov: 50 }, time: 17.4, transit: { cam: { line: 'E', route: 'in', stop: 'Northeastern', eye: [10.33, 3.61, 1.4], look: [1.88, 1.5, 1.7], fov: 50 }, trains: [{ line: 'E', route: 'in', stop: 'Northeastern', state: 'dwell', t: 2 }] } },
+  transit_wire: { camera: { pos: [-1014.4, 1.6, 299.0], target: [-957.4, 5.5, 298.9], fov: 60 }, time: 16.2, transit: { cam: { line: 'E', route: 'in', stop: 'Northeastern', eye: [-4.18, -10.55, 1.4], look: [51.84, 0, 5.5], fov: 60 }, trains: [{ line: 'E', route: 'in', stop: 'Northeastern', before: -31.9, v: 7 }] } },
+  transit_portal: { camera: { pos: [-974.0, 4.6, 308.3], target: [-908.6, -3.2, 289.2], fov: 56 }, time: 16.2, transit: { cam: { line: 'E', route: 'out', mouth: 0, eye: [91.78, -6.13, 4.4], look: [23.97, 0.43, -3.2], fov: 56 }, trains: [{ line: 'E', route: 'out', mouth: 47.7, v: 5 }] } },
+  transit_stop: { camera: { pos: [-1007.7, 2.12, 307.4], target: [-1037.3, 2.0, 314.0], fov: 60 }, time: 16.6, transit: { cam: { line: 'E', route: 'out', stop: 'Northeastern', eye: [-50.83, 1.04, 1.92], look: [-20.52, 0.09, 1.8], fov: 60 }, trains: [{ line: 'E', route: 'out', stop: 'Northeastern', state: 'dwell', t: 6 }] } },
+  transit_aerial: { camera: { pos: [-930, 48, 352], target: [-1015, 0, 303], fov: 55 }, time: 15.5, transit: { cam: { line: 'E', route: 'out', stop: 'Northeastern', eye: [-118.84, -57.28, 48], look: [-44.48, 6.73, -0.2], fov: 55 } } },
   // [/transit]
 };
 

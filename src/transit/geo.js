@@ -233,4 +233,41 @@ export class Geo {
     g.computeBoundingBox();
     return g;
   }
+  /**
+   * Split into square ground cells (by triangle centroid) so long lines are frustum-culled piece by
+   * piece: [{ geo, cx, cz }] (one geometry per occupied cell).
+   */
+  buildChunks(cell) {
+    const P = this.p, I = this.idx;
+    const cells = new Map();
+    for (let t = 0; t < I.length; t += 3) {
+      const a = I[t] * 3, b = I[t + 1] * 3, c = I[t + 2] * 3;
+      const kx = Math.floor((P[a] + P[b] + P[c]) / 3 / cell), kz = Math.floor((P[a + 2] + P[b + 2] + P[c + 2]) / 3 / cell);
+      const key = `${kx},${kz}`;
+      let e = cells.get(key);
+      if (!e) cells.set(key, (e = { kx, kz, tris: [] }));
+      e.tris.push(t);
+    }
+    if (cells.size <= 1) return this.count ? [{ geo: this.build(), cx: 0, cz: 0 }] : [];
+    const out = [];
+    for (const e of cells.values()) {
+      const sub = new Geo(this.extra);
+      const map = new Map();
+      const vtx = (i) => {
+        let j = map.get(i);
+        if (j !== undefined) return j;
+        j = sub.p.length / 3;
+        map.set(i, j);
+        sub.p.push(P[i * 3], P[i * 3 + 1], P[i * 3 + 2]);
+        sub.n.push(this.n[i * 3], this.n[i * 3 + 1], this.n[i * 3 + 2]);
+        sub.uv.push(this.uv[i * 2], this.uv[i * 2 + 1]);
+        sub.c.push(this.c[i * 3], this.c[i * 3 + 1], this.c[i * 3 + 2]);
+        for (const k of this.extra) for (let q = 0; q < 4; q++) sub.x[k].push(this.x[k][i * 4 + q]);
+        return j;
+      };
+      for (const t of e.tris) sub.idx.push(vtx(I[t]), vtx(I[t + 1]), vtx(I[t + 2]));
+      out.push({ geo: sub.build(), cx: (e.kx + 0.5) * cell, cz: (e.kz + 0.5) * cell });
+    }
+    return out;
+  }
 }

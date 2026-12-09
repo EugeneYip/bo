@@ -18,6 +18,8 @@ export const PARAPET = 1.05; // trough parapet top above the street
 const RAIL_H = 0.159;
 const RAIL_C = TRAM_GAUGE / 2 + 0.036; // rail head centre from the track centre
 const SLEEPER_STEP = 0.7;
+export const CHUNK = 256; // ground cell (m) for splitting long lines into separately culled meshes
+const SLEEPER_FAR = 240; // sleepers are not drawn beyond this distance
 
 const _c = new THREE.Color();
 /** sRGB triple -> linear vertex colour. */
@@ -129,13 +131,19 @@ export function buildTrack(ctx, L, M, B) {
   const colliders = [];
   const rail = L.rail;
   const surf0 = L.sTop, surf1 = L.sEnd;
-  const T = L.stops[L.stops.length - 1];
+  const T = L.termStop;
+  // layout corridors: layout builds the bed, curbs, platforms and the road across the junction
+  // boxes; transit adds rails, sleepers and flangeway grooves (and a portal only where one exists)
+  const bedMode = L.source === 'layout';
+  const hasPortal = L.sMouth != null;
 
   // ------------------------------------------------------------------ crossings (paved, no curbs)
   const crossings = [];
-  for (const st of L.stops) {
-    crossings.push({ a: st.r0 - 3.2, b: st.r0 });
-    if (!st.terminal) crossings.push({ a: st.r1, b: st.r1 + 3.2 }); // (the terminal ends at the bumpers)
+  if (!bedMode) {
+    for (const st of L.stops) {
+      crossings.push({ a: st.r0 - 3.2, b: st.r0 });
+      if (!st.terminal) crossings.push({ a: st.r1, b: st.r1 + 3.2 }); // (the terminal ends at the bumpers)
+    }
   }
   for (const j of L.junctions) crossings.push({ a: j.a, b: j.b, junction: true });
   const inCrossing = (s, pad = 0) => crossings.some((c) => s > c.a - pad && s < c.b + pad);
@@ -187,32 +195,46 @@ export function buildTrack(ctx, L, M, B) {
   for (const tr of tracks) {
     if (tr.x) continue;
     for (let s = tr.a + 0.4; s < tr.b - 0.2; s += SLEEPER_STEP) {
-      if (inCrossing(s, -0.2) && s > L.sTop) continue; // paved over
-      if (s < L.sMouth - 45) continue; // deep tunnel: direct-fixation slab track (never seen in daylight)
-      sl.push(frameAt(L, tr.lat, s));
+      if (inCrossing(s, bedMode ? 0.6 : -0.2) && s > L.sTop) continue; // paved over
+      if (hasPortal && s < L.sMouth - 45) continue; // deep tunnel: direct-fixation slab track (never seen in daylight)
+      if (bedMode && s >= L.sTop && !L.beds.some(([a, b]) => s > a + 0.7 && s < b - 0.7)) continue;
+      sl.push({ ...frameAt(L, tr.lat, s), s });
     }
   }
-  if (L.xover) for (let s = L.xover.s0 + 0.6; s < L.xover.s1 - 0.4; s += SLEEPER_STEP) sl.push(frameAt(L, L.latX, s));
-  const sleepers = new THREE.InstancedMesh(sleeperGeo, M.sleeper, sl.length);
+  if (L.xover) for (let s = L.xover.s0 + 0.6; s < L.xover.s1 - 0.4; s += SLEEPER_STEP) if (!(bedMode && inCrossing(s, 0.6))) sl.push({ ...frameAt(L, L.latX, s), s });
+  // one instanced mesh per ground cell: culled piece by piece, and dropped beyond SLEEPER_FAR
+  // (transit/index.js) where a 0.2 m sleeper is under a pixel
+  const cellOf = new Map();
+  for (const f of sl) {
+    const key = `${Math.floor(f.x / CHUNK)},${Math.floor(f.z / CHUNK)}`;
+    if (!cellOf.has(key)) cellOf.set(key, []);
+    cellOf.get(key).push(f);
+  }
   const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), one = new THREE.Vector3(1, 1, 1), v = new THREE.Vector3();
-  sl.forEach((f, i) => {
-    // local z along the track: yaw so that local +z = tangent; pitch with the grade
-    e.set(-Math.atan(f.gy), Math.atan2(f.tx, f.tz), 0, 'YXZ');
-    q.setFromEuler(e);
-    v.set(f.x, f.y - RAIL_H, f.z);
-    m4.compose(v, q, one);
-    sleepers.setMatrixAt(i, m4);
-  });
-  sleepers.instanceMatrix.needsUpdate = true;
-  sleepers.computeBoundingSphere();
-  sleepers.receiveShadow = true;
-  sleepers.castShadow = false;
-  sleepers.name = `transit-sleepers-${L.id}`;
-  group.add(sleepers);
+  let ci = 0;
+  for (const list of cellOf.values()) {
+    const sleepers = new THREE.InstancedMesh(sleeperGeo, M.sleeper, list.length);
+    list.forEach((f, i) => {
+      // local z along the track: yaw so that local +z = tangent; pitch with the grade
+      e.set(-Math.atan(f.gy), Math.atan2(f.tx, f.tz), 0, 'YXZ');
+      q.setFromEuler(e);
+      // (layout beds: tops just proud of the ballast, the rail foot buried in it)
+      v.set(f.x, bedMode && f.s >= L.sTop ? L.bedY + 0.012 : f.y - RAIL_H, f.z);
+      m4.compose(v, q, one);
+      sleepers.setMatrixAt(i, m4);
+    });
+    sleepers.instanceMatrix.needsUpdate = true;
+    sleepers.computeBoundingSphere();
+    sleepers.receiveShadow = true;
+    sleepers.castShadow = false;
+    sleepers.name = `transit-sleepers-${L.id}-${ci++}`;
+    sleepers.userData.maxDist = SLEEPER_FAR;
+    group.add(sleepers);
+  }
 
   // ------------------------------------------------------------------ ballast bed
-  {
-    const ss = samples(L, L.sStart, surf1 + 0.8, 2.5);
+  if (!bedMode || hasPortal) {
+    const ss = samples(L, L.sStart, bedMode ? L.sTop + 0.5 : surf1 + 0.8, 2.5);
     const NJ = 15;
     const rows = ss.map((s) => {
       const la = L.latA(s), rh = rail(s);
@@ -246,7 +268,7 @@ export function buildTrack(ctx, L, M, B) {
 
   // ------------------------------------------------------------------ curbs (surface only)
   const curbRuns = [];
-  {
+  if (!bedMode) {
     let a = surf0;
     const cuts = crossings.filter((c) => c.b > surf0 && c.a < surf1).sort((p, q2) => p.a - q2.a);
     for (const c of cuts) {
@@ -280,7 +302,7 @@ export function buildTrack(ctx, L, M, B) {
     }
   }
   // end nose across the reservation at the bumpers
-  {
+  if (!bedMode) {
     const s = surf1 + 1;
     const f = L.P(s, 0, {});
     const h = L.half(s);
@@ -292,6 +314,25 @@ export function buildTrack(ctx, L, M, B) {
   // ------------------------------------------------------------------ paved crossings
   for (const cr of crossings) {
     if (cr.b < surf0 || cr.a > surf1) continue;
+    if (bedMode) {
+      // grooved rail across the road: dark flangeway lines beside each rail head
+      const a = Math.max(surf0, cr.a + 0.6), b = Math.min(surf1, cr.b - 0.6);
+      if (b < a + 1) continue;
+      const lats = [[L.latA, a, b], [L.latB, a, b]];
+      if (L.xover && L.xover.s1 > a && L.xover.s0 < b) lats.push([L.latX, Math.max(a, L.xover.s0), Math.min(b, L.xover.s1)]);
+      for (const [lat, a1, b1] of lats) {
+        const ss = samples(L, a1, b1, 1);
+        for (const side of [-1, 1]) {
+          const off = (s) => lat(s) + side * (RAIL_C - 0.052);
+          const fr = ss.map((s) => {
+            const f = L.P(s, off(s), {});
+            return { x: f.x, y: rail(s) + 0.0015, z: f.z, nx: -f.tz, nz: f.tx, s };
+          });
+          sweep(props, fr, () => [[-0.017, 0], [0.017, 0]], { seg: () => props.color(col(0.05, 0.05, 0.05)).set('aMat', [0.9, 0, 0, 0]) });
+        }
+      }
+      continue;
+    }
     const ss = samples(L, Math.max(surf0, cr.a), Math.min(surf1 + 1, cr.b), 1);
     const frames = ss.map((s) => {
       const f = L.P(s, 0, {});
@@ -321,7 +362,7 @@ export function buildTrack(ctx, L, M, B) {
 
   // ------------------------------------------------------------------ portal trough + tunnel
   const parTop = (s) => (s < L.sMouth ? PARAPET : curbTop + (PARAPET - curbTop) * smoothstep(L.sTop, L.sTop - 24, s));
-  {
+  if (hasPortal) {
     const ss = [...new Set([...samples(L, L.sStart, L.sMouth, 3), ...samples(L, L.sMouth, L.sTop, 2)])].sort((p, q2) => p - q2);
     for (const side of [-1, 1]) {
       const frames = ss.map((s) => {
@@ -385,7 +426,7 @@ export function buildTrack(ctx, L, M, B) {
     concrete.quadN(Wb(-WALL_IN, TUNNEL_RAIL - 1), Wb(WALL_IN, TUNNEL_RAIL - 1), Wb(WALL_IN, TUNNEL_CEIL), Wb(-WALL_IN, TUNNEL_CEIL), [b0.tx, 0, b0.tz]);
   }
   // tunnel lamps (always on) with a cable tray above each
-  {
+  if (hasPortal) {
     const mt = new THREE.Matrix4();
     for (let s = L.sMouth - 4; s > L.sStart + 3; s -= 9) {
       for (const side of [-1, 1]) {
@@ -403,7 +444,7 @@ export function buildTrack(ctx, L, M, B) {
     }
   }
   // ------------------------------------------------------------------ bumpers at the stub end
-  if (T.terminal) {
+  if (T) {
     const mt = new THREE.Matrix4();
     for (const lat of [L.latA, L.latB]) {
       const s = L.sEnd - 0.6;
@@ -433,7 +474,7 @@ export function buildTrack(ctx, L, M, B) {
   }
 
   // tunnel roof slab: shadow caster only, so the sun never lights the tunnel through the street
-  {
+  if (hasPortal) {
     const s0 = L.sStart, s1 = L.sMouth;
     const a = L.P(s0, 0, {}), b = L.P(s1, 0, {});
     const len = s1 - s0;
@@ -449,9 +490,12 @@ export function buildTrack(ctx, L, M, B) {
   }
 
   // portal opening for the cut shader (straight approximation over the ramp)
-  const pa = L.P(L.sMouth, 0, {}), pb = L.P(L.sTop, 0, {});
-  const dl = Math.hypot(pb.x - pa.x, pb.z - pa.z) || 1;
-  const portal = { cx: (pa.x + pb.x) / 2, cz: (pa.z + pb.z) / 2, dx: (pb.x - pa.x) / dl, dz: (pb.z - pa.z) / dl, halfAlong: dl / 2, halfAcross: WALL_IN };
+  let portal = null;
+  if (hasPortal) {
+    const pa = L.P(L.sMouth, 0, {}), pb = L.P(L.sTop, 0, {});
+    const dl = Math.hypot(pb.x - pa.x, pb.z - pa.z) || 1;
+    portal = { cx: (pa.x + pb.x) / 2, cz: (pa.z + pb.z) / 2, dx: (pb.x - pa.x) / dl, dz: (pb.z - pa.z) / dl, halfAlong: dl / 2, halfAcross: WALL_IN };
+  }
 
   return { group, colliders, portal, parTop };
 }

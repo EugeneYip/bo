@@ -9,8 +9,8 @@
 //
 // Conventions: s runs OUTBOUND (from the portal out along the street). The outbound track is on the
 // right of travel (+lat), the inbound track on the left (-lat); right normal of (tx, tz) is (-tz, tx).
-import { LINES, TRACK_CENTRES, RAIL_TOP, TUNNEL_RAIL } from './lines.js';
-import { cum, sampleAt, project, smooth, clamp } from './path.js';
+import { LINES, TRACK_CENTRES, RAIL_TOP, TUNNEL_RAIL, RAIL_ON_BED, RAIL_EMBED } from './lines.js';
+import { cum, sampleAt, project, smooth, clamp, smoothstep } from './path.js';
 
 export const LRV = {
   carLen: 22.6, // body, nose to nose (two sections on a centre articulation)
@@ -91,24 +91,12 @@ export function resolveTramways(world) {
   const pub = world && world.streetInfo && Array.isArray(world.streetInfo.tramways) ? world.streetInfo.tramways : null;
   for (const line of LINES) {
     if (pub) {
-      const tw = pub.find((t) => t.name === line.road || t.name === line.id || t.line === line.id);
-      if (!tw || !tw.pts || tw.pts.length < 2) continue;
-      let pts = tw.pts.map((p) => (Array.isArray(p) ? { x: p[0], z: p[1] } : { x: p.x, z: p.z }));
-      let c = cum(pts);
-      let L = c[c.length - 1];
-      const portal = (tw.portals || [])[0];
-      let portalS = portal ? portal.s : 0;
-      let stops = (tw.stops || []).map((st) => ({ name: st.name, s: st.s, side: st.side || 'both', kind: st.kind || 'side' }));
-      // orient outbound away from the portal
-      if (portal && portal.dir === -1) {
-        pts = pts.reverse();
-        c = cum(pts);
-        portalS = L - portalS;
-        stops = stops.map((st) => ({ ...st, s: L - st.s })).reverse();
+      const tw = pub.find((t) => t && (t.line === line.id || t.branch === line.id || t.id === line.id || t.name === line.road || t.name === line.id));
+      if (tw && tw.pts && tw.pts.length >= 2 && (Array.isArray(tw.beds) || tw.bedY != null)) {
+        const corr = layoutCorridor(line, tw);
+        if (corr) out.push(corr);
+        continue;
       }
-      const far = (tw.portals || [])[1];
-      out.push({ id: line.id, line, name: tw.name, pts, nodes: tw.nodes || [], width: tw.width || line.width, platformWidth: tw.platformWidth || line.platformWidth, islandWidth: line.islandWidth, portalS, stops, endS: far ? (portal && portal.dir === -1 ? L - far.s : far.s) : L - 4, endKind: far ? 'portal' : 'terminal', source: 'layout' });
-      continue;
     }
     if (!g) continue;
     const chains = chainsByName(g, line.road);
@@ -152,9 +140,9 @@ export function resolveTramways(world) {
 
 
 /** Smooth corner-free rail profile: tunnel level -> constant grade -> street level. */
-export function railProfile(sMouth, sTop) {
+export function railProfile(sMouth, sTop, y1 = RAIL_TOP) {
   const L = sTop - sMouth, Lt = 14;
-  const y0 = TUNNEL_RAIL, y1 = RAIL_TOP;
+  const y0 = TUNNEL_RAIL;
   const gr = (y1 - y0) / (L - Lt);
   return (s) => {
     const u = s - sMouth;
@@ -206,7 +194,8 @@ function fitStops(list, sTop, endS, terminal, junctions) {
  * length s (outbound); track A (outbound) sits at lat = latA(s) > 0, track B (inbound) at latB(s) < 0.
  * Island stops spread the tracks apart around the platform; side stops keep them at HALF.
  */
-export function layoutLine(corr) {
+export function layoutLine(corr, opts = {}) {
+  if (corr.source === 'layout') return layoutLineBed(corr, opts);
   // smooth the street centreline, then extend it straight back into the tunnel
   const sm = smooth(corr.pts, 70, 2);
   let c = cum(sm);
@@ -297,11 +286,11 @@ export function layoutLine(corr) {
   const T = stops[stops.length - 1];
   const routeOut = {
     key: 'out', dir: 1, lat: latOut, s0: sMouth - 15, s1: terminal ? T.s1 - 1 : sEnd + 200,
-    stops: stops.map((st) => ({ stop: st, at: st.s1 - 1, side: doorSide(st, latOut(st.c), 1), terminal: st.terminal })),
+    stops: stops.map((st) => ({ stop: st, at: st.s1 - 1, side: doorSide(st, latOut(st.c), 1), terminal: st.terminal, p0: st.s0, p1: st.s1 })),
   };
   const routeIn = {
     key: 'in', dir: -1, lat: latB, s0: terminal ? T.s1 - 1 - TRAIN_LEN : sEnd + 200, s1: sMouth - 100,
-    stops: stops.filter((st) => !st.terminal).map((st) => ({ stop: st, at: st.s0 + 1, side: doorSide(st, latB(st.c), -1) })).reverse(),
+    stops: stops.filter((st) => !st.terminal).map((st) => ({ stop: st, at: st.s0 + 1, side: doorSide(st, latB(st.c), -1), p0: st.s0, p1: st.s1 })).reverse(),
   };
 
   const P = (s, lat, o = {}) => {
@@ -330,6 +319,7 @@ export function layoutLine(corr) {
     rail,
     stops,
     xover,
+    termStop: terminal ? T : null,
     junctions,
     spread,
     latA,
@@ -342,11 +332,244 @@ export function layoutLine(corr) {
   };
 }
 
+// ------------------------------------------------------------------------------------------------
+// Layout-published corridors (world.streetInfo.tramways, world/roadsMesh.js buildTramways). Layout
+// owns the reservation: curbed ballast bed spans (`beds`), far-side side platforms (`stops`), lanes
+// swung out around them. Transit lays the rails on it (set in the ballast on the beds, flush and
+// grooved across the junction boxes between them), the catenary, stop furniture, an optional portal
+// (`portal` / `portals`: { s } | { x, z } | { at: [x, z] }) and the trams. A line end without a
+// portal is open: trams enter and leave service there out of sight (transit/sim.js).
+
+const P2 = (p) => (Array.isArray(p) ? { x: p[0], z: p[1] } : { x: p.x, z: p.z });
+const STOP_WORDS = new Set(['the', 'of', 'and', 'at', 'street', 'st', 'avenue', 'ave', 'station', 'stop', 'university', 'area', 'medical', 'square', 'sq']);
+const words = (n) => String(n || '').toLowerCase().replace(/[^a-z ]/g, ' ').split(/\s+/).filter(Boolean);
+/** Do two stop names mean the same stop ("Northeastern" / "Northeastern University", "MFA" / "Museum of Fine Arts")? */
+export function sameStop(a, b) {
+  if (a === b) return true;
+  const ka = words(a).filter((w) => !STOP_WORDS.has(w)), kb = words(b).filter((w) => !STOP_WORDS.has(w));
+  if (!ka.length || !kb.length) return false;
+  if (ka[0] === kb[0]) return true;
+  const ini = (n) => words(n).filter((w) => w !== 'of' && w !== 'the' && w !== 'and').map((w) => w[0]).join('');
+  return (ka.length === 1 && ka[0] === ini(b)) || (kb.length === 1 && kb[0] === ini(a));
+}
+
+/** Portal arc positions along the published chain. */
+function portalArcs(tw, pts, c) {
+  const raw = Array.isArray(tw.portals) ? tw.portals : tw.portal ? [tw.portal] : [];
+  const out = [];
+  for (const p of raw) {
+    if (p == null) continue;
+    if (typeof p.s === 'number') {
+      out.push(p.s);
+      continue;
+    }
+    const q = Array.isArray(p) ? { x: p[0], z: p[1] } : Array.isArray(p.at) ? { x: p.at[0], z: p.at[1] } : p;
+    if (typeof q.x !== 'number' || typeof q.z !== 'number') continue;
+    const pr = project(pts, c, q.x, q.z);
+    if (pr.ad < 40) out.push(pr.s);
+  }
+  return out;
+}
+
+/** Corridor from one published tramway, oriented outbound (away from the portal / downtown). */
+function layoutCorridor(line, tw) {
+  let pts = tw.pts.map(P2);
+  const len = cum(pts)[pts.length - 1];
+  if (!(len > 60)) return null;
+  let portals = portalArcs(tw, pts, cum(pts));
+  const sgn = (v) => (v < 0 ? -1 : 1);
+  let stops = (tw.stops || [])
+    .filter((st) => st && st.s1 > st.s0 + 5)
+    .map((st) => ({ name: st.name || '', s0: st.s0, s1: st.s1, side: sgn(st.side ?? st.dir ?? 1), dir: sgn(st.dir ?? st.side ?? 1), inner: st.inner, outer: st.outer, height: st.height }));
+  let beds = (tw.beds || []).filter((b) => b && b[1] > b[0] + 1).map((b) => [Math.max(0, b[0]), Math.min(len, b[1])]);
+  if (!beds.length) beds = [[0, len]];
+  // outbound: away from the portal; without one, the direction in which the stops come in this
+  // line's order (lines.js); else away from the line's reference portal anchor
+  let flip = false;
+  if (portals.length) flip = portals[0] > len / 2;
+  else {
+    const seq = stops.map((st) => ({ s: st.s0 + st.s1, k: line.stops.findIndex((r) => sameStop(r.name, st.name)) })).filter((o) => o.k >= 0).sort((a, b) => a.s - b.s);
+    if (seq.length >= 2 && seq[0].k !== seq[seq.length - 1].k) flip = seq[0].k > seq[seq.length - 1].k;
+    else if (line.portal) {
+      const [px, pz] = line.portal.at;
+      const a = pts[0], b = pts[pts.length - 1];
+      flip = Math.hypot(a.x - px, a.z - pz) > Math.hypot(b.x - px, b.z - pz);
+    }
+  }
+  if (flip) {
+    pts = [...pts].reverse();
+    portals = portals.map((s) => len - s);
+    stops = stops.map((st) => ({ ...st, s0: len - st.s1, s1: len - st.s0, side: -st.side, dir: -st.dir }));
+    beds = beds.map(([a, b]) => [len - b, len - a]);
+  }
+  stops.sort((a, b) => a.s0 - b.s0);
+  beds.sort((a, b) => a[0] - b[0]);
+  portals.sort((a, b) => a - b);
+  return {
+    id: line.id, line, name: tw.name || line.road, pts, nodes: [], width: tw.width || 7.5, bedY: tw.bedY ?? 0.04,
+    trackOffset: tw.trackOffset || HALF, beds, stops, portalS: portals.length && portals[0] < len * 0.5 ? portals[0] : null,
+    source: 'layout',
+  };
+}
+
+/**
+ * Line layout on a layout corridor (the same interface as the fallback's layoutLine). Side platforms
+ * only, one per travel direction, right of travel; tracks at +-trackOffset throughout. opts.ground
+ * (x, z) -> road surface height puts the rails flush with the road across the junction boxes.
+ */
+function layoutLineBed(corr, opts = {}) {
+  const sm = smooth(corr.pts, 40, 2);
+  let c = cum(sm);
+  const c0 = cum(corr.pts);
+  const remap = (s) => {
+    const t = sampleAt(corr.pts, c0, clamp(s, 0, c0[c0.length - 1]));
+    return project(sm, c, t.x, t.z).s;
+  };
+  let pts = sm;
+  let beds = corr.beds.map(([a, b]) => [remap(a), remap(b)]);
+  let stops0 = corr.stops.map((st) => ({ ...st, s0: remap(st.s0), s1: remap(st.s1) }));
+  let sMouth = corr.portalS != null ? remap(corr.portalS) : null;
+  if (sMouth != null) {
+    // extend the centreline straight back into the tunnel
+    const back = Math.max(0, TUNNEL_LEN + 10 - sMouth);
+    if (back > 0) {
+      const a = sm[0], b = sm[1];
+      const l = Math.hypot(b.x - a.x, b.z - a.z) || 1;
+      const tx = (b.x - a.x) / l, tz = (b.z - a.z) / l;
+      const pre = [];
+      for (let d = Math.ceil(back / 2) * 2; d > 0; d -= 2) pre.push({ x: a.x - tx * d, z: a.z - tz * d });
+      const shift = cum([...pre, a]).pop();
+      pts = [...pre, ...sm];
+      c = cum(pts);
+      sMouth += shift;
+      beds = beds.map(([p, q]) => [p + shift, q + shift]);
+      stops0 = stops0.map((st) => ({ ...st, s0: st.s0 + shift, s1: st.s1 + shift }));
+    }
+    beds = beds.filter((b) => b[1] > sMouth + RAMP_LEN + 5);
+    if (!beds.length) return null;
+  }
+  const length = c[c.length - 1];
+  const HT = corr.trackOffset;
+  const yBed = corr.bedY + RAIL_ON_BED;
+  const bed0 = Math.max(beds[0][0], sMouth != null ? sMouth + RAMP_LEN : -Infinity), bed1 = beds[beds.length - 1][1];
+  const sTop = sMouth != null ? sMouth + RAMP_LEN : bed0;
+  // road surface under the tracks (junction boxes): 1 m table, both tracks
+  const gTab = new Float32Array(Math.ceil(length) + 2);
+  if (opts.ground) {
+    const o = {};
+    for (let k = 0; k < gTab.length; k++) {
+      sampleAt(pts, c, Math.min(k, length), o);
+      let y = 0;
+      for (const lat of [-HT, HT]) {
+        const v = opts.ground(o.x - o.tz * lat, o.z + o.tx * lat);
+        if (Number.isFinite(v) && Math.abs(v) < 3) y = Math.max(y, v);
+      }
+      gTab[k] = y;
+    }
+  }
+  const road = (s) => {
+    const u = clamp(s, 0, length), k = Math.floor(u), f = u - k;
+    return gTab[k] + (gTab[Math.min(k + 1, gTab.length - 1)] - gTab[k]) * f;
+  };
+  // rails: set in the ballast on the beds, flush with the road across the junction boxes
+  const bedW = (s) => {
+    let w = 0;
+    for (const [a, b] of beds) if (s > a - 1.6 && s < b + 1.6) w = Math.max(w, smoothstep(a - 1.5, a + 1.0, s) * (1 - smoothstep(b - 1.0, b + 1.5, s)));
+    return w;
+  };
+  const ramp = sMouth != null ? railProfile(sMouth, sTop, yBed) : null;
+  const rail = (s) => {
+    if (ramp && s < sTop) return ramp(s);
+    const yr = road(s) + RAIL_EMBED;
+    return yr + (Math.max(yBed, yr) - yr) * bedW(s);
+  };
+  // junction boxes: the gaps between the beds
+  const junctions = [];
+  for (let i = 0; i + 1 < beds.length; i++) if (beds[i + 1][0] - beds[i][1] > 0.5) junctions.push({ a: beds[i][1], b: beds[i + 1][0], s: (beds[i][1] + beds[i + 1][0]) / 2, id: `gap${i}` });
+
+  // platforms: right of their travel direction; the front stops at the far end of the platform with
+  // the rear clear of the junction behind (a platform shorter than the train leaves the front over)
+  const stops = stops0
+    .filter((st) => st.s0 > sTop + 2 && st.s1 < bed1 + 2)
+    .map((st) => {
+      const edge = st.inner ?? HT + LRV.width / 2 + EDGE_GAP;
+      const w = Math.max(1.5, (st.outer ?? edge + 3) - edge);
+      const at = st.dir > 0 ? Math.max(st.s1 - 1, st.s0 - 1 + TRAIN_LEN) : Math.min(st.s0 + 1, st.s1 + 1 - TRAIN_LEN);
+      return { name: st.name, kind: 'layout', c: (st.s0 + st.s1) / 2, s0: st.s0, s1: st.s1, r0: st.s0, r1: st.s1, w, edge, y: st.height ?? 0.15, sideLat: st.side, dir: st.dir, at, hs: 0, terminal: false };
+    });
+  const outStops = stops.filter((st) => st.dir > 0 && st.at < bed1 - 0.8);
+  // far end: a stub terminal at the last outbound platform when the line ends soon after it, with
+  // the crossover in the junction box before that platform (or on the bed ahead of it)
+  let xover = null, T = null;
+  let sEnd = bed1 - 0.6;
+  const last = outStops[outStops.length - 1];
+  if (last && bed1 - last.s1 < 90) {
+    const j = [...junctions].reverse().find((q) => q.b <= last.s0 + 2 && q.b > last.s0 - 30);
+    if (j && j.b - j.a >= 16) {
+      const L2 = Math.min(XOVER_LEN, j.b - j.a - 2);
+      const m = (j.a + j.b) / 2;
+      xover = { s0: m - L2 / 2, s1: m + L2 / 2 };
+    } else {
+      const x1 = last.at - TRAIN_LEN - 4;
+      const clearOf = (a, b) => !stops.some((st) => st !== last && st.s1 + 2 > a && st.s0 - 2 < b);
+      if (x1 - XOVER_LEN > sTop + 3 && clearOf(x1 - XOVER_LEN, x1)) xover = { s0: x1 - XOVER_LEN, s1: x1 };
+    }
+    if (xover) {
+      T = last;
+      T.terminal = true;
+      sEnd = Math.min(bed1 - 0.6, T.at + 4);
+    }
+  }
+  const inStops = stops.filter((st) => st.dir < 0 && (!T || (!sameStop(st.name, T.name) && st.at < T.at))).reverse();
+  const latA = () => HT;
+  const latB = () => -HT;
+  const spread = () => 0;
+  /** Crossover track: A at xover.s1 -> B at xover.s0 (taken by inbound trains leaving the terminal). */
+  const latX = (s) => {
+    const w = 0.5 + 0.5 * Math.cos(Math.PI * clamp((s - xover.s0) / (xover.s1 - xover.s0), 0, 1));
+    return -HT * w + HT * (1 - w);
+  };
+  const latIn = (s) => (!xover || s <= xover.s0 ? -HT : s >= xover.s1 ? HT : latX(s));
+  const half = (s) => {
+    let h = corr.width / 2;
+    for (const st of stops) if (s > st.s0 - 1 && s < st.s1 + 1) h = Math.max(h, st.edge + st.w);
+    return h;
+  };
+  const startOpen = sMouth == null;
+  const sStart = startOpen ? bed0 - 0.4 : sMouth - TUNNEL_LEN;
+  const routeOut = {
+    key: 'out', dir: 1, lat: latA,
+    s0: startOpen ? sStart + 0.6 + TRAIN_LEN : sMouth - 15,
+    s1: T ? T.at : sEnd - 0.4,
+    startOpen, endOpen: !T,
+    stops: outStops.filter((st) => !T || st.at <= T.at).map((st) => ({ stop: st, at: st.at, side: 1, terminal: st.terminal, p0: st.s0, p1: st.s1 })),
+  };
+  const routeIn = {
+    key: 'in', dir: -1, lat: latIn,
+    s0: T ? T.at - TRAIN_LEN : sEnd - 0.4 - TRAIN_LEN,
+    s1: startOpen ? sStart + 0.6 : sMouth - 100,
+    startOpen: !T, endOpen: startOpen,
+    stops: inStops.map((st) => ({ stop: st, at: st.at, side: 1, p0: st.s0, p1: st.s1 })),
+  };
+  const P = (s, lat, o = {}) => {
+    sampleAt(pts, c, s, o);
+    o.x += -o.tz * lat;
+    o.z += o.tx * lat;
+    o.y = rail(s);
+    return o;
+  };
+  return {
+    id: corr.id, line: corr.line, name: corr.name, source: 'layout', width: corr.width, bedY: corr.bedY, trackOffset: HT,
+    pts, c, length, beds, sStart, sMouth, sTop, sSpawn: routeOut.s0, sGone: routeIn.s1, sEnd, rail, stops, xover, termStop: T,
+    junctions, spread, latA, latB, latX, latOut: latA, latIn, half, routes: { out: routeOut, in: routeIn }, P,
+  };
+}
+
 /** Is (x, z) on (or within `pad` m of) a reservation? Returns { line, s, lat, half } or null. */
 export function reservationAt(layouts, x, z, pad = 0) {
   for (const L of layouts) {
     const p = project(L.pts, L.c, x, z);
-    if (p.s < L.sMouth - 1 || p.s > L.sEnd + 1.5) continue;
+    if (p.s < (L.sMouth ?? L.sStart) - 1 || p.s > L.sEnd + 1.5) continue;
     const half = L.half(p.s);
     if (Math.abs(p.d) < half + pad) return { line: L.id, s: p.s, lat: p.d, half };
   }

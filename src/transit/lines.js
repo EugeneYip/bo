@@ -1,9 +1,11 @@
 // Surface Green Line: fallback alignment data (pure data, import-safe in node tools).
 //
-// The track corridors come from layout once it publishes them:
-//   ctx.world.streetInfo.tramways = [{ name, pts: [[x, z], ...], width, stops: [{ name, s, side }],
-//                                      portals: [{ s, dir }] }]
-// (see transit/corridors.js). Until then each line below follows an existing road centreline BY
+// The track corridors come from layout once it publishes them (world/roadsMesh.js buildTramways):
+//   ctx.world.streetInfo.tramways = [{ name, width, bedY, trackOffset, pts: [{ x, y, z }], len, edges,
+//     beds: [[s0, s1]], stops: [{ name, s0, s1, side, dir, inner, outer, height, ... }], portals? }]
+// Layout then owns the reservation (curbs, ballast bed, platforms); transit lays the rails on it and
+// adds the catenary, stop furniture, any portal and the trams (see transit/corridors.js). Until then
+// each line below follows an existing road centreline BY
 // ROAD NAME (every road-graph edge called `road`, chained end to end), so when layout extends or
 // re-routes the street the track follows it with no edit here. Anchors are world points [x, z]
 // that are projected onto that centreline:
@@ -18,6 +20,8 @@ export const TRAM_GAUGE = 1.435; // standard gauge (inner rail faces)
 export const TRACK_CENTRES = 3.7; // centre-to-centre of the two running tracks
 export const RAIL_TOP = 0.2; // rail head above the street (y 0) on the reservation
 export const TUNNEL_RAIL = -5.4; // rail head in the tunnel below the street
+export const RAIL_ON_BED = 0.06; // layout corridors: rail head above layout's ballast bed (rails set in the ballast)
+export const RAIL_EMBED = 0.006; // rail head above the road where the track crosses a junction (grooved, flush)
 export const CONTACT_H = 5.5; // contact wire above the rail head on the street
 export const TUNNEL_CONTACT_H = 4.35; // ... in the tunnel
 export const PANTO_BASE = 3.56; // pantograph frame height above the rail (LRV local y)

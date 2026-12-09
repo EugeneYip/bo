@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { LRV, TRAIN_LEN } from './corridors.js';
+import { LRV, TRAIN_LEN, sameStop } from './corridors.js';
 import { PANTO_BASE } from './lines.js';
 import { contactY } from './catenary.js';
 import { project, clamp } from './path.js';
@@ -14,6 +14,9 @@ import { GROUP, groups } from '../core/physics.js';
 //   35 km/h on the street, 15 km/h over the crossover; a train stops for anything on the track
 //   ahead (player, player car, traffic, pedestrians), keeps its distance to the train ahead, and
 //   waits at the home signal while the terminal track is occupied.
+// A line end without a portal (layout corridors) is open: trams enter service there only while that
+// stretch of track is out of view, and a tram that has run to the end waits there until it is out
+// of view before it leaves service (after 60 s in view it dissolves over 1.2 s instead).
 // The service is pre-run offline at boot and on every view, so trams are already out on the line
 // (deterministic for a given view) and none ever appears in sight.
 
@@ -21,6 +24,7 @@ const A_MAX = 1.0, B_SVC = 1.0, B_MAX = 1.35, B_EMG = 2.2, JERK = 1.6;
 const V_STREET = 9.7, V_RAMP = 8.5, V_XOVER = 4.2, V_TERM = 3.2;
 const SECT_HALF = 5.45, SECT_MID = -5.81;
 const FADE_T = 1.2;
+const VIEW_WAIT = 60; // s an open-end spawn / despawn may wait for the camera to look away
 
 export function createSim(ctx, layouts, opts = {}) {
   const trains = [];
@@ -45,6 +49,30 @@ export function createSim(ctx, layouts, opts = {}) {
     b.setTranslation({ x: 0, y: -60, z: 0 }, false);
     b.setNextKinematicTranslation({ x: 0, y: -60, z: 0 });
     pool.push(b);
+  };
+
+  // ---------------------------------------------------------------- visibility (open line ends)
+  const frustum = new THREE.Frustum(), _pv = new THREE.Matrix4(), _sph = new THREE.Sphere(), _cp = new THREE.Vector3();
+  let viewSet = false;
+  const setView = (camera) => {
+    if (!camera) return void (viewSet = false);
+    camera.updateMatrixWorld();
+    _pv.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
+    frustum.setFromProjectionMatrix(_pv);
+    _cp.setFromMatrixPosition(camera.matrixWorld);
+    viewSet = true;
+  };
+  /** Could the camera see a train body between arcs a and b on lateral `lat` of line L? */
+  const inView = (L, lat, a, b) => {
+    if (!viewSet) return false;
+    const lo = Math.min(a, b), hi = Math.max(a, b);
+    for (let s = lo; s <= hi + 1e-6; s += 8) {
+      const p = L.P(Math.min(s, hi), typeof lat === 'function' ? lat(s) : lat, _a);
+      _sph.center.set(p.x, p.y + 1.8, p.z);
+      _sph.radius = 6;
+      if (_sph.center.distanceTo(_cp) < 420 && frustum.intersectsSphere(_sph)) return true;
+    }
+    return false;
   };
 
   // ---------------------------------------------------------------- placement
@@ -174,9 +202,9 @@ export function createSim(ctx, layouts, opts = {}) {
   const speedLimit = (t, s) => {
     const L = t.L;
     if (L.xover && s > L.xover.s0 - 3 && s < L.xover.s1 + 3) return V_XOVER;
-    const T = L.stops[L.stops.length - 1];
-    if (T.terminal && s > T.s0 && t.route === L.routes.out) return V_TERM;
-    if (s < L.sTop) return V_RAMP;
+    const T = L.termStop;
+    if (T && s > T.s0 && t.route === L.routes.out) return V_TERM;
+    if (L.sMouth != null && s < L.sTop) return V_RAMP;
     return V_STREET;
   };
   const allowed = (t, offline) => {
@@ -194,7 +222,13 @@ export function createSim(ctx, layouts, opts = {}) {
       const ds = (st.at - t.s) * d;
       va = Math.min(va, Math.sqrt(2 * B_SVC * 0.92 * Math.max(0, ds)) + (ds > 0.2 ? 0.08 : 0));
     }
-    // end of the route (outbound terminal = last stop; inbound runs off into the tunnel)
+    // end of the route (outbound terminal = last stop; inbound runs off into the tunnel; an open
+    // end is a signal at the end of the track)
+    let endIn = Infinity;
+    if (t.route.endOpen) {
+      endIn = (t.route.s1 - t.s) * d;
+      va = Math.min(va, Math.sqrt(2 * B_SVC * 0.92 * Math.max(0, endIn)) + (endIn > 0.2 ? 0.08 : 0));
+    }
     // the train ahead on the same track (and the terminal home signal)
     let gap = Infinity;
     for (const o of trains) {
@@ -214,7 +248,7 @@ export function createSim(ctx, layouts, opts = {}) {
     }
     if (gap < Infinity) va = Math.min(va, Math.sqrt(2 * B_SVC * Math.max(0, gap)));
     // where the train means to stop next (stop mark, train ahead / home signal, obstacle)
-    let hold = gap;
+    let hold = Math.min(gap, endIn);
     if (st) hold = Math.min(hold, (st.at - t.s) * d);
     // obstacles (not offline)
     t.obstacle = null;
@@ -238,6 +272,15 @@ export function createSim(ctx, layouts, opts = {}) {
       t.fade = Math.min(1, t.fade + dt / FADE_T);
       t.s += d * t.v * dt;
       if (t.fade >= 1) remove(t);
+      return;
+    }
+    if (t.state === 'end') {
+      // waiting at an open line end to leave service out of sight
+      t.v = 0;
+      t.a = 0;
+      t.endWait = (t.endWait || 0) + dt;
+      if (offline || !inView(L, t.route.lat, t.s, tailS(t))) remove(t);
+      else if (t.endWait > VIEW_WAIT) t.gone = true;
       return;
     }
     if (t.state === 'dwell') {
@@ -294,24 +337,39 @@ export function createSim(ctx, layouts, opts = {}) {
         t.doorSide = st.side;
       }
     }
-    // leave service: inbound into the tunnel
-    if (t.route === L.routes.in && t.s < t.route.s1) t.gone = true;
+    // leave service: inbound into the tunnel, or at an open line end
+    if (t.route.endOpen) {
+      if ((t.route.s1 - t.s) * d < 0.4 && t.v < 0.25) {
+        t.state = 'end';
+        t.v = 0;
+        t.a = 0;
+        t.endWait = 0;
+      }
+    } else if (t.route === L.routes.in && t.s < t.route.s1) t.gone = true;
   };
 
   // ---------------------------------------------------------------- service
   const tick = (dt, offline) => {
     for (const L of layouts) {
-      let tt = spawnT.get(L.id) ?? 0;
-      tt -= dt;
-      if (tt <= 0) {
-        // dispatch when the tunnel stretch behind the spawn point is clear
-        const clear = !trains.some((o) => o.L === L && o.route === L.routes.out && o.s < L.sSpawn + TRAIN_LEN + 30);
-        if (clear) {
-          spawn(L, { fade: offline ? 0 : 1 });
-          tt = (L.line.headway || 160) * rng.float(0.9, 1.12);
-        } else tt = 5;
+      for (const R of [L.routes.out, L.routes.in]) {
+        // trains enter service at the portal end (deep in the tunnel) and at open line ends
+        if (R === L.routes.in && !R.startOpen) continue;
+        const key = `${L.id}:${R.key}`;
+        let tt = spawnT.get(key) ?? 0;
+        tt -= dt;
+        if (tt <= 0) {
+          // dispatch when the track behind the spawn point is clear (and, at an open end, unseen)
+          const clear = !trains.some((o) => o.L === L && o.route === R && (o.s - R.s0) * R.dir < TRAIN_LEN + 30);
+          const waited = -tt;
+          const seen = R.startOpen && !offline && inView(L, R.lat, R.s0, R.s0 - R.dir * TRAIN_LEN);
+          if (clear && (!seen || waited > VIEW_WAIT)) {
+            spawn(L, { route: R.key, fade: offline || (R.startOpen && !seen) ? 0 : 1 });
+            tt = (L.line.headway || 160) * rng.float(0.9, 1.12);
+          } else if (!clear) tt = 5;
+          // (seen: keep counting down past zero; checked again every step)
+        }
+        spawnT.set(key, tt);
       }
-      spawnT.set(L.id, tt);
     }
     for (const t of [...trains]) step(t, dt, offline);
   };
@@ -321,7 +379,10 @@ export function createSim(ctx, layouts, opts = {}) {
     for (const t of [...trains]) remove(t);
     rng = new RNG(seed >>> 0 || 1);
     spawnT.clear();
-    layouts.forEach((L, i) => spawnT.set(L.id, i * 37 + rng.float(0, 20)));
+    layouts.forEach((L, i) => {
+      spawnT.set(`${L.id}:out`, i * 37 + rng.float(0, 20));
+      spawnT.set(`${L.id}:in`, i * 37 + rng.float(30, 70));
+    });
     const dt = 0.25;
     for (let k = 0; k < seconds / dt; k++) tick(dt, true);
     for (const t of trains) t.fade = t.gone ? 1 : 0;
@@ -337,10 +398,15 @@ export function createSim(ctx, layouts, opts = {}) {
       let s = req.s;
       let rs = null;
       if (req.stop) {
-        rs = route.stops.find((x) => x.stop.name === req.stop);
-        if (rs) s = rs.at;
+        rs = route.stops.find((x) => x.stop.name === req.stop) || route.stops.find((x) => sameStop(x.stop.name, req.stop));
+        if (rs) s = rs.at - route.dir * (req.before ?? 0);
+        else if (req.s == null) continue;
+      } else if (req.mouth != null) {
+        if (L.sMouth == null) continue;
+        s = L.sMouth + req.mouth;
       }
       if (s == null) continue;
+      if (req.before && rs) rs = null; // running toward the stop, not dwelling at it
       // clear anything near on that route (and anything that would run into it)
       for (const o of [...trains]) if (o.L === L && (o.route === route ? Math.abs(o.s - s) < 120 : Math.abs(o.s - s) < 60 && req.clearBoth)) remove(o);
       const t = spawn(L, { route: req.route, s, v: req.v ?? 0, fade: 0, flip: req.route === 'in' ? !!L.xover : false });
@@ -409,7 +475,16 @@ export function createSim(ctx, layouts, opts = {}) {
         const tail = (!t.flip && sc.car === LRV.cars - 1 && sc.part === 'B') || (t.flip && sc.car === 0 && sc.part === 'A');
         // doors: local +x = travel right when the nose faces travel
         const right = sc.fwd ? t.doorSide > 0 : t.doorSide < 0;
-        const open = t.state === 'dwell' ? t.doors : 0;
+        let open = t.state === 'dwell' ? t.doors : 0;
+        if (open > 0) {
+          // only the doors alongside the platform open (a platform can be shorter than the train)
+          const rs = t.route.stops[t.stopIdx];
+          if (rs && rs.p0 != null) {
+            const u0 = sc.car * LRV.pitch + (sc.part === 'A' ? 0 : LRV.carLen / 2);
+            const a = sAt(t, u0 + 0.6), b = sAt(t, u0 + LRV.carLen / 2 - 0.6);
+            if (Math.min(Math.max(a, b), rs.p1) - Math.max(Math.min(a, b), rs.p0) < 3.2) open = 0;
+          }
+        }
         let panto = -1;
         if (sc.part === 'A') {
           const sPan = sc.sP + (sc.sB - sc.sP) * (5.3 / LRV.bogie);
@@ -450,6 +525,8 @@ export function createSim(ctx, layouts, opts = {}) {
     syncBodies,
     updateAudio,
     collectObstacles,
+    setView,
+    inView,
     sections,
     routePt,
     tailS,

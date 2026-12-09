@@ -1,8 +1,8 @@
 import * as THREE from 'three';
-import { resolveTramways, layoutLine, reservationAt, LRV, TRAIN_LEN } from './corridors.js';
+import { resolveTramways, layoutLine, reservationAt, sameStop, LRV, TRAIN_LEN } from './corridors.js';
 import { createTransitMaterials, MAX_PORTALS, DEST_ROWS } from './materials.js';
 import { makeLrvAtlas, makeSignAtlas } from './textures.js';
-import { buildTrack, createBatches } from './track.js';
+import { buildTrack, createBatches, CHUNK } from './track.js';
 import { buildCatenary } from './catenary.js';
 import { buildStops } from './stops.js';
 import { createLrvRenderer } from './lrv.js';
@@ -11,6 +11,7 @@ import { project } from './path.js';
 import { addStaticBox, addStaticTrimesh, GROUP, groups } from '../core/physics.js';
 import { pointInPoly } from '../world/geom.js';
 import { hashString } from '../core/rng.js';
+import { VIEWS } from '../core/views.js';
 
 // Surface Green Line: light-rail trams running on street track in median reservations.
 //
@@ -28,9 +29,13 @@ import { hashString } from '../core/rng.js';
 // Physics: every body section is a kinematicPositionBased rigid body with one cuboid collider
 // (half 1.325 x 1.48 x 5.45 m, centred 1.78 m above the rail), collision group GROUP.VEHICLE,
 // filter all groups; parked at y = -60 while a train is in the tunnel or fading.
-// View staging: view.transit = { trains: [{ line, route: 'out' | 'in', stop, state: 'dwell', t }] }
-// The corridors come from world.streetInfo.tramways when layout publishes them; until then each
-// line follows its road by name (transit/lines.js) and is only laid where that street is clear.
+// View staging: view.transit = { trains: [{ line, route: 'out' | 'in', stop, before?, mouth?, s?,
+//   state: 'dwell', t, v }], cam?: { line, route, stop | mouth, eye: [ahead, right, up], look: [...],
+//   fov } } (cam: the view's camera placed relative to a stop mark or the portal, so transit views
+//   follow the line wherever layout routes it; the view's own camera is the fallback)
+// The corridors come from world.streetInfo.tramways when layout publishes them (layout owns the
+// reservation, platforms and lanes); a line layout has not published follows its road by name
+// (transit/lines.js) and is only laid where that street is clear.
 
 export function createTransit(ctx) {
   const scene = ctx.engine.scene;
@@ -45,9 +50,12 @@ export function createTransit(ctx) {
     const veg = ctx.vegetation;
     const ph = ctx.physics;
     const F = ph ? ph.RAPIER.QueryFilterFlags : null;
-    for (let s = L.sMouth; s <= L.sEnd + 1.5; s += 2) {
+    const layoutBed = L.source === 'layout';
+    for (let s = L.sMouth ?? L.sStart; s <= L.sEnd + 1.5; s += 2) {
+      // (layout lines: only the bed spans; platforms and junction boxes are layout's own)
+      if (layoutBed && (!L.beds.some(([a, b]) => s > a + 1 && s < b - 1) || L.stops.some((st) => s > st.s0 - 2 && s < st.s1 + 2))) continue;
       const f = L.P(s, 0, {});
-      const h = L.half(s);
+      const h = layoutBed ? L.width / 2 - 0.4 : L.half(s);
       for (const lat of [-h + 0.2, -h / 2, 0, h / 2, h - 0.2]) {
         const x = f.x - f.tz * lat, z = f.z + f.tx * lat;
         for (const b of blocks) if (pointInPoly(x, z, b.curb)) return s;
@@ -68,7 +76,25 @@ export function createTransit(ctx) {
   };
   const layouts = [];
   const dropped = [];
+  const conflicts = [];
+  const ground = typeof world.groundHeight === 'function' ? (x, z) => world.groundHeight(x, z, 0.3) : null;
   for (const corr of resolveTramways(world)) {
+    if (corr.source === 'layout') {
+      // layout's reservation: laid as published; anything standing on it is reported, not avoided
+      const L = layoutLine(corr, { ground });
+      if (!L) {
+        dropped.push({ line: corr.id, at: null });
+        continue;
+      }
+      const sb = isClear(L);
+      if (sb != null) {
+        const p = L.P(sb, 0, {});
+        conflicts.push({ line: L.id, at: [Math.round(p.x), Math.round(p.z)] });
+        console.info(`[transit] line ${L.id}: something stands on the reservation near (${Math.round(p.x)}, ${Math.round(p.z)})`);
+      }
+      layouts.push(L);
+      continue;
+    }
     let c = corr;
     let L = layoutLine(c);
     for (let k = 0; k < 4 && L; k++) {
@@ -109,12 +135,16 @@ export function createTransit(ctx) {
     root.add(track.group, ocs.group);
     const mk = (geo, mat, name, cast) => {
       if (!geo.count) return;
-      const mesh = new THREE.Mesh(geo.build(), mat);
-      mesh.name = `transit-${name}-${L.id}`;
-      mesh.castShadow = cast;
-      mesh.receiveShadow = true;
-      if (cast) mesh.userData.shadowClass = 'cascades';
-      root.add(mesh);
+      // long lines: one mesh per ground cell, so the view and the shadow cascades cull them apart
+      const parts = geo.count > 20000 || name === 'props' || name === 'detail' ? geo.buildChunks(CHUNK) : [{ geo: geo.build() }];
+      parts.forEach((pt, k) => {
+        const mesh = new THREE.Mesh(pt.geo, mat);
+        mesh.name = `transit-${name}-${L.id}${parts.length > 1 ? '-' + k : ''}`;
+        mesh.castShadow = cast;
+        mesh.receiveShadow = true;
+        if (cast) mesh.userData.shadowClass = 'cascades';
+        root.add(mesh);
+      });
     };
     mk(B.cast, M.props, 'props', true);
     mk(B.flat, M.props, 'detail', false);
@@ -130,8 +160,10 @@ export function createTransit(ctx) {
     // portal opening for the cut shader
     if (li < MAX_PORTALS) {
       const P = track.portal;
-      M.U.uPortA.value[li].set(P.cx, P.cz, P.dx, P.dz);
-      M.U.uPortB.value[li].set(P.halfAlong, P.halfAcross, 0, 1);
+      if (P) {
+        M.U.uPortA.value[li].set(P.cx, P.cz, P.dx, P.dz);
+        M.U.uPortB.value[li].set(P.halfAlong, P.halfAcross, 0, 1);
+      } else M.U.uPortB.value[li].set(0, 0, 0, 0);
     }
     // fallback corridors share the carriageway: keep traffic out of the lanes under the reservation
     if (L.source === 'fallback' && L.line.keepLanesClear && ctx.traffic?.addKeepOut) {
@@ -142,6 +174,8 @@ export function createTransit(ctx) {
     }
   });
   scene.add(root);
+  const farCulled = [];
+  root.traverse((o) => o.userData.maxDist && (o.geometry.computeBoundingSphere(), farCulled.push(o)));
   const unpainted = hideRoadPaint(scene, layouts.filter((L) => L.source === 'fallback'));
 
   // ---------------------------------------------------------------- trains
@@ -150,6 +184,33 @@ export function createTransit(ctx) {
   const sim = createSim(ctx, layouts);
   const WARM = 420;
   sim.prerun(sim.seedFor('boot'), WARM);
+  // transit views: cameras placed relative to the line (resolved once the lines are laid)
+  const camOf = (cam) => {
+    const L = layouts.find((x) => x.id === cam.line);
+    if (!L) return null;
+    const R = cam.route === 'in' ? L.routes.in : L.routes.out;
+    let s0;
+    if (cam.stop) {
+      const rs = R.stops.find((x) => sameStop(x.stop.name, cam.stop));
+      if (!rs) return null;
+      s0 = rs.at;
+    } else if (cam.mouth != null) {
+      if (L.sMouth == null) return null;
+      s0 = L.sMouth + cam.mouth * R.dir;
+    } else return null;
+    const pt = ([ahead, right, up]) => {
+      const s = s0 + R.dir * ahead;
+      const f = L.P(s, 0, {});
+      const lat = right * R.dir;
+      return [f.x - f.tz * lat, Math.max(0, L.rail(s)) + up, f.z + f.tx * lat];
+    };
+    return { pos: pt(cam.eye), target: pt(cam.look), fov: cam.fov || 60 };
+  };
+  for (const v of Object.values(VIEWS)) {
+    if (!v || !v.transit || !v.transit.cam) continue;
+    const c = camOf(v.transit.cam);
+    if (c) v.camera = c;
+  }
   ctx.events?.on?.('view:applied', (v) => {
     const key = JSON.stringify(v.camera?.pos || v.player || v.vehicle || 'none');
     sim.prerun(hashString(`transit:${key}`), WARM);
@@ -221,8 +282,10 @@ export function createTransit(ctx) {
   function crossings() {
     const out = [];
     for (const L of layouts) {
+      const R = L.routes;
+      const lo = Math.min(R.out.s0, R.in.s1), hi = Math.max(R.out.s1, R.in.s0 + TRAIN_LEN);
       for (const j of L.junctions) {
-        if (j.a > L.sEnd + 2) continue;
+        if (j.b < lo || j.a > hi || j.a > L.sEnd - 0.5) continue; // only boxes the trams run across
         const sm = (j.a + j.b) / 2;
         const f = L.P(sm, 0, {});
         let occupied = false, eta = Infinity;
@@ -261,7 +324,7 @@ export function createTransit(ctx) {
     crossings,
     isTramBody: (body) => !!body && tramBodies().has(body.handle),
     status() {
-      return { lines: layouts.map((L) => ({ id: L.id, source: L.source, stops: L.stops.map((s) => s.name), length: Math.round(L.sEnd - L.sMouth) })), dropped, trains: sim.trains.map((t) => ({ line: t.L.id, route: t.route.key, s: Math.round(t.s * 10) / 10, v: Math.round(t.v * 10) / 10, state: t.state, fade: t.fade })) };
+      return { lines: layouts.map((L) => ({ id: L.id, source: L.source, stops: L.stops.map((s) => s.name), length: Math.round(L.sEnd - (L.sMouth ?? L.sStart)), portal: L.sMouth != null, terminal: !!L.termStop })), dropped, conflicts, trains: sim.trains.map((t) => ({ line: t.L.id, route: t.route.key, s: Math.round(t.s * 10) / 10, v: Math.round(t.v * 10) / 10, state: t.state, fade: t.fade })) };
     },
     fixedUpdate(dt) {
       sim.collectObstacles();
@@ -270,6 +333,12 @@ export function createTransit(ctx) {
     },
     update(dt) {
       timeAcc += dt;
+      sim.setView(camera);
+      const cp = camera.position;
+      for (const o of farCulled) {
+        const bs = o.boundingSphere || o.geometry.boundingSphere;
+        o.visible = !bs || bs.center.distanceTo(cp) - bs.radius < o.userData.maxDist;
+      }
       M.U.uTime.value = timeAcc;
       M.update(camera, renderer, ctx.sky?.nightFactor ?? 0);
       lrv.update(sim.renderList(destRow), camera);

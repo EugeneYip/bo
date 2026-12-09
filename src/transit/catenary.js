@@ -18,6 +18,7 @@ const R_CONTACT = 0.0062, R_MESS = 0.0055, R_DROP = 0.0022;
 
 /** Contact wire height (world y) above the track at s. */
 export function contactY(L, s) {
+  if (L.sMouth == null) return L.rail(s) + CONTACT_H;
   const h = TUNNEL_CONTACT_H + (CONTACT_H - TUNNEL_CONTACT_H) * smoothstep(L.sMouth + 4, L.sMouth + 46, s);
   return L.rail(s) + h;
 }
@@ -26,12 +27,15 @@ export function contactY(L, s) {
 export function poleStations(L) {
   const bad = [];
   if (L.xover) bad.push([L.xover.s0 - 2.5, L.xover.s1 + 2.5]);
-  for (const st of L.stops) {
-    bad.push([st.r0 - 3.5, st.r0 + 0.8]); // paved crossing + ramp foot
-    if (!st.terminal) bad.push([st.r1 - 0.8, st.r1 + 3.5]);
-    bad.push([st.c - 6, st.c + 6]); // shelter
+  if (L.source !== 'layout') {
+    for (const st of L.stops) {
+      bad.push([st.r0 - 3.5, st.r0 + 0.8]); // paved crossing + ramp foot
+      if (!st.terminal) bad.push([st.r1 - 0.8, st.r1 + 3.5]);
+      bad.push([st.c - 6, st.c + 6]); // shelter
+    }
   }
-  for (const j of L.junctions) bad.push([j.a - 1, j.b + 1]);
+  // (layout corridors: centre poles on the bed only, never in a junction box)
+  for (const j of L.junctions) bad.push([j.a - (L.source === 'layout' ? 1.5 : 1), j.b + (L.source === 'layout' ? 1.5 : 1)]);
   const isBad = (s) => bad.find(([a, b]) => s > a && s < b);
   const out = [];
   let s = L.sTop + 1.5;
@@ -55,6 +59,7 @@ export function poleStations(L) {
 /** Wall / parapet bracket stations on the ramp, ceiling hangers in the tunnel. */
 function rampStations(L) {
   const out = [];
+  if (L.sMouth == null) return out;
   for (let s = L.sMouth + 5; s < L.sTop - 6; s += 19) out.push(s);
   return out;
 }
@@ -91,7 +96,7 @@ export function buildCatenary(ctx, L, M, B) {
   const surf = poleStations(L);
   const ramp = rampStations(L);
   const tunnel = [];
-  for (let s = L.sMouth - 3; s > L.sStart + 4; s -= 12) tunnel.unshift(s);
+  if (L.sMouth != null) for (let s = L.sMouth - 3; s > L.sStart + 4; s -= 12) tunnel.unshift(s);
   // registration points (contact wire lateral offset at each support), per track
   const trackLat = (tr, s) => (tr === 'A' ? L.latA(s) : L.latB(s));
   const regs = { A: [], B: [] };
@@ -216,7 +221,7 @@ export function buildCatenary(ctx, L, M, B) {
     const pts = [];
     for (let j = 0; j <= 8; j++) {
       const s = a + ((b - a) * j) / 8;
-      const lat = s <= L.xover.s0 ? L.latA(s) : s >= L.xover.s1 ? L.latB(s) : L.latX(s);
+      const lat = L.latX(s); // (clamped: one track before the crossover, the other after it)
       pts.push(at(s, lat, contactY(L, s) + 0.02));
     }
     polyWire(pts, R_CONTACT);
