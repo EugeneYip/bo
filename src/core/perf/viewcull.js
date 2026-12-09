@@ -20,6 +20,21 @@ const MARGIN = 1.0; // m on every instance sphere (shader-side wobble, rounding)
 const _pm = new THREE.Matrix4(), _fr = new THREE.Frustum(), _m = new THREE.Matrix4(), _w = new THREE.Matrix4(), _s = new THREE.Sphere();
 const _I = new THREE.Matrix4();
 
+// The view twin sorts at O's depth: it shares O's bounding sphere, which the renderer computes (from
+// O's whole instance list) at the moment it would have for O, the first render that projects V. (A
+// prototype method, not an accessor on the instance: an accessor turns the object into a slow
+// dictionary-mode object, and every scene walk that meets one runs slower for all objects.)
+class ViewTwin extends THREE.InstancedMesh {
+  constructor(geometry, material, src) {
+    super(geometry, material, 1);
+    this.src = src;
+  }
+  computeBoundingSphere() {
+    if (this.src.boundingSphere === null) this.src.computeBoundingSphere();
+    this.boundingSphere = this.src.boundingSphere;
+  }
+}
+
 // Meshes that share one instance buffer (the parts of a car model: paint, glass, detail, lights)
 // share one group: one frustum test per instance against the union of their geometry spheres, one
 // copy into twin buffers that all their view twins read, one upload. A part draws a superset of the
@@ -55,7 +70,7 @@ function addMember(group, o) {
   tg.boundingBox = g.boundingBox;
   if (!group.sphere) group.sphere = g.boundingSphere.clone();
   else group.sphere.union(g.boundingSphere);
-  const v = new THREE.InstancedMesh(tg, o.material, 1);
+  const v = new ViewTwin(tg, o.material, o);
   v.instanceMatrix = twinAttr(group, o.instanceMatrix);
   if (o.instanceColor) v.instanceColor = twinAttr(group, o.instanceColor);
   v.name = `${o.name}:view`;
@@ -66,15 +81,6 @@ function addMember(group, o) {
   v.renderOrder = o.renderOrder;
   v.matrixAutoUpdate = false; // identity under O
   v.userData.wfbCaster = 'view';
-  // same sort depth as O: V reads O's bounding sphere, and the renderer computes it (from O's whole
-  // instance list) at the moment it would have for O, the first render that projects V
-  Object.defineProperty(v, 'boundingSphere', {
-    get: () => o.boundingSphere,
-    set: (s) => {
-      o.boundingSphere = s;
-    },
-  });
-  v.computeBoundingSphere = () => o.computeBoundingSphere();
   o.add(v);
   o.layers.disable(0); // off the camera's layer (other layer bits, e.g. a far-caster layer, are kept)
   o.layers.enable(SHADOW_LAYER);

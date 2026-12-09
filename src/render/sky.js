@@ -739,6 +739,8 @@ export function createSky(ctx) {
       t.frustumCulled = false;
       t.count = 0;
       t.userData.wfbCaster = 'twin';
+      t.matrixAutoUpdate = false; // identity under the caster (no matrix compose per frame)
+      t.matrixWorldNeedsUpdate = true; // world matrix taken from the caster at the next scene update
       t.userData.wfbFrame = -1;
       t.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
       t.onBeforeShadow = (r_, obj, c_, shCam) => {
