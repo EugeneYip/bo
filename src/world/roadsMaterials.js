@@ -2080,7 +2080,9 @@ export function createMaterials(ctx) {
   const bridgeConcrete = new THREE.MeshStandardMaterial({ map: granite, color: new THREE.Color(0.9, 0.88, 0.84), roughness: 0.92 });
   const steel = new THREE.MeshStandardMaterial({ color: new THREE.Color(0.16, 0.2, 0.19), roughness: 0.55, metalness: 0.6 });
   const barrier = new THREE.MeshStandardMaterial({ map: granite, color: new THREE.Color(0.95, 0.94, 0.9), roughness: 0.85 });
-  const riverbed = new THREE.MeshStandardMaterial({ color: new THREE.Color(0.11, 0.13, 0.1), roughness: 1 });
+  // pushed back in depth past the ground base (offset 2 / 8): the bed quads reach under the banks, and from
+  // high up a shallow pond bed would otherwise win the depth test against the lawn above it
+  const riverbed = new THREE.MeshStandardMaterial({ color: new THREE.Color(0.11, 0.13, 0.1), roughness: 1, polygonOffset: true, polygonOffsetFactor: 4, polygonOffsetUnits: 24 });
   const woodTex = makeWoodTexture(aniso);
   // soldier-course brick borders, tactile warning pads, soil / worn-turf bleed along path edges
   const soldier = new THREE.MeshStandardMaterial({ map: soldierTex.map, normalMap: soldierTex.normal, roughness: 0.84, metalness: 0, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -6 });

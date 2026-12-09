@@ -26,8 +26,7 @@ export const WEST_ROADS = [
   { name: 'Babbitt Street', type: 'street', pts: L(-1735.8, -38.4, -1689.5, -28.2) }, // bu_south
   { name: 'Babcock Street', type: 'street', pts: L(-2295.5, -418.2, -2293.3, -423, -2220.6, -561.3) }, // allston
   { name: 'Barrows Street', type: 'street', pts: L(-3011.2, -703.2, -3009.6, -652.3) }, // allston
-  { name: 'Bay State Road', type: 'street', pts: L(-1743.3, -217.4, -1765.5, -191.9, -1780.3, -198.3, -1787.2, -195.8) }, // allston
-  { name: 'Bay State Road', type: 'street', pts: L(-1741.1, -217, -1696.7, -193.2, -1691.5, -182.8, -1637.4, -183.7, -1624.1, -175.8, -1614.4, -161.6, -1604.7, -161.3, -1514.1, -165.4, -1472, -173) }, // bu_north
+  { name: 'Bay State Road', type: 'street', pts: L(-1787.2, -195.8, -1780.3, -198.3, -1765.5, -191.9, -1696.7, -193.2, -1691.5, -182.8, -1637.4, -183.7, -1624.1, -175.8, -1614.4, -161.6, -1604.7, -161.3, -1514.1, -165.4, -1472, -173) }, // bu_north
   { name: 'Bellvista Road', type: 'street', pts: L(-3099.1, -301.4, -3074.1, -281.2, -3043.9, -234.8, -3030, -222.1) }, // allston
   { name: 'Binney Street', type: 'street', pts: L(-2008.7, 713, -1831.5, 676.4) }, // longwood
   { name: 'Blackfan Circle', type: 'street', pts: L(-1834.1, 721, -1779.8, 708.7, -1725.5, 688.8, -1717.6, 690.9, -1680.9, 717.2) }, // longwood

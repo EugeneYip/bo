@@ -1,7 +1,7 @@
 import { offsetPolylineMiter, cumLengths, pointInPoly, polyArea, polyBounds, closestOnPolyline } from './geom.js';
 import { addPoly, addWall, addRows, edging, bleedStrip, wornLine, leafScatter, gravelSpill, CURB, BRICK_DISTRICTS } from './roadsMesh.js';
 import { TILE } from './roadsConst.js';
-import { APRON_KEY, LAWN_APRON_KEY } from './roadsRaster.js';
+import { APRON_KEY, LAWN_APRON_KEY, PONDS } from './roadsRaster.js';
 import { fbm2, RNG } from '../core/rng.js';
 import { WORLD_BOUNDS, DISTRICTS } from './mapdata.js';
 
@@ -19,7 +19,8 @@ export const BED_Y = -3.6;
 // basin, so the clear water shows a wet stone floor instead of a deep pit wall.
 export const POND_Y = -0.1;
 export const POND_BED_Y = -0.9;
-const SMALL_LOOP = 20000; // m²: water loops below this are ponds
+const SMALL_LOOP = 20000; // m²: smaller water loops that are not ponds are fens / brooks (river-style banks)
+const loopKey = (p) => `${Math.round(p.x * 100)},${Math.round(p.z * 100)}`;
 // Flat terrain extent: the playable bounds plus a ~1 km flat margin (it contains every water polygon);
 // the skirt hills ring it out to the horizon. Follows WORLD_BOUNDS, so a bigger map needs no edit here.
 export const INNER = {
@@ -139,6 +140,11 @@ export function buildGround({ bat, blocks, parks, water, raisedAt, quality, ramp
 
   // --- riverbed (one big quad under the water cut) ---
   const rb = bat.get('riverbed', 0, 0);
+  // ornamental ponds (water at POND_Y over a shallow basin) are the PONDS water ids, as in the raster and
+  // water.js; every other loop, however small (Fens, Muddy River), holds river-level water over a deep bed
+  const pondKeys = new Set();
+  for (const w of water) if (PONDS.has(w.id)) for (const p of w.poly) pondKeys.add(loopKey(p));
+  const isPond = (loop) => loop.some((p) => pondKeys.has(loopKey(p)));
   for (const loop of loops) {
     const bb = polyBounds(loop);
     const q = [
@@ -147,7 +153,7 @@ export function buildGround({ bat, blocks, parks, water, raisedAt, quality, ramp
       { x: Math.min(INNER.maxX, bb.maxX + 20), z: Math.min(INNER.maxZ, bb.maxZ + 20) },
       { x: Math.max(INNER.minX, bb.minX - 20), z: Math.min(INNER.maxZ, bb.maxZ + 20) },
     ];
-    const small = Math.abs(polyArea(loop)) < SMALL_LOOP;
+    const small = isPond(loop);
     addPoly(rb, q, null, small ? POND_BED_Y : BED_Y, (x, z) => [x / 8, z / 8]);
     if (small) info.pondBeds.push({ x: (q[0].x + q[2].x) / 2, z: (q[0].z + q[2].z) / 2, hx: (q[2].x - q[0].x) / 2, hz: (q[2].z - q[0].z) / 2 });
   }
@@ -199,7 +205,8 @@ export function buildGround({ bat, blocks, parks, water, raisedAt, quality, ramp
   const riverPolys = water.filter((w) => w.id === 'charles').map((w) => w.poly);
   const shoreRng = new RNG('shore-edge');
   for (const loop of loops) {
-    const small = Math.abs(polyArea(loop)) < SMALL_LOOP;
+    const small = isPond(loop);
+    const fen = !small && Math.abs(polyArea(loop)) < SMALL_LOOP;
     const bed = small ? POND_BED_Y : BED_Y;
     const n = loop.length;
     for (let i = 0; i < n; i++) {
@@ -215,7 +222,7 @@ export function buildGround({ bat, blocks, parks, water, raisedAt, quality, ramp
       if (landX < INNER.minX + 5 || landX > INNER.maxX - 5 || landZ < INNER.minZ + 5 || landZ > INNER.maxZ - 5) continue;
       const top = (raisedAt(landX, landZ) ? CURB : 0) + 0.12;
       const wx = mx + rx * f * 2, wz = mz + rz * f * 2;
-      const style = small ? 'pond' : harborPolys.some((p) => pointInPoly(wx, wz, p)) ? 'harbor' : riverPolys.some((p) => pointInPoly(wx, wz, p)) ? 'river' : 'pond';
+      const style = small ? 'pond' : fen ? 'river' : harborPolys.some((p) => pointInPoly(wx, wz, p)) ? 'harbor' : riverPolys.some((p) => pointInPoly(wx, wz, p)) ? 'river' : 'pond';
       for (const [t0, t1] of outsideRamps(a, c)) {
         if (t1 - t0 < 1e-3) continue;
         const A = { x: a.x + dx * t0, z: a.z + dz * t0 }, C = { x: a.x + dx * t1, z: a.z + dz * t1 };

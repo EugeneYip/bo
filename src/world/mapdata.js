@@ -174,7 +174,8 @@ export const ROADS = [
   // curbed reservation (the median) to the west edge, stops at junctions (tramways.json stop positions).
   { name: 'Commonwealth Avenue', type: 'boulevard', pts: line([-1450, 70], [-1540, 64]) },
   // an avenue, not a boulevard: the median is the track reservation, not a tree mall (no mall elms / benches)
-  { name: 'Commonwealth Avenue', type: 'avenue', pts: line([-1540, 64], [-1603, 70], [-1681, 82], [-1775, 99], [-1812, 111], [-1838, 126], [-1866, 146], [-1897, 168], [-2050, 270], [-2177, 351], [-2291, 416], [-2415, 477], [-2445, 478], [-2467, 475], [-2533, 444], [-2575, 435], [-2622, 440], [-2696, 466], [-2724, 460], [-2758, 456], [-2850, 428], [-2971, 388], [-3019, 400], [-3060, 428], [-3100, 452]), width: 34, sidewalk: 5, median: 8, parking: true, tram: { width: 8, stations: [{ name: 'Boston University East', at: [-1639.9, 74.8] }, { name: 'Boston University Central', at: [-1729, 90.2] }, { name: 'Amory Street', at: [-1982.8, 224.5] }, { name: 'Babcock Street', at: [-2296.2, 418.1] }, { name: "Packard's Corner", at: [-2458.3, 475.5] }, { name: 'Harvard Avenue', at: [-2757.9, 456.5] }] } },
+  // the B dives into the subway at the Blandford St portal (east end) and runs on toward Boston College past the map edge
+  { name: 'Commonwealth Avenue', type: 'avenue', pts: line([-1540, 64], [-1603, 70], [-1681, 82], [-1775, 99], [-1812, 111], [-1838, 126], [-1866, 146], [-1897, 168], [-2050, 270], [-2177, 351], [-2291, 416], [-2415, 477], [-2445, 478], [-2467, 475], [-2533, 444], [-2575, 435], [-2622, 440], [-2696, 466], [-2724, 460], [-2758, 456], [-2850, 428], [-2971, 388], [-3019, 400], [-3060, 428], [-3100, 452]), width: 34, sidewalk: 5, median: 8, parking: true, tram: { width: 8, ends: [{ at: [-1540, 64], kind: 'portal' }, { at: [-3100, 452], kind: 'hidden' }], stations: [{ name: 'Boston University East', at: [-1639.9, 74.8] }, { name: 'Boston University Central', at: [-1729, 90.2] }, { name: 'Amory Street', at: [-1982.8, 224.5] }, { name: 'Babcock Street', at: [-2296.2, 418.1] }, { name: "Packard's Corner", at: [-2458.3, 475.5] }, { name: 'Harvard Avenue', at: [-2757.9, 456.5] }] } },
   { name: 'Brighton Avenue', type: 'avenue', pts: line([-2445, 478], [-2500, 509], [-2860, 672], [-2953, 706]), width: 20, parking: true },
   { name: 'North Beacon Street', type: 'avenue', pts: line([-2953, 706], [-3099, 775]) },
   { name: 'Cambridge Street', type: 'avenue', pts: line([-3100, 686], [-3011, 703], [-2953, 706]) },
@@ -194,8 +195,9 @@ export const ROADS = [
   // ---------------- Westward extension: Huntington Ave (Green Line E), Northeastern, Fens, Longwood ----------------
   // Huntington turns down the old Mass Ave stub to Columbus Ave, then runs on the E-branch reservation (30 m
   // between curbs, no parking) to the Longwood stop; the reference line's east end (Opera Pl) lies ~150 m east
+  // the E enters the subway at the Columbus Ave portal; its surface run ends past Longwood (cars change ends)
   { name: 'Huntington Avenue', type: 'avenue', pts: line([-1200, -345], [-1200, -420]) },
-  { name: 'Huntington Avenue', type: 'avenue', pts: line([-1200, -420], [-1212, -540], [-1229, -588], [-1255, -659], [-1278, -705], [-1310, -742], [-1377, -778], [-1435, -804], [-1512, -834], [-1568, -849], [-1625, -858], [-1736, -866]), width: 30, sidewalk: 5, median: 8, parking: false, tram: { width: 8, stations: [{ name: 'Northeastern University', at: [-1229, -588] }, { name: 'Museum of Fine Arts', at: [-1435, -804] }, { name: 'Longwood Medical Area', at: [-1625, -858] }] } },
+  { name: 'Huntington Avenue', type: 'avenue', pts: line([-1200, -420], [-1212, -540], [-1229, -588], [-1255, -659], [-1278, -705], [-1310, -742], [-1377, -778], [-1435, -804], [-1512, -834], [-1568, -849], [-1625, -858], [-1736, -866]), width: 30, sidewalk: 5, median: 8, parking: false, tram: { width: 8, ends: [{ at: [-1200, -420], kind: 'portal' }, { at: [-1736, -866], kind: 'terminus' }], stations: [{ name: 'Northeastern University', at: [-1229, -588] }, { name: 'Museum of Fine Arts', at: [-1435, -804] }, { name: 'Longwood Medical Area', at: [-1625, -858] }] } },
   { name: 'Huntington Avenue', type: 'avenue', pts: line([-1736, -866], [-1864, -851], [-1904, -854]) },
   { name: 'Park Drive', type: 'street', pts: line([-1733, -51], [-1733, -296], [-1727, -376], [-1712, -455], [-1690, -500], [-1654, -588], [-1614, -648], [-1588, -663], [-1537, -647], [-1500, -604], [-1431, -554], [-1406, -517], [-1398, -440], [-1385, -332]) },
   { name: 'Brookline Avenue', type: 'avenue', pts: line([-1640, -480], [-1690, -500], [-1739, -578], [-1781, -610], [-1900, -632], [-2016, -653]) },
@@ -208,7 +210,7 @@ export const ROADS = [
   { name: 'Parker Street', type: 'street', pts: line([-1310, -742], [-1336, -843], [-1400, -926], [-1465, -995]) },
   { name: 'Tremont Street', type: 'avenue', pts: line([-750, -458], [-820, -545], [-930, -680], [-1060, -800], [-1136, -858], [-1198, -904], [-1250, -955], [-1300, -995]) },
   { name: 'Gainsborough Street', type: 'street', pts: line([-1205, -475], [-1069, -462], [-904, -608], [-876, -614]) },
-  { name: 'Saint Botolph Street', type: 'street', pts: line([-700, -370], [-776, -385], [-823, -413], [-872, -461], [-963, -581], [-1033, -620], [-1110, -650], [-1190, -675]) },
+  { name: 'Saint Botolph Street', type: 'street', pts: line([-900, -390], [-925, -470], [-963, -581], [-1033, -620], [-1110, -650], [-1190, -675]) },
   { name: 'Leon Street', type: 'street', pts: line([-1278, -705], [-1215, -760], [-1225, -890]) },
   { name: 'Greenleaf Street', type: 'street', pts: line([-1160, -740], [-1215, -760]) },
   // local streets (Allston, BU, Longwood, Mission Hill) imported from the reference: mapdataWest.js

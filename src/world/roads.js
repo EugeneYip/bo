@@ -21,7 +21,7 @@ export function edgeProps(road, types) {
   const sw = road.sidewalk ?? t.sidewalk ?? 0;
   const isBridge = !!road.bridge;
   // surface light rail: a raised, curbed central reservation (it is the median) with platforms
-  const tram = road.tram ? { width: road.tram.width ?? TRAM_W, platform: road.tram.platform ?? TRAM_PLATFORM, stations: road.tram.stations || [] } : null;
+  const tram = road.tram ? { width: road.tram.width ?? TRAM_W, platform: road.tram.platform ?? TRAM_PLATFORM, stations: road.tram.stations || [], ends: road.tram.ends || [] } : null;
   return {
     name: road.name,
     type: road.type,
@@ -46,7 +46,10 @@ const compatible = (p, q) =>
   p.name === q.name && p.type === q.type && p.width === q.width && p.lanes === q.lanes && p.oneway === q.oneway && !p.bridge === !q.bridge && p.median === q.median && !p.tram === !q.tram;
 
 // --- surface light rail (Green Line) ---------------------------------------------------------------
-// ROADS entries that carry street track get `tram: { width?, platform?, stations?: [{ name, at: [x, n], len? }] }`.
+// ROADS entries that carry street track get `tram: { width?, platform?, stations?: [{ name, at: [x, n], len? }],
+// ends?: [{ at: [x, n], kind }] }`. ends say what lies past each end of the line (matched to the nearer
+// chain end): 'portal' (it dives into the subway there), 'hidden' (it runs on past the built map) or
+// 'terminus' (the line ends: cars change ends); an end with none is 'open'.
 // The reservation is the road's median (default 7.5 m); traffic lanes run either side of it. A station
 // sits at a junction: each tram edge leaving that node gets a far-side platform for the trams that
 // depart along it (so the two directions' platforms are staggered across the cross street), and the

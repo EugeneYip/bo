@@ -22,7 +22,8 @@ import { buildRaster, C_RAISED, C_WATER, C_POND, C_TRACK, F_BRIDGE, F_LOT, SURFA
 //   streetInfo { tramways }, placeholderBuildings, removePlaceholderBuildings(), update(dt), dispose() }
 // streetInfo.tramways: surface tram reservations (ROADS entries with `tram`), chained per road, see
 //   buildTramways in roadsMesh.js: centreline pts, width, bed height, track offset hint, curbed bed
-//   spans and far-side platform stops. Travel lanes never cross a reservation; the raster classes its
+//   spans, far-side platform stops and what lies past each end (ends: portal / hidden / terminus / open,
+//   portal). Travel lanes never cross a reservation; the raster classes its
 //   bed 'tram' (groundClassAt) at bedY, the platforms 'sidewalk' at curb height.
 
 export { POND_Y };
