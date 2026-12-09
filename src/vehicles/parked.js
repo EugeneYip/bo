@@ -128,6 +128,28 @@ export function createParked(ctx, vs) {
     grid.get(key).push(slot);
     return slot;
   };
+  // tram stops (layout's world.streetInfo.tramways; absent without it, so nothing changes there): no
+  // parked cars along a platform's span on either side of the street, nor where the platform side's
+  // travel lanes swing out round it into the parking lane (its lead and taper).
+  let stopBoxes = null;
+  const atTramStop = (x, z) => {
+    if (stopBoxes === null) {
+      stopBoxes = [];
+      const tw = ctx.world?.streetInfo?.tramways;
+      if (Array.isArray(tw)) for (const L of tw) for (const st of L.stops || []) {
+        if (!st.travel || !st.face || !(st.s1 > st.s0)) continue;
+        stopBoxes.push({ x: st.x, z: st.z, tx: st.travel.x, tz: st.travel.z, fx: st.face.x, fz: st.face.z, hl: (st.s1 - st.s0) / 2 });
+      }
+    }
+    for (const B of stopBoxes) {
+      const ex = x - B.x, ez = z - B.z;
+      // along the platform; lat > 0 out past the platform's own kerb (face points from it to its track)
+      const al = Math.abs(ex * B.tx + ez * B.tz), lat = -(ex * B.fx + ez * B.fz);
+      if (lat > -1 && lat < 16 && al < B.hl + 19) return true;
+      if (lat > -26 && lat < 16 && al < B.hl + 3) return true;
+    }
+    return false;
+  };
   // the whole footprint (all four corners) must be road surface, clear of the street-props no-parking
   // zones (hydrants, bus stops, bike docks, cafe kerbs) and of static props
   const _obs = [];
@@ -399,6 +421,11 @@ export function createParked(ctx, vs) {
       const trams = T && typeof T.trams === 'function' ? T.trams() || [] : null;
       for (const [d, s] of cands) {
         if (live.size >= cap) break;
+        if (s.tramStop === undefined) s.tramStop = atTramStop(s.x, s.z);
+        if (s.tramStop) {
+          s.gone = true;
+          continue;
+        }
         if (T) {
           if (s.tramRes === undefined) s.tramRes = typeof T.reservationAt === 'function' && !!T.reservationAt(s.x, s.z, 1.2);
           if (s.tramRes) {
