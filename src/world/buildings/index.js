@@ -43,6 +43,13 @@ export async function createBuildings(ctx, onProgress = () => {}) {
   // --- plans ---
   ctx.world.removePlaceholderBuildings?.();
   const fps = makeFootprints(ctx.world.lots || []);
+  // temporary review lots for the westward district styles, far west of the map and only for the
+  // ?view=bld_demo_* views (appended last, so no real building's plan index changes)
+  const demo = typeof location !== 'undefined' && /^bld_demo/.test(new URLSearchParams(location.search).get('view') || '');
+  if (demo) {
+    fps.push(...demoFootprints());
+    scene.add(demoGround());
+  }
   const plans = [];
   for (let i = 0; i < fps.length; i++) {
     try {
@@ -498,4 +505,54 @@ export async function createBuildings(ctx, onProgress = () => {}) {
   tm.colliders = system.buildMs;
   stats.tm = tm;
   return system;
+}
+
+// ------------------------------------------------------------------------------------------------
+// Demo lots for the westward district styles (review only; layout places the real ones)
+
+// demo lots stand on raised slabs (open ground outside the map is turf, whose blade clumps would
+// poke through a street laid at grade)
+const DEMO_Y = 0.32;
+/** Lots along a demo street at z = 0, x -3575 .. -3304 (clear of the westward map): north side faces south, south side north. */
+function demoFootprints() {
+  const out = [];
+  let run = 90000;
+  const row = (x0, widths, depth, style, north) => {
+    const r = run++;
+    const total = widths.reduce((a, b) => a + b, 0);
+    let x = north ? x0 : x0 + total;
+    widths.forEach((w, slot) => {
+      const fr = north ? { ox: x, oz: -9, rx: 1, rz: 0, nx: 0, nz: 1 } : { ox: x, oz: 9, rx: -1, rz: 0, nx: 0, nz: -1 };
+      out.push({ ...fr, y0: DEMO_Y, width: w, depth, style, district: 'bld_demo', street: 'Demo Street', endL: slot === 0, endR: slot === widths.length - 1, run: r, slot, key: [fr.ox, fr.oz] });
+      x += north ? w : -w;
+    });
+  };
+  row(-3575, [11.5, 10.4, 12.0, 10.8, 11.2, 10.0], 30, 'triple_decker', true);
+  row(-3575, [18, 14, 22], 20, 'brighton_commercial', false);
+  row(-3502, [7.2, 6.8, 7.6, 7.0, 8.0, 6.6, 7.4, 7.8], 22, 'bu_brownstone', true);
+  row(-3502, [14, 11, 16, 12, 15], 20, 'harvard_sq_commercial', false);
+  row(-3428, [34, 38], 26, 'campus_brick', true);
+  row(-3428, [36], 24, 'midcentury_tower', false);
+  row(-3388, [28], 22, 'midcentury_tower', false);
+  row(-3350, [46], 17, 'georgian_hall', true);
+  row(-3350, [38], 16, 'georgian_hall', false);
+  return out;
+}
+
+/** Street, sidewalks and lawn under the demo lots. */
+function demoGround() {
+  const g = new THREE.Group();
+  g.name = 'bld-demo-ground';
+  const add = (x0, x1, z0, z1, top, color, rough) => {
+    const m = new THREE.Mesh(new THREE.BoxGeometry(x1 - x0, top + 0.1, z1 - z0), new THREE.MeshStandardMaterial({ color, roughness: rough }));
+    m.position.set((x0 + x1) / 2, (top - 0.1) / 2, (z0 + z1) / 2);
+    m.receiveShadow = true;
+    g.add(m);
+  };
+  add(-3600, -3290, -5, 5, DEMO_Y, 0x47484b, 0.92);
+  add(-3600, -3290, -9, -5, DEMO_Y + 0.15, 0x9a968f, 0.95);
+  add(-3600, -3290, 5, 9, DEMO_Y + 0.15, 0x9a968f, 0.95);
+  add(-3600, -3290, -70, -9, DEMO_Y, 0x4f5f34, 1);
+  add(-3600, -3290, 9, 70, DEMO_Y, 0x4f5f34, 1);
+  return g;
 }
