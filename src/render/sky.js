@@ -769,19 +769,30 @@ export function createSky(ctx) {
           const fr = sun.shadow._frustums?.[ci];
           if (geometry.boundingSphere === null) geometry.computeBoundingSphere();
           const src = obj.instanceMatrix.array, dst = t.instanceMatrix.array, bs = geometry.boundingSphere;
-          let k = 0;
+          let k = 0, changed = false;
           for (let i = 0; i < n; i++) {
             _im.fromArray(src, i * 16).premultiply(obj.matrixWorld);
             _is.copy(bs).applyMatrix4(_im);
             if (fr && !(fr.intersectsSphereFootprint ? fr.intersectsSphereFootprint(_is) : fr.intersectsSphere(_is))) continue;
-            for (let j = 0; j < 16; j++) dst[k * 16 + j] = src[i * 16 + j];
+            for (let j = 0, a = i * 16, b = k * 16; j < 16; j++) {
+              const x = src[a + j];
+              if (dst[b + j] !== x) {
+                dst[b + j] = x;
+                changed = true;
+              }
+            }
             k++;
           }
           t.count = k;
           t.userData.wfbFrame = ctx.engine.frame;
-          t.instanceMatrix.clearUpdateRanges();
-          t.instanceMatrix.addUpdateRange(0, k * 16);
-          t.instanceMatrix.needsUpdate = true;
+          // [perf] upload only a changed selection (static props, parked cars and a still sun keep
+          // theirs): entries past a shrunken count are never read, a grown count re-uploads
+          if (changed || k > (t.userData.wfbK ?? -1)) {
+            t.instanceMatrix.clearUpdateRanges();
+            t.instanceMatrix.addUpdateRange(0, k * 16);
+            t.instanceMatrix.needsUpdate = true;
+          }
+          t.userData.wfbK = k;
         }
         obj.userData.wfbSavedCount = n; // the twins draw instead
         obj.count = 0;
