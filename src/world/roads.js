@@ -20,12 +20,15 @@ export function edgeProps(road, types) {
   const t = types[road.type] || types.street;
   const sw = road.sidewalk ?? t.sidewalk ?? 0;
   const isBridge = !!road.bridge;
+  // surface light rail: a raised, curbed central reservation (it is the median) with platforms
+  const tram = road.tram ? { width: road.tram.width ?? TRAM_W, platform: road.tram.platform ?? TRAM_PLATFORM, stations: road.tram.stations || [], ends: road.tram.ends || [] } : null;
   return {
     name: road.name,
     type: road.type,
     width: road.width ?? t.width,
     lanes: road.lanes ?? t.lanes,
-    median: road.median ?? t.median ?? 0,
+    median: tram ? Math.max(road.median ?? 0, tram.width) : road.median ?? t.median ?? 0,
+    tram,
     parking: !!(road.parking ?? t.parking),
     verge: t.verge || 0,
     swL: Array.isArray(sw) ? sw[0] : sw,
@@ -40,7 +43,110 @@ export function edgeProps(road, types) {
 }
 
 const compatible = (p, q) =>
-  p.name === q.name && p.type === q.type && p.width === q.width && p.lanes === q.lanes && p.oneway === q.oneway && !p.bridge === !q.bridge && p.median === q.median;
+  p.name === q.name && p.type === q.type && p.width === q.width && p.lanes === q.lanes && p.oneway === q.oneway && !p.bridge === !q.bridge && p.median === q.median && !p.tram === !q.tram;
+
+// --- surface light rail (Green Line) ---------------------------------------------------------------
+// ROADS entries that carry street track get `tram: { width?, platform?, stations?: [{ name, at: [x, n], len? }],
+// ends?: [{ at: [x, n], kind }] }`. ends say what lies past each end of the line (matched to the nearer
+// chain end): 'portal' (it dives into the subway there), 'hidden' (it runs on past the built map) or
+// 'terminus' (the line ends: cars change ends); an end with none is 'open'.
+// The reservation is the road's median (default 7.5 m); traffic lanes run either side of it. A station
+// sits at a junction: each tram edge leaving that node gets a far-side platform for the trams that
+// depart along it (so the two directions' platforms are staggered across the cross street), and the
+// travel lanes on that side swing out by the platform width alongside it, into the parking lane.
+export const TRAM_W = 7.5, TRAM_PLATFORM = 3, TRAM_PLATFORM_LEN = 46, TRAM_TAPER = 18;
+// metres from the edge's setback to the platform's start (crosswalk + reservation nose)
+export const TRAM_LEAD = 7;
+/** Platforms per tram edge: e.tramStops = [{ name, end: 'A'|'B', side, z0, z1, taper, platform, lead, len, node }]. */
+export function assignTramStations(g) {
+  for (const e of g.edges) e.tramStops = [];
+  const done = new Set();
+  // a reservation needs a street wide enough for its lanes outside it (ROADS width must allow for it)
+  const warned = new Set();
+  for (const e of g.edges) {
+    if (!e.tram || e.oneway || warned.has(e.road)) continue;
+    const lay = laneLayout(e), per = Math.max(1, Math.floor(e.lanes / 2));
+    if (e.median / 2 + per * lay.laneW + (e.parking ? 2.3 : 0.35) > e.width / 2 + 0.01) {
+      warned.add(e.road);
+      console.warn(`[layout] tram road ${e.name}: width ${e.width} m is too narrow for a ${e.median} m reservation and ${e.lanes} lanes`);
+    }
+  }
+  for (const e of g.edges) {
+    if (!e.tram) continue;
+    for (const st of e.tram.stations) {
+      if (done.has(st)) continue;
+      const x = st.at[0], z = -st.at[1];
+      // the station's junction: the nearest node joining a tram edge of this road
+      let best = null, bd = 45;
+      for (const n of g.nodes) {
+        const d = Math.hypot(n.x - x, n.z - z);
+        if (d < bd && n.inc.some((it) => g.edges[it.edge].tram === e.tram)) {
+          bd = d;
+          best = n;
+        }
+      }
+      if (!best) {
+        console.warn(`[layout] tram station ${st.name || '?'} on ${e.name}: no junction within 45 m`);
+        continue;
+      }
+      done.add(st);
+      for (const it of best.inc) {
+        const te = g.edges[it.edge];
+        if (te.tram !== e.tram || te.oneway) continue;
+        const atA = te.a === best.id;
+        const s0 = te.setA || 0, s1 = te.length - (te.setB || 0);
+        const lead = TRAM_LEAD;
+        let len = st.len ?? TRAM_PLATFORM_LEN, taper = TRAM_TAPER;
+        const room = s1 - s0 - lead - 10;
+        if (room < len + taper) {
+          len = Math.min(len, room - taper);
+          if (len < 20) {
+            taper = Math.max(8, room - 20);
+            len = room - taper;
+          }
+        }
+        if (len < 18) {
+          console.warn(`[layout] tram station ${st.name || '?'}: edge ${te.id} too short for a platform`);
+          continue;
+        }
+        const z0 = atA ? s0 : s1 - lead - len, z1 = atA ? s0 + lead + len : s1;
+        te.tramStops.push({ name: st.name || '', end: atA ? 'A' : 'B', side: atA ? 1 : -1, z0, z1, taper, platform: te.tram.platform, lead, len, node: best.id });
+      }
+    }
+  }
+}
+/** How far the travel lanes on `side` (+1 right of the canonical direction) are pushed out at s. */
+export function tramBump(e, side, s) {
+  let b = 0;
+  for (const t of e.tramStops || []) {
+    if (t.side !== side) continue;
+    const lo = t.end === 'A' ? -Infinity : t.z0 - t.taper, hi = t.end === 'B' ? Infinity : t.z1 + t.taper;
+    if (s <= lo || s >= hi) continue;
+    const u = s < t.z0 ? (s - lo) / t.taper : s > t.z1 ? (hi - s) / t.taper : 1;
+    const k = Math.min(1, u);
+    b = Math.max(b, t.platform * k * k * (3 - 2 * k));
+  }
+  return b;
+}
+/** Travel-lane band on `side` at s: inner / outer edge offsets (magnitudes from the centreline);
+ * s = null gives the plain band (no platform). */
+export function laneBand(e, side, s) {
+  const lay = e.layout || laneLayout(e);
+  const M = e.median || 0, per = (side > 0 ? lay.fwd : lay.back).length || lay.fwd.length;
+  const inner = M / 2, outer = M / 2 + per * lay.laneW;
+  const b = s !== null && e.tramStops && e.tramStops.length ? tramBump(e, side, s) : 0;
+  if (!b) return { inner, outer };
+  return { inner: inner + b, outer: Math.min(outer + b, e.width / 2 - 0.45) };
+}
+/** Points of `base` (starting at edge parameter sBase) pushed sideways by off(s) along miter normals. */
+export function offsetVar(base, sBase, off) {
+  const N = offsetPolylineMiter(base, 1, 2);
+  const c = cumLengths(base);
+  return base.map((p, i) => {
+    const o = off(sBase + c[i]);
+    return { x: p.x + (N[i].x - p.x) * o, z: p.z + (N[i].z - p.z) * o };
+  });
+}
 
 /** Build the planar road graph: split at crossings, snap T-junctions, merge close nodes. */
 export function buildRoadGraph(roads, types, { snap = 12, cluster = 2.5 } = {}) {
@@ -51,6 +157,20 @@ export function buildRoadGraph(roads, types, { snap = 12, cluster = 2.5 } = {}) 
     const a = r.pts[0], b = r.pts[r.pts.length - 1];
     return Math.hypot(a.x - b.x, a.z - b.z) < 0.5;
   };
+  // bounding boxes (grown by `pad`) prune the all-pairs tests below: with a doubled map most road
+  // pairs are kilometres apart. They only skip pairs that cannot interact, so the graph is unchanged.
+  const bbOf = (pts) => {
+    let x0 = Infinity, z0 = Infinity, x1 = -Infinity, z1 = -Infinity;
+    for (const p of pts) {
+      if (p.x < x0) x0 = p.x;
+      if (p.x > x1) x1 = p.x;
+      if (p.z < z0) z0 = p.z;
+      if (p.z > z1) z1 = p.z;
+    }
+    return { x0, z0, x1, z1 };
+  };
+  const nearBB = (bb, x, z, pad) => x >= bb.x0 - pad && x <= bb.x1 + pad && z >= bb.z0 - pad && z <= bb.z1 + pad;
+  for (const r of R) r.bb = bbOf(r.pts);
 
   // --- 1. snap open endpoints onto nearby roads (T-junctions / near misses)
   for (const r of R) {
@@ -62,6 +182,7 @@ export function buildRoadGraph(roads, types, { snap = 12, cluster = 2.5 } = {}) 
       for (const o of R) {
         if (o === r) continue;
         if (o.props.bridge && r.props.bridge) continue;
+        if (!nearBB(o.bb, E.x, E.z, snap)) continue;
         const c = closestOnPolyline(o.pts, E.x, E.z);
         if (c.d < snap && (!best || c.d < best.c.d)) best = { o, c };
       }
@@ -77,6 +198,7 @@ export function buildRoadGraph(roads, types, { snap = 12, cluster = 2.5 } = {}) 
       const segL = Math.hypot(nb.x - E.x, nb.z - E.z);
       if (Math.hypot(target.x - E.x, target.z - E.z) > segL * 0.6) continue;
       r.pts[idx] = target;
+      r.bb = bbOf(r.pts);
     }
   }
 
@@ -89,9 +211,12 @@ export function buildRoadGraph(roads, types, { snap = 12, cluster = 2.5 } = {}) 
     cuts.push({ r, s: r.len, x: r.pts[r.pts.length - 1].x, z: r.pts[r.pts.length - 1].z });
   }
   const nearEnd = (r, s, tol = 3) => s < tol || s > r.len - tol;
+  // endpoint snapping above may have moved an end: refresh the boxes before the crossing tests
+  for (const r of R) r.bb = bbOf(r.pts);
   for (let a = 0; a < R.length; a++) {
     for (let b = a; b < R.length; b++) {
       const A = R[a], B = R[b];
+      if (A.bb.x0 > B.bb.x1 || B.bb.x0 > A.bb.x1 || A.bb.z0 > B.bb.z1 || B.bb.z0 > A.bb.z1) continue;
       for (let i = 1; i < A.pts.length; i++) {
         for (let j = 1; j < B.pts.length; j++) {
           if (A === B && Math.abs(i - j) <= 1) continue;
@@ -114,7 +239,7 @@ export function buildRoadGraph(roads, types, { snap = 12, cluster = 2.5 } = {}) 
     for (const end of [0, 1]) {
       const E = r.pts[end ? r.pts.length - 1 : 0];
       for (const o of R) {
-        if (o === r) continue;
+        if (o === r || !nearBB(o.bb, E.x, E.z, 0.75)) continue;
         const c = closestOnPolyline(o.pts, E.x, E.z);
         if (c.d < 0.75) {
           if (o.props.bridge && !nearEnd(o, c.s)) continue;
@@ -269,7 +394,8 @@ function contractShortEdges(g) {
   for (let pass = 0; pass < 6; pass++) {
     let changed = false;
     for (const e of g.edges) {
-      if (e.dead) continue;
+      // an earlier merge in this pass can turn a parallel edge into a loop: contracting it would kill its node
+      if (e.dead || e.a === e.b) continue;
       const A = g.nodes[e.a], B = g.nodes[e.b];
       if (A.edges.length < 3 || B.edges.length < 3) continue;
       if (e.bridge) continue;
@@ -646,6 +772,7 @@ function resample(pts, step) {
 
 export function buildLanes(g) {
   const lanes = [];
+  assignTramStations(g);
   for (const e of g.edges) {
     const lay = laneLayout(e);
     e.laneW = lay.laneW;
@@ -658,8 +785,20 @@ export function buildLanes(g) {
     // bridge decks and their ramps: resample every <= 6 m so each lane point carries the deck profile
     // (traffic would otherwise interpolate straight between the two end heights)
     if (e.bridge && e.bridge.deck) base = resample(base, 6);
+    // lanes swinging round a tram platform: every 2 m so the swing is smooth
+    const jog = e.tramStops.length > 0;
+    if (jog) base = resample(base, 2);
     const mk = (off, dir, k) => {
-      const pts = offsetPolylineMiter(base, off, 2);
+      let pts;
+      if (jog) {
+        // the same share of the (pushed-out) lane band as the plain offset has of the normal one
+        const side = off >= 0 ? 1 : -1, b0 = laneBand(e, side, null);
+        const frac = (Math.abs(off) - b0.inner) / (b0.outer - b0.inner);
+        pts = offsetVar(base, s0, (s) => {
+          const b = laneBand(e, side, s);
+          return side * (b.inner + (b.outer - b.inner) * frac);
+        });
+      } else pts = offsetPolylineMiter(base, off, 2);
       const seq = dir > 0 ? pts : pts.reverse();
       // heights from deck profile at the corresponding centreline parameter
       const bc = cumLengths(base);
