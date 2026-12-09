@@ -90,12 +90,94 @@ function hairTufts(base, style, S) {
 }
 
 /**
+ * The hero's hair cards: a few hundred thin ribbons laid over the hair shell along the combing
+ * flow, each carrying a handful of alpha-cut strands (see player.js), their tips lifting off the
+ * shell so the outline breaks into locks and the strands catch an anisotropic highlight.
+ * base: the hair shell SDF (head-local); H0 moves the result into the bind (model) space.
+ * Returns flat arrays { position, normal, tangent, cuv (u across, v along, card id), index }.
+ */
+function heroHairCards(base, style, S, H0) {
+  const rng = new RNG('hero-hair-cards');
+  const c = [0, 0.1 * S, 0.006];
+  const e = 0.0015;
+  const grad = (P) => {
+    const g = [base(P[0] + e, P[1], P[2]) - base(P[0] - e, P[1], P[2]), base(P[0], P[1] + e, P[2]) - base(P[0], P[1] - e, P[2]), base(P[0], P[1], P[2] + e) - base(P[0], P[1], P[2] - e)];
+    const l = Math.hypot(...g) || 1;
+    return [g[0] / l, g[1] / l, g[2] / l];
+  };
+  const onShell = (P) => {
+    for (let k = 0; k < 2; k++) {
+      const d = base(P[0], P[1], P[2]), n = grad(P);
+      P = [P[0] - n[0] * d, P[1] - n[1] * d, P[2] - n[2] * d];
+    }
+    return P;
+  };
+  const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+  const nrm = (a) => { const l = Math.hypot(...a) || 1; return [a[0] / l, a[1] / l, a[2] / l]; };
+  const K = 4;
+  const pos = [], nor = [], tan = [], cuv = [], idx = [];
+  let cards = 0;
+  for (let i = 0; i < 900 && cards < 460; i++) {
+    const az = rng.float(-Math.PI, Math.PI);
+    const el = Math.asin(rng.float(0.05, 1));
+    const dir = [Math.cos(el) * Math.sin(az), Math.sin(el), -Math.cos(el) * Math.cos(az)];
+    let lo = 0.03, hi = 0.2;
+    for (let k = 0; k < 22; k++) {
+      const m = (lo + hi) / 2;
+      if (base(c[0] + dir[0] * m, c[1] + dir[1] * m, c[2] + dir[2] * m) < 0) lo = m;
+      else hi = m;
+    }
+    const R = [c[0] + dir[0] * lo, c[1] + dir[1] * lo, c[2] + dir[2] * lo];
+    if (R[1] < hairlineY(R[0], R[2], style) + 0.004) continue;
+    const front = smoothstep(-0.02, -0.07, R[2]);
+    const back = smoothstep(0.0, 0.07, R[2]);
+    const side = smoothstep(0.035, 0.07, Math.abs(R[0]));
+    const L = rng.float(0.026, 0.046) * (1 + 0.5 * front) * (1 - 0.35 * side * (1 - front));
+    const lift = rng.float(0.001, 0.0055) * (1 + 0.9 * front + 0.5 * back * (1 - side));
+    const w0 = rng.float(0.011, 0.017);
+    const swirl = rng.float(-0.35, 0.35);
+    let P = R, prev = null;
+    const v0 = pos.length / 3;
+    for (let j = 0; j <= K; j++) {
+      const n = grad(P);
+      // combing direction (as for the locks): up and back off the quiff, back over the top, down
+      // behind the crown, back and a little down over the sides; a slight per-card swirl
+      const fr = smoothstep(-0.02, -0.07, P[2]), bk = smoothstep(0.0, 0.07, P[2]), sd = smoothstep(0.035, 0.07, Math.abs(P[0]));
+      let fl = [P[0] * 2.2 * (1 - fr) + swirl * 0.3, 0.55 * fr - 1.1 * bk - 0.4 * sd, 1 - 0.6 * bk];
+      const dn = fl[0] * n[0] + fl[1] * n[1] + fl[2] * n[2];
+      fl = nrm([fl[0] - n[0] * dn, fl[1] - n[1] * dn, fl[2] - n[2] * dn]);
+      const t = j / K;
+      const up = 0.0011 + lift * Math.pow(t, 1.6);
+      const w = w0 * (1 - 0.5 * t) * 0.5;
+      const bt = nrm(cross(n, fl));
+      const Q = [P[0] + n[0] * up, P[1] + n[1] * up, P[2] + n[2] * up];
+      for (const sgn of [-1, 1]) {
+        pos.push(Q[0] + bt[0] * w * sgn + H0[0], Q[1] + bt[1] * w * sgn + H0[1], Q[2] + bt[2] * w * sgn + H0[2]);
+        nor.push(n[0], n[1], n[2]);
+        tan.push(fl[0], fl[1], fl[2], 1);
+        cuv.push(sgn > 0 ? 1 : 0, t, cards);
+      }
+      if (j > 0) {
+        const a = v0 + (j - 1) * 2;
+        idx.push(a, a + 1, a + 3, a, a + 3, a + 2);
+      }
+      prev = P;
+      if (j < K) P = onShell([P[0] + fl[0] * (L / K), P[1] + fl[1] * (L / K), P[2] + fl[2] * (L / K)]);
+    }
+    void prev;
+    cards++;
+  }
+  return { position: new Float32Array(pos), normal: new Float32Array(nor), tangent: new Float32Array(tan), cuv: new Float32Array(cuv), index: new Uint16Array(idx) };
+}
+
+/**
  * spec: { sex:'m'|'f', hair: HAIR_STYLES, beard?:bool, glasses?:bool, pompom?:bool }
  * Returns parts bound to the canonical rig (head/neck/chest bones).
  */
 export function buildHead(spec, lod = 0) {
   const rig = canonicalRig();
   const H0 = rig.v(B.head);
+  let heroCards = null;
   const f = spec.sex === 'f';
   const hero = lod === 'hero';
   const h = hero ? 0.0042 : [0.0105, 0.02, 0.04][lod];
@@ -196,6 +278,7 @@ export function buildHead(spec, lod = 0) {
       return d;
     };
     const tufts = hero && quiff ? hairTufts(base, style, S) : null;
+    if (hero && quiff) heroCards = heroHairCards(base, style, S, H0);
     add((x, y, z) => {
       const b = base(x, y, z), mk = mask(x, y, z);
       const d = Math.max(b, mk);
@@ -329,7 +412,7 @@ export function buildHead(spec, lod = 0) {
     const pom = (x, y, z) => sphere(0, 0.205, 0.012, 0.03)(x, y, z) + noisy(x, y, z, 0.004, 120);
     parts.push(buildPart({ layers: [{ d: T(pom), region: REGION.ACC, mat: MAT.KNIT, shade: 0.9 }], sources, bounds: { min: [H0[0] - 0.05, H0[1] + 0.16, H0[2] - 0.04], max: [H0[0] + 0.05, H0[1] + 0.25, H0[2] + 0.06] }, h: Math.min(h, 0.008), opt: OPT.POMPOM, rigid: B.head }));
   }
-  return { parts, rig };
+  return heroCards ? { parts, rig, cards: heroCards } : { parts, rig };
 }
 
 // ---------------------------------------------------------------- face texture

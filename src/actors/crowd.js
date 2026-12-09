@@ -121,6 +121,42 @@ export function createCrowdRenderer(scene, lib, maxRows, opts = {}) {
   const _bm = new THREE.Matrix4();
   let nb = 0;
 
+  // picnic blankets under people sitting on the lawns: one instanced draw, a woven check in the
+  // instance colour (lit, shadowed, laid just over the grass)
+  const MAXK = 48;
+  const blanketGeo = new THREE.PlaneGeometry(1, 1, 1, 1).rotateX(-Math.PI / 2);
+  const blanketMat = new THREE.MeshStandardMaterial({ roughness: 0.96, metalness: 0, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 });
+  blanketMat.onBeforeCompile = (sh) => {
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec2 vBk;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvBk = position.xz + 0.5;');
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <common>', '#include <common>\nvarying vec2 vBk;')
+      .replace(
+        '#include <color_fragment>',
+        `#include <color_fragment>
+        {
+          vec2 q = vBk * vec2(7.0, 9.0);
+          float bx = step(0.62, fract(q.x)), by = step(0.62, fract(q.y));
+          float edge = 1.0 - smoothstep(0.03, 0.06, min(min(vBk.x, 1.0 - vBk.x), min(vBk.y, 1.0 - vBk.y)));
+          diffuseColor.rgb *= 1.0 - 0.28 * max(bx, by) - 0.14 * bx * by;
+          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.86, 0.83, 0.76), 0.55 * min(bx, by) + 0.4 * edge);
+          float weave = sin(gl_FragCoord.x * 2.1) * sin(gl_FragCoord.y * 2.3);
+          diffuseColor.rgb *= 0.97 + 0.03 * weave;
+        }`,
+      );
+  };
+  const blankets = new THREE.InstancedMesh(blanketGeo, blanketMat, MAXK);
+  blankets.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+  blankets.setColorAt(0, new THREE.Color(1, 1, 1));
+  blankets.frustumCulled = false;
+  blankets.receiveShadow = true;
+  blankets.count = 0;
+  blankets.name = 'crowd_lawn_blankets';
+  group.add(blankets);
+  let nk = 0;
+  const _kc = new THREE.Color();
+
   return {
     tex,
     data,
@@ -131,6 +167,15 @@ export function createCrowdRenderer(scene, lib, maxRows, opts = {}) {
     begin() {
       for (const m of all) m.n = 0;
       nb = 0;
+      nk = 0;
+    },
+    /** A picnic blanket (w across, l along the heading) of colour `hex` laid on the ground at y. */
+    blanket(x, y, z, heading, w, l, hex) {
+      if (nk >= MAXK) return;
+      const c = Math.cos(heading), s = Math.sin(heading);
+      _bm.set(c * w, 0, s * l, x, 0, 1, 0, y + 0.018, -s * w, 0, c * l, z, 0, 0, 0, 1);
+      blankets.setMatrixAt(nk, _bm);
+      blankets.setColorAt(nk++, _kc.set(hex));
     },
     /** Main-pass triangles of one person drawn at `lod` (for the crowd's triangle budget). */
     cost(body, head, lod) {
@@ -173,6 +218,11 @@ export function createCrowdRenderer(scene, lib, maxRows, opts = {}) {
           calls++;
         }
       }
+      blankets.count = nk;
+      if (nk) {
+        blankets.instanceMatrix.needsUpdate = true;
+        blankets.instanceColor.needsUpdate = true;
+      }
       blobs.count = nb;
       if (nb) {
         blobs.instanceMatrix.needsUpdate = true;
@@ -202,15 +252,18 @@ export function createCrowdRenderer(scene, lib, maxRows, opts = {}) {
       tex.dispose();
       blobGeo.dispose();
       blobMat.dispose();
+      blanketGeo.dispose();
+      blanketMat.dispose();
     },
   };
 }
 
-/** Write a 3x4 world transform (yaw + uniform scale + translation) into texels 0..2 of a row. */
-export function writeXform(data, o, x, y, z, yaw, s) {
+/** Write a 3x4 world transform (yaw + scale + translation) into texels 0..2 of a row; `gx` / `gz`
+ *  widen or narrow the figure across and front to back around the same height. */
+export function writeXform(data, o, x, y, z, yaw, s, gx = 1, gz = 1) {
   const c = Math.cos(yaw) * s, sn = Math.sin(yaw) * s;
-  // rotation about +Y: [c 0 s; 0 1 0; -s 0 c]
-  data[o] = c; data[o + 1] = 0; data[o + 2] = sn; data[o + 3] = x;
+  // rotation about +Y times diag(gx, 1, gz): [c*gx 0 s*gz; 0 1 0; -s*gx 0 c*gz]
+  data[o] = c * gx; data[o + 1] = 0; data[o + 2] = sn * gz; data[o + 3] = x;
   data[o + 4] = 0; data[o + 5] = s; data[o + 6] = 0; data[o + 7] = y;
-  data[o + 8] = -sn; data[o + 9] = 0; data[o + 10] = c; data[o + 11] = z;
+  data[o + 8] = -sn * gx; data[o + 9] = 0; data[o + 10] = c * gz; data[o + 11] = z;
 }

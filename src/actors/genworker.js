@@ -9,6 +9,7 @@ self.onmessage = (e) => {
   try {
     const r = kind === 'body' ? buildBody(spec, lod) : buildHead(spec, lod);
     const raw = mergeRaw(r.parts);
+    if (r.cards) raw.cards = r.cards; // the hero's hair cards ride along
     self.postMessage({ id, raw }, rawBuffers(raw));
   } catch (err) {
     self.postMessage({ id, error: String((err && err.stack) || err) });

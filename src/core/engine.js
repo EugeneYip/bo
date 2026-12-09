@@ -252,6 +252,7 @@ export class Engine {
 
   _render(dt) {
     this.renderer.info.reset();
+    this._fitNearPlane();
     const t0 = this.profile ? performance.now() : 0;
     try {
       this.renderFn(dt);
@@ -268,6 +269,20 @@ export class Engine {
     if (this.profile) this.profile.render = (this.profile.render || 0) + performance.now() - t0;
     this.stats.drawCalls = this.renderer.info.render.calls;
     this.stats.triangles = this.renderer.info.render.triangles;
+  }
+
+  /**
+   * Keep depth precision at altitude: near stays 0.1 m at street level and grows with camera height
+   * only above 150 m (aerial and overview views), so water under the banks no longer streaks there.
+   */
+  _fitNearPlane() {
+    const cam = this.camera;
+    const h = cam.position.y;
+    const near = h > 150 ? Math.min(4, 0.1 + (h - 150) * 0.0012) : 0.1;
+    if (Math.abs(cam.near - near) > 1e-4) {
+      cam.near = near;
+      cam.updateProjectionMatrix();
+    }
   }
 
   /** Advance simulation by dt seconds and render one frame. */
