@@ -231,7 +231,7 @@ export function buildBody(spec, lod = 0) {
       if (band > 0.04 && band < 0.17) {
         const th = Math.atan2(x, z - 0.01);
         const gat = 0.5 + 0.5 * Math.sin(th * 11 + 1.4 * Math.sin(th * 3 + 0.7));
-        t += 0.0062 * Math.sin((Math.PI * (band - 0.04)) / 0.13) * (0.35 + 0.65 * gat);
+        t += 0.0105 * Math.sin((Math.PI * (band - 0.04)) / 0.13) * (0.35 + 0.65 * gat);
       }
       const arm = Math.min(q.aL, q.aR);
       if (arm < q.torso - 0.004) {
@@ -240,11 +240,11 @@ export function buildBody(spec, lod = 0) {
         const env = Math.exp(-(((u + 0.01) / 0.085) ** 2));
         if (env > 0.02) {
           const crease = 0.45 + 0.55 * smoothstep(0.015, -0.035, z - a.E[2]);
-          t += 0.0052 * env * crease * (0.5 + 0.5 * Math.sin((u * 2 * Math.PI) / 0.05 + a.ph));
+          t += 0.0088 * env * crease * (0.5 + 0.5 * Math.sin((u * 2 * Math.PI) / 0.05 + a.ph));
         }
       } else if (Math.abs(x) > 0.09 && band > 0.12 && y < A.arms[0].S[1] - 0.06) {
         const env = smoothstep(0.09, 0.14, Math.abs(x)) * smoothstep(0.12, 0.2, band);
-        t += 0.0026 * env * (0.5 + 0.5 * Math.sin(((band - (Math.abs(x) - 0.1) * 1.3) * 2 * Math.PI) / 0.07));
+        t += 0.0044 * env * (0.5 + 0.5 * Math.sin(((band - (Math.abs(x) - 0.1) * 1.3) * 2 * Math.PI) / 0.07));
       }
       return t;
     };

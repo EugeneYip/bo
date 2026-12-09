@@ -367,8 +367,8 @@ vec3 humanSurface() {
       float wP = sin((p.y - (ax - 0.15) * 1.4) * 70.0 + nz * 3.0) * pit;
       float blouse = smoothstep(0.93, 0.955, p.y) * smoothstep(1.04, 0.97, p.y) * (1.0 - sleeve);
       float wB = sin(atan(p.x, p.z) * 17.0 + nz * 4.0) * blouse;
-      hBump += (wE * 1.2 + wP * 0.8 + wB) * 0.0024 + (wS * 0.5 + wD * 0.9 + wW) * 0.0016;
-      col *= 1.0 + 0.08 * (wE + wP + wB) + 0.04 * (wS + wD);
+      hBump += (wE * 1.2 + wP * 0.8 + wB) * 0.0036 + (wS * 0.5 + wD * 0.9 + wW) * 0.0022;
+      col *= 1.0 + 0.12 * (wE + wP + wB) + 0.06 * (wS + wD);
     } else {
       // the hero's jeans: the same creases cut deeper (seen at arm's length, not across the street)
       hBump += (wJ + wL * 0.6) * 0.0016;

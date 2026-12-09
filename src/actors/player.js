@@ -43,7 +43,8 @@ export function surfaceAt(ctx, x, y, z) {
 // the player's walk: a loose, confident gait with a clear weight transfer (the hips swinging over the
 // standing leg and turning with the stride, the shoulders countering), a firm heel strike and a
 // full arm swing
-const _gait = { swing: 1.45, bounce: 1.2, elbow: 1.25, armOut: 0.09, idleOut: 0.05, hips: 1.6, counter: 1.6, heel: 1.3, crouch: 0 }; // arms carried clear of the body
+const _gait = { swing: 1.6, bounce: 1.2, elbow: 1.25, armOut: 0.09, idleOut: 0.05, hips: 1.6, counter: 1.6, heel: 1.3, lift: 1.4, crouch: 0 }; // arms carried clear of the body, a clear step
+const lerp = (a, b, t) => a + (b - a) * t;
 const PLAYER_GAIT = (crouch) => ((_gait.crouch = crouch), _gait);
 
 /** The hero's hair cards (see headgen heroHairCards): alpha-cut strands, a few per card, with an
@@ -479,30 +480,44 @@ export async function createPlayer(ctx) {
       clipAir(tmp, ar, player.velocity.y, anim.idleT);
       blendPose(pose, pose, tmp, anim.air);
     }
-    // idle stances while standing still: hands in pockets, a free look around, arms folded,
-    // one hand in a pocket (cycled, cross-faded)
+    // idle while standing still: every stop opens on a look at the watch and then along the street,
+    // then cycles stances (one hand in a pocket, arms folded, both hands in the pockets, arms
+    // free), cross-faded, each with its own slow drift so nothing reads as a held pose
     const still = v < 0.05 && player.grounded && !action && anim.air < 0.05;
-    // every stop opens on a hand in the pocket over the contrapposto weight shift, then cycles stances
-    if (still && !anim.stillT) anim.idle0 = 30; // one hand in a pocket, the other arm loose
     anim.stillT = still ? (anim.stillT || 0) + dt : 0;
     {
-      const cyc = 10, k = anim.stillT - 0.3 + (anim.stillT > 0.3 ? anim.idle0 || 0 : 0);
-      if (k > 0) {
-        const ph = k % cyc, vi = Math.floor(k / cyc) % 4;
-        const w = smooth(0, 0.6, ph) * (1 - smooth(cyc - 0.6, cyc, ph));
-        if (vi !== 1 && w > 0.001) {
+      const OPEN = 7, cyc = 9, k = anim.stillT - 0.12, it = anim.idleT;
+      if (k > 0 && k < OPEN) {
+        over.copy(pose);
+        // left wrist up in front of the chest, the watch face turned to the eyes; the right arm
+        // loose, swinging a little with the weight shift
+        const up = smooth(0.05, 0.7, k) * (1 - smooth(3.1, 3.9, k));
+        const d = 0.04 * Math.sin(it * 1.1);
+        setArm(over, -1, lerp(0.16, 0.5 + d, up), lerp(0.24, 0.3, up), lerp(0.72, 1.75 + d, up), lerp(-0.25, -0.9, up), lerp(0.15, -0.2, up), 0.42, lerp(0.02, 0.06, up), lerp(0.12, 0.62, up));
+        setArm(over, 1, 0.12 + 0.09 * Math.sin(it * 0.83 + 0.6), 0.27 + 0.03 * Math.sin(it * 0.5), 0.62 + 0.14 * Math.sin(it * 0.83 + 1.4), -0.3, 0.16, 0.5, 0.02, 0.12);
+        blendPose(pose, pose, over, smooth(0, 0.45, k) * (1 - smooth(OPEN - 0.8, OPEN, k)), ARMS_MASK);
+        // the head drops to the wrist, then turns to look down the street one way and the other
+        const look = smooth(3.4, 4.4, k) * (1 - smooth(OPEN - 1, OPEN, k));
+        const yaw = -up * 0.15 + look * 0.7 * Math.sin((k - 3.4) * 0.75);
+        applyLook(pose, yaw, up * 0.45 - look * 0.03, 1);
+      } else if (k >= OPEN) {
+        const kk = k - OPEN, ph = kk % cyc, vi = Math.floor(kk / cyc) % 4;
+        const w = smooth(0, 0.7, ph) * (1 - smooth(cyc - 0.7, cyc, ph));
+        if (vi !== 3 && w > 0.001) {
           over.copy(pose);
-          if (vi === 0) clipPockets(over, anim.idleT, ar.idle);
-          else if (vi === 2) clipCrossed(over, anim.idleT, ar.idle);
+          if (vi === 2) clipPockets(over, it, ar.idle);
+          else if (vi === 1) clipCrossed(over, it, ar.idle);
           else {
             // one hand in a pocket; the other arm relaxed, not hanging: elbow soft, the hand a little
             // forward of the thigh and clear of the hip, drifting with the weight shift
-            clipPockets(over, anim.idleT, ar.idle, 1);
-            const it = anim.idleT;
-            setArm(over, -1, 0.15 + 0.035 * Math.sin(it * 0.61), 0.31 + 0.025 * Math.sin(it * 0.43 + 1), 0.78 + 0.08 * Math.sin(it * 0.77), -0.28, 0.18, 0.55, 0.02, 0.14);
+            clipPockets(over, it, ar.idle, 1);
+            setArm(over, -1, 0.15 + 0.07 * Math.sin(it * 0.61), 0.31 + 0.03 * Math.sin(it * 0.43 + 1), 0.78 + 0.12 * Math.sin(it * 0.77), -0.28, 0.18, 0.55, 0.02, 0.14);
           }
           blendPose(pose, pose, over, w, ARMS_MASK);
         }
+        // a look around now and then
+        const g = Math.sin(it * 0.29) * Math.max(0, Math.sin(it * 0.11 + 1));
+        applyLook(pose, g * 0.8, -0.02, 1);
       }
     }
     // actions
