@@ -38,13 +38,14 @@ const SPECIES_IDS = Object.keys(SPECIES);
 // ----------------------------------------------------------------------------- leaf atlas
 function leafPath(g, type, s) {
   g.beginPath();
-  if (type === 0) {
-    // palmate maple leaf
+  if (type === 0 || type === 9) {
+    // palmate maple leaf (9: the fallen leaf, with deeper, pointed lobes so it reads as a leaf
+    // lying on the ground, not a round splat)
     const pts = 60;
     for (let i = 0; i <= pts; i++) {
       const a = (i / pts) * TAU;
-      const lobe = Math.pow(Math.abs(Math.cos(2.5 * a)), 0.7);
-      const notch = 0.42 + 0.58 * lobe;
+      const lobe = Math.pow(Math.abs(Math.cos(2.5 * a)), type === 9 ? 0.45 : 0.7);
+      const notch = type === 9 ? 0.28 + 0.72 * lobe : 0.42 + 0.58 * lobe;
       const r = s * notch * (a > Math.PI * 0.75 && a < Math.PI * 1.25 ? 0.75 : 1);
       const x = Math.sin(a) * r, y = -Math.cos(a) * r;
       i ? g.lineTo(x, y) : g.moveTo(x, y);
@@ -202,7 +203,7 @@ function makeGroundAtlas() {
   lg.addColorStop(0.7, '#e8e0d6');
   lg.addColorStop(1, '#b9ab9c');
   g.fillStyle = lg;
-  leafPath(g, 0, 54);
+  leafPath(g, 9, 54);
   g.fill();
   g.strokeStyle = 'rgba(120,90,70,0.75)';
   g.lineWidth = 2;
@@ -342,7 +343,7 @@ function buildTrunk(sp, rng, lod) {
   for (let i = 1; i <= segs; i++) ys.push(Math.max(ys[ys.length - 1] + 0.2, (i / segs) * top));
   for (const y of ys) {
     const t = Math.min(1, y / top);
-    const flare = 1 + Math.pow(1 - Math.min(1, y / 1.1), 3) * 0.95;
+    const flare = 1 + Math.pow(1 - Math.min(1, y / 1.3), 3) * 1.25;
     // gentle sinuous wander so the bole is never a straight cylinder
     const wx = Math.sin(t * 4.1 + wob) * 0.05 * t, wz = Math.cos(t * 3.3 + wob) * 0.05 * t;
     const lobe = 0.55 * Math.pow(Math.max(0, 1 - y / 0.95), 2);
@@ -542,7 +543,11 @@ function patchWind(material, uniforms, isLeaf, extra) {
   material.customProgramCacheKey = () => (isLeaf ? 'wfb-leaf' : 'wfb-bark') + (extra ? '-x' : '');
 }
 
+// the key light for the crown's diffused glow (unshadowed, set each frame from the sky)
+const LEAF_SUN = { dir: { value: new THREE.Vector3(0, 1, 0) }, col: { value: new THREE.Color(0, 0, 0) } };
 const LEAF_FRAGMENT = (shader) => {
+	shader.uniforms.uLeafSunDir = LEAF_SUN.dir;
+	shader.uniforms.uLeafSunCol = LEAF_SUN.col;
   shader.vertexShader = shader.vertexShader
     .replace('void main() {', 'attribute vec2 leafVar;\nvarying vec2 vLeafVar;\nvoid main() {\n\tvLeafVar = leafVar;');
   shader.fragmentShader = shader.fragmentShader
@@ -572,7 +577,7 @@ const LEAF_FRAGMENT = (shader) => {
 	float leafMip = max(0.0, 0.5 * log2(max(dot(ldx, ldx), dot(ldy, ldy))));
 	diffuseColor.a *= 1.0 + leafMip * 0.22;
 	#endif
-	diffuseColor.a = clamp((diffuseColor.a - 0.5) / max(fwidth(diffuseColor.a) * 1.6, 1e-4) + 0.5, 0.0, 1.0);
+	diffuseColor.a = clamp((diffuseColor.a - 0.5) / max(fwidth(diffuseColor.a) * 2.4, 1e-4) + 0.5, 0.0, 1.0);
 	#ifdef ALPHA_TO_COVERAGE
 	if (diffuseColor.a <= 0.01) discard;
 	#else
@@ -583,6 +588,8 @@ const LEAF_FRAGMENT = (shader) => {
   shader.fragmentShader = shader.fragmentShader.replace(
     '#include <lights_physical_pars_fragment>',
     `#include <lights_physical_pars_fragment>
+uniform vec3 uLeafSunDir;
+uniform vec3 uLeafSunCol;
 void RE_Direct_Leaf( const in IncidentLight directLight, const in vec3 geometryPosition, const in vec3 geometryNormal, const in vec3 geometryViewDir, const in vec3 geometryClearcoatNormal, const in PhysicalMaterial material, inout ReflectedLight reflectedLight ) {
 	float wrapNL = saturate( ( dot( geometryNormal, directLight.direction ) + 0.35 ) / 1.35 );
 	reflectedLight.directDiffuse += wrapNL * directLight.color * BRDF_Lambert( material.diffuseColor );
@@ -590,7 +597,7 @@ void RE_Direct_Leaf( const in IncidentLight directLight, const in vec3 geometryP
 	float back = pow( saturate( dot( geometryViewDir, - directLight.direction ) ), 2.2 );
 	float thru = saturate( dot( geometryNormal, - directLight.direction ) * 0.5 + 0.5 );
 	vec3 transTint = material.diffuseColor * ( material.diffuseColor * 2.2 + 0.25 );
-	reflectedLight.directDiffuse += directLight.color * transTint * ( back * 2.2 + 0.14 ) * ( 0.3 + 0.7 * thru );
+	reflectedLight.directDiffuse += directLight.color * transTint * ( back * 2.2 + 0.2 ) * ( 0.3 + 0.7 * thru );
 	float dotNL = saturate( dot( geometryNormal, directLight.direction ) );
 	reflectedLight.directSpecular += dotNL * directLight.color * BRDF_GGX( directLight.direction, geometryViewDir, geometryNormal, material ) * 0.25;
 }
@@ -603,8 +610,18 @@ void RE_Direct_Leaf( const in IncidentLight directLight, const in vec3 geometryP
     '#include <lights_fragment_maps>',
     `#include <lights_fragment_maps>
 	#if defined( USE_ENVMAP ) && defined( RE_IndirectDiffuse )
-	reflectedLight.indirectDiffuse += BRDF_Lambert( material.diffuseColor ) * ( material.diffuseColor * 1.6 + 0.3 ) * getIBLIrradiance( - geometryNormal ) * 0.85;
-	#endif`,
+	reflectedLight.indirectDiffuse += BRDF_Lambert( material.diffuseColor ) * ( material.diffuseColor * 2.0 + 0.55 ) * getIBLIrradiance( - geometryNormal ) * 1.4;
+	// light scattered inside the crown: every leaf also sees some of the open sky above (the
+	// underside of a crown is never a crushed black mass)
+	reflectedLight.indirectDiffuse += BRDF_Lambert( material.diffuseColor ) * getIBLIrradiance( normalize( ( viewMatrix * vec4( 0.0, 1.0, 0.0, 0.0 ) ).xyz ) ) * 0.3;
+	#endif
+	{
+		// a low sun behind the crown: light diffused through several leaf layers (deep inside the
+		// crown the shadow map blocks the direct term, but the canopy still glows against the sun)
+		vec3 lsv = normalize( ( viewMatrix * vec4( uLeafSunDir, 0.0 ) ).xyz );
+		float lb = pow( saturate( dot( geometryViewDir, - lsv ) ), 3.0 );
+		reflectedLight.indirectDiffuse += uLeafSunCol * material.diffuseColor * ( material.diffuseColor * 2.2 + 0.25 ) * lb * 0.35;
+	}`,
   );
 };
 
@@ -845,13 +862,16 @@ export function createVegetation(ctx) {
       if (inCorridor(x, z)) continue;
       // lighter canopy around the bandstand lawn (keeps its views open and under budget)
       if (park.id === 'common' && Math.hypot(x - 155, z - 95) < 65 && hash2(Math.floor(x), Math.floor(z), 57) < 0.45) continue;
-      // open lawns: low-frequency noise thins trees in patches
-      const lawn = hash2(Math.floor(x / 40), Math.floor(z / 40), 9);
-      if (park.id === 'common' && lawn < 0.28) continue;
+      // open lawns: smooth low-frequency noise opens glades (a hash per 40 m cell cut them along a
+      // square grid, which lined the remaining trees up in rows)
+      const lawn = tileFbm(x * 0.021 + 7.3, z * 0.021 + 2.9, 1024, 2, 8);
+      if (park.id === 'common' && lawn < 0.37) continue;
       // smooth grove field: dense clumps and open glades
       const grove = tileFbm(x * 0.012 + 3.1, z * 0.012 - 1.7, 1024, 3, 8);
       if (prng.next() > THREE.MathUtils.smoothstep(grove, 0.3, 0.62)) continue;
-      const r = spacing * prng.float(0.5, 1.0) * (1.25 - grove * 0.5);
+      // (clumps: closer together inside a grove, wider apart toward its glades; an even minimum
+      // spacing everywhere read as an orchard)
+      const r = spacing * prng.float(0.45, 1.0) * (1.35 - grove * 0.7);
       if (!okSpacing(x, z, r)) continue;
       let sp = prng.weighted(mix);
       // weeping willows ring the Public Garden lagoon
@@ -875,7 +895,7 @@ export function createVegetation(ctx) {
   for (let i = 0; i < slots.length; i++) {
     if (hash2(i, 3, 77) > density) continue;
     const sl = slots[i];
-    if (hash2(i, 9, 31) < 0.1) continue; // missing trees / empty pits
+    if (sl.empty) continue; // layout's empty pits (layout already leaves ~8% of the slots empty)
     // trunks sit centred in the layout's tree grates (no jitter)
     const jx = 0, jz = 0;
     if (!okSpacing(sl.x + jx, sl.z + jz, 3.5)) continue;
@@ -884,7 +904,7 @@ export function createVegetation(ctx) {
   }
 
   // ------------------------------------------------------------------ geometry library
-  const VARIANTS = 8;
+  const VARIANTS = 12;
   // (a darker, cooler grey-brown: city maple, oak and linden bark, not a washed-out tan)
   const barkMat = new THREE.MeshStandardMaterial({ color: 0x968a82, roughness: 0.95, metalness: 0 });
   {
@@ -1045,12 +1065,12 @@ export function createVegetation(ctx) {
   })();
   const aoGeo = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
   const mkAO = (opacity) => new THREE.MeshBasicMaterial({ map: aoTex, color: 0x000000, transparent: true, opacity, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -4 });
-  const baseAO = new THREE.InstancedMesh(aoGeo, mkAO(0.8), N);
+  const baseAO = new THREE.InstancedMesh(aoGeo, mkAO(0.65), N);
   // (kept faint: a black decal also dims direct sun, so a strong one reads as a mushy fake shadow)
-  const crownAO = new THREE.InstancedMesh(aoGeo, mkAO(0.09), N);
+  const crownAO = new THREE.InstancedMesh(aoGeo, mkAO(0.13), N);
   trees.forEach((t, i) => {
     const y = (t.baseY ?? groundY(t.x, t.z)) + 0.03;
-    const rb = SPECIES[t.species].trunkR * t.scale * 11;
+    const rb = SPECIES[t.species].trunkR * t.scale * 10;
     _m.compose(_v1.set(t.x, y, t.z), _q.identity(), _v2.set(rb, 1, rb));
     baseAO.setMatrixAt(i, _m);
     const rc = t.crownR * 2.0;
@@ -1303,7 +1323,7 @@ void main() {`)
   const lastCover = new THREE.Vector3(1e9, 0, 0);
   const R_GRASS = 25, R_LEAF = 48;
   const EDGE_TAPS = [[0.9, 0], [-0.9, 0], [0, 0.9], [0, -0.9]];
-const LITTER = ['#c8641e', '#9c3b1a', '#d9a52a', '#7a4a26', '#b8481f', '#a8561c'].map((h) => new THREE.Color(h));
+const LITTER = ['#c8641e', '#c08a2a', '#d9a52a', '#7a4a26', '#a8763a', '#b05a22', '#8a5a2a', '#c9902e', '#9a6630', '#9c3b1a'].map((h) => new THREE.Color(h));
   const isStreetTree = new Set(trees.filter((t) => t.street));
 
   function nearTrunk(x, z) {
@@ -1392,7 +1412,7 @@ const LITTER = ['#c8641e', '#9c3b1a', '#d9a52a', '#7a4a26', '#b8481f', '#a8561c'
             let ccx = t.x + Math.cos(hc2 * TAU) * radius * Math.sqrt(hc1);
             let ccz = t.z + Math.sin(hc2 * TAU) * radius * Math.sqrt(hc1);
             let cy = y;
-            let spread = 0.5 + hash2(t.seed, c, 43) * 1.1;
+            let spread = 0.8 + hash2(t.seed, c, 43) * 1.4;
             let gut = null;
             if (street && c < 2) {
               // gutter drift: slide the cluster onto the road edge along the curb
@@ -1430,12 +1450,16 @@ const LITTER = ['#c8641e', '#9c3b1a', '#d9a52a', '#7a4a26', '#b8481f', '#a8561c'
               const sc = 0.6 + hash2(t.seed, k, 23) * 0.9;
               // lying flat (only a slight tilt), any heading
               _q.setFromEuler(_e.set((hash2(t.seed, k, 24) - 0.5) * 0.12, hash2(t.seed, k, 25) * TAU, (hash2(t.seed, k, 26) - 0.5) * 0.12));
-              _m.compose(_v1.set(x, cy + hash2(t.seed, k, 27) * 0.006, z), _q, _v2.set(sc, sc, sc));
+              // (park and mall leaves sit on the ground under each leaf, not at the trunk's base height:
+              // across a raised bed, path or slope they no longer float above the gravel)
+              const ly = street || gut ? cy : groundY(x, z) + 0.02;
+              _m.compose(_v1.set(x, ly + hash2(t.seed, k, 27) * 0.006, z), _q, _v2.set(sc, sc, sc));
               litterIM.setMatrixAt(li, _m);
               // October litter: orange, rust, yellow, brown (never green), nudged toward a warm parent crown
               const v = 0.55 + hash2(t.seed, k, 28) * 0.45;
               col.copy(LITTER[Math.floor(hash2(t.seed, k, 30) * LITTER.length)]);
-              if (t.color.r > t.color.g) col.lerp(t.color, 0.35);
+              // (only a hint of a red crown: red splats read as a decal bug)
+              if (t.color.r > t.color.g) col.lerp(t.color, 0.12);
               col.multiplyScalar(v * 0.72); // leaf albedo in line with the turf (no glowing stickers)
               const age = hash2(t.seed, k, 29);
               col.lerp(C('#5e4128'), age < 0.4 ? 0.55 : age * 0.2); // older, browned leaves
@@ -1594,6 +1618,11 @@ const LITTER = ['#c8641e', '#9c3b1a', '#d9a52a', '#7a4a26', '#b8481f', '#a8561c'
     },
     update() {
       uniforms.time.value = ctx.engine.time;
+      const sky = ctx.sky;
+      if (sky?.sun) {
+        LEAF_SUN.dir.value.copy(sky.sun.position).normalize();
+        LEAF_SUN.col.value.copy(sky.sun.color).multiplyScalar(sky.sun.intensity * (1 - (sky.weather?.overcast ?? 0)));
+      }
       const cp = camera.position;
       if (cp.distanceToSquared(lastLod) > 64) updateLod();
       const f = ctx.focus || cp;
