@@ -74,10 +74,15 @@ await withGame('paused=1&quality=low&autostart=1', async ({ eval: ev, errors }) 
         minGap = Math.min(minGap, along(b, S.x, S.z));
       }
       out.queued = { alive: V.cars.has(b), v: +b.v.toFixed(2), gap: +along(b, S.x, S.z).toFixed(2), minGap: +minGap.toFixed(2) };
-      const sx = S.x, sz = S.z;
+      const sx = S.x, sz = S.z, x0 = b.x, z0 = b.z;
       S = null;
-      for (let i = 0; i < 40; i++) g.advance(0.2);
-      out.goneOnB = { alive: V.cars.has(b), gap: +along(b, sx, sz).toFixed(2) };
+      // (up to 30 s: the queue may also be waiting out a red light ahead)
+      let moved = 0;
+      for (let i = 0; i < 150 && V.cars.has(b) && moved < 6; i++) {
+        g.advance(0.2);
+        moved = Math.hypot(b.x - x0, b.z - z0);
+      }
+      out.goneOnB = { alive: V.cars.has(b), gap: +along(b, sx, sz).toFixed(2), moved: +moved.toFixed(2) };
     } finally {
       ctx.transit = real;
     }
@@ -90,7 +95,7 @@ await withGame('paused=1&quality=low&autostart=1', async ({ eval: ev, errors }) 
   check(r.held.alive && r.held.v < 0.4 && r.held.gap > 3.6 && r.held.gap < 3.6 + 14, 'a car approaching an occupied tram crossing stops short of it', JSON.stringify(r.held));
   check(!r.goneOnA.alive || r.goneOnA.gap < r.held.gap - 6, 'it drives on over the crossing once the tram has cleared', JSON.stringify(r.goneOnA));
   check(r.queued.alive && r.queued.v < 0.4 && r.queued.gap > 5.45 && r.queued.gap < 5.45 + 14, 'a car queues behind a tram standing in its lane', JSON.stringify(r.queued));
-  check(!r.goneOnB.alive || r.goneOnB.gap < r.queued.gap - 6, 'it moves off once the tram has gone', JSON.stringify(r.goneOnB));
+  check(!r.goneOnB.alive || r.goneOnB.moved >= 6, 'it moves off once the tram has gone', JSON.stringify({ ...r.goneOnB, queuedGap: r.queued.gap }));
   check(errors.length === 0, 'no console errors or warnings', errors.slice(0, 5).join('\n'));
 });
 console.log(`\n${failed() ? `${failed()} FAILED` : 'ALL PASSED'} in ${((Date.now() - t0) / 1000).toFixed(1)} s`);
