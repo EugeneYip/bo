@@ -47,7 +47,7 @@ def load(args):
     d['meta'] = {k: S.meta(getattr(args, k)) for k in ('segments', 'cambridge_streets', 'buildings', 'cambridge_buildings', 'openspace', 'hydro', 'parkfeatures')}
     # open water = Charles River + harbour shoreline polygon + named streams; not wetlands
     d['water_polys'] = [p for h in d['hydro'] if h['type'] in ('STREAM', 'SHORELINE', 'POND') for p in h['polys']]
-    d['water_mask'] = Mask(d['water_polys'], -4500, -2500, 4500, 3500, 2.0)
+    d['water_mask'] = Mask(d['water_polys'], -7000, -3200, 4500, 3500, 2.0)  # phase 5: west to Allston / Harvard
     for k in ('segments', 'buildings_boston', 'buildings_cambridge', 'openspace', 'hydro'):
         print(f'  {k}: {len(d[k])}')
     return d
@@ -87,7 +87,13 @@ def main():
         ap.add_argument('--' + k, required=True)
     ap.add_argument('--tps-lambda', type=float, default=200.0)
     ap.add_argument('--soft-lambda', type=float, default=30000.0)
+    ap.add_argument('--extension', action='store_true', help='phase 5: export the westward extension (tools/geodata/extension.py)')
+    ap.add_argument('--frozen-transform', help='transform.json whose similarity + TPS the reference files keep (read before it is overwritten)')
     args = ap.parse_args()
+    frozen = None
+    if args.frozen_transform:
+        with open(args.frozen_transform) as f:
+            frozen = json.load(f)
     with open(args.game) as f:
         game = json.load(f)
     data = load(args)
@@ -134,9 +140,14 @@ def main():
     disc['scale'] = sim[0]
     print('rendering ...')
     R.render_all(W, Ws, game, anchors, disc, args.out_shots, tps=tps, sim=sim)
-    print('exporting ...')
-    E.export_geo(W, data, game, info, anchors, sim, tps, args.out_geo, grain=disc['grain'])
     C.write_report(info, anchors, disc, data, args.out_report)
+    print('exporting ...')
+    if args.extension:
+        import extension as X
+        X.run(data, game, {'sim': sim, 'tps': tps, 'info': info, 'anchors': anchors}, args.out_geo, args.out_shots,
+              grain=disc['grain'], frozen_doc=frozen)
+    else:
+        E.export_geo(W, data, game, info, anchors, sim, tps, args.out_geo, grain=disc['grain'])
     print('done')
 
 

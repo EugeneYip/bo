@@ -20,10 +20,12 @@ import urllib.parse
 import urllib.request
 
 UA = 'wicked-fast-boston-geodata/1.0'
-# Study area (lon/lat) covering the game's WORLD_BOUNDS after the ~0.55 compression, with margin.
-BBOX = (-71.112, 42.334, -71.028, 42.384)  # minLon, minLat, maxLon, maxLat
-# Cambridge only matters for the strip opposite the Back Bay / West End (MIT, Kendall, East Cambridge).
-CAMBRIDGE_BBOX = (-71.112, 42.352, -71.060, 42.374)
+# Study area (lon/lat) covering the game's WORLD_BOUNDS after the ~0.55 compression, with margin, plus the
+# westward extension (phase 5: Northeastern / Longwood, BU, Allston, HBS, Harvard Square and Yard).
+BBOX = (-71.142, 42.330, -71.028, 42.384)  # minLon, minLat, maxLon, maxLat (phase 1-4: -71.112, 42.334, -71.028, 42.384)
+# Cambridge: the strip opposite the Back Bay / West End (MIT, Kendall, East Cambridge), Cambridgeport and
+# Harvard Square / Yard / the river houses (phase 1-4: -71.112, 42.352, -71.060, 42.374).
+CAMBRIDGE_BBOX = (-71.142, 42.352, -71.060, 42.380)
 
 DATASETS = {
     # City of Boston, Analyze Boston (ODC-PDDL 1.0)
