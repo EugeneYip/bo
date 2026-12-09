@@ -52,7 +52,8 @@ export const VIEWS = {
   huntington_northeastern: { camera: { pos: [-1194, 5.5, 462], target: [-1238, 0.5, 628], fov: 60 }, time: 16.2 },
   commave_bu: { camera: { pos: [-1628, 5, -71], target: [-1790, 1, -104], fov: 60 }, time: 16.4 },
   packards_corner: { camera: { pos: [-2392, 7, -464], target: [-2512, 1.5, -490], fov: 62 }, time: 16.0 },
-  layout_west_aerial: { camera: { pos: [-1500, 520, 350], target: [-2050, 0, -380], fov: 55 }, time: 15.5 },  // [/layout]
+  layout_west_aerial: { camera: { pos: [-1500, 520, 350], target: [-2050, 0, -380], fov: 55 }, time: 15.5 },
+  // [/layout]
   // [buildings] views
   // level, street-height cameras with a natural focal length
   bld_beaconhill_facade: { camera: { pos: [100, 1.7, -279.4], target: [124, 4.8, -270], fov: 50 }, time: 15.5 },
