@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { Pass, CopyMaterial } from 'postprocessing';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { WATER } from './mapdata.js';
+import { WATER, WORLD_BOUNDS } from './mapdata.js';
 import { pointInPoly } from './geom.js';
 import { RNG } from '../core/rng.js';
 import { getWaveNormalTexture, getNoiseTexture } from '../render/noise.js';
@@ -16,34 +16,47 @@ import { FOG_UNIFORMS } from '../render/chunks.js';
 // (URL ?waterlevel=<y> overrides both for checking water on the placeholder ground).
 // ctx.water = { level, pondLevel, shoreDistance(x,z), boats, isWater(x,z) }
 
-const BOUNDS = { minX: -1780, maxX: 1520, minZ: -1220, maxZ: 580 };
+// shore-field extent: the bbox of the water shapes, clipped to the world bounds plus a margin (the
+// outer harbour runs on for kilometres; past the field's edge the shader treats water as open)
+const SHORE_MARGIN = 400;
+const BOUNDS = (() => {
+  let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
+  for (const wt of WATER) for (const p of wt.poly) {
+    minX = Math.min(minX, p.x); maxX = Math.max(maxX, p.x);
+    minZ = Math.min(minZ, p.z); maxZ = Math.max(maxZ, p.z);
+  }
+  const WB = WORLD_BOUNDS || { minX, maxX, minZ, maxZ };
+  return {
+    minX: Math.floor(Math.max(minX, WB.minX - SHORE_MARGIN)) - 40,
+    maxX: Math.ceil(Math.min(maxX, WB.maxX + SHORE_MARGIN)) + 40,
+    minZ: Math.floor(Math.max(minZ, WB.minZ - SHORE_MARGIN)) - 40,
+    maxZ: Math.ceil(Math.min(maxZ, WB.maxZ + SHORE_MARGIN)) + 40,
+  };
+})();
 const SHORE_RES = 4; // metres per texel
 const SHORE_MAX = 60;
 
 function buildShoreField() {
   const w = Math.ceil((BOUNDS.maxX - BOUNDS.minX) / SHORE_RES), h = Math.ceil((BOUNDS.maxZ - BOUNDS.minZ) / SHORE_RES);
   const inside = new Uint8Array(w * h);
-  const bbs = WATER.map((wt) => {
-    let a = Infinity, b = -Infinity, c = Infinity, d = -Infinity;
-    for (const p of wt.poly) {
-      a = Math.min(a, p.x);
-      b = Math.max(b, p.x);
-      c = Math.min(c, p.z);
-      d = Math.max(d, p.z);
-    }
-    return { a, b, c, d };
-  });
-  for (let j = 0; j < h; j++) {
-    const z = BOUNDS.minZ + (j + 0.5) * SHORE_RES;
-    for (let i = 0; i < w; i++) {
-      const x = BOUNDS.minX + (i + 0.5) * SHORE_RES;
-      for (let k = 0; k < WATER.length; k++) {
-        const bb = bbs[k];
-        if (x < bb.a || x > bb.b || z < bb.c || z > bb.d) continue;
-        if (pointInPoly(x, z, WATER[k].poly)) {
-          inside[j * w + i] = 1;
-          break;
-        }
+  // scanline fill per shape (even-odd crossings, same rule as pointInPoly): linear in the texel
+  // count, so the larger extended map costs no more than the old per-texel polygon tests
+  const xs = [];
+  for (const wt of WATER) {
+    const poly = wt.poly, n = poly.length;
+    for (let j = 0; j < h; j++) {
+      const z = BOUNDS.minZ + (j + 0.5) * SHORE_RES;
+      xs.length = 0;
+      for (let k = 0, m = n - 1; k < n; m = k++) {
+        const a = poly[m], b = poly[k];
+        if (a.z > z !== b.z > z) xs.push(a.x + ((z - a.z) / (b.z - a.z)) * (b.x - a.x));
+      }
+      if (xs.length < 2) continue;
+      xs.sort((p, q) => p - q);
+      for (let s = 0; s + 1 < xs.length; s += 2) {
+        const i0 = Math.max(0, Math.ceil((xs[s] - BOUNDS.minX) / SHORE_RES - 0.5));
+        const i1 = Math.min(w - 1, Math.floor((xs[s + 1] - BOUNDS.minX) / SHORE_RES - 0.5));
+        for (let i = i0; i <= i1; i++) inside[j * w + i] = 1;
       }
     }
   }
@@ -278,7 +291,9 @@ void main() {
 
 	// shore distance -> depth estimate
 	vec2 suvS = (vWorld.xz - uShoreBounds.xy) / uShoreBounds.zw;
-	float shore = texture2D(tShore, suvS).r * ${SHORE_MAX.toFixed(1)};
+	// (past the field's edge the water is open: no shore band where the field runs out)
+	vec2 sEdge = min(suvS, 1.0 - suvS) * uShoreBounds.zw;
+	float shore = mix(${SHORE_MAX.toFixed(1)}, texture2D(tShore, suvS).r * ${SHORE_MAX.toFixed(1)}, smoothstep(0.0, 40.0, min(sEdge.x, sEdge.y)));
 	float depthEst = mix(clamp(shore * 0.32, 0.25, 9.0), clamp(shore * 0.5, 0.2, 1.4), vPond);
 
 	// water body: in-scattered light (sky ambient + sun) through a coloured medium
@@ -303,7 +318,9 @@ void main() {
 	float shin = 1200.0 / (1.0 + fp * 120.0) * (1.0 + 1.5 * (1.0 - smoothstep(6.0, 40.0, dist)));
 	float spec = (pow(NdH, shin) * 60.0 * (shin / 1200.0) + pow(NdH, 180.0) * 2.4 * (0.35 + 0.65 * smoothstep(8.0, 45.0, dist))) / (1.0 + fp * 6.0);
 	vec3 Hc = normalize(mix(vec3(0.0, 1.0, 0.0), N, 0.55));
-	float path = pow(max(dot(Hc, H), 0.0), 90.0 / (1.0 + fp * 2.0));
+	// (gated by the mirror direction: the footprint-widened lobe lit far water facing away from the
+	// sun as a white band along the horizon)
+	float path = pow(max(dot(Hc, H), 0.0), 90.0 / (1.0 + fp * 2.0)) * smoothstep(-0.1, 0.45, dot(reflect(-V, vec3(0.0, 1.0, 0.0)), uSunDir));
 	// (a smooth path glow under the glints, never noise-masked: masked sparkle blobs read as
 	// stacked blocky rectangles across the path)
 	float spark = path * 0.9;
