@@ -1664,6 +1664,20 @@ function massWalls(E, p, F, W, D, H) {
         const spec = { W: D, H: top, x0: 1.5, cell: Math.max(sww + 1.1, (D - 3) / Math.max(1, Math.round((D - 3) / cellT))), ww: sww, wall: p.wall, frame: p.frame, kind: p.officeRows ? KIND.office : KIND.res, floors: p.floors.map((fl, fi) => ({ ...fl, fi, row: fl.row ? { ...fl.row, arch: 0, ww: sww, pattern: fl.row.pattern === 7 ? 1 : fl.row.pattern } : null })), n: 0, uo: 0, lintel: true };
         spec.n = Math.max(1, Math.floor((D - 3) / spec.cell));
         windowsFlush(E, p, Fs, spec);
+      } else if (!end && D > 8 && top - from > 6.5 && p.fam !== 'tower' && hash2(p.index, Fs === sides[0][0] ? 1 : 2, 607) < 0.5) {
+        // the scar of a demolished neighbor: cleaner brick where its gabled roof once stood against the
+        // wall, outlined by the old tar flashing (an exposed party wall is rarely one blank sheet)
+        const ye = from + 1.2 + 1.5 * hash2(p.index, 3, 607), yr = Math.min(top - 1.2, ye + 2.4 + 1.6 * hash2(p.index, 4, 607));
+        const xm = D * (0.4 + 0.2 * hash2(p.index, 5, 607));
+        const w0 = p.wall;
+        const clean = { ...w0, r: w0.r * 1.1, g: w0.g * 1.08, b: w0.b * 1.06, grime: w0.grime * 0.25, _ao: null };
+        const z = 0.03;
+        f.quadL(Fs, [[0, from, z], [D, from, z], [D, ye, z], [0, ye, z]], [0, 0, 1], clean, [0, from, D, from, D, ye, 0, ye]);
+        f.triL(Fs, [[0, ye, z], [D, ye, z], [xm, yr, z]], [0, 0, 1], clean, [0, ye, D, ye, xm, yr]);
+        const fl = mat(L.TAR, T(0.14, 0.13, 0.12), { grime: 0.2 });
+        const band = (xa, ya, xb, yb) => f.quadL(Fs, [[xa, ya, z + 0.005], [xb, yb, z + 0.005], [xb, yb + 0.1, z + 0.005], [xa, ya + 0.1, z + 0.005]], [0, 0, 1], fl, [0, 0, 1, 0, 1, 0.1, 0, 0.1]);
+        band(0, ye, xm, yr);
+        band(xm, yr, D, ye);
       }
     }
     if (p.yard > 0 && !end && nb < 0.5) {
@@ -2932,7 +2946,6 @@ function emitTower(p, E) {
     E.px?.hull(Ft, [[0.1, top.y1 - 0.1, -0.1], [tw - 0.1, top.y1 - 0.1, -0.1], [tw - 0.1, top.y1 - 0.1, -td + 0.1], [0.1, top.y1 - 0.1, -td + 0.1]], [[0.1, top.y1 - 0.1, -0.1], [tw - 0.1, top.y1 - 0.1, -0.1], [tw - 0.1, top.y1 + sh - 0.1, -td + 0.1], [0.1, top.y1 + sh - 0.1, -td + 0.1]]);
     yTop = top.y1 + sh;
   }
-  // mechanical penthouse (louvered), set back from the edges, on every flat top
   // plain-topped towers still finish with a top: a perimeter screen of louvers round the plant, a deep
   // projecting cap over a band of the crown material, or a ring of fins carried up past the roof
   if (p.crown === 'penthouse' && p.style !== 'midcentury_tower' && p.floorsN > 8) {
@@ -2961,6 +2974,7 @@ function emitTower(p, E) {
       }
     }
   }
+  // mechanical penthouse (louvered), set back from the edges, on every flat top
   const flatTop = p.crown === 'penthouse' || p.crown === 'stepped';
   let ph = 0;
   if (flatTop) {

@@ -169,7 +169,7 @@ if (roughStone) {
   // pull the scan's high-frequency contrast toward its own mean tone (dressed stone, not gravel)
   vec3 mA = textureLod(uPhotoA, vec3(tUv, pl), 6.0).rgb;
   float sFar = smoothstep(0.01, 0.05, length(fwidth(tUv)));
-  alb = mix(mA, alb, vLayer < 1.5 ? mix(0.5, 0.22, sFar) : mix(0.55, 0.25, smoothstep(0.006, 0.03, length(fwidth(vUvM)))));
+  alb = mix(mA, alb, vLayer < 1.5 ? mix(0.5, 0.22, sFar) : mix(0.38, 0.18, smoothstep(0.006, 0.03, length(fwidth(vUvM)))));
 }
 float bLum = dot(alb, vec3(0.299, 0.587, 0.114));
 alb = mix(alb, vec3(bLum) * 1.35, vMatP.y);
@@ -223,12 +223,12 @@ if (vLayer > 1.5 && vLayer < 2.5) {
   float bt = bHash(vec2(floor(bx), row) + bId * 41.0), bt2 = bHash(vec2(floor(bx), row + 0.5) + bId * 43.0);
   float fxB = max(fwidth(bx), 1e-4);
   float blockF = cF * (1.0 - smoothstep(0.2, 0.6, fxB));
-  vec3 stoneT = mix(vec3(0.93, 0.94, 0.97), bt2 < 0.5 ? vec3(1.07, 1.0, 0.97) : vec3(1.04, 1.02, 0.95), bt) * (0.92 + 0.16 * bt2);
+  vec3 stoneT = mix(vec3(0.9, 0.92, 0.96), bt2 < 0.5 ? vec3(1.1, 1.01, 0.97) : vec3(1.06, 1.03, 0.94), bt) * (0.88 + 0.24 * bt2);
   alb *= mix(vec3(1.0), stoneT, blockF);
   float dxB = min(fract(bx), 1.0 - fract(bx));
-  float jxB = 0.008 / bw;
+  float jxB = 0.012 / bw;
   float covB = mix(clamp((jxB - dxB) / fxB + 0.5, 0.0, 1.0), 2.0 * jxB, smoothstep(0.5 * jxB, 3.0 * jxB, fxB));
-  alb *= 1.0 - 0.45 * covB * cF;
+  alb *= 1.0 - 0.55 * covB * cF;
 }
 // macro variation: breaks texture repetition over several metres (fading, patch repairs, soot)
 float macroA = bNoise(vUvM * vec2(0.23, 0.31) + bId * 17.0);
@@ -488,7 +488,10 @@ vec3 shopWallC(vec2 w, float sv, vec3 base, vec2 sd) {
       // resolve to their average tone, or the rows break up into coloured dots across the glass
       col = mix(col, vec3(0.74, 0.74, 0.72), smoothstep(0.004, 0.016, bldShopFp));
     }
-    if (w.y < 0.9) col = w.y > 0.86 ? vec3(0.75) : vec3(0.93, 0.93, 0.92);
+    if (w.y < 0.9) col = w.y > 0.86 ? vec3(0.75) : vec3(0.93, 0.93, 0.92) * (abs(fract(w.x / 0.6) - 0.5) > 0.48 || abs(w.y - 0.45) < 0.008 ? 0.7 : 1.0);
+    // a wood or painted feature: frieze over the shelves and piers between the bays of frames
+    vec3 feat = wh(sd + 5.0) < 0.5 ? vec3(0.42, 0.28, 0.16) : wallPalette(wh(sd + 7.0)) * 0.55;
+    if (w.y > 2.25 || (fract(w.x / 2.4 + wh(sd + 9.0)) < 0.11 && w.y > 0.9)) col = feat * (w.y > 2.25 && w.y < 2.3 ? 0.6 : 1.0);
   } else if (sv < 0.5) {
     // boutique: garments on a rail, each with its own length, sloping shoulders and folds, in
     // separate rails with bare wall between
@@ -544,28 +547,62 @@ vec3 shopWallC(vec2 w, float sv, vec3 base, vec2 sd) {
     }
     if (w.y < 0.4) col = vec3(0.22, 0.24, 0.25);
   } else if (sv < 3.5) {
-    // bakery / deli: wooden shelves of loaves and rolls of uneven size and crust, a few gaps
+    // bakery / deli: each fitted unit holds its own stock (round loaves, baguettes standing in
+    // baskets, trays of rolls, or boxed cakes and tins) at its own shelf pitch, with a few gaps
     col = base * 0.85;
+    float ui = floor(w.x / 1.2 + 0.37 + wh(sd + 3.3));
+    float kd = wh(vec2(ui, 37.0) + sd);
+    float rp = 0.34 + 0.12 * wh(vec2(ui, 39.0) + sd);
     if (w.y > 0.4 && w.y < 2.0) {
-      float row = floor((w.y - 0.4) / 0.4), sh = fract((w.y - 0.4) / 0.4);
-      float px = w.x / (0.22 + 0.1 * wh(vec2(row, 1.0) + sd)) + row * 0.43;
-      float pid = wh(vec2(floor(px), row) + sd);
-      float cx = fract(px) - 0.5;
+      float row = floor((w.y - 0.4) / rp), sh = fract((w.y - 0.4) / rp);
+      vec3 crust = mix(vec3(0.72, 0.48, 0.22), vec3(0.45, 0.25, 0.1), wh(vec2(ui, row + 41.0) + sd));
       if (sh < 0.06) col = vec3(0.3, 0.2, 0.12);
-      else if (pid < 0.14) col = vec3(0.4, 0.29, 0.18) * mix(1.0, 0.55, smoothstep(0.7, 1.0, sh));
-      else {
-        float hgt = 0.3 + 0.25 * pid;
-        float loaf = length(vec2(cx * (0.9 + 0.4 * pid), (sh - 0.06 - hgt * 0.5) / hgt * 0.5));
-        if (loaf < 0.42 + 0.06 * (wn(w * 40.0) - 0.5)) {
-          col = mix(vec3(0.72, 0.48, 0.22), vec3(0.45, 0.25, 0.1), wh(vec2(floor(px), row + 5.0) + sd));
-          col *= 0.8 + 0.35 * smoothstep(0.42, 0.0, loaf);
+      else if (kd < 0.4) {
+        float px = w.x / (0.2 + 0.12 * wh(vec2(row, ui) + sd)) + row * 0.43;
+        float pid = wh(vec2(floor(px), row) + sd);
+        float cx = fract(px) - 0.5;
+        if (pid < 0.14) col = vec3(0.4, 0.29, 0.18) * mix(1.0, 0.55, smoothstep(0.7, 1.0, sh));
+        else {
+          float hgt = 0.3 + 0.28 * pid;
+          float loaf = length(vec2(cx * (0.85 + 0.5 * pid), (sh - 0.06 - hgt * 0.5) / hgt * 0.5));
+          if (loaf < 0.42 + 0.06 * (wn(w * 40.0) - 0.5)) {
+            col = mix(crust, crust * vec3(0.8, 0.7, 0.6), fract(pid * 5.3));
+            col *= 0.8 + 0.35 * smoothstep(0.42, 0.0, loaf);
+            if (fract(pid * 9.7) < 0.4 && abs(fract(cx * 3.0 + 0.5) - 0.5) < 0.06) col *= 0.7; // scored tops
+          }
+        }
+      } else if (kd < 0.6) {
+        // baguettes standing in a wicker basket, leaning every which way
+        float bx = w.x / 0.065, bi = floor(bx);
+        float bl = wh(vec2(bi, row) + sd);
+        float lean = (bl - 0.5) * 0.5;
+        float cx = fract(bx + lean * sh * 3.0) - 0.5;
+        if (sh < 0.36) col = vec3(0.42, 0.3, 0.16) * (0.8 + 0.25 * step(0.5, fract(w.x / 0.03 + step(0.5, fract(sh * 12.0)) * 0.5)));
+        else if (bl > 0.15 && abs(cx) < 0.32 && sh < 0.62 + 0.36 * fract(bl * 7.0)) col = crust * (0.75 + 0.4 * cos(cx * 4.0));
+      } else if (kd < 0.8) {
+        // trays of small rolls, two to a row
+        float rx = w.x / 0.12 + 0.5 * mod(row, 2.0), ri = floor(rx);
+        float rr = wh(vec2(ri, row) + sd);
+        float d = length(vec2(fract(rx) - 0.5, (sh - 0.08) / 0.32 * 0.6));
+        if (sh < 0.1) col = vec3(0.55, 0.55, 0.53);
+        else if (rr > 0.1 && d < 0.4 && sh > 0.08) col = crust * (1.1 - 0.5 * d) * (0.85 + 0.3 * fract(rr * 3.1));
+      } else {
+        // boxed cakes and biscuit tins in pastel and dark colors, tied with ribbon
+        float bw = 0.24 + 0.14 * wh(vec2(row, ui + 3.0) + sd);
+        float bx = w.x / bw, bi = floor(bx), fx = fract(bx);
+        float bk = wh(vec2(bi, row) + sd);
+        float bh = 0.4 + 0.45 * fract(bk * 5.1);
+        if (bk > 0.12 && fx > 0.06 && fx < 0.94 && sh < bh) {
+          col = bk < 0.4 ? vec3(0.86, 0.72, 0.74) : bk < 0.6 ? vec3(0.78, 0.84, 0.86) : bk < 0.8 ? vec3(0.88, 0.85, 0.76) : vec3(0.22, 0.12, 0.1);
+          if (abs(fx - 0.5) < 0.03 || abs(sh - bh * 0.55) < 0.015) col = vec3(0.55, 0.1, 0.12);
+          col *= 0.85 + 0.15 * step(fx, 0.85);
         }
       }
     }
   } else if (sv < 4.5) {
     // gallery: warm white walls hung close with large canvases, a dark skirting and a track-light
     // rail, so the room reads as a gallery rather than a blank grey box
-    col = vec3(0.74, 0.73, 0.7);
+    col = vec3(0.68, 0.66, 0.62);
     float gp = 1.35;
     float pi = floor(w.x / gp);
     float pw = 0.34 + 0.26 * wh(vec2(pi, 2.0) + sd), ph = 0.32 + 0.34 * wh(vec2(pi, 4.0) + sd);
@@ -589,7 +626,7 @@ vec3 shopWallC(vec2 w, float sv, vec3 base, vec2 sd) {
       } else {
         pcol = mix(mix(c1, c2, smoothstep(0.35, 0.65, n)), c3 * 1.1, smoothstep(0.55, 0.75, wn(u * vec2(13.0, 9.0) + pi * 5.0)));
       }
-      col = (abs(pc.x) > pw - 0.035 || abs(pc.y) > ph - 0.035) ? vec3(0.08) : pcol * 0.8 + 0.04;
+      col = (abs(pc.x) > pw - 0.035 || abs(pc.y) > ph - 0.035) ? vec3(0.08) : pcol;
     }
     if (w.y < 0.1) col = vec3(0.16, 0.15, 0.14);
     if (abs(w.y - 2.55) < 0.025) col = vec3(0.12);
@@ -625,7 +662,7 @@ vec3 shopWallC(vec2 w, float sv, vec3 base, vec2 sd) {
     else if (w.y < 0.95) col = (fract(w.x / 0.15) < 0.06 || fract(w.y / 0.15) < 0.06) ? vec3(0.55, 0.55, 0.52) : vec3(0.78, 0.8, 0.78);
     else if (w.y < 1.0) col = vec3(0.9);
   }
-  float ds = (sv == 5.0 || sv == 6.0 || sv == 8.0 || sv > 9.5) ? 0.05 : (sv < 3.5 ? 0.09 : 0.14);
+  float ds = (sv == 5.0 || sv == 6.0 || sv == 8.0 || sv > 9.5) ? 0.05 : (sv < 3.5 ? 0.09 : (sv == 4.0 ? 0.32 : 0.14));
   col = mix(col, mix(base, vec3(0.3, 0.27, 0.24), 0.6), smoothstep(0.4 * ds, 1.3 * ds, bldShopFp));
   return col;
 }
@@ -769,7 +806,7 @@ const WINDOW_FRAG_MAIN = /* glsl */ `
   // a shop or lobby is far wider than one pane: the glass looks into a wide, deep room, so a
   // window seen at an angle shows floor, fittings and the far wall instead of a side wall up close
   if (shop || hall) {
-    float RW2 = max(RW, 7.5);
+    float RW2 = max(RW, hall ? 20.0 : 7.5);
     rx += (RW2 - RW) * (0.2 + 0.6 * wh(vec2(seed, 61.0)));
     RW = RW2;
   }
@@ -842,7 +879,7 @@ const WINDOW_FRAG_MAIN = /* glsl */ `
       }
     } else if (hall) {
       // lobby: stone wall, reception desk, a lit artwork panel
-      if (bw.y < 1.1 && abs(bw.x - RW * 0.5) < RW * 0.35) col = bw.y > 1.04 ? vec3(0.7, 0.68, 0.64) : vec3(0.12, 0.1, 0.09);
+      if (bw.y < 1.1 && abs(bw.x - RW * 0.5) < min(RW * 0.35, 2.8)) col = bw.y > 1.04 ? vec3(0.7, 0.68, 0.64) : vec3(0.12, 0.1, 0.09);
       else if (bw.y > 1.5 && bw.y < 2.6 && abs(bw.x - RW * 0.5) < 0.7) col = wallPalette(fract(seed * 0.71)) * 0.8;
       else if (q1 < 0.55 && bw.y < 2.3 && abs(fract(bw.x / 1.8) - 0.5) < 0.3) {
         // elevator bank: brushed steel doors with a center seam
@@ -872,7 +909,7 @@ const WINDOW_FRAG_MAIN = /* glsl */ `
     vec2 fl = H.xz;
     if (office) col = vec3(0.28, 0.29, 0.31);
     else if (hall || (shop && (sv == 5.0 || sv == 7.0))) col = vec3(0.52, 0.5, 0.47) * (0.85 + 0.3 * wh(floor(fl * 40.0))) * (fract(fl.x / 1.2) < 0.015 || fract(fl.y / 1.2) < 0.015 ? 0.6 : 1.0);
-    else if (shop) col = sv == 4.0 || sv == 9.0 ? vec3(0.62, 0.6, 0.57) : sv == 10.0 ? vec3(0.78, 0.78, 0.76) : vec3(0.36, 0.24, 0.14) * (0.75 + 0.4 * wh(vec2(floor(fl.x / 0.16), floor(fl.y / 1.1 + floor(fl.x / 0.16) * 0.37))));
+    else if (shop) col = sv == 4.0 ? vec3(0.3, 0.29, 0.28) * (0.9 + 0.2 * wh(floor(fl * 0.8))) : sv == 9.0 ? vec3(0.46, 0.45, 0.42) : sv == 10.0 ? vec3(0.78, 0.78, 0.76) : vec3(0.36, 0.24, 0.14) * (0.75 + 0.4 * wh(vec2(floor(fl.x / 0.16), floor(fl.y / 1.1 + floor(fl.x / 0.16) * 0.37))));
     else {
       float plank = wh(vec2(floor(fl.x / 0.14), floor(fl.y / 1.2 + floor(fl.x / 0.14) * 0.37)));
       col = vec3(0.42, 0.27, 0.15) * (0.75 + 0.4 * plank);
@@ -964,7 +1001,7 @@ const WINDOW_FRAG_MAIN = /* glsl */ `
       float cx0 = q2 < 0.5 ? RW * 0.08 : RW * 0.52, cx1 = cx0 + RW * 0.4;
       if (Cp.x > cx0 && Cp.x < cx1 && Cp.y < 1.25) {
         if (Cp.y < 0.96) { col = mix(vec3(0.16, 0.1, 0.06), wallC * 0.6, step(0.5, q3)) * (0.85 + 0.15 * step(0.5, fract(Cp.x / 0.6))); H = Cp; t = tc; }
-        else if (Cp.y < 1.02) { col = vec3(0.7, 0.68, 0.64); H = Cp; t = tc; }
+        else if (Cp.y < 1.02) { col = (q1 < 0.5 ? vec3(0.42, 0.38, 0.33) : vec3(0.3, 0.2, 0.12)) * (Cp.y < 0.975 ? 0.6 : 1.0); H = Cp; t = tc; }
         else if (abs(Cp.x - cx0 - 0.5) < 0.18) { col = vec3(0.08); H = Cp; t = tc; if (lit) col += lampC * 0.15; }
       }
     }
@@ -1217,11 +1254,10 @@ const WINDOW_FRAG_MAIN = /* glsl */ `
     refl = mix(refl, uGroundRefl, smoothstep(0.3, -0.4, hgt));
   }
   if (R.y < 0.0) refl = mix(refl, uGroundRefl, smoothstep(0.0, -0.25, R.y));
-  // the near curb: street trees and parked cars stand between the glass and the street a few metres
-  // out, nearer than the far wall, so they cover it in the reflection (dark trunks and canopy against
-  // the sky, car bodies low in the shop glass). The slots are hashed in world space along the street,
-  // so neighboring windows agree; once a trunk or a car spans only a few pixels of the reflection it
-  // resolves to its average coverage
+  // the near curb: street trees stand between the glass and the street a few metres out, nearer than
+  // the far wall, so they cover it in the reflection (dark trunks and canopy against the sky). The
+  // slots are hashed in world space along the street, so neighboring windows agree; once a trunk
+  // spans only a few pixels of the reflection it resolves to its average coverage
   if (!office) {
     vec2 Nh = normalize(N.xz + vec2(1e-5));
     vec2 Rh = R.xz / hl;
@@ -1229,55 +1265,35 @@ const WINDOW_FRAG_MAIN = /* glsl */ `
     float cosR = max(dot(Rh, Nh), 0.08);
     float nearK = (1.0 - farN) * (solidSp > 0.5 ? 0.0 : 1.0);
     // downtown canyons have few street trees
-    float treeP = vWin2.x > 40.0 ? 0.22 : 0.68;
-    float Dc = 5.5 / cosR;
-    float hC = vWPos.y + tanUp * Dc;
-    if (nearK > 0.0 && hC > 0.0 && hC < 1.5) {
-      float aC = dot(vWPos.xz + Rh * Dc, Th);
-      float cu = aC / 6.3, ci = floor(cu);
-      float cr = wh(vec2(ci, 41.0));
-      float hlC = 2.0 + 0.35 * fract(cr * 3.7);
-      float cx = abs((fract(cu) - 0.5) * 6.3 + (fract(cr * 9.1) - 0.5) * 0.8);
-      float aw = max(fwidth(aC), 1e-3);
-      float roof = 1.36 + 0.12 * fract(cr * 5.3);
-      float bodyT = 0.92 - 0.28 * smoothstep(hlC - 0.5, hlC, cx);
-      float cabW = hlC * 0.42 + (roof - hC) * 1.3;
-      bool wheel = hC < 0.34 && abs(cx - hlC * 0.66) < 0.32;
-      bool body = cx < hlC && hC > 0.22 && hC < bodyT;
-      bool cab = hC >= bodyT && hC < roof && cx < cabW;
-      float cov = cr < 0.6 && (wheel || body || cab) ? 1.0 : 0.0;
-      float k = smoothstep(0.5, 2.0, aw);
-      cov = mix(cov, 0.42 * smoothstep(0.1, 0.4, hC) * (1.0 - smoothstep(1.1, 1.45, hC)), k);
-      float cp = fract(cr * 13.7);
-      vec3 carC = cp < 0.22 ? vec3(0.78, 0.78, 0.76) : cp < 0.42 ? vec3(0.42, 0.43, 0.45) : cp < 0.58 ? vec3(0.05, 0.05, 0.055) : cp < 0.7 ? vec3(0.08, 0.13, 0.26) : cp < 0.8 ? vec3(0.45, 0.06, 0.05) : vec3(0.2, 0.2, 0.19);
-      vec3 cc = cab ? vec3(0.04, 0.045, 0.05) + uSkyHorizon * 0.16 : (wheel && !body ? vec3(0.02) : carC * (0.25 + 0.6 * uDayLight) + uSkyHorizon * 0.06 * smoothstep(0.5, 0.92, hC));
-      cc = mix(cc, vec3(0.14, 0.14, 0.15) * (0.3 + 0.7 * uDayLight), k);
-      refl = mix(refl, cc, cov * nearK);
-    }
-    float Dt = 3.8 / cosR;
+    float treeP = vWin2.x > 40.0 ? 0.0 : 0.66;
+    // the far curb's row first, then the near one in front of it
+    for (int li = 0; li < 2; li++) {
+    float Dt = (li == 0 ? 11.4 : 3.8) / cosR;
     float hT = vWPos.y + tanUp * Dt;
     if (nearK > 0.0 && hT > 0.0 && hT < 11.5) {
       float aT = dot(vWPos.xz + Rh * Dt, Th);
-      float tu = aT / 8.6, ti = floor(tu);
-      float tr = wh(vec2(ti, 43.0));
+      float tu = aT / 8.6 + float(li) * 0.37, ti = floor(tu);
+      float tr = wh(vec2(ti, 43.0 + float(li) * 5.0));
       if (tr < treeP) {
         float tx = (fract(tu) - 0.5) * 8.6 + (fract(tr * 7.9) - 0.5) * 2.4;
         float aw = max(fwidth(aT), 1e-3);
         float trunk = (1.0 - smoothstep(0.16 - aw, 0.16 + aw, abs(tx))) * (1.0 - smoothstep(3.0, 3.8, hT));
         float n = wn(vec2(aT, hT) * 1.6 + ti * 7.1);
         vec2 cq = vec2(tx / (2.4 + 0.8 * fract(tr * 3.3)), (hT - 6.4 - 1.2 * fract(tr * 5.1)) / 3.0);
-        float can = 1.0 - smoothstep(0.82, 1.02, length(cq) + 0.38 * (n - 0.5));
+        float can = 1.0 - smoothstep(0.82, 1.02, length(cq) + 0.3 * (n - 0.5));
         // sky shows through between the leaf clumps
         float gapK = smoothstep(0.06, 0.3, max(aw, fwidth(hT)));
-        can *= mix(smoothstep(0.3, 0.55, wn(vec2(aT, hT) * 4.4 + ti * 3.0)), 0.72, gapK);
+        can *= mix(smoothstep(0.32, 0.58, wn(vec2(aT, hT) * 9.0 + ti * 3.0) * 0.6 + wn(vec2(aT, hT) * 3.1 + ti) * 0.4), 0.62, gapK);
         float leafS = fract(tr * 11.3);
-        vec3 leafC = leafS < 0.3 ? vec3(0.34, 0.17, 0.05) : leafS < 0.55 ? vec3(0.38, 0.29, 0.07) : leafS < 0.72 ? vec3(0.3, 0.08, 0.04) : vec3(0.11, 0.15, 0.06);
-        leafC *= (0.22 + 0.55 * uDayLight) * (0.65 + 0.6 * n);
+        vec3 leafC = leafS < 0.3 ? vec3(0.3, 0.17, 0.07) : leafS < 0.55 ? vec3(0.32, 0.26, 0.09) : leafS < 0.72 ? vec3(0.26, 0.11, 0.07) : vec3(0.11, 0.14, 0.07);
+        // a canopy in the glass is mostly its shaded underside: dull, darker than the sky behind it
+        leafC = mix(vec3(dot(leafC, vec3(0.333))), leafC, 0.6) * (0.2 + 0.45 * uDayLight) * (0.7 + 0.5 * n);
         float k = smoothstep(1.0, 3.5, aw);
         float cov = mix(max(trunk, can), 0.3 * (1.0 - smoothstep(8.0, 10.5, hT)), k);
         vec3 tc = trunk > can ? vec3(0.05, 0.04, 0.035) * (0.4 + 0.6 * uDayLight) : leafC;
-        refl = mix(refl, mix(tc, leafC * 0.8, k), cov * nearK);
+        refl = mix(refl, mix(tc, leafC * 0.8, k), cov * nearK * (li == 0 ? 0.85 : 1.0));
       }
+    }
     }
   }
   float cosT = clamp(-dot(V, Np), 0.0, 1.0);
