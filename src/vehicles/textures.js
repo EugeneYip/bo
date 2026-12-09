@@ -575,17 +575,11 @@ export function lightsAtlas() {
     q.textAlign = 'center';
     q.textBaseline = 'middle';
     q.fillText('TAXI', x + w * 0.625, y + h * 0.54);
-    // bus destination sign (amber LED)
+    // bus destination sign: a dark LED panel here, the lit text comes from busSignTexture()
     g.fillStyle = '#0a0a0a';
     g.fillRect(x + w * 0.75, y, w * 0.25, h);
     q.fillStyle = '#000';
     q.fillRect(x + w * 0.75, y, w * 0.25, h);
-    q.fillStyle = '#ffb020';
-    q.font = `700 ${Math.round(h * 0.5)}px "Barlow Condensed", Arial, sans-serif`;
-    q.fillText('39  COPLEY SQ', x + w * 0.875, y + h * 0.52, w * 0.23);
-    g.fillStyle = '#3a2a08';
-    g.font = q.font;
-    g.fillText('39  COPLEY SQ', x + w * 0.875, y + h * 0.52, w * 0.23);
   }
   const map = new THREE.CanvasTexture(c);
   map.colorSpace = THREE.SRGBColorSpace;
@@ -593,6 +587,40 @@ export function lightsAtlas() {
   emissive.colorSpace = THREE.SRGBColorSpace;
   _lights = { map, emissive };
   return _lights;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Bus destination signs (invented routes): 8 rows of amber dot-matrix text, each bus shows the row
+// its instance seed picks, so two buses in one street never carry the same sign.
+export const BUS_SIGNS = [['12', 'COPLEY SQ'], ['27', 'FOREST HILLS'], ['64', 'KENMORE'], ['8', 'CITY POINT'], ['31', 'HARVARD'], ['45', 'PARK ST'], ['19', 'BACK BAY STA'], ['', 'NOT IN SERVICE']];
+let _signs = null;
+export function busSignTexture() {
+  if (_signs) return _signs;
+  const W = 384, R = 64, H = R * BUS_SIGNS.length;
+  const c = canvas(W, H), g = c.getContext('2d');
+  g.fillStyle = '#000';
+  g.fillRect(0, 0, W, H);
+  g.textBaseline = 'middle';
+  BUS_SIGNS.forEach(([num, dest], i) => {
+    const y = i * R + R * 0.54;
+    g.fillStyle = '#ffae1c';
+    g.font = '800 46px "Barlow Condensed", Arial, sans-serif';
+    if (num) {
+      g.textAlign = 'left';
+      g.fillText(num, 10, y, 70);
+    }
+    g.font = '700 36px "Barlow Condensed", Arial, sans-serif';
+    g.textAlign = num ? 'left' : 'center';
+    g.fillText(dest, num ? 88 : W / 2, y, num ? W - 98 : W - 20);
+  });
+  // dot matrix: dark gaps between the LED pixels
+  g.fillStyle = 'rgba(0,0,0,0.78)';
+  for (let x = 0; x < W; x += 3) g.fillRect(x, 0, 1, H);
+  for (let y = 0; y < H; y += 3) g.fillRect(0, y, W, 1);
+  _signs = new THREE.CanvasTexture(c);
+  _signs.colorSpace = THREE.SRGBColorSpace;
+  _signs.anisotropy = 4;
+  return _signs;
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -824,6 +852,18 @@ export function liveryTexture(spec, id, K = 1) {
       text(c.name, dm, 0.365, 0, c.main, { emM: 0.62, fitM: fit });
       text(c.line, dm, c.tall ? 0.198 : 0.285, 0, c.ink, { weight: 700, emM: 0.21, fitM: fit * 0.8 });
       band(0, d0 - 0.05, T.side - 0.02, 0.2, c.main, false);
+      // rear door decal (swatch strip, u 0.59-0.78): the name on a main-colour panel over the stripe
+      const rx = W * 0.59, rw = W * 0.19;
+      paint(c.main, false);
+      g.fillRect(rx, swY, rw, swH);
+      m.fillRect(rx, swY, rw, swH);
+      paint(c.stripe, false);
+      g.fillRect(rx, swY + swH * 0.8, rw, swH * 0.1);
+      g.fillStyle = c.ink === '#ffffff' ? '#ffffff' : '#f4f1ea';
+      g.font = `900 ${Math.round(swH * 0.42)}px "Barlow Condensed", "Arial Narrow", Arial, sans-serif`;
+      g.textAlign = 'center';
+      g.textBaseline = 'middle';
+      g.fillText(c.name, rx + rw / 2, swY + swH * 0.42, rw * 0.9);
     } else if (liv === 'duck') {
       band(0, L, T.rockerIn, 0.2, '#1b5fa8', false);
       band(0, L, 0.2, 0.235, '#ffffff', true);
@@ -891,10 +931,10 @@ export function blobTexture() {
       const u = Math.abs((x + 0.5) / S - 0.5) * 2, v = Math.abs((y + 0.5) / S - 0.5) * 2;
       const dx = Math.max(0, u - 0.55) / 0.45, dy = Math.max(0, v - 0.7) / 0.3;
       const r = Math.min(1, Math.sqrt(dx * dx + dy * dy));
-      let a = Math.pow(1 - r, 1.6) * 0.85;
+      let a = Math.pow(1 - r, 1.3) * 0.92;
       // tyre contact pads (wheel track ~0.7 of the blob half-width, axles ~0.53 of its half-length)
       const wx = u - 0.7, wy = v - 0.53;
-      a = Math.min(1, a + 0.55 * Math.exp(-(wx * wx) / 0.006 - (wy * wy) / 0.02));
+      a = Math.min(1, a + 0.8 * Math.exp(-(wx * wx) / 0.009 - (wy * wy) / 0.03));
       const i = (y * S + x) * 4;
       img.data[i] = img.data[i + 1] = img.data[i + 2] = 0;
       img.data[i + 3] = Math.round(a * 255);

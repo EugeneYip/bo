@@ -320,7 +320,7 @@ export function createTraffic(ctx, vs) {
     const lat = (car.x - _pk.x) * rx + (car.z - _pk.z) * rz;
     if (Math.abs(lat) < 1.5 || Math.abs(lat) > 5.5) return;
     // the move is spread over distance, not time: the nose never turns more than ~7 deg off the lane
-    const lcDist = clamp(Math.abs(lat) * 1.5 / 0.12, 26, 60);
+    const lcDist = clamp(Math.abs(lat) * 1.5 / 0.08, 36, 80);
     if (nl.len - s < lcDist + 12) return;
     if (lens.on && lensFoot(_pk.x, _pk.z, half)) return;
     car.seg = makeSeg(nl);
@@ -399,7 +399,7 @@ export function createTraffic(ctx, vs) {
     let yawT = Math.atan2(-hx, -hz);
     // heading follows the lateral drift (a lane change turns the nose, it does not slide sideways)
     if (dt && car.v > 1) {
-      const lr = clamp((car.lat - lat0) / dt, -0.13 * car.v, 0.13 * car.v), fx = hx / hl, fz = hz / hl;
+      const lr = clamp((car.lat - lat0) / dt, -0.09 * car.v, 0.09 * car.v), fx = hx / hl, fz = hz / hl;
       yawT = Math.atan2(-(fx * car.v + nx * lr), -(fz * car.v + nz * lr));
     }
     car.yaw = yawT;
@@ -792,7 +792,7 @@ export function createTraffic(ctx, vs) {
     if (car.v > 0.15) car.stopAt = -1;
     else if (!(car.stopAt >= 0)) car.stopAt = time;
     const eased = car.v <= 0.15 && car.stopAt >= 0 && time - car.stopAt > 1.2 && ((car.dayLamp ?? 0.5) * 9.73) % 1 < 0.45;
-    const brake = car.acc < -0.45 || (car.v < 1.2 && !eased) ? 1 : 0;
+    const brake = car.acc < -0.45 || (car.v < 1.2 && !eased) ? 0.7 + (((car.dayLamp ?? 0.5) * 7.31) % 1) * 0.55 : 0;
     const blinkOn = (time * 1.6 + car.blink) % 1 < 0.5;
     const ind = car.indicator && blinkOn ? car.indicator : 0;
     let misc = 0;

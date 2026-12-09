@@ -25,7 +25,7 @@ const notchBody = {
 };
 export const TYPES = {
   sedan: {
-    label: 'Commonwealth GT', kind: 'car', L: 4.82, wheelR: 0.345, wheelW: 0.24, track: 1.58, axles: [0.85, 3.79],
+    label: 'Commonwealth GT', kind: 'car', L: 4.82, wheelR: 0.345, wheelW: 0.24, track: 1.54, axles: [0.85, 3.79],
     body: sedanBody,
     cabin: { cowl: 1.52, wsTop: 2.2, roofEnd: 3.5, deck: 4.1 },
     windows: [{ d0: [1.8, 1.7], d1: [2.79, 2.78] }, { d0: [2.905, 2.895], d1: [3.8, 3.55] }],
@@ -37,7 +37,7 @@ export const TYPES = {
   },
   wagon: {
     // estate: the sedan's nose with a long flat roof run out to a near-vertical tailgate
-    label: 'Back Bay Estate', kind: 'car', L: 4.8, wheelR: 0.34, wheelW: 0.235, track: 1.58, axles: [0.92, 3.8],
+    label: 'Back Bay Estate', kind: 'car', L: 4.8, wheelR: 0.34, wheelW: 0.235, track: 1.545, axles: [0.92, 3.8],
     body: {
       top: [[0, 0.68], [0.06, 0.765], [0.3, 0.825], [0.8, 0.868], [1.52, 0.935], [2.2, 1.395], [2.5, 1.458], [3.6, 1.468], [4.42, 1.44], [4.6, 1.38], [4.7, 1.12], [4.8, 1.0]],
       belt: [[0, 0.66], [0.3, 0.802], [0.8, 0.848], [1.52, 0.912], [3.0, 0.97], [4.5, 1.005], [4.7, 0.99], [4.8, 0.95]],
@@ -75,7 +75,7 @@ export const TYPES = {
     phys: { mass: 1150, engine: 6400, top: 43, grip: 1.3, brake: 9500, steer: 0.66, drive: 'fwd', comY: 0.46, k: 36000, c: 2300, reverse: 9 },
   },
   suv: {
-    label: 'Berkshire Trail', kind: 'car', L: 4.78, wheelR: 0.37, wheelW: 0.255, track: 1.64, axles: [0.98, 3.83],
+    label: 'Berkshire Trail', kind: 'car', L: 4.78, wheelR: 0.37, wheelW: 0.255, track: 1.6, axles: [0.98, 3.83],
     body: {
       top: [[0, 0.9], [0.08, 0.99], [0.35, 1.06], [0.9, 1.12], [1.62, 1.18], [2.18, 1.66], [2.5, 1.735], [4.1, 1.725], [4.45, 1.69], [4.64, 1.31], [4.72, 1.2], [4.78, 1.1]],
       belt: [[0, 0.88], [0.35, 1.035], [0.9, 1.095], [1.62, 1.155], [3.0, 1.19], [4.45, 1.22], [4.66, 1.19], [4.78, 1.08]],
@@ -150,7 +150,7 @@ export const TYPES = {
     phys: { mass: 1650, engine: 11000, top: 56, grip: 1.38, brake: 13000, steer: 0.62, drive: 'rwd', comY: 0.47, k: 48000, c: 3100, reverse: 10 },
   },
   van: {
-    label: 'Parcel Box Truck', kind: 'truck', L: 6.6, wheelR: 0.4, wheelW: 0.25, track: 1.8, axles: [1.22, 4.9],
+    label: 'Parcel Box Truck', kind: 'truck', L: 6.6, wheelR: 0.4, wheelW: 0.25, track: 1.76, axles: [1.22, 4.9],
     body: {
       top: [[0, 1.02], [0.08, 1.14], [0.3, 1.24], [0.75, 1.31], [1.25, 2.1], [1.45, 2.22], [1.83, 2.24], [1.95, 2.95], [6.5, 2.97], [6.6, 2.92]],
       belt: [[0, 1.0], [0.3, 1.22], [0.75, 1.29], [1.83, 1.31], [1.95, 2.9], [6.5, 2.925], [6.6, 2.87]],
@@ -166,7 +166,7 @@ export const TYPES = {
     wheel: 'truck', grille: 'mesh', lightsStyle: 'square', livery: 'parcel',
     // fleet liveries (textures.js BOX_LIVERIES): each truck picks the one least seen nearby
     liveries: ['parcel', 'movers', 'bakery', 'linen'],
-    colors: [[0.95, 0.95, 0.94]], metallic: 0,
+    colors: [[0.95, 0.95, 0.94], [0.88, 0.85, 0.76], [0.7, 0.72, 0.74]], metallic: 0,
     phys: { mass: 4200, engine: 15000, top: 33, grip: 1.0, brake: 26000, steer: 0.55, drive: 'rwd', comY: 0.95, k: 110000, c: 8200, reverse: 7 },
   },
   bus: {
@@ -222,9 +222,9 @@ export const TYPE_IDS = Object.keys(TYPES);
  * some burgundy / green / beige, the occasional bright colour). [rgb, weight, metallic chance]
  */
 export const CITY_PALETTE = [
-  [[0.84, 0.85, 0.86], 7, 0.3], // white
-  [[0.93, 0.93, 0.91], 2, 0.0], // bright white
-  [[0.56, 0.58, 0.61], 8, 1.0], // silver
+  [[0.84, 0.85, 0.86], 5, 0.3], // white
+  [[0.93, 0.93, 0.91], 1, 0.0], // bright white
+  [[0.56, 0.58, 0.61], 7, 1.0], // silver
   [[0.42, 0.44, 0.47], 5, 1.0], // light grey metallic
   [[0.2, 0.21, 0.23], 8, 0.9], // dark grey
   [[0.035, 0.037, 0.042], 8, 0.6], // black

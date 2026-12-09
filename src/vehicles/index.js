@@ -42,7 +42,9 @@ export function createVehicles(ctx) {
   const q = ctx.quality.settings;
   const models = {};
   const liveryK = q.name === 'high' || q.name === 'ultra' ? 2 : 1;
-  for (const id of TYPE_IDS) models[id] = buildModel(id, TYPES[id], 1, liveryK);
+  // high tiers: cars get the finer close-range body (only the nearest few cars are ever at LOD0)
+  const bodyDetail = (id) => (liveryK > 1 && TYPES[id].kind === 'car' ? 2 : 1);
+  for (const id of TYPE_IDS) models[id] = buildModel(id, TYPES[id], bodyDetail(id), liveryK);
   const buildMs = performance.now() - t0;
 
   const mats = createVehicleMaterials(ctx);

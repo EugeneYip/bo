@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { detailAtlas, lightsAtlas, blobTexture, beamTexture, BOX_LIVERIES } from './textures.js';
+import { detailAtlas, lightsAtlas, blobTexture, beamTexture, busSignTexture, BUS_SIGNS, BOX_LIVERIES } from './textures.js';
 import { TYPES } from './specs.js';
 
 // Vehicle materials. Per-instance data arrives as InstancedBufferAttributes shared by every part of
@@ -48,44 +48,6 @@ function inject(shader, { vsHead = '', vsMain = '', fsHead = '', replace = [] })
 }
 
 
-// Shared art-directed city reflection: the sky colour above a crisp skyline of block silhouettes (two
-// rows, hashed per azimuth step), a bright haze at the horizon and the street below. w = edge softness.
-const VEH_CITY = `
-float vcHash(float n) { return fract(sin(n * 91.3458) * 47453.5453); }
-vec3 vehCity(vec3 R, float w, vec3 sky, vec3 hor, vec3 bld, vec3 gnd) {
-  float az = atan(R.z, R.x) * 0.15915494;
-  float y = R.y;
-  // footprint of one pixel in the reflected direction: on tight curves (roof edges, wheel arches,
-  // a car further off) one pixel spans several blocks or window rows, where the pattern only aliases
-  // into sparkle, so it fades to its average there (fract() hides the atan seam from the derivative)
-  float fa = min(fwidth(az), fwidth(fract(az + 0.5)));
-  float fy = fwidth(y);
-  w += fy * 0.75;
-  float blk = 1.0 - smoothstep(0.2, 0.6, fa * 47.0);
-  float winAA = (1.0 - smoothstep(0.15, 0.45, fa * 145.0)) * (1.0 - smoothstep(0.15, 0.45, fy * 17.0));
-  vec3 c = mix(hor, sky, smoothstep(0.0, 0.3, y));
-  // a street canyon: near facades rise well above the horizon (a flat hood mirrors a single
-  // direction, so low silhouettes never reach it), broken by cross-street gaps of open sky, each block
-  // its own shade with rows of windows catching the sky; distant towers fill some gaps
-  float f2 = floor(az * 47.0);
-  float h2 = mix(0.135, (0.12 + 0.3 * vcHash(f2 + 17.0)) * step(0.5, vcHash(f2 + 3.0)), blk);
-  float f1 = floor(az * 29.0);
-  // (tall enough that a bonnet seen from eye height, which mirrors 10-25 degrees up, mostly sees
-  // facades across the street rather than a flat pale sky)
-  float h1 = mix(0.39, (0.26 + 0.46 * vcHash(f1)) * step(0.2, vcHash(f1 + 41.0)), blk);
-  float b2 = 1.0 - smoothstep(h2 - w, h2 + w, y), b1 = 1.0 - smoothstep(h1 - w, h1 + w, y);
-  float win = smoothstep(0.35, 0.5, fract(y * 17.0)) * (1.0 - smoothstep(0.82, 0.95, fract(y * 17.0)));
-  win *= smoothstep(0.2, 0.32, fract(az * 29.0 * 5.0)) * (1.0 - smoothstep(0.7, 0.82, fract(az * 29.0 * 5.0)));
-  vec3 fac = bld * mix(1.0, 0.65 + 0.7 * vcHash(f1 + 9.0), blk);
-  fac = mix(fac, hor * 0.8, mix(0.42, win, winAA) * (1.0 - min(1.0, w * 12.0)) * 0.35);
-  c = mix(c, bld * mix(1.35, 1.1 + 0.5 * vcHash(f2 + 29.0), blk), b2 * 0.75);
-  c = mix(c, fac, b1);
-  // the street: a sharp dark edge at the horizon (the line a lacquered door is read by)
-  c = mix(c, gnd, 1.0 - smoothstep(-w - 0.004, 0.0, y));
-  return c;
-}
-`;
-
 export function createVehicleMaterials(ctx) {
   const qn = ctx.quality?.name;
   const detail = detailAtlas(qn === 'high' || qn === 'ultra' ? 2 : 1);
@@ -96,7 +58,7 @@ export function createVehicleMaterials(ctx) {
   // The clear coat samples the vehicles' own street probe (live sky + a skyline ring + dark ground),
   // so roofs, hoods and shoulders mirror a horizon line and building silhouettes instead of a flat
   // sky sheen; the base layer and diffuse fill keep using the atmosphere's scene.environment.
-  mats.ccEnv = { uCCEnv: { value: null }, uCCSky: { value: null }, uCCEnvOn: { value: 0 } };
+  mats.ccEnv = { uCCEnv: { value: null }, uCCSky: { value: null }, uCCEnvOn: { value: 0 }, uCCGain: { value: 2.4 }, uCCCon: { value: 0.5 } };
   // sky / horizon / ground colours of the live sky (fed each frame), shared by the coat and the glass
   mats.glassUniforms = {
     uGlassHor: { value: new THREE.Color(0.75, 0.8, 0.86) },
@@ -121,7 +83,7 @@ export function createVehicleMaterials(ctx) {
       inject(sh, {
         vsHead: PAINT_VS[0] + 'uniform float uLivInv;\n',
         vsMain: PAINT_VS[1],
-        fsHead: 'varying vec4 vPaint;\nvarying vec4 vMisc;\nuniform samplerCube uCCEnv;\nuniform samplerCube uCCSky;\nuniform float uCCEnvOn;\nuniform vec3 uGlassHor;\nuniform vec3 uGlassZen;\nuniform vec3 uGlassGnd;\n' + VEH_CITY,
+        fsHead: 'varying vec4 vPaint;\nvarying vec4 vMisc;\nuniform samplerCube uCCEnv;\nuniform samplerCube uCCSky;\nuniform float uCCEnvOn;\nuniform float uCCGain;\nuniform float uCCCon;\nuniform vec3 uGlassHor;\nuniform vec3 uGlassZen;\nuniform vec3 uGlassGnd;\n',
         replace: [
           // a multi-livery type stacks one texture cell per livery: pick this instance's cell
           ['vs', '#include <uv_vertex>', `#include <uv_vertex>
@@ -152,7 +114,10 @@ material.clearcoat *= mix(1.0, smoothstep(0.06, 0.4, max(sampledDiffuseColor.r, 
 material.clearcoatRoughness = clamp(material.clearcoatRoughness + dirtMask * 0.3 + pAge * 0.07, 0.0, 1.0);
 material.clearcoat *= 1.0 - pAge * 0.25;
 // art-directed coat: a little more facing reflectance than a bare 1.5 IOR so the sky reads on roofs
-material.clearcoatF0 = vec3(0.065);
+material.clearcoatF0 = vec3(0.07);
+// the grazing rise is held at 0.6: at eye height a bonnet keeps the body colour under the sky it
+// mirrors instead of turning into a grey-white sheet that no longer matches the doors
+material.clearcoatF90 = 0.6;
 #endif`],
           // sun glints: the base coat's broad lobe is mostly hidden under the clear coat (a wide white
           // smear reads as plastic); the clear coat keeps a tight, bright glint, capped below the
@@ -185,32 +150,21 @@ material.clearcoatF0 = vec3(0.065);
     vec3 ccR = reflect(-geometryViewDir, geometryClearcoatNormal);
     ccR = normalize(mix(ccR, geometryClearcoatNormal, pow4(material.clearcoatRoughness)));
     ccR = inverseTransformDirection(ccR, viewMatrix);
-    // the coat mirrors a clean city: the live sky above a crisp skyline of block silhouettes with a
-    // bright haze line at the horizon, and the street below (the street probe, desaturated and kept
-    // dark). Crisp edges and a horizon line read as lacquer; a blurred probe picture read as a decal.
+    // the coat mirrors the street probe: the real facades, trees, kerb and sky captured around the
+    // subject car, so doors carry a distorted street and a bonnet the canopy and sky above it. It is
+    // read at the level the pixel footprint needs (crisp on a flat door, pre-filtered on a tight
+    // radius or a far car, so it never sparkles) and never finer than the lacquer's own roughness.
     const vec3 CCL = vec3(0.2126, 0.7152, 0.0722);
-    float ccRo = material.clearcoatRoughness;
-    // both probes are read at a soft mip: at the coat's own roughness a small bright texel (the sun disk,
-    // a lit sign in the street probe) aliased into speckle on curved panels
-    vec3 ccSky = textureLod(uCCSky, envMapRotation * normalize(vec3(ccR.x, max(ccR.y, 0.38), ccR.z)), roughnessToMip(max(ccRo, 0.16))).rgb;
-    vec3 ccLoc = textureLod(uCCEnv, envMapRotation * vec3(ccR.x, min(ccR.y, -0.05), ccR.z), roughnessToMip(max(ccRo, 0.3))).rgb;
-    float ccLl = dot(ccLoc, CCL), ccHl = dot(uGlassHor, CCL);
-    ccSky *= min(1.0, ccHl * 1.25 / max(dot(ccSky, CCL), 1e-4));
-    vec3 ccGnd = mix(uGlassGnd, vec3(ccLl) * 0.7 + ccLoc * 0.3, 0.6);
-    ccGnd *= min(1.0, ccHl * 0.18 / max(dot(ccGnd, CCL), 1e-4));
-    vec3 ccHor = mix(uGlassHor, ccSky, 0.5) * 1.05;
-    vec3 ccBld = uGlassHor * vec3(0.3, 0.29, 0.28);
-    clearcoatRadiance = vehCity(ccR, 0.006 + ccRo * 0.45, ccSky, ccHor, ccBld, ccGnd) * envMapIntensity * 1.75;
-    // grounded in the street probe: deep in a shaded canyon the open-sky colours that feed the city
-    // above would outshine the shaded body (a liquid-chrome ghost car), so the reflection is held to
-    // a little above what the local probe actually sees around that direction
-    vec3 ccAmb = textureLod(uCCEnv, envMapRotation * ccR, roughnessToMip(0.75)).rgb;
-    float ccCap = (dot(ccAmb, CCL) * 2.2 + 0.003) * envMapIntensity * 1.75;
-    clearcoatRadiance *= min(1.0, ccCap / max(dot(clearcoatRadiance, CCL), 1e-4));
-    // at extreme grazing (a hood seen from eye height) the Fresnel rise would wash the whole panel
-    // out to the sky colour; held back there so the paint colour still carries the panel
-    float ccNV = clamp(dot(geometryClearcoatNormal, geometryViewDir), 0.0, 1.0);
-    clearcoatRadiance *= mix(0.38, 1.0, smoothstep(0.03, 0.32, ccNV));
+    vec3 ccW = envMapRotation * ccR;
+    float ccFp = max(length(dFdx(ccW)), length(dFdy(ccW)));
+    float ccLod = max(roughnessToMip(max(material.clearcoatRoughness, 0.03)), log2(max(ccFp, 1e-5) * 163.0) + 0.5);
+    vec3 ccLoc = textureLod(uCCEnv, ccW, ccLod).rgb;
+    // a little extra contrast around the probe's mid level: dark facades and canopies against the
+    // bright sky gaps are what read as lacquer
+    float ccLl = dot(ccLoc, CCL);
+    float ccMid = dot(textureLod(uCCEnv, ccW, roughnessToMip(0.85)).rgb, CCL);
+    ccLoc *= clamp(pow(max(ccLl, 1e-4) / max(ccMid, 1e-4), uCCCon), 0.45, 2.0);
+    clearcoatRadiance = ccLoc * uCCGain;
   } else
   #endif
   clearcoatRadiance *= gOcc;
@@ -226,26 +180,25 @@ material.clearcoatF0 = vec3(0.065);
   // ---- tinted glass with a Fresnel-driven opacity (reflective at grazing angles)
   // The env probe alone is too soft to read as glass from the chase camera, so a sky/horizon/ground
   // gradient (colours fed from the live sky each frame) is reflected on top with Schlick Fresnel.
-  mats.glass = new THREE.MeshStandardMaterial({ color: 0x0a0d10, roughness: 0.03, metalness: 0.0, transparent: true, opacity: 0.5, envMapIntensity: 1.6, side: THREE.DoubleSide });
+  mats.glass = new THREE.MeshStandardMaterial({ color: 0x0a0d10, roughness: 0.03, metalness: 0.0, transparent: true, opacity: 0.34, envMapIntensity: 1.2, side: THREE.DoubleSide });
   mats.glass.onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, mats.glassUniforms, mats.ccEnv);
     inject(sh, {
-      fsHead: 'uniform vec3 uGlassHor;\nuniform vec3 uGlassZen;\nuniform vec3 uGlassGnd;\nuniform samplerCube uCCEnv;\nuniform float uCCEnvOn;\n' + VEH_CITY,
+      fsHead: 'uniform vec3 uGlassHor;\nuniform vec3 uGlassZen;\nuniform vec3 uGlassGnd;\nuniform samplerCube uCCEnv;\nuniform float uCCEnvOn;\n',
       replace: [['fs', '#include <opaque_fragment>', `vec3 gN = normalize(normal), gV = normalize(vViewPosition);
 float gNdV = clamp(abs(dot(gN, gV)), 0.0, 1.0);
 float vfres = 0.1 + 0.9 * pow(1.0 - gNdV, 3.0);
 vec3 gR = inverseTransformDirection(reflect(-gV, gN * sign(dot(gN, gV) + 1e-4)), viewMatrix);
-// the same crisp skyline as the paint: windows show the sky, block silhouettes and a horizon line
-vec3 gRefl = vehCity(gR, 0.005, uGlassZen, uGlassHor * 1.05, uGlassHor * vec3(0.26, 0.25, 0.25), uGlassGnd);
+// the street probe, footprint-filtered like the paint (the analytic gradient is the fallback)
+vec3 gRefl = mix(uGlassGnd, uGlassHor, smoothstep(-0.05, 0.05, gR.y));
 #ifdef ENVMAP_TYPE_PMREM
-// (held to the street probe's brightness like the paint: no glowing windows in a shaded canyon)
 if (uCCEnvOn > 0.5) {
-  const vec3 GL3 = vec3(0.2126, 0.7152, 0.0722);
-  vec3 gAmb = textureLod(uCCEnv, envMapRotation * gR, roughnessToMip(0.75)).rgb;
-  gRefl *= min(1.0, (dot(gAmb, GL3) * 2.2 + 0.003) / max(dot(gRefl, GL3), 1e-4));
+  vec3 gW = envMapRotation * gR;
+  float gFp = max(length(dFdx(gW)), length(dFdy(gW)));
+  gRefl = textureLod(uCCEnv, gW, max(0.0, log2(max(gFp, 1e-5) * 163.0) + 0.5)).rgb * 1.2;
 }
 #endif
-outgoingLight += gRefl * (0.16 + 0.84 * vfres) * 0.9;
+outgoingLight += gRefl * (0.04 + 0.96 * vfres) * 0.9;
 gl_FragColor = vec4(outgoingLight, mix(diffuseColor.a, 0.98, vfres));`]],
     });
   };
@@ -293,11 +246,13 @@ if (uv.y > 1.5 && (mod(floor(aLight.w / 16.0), 2.0) > 0.5 || mod(floor(aLight.w 
 
   // ---- lamps: lens base colour + emissive pattern scaled per lamp type and instance state
   mats.lights = new THREE.MeshStandardMaterial({ map: la.map, emissiveMap: la.emissive, emissive: 0xffffff, roughness: 0.06, metalness: 0.0, envMapIntensity: 1.2 });
+  const signTex = busSignTexture();
   mats.lights.onBeforeCompile = (sh) => {
+    sh.uniforms.uSignTex = { value: signTex };
     inject(sh, {
-      vsHead: 'attribute vec4 aLight;\nattribute vec4 aMisc;\nvarying vec4 vLight;\nvarying float vSideX;\nvarying float vFade;\n',
-      vsMain: 'vLight = aLight;\nvSideX = position.x;\nvFade = aMisc.z;\n',
-      fsHead: 'varying vec4 vLight;\nvarying float vSideX;\nvarying float vFade;\n',
+      vsHead: 'attribute vec4 aLight;\nattribute vec4 aMisc;\nvarying vec4 vLight;\nvarying float vSideX;\nvarying float vFade;\nflat varying float vSeed;\n',
+      vsMain: 'vLight = aLight;\nvSideX = position.x;\nvFade = aMisc.z;\nvSeed = mod(aMisc.w, 1000.0);\n',
+      fsHead: `varying vec4 vLight;\nvarying float vSideX;\nvarying float vFade;\nflat varying float vSeed;\nuniform sampler2D uSignTex;\n#define SIGN_ROWS ${BUS_SIGNS.length}.0\n`,
       replace: [['fs', '#include <clipping_planes_fragment>', `#include <clipping_planes_fragment>
 if (vFade > 0.001 && fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) < vFade) discard;`], ['fs', '#include <emissivemap_fragment>', `#include <emissivemap_fragment>
 {
@@ -331,6 +286,12 @@ if (vFade > 0.001 && fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.067110
   if (off > 0.5 && band > 0.5 && band < 6.5 && band != 2.0 && band != 6.0) k = 0.0;
   if (off > 0.5 && band < 0.5) k = 0.0;
   totalEmissiveRadiance *= k;
+  // bus destination sign: the row this bus's seed picks from the sign atlas
+  if (band > 6.5 && lu >= 0.75) {
+    float sf = clamp(fract((1.0 - vEmissiveMapUv.y) * 8.0), 0.01, 0.99);
+    float row = mod(floor(vSeed * 0.37), SIGN_ROWS);
+    totalEmissiveRadiance = emissive * texture2D(uSignTex, vec2((lu - 0.75) * 4.0, 1.0 - (row + sf) / SIGN_ROWS)).rgb * 2.6 * (1.0 - off);
+  }
   // red lamps: the lens itself glows faintly around the bulb cores (ribs / reflector cups read lit)
   if (band > 2.5 && band < 4.5) {
     float lensK = band < 3.5 ? (off > 0.5 ? 0.0 : tl * 0.4 + brake * 0.75) : brake * 0.8;
