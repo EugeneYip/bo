@@ -64,12 +64,14 @@ export function createFacadeMaterial(arrays, shared, { lod1 = false } = {}) {
     s.uniforms.uWet = shared.uWet;
     s.uniforms.uBounce = shared.uBounce;
     s.uniforms.uStreetGlow = shared.uStreetGlow;
+    s.uniforms.uNight = shared.uNight;
+    s.uniforms.uSkyHorizon = shared.uSkyHorizon;
     s.vertexShader = s.vertexShader
       .replace(
         '#include <common>',
         `#include <common>
 attribute vec4 aMat;
-uniform float uScale[19];
+uniform float uScale[20];
 varying vec2 vTexUv;
 varying vec2 vUvM;
 flat varying float vLayer;
@@ -102,6 +104,8 @@ uniform highp sampler2DArray uProcB;
 uniform float uWet;
 uniform vec3 uBounce;
 uniform vec3 uStreetGlow;
+uniform float uNight;
+uniform vec3 uSkyHorizon;
 varying vec2 vTexUv;
 varying vec2 vUvM;
 flat varying float vLayer;
@@ -129,7 +133,7 @@ mat3 bTangentFrame(vec3 eye_pos, vec3 surf_norm, vec2 uv) {
         '#include <map_fragment>',
         `// per-building identity from the vertex tint (drives brick scale, mortar tone and weathering)
 float bId = fract(sin(dot(vColor.rgb, vec3(12.9898, 78.233, 37.719))) * 43758.5453);
-bool brickL = vLayer < 0.5 || vLayer > 15.5;
+bool brickL = vLayer < 0.5 || (vLayer > 15.5 && vLayer < 18.5);
 // brick: every building gets its own brick size and coursing offset, so neighbors never line up
 vec2 tUv = brickL ? vTexUv * (0.84 + 0.32 * fract(bId * 3.71)) + vec2(fract(bId * 11.3), 0.0) : vTexUv;
 // brick keeps a slight negative LOD bias (crisp at street level); the rough stone scans get a
@@ -138,7 +142,8 @@ bool roughStone = vLayer > 0.5 && vLayer < 2.5;
 float gK = brickL ? 0.85 : (roughStone ? 1.6 : 1.0);
 vec2 bdx = dFdx(tUv) * gK, bdy = dFdy(tUv) * gK;
 vec4 texA, texB;
-bool photoL = vLayer < 3.5 || vLayer > 15.5;
+bool photoL = vLayer < 3.5 || (vLayer > 15.5 && vLayer < 18.5);
+float procL = vLayer < 15.5 ? vLayer - 4.0 : vLayer - 7.0;
 float pl = vLayer > 15.5 ? vLayer - 12.0 : vLayer;
 if (photoL) {
   texA = textureGrad(uPhotoA, vec3(tUv, pl), bdx, bdy);
@@ -150,8 +155,8 @@ if (photoL) {
     texA = mix(texA, texA2, tb);
   }
 } else {
-  texA = textureGrad(uProcA, vec3(vTexUv, vLayer - 4.0), bdx, bdy);
-  texB = textureGrad(uProcB, vec3(vTexUv, vLayer - 4.0), bdx, bdy);
+  texA = textureGrad(uProcA, vec3(vTexUv, procL), bdx, bdy);
+  texB = textureGrad(uProcB, vec3(vTexUv, procL), bdx, bdy);
 }
 vec3 alb = texA.rgb;
 if (roughStone) {
@@ -236,6 +241,7 @@ if (dripZ > 0.0) {
 }
 alb *= 1.0 - min(dirt, 0.8);
 alb *= 1.0 - uWet * 0.3;
+vec3 bldFarEm = vec3(0.0);
 #ifdef BLD_LOD1
 // far skyline: once real windows shrink under ~2 px they hand off to this filtered window grid,
 // so distant walls keep a window rhythm instead of reading as blank boxes (and never shimmer)
@@ -250,9 +256,21 @@ alb *= 1.0 - uWet * 0.3;
     float aay = fwidth(vWPos.y) / rowP, aax = fwidth(vUvM.x) / colP;
     float rowM = smoothstep(0.3 - aay, 0.3 + aay, ry) * smoothstep(0.82 + aay, 0.82 - aay, ry);
     float colM = smoothstep(0.24 - aax, 0.24 + aax, cx) * smoothstep(0.76 + aax, 0.76 - aax, cx);
+    float cellA = smoothstep(0.25, 0.5, max(aax, aay));
     rowM = mix(rowM, 0.52, smoothstep(0.25, 0.5, aay));
     colM = mix(colM, 0.52, smoothstep(0.25, 0.5, aax));
-    alb = mix(alb, vec3(0.045, 0.055, 0.07), rowM * colM * 0.9 * farW);
+    // each far window keeps its own state: dark room, a pane catching the sky, a drawn shade or a
+    // pale curtain; once windows shrink under a pixel the mix settles to its average tone
+    vec2 wid = vec2(floor(vUvM.x / colP), floor(vWPos.y / rowP));
+    float wv = bHash(wid + vec2(bId * 97.0, bId * 31.0));
+    vec3 wDark = vec3(0.045, 0.055, 0.07);
+    vec3 wc = wv < 0.5 ? wDark * (0.75 + 0.6 * fract(wv * 13.0)) : wv < 0.72 ? mix(wDark, uSkyHorizon * 0.32, 0.55) : wv < 0.88 ? vec3(0.21, 0.2, 0.17) : vec3(0.12, 0.1, 0.085);
+    vec3 wAvg = vec3(0.085, 0.09, 0.095) + uSkyHorizon * 0.04;
+    alb = mix(alb, mix(wc, wAvg, cellA), rowM * colM * 0.9 * farW);
+    // lit rooms at night
+    float wl = bHash(wid + vec2(bId * 53.0 + 7.0, 3.0));
+    float litF = mix(step(wl, 0.42 * uNight), 0.42 * uNight, cellA);
+    bldFarEm = vec3(1.0, 0.72, 0.42) * 0.55 * litF * rowM * colM * farW * smoothstep(0.2, 0.6, uNight);
   }
 }
 #endif
@@ -265,7 +283,7 @@ diffuseColor.rgb *= alb;`,
   // painted and timber trim keeps its hue when it saturates (cream, buff and colored paint used to
   // clip to the same flat white); masonry keeps the per-channel clamp its tints were tuned for
   vec3 dc = diffuseColor.rgb * 2.0;
-  bool paintL = abs(vLayer - 4.0) < 0.5 || abs(vLayer - 8.0) < 0.5 || abs(vLayer - 9.0) < 0.5 || abs(vLayer - 13.0) < 0.5;
+  bool paintL = abs(vLayer - 4.0) < 0.5 || abs(vLayer - 8.0) < 0.5 || abs(vLayer - 9.0) < 0.5 || abs(vLayer - 13.0) < 0.5 || vLayer > 18.5;
   diffuseColor.rgb = paintL ? dc * min(1.0, 0.82 / max(max(dc.r, dc.g), max(dc.b, 1e-4))) : min(dc, vec3(0.82));
 }`,
       )
@@ -310,6 +328,7 @@ roughnessFactor = mix(roughnessFactor, 0.14, uWet * 0.85);`,
   reflectedLight.directDiffuse *= mix(1.0, vMatP.z, 0.4);
   // recessed joints sit partly in the shadow of the brick arrises
   reflectedLight.directDiffuse *= 1.0 - 0.4 * bMortar;
+  reflectedLight.indirectDiffuse += bldFarEm;
 }`,
       );
   };
@@ -712,7 +731,7 @@ const WINDOW_FRAG_MAIN = /* glsl */ `
   bool lit = lr < uNight * litP;
   // by day almost every room is dark behind the reflection; only a few keep a lamp on
   if (office && q4 < 0.08 && rf < 0.5) lit = true;
-  if (!office && !shop && r3 > 0.95) lit = true;
+  if (!office && !shop && r3 > 0.92) lit = true;
   if (shop || resto) lit = uNight > 0.02 || q4 < 0.85;
   if (hall) lit = true; // lobbies stay lit around the clock
   // shop type: storefronts pass it in vWin2.w (1 + type, curtains are unused on shop glass)
@@ -952,7 +971,7 @@ const WINDOW_FRAG_MAIN = /* glsl */ `
   }
   // light: daylight falling off with depth + lamps
   float depthF = clamp(H.z / D, 0.0, 1.0);
-  vec3 dayL = vec3(1.0, 0.97, 0.93) * uDayLight * (shop ? 0.32 : (office ? 0.24 : 0.3)) * (1.0 - 0.7 * depthF);
+  vec3 dayL = vec3(1.0, 0.97, 0.93) * uDayLight * (shop ? 0.32 : (office ? 0.24 : 0.36)) * (1.0 - 0.7 * depthF);
   vec3 dl = lampP - H;
   float dist2 = dot(dl, dl);
   vec3 lampL = lampC * lampI * (0.2 + 1.1 / (1.0 + 0.35 * dist2));
@@ -986,19 +1005,34 @@ const WINDOW_FRAG_MAIN = /* glsl */ `
   // ---- curtains / blinds ----
   float cover = 0.0;
   vec3 curC = curtainPalette(r1);
-  float ctype = r2 < vWin2.w * 0.7 ? floor(r3 * 4.0) + 1.0 : 0.0;
+  // residential: drapes, roller shades, blinds, sheers, cafe curtains and drawn drapes, each at its
+  // own height; most windows on a street show some fabric, as they do
+  float ctype = r2 < vWin2.w * (office ? 0.7 : 0.9) ? floor(r3 * 6.0) + 1.0 : 0.0;
   // some floors share one tenant's window shades or blinds, each pulled to its own height
   if (!office && rf < 0.22 && r2 < 0.85) ctype = rf < 0.11 ? 2.0 : 3.0;
   if (office) ctype = r2 < 0.35 ? 3.0 : 0.0;
   if (shop || hall || resto) ctype = 0.0;
+  float fold = sin(wuv.x * 70.0 + r0 * 6.0);
+  float fa = clamp(fwidth(wuv.x * 70.0) * 0.6, 0.0, 1.0);
+  float foldS = 0.5 + 0.5 * mix(fold, 0.0, fa);
   if (ctype > 0.5 && ctype < 1.5) {
     float cw = 0.1 + 0.22 * r0;
     float dx = min(wuv.x, 1.0 - wuv.x);
-    float fold = sin(wuv.x * 70.0 + r0 * 6.0);
-    float fa = clamp(fwidth(wuv.x * 70.0) * 0.6, 0.0, 1.0);
-    if (dx < cw) cover = 0.92 - 0.25 * (0.5 + 0.5 * mix(fold, 0.0, fa));
+    // tied-back drapes: the panel narrows to its tie at mid-height
+    cw *= 1.0 - 0.45 * smoothstep(0.55, 0.35, abs(wuv.y - 0.45)) * step(0.5, fract(r0 * 7.0));
+    if (dx < cw) cover = 0.92 - 0.25 * foldS;
   } else if (ctype > 1.5 && ctype < 2.5) {
     if (wuv.y > 1.0 - (0.15 + 0.6 * r0)) cover = 0.96;
+    // the shade's bottom rail and pull
+    if (abs(wuv.y - (1.0 - (0.15 + 0.6 * r0))) < 0.012) cover = 1.0;
+    curC = r1 < 0.45 ? vec3(0.9, 0.86, 0.76) : r1 < 0.6 ? vec3(0.3, 0.32, 0.25) : curC;
+  } else if (ctype > 4.5 && ctype < 5.5) {
+    // cafe curtains across the lower sash
+    if (wuv.y < 0.42 + 0.08 * r0) cover = 0.9 - 0.2 * foldS;
+  } else if (ctype > 5.5) {
+    // drapes drawn closed, a narrow gap of room light between them
+    float gap = abs(wuv.x - 0.5 - 0.1 * (r0 - 0.5));
+    if (gap > 0.03 + 0.1 * r0) cover = 0.95 - 0.22 * foldS;
   } else if (ctype > 2.5 && ctype < 3.5) {
     float sy = wp.y / 0.03;
     float sa = clamp(fwidth(sy) * 1.5, 0.0, 1.0);
@@ -1009,10 +1043,11 @@ const WINDOW_FRAG_MAIN = /* glsl */ `
     curC = vec3(0.8, 0.79, 0.75);
   }
   curC = mix(vec3(dot(curC, vec3(0.33))), curC, 0.7); // muted fabrics
-  vec3 curL = curC * (vec3(1.0, 0.97, 0.92) * uDayLight * 0.3 + lampC * lampI * 0.55 + 0.006);
+  // fabric behind sunlit glass is lit through the window itself (and glows from a lamp behind it)
+  vec3 curL = curC * (vec3(1.0, 0.97, 0.92) * uDayLight * (0.36 + 0.12 * r0) + lampC * lampI * 0.55 + 0.006);
   // far windows (a few pixels wide) settle to an even dark room by day so interiors never read as
   // colored noise; curtains and blinds stay, so the grid keeps its window-to-window variety
-  vec3 farTone = (vec3(0.012, 0.013, 0.015) + vec3(0.025, 0.024, 0.022) * uDayLight) * (0.7 + 0.6 * r0);
+  vec3 farTone = (vec3(0.012, 0.013, 0.015) + vec3(0.025, 0.024, 0.022) * uDayLight) * (0.55 + 0.9 * r0);
   if (!(lit && uNight > 0.3)) room = mix(room, farTone, farN);
   vec3 interior = mix(room, curL, cover);
   // potted plants on some residential sills, standing just behind the glass
@@ -1032,15 +1067,20 @@ const WINDOW_FRAG_MAIN = /* glsl */ `
   interior /= 1.0 + 0.35 * max(interior.r, max(interior.g, interior.b)); // keep lit rooms from clipping to white
   // a shop seen from the bright street by day is a dim room behind the reflections
   // (lit lobbies too: a room lit at a few hundred lux reads dark against a sunlit street)
-  if (shop || hall) interior *= mix(shop ? 0.32 : 0.38, 1.0, smoothstep(0.1, 0.5, uNight));
+  if (shop || hall) interior *= mix(shop ? 0.36 : 0.44, 1.0, smoothstep(0.1, 0.5, uNight));
 
   // ---- glass reflection ----
   // per-pane normal jitter (old crown glass is wavy, curtain-wall panels are slightly out of plane)
   float paneId = office ? 0.0 : step(0.5, wuv.y);
   float j1 = wh(cid + sd + paneId * 13.1 + 21.7), j2 = wh(cid + sd + paneId * 7.3 + 33.1);
-  float jitter = (office ? 0.018 : 0.045) * (1.0 - farN);
-  vec3 Np = normalize(N + T * (j1 - 0.5) * jitter + vec3(0.0, (j2 - 0.5) * jitter, 0.0));
-  if (!office) Np = normalize(Np + T * sin(wp.y * 7.0 + j1 * 6.283) * 0.003);
+  // (shop and lobby plate glass is flat: a jittered or wavy normal there swept the reflected street
+  // into swirls at grazing angles). Old sashes also sit a little out of plumb window to window, so
+  // some catch the sky and others the darker wall across the street.
+  float cosV = clamp(-dot(V, N), 0.0, 1.0);
+  float jitter = (office ? 0.03 : (shop || hall || resto) ? 0.0 : 0.05) * (1.0 - farN);
+  float tiltW = (shop || hall || resto || office) ? 0.0 : (wh(cid + sd + 71.9) - 0.5) * 0.07 * (1.0 - 0.6 * farN);
+  vec3 Np = normalize(N + T * (j1 - 0.5) * jitter + vec3(0.0, (j2 - 0.5) * jitter + tiltW, 0.0));
+  if (!office && !shop && !hall && !resto) Np = normalize(Np + T * sin(wp.y * 7.0 + j1 * 6.283) * 0.0025 * smoothstep(0.35, 0.7, cosV) * (1.0 - farN));
   vec3 R = reflect(V, Np);
   float hl = length(R.xz) + 1e-4;
   float tanUp = R.y / hl;
@@ -1085,7 +1125,7 @@ const WINDOW_FRAG_MAIN = /* glsl */ `
         sf = mix(sf, hgt > 3.2 ? vec3(0.2, 0.17, 0.15) : vec3(0.09, 0.085, 0.085) + 0.04 * uDayLight, cBlur);
         b = mix(b, sf * (0.35 + 0.65 * uDayLight), 0.85 * (1.0 - farN) * (1.0 - smoothstep(0.5, 1.6, awH)));
       }
-      refl = mix(envC, b, smoothstep(Hop, Hop - 1.5, hgt) * 0.9);
+      refl = mix(envC, b, smoothstep(Hop + awH, Hop - 1.5 - awH, hgt) * 0.9);
     }
     // the street and sidewalk below
     refl = mix(refl, uGroundRefl, smoothstep(0.3, -0.4, hgt));
@@ -1108,18 +1148,18 @@ const WINDOW_FRAG_MAIN = /* glsl */ `
   float revealOcc = mix(0.55, 1.0, smoothstep(1.0, 0.82, wuv.y));
   Fr = min(1.0, Fr * 1.15);
   if (!office) {
-    Fr = min(Fr, 0.6);
+    Fr = min(Fr, shop || hall ? 0.48 : 0.6);
     // dust and wiping marks make the reflection uneven across a pane
     if (shop) Fr *= 0.85 + 0.3 * wn(wp * vec2(1.4, 0.9) + sd) * (1.0 - farN);
     float gv = wh(cid + sd + 63.1);
     gtint = gv < 0.25 ? vec3(0.9, 1.0, 0.95) : gv < 0.5 ? vec3(0.93, 0.97, 1.05) : gv < 0.62 ? vec3(1.05, 0.98, 0.88) : vec3(1.0);
-    refl *= 0.78 + 0.44 * wh(cid + sd + 67.7) * (1.0 - 0.5 * farN);
+    refl *= shop || hall ? 0.78 + 0.44 * wh(cid + sd + 67.7) : 0.55 + 0.8 * wh(cid + sd + 67.7) * (1.0 - 0.4 * farN);
   } else if (solidSp > 0.5) {
     // curtain walls catch a brighter sky higher up and the darker city lower down
     refl *= mix(0.78, 1.15, smoothstep(8.0, 140.0, vWPos.y));
   }
   // curtain-wall panels sit slightly out of plane: reflections vary panel to panel
-  if (office) refl *= 0.8 + 0.4 * j1;
+  if (office) refl *= 0.72 + 0.56 * j1 * (1.0 - 0.5 * farN);
   vec3 glass = interior * gtint * 0.85 * (1.0 - Fr) + refl * revealOcc * Fr * mix(vec3(1.0), gtint * 1.35, office ? 0.6 : 0.0);
   if (openW && wp.y < openY - 0.03) glass = interior; // open sash: no pane in front of the room
   vec3 mulC = frameC * (uSkyHorizon * 0.8 + vec3(0.3) * uDayLight);
@@ -1238,7 +1278,18 @@ export function createSignMaterial(atlas, shared, { lod1 = false } = {}) {
       .replace('#include <project_vertex>', `#include <project_vertex>\n${CELL_HIDE}`);
     s.fragmentShader = s.fragmentShader
       .replace('#include <common>', '#include <common>\nuniform float uSignGlow;\nvarying float vGlow;')
-      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += diffuseColor.rgb * (vGlow * uSignGlow + step(0.9, vGlow) * 0.18); // lit cabinets glow faintly by day too');
+      .replace(
+        '#include <emissivemap_fragment>',
+        `#include <emissivemap_fragment>
+totalEmissiveRadiance += diffuseColor.rgb * (vGlow * uSignGlow + step(0.9, vGlow) * 0.18); // lit cabinets glow faintly by day too
+// awning canvas (unlit): the underside reads as shaded cloth, darker toward the wall where the hem's
+// shadow and the frame close in, rather than the same flat color as the sunlit top
+if (vGlow < 0.05) {
+  vec3 wN = inverseTransformDirection(normal, viewMatrix);
+  float under = smoothstep(-0.05, -0.45, wN.y);
+  diffuseColor.rgb *= 1.0 - 0.5 * under;
+}`,
+      );
   };
   m.customProgramCacheKey = () => (lod1 ? 'bld-sign-1' : 'bld-sign-0');
   return m;

@@ -4,11 +4,11 @@ import { RNG } from '../../core/rng.js';
 // Canvas-generated signage atlas: shop fascia signs, blade (projecting) signs, awning fabrics and
 // lamp glow. All names are invented, Boston-flavored, generic — no real brands.
 //
-// Layout (2048 x 2816, scaled for low quality):
+// Layout (2048 x 3328, scaled for low quality):
 //   rows 0..9   : fascia signs 512x128 (4 per row)               -> 40 signs
 //   rows 10..11 : blade signs 256x256 at y=1280 (8 per row)       -> 16 signs
 //   row 12      : awning fabrics 256x256 at y=1792 (7) + lamp cell -> 7 awnings, 1 lamp
-//   y=2048..2816: letters-only cells 384x96 (5 per row)           -> raised letters, window gilding
+//   y=2048..3328: letters-only cells 512x128 (4 per row)          -> raised letters, window gilding
 
 const ITALIAN = [
   ['Caffè Lucia', 'ESPRESSO · PASTRY'],
@@ -152,12 +152,14 @@ function drawFascia(g, x, y, W, H, name, sub, scheme, k, mode = 'full') {
     g.globalAlpha = 1;
   } else if (mode === 'shadow') {
     // raised letters stand off the board: only their soft shadow is painted here
-    g.shadowColor = 'rgba(0,0,0,0.6)';
-    g.shadowBlur = size * 0.08;
-    g.shadowOffsetX = size * 0.03;
-    g.shadowOffsetY = size * 0.07;
-    g.fillStyle = 'rgba(0,0,0,0.35)';
-    g.fillText(main, W / 2 + size * 0.03, ty + size * 0.07);
+    // (a tight, close shadow: seen at a slant the letters' own parallax already shifts them off it,
+    // and a long painted offset doubles every letter)
+    g.shadowColor = 'rgba(0,0,0,0.5)';
+    g.shadowBlur = size * 0.06;
+    g.shadowOffsetX = 0;
+    g.shadowOffsetY = size * 0.02;
+    g.fillStyle = 'rgba(0,0,0,0.22)';
+    g.fillText(main, W / 2 + size * 0.012, ty + size * 0.03);
     g.shadowColor = 'transparent';
     g.shadowBlur = g.shadowOffsetX = g.shadowOffsetY = 0;
   } else {
@@ -409,8 +411,9 @@ function shopTypeOf(t) {
  * uv rects are [u0, v0, u1, v1] with v up (CanvasTexture flipY).
  */
 export function createSignAtlas(size = 2048, anisotropy = 8) {
-  // 2048 x 2816 layout: fascias, blades, awnings, then a band of letters-only cells
-  const AH = 2816;
+  // 2048 x 3328 layout: fascias, blades, awnings, then a band of letters-only cells at the fascias'
+  // own resolution (raised letters drawn at three-quarter scale read soft next to their board)
+  const AH = 3328;
   const c = document.createElement('canvas');
   c.width = size;
   c.height = Math.round((size * AH) / 2048);
@@ -431,12 +434,7 @@ export function createSignAtlas(size = 2048, anisotropy = 8) {
     // (painted boards alternate with raised lettering, so few signs read as a flat decal)
     const st = scheme[4] === 'gold' || scheme[4] === 'brass' ? 'raised' : scheme[4] === 'neon' ? 'lit' : scheme[4] === 'flat' ? ['lit', 'raised', 'raised'][i % 3] : i % 2 ? 'raised' : 'flat';
     drawFascia(g, x + 4, y + 4, 504, 120, name, sub, scheme, rng.next(), st === 'raised' ? 'shadow' : 'full');
-    const lx = (i % 5) * 384, ly = 2048 + Math.floor(i / 5) * 96;
-    g.save();
-    g.translate(lx + 3, ly + 3);
-    g.scale(0.75, 0.75);
-    drawFascia(g, 0, 0, 504, 120, name, sub, scheme, 0, 'letters');
-    g.restore();
+    drawFascia(g, x + 4, 2048 + y + 4, 504, 120, name, sub, scheme, 0, 'letters');
     const fgL = parseInt(scheme[1].slice(1, 3), 16) + parseInt(scheme[1].slice(3, 5), 16) + parseInt(scheme[1].slice(5, 7), 16);
     all.push({ theme, name, type: shopTypeOf(name + ' ' + sub), style: st, glass: fgL > 360 });
     themed[theme].push(i);
@@ -468,7 +466,7 @@ export function createSignAtlas(size = 2048, anisotropy = 8) {
     texture: tex,
     fascia: (i) => rect((i % 4) * 512, Math.floor(i / 4) * 128, 512, 128, 4),
     /** the sign's main line alone (transparent ground), aligned like the fascia rect */
-    letters: (i) => rect((i % 5) * 384, 2048 + Math.floor(i / 5) * 96, 384, 96, 3),
+    letters: (i) => rect((i % 4) * 512, 2048 + Math.floor(i / 4) * 128, 512, 128, 4),
     /** 'raised' | 'lit' | 'flat' */
     signStyle: (i) => (all[i] ? all[i].style : 'flat'),
     /** light letters that read when gilded onto shop glass */
