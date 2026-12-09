@@ -118,7 +118,7 @@ export function createTransit(ctx) {
   const names = [];
   for (const L of layouts) for (const st of L.stops) if (!names.includes(st.name)) names.push(st.name);
   const nameIndex = (n) => Math.max(0, names.indexOf(n));
-  const maps = layouts.map((L) => ({ title: `${L.line.branch} Branch · ${L.name}`, stops: L.stops.map((s) => s.name), portal: 'to Kenmore & Downtown (subway)' }));
+  const maps = layouts.map((L) => ({ title: `${L.line.branch} Branch · ${L.name}`, stops: [...new Set([...L.routes.out.stops.map((x) => x.stop.name), ...L.stops.map((s) => s.name)])], portal: 'to Kenmore & Downtown (subway)' }));
   const lrvAtlas = makeLrvAtlas(dests.slice(0, DEST_ROWS), numbers);
   const signAtlas = makeSignAtlas(names.length ? names : ['Station'], maps.length ? maps : [{ title: '', stops: [], portal: '' }]);
   const M = createTransitMaterials(ctx, { lrvAtlas, signAtlas: signAtlas.texture });
