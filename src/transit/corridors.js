@@ -24,6 +24,8 @@ export const TRAIN_LEN = LRV.pitch * (LRV.cars - 1) + LRV.carLen;
 export const PLATFORM_LEN = 52; // level part (a 45.6 m two-car train + stopping tolerance)
 export const PLAT_RAMP = 5; // 1:12 ramp at each platform end (onto the paved track crossing)
 export const RAMP_LEN = 82; // portal mouth -> ramp top (rail back at street level)
+export const RAMP_MIN = 44; // shortest ramp a layout corridor may get (where lanes cross nearer the portal)
+export const TROUGH_HALF = 3.9; // trough parapet outer face incl. coping, |lat| (track.js WALL_OUT + coping)
 export const TUNNEL_LEN = 125; // tunnel box behind the mouth (spawn / despawn happen deep inside)
 export const XOVER_LEN = 26; // crossover between the two tracks (cosine S-curve)
 export const TAPER = 15; // track spread around an island platform (cosine S-curve)
@@ -93,7 +95,7 @@ export function resolveTramways(world) {
     if (pub) {
       const tw = pub.find((t) => t && (t.line === line.id || t.branch === line.id || t.id === line.id || t.name === line.road || t.name === line.id));
       if (tw && tw.pts && tw.pts.length >= 2 && (Array.isArray(tw.beds) || tw.bedY != null)) {
-        const corr = layoutCorridor(line, tw);
+        const corr = layoutCorridor(line, tw, g);
         if (corr) out.push(corr);
         continue;
       }
@@ -141,7 +143,7 @@ export function resolveTramways(world) {
 
 /** Smooth corner-free rail profile: tunnel level -> constant grade -> street level. */
 export function railProfile(sMouth, sTop, y1 = RAIL_TOP) {
-  const L = sTop - sMouth, Lt = 14;
+  const L = sTop - sMouth, Lt = Math.min(14, 0.2 * L);
   const y0 = TUNNEL_RAIL;
   const gr = (y1 - y0) / (L - Lt);
   return (s) => {
@@ -371,8 +373,66 @@ function portalArcs(tw, pts, c) {
   return out;
 }
 
+/**
+ * Road centreline continuing past a chain end (the portal side), edge by edge while each stays
+ * within 35 deg of straight on: [{ x, z }] ordered outward from the end (the end itself excluded).
+ */
+function roadBeyond(g, chainEdges, end, dirOut, maxLen) {
+  if (!g || !Array.isArray(g.nodes) || !Array.isArray(g.edges)) return [];
+  const used = new Set(chainEdges || []);
+  let node = null, bd = 4;
+  for (const n of g.nodes) {
+    const d = Math.hypot(n.x - end.x, n.z - end.z);
+    if (d < bd) [bd, node] = [d, n];
+  }
+  const out = [];
+  let acc = 0, dir = dirOut, prev = end;
+  const minCos = Math.cos((35 * Math.PI) / 180);
+  while (node && acc < maxLen) {
+    let pick = null, best = minCos;
+    for (const it of node.inc || []) {
+      const e = g.edges[it.edge];
+      if (!e || used.has(e.id) || !e.pts || e.pts.length < 2) continue;
+      const ep = e.a === node.id ? e.pts : e.pts.slice().reverse();
+      const q = ep.find((p) => Math.hypot(p.x - ep[0].x, p.z - ep[0].z) > 8) || ep[ep.length - 1];
+      const l = Math.hypot(q.x - ep[0].x, q.z - ep[0].z) || 1;
+      const cs = ((q.x - ep[0].x) * dir.x + (q.z - ep[0].z) * dir.z) / l;
+      if (cs > best) [best, pick] = [cs, { e, ep }];
+    }
+    if (!pick) break;
+    used.add(pick.e.id);
+    const ep = pick.ep;
+    for (let i = 1; i < ep.length && acc < maxLen; i++) {
+      acc += Math.hypot(ep[i].x - prev.x, ep[i].z - prev.z);
+      out.push({ x: ep[i].x, z: ep[i].z });
+      prev = ep[i];
+    }
+    const m = ep.length, l = Math.hypot(ep[m - 1].x - ep[m - 2].x, ep[m - 1].z - ep[m - 2].z) || 1;
+    dir = { x: (ep[m - 1].x - ep[m - 2].x) / l, z: (ep[m - 1].z - ep[m - 2].z) / l };
+    node = g.nodes[pick.e.a === node.id ? pick.e.b : pick.e.a];
+  }
+  return out;
+}
+
+/** Car lanes (edge lanes and junction connectors) with a point within r of (x, z), resampled <= 1.5 m. */
+function lanesNear(g, x, z, r) {
+  if (!g || !Array.isArray(g.lanes)) return [];
+  const out = [];
+  for (const ln of g.lanes) {
+    const P = ln && ln.pts;
+    if (!P || P.length < 2 || !P.some((p) => Math.hypot(p.x - x, p.z - z) < r)) continue;
+    const pts = [P[0]];
+    for (let i = 1; i < P.length; i++) {
+      const a = P[i - 1], b = P[i], n = Math.ceil(Math.hypot(b.x - a.x, b.z - a.z) / 1.5);
+      for (let k = 1; k <= n; k++) pts.push({ x: a.x + ((b.x - a.x) * k) / n, z: a.z + ((b.z - a.z) * k) / n });
+    }
+    out.push({ id: ln.id, half: (ln.width || 3.6) / 2, pts });
+  }
+  return out;
+}
+
 /** Corridor from one published tramway, oriented outbound (away from the portal / downtown). */
-function layoutCorridor(line, tw) {
+function layoutCorridor(line, tw, g) {
   let pts = tw.pts.map(P2);
   const len = cum(pts)[pts.length - 1];
   if (!(len > 60)) return null;
@@ -417,9 +477,20 @@ function layoutCorridor(line, tw) {
   stops.sort((a, b) => a.s0 - b.s0);
   beds.sort((a, b) => a[0] - b[0]);
   portals.sort((a, b) => a - b);
+  const portalS = portals.length && portals[0] < len * 0.5 ? portals[0] : null;
+  // at a portal end: the road the line continues under (the tunnel, and the trough where the
+  // reservation has no room for it, follow that street's centreline) and the car lanes around it
+  // (the open trough goes where no lane crosses)
+  let beyond = [], lanes = [];
+  if (portalS != null && portalS < 5) {
+    const a = pts[0], b = pts.find((p) => Math.hypot(p.x - a.x, p.z - a.z) > 8) || pts[1];
+    const l = Math.hypot(b.x - a.x, b.z - a.z) || 1;
+    beyond = roadBeyond(g, tw.edges, a, { x: (a.x - b.x) / l, z: (a.z - b.z) / l }, TUNNEL_LEN + RAMP_LEN + 40);
+    lanes = lanesNear(g, a.x, a.z, RAMP_LEN + 160);
+  }
   return {
     id: line.id, line, name: tw.name || line.road, pts, nodes: [], width: tw.width || 7.5, bedY: tw.bedY ?? 0.04,
-    trackOffset: tw.trackOffset || HALF, beds, stops, portalS: portals.length && portals[0] < len * 0.5 ? portals[0] : null,
+    trackOffset: tw.trackOffset || HALF, beds, stops, portalS, beyond, lanes,
     startKind: kind0, endKind: kind1, source: 'layout',
   };
 }
@@ -430,7 +501,7 @@ function layoutCorridor(line, tw) {
  * (x, z) -> road surface height puts the rails flush with the road across the junction boxes.
  */
 function layoutLineBed(corr, opts = {}) {
-  const sm = smooth(corr.pts, 40, 2);
+  const sm = smooth(corr.beyond && corr.beyond.length ? [...corr.beyond.slice().reverse(), ...corr.pts] : corr.pts, 40, 2);
   let c = cum(sm);
   const c0 = cum(corr.pts);
   const remap = (s) => {
@@ -441,11 +512,51 @@ function layoutLineBed(corr, opts = {}) {
   let beds = corr.beds.map(([a, b]) => [remap(a), remap(b)]);
   let stops0 = corr.stops.map((st) => ({ ...st, s0: remap(st.s0), s1: remap(st.s1) }));
   let sMouth = corr.portalS != null ? remap(corr.portalS) : null;
+  let sTop = null;
+  const trough = {};
   if (sMouth != null) {
     // the ramp ends clear of the first platform: where the layout put one within a ramp's length of
     // the portal end (B: Boston University East), the mouth moves back past the chain start
+    const sEndPortal = sMouth;
     const first = stops0.reduce((m, st) => (st.s1 > sMouth ? Math.min(m, st.s0) : m), Infinity);
     if (first < sMouth + RAMP_LEN + 4) sMouth = first - 4 - RAMP_LEN;
+    sTop = sMouth + RAMP_LEN;
+    // no car lane may cross the open trough (connectors across the median, lanes swinging in through
+    // a junction box): free runs of s where no lane centre comes within its half width of the
+    // parapet. The trough takes the longest free run that ends clear of the first platform (nearer
+    // the platform when about as long), RAMP_MIN..RAMP_LEN long; the tunnel may pass under anything.
+    if (corr.lanes && corr.lanes.length) {
+      const lo = Math.max(2, Math.floor(sEndPortal - (corr.beyond && corr.beyond.length ? TUNNEL_LEN : 0)));
+      const hi = Math.floor(Math.min(first - 4, sEndPortal + RAMP_LEN + 60));
+      if (hi - lo > RAMP_MIN) {
+        const blocked = new Uint8Array(hi - lo + 1);
+        for (const ln of corr.lanes) {
+          for (const p of ln.pts) {
+            const pr = project(sm, c, p.x, p.z);
+            if (pr.s < lo - 2 || pr.s > hi + 2 || Math.abs(pr.d) >= TROUGH_HALF + ln.half - 0.05) continue;
+            for (let k = Math.floor(pr.s - 1.5); k <= Math.ceil(pr.s + 1.5); k++) if (k >= lo && k <= hi) blocked[k - lo] = 1;
+          }
+        }
+        let best = null;
+        for (let k = 0; k <= hi - lo; ) {
+          if (blocked[k]) {
+            k++;
+            continue;
+          }
+          let e = k;
+          while (e + 1 <= hi - lo && !blocked[e + 1]) e++;
+          const run = { a: lo + k, b: lo + e };
+          const len = Math.min(RAMP_LEN, run.b - run.a), bl = best ? Math.min(RAMP_LEN, best.b - best.a) : -1;
+          if (len > bl + 4 || (len >= bl - 4 && run.b > best.b)) best = run;
+          k = e + 1;
+        }
+        if (best && best.b - best.a - 2 >= RAMP_MIN) {
+          sTop = best.b - 1;
+          sMouth = Math.max(best.a + 1, sTop - RAMP_LEN);
+        } else trough.lanesCross = true;
+      }
+    }
+    trough.ramp = Math.round(sTop - sMouth);
     // extend the centreline straight back into the tunnel
     const back = Math.max(0, TUNNEL_LEN + 10 - sMouth);
     if (back > 0) {
@@ -458,17 +569,18 @@ function layoutLineBed(corr, opts = {}) {
       pts = [...pre, ...sm];
       c = cum(pts);
       sMouth += shift;
+      sTop += shift;
       beds = beds.map(([p, q]) => [p + shift, q + shift]);
       stops0 = stops0.map((st) => ({ ...st, s0: st.s0 + shift, s1: st.s1 + shift }));
     }
-    beds = beds.filter((b) => b[1] > sMouth + RAMP_LEN + 5);
+    beds = beds.filter((b) => b[1] > sTop + 5);
     if (!beds.length) return null;
   }
   const length = c[c.length - 1];
   const HT = corr.trackOffset;
   const yBed = corr.bedY + RAIL_ON_BED;
-  const bed0 = Math.max(beds[0][0], sMouth != null ? sMouth + RAMP_LEN : -Infinity), bed1 = beds[beds.length - 1][1];
-  const sTop = sMouth != null ? sMouth + RAMP_LEN : bed0;
+  const bed0 = Math.max(beds[0][0], sMouth != null ? sTop : -Infinity), bed1 = beds[beds.length - 1][1];
+  if (sMouth == null) sTop = bed0;
   // road surface under the tracks (junction boxes): 1 m table, both tracks
   const gTab = new Float32Array(Math.ceil(length) + 2);
   if (opts.ground) {
@@ -580,7 +692,7 @@ function layoutLineBed(corr, opts = {}) {
   };
   return {
     id: corr.id, line: corr.line, name: corr.name, source: 'layout', width: corr.width, bedY: corr.bedY, trackOffset: HT,
-    pts, c, length, beds, sStart, sMouth, sTop, sSpawn: routeOut.s0, sGone: routeIn.s1, sEnd, rail, stops, xover, termStop: T, endKind,
+    pts, c, length, beds, sStart, sMouth, sTop, sSpawn: routeOut.s0, sGone: routeIn.s1, sEnd, rail, stops, xover, termStop: T, endKind, trough,
     junctions, spread, latA, latB, latX, latOut: latA, latIn, half, routes: { out: routeOut, in: routeIn }, P,
   };
 }

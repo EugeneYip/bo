@@ -11,8 +11,8 @@ import { smoothstep } from './path.js';
 //
 // Shared helpers (sweep / frames / sampling) are exported for catenary.js and stops.js.
 
-export const WALL_IN = 3.8; // trough / tunnel inner wall |lat|
-export const WALL_OUT = 4.1; // trough wall outer face |lat|
+export const WALL_IN = 3.55; // trough / tunnel inner wall |lat|
+export const WALL_OUT = 3.85; // trough wall outer face |lat| (+ 0.05 coping: corridors.js TROUGH_HALF)
 export const TUNNEL_CEIL = TUNNEL_RAIL + 4.75; // tunnel ceiling (portal lintel underside)
 export const PARAPET = 1.05; // trough parapet top above the street
 const RAIL_H = 0.159;

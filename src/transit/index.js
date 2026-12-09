@@ -92,6 +92,19 @@ export function createTransit(ctx) {
         conflicts.push({ line: L.id, at: [Math.round(p.x), Math.round(p.z)] });
         console.info(`[transit] line ${L.id}: something stands on the reservation near (${Math.round(p.x)}, ${Math.round(p.z)})`);
       }
+      // the portal trough (it may lie in the street the line continues under): trees standing in it,
+      // or no lane-free stretch long enough for it
+      if (L.sMouth != null) {
+        const veg = ctx.vegetation;
+        let tree = null;
+        for (let s = L.sMouth; s <= L.sTop && !tree && veg?.isTree; s += 2) {
+          const f = L.P(s, 0, {});
+          for (const lat of [-3.2, -1.6, 0, 1.6, 3.2]) if (veg.isTree(f.x - f.tz * lat, f.z + f.tx * lat, 0.7)) tree = [Math.round(f.x - f.tz * lat), Math.round(f.z + f.tx * lat)];
+        }
+        if (tree) conflicts.push({ line: L.id, at: tree, what: 'tree in the portal trough' });
+        if (L.trough?.lanesCross) conflicts.push({ line: L.id, at: null, what: 'car lanes cross the portal trough' });
+        for (const c of conflicts) if (c.what && c.line === L.id) console.info(`[transit] line ${L.id}: ${c.what}${c.at ? ` near (${c.at[0]}, ${c.at[1]})` : ''}`);
+      }
       layouts.push(L);
       continue;
     }
@@ -395,7 +408,7 @@ export function createTransit(ctx) {
     /** Camera { pos, target, fov } for a view.transit.cam spec (shot composition tools). */
     camFor: (cam) => camOf(cam),
     status() {
-      return { lines: layouts.map((L) => ({ id: L.id, source: L.source, stops: L.stops.map((s) => s.name), length: Math.round(L.sEnd - (L.sMouth ?? L.sStart)), portal: L.sMouth != null, terminal: !!L.termStop })), dropped, conflicts, trains: sim.trains.map((t) => ({ line: t.L.id, route: t.route.key, s: Math.round(t.s * 10) / 10, v: Math.round(t.v * 10) / 10, state: t.state, fade: t.fade })) };
+      return { lines: layouts.map((L) => ({ id: L.id, source: L.source, stops: L.stops.map((s) => s.name), length: Math.round(L.sEnd - (L.sMouth ?? L.sStart)), portal: L.sMouth != null, ramp: L.sMouth != null ? Math.round(L.sTop - L.sMouth) : null, terminal: !!L.termStop })), dropped, conflicts, trains: sim.trains.map((t) => ({ line: t.L.id, route: t.route.key, s: Math.round(t.s * 10) / 10, v: Math.round(t.v * 10) / 10, state: t.state, fade: t.fade })) };
     },
     fixedUpdate(dt) {
       sim.collectObstacles();

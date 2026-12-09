@@ -75,10 +75,14 @@ void tPortalDepth() {
     if ( !tOpening( p0.xz ) ) discard;
     // depth of the same view ray where it is still H above the street: in front of the street and
     // of anything painted on it (decals carry polygon offsets worth a few pixels of depth, so H
-    // grows with distance), behind everything standing above the opening. H shrinks with the
-    // distance travelled below the street, so the trough's own surfaces keep their true order.
-    float e = clamp( length( vTWorld - p0 ) / 200.0, 0.0, 1.0 );
-    float H = min( 0.1 + 0.0065 * length( p0 - cameraPosition ), 0.8 * cameraPosition.y ) * ( 1.0 - 0.9 * e );
+    // grows with distance), behind everything standing above the opening. H falls toward a floor
+    // just above the reservation bed with the distance travelled below the street, steeply over
+    // the first metres, so the trough's own surfaces (car body, rails, ballast) keep their true
+    // order by centimetres of depth instead of fighting over a fraction of a millimetre.
+    float dB = length( vTWorld - p0 );
+    float H0 = min( 0.1 + 0.0065 * length( p0 - cameraPosition ), 0.8 * cameraPosition.y );
+    float lo = min( 0.12, 0.5 * H0 );
+    float H = mix( H0, lo, 1.0 - exp( -dB / 6.0 ) ) * ( 1.0 - 0.5 * clamp( dB / 300.0, 0.0, 1.0 ) );
     vec3 pd = cameraPosition + rd * ( ( H - cameraPosition.y ) / rd.y );
     vec4 cl = uTProj * viewMatrix * vec4( pd, 1.0 );
     fd = clamp( 0.5 * cl.z / cl.w + 0.5, 0.0, 1.0 );
