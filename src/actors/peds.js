@@ -1996,7 +1996,7 @@ export async function createPeds(ctx) {
     // and off the line just past the player, where they would walk through his silhouette on screen
     if (CAM.on && CAM.hasP && Math.abs(p.x - CAM.px) + Math.abs(p.z - CAM.pz) < 12) {
       const sx = CAM.px - CAM.x, sz = CAM.pz - CAM.z, L = Math.hypot(sx, sz);
-      if (L > 0.8) for (const t of [1.2, 3.6, 6, 8.4]) consider(CAM.px + (sx / L) * t, CAM.pz + (sz / L) * t, 0, 0, (0.31 * (L + t)) / L + 0.42, 1.3, true);
+      if (L > 0.8) for (const t of [1.2, 3.4, 5.6]) consider(CAM.px + (sx / L) * t, CAM.pz + (sz / L) * t, 0, 0, (0.31 * (L + t)) / L + 0.42, 1.3, true);
     }
     // drift between lanes now and then so same-direction walkers never settle into a file
     p.laneT = (p.laneT ?? rng.float(2, 9)) - dt;
@@ -2281,17 +2281,17 @@ export async function createPeds(ctx) {
   const _cdir = new THREE.Vector3();
   const movable = (p) => !p.named && p.state !== 'sit' && p.state !== 'down' && p.state !== 'getup' && !(p.commute && (p.commute.ph === 1 || p.commute.ph === 2));
   /** Seen from the camera, nobody walks just past the player inside his silhouette (with the lens
-   *  at head height, a figure 2-9 m beyond him has its head beside his and reads as growing out of
-   *  his shoulder): from a meter before him to 9 m past him, a ped keeps off the camera->player ray
-   *  by both half-widths, scaled with depth. Returns the shortfall (m, < 0) and the side to step to,
-   *  or null when clear. */
+   *  at head height, a figure a few meters beyond him has its head beside his and reads as growing
+   *  out of his shoulder; further off it is small enough to read as passing behind): from a meter
+   *  before him to 5.5 m past him, a ped keeps off the camera->player ray by both half-widths,
+   *  scaled with depth. Returns the shortfall (m, < 0) and the side to step to, or null when clear. */
   function haloGap(x, z) {
     if (!CAM.on || !CAM.hasP) return null;
     const sx = CAM.px - CAM.x, sz = CAM.pz - CAM.z, L = Math.hypot(sx, sz);
     if (L < 0.8) return null;
     const ux = sx / L, uz = sz / L, dx = x - CAM.x, dz = z - CAM.z;
     const f = dx * ux + dz * uz;
-    if (f < L - 1 || f > L + 9) return null;
+    if (f < L - 1 || f > L + 5.5) return null;
     const l = dx * -uz + dz * ux;
     const gap = Math.abs(l) - ((0.31 * f) / L + 0.3);
     return gap < 0 ? { gap, rx: -uz * (l >= 0 ? 1 : -1), rz: ux * (l >= 0 ? 1 : -1) } : null;
