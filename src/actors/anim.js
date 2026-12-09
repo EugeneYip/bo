@@ -430,7 +430,7 @@ export function locomotion(pose, ar, st) {
       const s = (t - D) / (1 - D);
       const e = 0.5 - 0.5 * Math.cos(Math.PI * s);
       z = (0.5 - e) * D * S;
-      lift = Math.pow(Math.sin(Math.PI * Math.min(1, s * 1.08)), 1.1) * lerp(0.075, 0.155 + 0.025 * sprint, run) * H * smooth(0.3, 1.3, v);
+      lift = Math.pow(Math.sin(Math.PI * Math.min(1, s * 1.08)), 1.1) * lerp(0.075 * (style.lift || 1), 0.155 + 0.025 * sprint, run) * H * smooth(0.3, 1.3, v);
       pitch = lerp(-lerp(0.5, 0.9, run), lerp(0.22, 0.0, run), smooth(0.1, 0.85, s));
       toe = (1 - smooth(0, 0.35, s)) * 0.3;
     }
@@ -476,14 +476,18 @@ export function locomotion(pose, ar, st) {
   const amp = lerp(0.28, lerp(0.7, 1.05, sprint), run) * (style.swing || 1) * move;
   const cs = Math.cos(2 * Math.PI * phi);
   const armOut = lerp(0.1, 0.2, run) + (style.armOut || 0);
+  // a running arm pumps from the shoulder but never comes up past the chest in front (a wide
+  // swing style would otherwise lift the hand to the face) and stops short behind the hip
+  const fwdCap = lerp(1.5, 0.78, run), backCap = lerp(1.5, 0.98, run);
   for (const side of [-1, 1]) {
-    const sw = (side > 0 ? cs : -cs) * amp + 0.04 * move;
+    const sw0 = (side > 0 ? cs : -cs) * amp + 0.04 * move;
+    const sw = sw0 > 0 ? fwdCap * Math.tanh(sw0 / fwdCap) : -backCap * Math.tanh(-sw0 / backCap);
     // the forearm lags the upper arm a little (follow-through) and never locks straight
     const lag = Math.cos(2 * Math.PI * (phi - 0.07)) * (side > 0 ? 1 : -1);
     const walkFlex = 0.34 + 0.3 * Math.max(0, lag) * Math.min(1, amp * 2.5);
     // standing: soft elbows (never locked straight), hands a little forward of the thighs, the arm
     // on the standing-leg side held clear of the hip that pushes out under it
-    const flex = lerp(walkFlex, lerp(1.4, 1.55, sprint) + 0.25 * sw, run) * (style.elbow || 1) + idle * (0.16 + 0.05 * Math.sin(it * 0.9 + side) + 0.08 * Math.max(0, -ws * side));
+    const flex = lerp(walkFlex * (style.elbow || 1), Math.min(1.72, lerp(1.36, 1.48, sprint) + 0.22 * sw), run) + idle * (0.16 + 0.05 * Math.sin(it * 0.9 + side) + 0.08 * Math.max(0, -ws * side));
     const idleSw = idle * (0.035 + Math.sin(it * 0.8 + side) * 0.02);
     const shrug = lerp(0.02, 0.06, run) * move + 0.015 * c * move + 0.012 * breathe * idle;
     setArm(pose, side, sw + idleSw, armOut + idle * (0.01 + (style.idleOut || 0) + 0.05 * Math.max(0, ws * side)), flex, lerp(-0.32, 0.05, run), 0.14 + 0.06 * run, lerp(0.1, 0.6, run) + 0.15 * idle, shrug, 0.12 * idle);
