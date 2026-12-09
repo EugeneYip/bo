@@ -266,12 +266,14 @@ varying vec2 vAUv;
   }
   // pantograph (1 arms: scaled about the base, 2 head: translated), 3 parts that only the
   // pantograph section carries (centre bogie); aI0.w < 0 = section without pantograph
-  if ( aAnim.z > 0.5 ) {
+  if ( aAnim.z > 0.5 && aAnim.z < 3.5 ) {
     float h = aI0.w;
     if ( h < 0.0 ) transformed = vec3( 0.0, 1.0, -3.0 );
     else if ( aAnim.z < 1.5 ) transformed.y = ${PANTO_BASE.toFixed(3)} + ( transformed.y - ${PANTO_BASE.toFixed(3)} ) * ( h / ${PANTO_H0.toFixed(3)} );
     else if ( aAnim.z < 2.5 ) transformed.y += h - ${PANTO_H0.toFixed(3)};
   }
+  // the operator sits in the leading cab only
+  if ( aAnim.z > 3.5 && abs( aI1.x - 1.0 ) > 0.5 ) transformed = vec3( 0.0, 1.0, -3.0 );
   if ( aAnim.w > 0.5 ) {
     float bit = mod( floor( aI1.z / exp2( aAnim.w - 1.0 ) ), 2.0 );
     if ( bit < 0.5 ) transformed = vec3( 0.0, 1.0, -3.0 );
@@ -321,7 +323,8 @@ vec3 lGlow() {
   if ( gt < 4.5 ) {
     vec2 uv = vec2( ${ATLAS.destU0.toFixed(4)} + vAUv.x * ${ATLAS.destUW.toFixed(4)}, ${ATLAS.destV0.toFixed(4)} + ( ${(DEST_ROWS - 1).toFixed(1)} - vI1.y + vAUv.y ) * ${ATLAS.destVH.toFixed(5)} );
     float m = texture2D( uAtlas, uv ).r;
-    return vec3( 1.0, 0.5, 0.06 ) * ( m * 3.6 * lead + 0.012 );
+    // both cab ends show the destination (the rear one a little dimmer)
+    return vec3( 1.0, 0.5, 0.06 ) * ( m * ( 3.6 * lead + 2.6 * tail ) + 0.012 );
   }
   if ( gt < 5.5 ) return vec3( 3.0, 1.2, 0.15 ) * step( 0.05, vI0.y );
   if ( gt < 6.5 ) return vec3( 3.0, 1.2, 0.15 ) * step( 0.05, vI0.z );

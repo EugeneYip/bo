@@ -159,15 +159,50 @@ function buildShell(g, glass, { lod = 0 } = {}) {
     }
     g.quadN(A, B, C, D, n);
   }
-  // windscreen frame lines + wiper (LOD0)
+  // windscreen: black glazing frame (rubber gasket + bonded frit band), two-piece screen with a
+  // centre pillar, two pantograph wipers parked at the bottom (LOD0)
   if (lod === 0) {
-    g.color(col(0.03, 0.03, 0.03)).set('aMat', paintM(0.4, 0.1));
     const yA = 1.18, yB = 2.7;
     const fz = (y) => zf(y) - 0.012;
-    // wiper parked along the bottom of the screen
-    g.quadN([-0.9, yA + 0.03, fz(yA + 0.03)], [0.1, yA + 0.05, fz(yA + 0.05)], [0.1, yA + 0.075, fz(yA + 0.075)], [-0.9, yA + 0.055, fz(yA + 0.055)], [0, 0.3, -1]);
-    // centre pillar of the two-piece screen
-    g.quadN([-0.025, yA, fz(yA)], [0.025, yA, fz(yA)], [0.025, yB, fz(yB)], [-0.025, yB, fz(yB)], [0, 0.35, -1]);
+    const xw = (y) => PROF0[yIdx(y)] ? PROF0[yIdx(y)][0] * wF : 1.2;
+    const strip = (x0, x1, y0, y1, dz = 0) => g.quadN([x0, y0, fz(y0) - dz], [x1, y0, fz(y0) - dz], [x1, y1, fz(y1) - dz], [x0, y1, fz(y1) - dz], [0, 0.35, -1]);
+    g.color(col(0.025, 0.025, 0.028)).set('aMat', paintM(0.35, 0.05));
+    // frit band along the bottom and the top of the glass, gasket down both sides
+    strip(-xw(yA), xw(yA), yA, yA + 0.09);
+    strip(-xw(yB), xw(yB), yB - 0.12, yB);
+    for (const sx of [-1, 1]) {
+      const rows = [];
+      for (let i = yIdx(yA); i <= yIdx(yB); i++) rows.push(PROF0[i]);
+      for (let k = 0; k < rows.length - 1; k++) {
+        const [x0, y0] = rows[k], [x1, y1] = rows[k + 1];
+        const o0 = sx * x0 * wF, o1 = sx * x1 * wF, i0 = o0 - sx * 0.075, i1 = o1 - sx * 0.075;
+        const P = (x, y) => [x, y, fz(y)];
+        if (sx > 0) g.quadN(P(i0, y0), P(o0, y0), P(o1, y1), P(i1, y1), [0, 0.35, -1]);
+        else g.quadN(P(o0, y0), P(i0, y0), P(i1, y1), P(o1, y1), [0, 0.35, -1]);
+      }
+    }
+    strip(-0.035, 0.035, yA, yB);
+    // wipers: arm + blade from a spindle low on each half of the screen, parked leaning inboard
+    g.color(col(0.04, 0.04, 0.045)).set('aMat', paintM(0.5, 0.3));
+    for (const sx of [-1, 1]) {
+      const px = sx * 0.62, py = yA + 0.06;
+      g.cyl([px, py, fz(py) - 0.02], [px, py, fz(py) - 0.06], 0.03, 6); // spindle cap
+      const ang = sx > 0 ? 2.55 : 0.59; // parked: arm along the bottom of its half, tip inboard
+      const L = 0.62, tx = px + Math.cos(ang) * L, ty = py + Math.sin(ang) * L * 0.25 + 0.02;
+      g.cyl([px, py, fz(py) - 0.035], [tx, ty, fz(ty) - 0.035], 0.012, 4, false);
+      // blade
+      g.cyl([px + (tx - px) * 0.15, py + 0.012, fz(py) - 0.025], [tx + (tx - px) * 0.08, ty + 0.012, fz(ty) - 0.025], 0.009, 4, false);
+    }
+    // exterior mirror / camera arms at the upper cab corners
+    for (const sx of [-1, 1]) {
+      const y = 2.38, z = -10.55;
+      const xb = sx * 1.3;
+      g.color(col(0.06, 0.06, 0.065)).set('aMat', paintM(0.4, 0.3));
+      g.cyl([xb, y, z], [sx * 1.52, y + 0.05, z - 0.18], 0.022, 6);
+      g.box(Math.min(sx * 1.49, sx * 1.6), y - 0.17, z - 0.27, Math.max(sx * 1.49, sx * 1.6), y + 0.15, z - 0.15); // housing
+      g.color(col(0.25, 0.3, 0.32)).set('aMat', paintM(0.05, 0.9));
+      g.quadN([sx * 1.495, y - 0.15, z - 0.14], [sx * 1.595, y - 0.15, z - 0.14], [sx * 1.595, y + 0.13, z - 0.14], [sx * 1.495, y + 0.13, z - 0.14], [0, 0, 1]); // glass (rear face)
+    }
   }
   // headlights (glow 1), tail lights (glow 2), marker lights (glow 7), destination display (glow 4)
   const lamp = (x, y, w, h, glow, r = [0.12, 0]) => {
@@ -187,9 +222,16 @@ function buildShell(g, glass, { lod = 0 } = {}) {
     // uv 0..1 over the display (atlas row chosen per instance)
     g.quadN([0.62, y0, z0], [-0.62, y0, z0], [-0.62, y1, z1], [0.62, y1, z1], n, n, n, n, [[1, 0], [0, 0], [0, 1], [1, 1]].map(([u, v]) => [1 - u, v]));
   }
-  // coupler cover / anticlimber
-  g.color(col(0.1, 0.1, 0.11)).set('aMat', paintM(0.5, 0.3));
-  g.box(-0.7, 0.32, zf(0.45) - 0.06, 0.7, 0.52, zf(0.45) + 0.05);
+  // skirt, coupler cover and anticlimber
+  g.color(col(0.09, 0.095, 0.1)).set('aMat', paintM(0.55, 0.3));
+  const zs = zf(0.45);
+  g.box(-1.1, 0.24, zs - 0.03, 1.1, 0.34, zs + 0.06); // skirt lip
+  g.color(col(0.13, 0.135, 0.14)).set('aMat', paintM(0.45, 0.35));
+  g.box(-0.62, 0.36, zs - 0.11, 0.62, 0.6, zs + 0.02); // coupler cover
+  g.color(col(0.07, 0.07, 0.075)).set('aMat', paintM(0.5, 0.3));
+  for (const y of [0.4, 0.47, 0.54]) g.box(-0.58, y, zs - 0.125, 0.58, y + 0.025, zs - 0.105); // anticlimber ribs
+  g.color(col(0.85, 0.66, 0.05)).set('aMat', paintM(0.45, 0.2));
+  for (const sx of [-1, 1]) g.box(sx > 0 ? 0.74 : -1.02, 0.36, zs - 0.035, sx > 0 ? 1.02 : -0.74, 0.44, zs - 0.025); // reflective chevrons
 }
 
 function buildInterior(g) {
@@ -229,15 +271,53 @@ function buildInterior(g) {
   // sun visor and the driver's mirror housing
   g.color(col(0.08, 0.08, 0.09)).set('aMat', paintM(0.5, 0.1, 5));
   g.quadN([-1.1, 2.5, zf(2.5) + 0.1], [-0.2, 2.5, zf(2.5) + 0.1], [-0.2, 2.62, zf(2.62) + 0.15], [-1.1, 2.62, zf(2.62) + 0.15], [0, -1, 0]);
-  g.color(col(0.12, 0.13, 0.14)).set('aMat', paintM(0.45, 0.2));
-  g.box(-1.1, 0.4, -10.95, 1.1, 1.08, -10.3);
-  g.color(col(0.05, 0.05, 0.05)).set('aMat', paintM(0.3, 0.2));
-  g.quadN([-1.0, 1.08, -10.95], [1.0, 1.08, -10.95], [1.0, 1.15, -10.7], [-1.0, 1.15, -10.7], [0, 1, 0.2]);
-  g.color(col(0.2, 0.45, 0.6)).set('aMat', [0.3, 0, 0, 3]);
-  g.quadN([-0.35, 1.085, -10.9], [0.0, 1.085, -10.9], [0.0, 1.13, -10.72], [-0.35, 1.13, -10.72], [0, 1, 0.2]); // screens
-  g.color(col(0.1, 0.1, 0.11)).set('aMat', paintM(0.6, 0));
-  g.box(-0.35, 0.4, -10.25, 0.25, 0.85, -9.75); // driver seat base
-  g.box(-0.3, 0.85, -9.85, 0.2, 1.55, -9.72); // backrest
+  // driver's desk: lower body, sloped instrument panel with two displays, master controller on
+  // the left, a raised hood over the displays; driver's seat behind it
+  g.color(col(0.07, 0.075, 0.08)).set('aMat', paintM(0.55, 0.15, 5));
+  g.box(-1.1, FLOOR, -10.95, 1.1, 0.92, -10.45);
+  const dash = (x0, x1, yA, zA, yB, zB) => g.quadN([x0, yA, zA], [x1, yA, zA], [x1, yB, zB], [x0, yB, zB], [0, 0.85, 0.5]);
+  g.color(col(0.1, 0.105, 0.11)).set('aMat', paintM(0.6, 0.1, 5));
+  dash(-1.1, 1.1, 0.92, -10.45, 1.12, -10.9);
+  g.color(col(0.05, 0.05, 0.055)).set('aMat', paintM(0.4, 0.1, 5));
+  g.box(-0.55, 1.08, -10.92, 0.45, 1.2, -10.78); // display hood
+  g.color(col(0.25, 0.55, 0.75)).set('aMat', [0.3, 0, 0, 3]);
+  dash(-0.5, -0.06, 0.985, -10.6, 1.07, -10.77); // displays
+  g.color(col(0.35, 0.7, 0.4)).set('aMat', [0.3, 0, 0, 3]);
+  dash(0.0, 0.4, 0.985, -10.6, 1.07, -10.77);
+  g.color(col(0.12, 0.12, 0.13)).set('aMat', paintM(0.5, 0.4, 5));
+  g.box(-0.95, 0.92, -10.62, -0.7, 0.99, -10.42); // controller quadrant
+  g.cyl([-0.82, 0.99, -10.52], [-0.82, 1.1, -10.56], 0.014, 5);
+  g.color(col(0.75, 0.1, 0.08)).set('aMat', paintM(0.4, 0.1, 5));
+  g.cyl([-0.82, 1.1, -10.56], [-0.82, 1.13, -10.57], 0.028, 6); // knob
+  g.color(col(0.1, 0.1, 0.11)).set('aMat', paintM(0.6, 0, 5));
+  g.box(-0.35, 0.4, -10.25, 0.25, 0.72, -9.75); // driver seat base
+  g.box(-0.3, 0.72, -9.88, 0.2, 1.5, -9.74); // backrest
+  // the operator (drawn in the leading cab only: aAnim.z = 4)
+  {
+    g.set('aAnim', [0, 0, 4, 0]);
+    const x = -0.05, skin = col(0.78, 0.58, 0.44), shirt = col(0.14, 0.2, 0.32), trousers = col(0.08, 0.09, 0.12), hair = col(0.12, 0.09, 0.07);
+    g.set('aMat', paintM(0.85, 0, 5));
+    g.color(trousers);
+    for (const sx of [-1, 1]) {
+      g.box(x + sx * 0.11 - 0.075, 0.72, -10.4, x + sx * 0.11 + 0.075, 0.86, -9.9); // thighs
+      g.box(x + sx * 0.11 - 0.065, FLOOR, -10.5, x + sx * 0.11 + 0.065, 0.74, -10.36); // shins
+    }
+    g.color(shirt);
+    g.cyl([x, 0.8, -9.97], [x, 1.32, -10.02], [0.17, 0.2], 8, false); // torso
+    g.cyl([x, 1.32, -10.02], [x, 1.39, -10.02], [0.2, 0.08], 8, false); // shoulders
+    for (const sx of [-1, 1]) {
+      g.cyl([x + sx * 0.21, 1.3, -10.02], [x + sx * 0.22, 1.05, -10.2], [0.055, 0.047], 5, false); // upper arm
+      g.cyl([x + sx * 0.22, 1.05, -10.2], [x + sx * 0.18, 1.04, -10.5], [0.047, 0.04], 5, false); // forearm
+    }
+    g.color(skin);
+    for (const sx of [-1, 1]) g.cyl([x + sx * 0.18, 1.04, -10.5], [x + sx * 0.17, 1.03, -10.6], 0.04, 4, false);
+    g.cyl([x, 1.36, -10.03], [x, 1.45, -10.04], 0.05, 6, false);
+    g.cyl([x, 1.44, -10.05], [x, 1.54, -10.06], [0.075, 0.1], 8, false);
+    g.cyl([x, 1.54, -10.06], [x, 1.66, -10.06], [0.1, 0.035], 8, true);
+    g.color(hair);
+    g.cyl([x, 1.57, -10.04], [x, 1.68, -10.04], [0.106, 0.04], 8, true);
+    g.set('aAnim', NOANIM);
+  }
   // seats (pairs facing each other), stanchions, grab rails
   const seat = (x0, x1, z, facing) => {
     g.color(col(0.12, 0.33, 0.27)).set('aMat', paintM(0.9, 0, 5));
@@ -421,19 +501,21 @@ function buildRoof(g, lod) {
   const knee = [0, PANTO_BASE + PANTO_H0 * 0.55, z0 + 0.85];
   const head = [0, PANTO_BASE + PANTO_H0 - 0.08, z0 - 0.15];
   g.set('aAnim', [0, 0, 1, 0]);
-  g.color(col(0.55, 0.56, 0.57)).set('aMat', paintM(0.35, 0.85));
-  for (const x of [-0.18, 0.18]) g.cyl([x, hinge[1], hinge[2]], [x * 0.4, knee[1], knee[2]], 0.035, 8);
-  g.cyl([0, knee[1], knee[2]], [0, head[1], head[2]], 0.028, 8);
+  g.color(col(0.2, 0.21, 0.22)).set('aMat', paintM(0.45, 0.6));
+  for (const x of [-0.2, 0.2]) g.cyl([x, hinge[1], hinge[2]], [x * 0.4, knee[1], knee[2]], 0.05, 8);
+  g.cyl([0, knee[1], knee[2]], [0, head[1], head[2]], 0.04, 8);
+  for (const x of [-0.14, 0.14]) g.cyl([x * 1.4, hinge[1] + 0.02, hinge[2] + 0.2], [x * 0.5, knee[1] - 0.05, knee[2] - 0.08], 0.02, 5); // lower-arm brace
   if (lod === 0) g.cyl([0, PANTO_BASE + 0.05, z0 - 0.3], [0, knee[1] - 0.15, knee[2] - 0.1], 0.012, 5); // damper rod
   g.set('aAnim', [0, 0, 2, 0]);
-  g.color(col(0.55, 0.56, 0.57)).set('aMat', paintM(0.35, 0.85));
+  g.color(col(0.2, 0.21, 0.22)).set('aMat', paintM(0.45, 0.6));
   const yh = PANTO_BASE + PANTO_H0;
-  g.cyl([-0.55, yh - 0.08, z0 - 0.15], [0.55, yh - 0.08, z0 - 0.15], 0.02, 6);
+  g.cyl([-0.55, yh - 0.08, z0 - 0.15], [0.55, yh - 0.08, z0 - 0.15], 0.032, 6);
+  for (const sx of [-1, 1]) g.cyl([sx * 0.5, yh - 0.08, z0 - 0.15], [sx * 0.55, yh - 0.02, z0 - 0.15], 0.025, 5); // head springs
   for (const dz of [-0.13, 0.13]) {
     g.color(col(0.1, 0.1, 0.1)).set('aMat', paintM(0.6, 0.2));
     g.box(-0.62, yh - 0.03, z0 - 0.15 + dz - 0.025, 0.62, yh, z0 - 0.15 + dz + 0.025); // carbon strips
-    g.color(col(0.55, 0.56, 0.57)).set('aMat', paintM(0.35, 0.85));
-    for (const sx of [-1, 1]) g.cyl([sx * 0.62, yh - 0.015, z0 - 0.15 + dz], [sx * 0.85, yh - 0.2, z0 - 0.15 + dz], 0.015, 5); // horns
+    g.color(col(0.2, 0.21, 0.22)).set('aMat', paintM(0.45, 0.6));
+    for (const sx of [-1, 1]) g.cyl([sx * 0.62, yh - 0.015, z0 - 0.15 + dz], [sx * 0.85, yh - 0.2, z0 - 0.15 + dz], 0.022, 5); // horns
   }
   g.set('aAnim', NOANIM);
 }
@@ -469,13 +551,18 @@ export function buildLrvGeometry() {
     body0.set('aAnim', NOANIM).color(1, 1, 1).set('aMat', [0.35, 0.1, 4, 0]);
     const x = sx * 1.348;
     const za = -9.62, zb = -9.02;
-    const A = [x, 0.62, sx > 0 ? za : zb], B = [x, 0.62, sx > 0 ? zb : za], C = [x, 0.77, sx > 0 ? zb : za], D = [x, 0.77, sx > 0 ? za : zb];
+    // (u runs toward the viewer's right on each side: -z on the +x side, +z on the -x side)
+    const A = [x, 0.62, sx > 0 ? zb : za], B = [x, 0.62, sx > 0 ? za : zb], C = [x, 0.77, sx > 0 ? za : zb], D = [x, 0.77, sx > 0 ? zb : za];
     body0.quadN(A, B, C, D, [sx, 0, 0], [sx, 0, 0], [sx, 0, 0], [sx, 0, 0], [[0, 0], [1, 0], [1, 1], [0, 1]]);
     // side destination display above the first door (glow 8)
     body0.color(col(0.02, 0.02, 0.02)).set('aMat', [0.2, 0.1, 0, 8]);
-    const ya = 2.4, yb = 2.56, z0 = -7.9, z1 = -6.6;
-    const xs = sx * 1.326;
-    body0.quadN([xs, ya, sx > 0 ? z0 : z1], [xs, ya, sx > 0 ? z1 : z0], [xs, yb, sx > 0 ? z1 : z0], [xs, yb, sx > 0 ? z0 : z1], [sx, 0, 0], [sx, 0, 0], [sx, 0, 0], [sx, 0, 0], [[0, 0], [1, 0], [1, 1], [0, 1]]);
+    const ya = 2.355, yb = 2.615, z0 = -8.1, z1 = -5.95;
+    const xs = sx * 1.33;
+    body0.color(col(0.05, 0.05, 0.05)).set('aMat', paintM(0.4, 0.2));
+    body0.box(Math.min(xs, xs - sx * 0.02), ya - 0.03, z0 - 0.03, Math.max(xs, xs - sx * 0.02), yb + 0.03, z1 + 0.03, { skip: sx > 0 ? '-x' : '+x' }); // bezel
+    body0.color(col(0.02, 0.02, 0.02)).set('aMat', [0.2, 0.1, 0, 8]);
+    const xd = xs + sx * 0.003;
+    body0.quadN([xd, ya, sx > 0 ? z1 : z0], [xd, ya, sx > 0 ? z0 : z1], [xd, yb, sx > 0 ? z0 : z1], [xd, yb, sx > 0 ? z1 : z0], [sx, 0, 0], [sx, 0, 0], [sx, 0, 0], [sx, 0, 0], [[0, 0], [1, 0], [1, 1], [0, 1]]);
   }
   const body1 = new Geo(ATTRS);
   const dummy = new Geo(ATTRS);
