@@ -31,18 +31,17 @@ export class Fleet {
     const shadows = ctx.quality.settings.shadows;
     for (const [id, model] of Object.entries(models)) {
       const b = { id, model, lod0: null, lod1: null };
-      // LOD0
-      {
-        const cap = id === 'bus' || id === 'duck' ? 8 : cap0;
+      // LOD0 (and the hero set: the same parts from the finer body, for the nearest two cars)
+      const paintMat = mats.makePaint(model.livery);
+      mats.paintMaterials = mats.paintMaterials || [];
+      mats.paintMaterials.push(paintMat);
+      const lod0Set = (lod0, cap, tag) => {
         const attrs = { matrix: new THREE.InstancedBufferAttribute(new Float32Array(cap * 16), 16), aPaint: instAttr(cap, 4), aMisc: instAttr(cap, 4), aLight: instAttr(cap, 4) };
         attrs.matrix.setUsage(THREE.DynamicDrawUsage);
-        const paintMat = mats.makePaint(model.livery);
-        mats.paintMaterials = mats.paintMaterials || [];
-        mats.paintMaterials.push(paintMat);
         const parts = { paint: paintMat, glass: mats.glass, detail: mats.detail, lights: mats.lights };
         const meshes = [];
         for (const [part, mat] of Object.entries(parts)) {
-          const geo = model.lod0[part];
+          const geo = lod0[part];
           if (!geo || geo.attributes.position.count === 0) continue;
           for (const k of ['aPaint', 'aMisc', 'aLight']) geo.setAttribute(k, attrs[k]);
           const mesh = new THREE.InstancedMesh(geo, mat, cap);
@@ -51,7 +50,7 @@ export class Fleet {
           mesh.frustumCulled = false;
           mesh.castShadow = false; // the shadow proxy below casts for the whole car
           mesh.receiveShadow = part !== 'lights';
-          mesh.name = `veh-${id}-${part}`;
+          mesh.name = `veh-${id}${tag}-${part}`;
           if (part === 'glass') mesh.renderOrder = 2;
           this.group.add(mesh);
           meshes.push(mesh);
@@ -66,12 +65,15 @@ export class Fleet {
           mesh.castShadow = true;
           mesh.receiveShadow = false;
           mesh.layers.set(5);
-          mesh.name = `veh-${id}-shadow`;
+          mesh.name = `veh-${id}${tag}-shadow`;
           this.group.add(mesh);
           meshes.push(mesh);
         }
-        b.lod0 = { cap, attrs, meshes, n: 0 };
-      }
+        return { cap, attrs, meshes, n: 0 };
+      };
+      b.lod0 = lod0Set(model.lod0, id === 'bus' || id === 'duck' ? 8 : cap0, '');
+      const hero = opts.heroModels && opts.heroModels[id];
+      if (hero) b.lod0h = lod0Set(hero.lod0, 3, '-hero');
       // LOD1
       {
         const cap = id === 'bus' || id === 'duck' ? 12 : cap1;
@@ -182,6 +184,7 @@ export class Fleet {
       b.lod0.n = 0;
       b.lod1.n = 0;
       b.lod2.n = 0;
+      if (b.lod0h) b.lod0h.n = 0;
     }
     for (const w of Object.values(this.wheelBatches)) w.n = 0;
     this.blobN = 0;
@@ -244,7 +247,7 @@ export class Fleet {
   draw(car) {
     const b = this.batches[car.type];
     if (!b) return;
-    let lodSet = car.lod === 0 ? b.lod0 : car.lod === 2 ? b.lod2 : b.lod1;
+    let lodSet = car.lod === 0 ? (car.hero && b.lod0h && b.lod0h.n < b.lod0h.cap ? b.lod0h : b.lod0) : car.lod === 2 ? b.lod2 : b.lod1;
     if (lodSet.n >= lodSet.cap) {
       lodSet = car.lod === 2 ? b.lod1 : b.lod2;
       if (lodSet.n >= lodSet.cap) return;
@@ -260,7 +263,7 @@ export class Fleet {
     A.aLight.array.set(li, i * 4);
     this.drawn++;
     // wheels
-    if (lodSet === b.lod0) {
+    if (lodSet === b.lod0 || lodSet === b.lod0h) {
       const model = b.model;
       const wb = (car.wheelLo && this.wheelBatches[model.spec.wheel + ':lo']) || this.wheelBatches[model.spec.wheel];
       const ws = car.wheelState;
@@ -310,7 +313,8 @@ export class Fleet {
 
   end() {
     for (const b of Object.values(this.batches)) {
-      for (const set of [b.lod0, b.lod1, b.lod2]) {
+      for (const set of [b.lod0, b.lod1, b.lod2, b.lod0h]) {
+        if (!set) continue;
         const n = set.n;
         for (const m of set.meshes) {
           m.count = n;

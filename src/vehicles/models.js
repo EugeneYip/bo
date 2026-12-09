@@ -311,7 +311,7 @@ function roundRect(cx, cy, w, h, r, n = 4) {
   return out;
 }
 
-export function buildModel(id, spec, detail = 1, liveryK = 1) {
+export function buildModel(id, spec, detail = 1, liveryK = 1, lod0Only = false) {
   const surf = new BodySurface(spec, detail);
   const L = spec.L, hz = L / 2;
   const cab = spec.cabin;
@@ -1151,11 +1151,12 @@ export function buildModel(id, spec, detail = 1, liveryK = 1) {
   }
 
   const lod0 = { paint: paint.build(), glass: glass.build(), detail: det.build(), lights: lights.build() };
-  const lod1 = buildLod1(spec, wins);
-  const lod2 = buildLod1(spec, wins, true);
+  // (a hero body only needs its close-range parts: the far LODs and the livery come from the base model)
+  const lod1 = lod0Only ? null : buildLod1(spec, wins);
+  const lod2 = lod0Only ? null : buildLod1(spec, wins, true);
   const dims = { L, W: surf.params(L / 2).w * 2, H: surf.params(cab ? (cab.wsTop + cab.roofEnd) / 2 : L / 2).yTop + 0.04 };
   if (isBoat) dims.H = 3.25;
-  return { id, spec, lod0, lod1, lod2, wheels, dims, livery: liveryTexture(spec, id, liveryK), surf, glow: glowPts.tail || glowPts.head ? glowPts : null };
+  return { id, spec, lod0, lod1, lod2, wheels, dims, livery: lod0Only ? null : liveryTexture(spec, id, liveryK), surf, glow: glowPts.tail || glowPts.head ? glowPts : null };
 }
 
 function buildLod1(spec, wins, coarse = false) {
@@ -1287,6 +1288,14 @@ function buildLod1(spec, wins, coarse = false) {
       field.dispose();
       hub.dispose();
     }
+  }
+  // box truck: the company panel across the top of the rear door (the far LOD's livery colour swap
+  // repaints it per truck, like the parcel-blue band)
+  if (spec.box) {
+    const pl = new THREE.PlaneGeometry(1.95, 0.64);
+    _m.makeTranslation(0, 2.5, hz + 0.012);
+    geo.add(pl, { matrix: _m, color: [0.11, 0.31, 0.61] });
+    pl.dispose();
   }
   return geo.build();
 }

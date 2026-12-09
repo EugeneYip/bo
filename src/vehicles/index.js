@@ -42,14 +42,17 @@ export function createVehicles(ctx) {
   const q = ctx.quality.settings;
   const models = {};
   const liveryK = q.name === 'high' || q.name === 'ultra' ? 2 : 1;
-  // high tiers: cars get the finer close-range body (only the nearest few cars are ever at LOD0)
-  const bodyDetail = (id) => (liveryK > 1 && TYPES[id].kind === 'car' ? 2 : 1);
-  for (const id of TYPE_IDS) models[id] = buildModel(id, TYPES[id], bodyDetail(id), liveryK);
+  for (const id of TYPE_IDS) models[id] = buildModel(id, TYPES[id], 1, liveryK);
+  // high tiers: a finer body loft (round noses, fender crowns and roof edges with no facets) for the
+  // hero cars only, the player's and the nearest two in view; the rest of the near street keeps the
+  // standard full-detail body
+  const heroModels = {};
+  if (liveryK > 1) for (const id of TYPE_IDS) if (TYPES[id].kind === 'car') heroModels[id] = buildModel(id, TYPES[id], 2, liveryK, true);
   const buildMs = performance.now() - t0;
 
   const mats = createVehicleMaterials(ctx);
   const capScale = clamp((q.trafficCount ?? 30) / 50, 0.4, 1.5);
-  const fleet = new Fleet(ctx, mats, models, { capLod0: Math.round(40 * capScale) + 6, capLod1: Math.round(110 * capScale) + 10 });
+  const fleet = new Fleet(ctx, mats, models, { capLod0: Math.round(40 * capScale) + 6, capLod1: Math.round(110 * capScale) + 10, heroModels });
   const env = createVehicleEnv(ctx, mats);
   for (const m of mats.paintMaterials) mats.envTargets.push(m);
   env.update(true);
@@ -695,6 +698,14 @@ export function createVehicles(ctx) {
       let k0 = 0;
       for (const c of _near) if (c === vs.current || k0++ < lod0N) c.lod = 0;
       if (vs.current) vs.current.lod = 0;
+      // hero bodies: the player's car and the two nearest full-detail cars (a held hero keeps it until
+      // another car is 3 m closer)
+      for (const c of vis) c._hk = c.lod === 0 && c !== vs.current ? c._d - (c.hero ? 3 : 0) : Infinity;
+      _near.sort((a, b) => a._hk - b._hk);
+      let kh = 0;
+      for (const c of vis) c.hero = false;
+      for (const c of _near) if (c._hk < Infinity && kh++ < 2) c.hero = true;
+      if (vs.current) vs.current.hero = true;
       for (const c of vis) {
         c.wheelLo = c !== vs.current && c._d > 17;
         fleet.draw(c);
