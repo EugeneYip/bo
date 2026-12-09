@@ -128,6 +128,24 @@ export function createTransit(ctx) {
   const bodies = [];
   const keepOuts = [];
   const seatSets = [];
+  // far culling of a line's small parts. Chunked meshes (and portal-local ones) go by their own
+  // bounding sphere (MAX_DIST); whole-line meshes by the camera's distance to the nearest point of
+  // the line (LINE_FAR), so a line across town costs no draw calls for its signs, glass and wires
+  // (the wire shader has faded them out by then)
+  const MAX_DIST = { detail: 450, ballast: 450, concrete: 520, granite: 450, signs: 350, glass: 350 };
+  const LINE_FAR = { granite: 450, signs: 350, glass: 350, wires: 460 };
+  const lineCulled = [];
+  const lineSamples = layouts.map((L) => {
+    const out = [];
+    for (let s = L.sStart; s <= L.sEnd + 20; s += 20) {
+      const f = L.P(Math.min(s, L.sEnd), 0, {});
+      out.push(f.x, f.z);
+    }
+    return out;
+  });
+  // transparent parts without their own AO treatment: N8AO's transparency pass would draw each
+  // of them once more per frame
+  const opaqueForAO = (o) => (o.userData.treatAsOpaque = true);
   layouts.forEach((L, li) => {
     const B = createBatches();
     const track = buildTrack(ctx, L, M, B);
@@ -135,6 +153,11 @@ export function createTransit(ctx) {
     const ocs = buildCatenary(ctx, L, M, B);
     const stops = buildStops(ctx, L, M, B, signAtlas, li, nameIndex);
     root.add(track.group, ocs.group);
+    const wm = ocs.group.getObjectByName(`transit-wires-${L.id}`);
+    if (wm) {
+      opaqueForAO(wm);
+      lineCulled.push({ o: wm, li, far: LINE_FAR.wires });
+    }
     const mk = (geo, mat, name, cast) => {
       if (!geo.count) return;
       // long lines: one mesh per ground cell, so the view and the shadow cascades cull them apart
@@ -145,6 +168,9 @@ export function createTransit(ctx) {
         mesh.castShadow = cast;
         mesh.receiveShadow = true;
         if (cast) mesh.userData.shadowClass = 'cascades';
+        if (parts.length === 1 && LINE_FAR[name]) lineCulled.push({ o: mesh, li, far: LINE_FAR[name] });
+        else if (MAX_DIST[name]) mesh.userData.maxDist = MAX_DIST[name];
+        if (mat.transparent) opaqueForAO(mesh);
         root.add(mesh);
       });
     };
@@ -209,11 +235,14 @@ export function createTransit(ctx) {
   };
   scene.add(root);
   const farCulled = [];
+  const lineAt = { x: Infinity, z: Infinity };
+  const lineDist = layouts.map(() => 0);
   root.traverse((o) => o.userData.maxDist && (o.geometry.computeBoundingSphere(), farCulled.push(o)));
   const unpainted = hideRoadPaint(scene, layouts.filter((L) => L.source === 'fallback'));
 
   // ---------------------------------------------------------------- trains
   const lrv = createLrvRenderer(ctx, M, 64);
+  for (const m of lrv.meshes) if (m.material.transparent) opaqueForAO(m);
   scene.add(lrv.group);
   const sim = createSim(ctx, layouts);
   const WARM = 420;
@@ -381,6 +410,17 @@ export function createTransit(ctx) {
       for (const o of farCulled) {
         const bs = o.boundingSphere || o.geometry.boundingSphere;
         o.visible = !bs || bs.center.distanceTo(cp) - bs.radius < o.userData.maxDist;
+      }
+      if (Math.abs(cp.x - lineAt.x) + Math.abs(cp.z - lineAt.z) > 4) {
+        lineAt.x = cp.x;
+        lineAt.z = cp.z;
+        for (let li = 0; li < lineSamples.length; li++) {
+          const P = lineSamples[li];
+          let d2 = Infinity;
+          for (let k = 0; k < P.length; k += 2) d2 = Math.min(d2, (P[k] - cp.x) ** 2 + (P[k + 1] - cp.z) ** 2);
+          lineDist[li] = Math.sqrt(d2);
+        }
+        for (const e of lineCulled) e.o.visible = lineDist[e.li] < e.far;
       }
       M.U.uTime.value = timeAcc;
       M.update(camera, renderer, ctx.sky?.nightFactor ?? 0);

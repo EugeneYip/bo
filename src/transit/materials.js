@@ -255,11 +255,13 @@ float tV( vec2 p ) {
   patch(wire, 'twire', (sh) => {
     Object.assign(sh.uniforms, { uRes: U.uRes, uMinPx: U.uMinPx });
     sh.vertexShader = sh.vertexShader
-      .replace('#include <common>', '#include <common>\nattribute vec3 aOther;\nattribute vec2 aWire;\nuniform vec2 uRes;\nuniform float uMinPx;\nvarying float vCov;\nvarying float vSide;\nvarying float vHw;\n' + CUT_PARS_V)
+      .replace('#include <common>', '#include <common>\nattribute vec3 aOther;\nattribute vec2 aWire;\nuniform vec2 uRes;\nuniform float uMinPx;\nvarying float vCov;\nvarying float vSide;\nvarying float vHw;\nvarying float vFar;\n' + CUT_PARS_V)
       .replace(
         '#include <project_vertex>',
         `vec4 mvPosition = modelViewMatrix * vec4( transformed, 1.0 );
   vec4 mvQ = modelViewMatrix * vec4( aOther, 1.0 );
+  // gone by 450 m (transit/index.js stops drawing a line's wires past 460 m)
+  vFar = 1.0 - smoothstep( 360.0, 450.0, length( mvPosition.xyz ) );
   // clip the segment against a plane just in front of the camera before expanding it in screen
   // space (an end behind the eye would project mirrored and blow the ribbon up to the whole view)
   const float T_NEAR = -0.15;
@@ -285,9 +287,9 @@ float tV( vec2 p ) {
   ${CUT_V}`,
       );
     sh.fragmentShader = sh.fragmentShader
-      .replace('#include <common>', '#include <common>\nvarying float vCov;\nvarying float vSide;\nvarying float vHw;\n' + CUT_PARS_F)
+      .replace('#include <common>', '#include <common>\nvarying float vCov;\nvarying float vSide;\nvarying float vHw;\nvarying float vFar;\n' + CUT_PARS_F)
       .replace('#include <clipping_planes_fragment>', '#include <clipping_planes_fragment>\n tPortalDepth();')
-      .replace('#include <opaque_fragment>', 'outgoingLight *= 0.6 + 0.4 * tTunnelLight( vTWorld );\n diffuseColor.a *= max( vCov, 0.3 ) * clamp( vHw + 0.5 - abs( vSide ), 0.0, 1.0 );\n#include <opaque_fragment>');
+      .replace('#include <opaque_fragment>', 'outgoingLight *= 0.6 + 0.4 * tTunnelLight( vTWorld );\n diffuseColor.a *= max( vCov, 0.3 ) * clamp( vHw + 0.5 - abs( vSide ), 0.0, 1.0 ) * vFar;\n#include <opaque_fragment>');
   });
 
   // ------------------------------------------------------------------ light-rail vehicle
