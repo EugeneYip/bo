@@ -69,7 +69,7 @@ export function createFacadeMaterial(arrays, shared, { lod1 = false } = {}) {
         '#include <common>',
         `#include <common>
 attribute vec4 aMat;
-uniform float uScale[19];
+uniform float uScale[20];
 varying vec2 vTexUv;
 varying vec2 vUvM;
 flat varying float vLayer;
@@ -129,7 +129,7 @@ mat3 bTangentFrame(vec3 eye_pos, vec3 surf_norm, vec2 uv) {
         '#include <map_fragment>',
         `// per-building identity from the vertex tint (drives brick scale, mortar tone and weathering)
 float bId = fract(sin(dot(vColor.rgb, vec3(12.9898, 78.233, 37.719))) * 43758.5453);
-bool brickL = vLayer < 0.5 || vLayer > 15.5;
+bool brickL = vLayer < 0.5 || (vLayer > 15.5 && vLayer < 18.5);
 // brick: every building gets its own brick size and coursing offset, so neighbors never line up
 vec2 tUv = brickL ? vTexUv * (0.84 + 0.32 * fract(bId * 3.71)) + vec2(fract(bId * 11.3), 0.0) : vTexUv;
 // brick keeps a slight negative LOD bias (crisp at street level); the rough stone scans get a
@@ -138,7 +138,8 @@ bool roughStone = vLayer > 0.5 && vLayer < 2.5;
 float gK = brickL ? 0.85 : (roughStone ? 1.6 : 1.0);
 vec2 bdx = dFdx(tUv) * gK, bdy = dFdy(tUv) * gK;
 vec4 texA, texB;
-bool photoL = vLayer < 3.5 || vLayer > 15.5;
+bool photoL = vLayer < 3.5 || (vLayer > 15.5 && vLayer < 18.5);
+float procL = vLayer < 15.5 ? vLayer - 4.0 : vLayer - 7.0;
 float pl = vLayer > 15.5 ? vLayer - 12.0 : vLayer;
 if (photoL) {
   texA = textureGrad(uPhotoA, vec3(tUv, pl), bdx, bdy);
@@ -150,8 +151,8 @@ if (photoL) {
     texA = mix(texA, texA2, tb);
   }
 } else {
-  texA = textureGrad(uProcA, vec3(vTexUv, vLayer - 4.0), bdx, bdy);
-  texB = textureGrad(uProcB, vec3(vTexUv, vLayer - 4.0), bdx, bdy);
+  texA = textureGrad(uProcA, vec3(vTexUv, procL), bdx, bdy);
+  texB = textureGrad(uProcB, vec3(vTexUv, procL), bdx, bdy);
 }
 vec3 alb = texA.rgb;
 if (roughStone) {
@@ -235,7 +236,15 @@ alb *= 1.0 - uWet * 0.3;
 #endif
 diffuseColor.rgb *= alb;`,
       )
-      .replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.rgb = min(diffuseColor.rgb * 2.0, vec3(0.82));')
+      .replace(
+        '#include <color_fragment>',
+        `#include <color_fragment>
+{
+  // painted lap siding keeps its hue when it saturates; everything else keeps the per-channel clamp
+  vec3 dc = diffuseColor.rgb * 2.0;
+  diffuseColor.rgb = vLayer > 18.5 ? dc * min(1.0, 0.82 / max(max(dc.r, dc.g), max(dc.b, 1e-4))) : min(dc, vec3(0.82));
+}`,
+      )
       .replace(
         '#include <roughnessmap_fragment>',
         `float roughnessFactor = clamp(texB.b + gA * 0.05, 0.04, 1.0);

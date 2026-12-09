@@ -61,6 +61,15 @@ export const VIEWS = {
   bld_newbury_storefronts: { camera: { pos: [-671, 1.7, 33.4], target: [-648, 3.2, 29.6], fov: 50 }, time: 16.5 },
   bld_newbury_clarendon: { camera: { pos: [-555, 1.7, 41], target: [-595, 5, 33], fov: 50 }, time: 16.0 },
   bld_common_statehouse: { camera: { pos: [155, 1.7, -95], target: [75, 22, -203], fov: 50 }, time: 16.6 },
+  // westward district style demos (temporary: these views add demo lots far west of the map)
+  bld_demo_allston: { camera: { pos: [-3530, 1.7, 3], target: [-3555, 5, -13], fov: 55 }, time: 16.0 },
+  bld_demo_brighton: { camera: { pos: [-3562, 1.7, -4], target: [-3538, 3.5, 9], fov: 55 }, time: 16.0 },
+  bld_demo_bu: { camera: { pos: [-3448, 1.7, 2], target: [-3475, 6, -12], fov: 55 }, time: 16.0 },
+  bld_demo_harvard: { camera: { pos: [-3492, 1.7, -3], target: [-3465, 5, 9], fov: 55 }, time: 16.0 },
+  bld_demo_campus: { camera: { pos: [-3362, 1.7, 3], target: [-3392, 10, -9], fov: 55 }, time: 16.0 },
+  bld_demo_tower: { camera: { pos: [-3406, 1.7, -6], target: [-3396, 22, 12], fov: 62 }, time: 16.0 },
+  bld_demo_georgian: { camera: { pos: [-3314, 1.7, 2], target: [-3330, 8, -12], fov: 55 }, time: 16.0 },
+  bld_demo_aerial: { camera: { pos: [-3436, 82, 118], target: [-3439, 0, -6], fov: 60 }, time: 16.0 },
   // [/buildings]
   // [landmarks] views
   lm_statehouse_close: { camera: { pos: [28, 4.2, -163], target: [80, 17, -203], fov: 56 }, time: 15.0 }, // three-quarter from Beacon St: east wing, stair, fence and lawn
