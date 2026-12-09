@@ -365,6 +365,18 @@ function planBlock(p, rng, d) {
     y += h;
   }
   if (concrete) for (const f of fl) if (f.row) Object.assign(f.row, { sill: 1.0, h: f.y1 - f.y0 - 1.3, lintel: 'none' });
+  if (classic && !concrete && floorsN >= 6) {
+    // base, shaft and capital: an attic storey of arched or paired windows under the cornice, and on
+    // taller blocks a second band of arched windows under it, so one window module never runs from
+    // the base to the roof
+    const cv = (k) => hash2(p.index, k, 83);
+    const topR = fl[floorsN - 1].row;
+    if (topR && cv(1) < 0.8) Object.assign(topR, cv(2) < 0.5 ? { arch: 1, lintel: 'none', pattern: 1 } : { pair: true, ww: p.bay.cell * 0.28, h: topR.h - 0.25, lintel: 'none', pattern: 1 });
+    if (floorsN >= 9 && cv(3) < 0.55) {
+      const r2 = fl[floorsN - 2].row;
+      if (r2) Object.assign(r2, { arch: topR && topR.arch ? 0 : 1, lintel: 'none' });
+    }
+  }
   p.floors = fl;
   p.baseFloors = baseFloors;
   p.corniceH = classic ? 1.4 : 0.8;
@@ -1119,7 +1131,9 @@ function storefront(E, p, F, xa, xb, y0, y1, opt) {
   const fasciaB = y1 - (0.8 + kh(1) * 0.3), fasciaT = y1 - 0.12;
   const glassT = fasciaB;
   const bulk = 0.3 + kh(2) * 0.42;
-  const recess = 0.16 + kh(3) * 0.24;
+  // most shop glass sits just behind the frame; about one front in four is set well back, so a run
+  // of shops steps in and out along the street instead of repeating one depth
+  const recess = kh(3) < 0.26 ? 0.5 + kh(3) * 1.0 : 0.14 + (kh(3) - 0.26) * 0.3;
   const glazing = [7, 6, 0, 4, 7][Math.floor(kh(4) * 5)];
   const bulkM = kh(5) < 0.45 ? withAO(trim, 0.9) : kh(5) < 0.75 ? mat(L.GRANITE, GRANITE[Math.floor(kh(6) * 4)], { grime: 0.35 }) : mat(L.POLISHED, T(0.25, 0.22, 0.2), { grime: 0.2 });
   // unsigned storefronts: some sit empty (for lease), the rest pick any interior
@@ -1137,8 +1151,8 @@ function storefront(E, p, F, xa, xb, y0, y1, opt) {
     }
     return;
   }
-  // pilasters
-  const pw = Math.min(0.4, w * 0.08);
+  // pilasters: slender cast-iron posts on some fronts, broad masonry piers on others
+  const pw = Math.min(0.46, w * 0.08 * (0.65 + 0.75 * kh(13)));
   {
     const rr = withAO(trim, 0.75);
     // metric UVs so stone and paint keep their scale on the reveals
@@ -1203,7 +1217,9 @@ function storefront(E, p, F, xa, xb, y0, y1, opt) {
   // door position: recessed entrance
   const doorW = Math.min(1.6, w * 0.3);
   const doorX = opt.doorAt === 'left' ? xa + pw + 0.2 : opt.doorAt === 'right' ? xb - pw - 0.2 - doorW : (xa + xb) / 2 - doorW / 2;
-  const dz = -(0.6 + kh(8) * 0.7);
+  const dz = -Math.max(0.6 + kh(8) * 0.7, recess + 0.35);
+  // behind a deep-set front the alcove's side glass starts at the display glass, leaving the recess open
+  const sg0 = recess > 0.45 ? recess : 0;
   const g0 = xa + pw, g1 = xb - pw;
   // bulkheads + display glass left/right of the entrance
   const { W, W2 } = winData(p, opt.kind ?? KIND.shop, glazing, opt.frame, 0, recess, { seedOff: xa * 3.1, depth: 6 });
@@ -1233,10 +1249,10 @@ function storefront(E, p, F, xa, xb, y0, y1, opt) {
   const sideW = [0, W[1] + 5.5, W[2], flagsOf(0, opt.frame)];
   // side walls of the alcove run from the facade plane (z = 0) back to the door (z = dz < 0)
   const Fl = F.sub(doorX, 0, 0, -Math.PI / 2); // left side wall of the alcove facing +x
-  E.w.rect(Fl, 0, -dz, y0 + bulk, glassT, 0, 0, y0, [-dz, h, -dz, glassT - y0 - bulk], [bulk, sideW[1], sideW[2], sideW[3]], W2);
+  E.w.rect(Fl, sg0, -dz, y0 + bulk, glassT, 0, sg0, y0, [-dz - sg0, h, -dz - sg0, glassT - y0 - bulk], [bulk, sideW[1], sideW[2], sideW[3]], W2);
   f.box(Fl, 0, -dz, y0, y0 + bulk, -0.05, 0, trim, 16);
   const Fr = F.sub(doorX + doorW, 0, dz, Math.PI / 2);
-  E.w.rect(Fr, 0, -dz, y0 + bulk, glassT, 0, 0, y0, [-dz, h, -dz, glassT - y0 - bulk], [bulk, sideW[1] + 2.2, sideW[2], sideW[3]], W2);
+  E.w.rect(Fr, 0, -dz - sg0, y0 + bulk, glassT, 0, 0, y0, [-dz - sg0, h, -dz - sg0, glassT - y0 - bulk], [bulk, sideW[1] + 2.2, sideW[2], sideW[3]], W2);
   f.box(Fr, 0, -dz, y0, y0 + bulk, -0.05, 0, trim, 16);
   // dark vestibule panel behind the glass door so nothing shows through the frame gaps
   f.rect(F, doorX - 0.02, doorX + doorW + 0.02, y0, glassT + 0.02, dz - 0.03, mat(L.TAR, T(0.12, 0.11, 0.1), { grime: 0 }));
@@ -1641,7 +1657,11 @@ function massWalls(E, p, F, W, D, H) {
       f.rect(Fs, 0, D, from, top, 0, p.wall, p.uo * 0.7);
       // corner / exposed side windows for end buildings
       if (end && D > 8 && p.fam !== 'tower') {
-        const spec = { W: D, H: top, x0: 1.5, cell: Math.max(2.5, (D - 3) / Math.max(1, Math.round((D - 3) / 3.2))), ww: 0.95, wall: p.wall, frame: p.frame, kind: p.officeRows ? KIND.office : KIND.res, floors: p.floors.map((fl, fi) => ({ ...fl, fi, row: fl.row ? { ...fl.row, arch: 0, ww: 0.95, pattern: fl.row.pattern === 7 ? 1 : fl.row.pattern } : null })), n: 0, uo: 0 };
+        // the street side's own window size and bay rhythm carry round the corner, with stone
+        // lintels and sills (a corner wall is a facade, not a blank side with token openings)
+        const sww = Math.min(1.5, Math.max(1.05, (p.ww || 1.2) * 0.92));
+        const cellT = Math.min(3.6, Math.max(sww + 1.15, p.bay?.cell || 3.2));
+        const spec = { W: D, H: top, x0: 1.5, cell: Math.max(sww + 1.1, (D - 3) / Math.max(1, Math.round((D - 3) / cellT))), ww: sww, wall: p.wall, frame: p.frame, kind: p.officeRows ? KIND.office : KIND.res, floors: p.floors.map((fl, fi) => ({ ...fl, fi, row: fl.row ? { ...fl.row, arch: 0, ww: sww, pattern: fl.row.pattern === 7 ? 1 : fl.row.pattern } : null })), n: 0, uo: 0, lintel: true };
         spec.n = Math.max(1, Math.floor((D - 3) / spec.cell));
         windowsFlush(E, p, Fs, spec);
       }
@@ -1674,6 +1694,7 @@ function windowsFlush(E, p, F, s) {
       for (let i = 0; i < s.n; i++) {
         const xc = s.x0 + (i + 0.5) * s.cell;
         E.f.box(F, xc - ww / 2 - 0.05, xc + ww / 2 + 0.05, wy0 - 0.08, wy0 + 0.02, 0, 0.06, p.stone || s.wall, 4 | 16 | 1 | 2);
+        if (s.lintel) E.f.box(F, xc - ww / 2 - 0.1, xc + ww / 2 + 0.1, wy1, wy1 + 0.2, 0, 0.04, p.stone || p.trim || s.wall, 16 | 8 | 1 | 2);
       }
     }
   }
@@ -2085,12 +2106,18 @@ function emitBlock(p, E) {
         f.rect(F2, da + dw, fb, y0, yt, 0, p.wall, p.uo);
         f.rect(F2, da, da + dw, y0 + 2.5, yt, 0, p.wall, p.uo);
       } else {
-        // a run of storefronts
+        // a run of storefronts of uneven widths (a narrow shop beside a wide one), doors placed per shop
         const nS = Math.max(1, Math.round((xb - xa) / rng.float(6, 9)));
-        const sw = (xb - xa) / nS;
+        const cuts = [xa];
+        let acc = 0;
+        const wts = [];
+        for (let k = 0; k < nS; k++) wts.push(0.7 + 0.6 * hash2(p.index, k, 571)), (acc += wts[k]);
+        for (let k = 0; k < nS; k++) cuts.push(cuts[k] + ((xb - xa) * wts[k]) / acc);
+        cuts[nS] = xb;
         for (let k = 0; k < nS; k++) {
           const idx = k === 0 ? signIdx : pickSign(E, { ...p, index: p.index + k * 13 });
-          storefront(E2, p, F2, xa + k * sw, xa + (k + 1) * sw, y0, yt, { trim: k % 2 ? shopTrim : p.base, wall: p.base, sign: idx, awning: k === 0 ? p.shop.awning : (p.index + k) % 3 === 0 ? (p.index + k) % 7 : -1, blade: k === 0 ? p.shop.blade : -1, frame: FRAME.black, doorAt: k % 2 ? 'left' : 'right' });
+          const dh = hash2(p.index, k, 577);
+          storefront(E2, p, F2, cuts[k], cuts[k + 1], y0, yt, { trim: k % 2 ? shopTrim : p.base, wall: p.base, sign: idx, awning: k === 0 ? p.shop.awning : (p.index + k) % 3 === 0 ? (p.index + k) % 7 : -1, blade: k === 0 ? p.shop.blade : -1, frame: FRAME.black, doorAt: dh < 0.4 ? 'left' : dh < 0.8 ? 'right' : 'center' });
         }
       }
     } else {
@@ -2906,6 +2933,34 @@ function emitTower(p, E) {
     yTop = top.y1 + sh;
   }
   // mechanical penthouse (louvered), set back from the edges, on every flat top
+  // plain-topped towers still finish with a top: a perimeter screen of louvers round the plant, a deep
+  // projecting cap over a band of the crown material, or a ring of fins carried up past the roof
+  if (p.crown === 'penthouse' && p.style !== 'midcentury_tower' && p.floorsN > 8) {
+    const cv = hash2(p.index, 23, 1);
+    if (cv < 0.34) {
+      const sh = Math.min(6, 3.5 + p.fh * 0.5), ins = 0.9;
+      f.box(Ft, ins, tw - ins, top.y1, top.y1 + sh, -td + ins, -ins, E.grille, 1 | 2 | 16 | 32);
+      f.box(Ft, ins - 0.12, tw - ins + 0.12, top.y1 + sh, top.y1 + sh + 0.3, -td + ins - 0.12, -ins + 0.12, capM, 1 | 2 | 4 | 16 | 32);
+      E.px?.box(Ft, ins, tw - ins, top.y1, top.y1 + sh + 0.3, -td + ins, -ins);
+      yTop = top.y1 + sh + 0.3;
+    } else if (cv < 0.62) {
+      const ov = 0.9, bh = 2.4, cpH = 1.1;
+      f.box(Ft, 0.1, tw - 0.1, top.y1, top.y1 + bh, -td + 0.1, -0.1, p.crownMat, 1 | 2 | 16 | 32);
+      f.box(Ft, -ov, tw + ov, top.y1 + bh, top.y1 + bh + cpH, -td - ov, ov, capM, 63);
+      E.px?.box(Ft, -ov, tw + ov, top.y1, top.y1 + bh + cpH, -td - ov, ov);
+      yTop = top.y1 + bh + cpH;
+    } else if (cv < 0.85) {
+      const fh2 = 4 + 4 * hash2(p.index, 23, 2), step = 2.4;
+      const faces = [[Ft, tw], [Ft.right(tw, td), td], [Ft.back(tw, td), tw], [Ft.left(tw, td), td]];
+      for (const [Ff, len] of faces) {
+        const n = Math.max(2, Math.round(len / step));
+        for (let k = 0; k <= n; k++) {
+          const x = 0.2 + ((len - 0.4) * k) / n;
+          f.box(Ff, x - 0.12, x + 0.12, top.y1, top.y1 + fh2, -0.1, 0.5, capM, 1 | 2 | 4 | 16);
+        }
+      }
+    }
+  }
   const flatTop = p.crown === 'penthouse' || p.crown === 'stepped';
   let ph = 0;
   if (flatTop) {

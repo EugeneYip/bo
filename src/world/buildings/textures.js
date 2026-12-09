@@ -203,23 +203,45 @@ const GEN = {
     });
   },
   [LAYER.DOOR](S, p) {
-    // normalized door: 2 columns x 3 rows of raised panels (top row shorter)
-    const stile = 0.13, rail = 0.07;
-    const rowsY = [[0.08, 0.36], [0.42, 0.7], [0.76, 0.93]];
+    // normalized door: 2 columns x 3 rows of raised-and-fielded panels (top row shorter), each with a
+    // deep bevel and a quirk groove that catch the light, and a letter slot on a plate in the lock rail.
+    // Heights are steep on purpose: they only feed the normal map, which mipmaps soften with distance.
+    const stile = 0.13, rail = 0.07, AS = 2.0; // AS: door height / width, so bevels are even in metres
+    const rowsY = [[0.07, 0.36], [0.44, 0.72], [0.78, 0.93]];
+    const rects = [];
+    for (const [a, b] of rowsY) {
+      rects.push([stile, 0.5 - rail / 2, a * AS, b * AS]);
+      rects.push([0.5 + rail / 2, 1 - stile, a * AS, b * AS]);
+    }
     p.each((x, y) => {
-      const u = x / S, v = y / S;
-      let h = 0.6, ao = 1;
-      const inX = (u > stile && u < 0.5 - rail / 2) || (u > 0.5 + rail / 2 && u < 1 - stile);
-      for (const [a, b] of rowsY) {
-        if (inX && v > a && v < b) {
-          const lx = u < 0.5 ? Math.min(u - stile, 0.5 - rail / 2 - u) : Math.min(u - 0.5 - rail / 2, 1 - stile - u);
-          const d = Math.min(lx, v - a, b - v);
-          h = d < 0.012 ? 0.3 : d < 0.04 ? 0.3 + ((d - 0.012) / 0.028) * 0.5 : 0.8;
-          ao = d < 0.012 ? 0.7 : 1;
-        }
+      const u = x / S, v = y / S, vm = v * AS;
+      let dIn = -1, dOut = 9;
+      for (const [x0, x1, y0, y1] of rects) {
+        const dx = Math.max(x0 - u, 0, u - x1), dy = Math.max(y0 - vm, 0, vm - y1);
+        if (dx === 0 && dy === 0) dIn = Math.max(dIn, Math.min(u - x0, x1 - u, vm - y0, y1 - vm));
+        else dOut = Math.min(dOut, Math.hypot(dx, dy));
       }
       const n = fbm(x / 40, y / 40, S / 40, 3, 41);
-      return { h: h + n * 0.03, c: [0.85, 0.85, 0.85], r: 0.32 + n * 0.1, ao };
+      const grain = fbm(x / 6, y / 90, S / 6, 2, 43); // brushed paint runs along the stiles
+      let h, ao = 1, c = 0.84 + (grain - 0.5) * 0.06;
+      if (dIn >= 0) {
+        if (dIn < 0.009) { h = 0.2; ao = 0.42; c = 0.5; } // quirk groove
+        else if (dIn < 0.05) { const t = (dIn - 0.009) / 0.041; h = 0.2 + t * 4.2; ao = 0.62 + 0.38 * t; c = 0.7 + 0.16 * t; } // bevel
+        else { h = 4.4 + Math.min(dIn - 0.05, 0.04) * 6; c = 0.88 + (grain - 0.5) * 0.05; } // fielded panel
+      } else {
+        // stiles and rails with a small ovolo sticking at the panel edge
+        h = 3.6 * Math.min(1, dOut / 0.014);
+        ao = dOut < 0.014 ? 0.55 + 0.45 * (dOut / 0.014) : 1;
+        if (dOut < 0.014) c = 0.62 + 0.22 * (dOut / 0.014);
+      }
+      // letter slot on its plate in the lock rail
+      if (u > 0.33 && u < 0.67 && v > 0.382 && v < 0.418) {
+        const inSlot = u > 0.36 && u < 0.64 && v > 0.393 && v < 0.407;
+        h = inSlot ? 3.0 : 4.6;
+        c = inSlot ? 0.05 : 0.95;
+        ao = inSlot ? 0.3 : 1;
+      }
+      return { h: h + n * 0.06, c: [c, c, c], r: 0.3 + n * 0.1, ao };
     });
   },
   [LAYER.LOUVER](S, p) {

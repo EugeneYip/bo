@@ -154,6 +154,12 @@ if (photoL) {
     vec4 texA2 = textureGrad(uPhotoA, vec3(tUv + vec2(0.5, 0.0), pl), bdx, bdy);
     texA = mix(texA, texA2, tb);
   }
+  // the evenly coursed scans (an even number of courses per tile) also swap in a half-tile vertical
+  // shift in a second, independent patch set, so no stretch of wall repeats the same blotches
+  if (vLayer < 0.5 || abs(vLayer - 17.0) < 0.5) {
+    float tc = smoothstep(0.44, 0.6, bNoise(vUvM * vec2(0.27, 0.43) + 11.3 + bId * 5.0));
+    if (tc > 0.0) texA = mix(texA, textureGrad(uPhotoA, vec3(tUv + vec2(0.0, 0.5), pl), bdx, bdy), tc);
+  }
 } else {
   texA = textureGrad(uProcA, vec3(vTexUv, procL), bdx, bdy);
   texB = textureGrad(uProcB, vec3(vTexUv, procL), bdx, bdy);
@@ -209,6 +215,20 @@ if (vLayer > 1.5 && vLayer < 2.5) {
   float cy = tUv.y * 9.0;
   float cF = 1.0 - smoothstep(0.3, 0.8, fwidth(cy));
   alb *= 1.0 + cF * (0.14 * bHash(vec2(floor(cy), bId * 53.0 + floor(vUvM.x / 4.4 + 0.5 * floor(cy)))) - 0.07);
+  // dressed blocks: head joints staggered course to course, and every block cut from its own stone
+  // (grey, pinkish or buff, lighter or darker), so a granite wall never reads as one speckled sheet
+  float row = floor(cy);
+  float bw = 1.1 + 0.6 * bHash(vec2(row, bId * 7.0));
+  float bx = vUvM.x / bw + bHash(vec2(row, bId * 29.0));
+  float bt = bHash(vec2(floor(bx), row) + bId * 41.0), bt2 = bHash(vec2(floor(bx), row + 0.5) + bId * 43.0);
+  float fxB = max(fwidth(bx), 1e-4);
+  float blockF = cF * (1.0 - smoothstep(0.2, 0.6, fxB));
+  vec3 stoneT = mix(vec3(0.93, 0.94, 0.97), bt2 < 0.5 ? vec3(1.07, 1.0, 0.97) : vec3(1.04, 1.02, 0.95), bt) * (0.92 + 0.16 * bt2);
+  alb *= mix(vec3(1.0), stoneT, blockF);
+  float dxB = min(fract(bx), 1.0 - fract(bx));
+  float jxB = 0.008 / bw;
+  float covB = mix(clamp((jxB - dxB) / fxB + 0.5, 0.0, 1.0), 2.0 * jxB, smoothstep(0.5 * jxB, 3.0 * jxB, fxB));
+  alb *= 1.0 - 0.45 * covB * cF;
 }
 // macro variation: breaks texture repetition over several metres (fading, patch repairs, soot)
 float macroA = bNoise(vUvM * vec2(0.23, 0.31) + bId * 17.0);
@@ -231,13 +251,25 @@ float dirtK = 0.65 + 0.8 * fract(bId * 5.31);
 vec3 gNf = normalize(cross(dFdx(vWPos), dFdy(vWPos)));
 float vertF = 1.0 - smoothstep(0.45, 0.8, abs(gNf.y));
 float dirt = min(gA, 0.75) * dirtK * (smoothstep(0.25, 0.75, streak) * 0.46 * vertF + blot * 0.2 + splash * 0.34 + baseD * 0.22);
+// rising damp and street splash: a darker band along the foot of every wall with a ragged tide line
+// (stronger on porous brick and stone), whatever the wall's own grime
+{
+  float tide = 0.3 + 0.42 * bNoise(vec2(vUvM.x * 0.7, bId * 7.0 + 3.1)) + 0.12 * bNoise(vec2(vUvM.x * 3.1, bId * 3.0));
+  float tw = max(fwidth(vWPos.y), 0.02);
+  float damp = 1.0 - smoothstep(tide - tw - 0.06, tide + tw, vWPos.y);
+  float line = (1.0 - smoothstep(0.0, 0.05 + tw, abs(vWPos.y - tide + 0.03))) * 0.5;
+  float porous = brickL || vLayer < 3.5 ? 1.0 : 0.55;
+  dirt += vertF * porous * (0.5 + 0.6 * dirtK * 0.5) * (damp * (0.2 + 0.12 * bNoise(vec2(vUvM.x * 2.3, vWPos.y * 3.0))) + line * 0.08);
+}
 // rain drips: zones under sills and cornices carry grime > 0.75 at their top edge (per-vertex)
 float dripZ = smoothstep(0.62, 1.0, gA) * vertF;
 if (dripZ > 0.0) {
   // the finest drip octave fades with distance so streaks never alias
   float dF = 1.0 - smoothstep(0.3, 0.8, fwidth(vUvM.x * 31.0));
   float dn = bNoise(vec2(vUvM.x * 13.0, vWPos.y * 0.6)) * (1.0 - 0.3 * dF) + bNoise(vec2(vUvM.x * 31.0, vWPos.y * 1.7)) * 0.3 * dF;
-  dirt += dripZ * (smoothstep(0.38, 0.72, dn) * 0.8 + 0.24) * dirtK; // streaks plus a soot band under cornices and sills
+  // broad stains run from each sill corner and fan out; the fine drips sit inside them
+  float br = bNoise(vec2(vUvM.x * 5.0 + 1.3, vWPos.y * 0.3));
+  dirt += dripZ * (smoothstep(0.38, 0.72, dn) * 0.85 + smoothstep(0.35, 0.7, br) * 0.3 + 0.26) * dirtK; // streaks plus a soot band under cornices and sills
 }
 alb *= 1.0 - min(dirt, 0.8);
 alb *= 1.0 - uWet * 0.3;
@@ -538,8 +570,27 @@ vec3 shopWallC(vec2 w, float sv, vec3 base, vec2 sd) {
     float pi = floor(w.x / gp);
     float pw = 0.34 + 0.26 * wh(vec2(pi, 2.0) + sd), ph = 0.32 + 0.34 * wh(vec2(pi, 4.0) + sd);
     vec2 pc = vec2(fract(w.x / gp) * gp - gp * 0.5, w.y - 1.5);
-    if (abs(pc.x) < pw && abs(pc.y) < ph && wh(vec2(pi, 6.0) + sd) < 0.95)
-      col = (abs(pc.x) > pw - 0.035 || abs(pc.y) > ph - 0.035) ? vec3(0.08) : wallPalette(wh(floor(pc * vec2(2.5, 1.8)) + pi + sd)) * 0.8 + 0.04;
+    // track lights throw a soft pool over each canvas
+    col *= 0.86 + 0.26 * exp(-pc.x * pc.x * 2.2 - (w.y - 1.85) * (w.y - 1.85) * 1.6);
+    if (abs(pc.x) < pw && abs(pc.y) < ph && wh(vec2(pi, 6.0) + sd) < 0.95) {
+      // landscapes, color-field abstracts and loose gestural work, each painted rather than flat blocks
+      vec2 u = vec2(pc.x / pw, pc.y / ph) * 0.5 + 0.5;
+      float st = wh(vec2(pi, 8.0) + sd);
+      vec3 c1 = wallPalette(wh(vec2(pi, 10.0) + sd)), c2 = wallPalette(wh(vec2(pi, 12.0) + sd)), c3 = wallPalette(wh(vec2(pi, 14.0) + sd));
+      float n = wn(u * vec2(7.0, 5.0) + pi * 3.1);
+      vec3 pcol;
+      if (st < 0.35) {
+        float hz = 0.35 + 0.3 * wh(vec2(pi, 16.0) + sd) + 0.06 * (wn(vec2(u.x * 5.0, pi)) - 0.5);
+        pcol = u.y > hz ? mix(vec3(0.75, 0.72, 0.62), vec3(0.42, 0.55, 0.7), smoothstep(hz, 1.0, u.y)) : mix(c1 * vec3(0.6, 0.8, 0.5), c2 * 0.6, smoothstep(0.0, hz, u.y + 0.2 * (n - 0.5)));
+      } else if (st < 0.7) {
+        float b = smoothstep(0.42, 0.58, u.y + 0.08 * (n - 0.5));
+        pcol = mix(c1, c2, b) * (0.85 + 0.2 * n);
+        pcol = mix(pcol, c3, smoothstep(0.5, 0.7, 1.0 - abs(u.y - 0.5) * 2.4 + 0.15 * n) * step(0.5, fract(st * 7.0)));
+      } else {
+        pcol = mix(mix(c1, c2, smoothstep(0.35, 0.65, n)), c3 * 1.1, smoothstep(0.55, 0.75, wn(u * vec2(13.0, 9.0) + pi * 5.0)));
+      }
+      col = (abs(pc.x) > pw - 0.035 || abs(pc.y) > ph - 0.035) ? vec3(0.08) : pcol * 0.8 + 0.04;
+    }
     if (w.y < 0.1) col = vec3(0.16, 0.15, 0.14);
     if (abs(w.y - 2.55) < 0.025) col = vec3(0.12);
   } else if (sv < 5.5) {
@@ -670,7 +721,15 @@ const WINDOW_FRAG_MAIN = /* glsl */ `
     float gx = fract(wuv.x * n);
     barCov = max(barCov, max(bandCov(min(gx, 1.0 - gx) * winW / n, 0.04, pxw), bandCov(abs(wp.y - (winH - 0.55)), 0.04, pxw)));
   }
-  if (!inWin) barCov = 0.0;
+  // aluminum storm windows over many old sashes: a silver frame round the opening and the storm
+  // sash's own meeting rail wherever it was left, so neighboring windows never quite match
+  float stormCov = 0.0;
+  if (kind < 0.5 && pattern > 0.5 && pattern < 3.5 && !openW && wh(cid + sd + 81.3) < 0.36) {
+    float sr = wh(cid + sd + 83.9);
+    float sy = winH * (sr < 0.5 ? 0.3 + 0.24 * sr : 0.46 + 0.24 * sr);
+    stormCov = max(bandCov(abs(edge - 0.018), 0.018, pxw), bandCov(abs(wp.y - sy), 0.02, pxw));
+  }
+  if (!inWin) { barCov = 0.0; stormCov = 0.0; }
   // near: crisp, properly lit bars; once a frame is under ~2 px wide its color blends into the pane
   float rdv = max(0.03, floor(vWin2.y) * 0.01);
   float revSh = 0.0;
@@ -689,6 +748,8 @@ const WINDOW_FRAG_MAIN = /* glsl */ `
   if (solidSp < 0.5 && pxw > 0.6) discard;
 #endif
   if (crisp && barCov > 0.5) bar = 1.0;
+  bool stormB = crisp && stormCov > 0.5 && (barCov <= 0.5 || edge < 0.036);
+  if (stormB) bar = 1.0;
   float barMix = crisp ? 0.0 : barCov;
 
   // ---- tangent-space view ray ----
@@ -731,7 +792,7 @@ const WINDOW_FRAG_MAIN = /* glsl */ `
   bool lit = lr < uNight * litP;
   // by day almost every room is dark behind the reflection; only a few keep a lamp on
   if (office && q4 < 0.08 && rf < 0.5) lit = true;
-  if (!office && !shop && r3 > 0.92) lit = true;
+  if (!office && !shop && r3 > 0.88) lit = true;
   if (shop || resto) lit = uNight > 0.02 || q4 < 0.85;
   if (hall) lit = true; // lobbies stay lit around the clock
   // shop type: storefronts pass it in vWin2.w (1 + type, curtains are unused on shop glass)
@@ -935,13 +996,32 @@ const WINDOW_FRAG_MAIN = /* glsl */ `
           if (head < 0.2 + 0.05 * (n - 0.5)) { dc = n > 0.45 ? bloomC(wh(vec2(b, 3.0) + sd)) * 0.85 : vec3(0.1, 0.22, 0.08); hitD = true; }
           else if (Q.y < top - 0.05 && abs(cx) < 0.12 && fract(Q.x / 0.035) < 0.4) { dc = vec3(0.16, 0.28, 0.1); hitD = true; }
         }
-      } else if (sv == 3.0) { // bakery case
+      } else if (sv == 3.0) { // bakery case: trays of rolls, croissants, tarts, iced cakes and loaves
         if (Q.y < 0.55) { dc = vec3(0.3, 0.2, 0.12); hitD = true; }
-        else if (Q.y < 1.05) {
-          float sh = fract((Q.y - 0.55) / 0.25);
-          vec2 c = vec2(fract(Q.x / 0.22), sh);
-          if (length((c - vec2(0.5, 0.4)) * vec2(1.0, 1.6)) < 0.4) { dc = vec3(0.7, 0.45, 0.2) * (0.8 + 0.4 * wh(floor(Q.xy / vec2(0.22, 0.25)) + sd)); hitD = true; }
-          else if (sh < 0.08) { dc = vec3(0.75); hitD = true; }
+        else if (Q.y < 1.1) {
+          float tr = floor((Q.y - 0.55) / 0.275), y = fract((Q.y - 0.55) / 0.275) * 0.275;
+          // each tray holds one kind at its own pitch; pieces differ in size, place and bake, a few are sold
+          float ti = floor(Q.x / 0.95 + 0.4 * tr);
+          float kt = wh(vec2(ti, tr) + sd + 15.0);
+          float pitch = kt < 0.25 ? 0.15 : kt < 0.45 ? 0.2 : kt < 0.65 ? 0.17 : kt < 0.82 ? 0.14 : 0.3;
+          float px = Q.x / pitch + tr * 0.37, pi = floor(px);
+          float pr = wh(vec2(pi, tr) + sd + 19.0);
+          float s2 = 0.78 + 0.34 * fract(pr * 7.3);
+          float cx = (fract(px) - 0.5 + (fract(pr * 13.1) - 0.5) * 0.16) * pitch;
+          float hw = pitch * 0.42 * s2, hh = (kt < 0.25 ? 0.06 : kt < 0.45 ? 0.045 : kt < 0.65 ? 0.03 : kt < 0.82 ? 0.075 : 0.085) * s2;
+          float yy = y - 0.018;
+          float r = length(vec2(cx / hw, yy / hh));
+          if (y < 0.018) { dc = vec3(0.72, 0.73, 0.72); hitD = true; } // tray on its glass shelf
+          else if (pr > 0.13 && r < 1.0 && yy > 0.0) {
+            float top = smoothstep(1.0, 0.2, r);
+            vec3 c = mix(vec3(0.74, 0.5, 0.22), vec3(0.46, 0.25, 0.09), fract(pr * 3.1));
+            if (kt >= 0.25 && kt < 0.45) c *= 0.82 + 0.3 * step(0.5, fract(cx / hw * 2.2 + 0.25)); // croissant ridges
+            else if (kt >= 0.45 && kt < 0.65 && yy > hh * 0.45) c = fract(pr * 5.7) < 0.4 ? vec3(0.5, 0.06, 0.1) : fract(pr * 5.7) < 0.7 ? vec3(0.86, 0.72, 0.2) : vec3(0.22, 0.12, 0.06); // tart fillings
+            else if (kt >= 0.65 && kt < 0.82 && yy > hh * 0.5) c = fract(pr * 4.3) < 0.35 ? vec3(0.9, 0.86, 0.8) : fract(pr * 4.3) < 0.65 ? vec3(0.86, 0.6, 0.66) : vec3(0.32, 0.18, 0.1); // icing
+            else if (kt >= 0.82) c *= 0.85 + 0.25 * step(0.3, fract(cx / hw * 1.6)); // scored loaves
+            dc = c * (0.72 + 0.45 * top);
+            hitD = true;
+          }
         }
       } else if (sv == 6.0) { // book table
         float cx = fract(Q.x / 1.6) - 0.5;
@@ -971,7 +1051,7 @@ const WINDOW_FRAG_MAIN = /* glsl */ `
   }
   // light: daylight falling off with depth + lamps
   float depthF = clamp(H.z / D, 0.0, 1.0);
-  vec3 dayL = vec3(1.0, 0.97, 0.93) * uDayLight * (shop ? 0.32 : (office ? 0.24 : 0.36)) * (1.0 - 0.7 * depthF);
+  vec3 dayL = vec3(1.0, 0.97, 0.93) * uDayLight * (shop ? 0.32 : (office ? 0.3 : 0.46)) * (1.0 - 0.66 * depthF);
   vec3 dl = lampP - H;
   float dist2 = dot(dl, dl);
   vec3 lampL = lampC * lampI * (0.2 + 1.1 / (1.0 + 0.35 * dist2));
@@ -1044,10 +1124,11 @@ const WINDOW_FRAG_MAIN = /* glsl */ `
   }
   curC = mix(vec3(dot(curC, vec3(0.33))), curC, 0.7); // muted fabrics
   // fabric behind sunlit glass is lit through the window itself (and glows from a lamp behind it)
-  vec3 curL = curC * (vec3(1.0, 0.97, 0.92) * uDayLight * (0.36 + 0.12 * r0) + lampC * lampI * 0.55 + 0.006);
-  // far windows (a few pixels wide) settle to an even dark room by day so interiors never read as
-  // colored noise; curtains and blinds stay, so the grid keeps its window-to-window variety
-  vec3 farTone = (vec3(0.012, 0.013, 0.015) + vec3(0.025, 0.024, 0.022) * uDayLight) * (0.55 + 0.9 * r0);
+  vec3 curL = curC * (vec3(1.0, 0.97, 0.92) * uDayLight * (0.5 + 0.2 * r0) + lampC * lampI * 0.55 + 0.006);
+  // far windows (a few pixels wide) settle to their room's average tone by day (wall and floor in
+  // daylight, plus the lamp if one is on) so interiors never read as colored noise; curtains and
+  // blinds stay, so the grid keeps its window-to-window variety
+  vec3 farTone = (mix(wallC, vec3(0.36, 0.25, 0.16), 0.35) * vec3(1.0, 0.97, 0.93) * uDayLight * (office ? 0.09 : 0.13) + lampC * lampI * 0.28) * (0.6 + 0.8 * r0) + 0.004;
   if (!(lit && uNight > 0.3)) room = mix(room, farTone, farN);
   vec3 interior = mix(room, curL, cover);
   // potted plants on some residential sills, standing just behind the glass
@@ -1120,9 +1201,14 @@ const WINDOW_FRAG_MAIN = /* glsl */ `
       b += wpat * wpk * uNight * vec3(1.0, 0.7, 0.4) * 0.6 * mix(step(0.62, wh(floor(fu) + colId)), 0.38, cBlur);
       if (hgt < 4.2) {
         // ground floor across the street: dark shop glass, signboards and the odd awning
-        float sk = wh(vec2(floor(along / 4.5 + 0.5 * ch), 5.3));
-        vec3 sf = hgt > 3.2 ? wallPalette(sk) * 0.45 : (sk < 0.3 ? wallPalette(fract(sk * 7.0)) * 0.3 : vec3(0.05, 0.055, 0.06) + 0.05 * uDayLight);
-        sf = mix(sf, hgt > 3.2 ? vec3(0.2, 0.17, 0.15) : vec3(0.09, 0.085, 0.085) + 0.04 * uDayLight, cBlur);
+        // (sunlit piers between the shop windows, painted signboards, and the shop glass itself,
+        // which reflects the sky and the street behind the viewer)
+        float sfu = along / 4.5 + 0.5 * ch;
+        float sk = wh(vec2(floor(sfu), 5.3));
+        bool pier = abs(fract(sfu) - 0.5) > 0.4;
+        vec3 sGlass = vec3(0.06, 0.065, 0.07) + uSkyHorizon * 0.12 * smoothstep(1.0, 2.8, hgt) + 0.05 * uDayLight;
+        vec3 sf = hgt > 3.2 ? wallPalette(sk) * 0.45 : pier ? facN * (0.12 + 0.75 * uDayLight) : (sk < 0.3 ? wallPalette(fract(sk * 7.0)) * 0.3 : sGlass);
+        sf = mix(sf, hgt > 3.2 ? vec3(0.2, 0.17, 0.15) : mix(vec3(0.1, 0.095, 0.095) + 0.06 * uDayLight, facN * 0.6, 0.2), cBlur);
         b = mix(b, sf * (0.35 + 0.65 * uDayLight), 0.85 * (1.0 - farN) * (1.0 - smoothstep(0.5, 1.6, awH)));
       }
       refl = mix(envC, b, smoothstep(Hop + awH, Hop - 1.5 - awH, hgt) * 0.9);
@@ -1131,6 +1217,69 @@ const WINDOW_FRAG_MAIN = /* glsl */ `
     refl = mix(refl, uGroundRefl, smoothstep(0.3, -0.4, hgt));
   }
   if (R.y < 0.0) refl = mix(refl, uGroundRefl, smoothstep(0.0, -0.25, R.y));
+  // the near curb: street trees and parked cars stand between the glass and the street a few metres
+  // out, nearer than the far wall, so they cover it in the reflection (dark trunks and canopy against
+  // the sky, car bodies low in the shop glass). The slots are hashed in world space along the street,
+  // so neighboring windows agree; once a trunk or a car spans only a few pixels of the reflection it
+  // resolves to its average coverage
+  if (!office) {
+    vec2 Nh = normalize(N.xz + vec2(1e-5));
+    vec2 Rh = R.xz / hl;
+    vec2 Th = vec2(Nh.y, -Nh.x);
+    float cosR = max(dot(Rh, Nh), 0.08);
+    float nearK = (1.0 - farN) * (solidSp > 0.5 ? 0.0 : 1.0);
+    // downtown canyons have few street trees
+    float treeP = vWin2.x > 40.0 ? 0.22 : 0.68;
+    float Dc = 5.5 / cosR;
+    float hC = vWPos.y + tanUp * Dc;
+    if (nearK > 0.0 && hC > 0.0 && hC < 1.5) {
+      float aC = dot(vWPos.xz + Rh * Dc, Th);
+      float cu = aC / 6.3, ci = floor(cu);
+      float cr = wh(vec2(ci, 41.0));
+      float hlC = 2.0 + 0.35 * fract(cr * 3.7);
+      float cx = abs((fract(cu) - 0.5) * 6.3 + (fract(cr * 9.1) - 0.5) * 0.8);
+      float aw = max(fwidth(aC), 1e-3);
+      float roof = 1.36 + 0.12 * fract(cr * 5.3);
+      float bodyT = 0.92 - 0.28 * smoothstep(hlC - 0.5, hlC, cx);
+      float cabW = hlC * 0.42 + (roof - hC) * 1.3;
+      bool wheel = hC < 0.34 && abs(cx - hlC * 0.66) < 0.32;
+      bool body = cx < hlC && hC > 0.22 && hC < bodyT;
+      bool cab = hC >= bodyT && hC < roof && cx < cabW;
+      float cov = cr < 0.6 && (wheel || body || cab) ? 1.0 : 0.0;
+      float k = smoothstep(0.5, 2.0, aw);
+      cov = mix(cov, 0.42 * smoothstep(0.1, 0.4, hC) * (1.0 - smoothstep(1.1, 1.45, hC)), k);
+      float cp = fract(cr * 13.7);
+      vec3 carC = cp < 0.22 ? vec3(0.78, 0.78, 0.76) : cp < 0.42 ? vec3(0.42, 0.43, 0.45) : cp < 0.58 ? vec3(0.05, 0.05, 0.055) : cp < 0.7 ? vec3(0.08, 0.13, 0.26) : cp < 0.8 ? vec3(0.45, 0.06, 0.05) : vec3(0.2, 0.2, 0.19);
+      vec3 cc = cab ? vec3(0.04, 0.045, 0.05) + uSkyHorizon * 0.16 : (wheel && !body ? vec3(0.02) : carC * (0.25 + 0.6 * uDayLight) + uSkyHorizon * 0.06 * smoothstep(0.5, 0.92, hC));
+      cc = mix(cc, vec3(0.14, 0.14, 0.15) * (0.3 + 0.7 * uDayLight), k);
+      refl = mix(refl, cc, cov * nearK);
+    }
+    float Dt = 3.8 / cosR;
+    float hT = vWPos.y + tanUp * Dt;
+    if (nearK > 0.0 && hT > 0.0 && hT < 11.5) {
+      float aT = dot(vWPos.xz + Rh * Dt, Th);
+      float tu = aT / 8.6, ti = floor(tu);
+      float tr = wh(vec2(ti, 43.0));
+      if (tr < treeP) {
+        float tx = (fract(tu) - 0.5) * 8.6 + (fract(tr * 7.9) - 0.5) * 2.4;
+        float aw = max(fwidth(aT), 1e-3);
+        float trunk = (1.0 - smoothstep(0.16 - aw, 0.16 + aw, abs(tx))) * (1.0 - smoothstep(3.0, 3.8, hT));
+        float n = wn(vec2(aT, hT) * 1.6 + ti * 7.1);
+        vec2 cq = vec2(tx / (2.4 + 0.8 * fract(tr * 3.3)), (hT - 6.4 - 1.2 * fract(tr * 5.1)) / 3.0);
+        float can = 1.0 - smoothstep(0.82, 1.02, length(cq) + 0.38 * (n - 0.5));
+        // sky shows through between the leaf clumps
+        float gapK = smoothstep(0.06, 0.3, max(aw, fwidth(hT)));
+        can *= mix(smoothstep(0.3, 0.55, wn(vec2(aT, hT) * 4.4 + ti * 3.0)), 0.72, gapK);
+        float leafS = fract(tr * 11.3);
+        vec3 leafC = leafS < 0.3 ? vec3(0.34, 0.17, 0.05) : leafS < 0.55 ? vec3(0.38, 0.29, 0.07) : leafS < 0.72 ? vec3(0.3, 0.08, 0.04) : vec3(0.11, 0.15, 0.06);
+        leafC *= (0.22 + 0.55 * uDayLight) * (0.65 + 0.6 * n);
+        float k = smoothstep(1.0, 3.5, aw);
+        float cov = mix(max(trunk, can), 0.3 * (1.0 - smoothstep(8.0, 10.5, hT)), k);
+        vec3 tc = trunk > can ? vec3(0.05, 0.04, 0.035) * (0.4 + 0.6 * uDayLight) : leafC;
+        refl = mix(refl, mix(tc, leafC * 0.8, k), cov * nearK);
+      }
+    }
+  }
   float cosT = clamp(-dot(V, Np), 0.0, 1.0);
   // coated curtain-wall glass reflects far more than plain sash glass (reflective tints most), and a
   // distant tower integrates sky and cloud over many panes, so it reads lighter still
@@ -1160,6 +1309,12 @@ const WINDOW_FRAG_MAIN = /* glsl */ `
   }
   // curtain-wall panels sit slightly out of plane: reflections vary panel to panel
   if (office) refl *= 0.72 + 0.56 * j1 * (1.0 - 0.5 * farN);
+  // a soft knee keeps a bright sky (or the sun's halo) in coated glass from clipping to a white slab
+  // when a tower is seen edge-on toward the light
+  {
+    float rm = max(refl.r, max(refl.g, refl.b));
+    if (rm > 0.85) refl *= (0.85 + (rm - 0.85) / (1.0 + 4.0 * (rm - 0.85))) / rm;
+  }
   vec3 glass = interior * gtint * 0.85 * (1.0 - Fr) + refl * revealOcc * Fr * mix(vec3(1.0), gtint * 1.35, office ? 0.6 : 0.0);
   if (openW && wp.y < openY - 0.03) glass = interior; // open sash: no pane in front of the room
   vec3 mulC = frameC * (uSkyHorizon * 0.8 + vec3(0.3) * uDayLight);
@@ -1173,6 +1328,19 @@ const WINDOW_FRAG_MAIN = /* glsl */ `
     float vcy = bandCov(abs(wp.y - winH * 0.5), winH * 0.5, max(fwidth(wp.y), 1e-4));
     glass = mix(spC, glass, crisp ? float(inWin) : vcx * vcy);
   }
+  // plant floors: every dozen or so storeys a tower's mechanical floor is a band of louvers instead of
+  // vision glass, which breaks the curtain wall's even tiling the way real towers do
+  if (office && (pattern > 7.5 || solidSp > 0.5)) {
+    float mp = 10.0 + floor(wh(vec2(seed, 77.0)) * 9.0);
+    float mo = floor(wh(vec2(seed, 79.0)) * mp);
+    if (cid.y > 2.5 && mod(cid.y + mo, mp) < 0.5) {
+      float ly = lp.y / 0.13;
+      float la = clamp(fwidth(ly) * 1.2, 0.0, 1.0);
+      float sl = mix(smoothstep(0.3, 0.62, fract(ly)), 0.55, la);
+      vec3 louv = mix(frameC, vec3(0.34, 0.35, 0.36), 0.5) * (uSkyHorizon * 0.55 + vec3(0.28) * uDayLight) * mix(0.32, 1.0, sl);
+      glass = louv;
+    }
+  }
 #ifdef BLD_LOD1
   if (pattern > 7.5) {
     // curtain wall at a distance: deep fins every (pattern - 6) modules, pixel-filtered so they never shimmer
@@ -1185,6 +1353,7 @@ const WINDOW_FRAG_MAIN = /* glsl */ `
   }
 #endif
   glass = mix(glass, mulC + lampC * lampI * 0.015, barMix);
+  if (!crisp) glass = mix(glass, vec3(0.62, 0.63, 0.64) * (uSkyHorizon * 0.8 + vec3(0.3) * uDayLight), stormCov * 0.85);
   // grime on lower panes
   float grime = smoothstep(0.25, 0.0, wuv.y) * 0.25 * (1.0 - float(office));
   glass *= 1.0 - grime;
@@ -1199,9 +1368,9 @@ const WINDOW_FRAG_MAIN = /* glsl */ `
   glass *= mix(1.0, 0.72, smoothstep(fw + 0.05, fw, edge) * float(inWin));
   glass *= 1.0 - 0.25 * revSh * uDayLight;
   if (bar > 0.5) {
-    diffuseColor.rgb = frameC * mix(1.0, 0.3, revSh) * (edge < fw ? mix(0.7, 1.06, smoothstep(fw, fw * 0.3, edge)) : 0.92);
-    roughnessFactor = 0.55;
-    metalnessFactor = frameIdx > 5.5 && frameIdx < 6.5 ? 0.6 : 0.0;
+    diffuseColor.rgb = (stormB ? vec3(0.6, 0.61, 0.62) : frameC) * mix(1.0, 0.3, revSh) * (edge < fw ? mix(0.7, 1.06, smoothstep(fw, fw * 0.3, edge)) : 0.92);
+    roughnessFactor = stormB ? 0.4 : 0.55;
+    metalnessFactor = stormB ? 0.45 : frameIdx > 5.5 && frameIdx < 6.5 ? 0.6 : 0.0;
     // light leaking onto the bars at night
     totalEmissiveRadiance = lampC * lampI * 0.015;
   } else {
