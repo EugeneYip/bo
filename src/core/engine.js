@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { FrameMonitor } from './perf/monitor.js';
 import { installTwoPassTwins } from './perf/twopass.js';
 import { installViewCull } from './perf/viewcull.js';
+import { installBatchedGridCull } from './perf/batchcull.js';
 
 // Engine: owns the renderer, scene, main camera and the frame loop.
 //
@@ -59,6 +60,8 @@ export class Engine {
     this.renderer.info.autoReset = false;
     // transparent double-sided materials: per-pass single-sided twins instead of a program rebuild per pass
     installTwoPassTwins(this.renderer);
+    // map-wide batched meshes (trees) pre-cull their instances by ground cell in every pass (see perf/batchcull.js)
+    installBatchedGridCull();
     // Shader errors are checked once per program at link time; with KHR_parallel_shader_compile
     // three polls completion instead of blocking (see perf/warmup.js).
 

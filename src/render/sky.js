@@ -54,6 +54,7 @@ const _nc = [0, 1, 2, 3].map(() => new THREE.Vector3()), _fc = [0, 1, 2, 3].map(
 // footprint (the convex hull of the slice's 8 corners), grown by the PCF kernel + normal bias. The
 // test is exact up to that margin, so it changes no pixel; it only drops draws that were invisible.
 const _cs = new THREE.Sphere();
+const RF_LEVELS = 32, RF_EDGES = 64; // refinement depth levels per slice; max hull edges per level
 class CascadeFrustum extends THREE.Frustum {
   constructor() {
     super();
@@ -72,6 +73,14 @@ class CascadeFrustum extends THREE.Frustum {
     this.yMin = -Infinity;
     this.zSlack = 0;
     this.rf = false;
+    // per depth level of the refinement: fit stamp, mode (0 test edges, 1 keep, 2 drop), edges
+    this.zLo = 0;
+    this.zHi = 0;
+    this.cullFrame = 0;
+    this.lvStamp = new Int32Array(RF_LEVELS).fill(-1);
+    this.lvMode = new Uint8Array(RF_LEVELS);
+    this.lvNe = new Uint8Array(RF_LEVELS);
+    this.lvE = new Float64Array(RF_LEVELS * RF_EDGES * 3);
   }
   intersectsObject(object) {
     let bs;
@@ -105,9 +114,35 @@ class CascadeFrustum extends THREE.Frustum {
    * counts if its light-space disk (radius + margin) overlaps that polytope's light-space footprint.
    * The polytope's vertices are the slice corners, slice edges cut by either plane, and the line where
    * both planes meet clipped to the slice; all kept only where they satisfy both constraints.
+   * The reachable region only grows with the depth limit, so the test runs against the region of the
+   * next of RF_LEVELS depth levels across the slice (built once per fit, on first use): the same or a
+   * few more casters, a handful of edge tests per caster instead of a polytope and a hull each.
    */
   refine(cx, cy, cz, radius) {
-    const C = this.cn, F = this.fp, a = this.ya, Y = this.yMin, t = cz + radius + this.zSlack, P = _rp;
+    const t = cz + radius + this.zSlack, span = this.zHi - this.zLo, L = RF_LEVELS;
+    let k = span > 1e-9 ? Math.ceil(((t - this.zLo) / span) * (L - 1)) : L - 1;
+    if (k < 0) k = 0;
+    else if (k > L - 1) k = L - 1;
+    if (this.lvStamp[k] !== this.cullFrame) this.buildLevel(k, k === L - 1 ? this.zHi + 1e-4 : this.zLo + (span * k) / (L - 1) + 1e-4);
+    const mode = this.lvMode[k];
+    if (mode !== 0) return mode === 1;
+    const e = this.lvE, b = k * RF_EDGES * 3, ne = this.lvNe[k], r = radius + this.margin;
+    for (let j = 0; j < ne; j += 3) if (e[b + j] * cx + e[b + j + 1] * cy - e[b + j + 2] > r) return false;
+    return true;
+  }
+  /** the reachable region for depth limit t (see refine) as hull edges of level k */
+  buildLevel(k, t) {
+    this.lvStamp[k] = this.cullFrame;
+    const n = this.reachable(t);
+    if (n < 0) return void (this.lvMode[k] = 1); // the whole slice is reachable: the hull test holds
+    if (n === 0) return void (this.lvMode[k] = 2);
+    const ne = hullEdges(_rp, n >> 1, this.lvE, k * RF_EDGES * 3);
+    this.lvMode[k] = ne < 0 ? 1 : 0; // a degenerate hull keeps every caster
+    this.lvNe[k] = Math.max(0, ne);
+  }
+  /** light-space vertices of the reachable polytope for depth limit t into _rp; -1 = the whole slice */
+  reachable(t) {
+    const C = this.cn, F = this.fp, a = this.ya, Y = this.yMin, P = _rp;
     const E = 1e-6;
     let n = 0, below = 0;
     for (let i = 0; i < 24; i += 3) {
@@ -117,7 +152,7 @@ class CascadeFrustum extends THREE.Frustum {
       P[n++] = C[i];
       P[n++] = C[i + 1];
     }
-    if (below === 8 && n === 16) return true; // the whole slice is reachable: the hull test above holds
+    if (below === 8 && n === 16) return -1; // the whole slice is reachable: the hull test above holds
     for (let k = 0; k < 24; k += 2) {
       const u = EDGES[k] * 3, v = EDGES[k + 1] * 3;
       const ux = C[u], uy = C[u + 1], uz = C[u + 2], vx = C[v], vy = C[v + 1], vz = C[v + 2];
@@ -160,20 +195,23 @@ class CascadeFrustum extends THREE.Frustum {
         P[n++] = oy + dy * s1;
       }
     }
-    if (n === 0) return false;
-    return discMeetsHull(P, n >> 1, cx, cy, radius + this.margin);
+    return n;
   }
 }
 const _rp = new Float64Array(2 * 64);
 // slice edges over the corner order of fitSunCascades (_cc: near j = 2j, far j = 2j + 1)
 const EDGES = [0, 2, 2, 4, 4, 6, 6, 0, 1, 3, 3, 5, 5, 7, 7, 1, 0, 1, 2, 3, 4, 5, 6, 7];
 const FACES = [[0, 2, 4, 6], [1, 3, 5, 7], [0, 2, 3, 1], [2, 4, 5, 3], [4, 6, 7, 5], [6, 0, 1, 7]];
-/** Disk (center, radius) vs the convex hull of n 2D points (edges grown by the radius: conservative). */
-function discMeetsHull(P, n, cx, cy, rad) {
-  if (n < 3) return true;
+/**
+ * Outward edge planes (nx, ny, offset) of the convex hull of n 2D points into out[o..]: the float
+ * count, or -1 for a degenerate hull (fewer than 3 points, or a wrap that does not close). A disk
+ * meets the hull (edges grown by its radius: conservative) unless some edge has n . c - offset > r.
+ */
+function hullEdges(P, n, out, o) {
+  if (n < 3) return -1;
   let s = 0;
   for (let j = 1; j < n; j++) if (P[j * 2] < P[s * 2] || (P[j * 2] === P[s * 2] && P[j * 2 + 1] < P[s * 2 + 1])) s = j;
-  let p = s, edges = 0;
+  let p = s, ne = 0;
   for (let guard = 0; guard <= n; guard++) {
     let q = p === 0 ? 1 : 0;
     const px = P[p * 2], py = P[p * 2 + 1];
@@ -184,14 +222,17 @@ function discMeetsHull(P, n, cx, cy, rad) {
       if (cr < 0 || (cr === 0 && jx * jx + jy * jy > qx * qx + qy * qy)) q = j;
     }
     const ex = P[q * 2] - px, ey = P[q * 2 + 1] - py, L = Math.hypot(ex, ey);
-    if (L > 1e-6) {
-      edges++;
-      if ((ey / L) * (cx - px) - (ex / L) * (cy - py) > rad) return false;
+    if (L > 1e-6 && ne < RF_EDGES * 3) {
+      const nx = ey / L, ny = -ex / L;
+      out[o + ne] = nx;
+      out[o + ne + 1] = ny;
+      out[o + ne + 2] = nx * px + ny * py;
+      ne += 3;
     }
     p = q;
-    if (p === s) return true;
+    if (p === s) return ne;
   }
-  return true; // degenerate wrap: keep the caster
+  return -1; // degenerate wrap: keep the caster
 }
 // convex hull (gift wrapping, counter-clockwise) of the 8 light-space slice corners -> edge planes
 function setFootprint(fr, pts, lo) {
@@ -392,6 +433,13 @@ function fitSunCascades(sh, light, viewCamera, lambda) {
       // the depth compare's own tolerance: normal bias and PCF (in the margin), depth bias, slack
       fr.zSlack = fr.margin + Math.abs(sh.bias) * (cc.far - cc.near) + 0.5;
       fr.rf = REFINE && planes === 6 && fr.ne > 0;
+      let zLo = Infinity, zHi = -Infinity;
+      for (let j = 2; j < 24; j += 3) {
+        zLo = Math.min(zLo, C[j]);
+        zHi = Math.max(zHi, C[j]);
+      }
+      fr.zLo = zLo;
+      fr.zHi = zHi;
     }
   }
 }
@@ -721,9 +769,14 @@ export function createSky(ctx) {
   // same geometry and material, so the same depth program) receives the passing instance matrices;
   // the caster itself draws nothing in shadow passes. Vehicle LOD0 bodies drew every car within LOD0
   // range into the first cascade (~20k triangles each), most of them outside it. ?skydbg=noinstcull
-  const _im = new THREE.Matrix4(), _is = new THREE.Sphere();
+  const _is = new THREE.Sphere();
+  // instances of a few dozen triangles cost more to test than to draw (the bed mums: 8 triangles,
+  // ~800 instances world-wide, tested per cascade every frame), so those draw whole
+  const INST_CULL_MIN_TRIS = 32;
   function instanceCullable(o) {
-    return o.isInstancedMesh && !o.isBatchedMesh && !o.customDepthMaterial && !o.geometry.morphAttributes.position;
+    if (!o.isInstancedMesh || o.isBatchedMesh || o.customDepthMaterial || o.geometry.morphAttributes.position) return false;
+    const g = o.geometry;
+    return (g.index ? g.index.count : g.attributes.position?.count || 0) / 3 >= INST_CULL_MIN_TRIS;
   }
   let instCullOn = !DBG.has('noinstcull'); // runtime toggle: ctx.sky.instanceCull (A/B pixel checks)
   function hookInstanceCull(o) {
@@ -771,10 +824,20 @@ export function createSky(ctx) {
           const fr = sun.shadow._frustums?.[ci];
           if (geometry.boundingSphere === null) geometry.computeBoundingSphere();
           const src = obj.instanceMatrix.array, dst = t.instanceMatrix.array, bs = geometry.boundingSphere;
+          // instance sphere in world space without composing the matrices: centre W (M c), radius
+          // r |M| |W| (largest axis scales; the same as |W M| for the rigid, uniformly scaled
+          // groups the props sit in, and never smaller)
+          const we = obj.matrixWorld.elements, ws = obj.matrixWorld.getMaxScaleOnAxis(), bx = bs.center.x, by = bs.center.y, bz = bs.center.z, br = bs.radius * ws;
+          const ic = _is.center;
           let k = 0, changed = false;
           for (let i = 0; i < n; i++) {
-            _im.fromArray(src, i * 16).premultiply(obj.matrixWorld);
-            _is.copy(bs).applyMatrix4(_im);
+            const o = i * 16;
+            const m0 = src[o], m1 = src[o + 1], m2 = src[o + 2], m4 = src[o + 4], m5 = src[o + 5], m6 = src[o + 6], m8 = src[o + 8], m9 = src[o + 9], m10 = src[o + 10];
+            const lx = m0 * bx + m4 * by + m8 * bz + src[o + 12], ly = m1 * bx + m5 * by + m9 * bz + src[o + 13], lz = m2 * bx + m6 * by + m10 * bz + src[o + 14];
+            ic.x = we[0] * lx + we[4] * ly + we[8] * lz + we[12];
+            ic.y = we[1] * lx + we[5] * ly + we[9] * lz + we[13];
+            ic.z = we[2] * lx + we[6] * ly + we[10] * lz + we[14];
+            _is.radius = br * Math.sqrt(Math.max(m0 * m0 + m1 * m1 + m2 * m2, m4 * m4 + m5 * m5 + m6 * m6, m8 * m8 + m9 * m9 + m10 * m10));
             if (fr && !(fr.intersectsSphereFootprint ? fr.intersectsSphereFootprint(_is) : fr.intersectsSphere(_is))) continue;
             for (let j = 0, a = i * 16, b = k * 16; j < 16; j++) {
               const x = src[a + j];
