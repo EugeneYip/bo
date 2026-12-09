@@ -27,7 +27,7 @@ export const VIEWS = {
   downtown_skyline: { camera: { pos: [160, 30, 140], target: [650, 80, -100] }, time: 17.6 },
   zakim_sunset: { camera: { pos: [-30, 6, -560], target: [200, 40, -680] }, time: 18.4 },
   fenway: { camera: { pos: [-1380, 6, 60], target: [-1470, 15, 240] }, time: 19.0 },
-  harbor: { camera: { pos: [1020, 6, -150], target: [880, 30, -320] }, time: 17.2 },
+  harbor: { camera: { pos: [1020, 6, -150], target: [880, 30, -320] }, time: 14.0 }, // [atmosphere] early afternoon: the sun side-lights the warehouse front
   aerial: { camera: { pos: [-200, 320, 520], target: [200, 0, -150] }, time: 15.5 },
   night_skyline: { camera: { pos: [-560, 25, -420], target: [400, 60, -150] }, time: 21.5 },
   menu: { camera: { pos: [-420, 6, -430], target: [-890, 26, -262], fov: 50 }, time: 17.7 }, // up the Charles into the sun
