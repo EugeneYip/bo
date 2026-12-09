@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { loadPBR } from '../core/assets.js';
-import { LIVERY } from './lines.js';
+import { LIVERY, PANTO_BASE, PANTO_H0 } from './lines.js';
 
 // Transit materials. Every material shares one uniform block (portal cut-outs, night factor,
 // projection) and the same shader patches:
@@ -16,8 +16,7 @@ import { LIVERY } from './lines.js';
 //     dissolve for spawns.
 
 export const MAX_PORTALS = 4;
-export const PANTO_BASE = 3.56; // pantograph frame height above the rail (LRV local y)
-export const PANTO_H0 = 1.94; // modelled extension (collector head above the frame)
+export { PANTO_BASE, PANTO_H0 };
 export const DEST_ROWS = 8;
 // LRV atlas layout (uv, flipY = true so v = 1 is the canvas top)
 export const ATLAS = { destU0: 0, destUW: 1, destV0: 0.5, destVH: 0.5 / DEST_ROWS, numU0: 0, numUW: 0.25, numV0: 0.25, numVH: 0.25 / 8 };
@@ -196,7 +195,7 @@ export function createTransitMaterials(ctx, { lrvAtlas, signAtlas } = {}) {
   // ------------------------------------------------------------------ overhead wires
   // Screen-space ribbons: every segment is a quad expanded to max(true width, uMinPx) pixels with
   // alpha = coverage, so a 12 mm wire neither shimmers nor vanishes; it fades as it really thins.
-  const wire = new THREE.MeshBasicMaterial({ color: 0x2a2724, transparent: true, depthWrite: false });
+  const wire = new THREE.MeshBasicMaterial({ color: 0x2a2724, transparent: true, depthWrite: false, side: THREE.DoubleSide });
   patch(wire, 'twire', (sh) => {
     Object.assign(sh.uniforms, { uRes: U.uRes, uMinPx: U.uMinPx });
     sh.vertexShader = sh.vertexShader
@@ -255,10 +254,13 @@ varying vec2 vAUv;
     transformed.x += sign( aAnim.x ) * plug * 0.06;
     transformed.z += aAnim.y * smoothstep( 0.1, 1.0, open ) * 0.63;
   }
+  // pantograph (1 arms: scaled about the base, 2 head: translated), 3 parts that only the
+  // pantograph section carries (centre bogie); aI0.w < 0 = section without pantograph
   if ( aAnim.z > 0.5 ) {
     float h = aI0.w;
-    if ( aAnim.z < 1.5 ) transformed.y = ${PANTO_BASE.toFixed(3)} + ( transformed.y - ${PANTO_BASE.toFixed(3)} ) * ( h / ${PANTO_H0.toFixed(3)} );
-    else transformed.y += h - ${PANTO_H0.toFixed(3)};
+    if ( h < 0.0 ) transformed = vec3( 0.0, 1.0, -3.0 );
+    else if ( aAnim.z < 1.5 ) transformed.y = ${PANTO_BASE.toFixed(3)} + ( transformed.y - ${PANTO_BASE.toFixed(3)} ) * ( h / ${PANTO_H0.toFixed(3)} );
+    else if ( aAnim.z < 2.5 ) transformed.y += h - ${PANTO_H0.toFixed(3)};
   }
   if ( aAnim.w > 0.5 ) {
     float bit = mod( floor( aI1.z / exp2( aAnim.w - 1.0 ) ), 2.0 );
@@ -314,6 +316,11 @@ vec3 lGlow() {
   if ( gt < 5.5 ) return vec3( 3.0, 1.2, 0.15 ) * step( 0.05, vI0.y );
   if ( gt < 6.5 ) return vec3( 3.0, 1.2, 0.15 ) * step( 0.05, vI0.z );
   if ( gt < 7.5 ) return vec3( 2.2, 2.1, 1.9 ) * lead + vec3( 2.6, 0.06, 0.03 ) * tail;
+  if ( gt < 8.5 ) {
+    // side destination displays: always lit
+    vec2 uv = vec2( ${ATLAS.destU0.toFixed(4)} + vAUv.x * ${ATLAS.destUW.toFixed(4)}, ${ATLAS.destV0.toFixed(4)} + ( ${(DEST_ROWS - 1).toFixed(1)} - vI1.y + vAUv.y ) * ${ATLAS.destVH.toFixed(5)} );
+    return vec3( 1.0, 0.5, 0.06 ) * ( texture2D( uAtlas, uv ).r * 3.0 + 0.012 );
+  }
   return vec3( 0.0 );
 }
 `;

@@ -177,11 +177,12 @@ export const VIEWS = {
   geo_zakim_north: { camera: { pos: [85, 1.6, -990], target: [190, 6, -850], fov: 60 }, time: 16.0 },
   geo_zakim_aerial: { camera: { pos: [520, 300, -560], target: [170, 0, -640], fov: 60 }, time: 15.5 },
   // [/geodata]
-  // [transit] views (surface Green Line)
-  transit_scout_hunt: { camera: { pos: [-960, 3, 300], target: [-1100, 1, 327], fov: 60 }, time: 16.2 },
-  transit_scout_comm: { camera: { pos: [-1480, 3, -69], target: [-1650, 1, -62], fov: 60 }, time: 16.2 },
-  transit_scout_aerial_hunt: { camera: { pos: [-950, 160, 420], target: [-1050, 0, 300], fov: 55 }, time: 15.5 },
-  transit_scout_aerial_comm: { camera: { pos: [-1500, 160, 60], target: [-1600, 0, -65], fov: 55 }, time: 15.5 },
+  // [transit] views (surface Green Line, E branch on Huntington Ave; staged trains via view.transit)
+  transit_huntington: { camera: { pos: [-999.1, 1.7, 314.5], target: [-1030, 1.8, 312.7], fov: 60 }, time: 16.2, transit: { trains: [{ line: 'E', route: 'in', stop: 'Northeastern University', state: 'dwell', t: 7 }] } },
+  transit_closeup: { camera: { pos: [-994.6, 1.45, 309.8], target: [-1005.0, 1.7, 310.7], fov: 50 }, time: 17.4, transit: { trains: [{ line: 'E', route: 'in', stop: 'Northeastern University', state: 'dwell', t: 2 }] } },
+  transit_wire: { camera: { pos: [-975.0, 1.6, 302.2], target: [-1024.1, 7.5, 311.5], fov: 60 }, time: 16.2, transit: { trains: [{ line: 'E', route: 'out', s: 300, v: 6 }] } },
+  transit_portal: { camera: { pos: [-966.6, 4.6, 309.5], target: [-890, -2.5, 286.0], fov: 58 }, time: 16.2, transit: { trains: [{ line: 'E', route: 'out', s: 232, v: 5 }] } },
+  transit_aerial: { camera: { pos: [-940, 95, 395], target: [-1060, 0, 312], fov: 55 }, time: 15.5 },
   // [/transit]
 };
 

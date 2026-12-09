@@ -13,20 +13,24 @@ import { LINES, TRACK_CENTRES, RAIL_TOP, TUNNEL_RAIL } from './lines.js';
 import { cum, sampleAt, project, smooth, clamp } from './path.js';
 
 export const LRV = {
-  carLen: 22.6, // body, nose to nose
+  carLen: 22.6, // body, nose to nose (two sections on a centre articulation)
   pitch: 22.95, // car centre to car centre when coupled
-  bogie: 7.55, // outer bogie pivot from the car centre (articulation)
-  width: 2.65,
+  bogie: 7.55, // outer bogie pivot from the car centre
+  width: 2.69,
   cars: 2,
 };
 export const TRAIN_LEN = LRV.pitch * (LRV.cars - 1) + LRV.carLen;
 
-export const PLATFORM_LEN = 49;
+export const PLATFORM_LEN = 52; // level part (a 45.6 m two-car train + stopping tolerance)
+export const PLAT_RAMP = 5; // 1:12 ramp at each platform end (onto the paved track crossing)
 export const RAMP_LEN = 82; // portal mouth -> ramp top (rail back at street level)
 export const TUNNEL_LEN = 125; // tunnel box behind the mouth (spawn / despawn happen deep inside)
 export const XOVER_LEN = 26; // crossover between the two tracks (cosine S-curve)
+export const TAPER = 15; // track spread around an island platform (cosine S-curve)
+export const EDGE_GAP = 0.08; // car body to platform edge
+export const CURB_W = 0.16; // reservation curb width
 
-const HALF = TRACK_CENTRES / 2;
+export const HALF = TRACK_CENTRES / 2;
 
 /** Chain every road-graph edge called `name` into polylines (one per connected piece). */
 function chainsByName(g, name) {
@@ -94,7 +98,7 @@ export function resolveTramways(world) {
       let L = c[c.length - 1];
       const portal = (tw.portals || [])[0];
       let portalS = portal ? portal.s : 0;
-      let stops = (tw.stops || []).map((st) => ({ name: st.name, s: st.s, side: st.side || 'both' }));
+      let stops = (tw.stops || []).map((st) => ({ name: st.name, s: st.s, side: st.side || 'both', kind: st.kind || 'side' }));
       // orient outbound away from the portal
       if (portal && portal.dir === -1) {
         pts = pts.reverse();
@@ -103,7 +107,7 @@ export function resolveTramways(world) {
         stops = stops.map((st) => ({ ...st, s: L - st.s })).reverse();
       }
       const far = (tw.portals || [])[1];
-      out.push({ id: line.id, line, name: tw.name, pts, nodes: tw.nodes || [], width: tw.width || line.width, platformWidth: tw.platformWidth || line.platformWidth, portalS, stops, endS: far ? (portal && portal.dir === -1 ? L - far.s : far.s) : L - 4, endKind: far ? 'portal' : 'terminal', source: 'layout' });
+      out.push({ id: line.id, line, name: tw.name, pts, nodes: tw.nodes || [], width: tw.width || line.width, platformWidth: tw.platformWidth || line.platformWidth, islandWidth: line.islandWidth, portalS, stops, endS: far ? (portal && portal.dir === -1 ? L - far.s : far.s) : L - 4, endKind: far ? 'portal' : 'terminal', source: 'layout' });
       continue;
     }
     if (!g) continue;
@@ -124,7 +128,7 @@ export function resolveTramways(world) {
     for (const st of line.stops) {
       const p = project(pts, c, st.at[0], st.at[1]);
       if (p.ad > 20 || p.s <= 0.5 || p.s >= c[c.length - 1] - 0.5) continue; // off this street (not built yet)
-      stops.push({ name: st.name, s: p.s, side: 'both' });
+      stops.push({ name: st.name, s: p.s, side: 'both', kind: 'island' });
     }
     if (!stops.length) continue;
     const L = c[c.length - 1];
@@ -141,10 +145,11 @@ export function resolveTramways(world) {
     const last = nodes[nodes.length - 1];
     const farJ = last && Math.abs(last.s - L) < 1 && (g.nodes[last.id]?.edges?.length || 1) > 1;
     const endS = farJ ? L - (last.set || 8) - (last.cw || 0) - 3 : L - 6;
-    out.push({ id: line.id, line, name: line.road, pts, nodes, width: line.width, platformWidth: line.platformWidth, portalS, stops, endS, endKind: 'terminal', source: 'fallback' });
+    out.push({ id: line.id, line, name: line.road, pts, nodes, width: line.width, platformWidth: line.platformWidth, islandWidth: line.islandWidth, portalS, stops, endS, endKind: 'terminal', source: 'fallback' });
   }
   return out;
 }
+
 
 /** Smooth corner-free rail profile: tunnel level -> constant grade -> street level. */
 export function railProfile(sMouth, sTop) {
@@ -164,24 +169,56 @@ export function railProfile(sMouth, sTop) {
   };
 }
 
+const hsOf = (st) => PLATFORM_LEN / 2 + (st.kind === 'island' ? TAPER : PLAT_RAMP);
+const cosBlend = (u) => 0.5 - 0.5 * Math.cos(Math.PI * clamp(u, 0, 1));
+
+/**
+ * Fit the stops between the ramp top and the end of the line: platforms centred on their anchors
+ * where possible, pushed toward the portal to make room for the terminal crossover, never on a
+ * junction box; a stop that cannot fit is dropped. Returns { list, centres } or null.
+ */
+function fitStops(list, sTop, endS, terminal, junctions) {
+  for (let guard = 0; guard < 12 && list.length; guard++) {
+    const n = list.length;
+    const c = list.map((st) => st.s);
+    if (terminal) c[n - 1] = Math.min(c[n - 1], endS - PLATFORM_LEN / 2 - PLAT_RAMP - 3);
+    else c[n - 1] = Math.min(c[n - 1], endS - hsOf(list[n - 1]) - 2);
+    for (let i = n - 2; i >= 0; i--) {
+      let lim = c[i + 1] - hsOf(list[i + 1]) - 6;
+      if (terminal && i === n - 2) lim = c[i + 1] - hsOf(list[i + 1]) - 3 - XOVER_LEN - 4;
+      c[i] = Math.min(c[i], lim - hsOf(list[i]));
+    }
+    let bad = -1;
+    for (let i = 0; i < n && bad < 0; i++) {
+      const a = c[i] - hsOf(list[i]), b = terminal && i === n - 1 ? c[i] + PLATFORM_LEN / 2 + PLAT_RAMP + 3 : c[i] + hsOf(list[i]);
+      const minStart = sTop + 3 + (terminal && n === 1 ? XOVER_LEN + 3 : 0);
+      if (i === 0 && a < minStart) bad = i;
+      for (const j of junctions) if (b > j.a - 1 && a < j.b + 1) bad = i;
+    }
+    if (bad < 0) return { list, centres: c };
+    list = list.filter((_, i) => i !== bad);
+  }
+  return null;
+}
+
 /**
  * Full layout of one line along its corridor. Every along-track quantity is the centreline arc
- * length s; the tracks sit at lat = +HALF (outbound) / -HALF (inbound), the crossover blends them.
+ * length s (outbound); track A (outbound) sits at lat = latA(s) > 0, track B (inbound) at latB(s) < 0.
+ * Island stops spread the tracks apart around the platform; side stops keep them at HALF.
  */
 export function layoutLine(corr) {
   // smooth the street centreline, then extend it straight back into the tunnel
   const sm = smooth(corr.pts, 70, 2);
   let c = cum(sm);
-  // re-project anchors onto the smoothed line
+  const c0 = cum(corr.pts);
   const remap = (s) => {
-    const t = sampleAt(corr.pts, cum(corr.pts), s);
+    const t = sampleAt(corr.pts, c0, s);
     return project(sm, c, t.x, t.z).s;
   };
   let sMouth = remap(corr.portalS);
   const stops0 = corr.stops.map((st) => ({ ...st, s: remap(st.s) }));
-  let sEnd = remap(corr.endS);
-  const nodes = (corr.nodes || []).map((n) => ({ ...n, s: remap(clamp(n.s, 0, cum(corr.pts).pop())) }));
-  // prepend a straight tunnel run so the line exists behind the mouth
+  let endS = remap(corr.endS);
+  const nodes = (corr.nodes || []).map((n) => ({ ...n, s: remap(clamp(n.s, 0, c0[c0.length - 1])) }));
   const back = Math.max(0, TUNNEL_LEN + 10 - sMouth);
   let pts = sm;
   if (back > 0) {
@@ -190,84 +227,87 @@ export function layoutLine(corr) {
     const tx = (b.x - a.x) / L, tz = (b.z - a.z) / L;
     const pre = [];
     for (let d = Math.ceil(back / 2) * 2; d > 0; d -= 2) pre.push({ x: a.x - tx * d, z: a.z - tz * d });
-    pts = [...pre, ...sm];
     const shift = cum([...pre, a]).pop();
+    pts = [...pre, ...sm];
     c = cum(pts);
     sMouth += shift;
-    sEnd += shift;
+    endS += shift;
     for (const st of stops0) st.s += shift;
     for (const n of nodes) n.s += shift;
   }
   const sTop = sMouth + RAMP_LEN;
   const rail = railProfile(sMouth, sTop);
-  const sSpawn = sMouth - 15; // front of a new outbound train (whole train inside the tunnel)
-  const sGone = sMouth - 100; // an inbound train's front here: out of service
+  const terminal = corr.endKind === 'terminal';
 
-  // junction boxes along the line (no curbs / ballast there; paved crossings instead)
+  // junction boxes along the surface section (no curbs / ballast there: paved crossings instead)
   const junctions = nodes
-    .filter((n) => n.s > sTop - 5 && n.s < sEnd + 30)
+    .filter((n) => n.s > sTop - 5 && n.s < endS + 30)
     .map((n) => ({ s: n.s, a: n.s - (n.set || 8) - (n.cw || 0) - 1.5, b: n.s + (n.set || 8) + (n.cw || 0) + 1.5, id: n.id }));
 
-  // stops: platforms centred on the anchor, kept off the ramp, junction boxes and each other
-  const stops = [];
-  for (const st of stops0) {
-    let s0 = st.s - PLATFORM_LEN / 2, s1 = st.s + PLATFORM_LEN / 2;
-    if (s0 < sTop + 6) {
-      s1 += sTop + 6 - s0;
-      s0 = sTop + 6;
-    }
-    let bad = false;
-    for (const j of junctions) if (s1 > j.a - 2 && s0 < j.b + 2) bad = true;
-    if (stops.length && s0 < stops[stops.length - 1].s1 + 30) bad = true;
-    if (bad || s1 > sEnd - 2) continue;
-    stops.push({ name: st.name, s: (s0 + s1) / 2, s0, s1, sides: ['out', 'in'] });
-  }
-  if (!stops.length) return null;
-
-  // stub terminal at the last stop: an arrival crossover (outbound -> inbound track) before it
+  const fit = fitStops(stops0.filter((st) => st.s > sTop - 40 && st.s < endS + 40).sort((a, b) => a.s - b.s), sTop, endS, terminal, junctions);
+  if (!fit) return null;
+  const HS = (st) => (st.kind === 'island' ? (corr.islandWidth || 2.6) / 2 + LRV.width / 2 + EDGE_GAP : HALF);
+  const stops = fit.list.map((st, i) => {
+    const cc = fit.centres[i];
+    const s0 = cc - PLATFORM_LEN / 2, s1 = cc + PLATFORM_LEN / 2;
+    const w = st.kind === 'island' ? corr.islandWidth || 2.6 : corr.platformWidth || 3;
+    const edge = st.kind === 'island' ? 0 : HALF + LRV.width / 2 + EDGE_GAP; // platform edge |lat| (side)
+    return { name: st.name, kind: st.kind, c: cc, s0, s1, r0: s0 - PLAT_RAMP, r1: s1 + PLAT_RAMP, w, edge, hs: HS(st), terminal: false };
+  });
   let xover = null;
-  if (corr.endKind === 'terminal') {
+  let sEnd = endS;
+  if (terminal) {
     const T = stops[stops.length - 1];
-    let x1 = T.s0 - 5, x0 = x1 - XOVER_LEN;
-    const prev = stops[stops.length - 2];
-    if (prev && x0 < prev.s1 + 4) {
-      // not enough room: the terminal becomes the last stop that leaves room for the crossover
-      stops.pop();
-      return layoutLine({ ...corr, stops: corr.stops.slice(0, -1) });
-    }
-    if (x0 < sTop + 4) return null;
-    xover = { s0: x0, s1: x1 };
-    T.sides = ['in'];
     T.terminal = true;
-    sEnd = Math.min(sEnd, T.s1 + 9);
+    T.r1 = T.s1; // no ramp at the far end: the platform ends at a railing, the tracks at bumpers
+    const x1 = T.c - hsOf(T) - 3;
+    xover = { s0: x1 - XOVER_LEN, s1: x1 };
+    sEnd = Math.min(endS, T.s1 + PLAT_RAMP + 3);
   }
-  const lastStop = stops[stops.length - 1];
-  const sBumper = sEnd;
 
-  /** Lateral offset of the outbound route at s (crossover blends to the inbound track). */
-  const latOut = (s) => {
-    if (!xover || s <= xover.s0) return HALF;
-    if (s >= xover.s1) return -HALF;
-    return HALF * Math.cos((Math.PI * (s - xover.s0)) / (xover.s1 - xover.s0));
+  /** 0..1: how far the tracks are spread apart for an island platform at s. */
+  const spread = (s) => {
+    let f = 0;
+    for (const st of stops) {
+      if (st.kind !== 'island') continue;
+      if (s < st.s0 - TAPER || (s > st.s1 + TAPER && !st.terminal)) continue;
+      f = Math.max(f, st.terminal && s > st.s1 ? 1 : s < st.s0 ? cosBlend((s - (st.s0 - TAPER)) / TAPER) : s > st.s1 ? cosBlend((st.s1 + TAPER - s) / TAPER) : 1);
+    }
+    return f;
   };
-  const latIn = () => -HALF;
+  const islandHS = (corr.islandWidth || 2.6) / 2 + LRV.width / 2 + EDGE_GAP;
+  const latA = (s) => HALF + (islandHS - HALF) * spread(s);
+  const latB = (s) => -latA(s);
+  /** Crossover track (A -> B in the outbound direction) within [xover.s0, xover.s1]. */
+  const latX = (s) => {
+    const w = 0.5 + 0.5 * Math.cos((Math.PI * clamp((s - xover.s0) / (xover.s1 - xover.s0), 0, 1)));
+    return latA(s) * w + latB(s) * (1 - w);
+  };
+  const latOut = (s) => (!xover || s <= xover.s0 ? latA(s) : s >= xover.s1 ? latB(s) : latX(s));
+  /** Reservation half width (curb outer face) at s. */
+  const half = (s) => {
+    let h = corr.width / 2;
+    if (spread(s) > 0) h = Math.max(h, latA(s) + LRV.width / 2 + 0.12 + CURB_W);
+    for (const st of stops) if (st.kind === 'side' && s > st.r0 - 2 && s < st.r1 + 2) h = Math.max(h, st.edge + st.w + CURB_W * 0.5);
+    return h;
+  };
+  /** Door side (+1 = right of travel) for a train on lateral lat travelling dir at a stop. */
+  const doorSide = (st, lat, dir) => (st.kind === 'island' ? -Math.sign(lat) : Math.sign(lat)) * dir;
 
-  // routes (direction, s range, stop events)
+  const T = stops[stops.length - 1];
   const routeOut = {
-    key: 'out', dir: 1, lat: latOut, s0: sSpawn, s1: corr.endKind === 'terminal' ? lastStop.s1 - 1.5 : sEnd,
-    stops: stops.filter((st) => st.sides.includes('out')).map((st) => ({ stop: st, at: st.s1 - 1.5, side: 1 })),
+    key: 'out', dir: 1, lat: latOut, s0: sMouth - 15, s1: terminal ? T.s1 - 1 : sEnd + 200,
+    stops: stops.map((st) => ({ stop: st, at: st.s1 - 1, side: doorSide(st, latOut(st.c), 1), terminal: st.terminal })),
   };
-  if (xover) routeOut.stops.push({ stop: lastStop, at: lastStop.s1 - 1.5, side: -1, terminal: true });
   const routeIn = {
-    key: 'in', dir: -1, lat: latIn, s0: corr.endKind === 'terminal' ? lastStop.s1 - 1.5 : sEnd, s1: sGone,
-    stops: stops.filter((st) => st.sides.includes('in') && !st.terminal).map((st) => ({ stop: st, at: st.s0 + 1.5, side: 1 })).reverse(),
+    key: 'in', dir: -1, lat: latB, s0: terminal ? T.s1 - 1 - TRAIN_LEN : sEnd + 200, s1: sMouth - 100,
+    stops: stops.filter((st) => !st.terminal).map((st) => ({ stop: st, at: st.s0 + 1, side: doorSide(st, latB(st.c), -1) })).reverse(),
   };
 
   const P = (s, lat, o = {}) => {
     sampleAt(pts, c, s, o);
-    const nx = -o.tz, nz = o.tx;
-    o.x += nx * lat;
-    o.z += nz * lat;
+    o.x += -o.tz * lat;
+    o.z += o.tx * lat;
     o.y = rail(s);
     return o;
   };
@@ -278,23 +318,26 @@ export function layoutLine(corr) {
     name: corr.name,
     source: corr.source,
     width: corr.width,
-    platformWidth: corr.platformWidth,
     pts,
     c,
     length: c[c.length - 1],
     sStart: sMouth - TUNNEL_LEN,
     sMouth,
     sTop,
-    sSpawn,
-    sGone,
-    sEnd: sBumper,
+    sSpawn: routeOut.s0,
+    sGone: routeIn.s1,
+    sEnd,
     rail,
     stops,
     xover,
     junctions,
-    routes: { out: routeOut, in: routeIn },
+    spread,
+    latA,
+    latB,
+    latX,
     latOut,
-    latIn,
+    half,
+    routes: { out: routeOut, in: routeIn },
     P,
   };
 }
@@ -303,9 +346,8 @@ export function layoutLine(corr) {
 export function reservationAt(layouts, x, z, pad = 0) {
   for (const L of layouts) {
     const p = project(L.pts, L.c, x, z);
-    if (p.s < L.sTop - 2 - RAMP_LEN || p.s > L.sEnd + 2) continue;
-    let half = L.width / 2;
-    for (const st of L.stops) if (p.s > st.s0 - 6 && p.s < st.s1 + 6) half = Math.max(half, HALF + LRV.width / 2 + 0.08 + L.platformWidth + 0.15);
+    if (p.s < L.sMouth - 1 || p.s > L.sEnd + 1.5) continue;
+    const half = L.half(p.s);
     if (Math.abs(p.d) < half + pad) return { line: L.id, s: p.s, lat: p.d, half };
   }
   return null;
