@@ -27,7 +27,28 @@ import { N8AOPostPass } from 'n8ao';
 // Emissive materials bloom when their (pre-exposed) radiance exceeds ~1.0: use emissiveIntensity
 // 2-8 for lamps, neon and car lights.
 
+// sRGB transfer and the final-output dither, shared by the grade and the sharpen pass (the colour
+// buffers between passes hold linear light; the last pass encodes to sRGB)
+const DISPLAY_GLSL = /* glsl */ `
+float gHash(vec2 p) {
+	vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+	p3 += dot(p3, p3.yzx + 33.33);
+	return fract((p3.x + p3.y) * p3.z);
+}
+vec3 toDisplay(vec3 l) {
+	l = max(l, 0.0);
+	return mix(l * 12.92, 1.055 * pow(l, vec3(1.0 / 2.4)) - 0.055, step(0.0031308, l));
+}
+vec3 toLinear(vec3 s) {
+	s = max(s, 0.0);
+	return mix(s / 12.92, pow((s + 0.055) / 1.055, vec3(2.4)), step(0.04045, s));
+}
+vec3 ditherDisplay(vec3 l, vec2 fc) {
+	return toLinear(clamp(toDisplay(l) + (gHash(fc) - 0.5) * (0.8 / 255.0), 0.0, 1.0));
+}`;
+
 const GRADE_FRAG = /* glsl */ `
+uniform float uDither;
 uniform float uExposure;
 uniform float uSaturation;
 uniform float uContrast;
@@ -79,11 +100,7 @@ vec3 agx(vec3 c) {
 	c = LIN_REC2020_TO_SRGB * c;
 	return clamp(c, 0.0, 1.0);
 }
-float gHash(vec2 p) {
-	vec3 p3 = fract(vec3(p.xyx) * 0.1031);
-	p3 += dot(p3, p3.yzx + 33.33);
-	return fract((p3.x + p3.y) * p3.z);
-}
+${DISPLAY_GLSL}
 void mainImage(const in vec4 inputColor, const in vec2 uv, out vec4 outputColor) {
 	vec3 c = max(inputColor.rgb, 0.0) * uExposure;
 	// auto exposure: a frame that sits in street-level shade is opened up toward the key a sunlit
@@ -119,9 +136,13 @@ void mainImage(const in vec4 inputColor, const in vec2 uv, out vec4 outputColor)
 	float mx = max(c.r, max(c.g, c.b)), mn = min(c.r, min(c.g, c.b));
 	l = dot(c, vec3(0.2126, 0.7152, 0.0722));
 	c = l + (c - l) * (1.0 + uVibrance * (1.0 - clamp((mx - mn) / max(mx, 1e-3), 0.0, 1.0)));
-	// dither against banding in the sky
-	c += (gHash(gl_FragCoord.xy) - 0.5) / 255.0;
-	outputColor = vec4(clamp(c, 0.0, 1.0), inputColor.a);
+	c = clamp(c, 0.0, 1.0);
+	// dither against banding in the sky, added in display (sRGB) space at +-0.4/255: added to the
+	// linear value it grew to several steps of noise in dark shade once encoded. Only when this is
+	// the last colour pass; the sharpen pass dithers its own output instead (sharpening a dithered
+	// image amplified the noise into crunch)
+	if (uDither > 0.0) c = ditherDisplay(c, gl_FragCoord.xy);
+	outputColor = vec4(c, inputColor.a);
 }`;
 
 class GradeEffect extends Effect {
@@ -129,6 +150,7 @@ class GradeEffect extends Effect {
     super('GradeEffect', GRADE_FRAG, {
       blendFunction: BlendFunction.SRC,
       uniforms: new Map([
+        ['uDither', new THREE.Uniform(1)],
         ['uExposure', new THREE.Uniform(1)],
         ['uSaturation', new THREE.Uniform(1.04)],
         ['uContrast', new THREE.Uniform(1.0)],
@@ -282,32 +304,30 @@ void mainImage(const in vec4 inputColor, const in vec2 uv, const in float depth,
 
 // Contrast-adaptive sharpening (after AA): restores the crispness MSAA/SMAA soften, strongest on
 // low-contrast detail (far signs, cars), backing off on edges that are already hard.
+// It works on display (sRGB) values, so shade is sharpened as much as the eye sees it (on linear
+// values the brick in shade came out crunchy), and the result stays inside the local min/max with
+// only a small margin: soft anti-aliased edges get steeper, but no bright or dark rim can form
+// around the player, lamp posts, cars or rooflines, and single-pixel texture noise is not boosted.
+// (The wide clarity unsharp mask is gone: it drew 3-4 px halos along every hard edge.)
+// This is the last colour pass, so it also adds the final-output dither.
 const SHARPEN_FRAG = /* glsl */ `
 uniform float uSharp;
-uniform float uClarity;
-const vec3 LUMW = vec3(0.2126, 0.7152, 0.0722);
+${DISPLAY_GLSL}
 void mainImage(const in vec4 inputColor, const in vec2 uv, out vec4 outputColor) {
-	vec3 a = texture2D(inputBuffer, uv + vec2(0.0, -texelSize.y)).rgb;
-	vec3 b = texture2D(inputBuffer, uv + vec2(-texelSize.x, 0.0)).rgb;
-	vec3 c = inputColor.rgb;
-	vec3 d = texture2D(inputBuffer, uv + vec2(texelSize.x, 0.0)).rgb;
-	vec3 e = texture2D(inputBuffer, uv + vec2(0.0, texelSize.y)).rgb;
+	vec3 a = toDisplay(texture2D(inputBuffer, uv + vec2(0.0, -texelSize.y)).rgb);
+	vec3 b = toDisplay(texture2D(inputBuffer, uv + vec2(-texelSize.x, 0.0)).rgb);
+	vec3 c = toDisplay(inputColor.rgb);
+	vec3 d = toDisplay(texture2D(inputBuffer, uv + vec2(texelSize.x, 0.0)).rgb);
+	vec3 e = toDisplay(texture2D(inputBuffer, uv + vec2(0.0, texelSize.y)).rgb);
 	vec3 mn = min(min(min(a, b), min(d, e)), c);
 	vec3 mx = max(max(max(a, b), max(d, e)), c);
 	vec3 amp = sqrt(clamp(min(mn, 1.0 - mx) / max(mx, 1e-4), 0.0, 1.0));
 	vec3 w = -amp * mix(0.125, 0.2, uSharp);
-	vec3 s = clamp((c + (a + b + d + e) * w) / (1.0 + 4.0 * w), 0.0, 1.0);
-	// clarity: a wide, luminance-only unsharp mask brings up local contrast in the mid tones
-	// (clamped, and faded out in deep shadow and highlights, so no halos and no crushed blacks)
-	vec2 o = texelSize * 3.5, o2 = texelSize * 2.5;
-	vec3 wa = texture2D(inputBuffer, uv + vec2(o.x, 0.0)).rgb + texture2D(inputBuffer, uv - vec2(o.x, 0.0)).rgb +
-		texture2D(inputBuffer, uv + vec2(0.0, o.y)).rgb + texture2D(inputBuffer, uv - vec2(0.0, o.y)).rgb +
-		texture2D(inputBuffer, uv + o2).rgb + texture2D(inputBuffer, uv - o2).rgb +
-		texture2D(inputBuffer, uv + vec2(o2.x, -o2.y)).rgb + texture2D(inputBuffer, uv + vec2(-o2.x, o2.y)).rgb;
-	float lc = dot(s, LUMW), lw = dot(wa, LUMW) * 0.125;
-	float dl = clamp(lc - lw, -0.05, 0.05) * uClarity * smoothstep(0.03, 0.16, lc) * (1.0 - smoothstep(0.6, 0.92, lc));
-	s = clamp(s * ((lc + dl) / max(lc, 1e-3)), 0.0, 1.0);
-	outputColor = vec4(s, inputColor.a);
+	vec3 s = (c + (a + b + d + e) * w) / (1.0 + 4.0 * w);
+	vec3 m = (mx - mn) * 0.08;
+	s = clamp(s, mn - m, mx + m);
+	s = clamp(s + (gHash(gl_FragCoord.xy) - 0.5) * (0.8 / 255.0), 0.0, 1.0);
+	outputColor = vec4(toLinear(s), inputColor.a);
 }`;
 
 class SharpenEffect extends Effect {
@@ -316,8 +336,7 @@ class SharpenEffect extends Effect {
       blendFunction: BlendFunction.SRC,
       attributes: EffectAttribute.CONVOLUTION,
       uniforms: new Map([
-        ['uSharp', new THREE.Uniform(0.6)],
-        ['uClarity', new THREE.Uniform(0.7)],
+        ['uSharp', new THREE.Uniform(0.45)],
       ]),
     });
   }
@@ -423,9 +442,11 @@ export function createPost(ctx) {
       aaPass = new EffectPass(camera, s.smaa ? smaa : fxaa);
       composer.addPass(aaPass);
     } else aaPass = null;
-    if (s.name !== 'low' && enabled.sharpen) {
-      sharpen.uniforms.get('uSharp').value = s.name === 'medium' ? 0.4 : 0.6;
-      sharpen.uniforms.get('uClarity').value = s.name === 'medium' ? 0.45 : 0.7;
+    const sharpOn = s.name !== 'low' && enabled.sharpen;
+    // the last colour pass dithers the final output (the grade only when nothing follows it)
+    grade.uniforms.get('uDither').value = sharpOn ? 0 : 1;
+    if (sharpOn) {
+      sharpen.uniforms.get('uSharp').value = s.name === 'medium' ? 0.3 : 0.45;
       sharpPass = new EffectPass(camera, sharpen);
       composer.addPass(sharpPass);
     }
