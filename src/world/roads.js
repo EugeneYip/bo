@@ -770,6 +770,38 @@ function resample(pts, step) {
   return out;
 }
 
+/** Quadratic (c2 null) or cubic Bezier from a to b, steps + 1 points, y interpolated linearly. */
+function bezierPath(a, c1, c2, b, steps) {
+  const pts = [];
+  for (let k = 0; k <= steps; k++) {
+    const t = k / steps, u = 1 - t;
+    const y = (a.y ?? 0) * u + (b.y ?? 0) * t;
+    if (!c2) pts.push({ x: u * u * a.x + 2 * u * t * c1.x + t * t * b.x, z: u * u * a.z + 2 * u * t * c1.z + t * t * b.z, y });
+    else pts.push({ x: u * u * u * a.x + 3 * u * u * t * c1.x + 3 * u * t * t * c2.x + t * t * t * b.x, z: u * u * u * a.z + 3 * u * u * t * c1.z + 3 * u * t * t * c2.z + t * t * t * b.z, y });
+  }
+  return pts;
+}
+
+/**
+ * How far (m) a connector path strays outside the carriageway of junction n, taken as the union of
+ * its streets' curb strips (conservative: corner fillets only add carriageway). <= 0: on the street.
+ */
+function offCarriageway(g, n, pts) {
+  let worst = -Infinity;
+  for (let i = 0; i < pts.length; i++) {
+    for (const f of i ? [0.5, 1] : [1]) {
+      const p = i ? { x: pts[i - 1].x + (pts[i].x - pts[i - 1].x) * f, z: pts[i - 1].z + (pts[i].z - pts[i - 1].z) * f } : pts[0];
+      let v = Infinity;
+      for (const it of n.inc) {
+        const e = g.edges[it.edge];
+        v = Math.min(v, closestOnPolyline(e.pts, p.x, p.z).d - curbHalf(e));
+      }
+      worst = Math.max(worst, v);
+    }
+  }
+  return worst;
+}
+
 export function buildLanes(g) {
   const lanes = [];
   assignTramStations(g);
@@ -863,12 +895,33 @@ export function buildLanes(g) {
           const X = lineIntersect(a, ad, b, { x: -bd.x, z: -bd.z });
           let ctrl = { x: (a.x + b.x) / 2, z: (a.z + b.z) / 2 };
           if (X && X.t > 0 && X.s > 0 && X.t < 3 && X.s < 3) ctrl = { x: a.x + ad.x * X.t, z: a.z + ad.z * X.t };
-          const pts = [];
           const steps = turn === 'straight' ? 3 : 8;
-          for (let k = 0; k <= steps; k++) {
-            const t = k / steps;
-            const u = 1 - t;
-            pts.push({ x: u * u * a.x + 2 * u * t * ctrl.x + t * t * b.x, z: u * u * a.z + 2 * u * t * ctrl.z + t * t * b.z, y: (a.y ?? 0) * u + (b.y ?? 0) * t });
+          let pts = bezierPath(a, ctrl, null, b, steps);
+          // X.t / X.s count end segments, so a short trimmed end segment rejects a perfectly good
+          // lane-line intersection and the chord cuts the inside corner across the sidewalk (and through
+          // the corner lot). Only when the path really leaves the street: try the true intersection
+          // and a cubic that follows both lane directions, and keep whichever stays on the carriageway
+          // (unchanged paths keep every junction that was already right exactly as it was).
+          // (straight-ahead connectors bend up to ~34 deg at skewed squares, so they are checked too)
+          if (turn !== 'uturn') {
+            let worst = offCarriageway(g, n, pts);
+            if (worst > 0) {
+              const chord = Math.hypot(b.x - a.x, b.z - a.z);
+              const adL = Math.hypot(ad.x, ad.z) || 1, bdL = Math.hypot(bd.x, bd.z) || 1;
+              const cands = [];
+              if (X && X.t > 0 && X.s > 0 && X.t * adL < 1.5 * chord && X.s * bdL < 1.5 * chord) cands.push(bezierPath(a, { x: a.x + ad.x * X.t, z: a.z + ad.z * X.t }, null, b, steps));
+              for (const k of [0.4, 0.55]) {
+                const h = chord * k;
+                cands.push(bezierPath(a, { x: a.x + (ad.x / adL) * h, z: a.z + (ad.z / adL) * h }, { x: b.x - (bd.x / bdL) * h, z: b.z - (bd.z / bdL) * h }, b, steps));
+              }
+              for (const c of cands) {
+                const w = offCarriageway(g, n, c);
+                if (w < worst - 0.25) {
+                  worst = w;
+                  pts = c;
+                }
+              }
+            }
           }
           const conn = { id: lanes.length, edge: null, junction: n.id, turn, dir: 0, pts, next: [B.id], prev: A.id, speed: turn === 'straight' ? Math.min(A.speed, B.speed) : Math.min(A.speed, B.speed) * 0.55, from: n.id, to: n.id, width: A.width };
           lanes.push(conn);
