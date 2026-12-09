@@ -5,12 +5,12 @@ import { pointInPoly, polyBounds } from './geom.js';
 
 export const PONDS = new Set(['lagoon', 'frogpond']);
 // raster classes (low 3 bits) + flags
-export const C_BASE = 0, C_ROAD = 1, C_RAISED = 2, C_WATER = 3, C_POND = 4;
+export const C_BASE = 0, C_ROAD = 1, C_RAISED = 2, C_WATER = 3, C_POND = 4, C_TRACK = 5;
 export const F_BRIDGE = 8, F_LOT = 16;
 export const ROAD_MATS = new Set(['asphalt', 'cobble']);
 /** Surface material codes (bits 5-7) for footstep / tire audio. */
 export const SURFACES = ['grass', 'asphalt', 'brick', 'cobble', 'granite', 'grass', 'wood', 'water'];
-export const MAT_OF = { asphalt: 1, cobble: 3, brick: 2, plaza: 2, concrete: 4, yard: 4, curb: 4, path: 1, grass: 5, parking: 1, grassLow: 5, plazaLow: 2, parkingLow: 1 };
+export const MAT_OF = { asphalt: 1, cobble: 3, ballast: 3, brick: 2, plaza: 2, concrete: 4, yard: 4, curb: 4, path: 1, grass: 5, parking: 1, grassLow: 5, plazaLow: 2, parkingLow: 1 };
 const LOW_MATS = new Set(['grassLow', 'plazaLow', 'parkingLow']);
 export const RAISED_MATS = new Set(['brick', 'concrete', 'grass', 'yard', 'plaza', 'parking', 'path', 'curb']);
 /** Bucket key of the building-apron slabs (ground.js): drawn with the yard material and not collided
@@ -93,6 +93,8 @@ export function buildRaster(g, bat, lots) {
   };
   // roads first; raised surfaces (medians, islands) drawn over the carriageway win
   pass((mk) => ROAD_MATS.has(mk), (mk, y) => (y < 0.08 ? { v: C_ROAD | (MAT_OF[mk] << 5), or: false } : null));
+  // tram track bed between the reservation curbs (the curbs and platforms drawn next win over it)
+  pass((mk) => mk === 'ballast', () => ({ v: C_TRACK | (MAT_OF.ballast << 5), or: false }));
   pass((mk) => RAISED_MATS.has(mk), (mk, y) => (y > 0.08 && y < 0.4 ? { v: C_RAISED | (MAT_OF[mk] << 5), or: false } : null));
   // ground-level parks / plazas outside blocks: material only, never over streets
   pass((mk) => LOW_MATS.has(mk), (mk, y) => (y < 0.08 ? { v: MAT_OF[mk] << 5, or: 2 } : null));

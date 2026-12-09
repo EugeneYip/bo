@@ -1993,6 +1993,9 @@ export function createMaterials(ctx) {
   const pathSpill = std(gravelSet, { color: new THREE.Color(0.95, 0.93, 0.9), normalScale: new THREE.Vector2(1.25, 1.25), metalnessMap: null });
   pathSpill.vertexColors = true;
   injectGround(pathSpill, { wear, crack, wetUniform, macroTint: [0.82, 1.1], crackAmt: 0, patchAmt: 0, puddles: 0, midVar: 0.12, bias: -0.2, shuffle: 'dust', spill: true });
+  // tram track bed: dark crushed stone between the reservation curbs, dusty with brake grit
+  const ballast = std(gravelSet, { color: new THREE.Color(0.56, 0.58, 0.63), normalScale: new THREE.Vector2(1.6, 1.6), metalnessMap: null });
+  injectGround(ballast, { wear, crack, wetUniform, macroTint: [0.68, 1.12], crackAmt: 0, patchAmt: 0, puddles: 0.3, midVar: 0.16, bias: -0.15, shuffle: 'dust' });
   const parking = std(asphaltSet, { color: new THREE.Color(0.7, 0.7, 0.72) });
   injectGround(parking, { wear, crack, wetUniform, macroTint: [0.75, 1.12], patchAmt: 1.4, dual: true, aggregate: true, litter: [0.01, 0.12, 0.02] });
   const brick = new THREE.MeshStandardMaterial({ map: pavers.map, normalMap: pavers.normal, normalScale: new THREE.Vector2(1, 1), roughness: 0.84, metalness: 0, color: new THREE.Color(1.02, 0.99, 0.98) });
@@ -2325,7 +2328,7 @@ export function createMaterials(ctx) {
   overlay(curb, -1.5, -4);
   overlay(gutter, -1, -3);
 
-  const all = { asphalt, path, pathSpill, parking, brick, plaza, concrete, yard, cobble, grass, terrain, curb, gutter, wall, bridgeConcrete, steel, barrier, riverbed, marks, decal, trail, groundBase, wood, timber, soldier, tactile, bleed };
+  const all = { asphalt, path, pathSpill, ballast, parking, brick, plaza, concrete, yard, cobble, grass, terrain, curb, gutter, wall, bridgeConcrete, steel, barrier, riverbed, marks, decal, trail, groundBase, wood, timber, soldier, tactile, bleed };
   for (const m of Object.values(all)) m.side = THREE.FrontSide;
   return {
     ...all,

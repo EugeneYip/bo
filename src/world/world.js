@@ -6,11 +6,11 @@ import { addStaticBox, addStaticTrimesh } from '../core/physics.js';
 import { buildRoadGraph, computeJunctions, assignSignals, buildLanes, signalState } from './roads.js';
 import { buildBlocks, districtOf } from './blocks.js';
 import { createMaterials } from './roadsMaterials.js';
-import { Batcher, buildStreets, planCrosswalks, CURB } from './roadsMesh.js';
+import { Batcher, buildStreets, planCrosswalks, CURB, TRAM_BED_Y } from './roadsMesh.js';
 import { buildGround, WATER_Y, BED_Y, INNER, POND_Y, POND_BED_Y } from './ground.js';
 import { buildBridges } from './roadsBridges.js';
 import { buildPedGraph, buildSlots, buildFreedomTrail } from './roadsPed.js';
-import { buildRaster, C_RAISED, C_WATER, C_POND, F_BRIDGE, F_LOT, SURFACES, APRON_KEY } from './roadsRaster.js';
+import { buildRaster, C_RAISED, C_WATER, C_POND, C_TRACK, F_BRIDGE, F_LOT, SURFACES, APRON_KEY } from './roadsRaster.js';
 
 // City layout: road graph -> junction geometry -> blocks & lots -> street surfaces, sidewalks,
 // curbs, markings, bridges, ground and water cut, pedestrian network, furniture slots.
@@ -19,7 +19,11 @@ import { buildRaster, C_RAISED, C_WATER, C_POND, F_BRIDGE, F_LOT, SURFACES, APRO
 //   roadGraph {nodes, edges, lanes, signalState(nodeId, t)}, lanes, blocks, lots, sidewalks (ped links,
 //   .nodes = ped nodes), pedGraph, slots, parks, water {polys, loops, level, pondLevel}, waterLevel,
 //   pondLevel, freedomTrail, districtAt, isWater, isWalkable, groundHeight(x, z, yHint?), surfaceAt,
-//   placeholderBuildings, removePlaceholderBuildings(), update(dt), dispose() }
+//   streetInfo { tramways }, placeholderBuildings, removePlaceholderBuildings(), update(dt), dispose() }
+// streetInfo.tramways: surface tram reservations (ROADS entries with `tram`), chained per road, see
+//   buildTramways in roadsMesh.js: centreline pts, width, bed height, track offset hint, curbed bed
+//   spans and far-side platform stops. Travel lanes never cross a reservation; the raster classes its
+//   bed 'tram' (groundClassAt) at bedY, the platforms 'sidewalk' at curb height.
 
 export { POND_Y };
 
@@ -32,7 +36,7 @@ const DISTRICT_TINT = {
   classic_commercial: 0xb3a58f, skyscraper: 0x7f8c99, civic: 0xa39a8c, tenement: 0x8f5440, glass_modern: 0x86a0b5, campus: 0xc2b8a3,
 };
 
-const COLLIDE_MATS = new Set(['brick', 'concrete', 'grass', 'yard', 'plaza', 'parking', 'path', 'curb', 'barrier', 'wall', 'bridgeConcrete']);
+const COLLIDE_MATS = new Set(['brick', 'concrete', 'grass', 'yard', 'plaza', 'parking', 'path', 'ballast', 'curb', 'barrier', 'wall', 'bridgeConcrete']);
 
 const tick = () => new Promise((r) => setTimeout(r, 0));
 
@@ -212,6 +216,8 @@ export async function buildWorld(ctx, onProgress = () => {}) {
     switch (c & 7) {
       case C_RAISED:
         return CURB;
+      case C_TRACK:
+        return TRAM_BED_Y;
       case C_WATER:
         return WATER_Y;
       case C_POND:
@@ -257,12 +263,12 @@ export async function buildWorld(ctx, onProgress = () => {}) {
     if (!lotsRefined) refineLots();
     return raster.at(x, z);
   };
-  /** Coarse class: 'road'|'sidewalk'|'water'|'pond'|'bridge'|'ground'|'lot'. */
+  /** Coarse class: 'road'|'sidewalk'|'tram'|'water'|'pond'|'bridge'|'ground'|'lot'. */
   const groundClassAt = (x, z) => {
     const c = lotAt(x, z);
     if (c & F_BRIDGE) return 'bridge';
     if (c & F_LOT) return 'lot';
-    return ['ground', 'road', 'sidewalk', 'water', 'pond', 'ground', 'ground', 'ground'][c & 7];
+    return ['ground', 'road', 'sidewalk', 'water', 'pond', 'tram', 'ground', 'ground'][c & 7];
   };
   const isWalkable = (x, z) => {
     const c = lotAt(x, z);
@@ -307,6 +313,7 @@ export async function buildWorld(ctx, onProgress = () => {}) {
     sidewalks,
     pedGraph: ped,
     slots,
+    streetInfo: { tramways: streetInfo.tramways },
     parks: PARKS,
     water: { polys: WATER, loops: groundInfo.loops, level: WATER_Y, pondLevel: POND_Y, bedLevel: BED_Y, pondBedLevel: POND_BED_Y },
     waterLevel: WATER_Y,
