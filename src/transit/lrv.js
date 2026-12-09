@@ -253,7 +253,7 @@ function buildInterior(g) {
   g.color(col(0.62, 0.63, 0.62)).set('aMat', paintM(0.55, 0, 5));
   g.quadN([-1.27, FLOOR, -9.62], [1.27, FLOOR, -9.62], [1.27, CEIL, -9.62], [-1.27, CEIL, -9.62], [0, 0, 1]);
   // cab side of the bulkhead: light panel with a darker door and its window
-  g.color(col(0.4, 0.41, 0.41)).set('aMat', paintM(0.55, 0.05, 5));
+  g.color(col(0.2, 0.21, 0.215)).set('aMat', paintM(0.55, 0.05, 5));
   g.quadN([1.27, FLOOR, -9.64], [-1.27, FLOOR, -9.64], [-1.27, CEIL, -9.64], [1.27, CEIL, -9.64], [0, 0, -1]);
   g.color(col(0.2, 0.21, 0.22)).set('aMat', paintM(0.5, 0.1, 5));
   g.quadN([0.95, FLOOR, -9.65], [0.3, FLOOR, -9.65], [0.3, 2.15, -9.65], [0.95, 2.15, -9.65], [0, 0, -1]);
@@ -263,9 +263,9 @@ function buildInterior(g) {
   const zc0 = -11.0;
   g.color(col(0.16, 0.17, 0.18)).set('aMat', paintM(0.8, 0, 5));
   g.quadN([-1.25, FLOOR, zc0], [1.25, FLOOR, zc0], [1.25, FLOOR, -9.62], [-1.25, FLOOR, -9.62], [0, 1, 0]);
-  g.color(col(0.5, 0.51, 0.5)).set('aMat', paintM(0.6, 0, 5));
+  g.color(col(0.22, 0.23, 0.235)).set('aMat', paintM(0.6, 0, 5));
   for (const sx of [1, -1]) g.quadN([sx * 1.26, FLOOR, -9.62], [sx * 1.2, FLOOR, zc0], [sx * 1.13, CEIL, -10.6], [sx * 1.2, CEIL, -9.62], [-sx, 0, 0]);
-  g.color(col(0.62, 0.63, 0.62)).set('aMat', paintM(0.6, 0, 5));
+  g.color(col(0.3, 0.31, 0.31)).set('aMat', paintM(0.6, 0, 5));
   g.quadN([-1.13, CEIL, -10.6], [-1.2, CEIL, -9.62], [1.2, CEIL, -9.62], [1.13, CEIL, -10.6], [0, -1, 0]);
   g.quadN([-1.13, CEIL, -10.6], [1.13, CEIL, -10.6], [0.98, 2.75, zf(2.75) + 0.05], [-0.98, 2.75, zf(2.75) + 0.05], [0, -0.6, 0.8]);
   // sun visor and the driver's mirror housing
