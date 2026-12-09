@@ -38,9 +38,17 @@ REAL_W = {'motorway': 20, 'primary': 16, 'secondary': 14, 'tertiary': 11, 'local
           'footway': 2}
 
 
+# Rectangles (x0, n0, x1, n1) cut out of ROI: the westward extension (phase 5) widens ROI to its bounding box and cuts
+# out the corners east of the extension, so streets, buildings and parks there keep the old extent.
+ROI_EXCLUDE = []
+
+
 def in_roi(p, pad=0):
     x0, n0, x1, n1 = ROI
-    return (p[:, 0] >= x0 - pad) & (p[:, 0] <= x1 + pad) & (p[:, 1] >= n0 - pad) & (p[:, 1] <= n1 + pad)
+    m = (p[:, 0] >= x0 - pad) & (p[:, 0] <= x1 + pad) & (p[:, 1] >= n0 - pad) & (p[:, 1] <= n1 + pad)
+    for ex0, en0, ex1, en1 in ROI_EXCLUDE:
+        m &= ~((p[:, 0] > ex0 + pad) & (p[:, 0] < ex1 - pad) & (p[:, 1] > en0 + pad) & (p[:, 1] < en1 - pad))
+    return m
 
 
 def level(s):
@@ -101,7 +109,7 @@ def clip_polys(polys, pad=60):
     return out
 
 
-REAL_CLIP = (-4300, -2400, 4300, 3400)  # local metres around the study area (fetch bbox + margin)
+REAL_CLIP = (-6900, -3100, 4300, 3400)  # local metres around the study area (fetch bbox + margin; phase 5 west to Allston)
 
 
 def project_all(data, f, light=False):
@@ -134,6 +142,8 @@ def project_all(data, f, light=False):
     W['parks'] = []
     for o in data['openspace']:
         polys = clip_polys(fpolys(o['polys'], 8.0), pad=0)
+        if ROI_EXCLUDE:
+            polys = [rings for rings in polys if in_roi(rings[0]).any()]
         if polys:
             W['parks'].append({'name': o['name'], 'type': o['type'], 'polys': polys})
     bl = []

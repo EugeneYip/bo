@@ -37,6 +37,9 @@ export function createSkyUniforms(noiseTex, lutTex) {
     uHazeHeight: { value: 0.08 },
     uTwiZenith: { value: new THREE.Color(0, 0, 0) },
     uTwiHorizon: { value: new THREE.Color(0, 0, 0) },
+    tClouds: { value: null },
+    uCloudTex: { value: 0 },
+    uCloudRot: { value: 0 },
   };
 }
 
@@ -391,6 +394,43 @@ vec4 cirrus(vec3 dir, float cosSun) {
 	return vec4(col * a, a);
 }
 
+// fair weather: a photographed cloud layer instead of any procedural cloud field (puffs read as
+// sprites, streaks fanned out around the sun, cell noise read as a print). The layer is the upper
+// hemisphere of a CC0 Poly Haven sky (kloofendal_48d_partly_cloudy_puresky), separated offline
+// into cloud coverage (alpha) and cloud lightness (rgb, stored as a square root) so it can be
+// relit here: grey-blue sky-lit bases, sun-coloured lit parts, a silver lining on the thin
+// margins toward the sun and warm underlighting from a low sun. The panorama is turned so its
+// own (cleared) sun sector faces away from the game's sun, and drifts slowly
+uniform sampler2D tClouds;
+uniform float uCloudTex;
+uniform float uCloudRot;
+vec4 photoClouds(vec3 dir, float cosSun) {
+	// (derivatives taken before any branch; the azimuth seam picks the continuous of two
+	// parameterizations, so mip selection never jumps there)
+	float u1 = atan(dir.z, dir.x) * 0.15915494;
+	float u2 = fract(u1);
+	vec2 g1 = vec2(dFdx(u1), dFdy(u1)), g2 = vec2(dFdx(u2), dFdy(u2));
+	vec2 gu = dot(g1, g1) < dot(g2, g2) ? g1 : g2;
+	float v = asin(clamp(dir.y, 0.0, 1.0)) * 0.63661977;
+	vec2 gv = vec2(dFdx(v), dFdy(v));
+	vec4 t = textureGrad(tClouds, vec2(u1 + uCloudRot + uTime * 0.00012, v), vec2(gu.x, gv.x), vec2(gu.y, gv.y));
+	float a = t.a * smoothstep(0.005, 0.07, dir.y) * uCloudTex;
+	if (a <= 0.002) return vec4(0.0);
+	float L = t.r * t.r;
+	vec3 col = uCloudAmb * (0.45 + 0.35 * L) + uCloudSun * 0.62 * L * (0.25 + 0.75 * L);
+	float fwd = max(cosSun, 0.0);
+	// close to the sun a cloud is backlit: its thick body darkens and only the thin margins glow
+	// (a bright rim around an evenly lit body read as a cut-out outline)
+	col *= 1.0 - 0.4 * smoothstep(0.9, 0.995, fwd) * smoothstep(0.4, 0.95, t.a);
+	col += uCloudSun * pow(fwd, 60.0) * 0.8 * (1.0 - smoothstep(0.2, 0.8, t.a)) * smoothstep(0.02, 0.2, t.a);
+	// a low sun lights the clouds near it from below, warm
+	float lowS = 1.0 - smoothstep(0.04, 0.3, uSunDir.y);
+	col += uCloudSun * 0.55 * pow(fwd, 3.0) * lowS * (0.4 + 0.6 * L);
+	// distant clouds sink into the horizon haze
+	col = mix(col, horizonFog(dir), (1.0 - smoothstep(0.02, 0.3, dir.y)) * 0.55);
+	return vec4(col * a, a);
+}
+
 vec3 stars(vec3 dir) {
 	vec3 acc = vec3(0.0);
 	for (int l = 0; l < 2; l++) {
@@ -446,7 +486,7 @@ void main() {
 	// the shade with fill and wash the sun shadows out)
 	col = mix(col, vec3(zl) * vec3(0.9, 0.97, 1.06), zk * 0.6);
 	#else
-	col = mix(col, zl * vec3(0.8, 1.03, 1.29) * (1.35 + 0.3 * lowSunZ), zk);
+	col = mix(col, zl * vec3(0.8, 1.03, 1.29) * (1.5 + 0.3 * lowSunZ), zk);
 	#endif
 	// a low sun warms the whole sun-side sky (multiple scattering in the haze), not only a thin
 	// band at the horizon
@@ -465,20 +505,30 @@ void main() {
 	#ifndef ENV_MODE
 	// sunset bands: a warm wash over the sun-side sky and a deeper orange band just above the horizon
 	col += uHorizonSun * (0.08 * sunSide * sunSide * pow(1.0 - up, 1.5) + 0.45 * sunSide * sunSide * sunSide * exp(-up * 10.0)) * lowSunZ;
+	col += uHorizonSun * 0.14 * sunSide * exp(-up * 6.0) * (0.4 + 0.6 * lowSunZ) * (1.0 - uOvercast);
+	{
+		float ls = dot(col, vec3(0.2126, 0.7152, 0.0722));
+		col = max(ls + (col - ls) * (1.0 + 0.45 * lowSunZ * (1.0 - uOvercast)), 0.0);
+	}
 	#endif
 
 	#ifndef ENV_MODE
 	// sun disc with limb darkening + tight aureole
 	float sunR = 0.01;
 	float sd = acos(clamp(cosSun, -1.0, 1.0));
-	float disc = smoothstep(sunR * 1.2, sunR * 0.6, sd);
+	#ifdef REFL_MODE
+	const float discK = 0.0; // (the reflection sky for the water: it draws its own sun glitter)
+	#else
+	const float discK = 1.0;
+	#endif
+	float disc = smoothstep(sunR * 1.2, sunR * 0.6, sd) * discK;
 	float limb = sqrt(max(0.0, 1.0 - (sd / sunR) * (sd / sunR)));
 	col += uSunDisc * disc * (0.45 + 0.55 * limb) * (1.0 - uOvercast);
-	col += uSunDisc * 0.006 * exp(-sd * 90.0) * (1.0 - uOvercast);
+	col += uSunDisc * 0.006 * exp(-sd * 90.0) * (1.0 - uOvercast) * discK;
 	// glare around the disc: a bright core that blooms and a wide glow (a low sun in haze is a
 	// blazing patch of sky, not a small hard disc)
 	float lowG = 1.0 - smoothstep(0.05, 0.35, uSunDir.y);
-	col += uSunDisc * (0.0009 + 0.0026 * lowG) * exp(-sd * 34.0) * (1.0 - uOvercast);
+	col += uSunDisc * (0.0012 + 0.0042 * lowG) * exp(-sd * 34.0) * (1.0 - uOvercast) * discK;
 	// soft halo: the sky brightens broadly around the sun (forward scattering by haze)
 	col += uSunDisc * ((0.0012 + 0.0016 * lowG) * exp(-sd * 13.0) + 0.00012 * exp(-sd * 4.5)) * (1.0 - uOvercast * 0.7);
 	// stars
@@ -511,10 +561,14 @@ void main() {
 	if (wSoft < 1.0) cu = cumulus3(dir, cosSun, dq, uWind * uTime * 0.5 + vec2(3.7, 1.3), qfw);
 	// (fair-weather soft clouds are drawn smaller: a finer pattern, higher in the sky)
 	float fS = 1.0 + 0.8 * cuFair;
-	if (wSoft > 0.0) cu = mix(cu, cumulus(dir, cosSun, cp * fS, cfw * fS), wSoft);
+	if (wSoft > 0.0 && cuFair < 1.0) cu = mix(cu, cumulus(dir, cosSun, cp * fS, cfw * fS), wSoft);
+	// fair weather draws no procedural puffs (they read as single objects): the photographed layer instead
+	cu *= 1.0 - cuFair;
+	if (cuFair > 0.0) cu += photoClouds(dir, cosSun) * cuFair;
 	#ifdef ENV_MODE
 	// (sky-dome clouds are graded bright for the eye; as a light source they must stay near their
-	// physical radiance, or the sunlit cumulus flood every shadow with fill)
+	// physical radiance, or the sunlit cumulus flood every shadow with fill; the deck keeps the open
+	// blue between its fields as the cool shade fill)
 	cu *= vec4(vec3(0.28), 0.6);
 	#endif
 	vec4 ci = cirrus(dir, cosSun);
@@ -528,7 +582,7 @@ void main() {
 
 	#ifdef ENV_MODE
 	// image-based lighting: a little toward neutral, open shade keeps a cool sky-blue fill (never brown)
-	col = mix(col, vec3(dot(col, vec3(0.2126, 0.7152, 0.0722))), 0.3);
+	col = mix(col, vec3(dot(col, vec3(0.2126, 0.7152, 0.0722))), 0.18);
 	#endif
 	if (dir.y < 0.0) {
 		#ifdef ENV_MODE
@@ -549,13 +603,13 @@ void main() {
 	gl_FragColor = vec4(max(col, vec3(0.0)), 1.0);
 }`;
 
-export function createSkyMaterial(uniforms, envMode = false) {
+export function createSkyMaterial(uniforms, envMode = false, reflMode = false) {
   return new THREE.ShaderMaterial({
-    name: envMode ? 'wfb-sky-env' : 'wfb-sky',
+    name: envMode ? 'wfb-sky-env' : reflMode ? 'wfb-sky-refl' : 'wfb-sky',
     uniforms,
     vertexShader: VERT,
     fragmentShader: FRAG,
-    defines: envMode ? { ENV_MODE: 1 } : {},
+    defines: envMode ? { ENV_MODE: 1 } : reflMode ? { REFL_MODE: 1 } : {},
     side: THREE.BackSide,
     depthWrite: false,
     depthTest: !envMode,

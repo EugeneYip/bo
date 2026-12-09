@@ -208,6 +208,23 @@ export function createSky(ctx) {
   const noise = getNoiseTexture();
   const lut = createSkyLUT(renderer);
   const uniforms = createSkyUniforms(noise, lut.texture);
+  // [atmosphere] fair-weather cloud layer: coverage + lightness separated offline from the CC0
+  // Poly Haven sky kloofendal_48d_partly_cloudy_puresky (upper hemisphere, equirect, 0.86 MB).
+  // Its own sun (u = 0.595) is turned to face away from the game's mid-afternoon sun, so sun-facing
+  // views look at the evenly lit side of that sky (a fixed turn: the clouds never swing with time)
+  {
+    const ref = solarDir(16.8, -9, 12.75, new THREE.Vector3());
+    uniforms.uCloudRot.value = 0.595 - (Math.atan2(ref.z, ref.x) / (2 * Math.PI) + 0.5);
+    new THREE.TextureLoader().load(`${import.meta.env.BASE_URL}assets/tex/sky_clouds/kloofendal_48d_clouds.webp`, (t) => {
+      t.colorSpace = THREE.NoColorSpace;
+      t.wrapS = THREE.RepeatWrapping;
+      t.wrapT = THREE.ClampToEdgeWrapping;
+      t.anisotropy = 8;
+      uniforms.tClouds.value = t;
+      uniforms.uCloudTex.value = 1;
+      envDirty = envForce = true;
+    });
+  }
   const dome = new THREE.Mesh(new THREE.SphereGeometry(3000, 48, 24), createSkyMaterial(uniforms));
   dome.name = 'sky-dome';
   dome.frustumCulled = false;
@@ -223,6 +240,14 @@ export function createSky(ctx) {
   const cubeRT = new THREE.WebGLCubeRenderTarget(128, { type: THREE.HalfFloatType, generateMipmaps: false });
   const cubeCam = new THREE.CubeCamera(1, 1000, cubeRT);
   envScene.add(cubeCam);
+  // the sky as the eye sees it (no sun disc) for the water's mirror reflections: the lighting
+  // capture is graded for fill (clipped aureole, desaturated, dimmed clouds) and made the water
+  // reflect a duller sky than the one above it (murky foreground, pale ghosts of the skyline)
+  const reflScene = new THREE.Scene();
+  const reflDome = new THREE.Mesh(new THREE.SphereGeometry(100, 32, 16), createSkyMaterial(uniforms, false, true));
+  reflDome.frustumCulled = false;
+  reflScene.add(reflDome);
+  const reflRT = new THREE.WebGLCubeRenderTarget(128, { type: THREE.HalfFloatType, generateMipmaps: false });
   const pmrem = new THREE.PMREMGenerator(renderer);
   let pmremRT = null;
 
@@ -319,6 +344,8 @@ export function createSky(ctx) {
     },
     /** unblurred sky cube (HalfFloat) for mirror-like reflections (water) */
     envCube: cubeRT.texture,
+    /** the visible sky (no sun disc), unblurred, for the water's reflections */
+    reflCube: reflRT.texture,
     setTime(h) {
       api.hours = ((h % 24) + 24) % 24;
       apply(true);
@@ -342,7 +369,7 @@ export function createSky(ctx) {
       dome.matrixWorld.copy(dome.matrix);
       updateFarShadow();
       if (!NO_CASTER_POLICY) updateLowSun();
-      if (envDirty) regenerateEnv();
+      stepEnv();
       // keep classifying new shadow casters
       if (!NO_CASTER_POLICY && (ctx.engine.time - casterScanT > 1.5 || casterScanT < 0)) casterPolicy();
     },
@@ -361,6 +388,9 @@ export function createSky(ctx) {
       if (farSun) scene.remove(farSun, farSun.target);
       lut.dispose();
       cubeRT.dispose();
+      reflRT.dispose();
+      reflDome.geometry.dispose();
+      reflDome.material.dispose();
       pmremRT?.dispose();
       pmrem.dispose();
       dome.geometry.dispose();
@@ -554,6 +584,7 @@ export function createSky(ctx) {
   const lastLut = { el: -99 };
   const lastEnv = { dir: new THREE.Vector3(), night: -1, cover: -1, overcast: -1 };
   let envDirty = true;
+  let envForce = true, envStage = -1; // (staged environment refresh, see stepEnv)
 
   function apply(force) {
     const h = api.hours;
@@ -648,7 +679,7 @@ export function createSky(ctx) {
     // (the exposure meter opens up shaded frames), low enough that sun shadows keep a clear ~3:1
     // (post.js trims it only while the camera looks into a low sun, so backlit skylines read as
     // silhouettes while lanes and courtyards in shade keep their fill)
-    api.envIntensity = DBG.has('noenv') ? 0 : 2.0 - night * 0.6;
+    api.envIntensity = DBG.has('noenv') ? 0 : 2.3 - night * 0.75;
     scene.environmentIntensity = api.envIntensity;
     FOG_UNIFORMS.wfbFogParams.y = 0;
     FOG_UNIFORMS.wfbFogParams.z = 1;
@@ -705,23 +736,77 @@ export function createSky(ctx) {
     // (half desaturated: a golden sun still leaves the shade fill close to neutral)
     const sl = api.sunColor.r * 0.2126 + api.sunColor.g * 0.7152 + api.sunColor.b * 0.0722;
     const facadeIrr = api.sunColor.clone().lerp(new THREE.Color(sl, sl, sl), 0.5).multiplyScalar(Math.cos(el) * smooth(elDeg, -1, 4) * (1 - W.overcast * 0.85));
-    uniforms.uBounce.value.setRGB(0.33, 0.3, 0.26).multiply(facadeIrr).multiplyScalar(0.22 / Math.PI);
+    uniforms.uBounce.value.setRGB(0.31, 0.3, 0.29).multiply(facadeIrr).multiplyScalar(0.3 / Math.PI); // (shaded streets read flat with less)
 
     // environment regeneration thresholds
     if (force || lastEnv.dir.angleTo(sd) > 0.8 * DEG || Math.abs(lastEnv.night - night) > 0.04 || Math.abs(lastEnv.cover - W.cover) > 0.03 || Math.abs(lastEnv.overcast - W.overcast) > 0.03) {
       envDirty = true;
+      if (force) envForce = true;
     }
   }
 
-  function regenerateEnv() {
+  // [perf] a routine refresh (the sun creeping on, a weather change) re-renders the environment one
+  // cube face per frame and prefilters it on the seventh (all at once it was a ~16 ms frame); a
+  // forced refresh (time jump, quality change, first frame) stays immediate
+  function markEnv() {
     envDirty = false;
     lastEnv.dir.copy(api.sunDir);
     lastEnv.night = api.nightFactor;
     lastEnv.cover = api.weather.cover;
     lastEnv.overcast = api.weather.overcast;
+  }
+  function stepEnv() {
+    if (envDirty && envForce) {
+      envForce = false;
+      envStage = -1;
+      return regenerateEnv();
+    }
+    if (envDirty && envStage < 0) {
+      markEnv();
+      envStage = 0;
+    }
+    if (envStage < 0) return;
+    const prevAuto = renderer.shadowMap.autoUpdate;
+    renderer.shadowMap.autoUpdate = false;
+    if (envStage < 6) {
+      if (cubeCam.parent === null) cubeCam.updateMatrixWorld();
+      if (cubeCam.coordinateSystem !== renderer.coordinateSystem) {
+        cubeCam.coordinateSystem = renderer.coordinateSystem;
+        cubeCam.updateCoordinateSystem();
+      }
+      const rt = renderer.getRenderTarget(), face = renderer.getActiveCubeFace(), mip = renderer.getActiveMipmapLevel();
+      const xr = renderer.xr.enabled;
+      renderer.xr.enabled = false;
+      renderer.setRenderTarget(cubeRT, envStage, 0);
+      renderer.render(envScene, cubeCam.children[envStage]);
+      renderer.setRenderTarget(reflRT, envStage, 0);
+      renderer.render(reflScene, cubeCam.children[envStage]);
+      renderer.setRenderTarget(rt, face, mip);
+      renderer.xr.enabled = xr;
+      envStage++;
+    } else {
+      pmremRT = pmrem.fromCubemap(cubeRT.texture, pmremRT);
+      scene.environment = pmremRT.texture;
+      envStage = -1;
+    }
+    renderer.shadowMap.autoUpdate = prevAuto;
+  }
+  function regenerateEnv() {
+    markEnv();
     const prevAuto = renderer.shadowMap.autoUpdate;
     renderer.shadowMap.autoUpdate = false;
     cubeCam.update(renderer, envScene);
+    {
+      const rt = renderer.getRenderTarget(), face = renderer.getActiveCubeFace(), mip = renderer.getActiveMipmapLevel();
+      const xr = renderer.xr.enabled;
+      renderer.xr.enabled = false;
+      for (let i = 0; i < 6; i++) {
+        renderer.setRenderTarget(reflRT, i, 0);
+        renderer.render(reflScene, cubeCam.children[i]);
+      }
+      renderer.setRenderTarget(rt, face, mip);
+      renderer.xr.enabled = xr;
+    }
     pmremRT = pmrem.fromCubemap(cubeRT.texture, pmremRT);
     renderer.shadowMap.autoUpdate = prevAuto;
     scene.environment = pmremRT.texture;
