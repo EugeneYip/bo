@@ -178,17 +178,9 @@ export function buildTrack(ctx, L, M, B) {
     g.quad(bot[2], bot[3], top[3], top[2], [[0, 0], [2.4, 0], [2.4, 0.2], [0, 0.2]]);
     g.quad(bot[3], bot[0], top[0], top[3], [[0, 0], [0.26, 0], [0.26, 0.2], [0, 0.2]]);
     g.quad(bot[1], bot[2], top[2], top[1], [[0, 0], [0.26, 0], [0.26, 0.2], [0, 0.2]]);
-    // fastenings: dark steel clips + rubber pads either side of each rail foot
-    g.color(col(0.16, 0.16, 0.17));
-    for (const r of [-RAIL_C, RAIL_C]) {
-      for (const d of [-1, 1]) {
-        const x = r + d * 0.105;
-        g.box(x - 0.035, 0, -0.06, x + 0.035, 0.045, 0.06, { skip: '-y' });
-      }
-      g.color(col(0.08, 0.08, 0.08));
-      g.box(r - 0.08, 0, -0.085, r + 0.08, 0.008, 0.085, { skip: '-y' });
-      g.color(col(0.16, 0.16, 0.17));
-    }
+    // fastenings: a dark baseplate with clip shoulders either side of each rail foot (one box)
+    g.color(col(0.13, 0.13, 0.14));
+    for (const r of [-RAIL_C, RAIL_C]) g.box(r - 0.15, 0, -0.07, r + 0.15, 0.04, 0.07, { skip: '-y' });
     return g.build();
   })();
   const sl = [];
@@ -196,6 +188,7 @@ export function buildTrack(ctx, L, M, B) {
     if (tr.x) continue;
     for (let s = tr.a + 0.4; s < tr.b - 0.2; s += SLEEPER_STEP) {
       if (inCrossing(s, -0.2) && s > L.sTop) continue; // paved over
+      if (s < L.sMouth - 45) continue; // deep tunnel: direct-fixation slab track (never seen in daylight)
       sl.push(frameAt(L, tr.lat, s));
     }
   }
@@ -229,8 +222,13 @@ export function buildTrack(ctx, L, M, B) {
       for (let j = 0; j <= NJ; j++) {
         const lat = -hIn + (2 * hIn * j) / NJ;
         const d = Math.min(Math.abs(lat - la), Math.abs(lat + la));
-        // shoulders fall away from the sleeper ends, a little lower again along the curbs / walls
-        const y = rh - RAIL_H - 0.012 - 0.04 * smoothstep(1.15, 1.9, d) - 0.02 * smoothstep(hIn - 0.6, hIn, Math.abs(lat));
+        // trough: shoulders fall away from the sleeper ends, a little lower again along the walls;
+        // street: the bed never dips under the road surface and is banked up against the curbs
+        const y0 = rh - RAIL_H - 0.01 - 0.035 * smoothstep(1.15, 1.9, d);
+        const yT = y0 - 0.02 * smoothstep(hIn - 0.6, hIn, Math.abs(lat));
+        const yS = Math.max(y0, 0.02) + 0.07 * smoothstep(hIn - 0.9, hIn - 0.1, Math.abs(lat));
+        const w = smoothstep(L.sTop - 8, L.sTop, s);
+        const y = yT + (yS - yT) * w;
         row.push([f.x - f.tz * lat, y, f.z + f.tx * lat]);
       }
       return row;

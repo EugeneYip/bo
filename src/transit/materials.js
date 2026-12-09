@@ -73,8 +73,13 @@ void tPortalDepth() {
     vec3 rd = vTWorld - cameraPosition;
     vec3 p0 = cameraPosition + rd * ( -cameraPosition.y / rd.y );
     if ( !tOpening( p0.xz ) ) discard;
-    float k = clamp( length( vTWorld - p0 ) / 90.0, 0.0, 1.0 );
-    vec3 pd = p0 + ( cameraPosition - p0 ) * ( 0.0007 + 0.0065 * ( 1.0 - k ) );
+    // depth of the same view ray where it is still H above the street: in front of the street and
+    // of anything painted on it (decals carry polygon offsets worth a few pixels of depth, so H
+    // grows with distance), behind everything standing above the opening. H shrinks with the
+    // distance travelled below the street, so the trough's own surfaces keep their true order.
+    float e = clamp( length( vTWorld - p0 ) / 200.0, 0.0, 1.0 );
+    float H = min( 0.1 + 0.0065 * length( p0 - cameraPosition ), 0.8 * cameraPosition.y ) * ( 1.0 - 0.9 * e );
+    vec3 pd = cameraPosition + rd * ( ( H - cameraPosition.y ) / rd.y );
     vec4 cl = uTProj * viewMatrix * vec4( pd, 1.0 );
     fd = clamp( 0.5 * cl.z / cl.w + 0.5, 0.0, 1.0 );
   }
@@ -204,7 +209,12 @@ export function createTransitMaterials(ctx, { lrvAtlas, signAtlas } = {}) {
         '#include <project_vertex>',
         `vec4 mvPosition = modelViewMatrix * vec4( transformed, 1.0 );
   vec4 mvQ = modelViewMatrix * vec4( aOther, 1.0 );
-  if ( mvQ.z > -0.05 ) mvQ = mvPosition + ( mvPosition - mvQ ) * 0.01;
+  // clip the segment against a plane just in front of the camera before expanding it in screen
+  // space (an end behind the eye would project mirrored and blow the ribbon up to the whole view)
+  const float T_NEAR = -0.15;
+  bool pBack = mvPosition.z > T_NEAR, qBack = mvQ.z > T_NEAR;
+  if ( pBack && !qBack ) mvPosition = mix( mvPosition, mvQ, ( mvPosition.z - T_NEAR ) / ( mvPosition.z - mvQ.z ) );
+  else if ( qBack && !pBack ) mvQ = mix( mvPosition, mvQ, ( mvPosition.z - T_NEAR ) / ( mvPosition.z - mvQ.z ) );
   vec4 cp = projectionMatrix * mvPosition;
   vec4 cq = projectionMatrix * mvQ;
   vec2 sp = cp.xy / cp.w * uRes, sq = cq.xy / cq.w * uRes;
@@ -216,7 +226,7 @@ export function createTransitMaterials(ctx, { lrvAtlas, signAtlas } = {}) {
   float px = max( radPx, uMinPx );
   vCov = clamp( radPx / px, 0.0, 1.0 );
   cp.xy += perp * aWire.x * px * 2.0 / uRes * cp.w;
-  gl_Position = cp;
+  gl_Position = pBack && qBack ? vec4( 0.0, 0.0, 2.0, 1.0 ) : cp;
   ${CUT_V}`,
       );
     sh.fragmentShader = sh.fragmentShader

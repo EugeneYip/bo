@@ -213,6 +213,9 @@ export function createSim(ctx, layouts, opts = {}) {
       }
     }
     if (gap < Infinity) va = Math.min(va, Math.sqrt(2 * B_SVC * Math.max(0, gap)));
+    // where the train means to stop next (stop mark, train ahead / home signal, obstacle)
+    let hold = gap;
+    if (st) hold = Math.min(hold, (st.at - t.s) * d);
     // obstacles (not offline)
     t.obstacle = null;
     if (!offline) {
@@ -221,8 +224,10 @@ export function createSim(ctx, layouts, opts = {}) {
       if (c < Infinity) {
         t.obstacle = c;
         va = Math.min(va, Math.sqrt(2 * B_EMG * 0.8 * Math.max(0, c - 4)));
+        hold = Math.min(hold, c - 4);
       }
     }
+    t.hold = hold < Infinity ? Math.max(0, hold) : null;
     return va;
   };
 
@@ -446,6 +451,10 @@ export function createSim(ctx, layouts, opts = {}) {
     updateAudio,
     collectObstacles,
     sections,
+    routePt,
+    tailS,
+    SECT_HALF,
+    SECT_MID,
     seedFor: (name) => hashString(`transit:${name || ''}`),
     clear() {
       for (const t of [...trains]) remove(t);

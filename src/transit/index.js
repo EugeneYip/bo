@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { resolveTramways, layoutLine, reservationAt, LRV } from './corridors.js';
+import { resolveTramways, layoutLine, reservationAt, LRV, TRAIN_LEN } from './corridors.js';
 import { createTransitMaterials, MAX_PORTALS, DEST_ROWS } from './materials.js';
 import { makeLrvAtlas, makeSignAtlas } from './textures.js';
 import { buildTrack, createBatches } from './track.js';
@@ -19,8 +19,15 @@ import { hashString } from '../core/rng.js';
 // Public contract (ctx.transit):
 //   layouts                       resolved line layouts (see transit/corridors.js)
 //   reservationAt(x, z, pad)      { line, s, lat, half } when (x, z) is on a tram reservation
-//   trams()                       [{ x, z, yaw, len, width, v, line }] one entry per body section
+//   trams()                       one entry per train in service: leading end, travel yaw (vehicles
+//                                 convention), speed, accel, length, half width, holdIn, the four
+//                                 body sections as oriented boxes, their kinematic bodies, path()
+//   crossings()                   tram / road-lane crossings with occupied + eta, for traffic to hold
+//   isTramBody(body)              is this Rapier rigid body a tram section?
 //   status()                      { lines, trains: [{ line, route, s, v, state }] }
+// Physics: every body section is a kinematicPositionBased rigid body with one cuboid collider
+// (half 1.325 x 1.48 x 5.45 m, centred 1.78 m above the rail), collision group GROUP.VEHICLE,
+// filter all groups; parked at y = -60 while a train is in the tunnel or fading.
 // View staging: view.transit = { trains: [{ line, route: 'out' | 'in', stop, state: 'dwell', t }] }
 // The corridors come from world.streetInfo.tramways when layout publishes them; until then each
 // line follows its road by name (transit/lines.js) and is only laid where that street is clear.
@@ -135,6 +142,7 @@ export function createTransit(ctx) {
     }
   });
   scene.add(root);
+  const unpainted = hideRoadPaint(scene, layouts.filter((L) => L.source === 'fallback'));
 
   // ---------------------------------------------------------------- trains
   const lrv = createLrvRenderer(ctx, M, 32);
@@ -149,6 +157,95 @@ export function createTransit(ctx) {
     sim.syncBodies(true);
   });
 
+  // ---------------------------------------------------------------- queries for other systems
+  /**
+   * Trams in service (visible; spawning / despawning trains in the tunnel are left out), one entry per
+   * train. Headings follow the vehicles convention: forward = (-sin yaw, -cos yaw).
+   *   { id, line, route 'out' | 'in', state 'run' | 'dwell', x, y, z (leading end, track centre, rail
+   *     head height), yaw (travel heading), v (m/s along the track, >= 0), a (m/s^2), len (m),
+   *     halfWidth (m), holdIn (m until the train means to stop: stop mark, train ahead, signal,
+   *     obstacle; 0 while dwelling; null = running free), sections [{ x, z, yaw, halfLen, halfWidth }]
+   *     (the four body sections as oriented boxes, centres at rail level), bodies (Rapier kinematic
+   *     bodies of the sections), path(dist = 60, step = 4) -> [{ x, z, yaw }] (track centre from the
+   *     leading end forward, along the route the train will take) }
+   */
+  function trams() {
+    const out = [];
+    for (const t of sim.trains) {
+      if (t.gone || t.fade > 0.5) continue;
+      const d = t.route.dir;
+      const f = sim.routePt(t, t.s, {});
+      const f2 = sim.routePt(t, t.s + d * 0.5, {});
+      const yaw = Math.atan2(-(f2.x - f.x), -(f2.z - f.z));
+      const sections = [];
+      for (const sc of sim.sections(t)) {
+        const e = sc.m.elements; // local +z: nose -> articulation; section centre at z = SECT_MID
+        const hx = sc.fwd ? -e[8] : e[8], hz = sc.fwd ? -e[10] : e[10];
+        sections.push({ x: e[12] + e[8] * sim.SECT_MID, z: e[14] + e[10] * sim.SECT_MID, yaw: Math.atan2(-hx, -hz), halfLen: sim.SECT_HALF, halfWidth: LRV.width / 2 });
+      }
+      out.push({
+        id: t.id,
+        line: t.L.id,
+        route: t.route.key,
+        state: t.state,
+        x: f.x,
+        y: f.y,
+        z: f.z,
+        yaw,
+        v: t.v,
+        a: t.a,
+        len: TRAIN_LEN,
+        halfWidth: LRV.width / 2,
+        holdIn: t.state === 'dwell' ? 0 : t.hold ?? null,
+        sections,
+        bodies: t.bodies,
+        path: (dist = 60, step = 4) => {
+          const pts = [];
+          for (let k = 0; k <= dist + 1e-6; k += step) {
+            const p = sim.routePt(t, t.s + d * k, {});
+            const q = sim.routePt(t, t.s + d * (k + 0.5), {});
+            pts.push({ x: p.x, z: p.z, yaw: Math.atan2(-(q.x - p.x), -(q.z - p.z)) });
+          }
+          return pts;
+        },
+      });
+    }
+    return out;
+  }
+  /**
+   * Places where tram tracks cross road lanes (junction boxes on the reservation), for traffic to hold
+   * at: [{ line, x, z, s0, s1, halfLen (along the track), halfWidth (across), yaw (track heading,
+   * outbound), occupied (a tram is on it), eta (s until the next tram reaches it, Infinity if none
+   * is approaching within 250 m) }]. Hold traffic when occupied or eta < ~8 s.
+   */
+  function crossings() {
+    const out = [];
+    for (const L of layouts) {
+      for (const j of L.junctions) {
+        if (j.a > L.sEnd + 2) continue;
+        const sm = (j.a + j.b) / 2;
+        const f = L.P(sm, 0, {});
+        let occupied = false, eta = Infinity;
+        for (const t of sim.trains) {
+          if (t.L !== L || t.gone) continue;
+          const head = t.s, tail = sim.tailS(t);
+          const lo = Math.min(head, tail), hi = Math.max(head, tail);
+          if (hi > j.a - 1 && lo < j.b + 1) occupied = true;
+          const ahead = (t.route.dir > 0 ? j.a - head : head - j.b);
+          if (ahead >= 0 && ahead < 250) eta = Math.min(eta, ahead / Math.max(t.v, t.state === 'dwell' ? 0.6 : 1.5));
+        }
+        out.push({ line: L.id, x: f.x, z: f.z, s0: j.a, s1: j.b, halfLen: (j.b - j.a) / 2, halfWidth: L.half(sm), yaw: Math.atan2(-f.tx, -f.tz), occupied, eta });
+      }
+    }
+    return out;
+  }
+  const _handles = new Set();
+  function tramBodies() {
+    _handles.clear();
+    for (const t of sim.trains) for (const b of t.bodies) if (b) _handles.add(b.handle);
+    return _handles;
+  }
+
   const camera = ctx.engine.camera;
   const renderer = ctx.engine.renderer;
   let timeAcc = 0;
@@ -160,17 +257,9 @@ export function createTransit(ctx) {
     materials: M,
     sim,
     reservationAt: (x, z, pad = 0) => reservationAt(layouts, x, z, pad),
-    trams() {
-      const out = [];
-      for (const t of sim.trains) {
-        if (t.fade > 0.5) continue;
-        for (const sc of sim.sections(t)) {
-          const e = sc.m.elements;
-          out.push({ x: e[12] + e[8] * -5.8, z: e[14] + e[10] * -5.8, yaw: Math.atan2(-e[8], -e[10]), len: 11, width: LRV.width, v: t.v, line: t.L.id });
-        }
-      }
-      return out;
-    },
+    trams,
+    crossings,
+    isTramBody: (body) => !!body && tramBodies().has(body.handle),
     status() {
       return { lines: layouts.map((L) => ({ id: L.id, source: L.source, stops: L.stops.map((s) => s.name), length: Math.round(L.sEnd - L.sMouth) })), dropped, trains: sim.trains.map((t) => ({ line: t.L.id, route: t.route.key, s: Math.round(t.s * 10) / 10, v: Math.round(t.v * 10) / 10, state: t.state, fade: t.fade })) };
     },
@@ -188,6 +277,7 @@ export function createTransit(ctx) {
     },
     dispose() {
       for (const k of keepOuts) k();
+      unpainted();
       sim.clear();
       scene.remove(root, lrv.group);
       lrv.dispose();
@@ -199,6 +289,54 @@ export function createTransit(ctx) {
     },
   };
   return api;
+}
+
+/**
+ * Fallback corridors are laid on top of the carriageway, whose lane lines, tyre trails and stains
+ * are drawn with large polygon offsets and would show through the ballast. Collapse those decal
+ * triangles under the reservations (the road meshes are world-space, indexed). Returns restore().
+ * Not needed once layout publishes streetInfo.tramways (it paints nothing on the reservation).
+ */
+function hideRoadPaint(scene, layouts) {
+  if (!layouts.length) return () => {};
+  const KEYS = new Set(['wfb-marks', 'wfb-decal', 'wfb-trail']);
+  const box = new THREE.Box2(new THREE.Vector2(Infinity, Infinity), new THREE.Vector2(-Infinity, -Infinity));
+  for (const L of layouts) {
+    for (let s = L.sMouth - 2; s <= L.sEnd + 3; s += 2) {
+      const f = L.P(s, 0, {});
+      box.expandByPoint(new THREE.Vector2(f.x, f.z));
+    }
+  }
+  box.expandByScalar(6);
+  const saved = [];
+  scene.traverse((o) => {
+    if (!o.isMesh || !o.geometry?.index || !o.material?.customProgramCacheKey || !KEYS.has(o.material.customProgramCacheKey())) return;
+    const g = o.geometry;
+    if (!g.boundingBox) g.computeBoundingBox();
+    const bb = g.boundingBox;
+    if (bb.max.x < box.min.x || bb.min.x > box.max.x || bb.max.z < box.min.y || bb.min.z > box.max.y) return;
+    const idx = g.index.array, p = g.attributes.position.array;
+    let copy = null;
+    for (let t = 0; t < idx.length; t += 3) {
+      const a = idx[t], b = idx[t + 1], c = idx[t + 2];
+      const x = (p[a * 3] + p[b * 3] + p[c * 3]) / 3, z = (p[a * 3 + 2] + p[b * 3 + 2] + p[c * 3 + 2]) / 3;
+      if (x < box.min.x || x > box.max.x || z < box.min.y || z > box.max.y) continue;
+      if (!reservationAt(layouts, x, z, 0.05)) continue;
+      if (!copy) copy = idx.slice();
+      idx[t + 1] = a;
+      idx[t + 2] = a;
+    }
+    if (copy) {
+      g.index.needsUpdate = true;
+      saved.push({ g, copy });
+    }
+  });
+  return () => {
+    for (const { g, copy } of saved) {
+      g.index.array.set(copy);
+      g.index.needsUpdate = true;
+    }
+  };
 }
 
 function cumOf(pts) {

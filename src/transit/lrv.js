@@ -210,8 +210,25 @@ function buildInterior(g) {
   // cab bulkhead (with a dark door) and console visible through the windscreen
   g.color(col(0.62, 0.63, 0.62)).set('aMat', paintM(0.55, 0, 5));
   g.quadN([-1.27, FLOOR, -9.62], [1.27, FLOOR, -9.62], [1.27, CEIL, -9.62], [-1.27, CEIL, -9.62], [0, 0, 1]);
-  g.color(col(0.07, 0.07, 0.08)).set('aMat', paintM(0.5, 0.1));
-  g.quadN([1.27, FLOOR, -9.64], [-1.27, FLOOR, -9.64], [-1.27, 2.9, -9.64], [1.27, 2.9, -9.64], [0, 0, -1]);
+  // cab side of the bulkhead: light panel with a darker door and its window
+  g.color(col(0.4, 0.41, 0.41)).set('aMat', paintM(0.55, 0.05, 5));
+  g.quadN([1.27, FLOOR, -9.64], [-1.27, FLOOR, -9.64], [-1.27, CEIL, -9.64], [1.27, CEIL, -9.64], [0, 0, -1]);
+  g.color(col(0.2, 0.21, 0.22)).set('aMat', paintM(0.5, 0.1, 5));
+  g.quadN([0.95, FLOOR, -9.65], [0.3, FLOOR, -9.65], [0.3, 2.15, -9.65], [0.95, 2.15, -9.65], [0, 0, -1]);
+  g.color(col(0.06, 0.07, 0.07)).set('aMat', paintM(0.1, 0.2, 5));
+  g.quadN([0.85, 1.3, -9.66], [0.4, 1.3, -9.66], [0.4, 1.95, -9.66], [0.85, 1.95, -9.66], [0, 0, -1]);
+  // cab shell: floor, side linings and ceiling (the nose skin is single-sided)
+  const zc0 = -11.0;
+  g.color(col(0.16, 0.17, 0.18)).set('aMat', paintM(0.8, 0, 5));
+  g.quadN([-1.25, FLOOR, zc0], [1.25, FLOOR, zc0], [1.25, FLOOR, -9.62], [-1.25, FLOOR, -9.62], [0, 1, 0]);
+  g.color(col(0.5, 0.51, 0.5)).set('aMat', paintM(0.6, 0, 5));
+  for (const sx of [1, -1]) g.quadN([sx * 1.26, FLOOR, -9.62], [sx * 1.2, FLOOR, zc0], [sx * 1.13, CEIL, -10.6], [sx * 1.2, CEIL, -9.62], [-sx, 0, 0]);
+  g.color(col(0.62, 0.63, 0.62)).set('aMat', paintM(0.6, 0, 5));
+  g.quadN([-1.13, CEIL, -10.6], [-1.2, CEIL, -9.62], [1.2, CEIL, -9.62], [1.13, CEIL, -10.6], [0, -1, 0]);
+  g.quadN([-1.13, CEIL, -10.6], [1.13, CEIL, -10.6], [0.98, 2.75, zf(2.75) + 0.05], [-0.98, 2.75, zf(2.75) + 0.05], [0, -0.6, 0.8]);
+  // sun visor and the driver's mirror housing
+  g.color(col(0.08, 0.08, 0.09)).set('aMat', paintM(0.5, 0.1, 5));
+  g.quadN([-1.1, 2.5, zf(2.5) + 0.1], [-0.2, 2.5, zf(2.5) + 0.1], [-0.2, 2.62, zf(2.62) + 0.15], [-1.1, 2.62, zf(2.62) + 0.15], [0, -1, 0]);
   g.color(col(0.12, 0.13, 0.14)).set('aMat', paintM(0.45, 0.2));
   g.box(-1.1, 0.4, -10.95, 1.1, 1.08, -10.3);
   g.color(col(0.05, 0.05, 0.05)).set('aMat', paintM(0.3, 0.2));
@@ -268,28 +285,37 @@ function buildPassengers(g, rng) {
     const hair = col(...[[0.05, 0.04, 0.03], [0.25, 0.15, 0.08], [0.55, 0.45, 0.3], [0.12, 0.1, 0.09]][rng.int(0, 3)]);
     const h = rng.float(0.92, 1.06);
     g.set('aMat', paintM(0.85, 0, 5));
+    // upper body shared by seated and standing figures: torso with rounded shoulders, arms, neck,
+    // head (chin -> crown) and hair cap; `yh` = hip height, `hand` = where the hands rest
+    const upper = (yh, len, hand) => {
+      const ys = yh + len * h;
+      const zf0 = sl.z + (sl.f || 0) * 0.04;
+      g.color(top);
+      g.cyl([sl.x, yh, zf0], [sl.x, ys, zf0], [0.155, 0.19], 8, false);
+      g.cyl([sl.x, ys, zf0], [sl.x, ys + 0.07, zf0], [0.19, 0.08], 8, false);
+      for (const sx of [-1, 1]) g.cyl([sl.x + sx * 0.2, ys - 0.02, zf0], [sl.x + sx * 0.19, hand[0], hand[1]], [0.055, 0.045], 5, false);
+      g.color(skin);
+      for (const sx of [-1, 1]) g.cyl([sl.x + sx * 0.19, hand[0], hand[1]], [sl.x + sx * 0.18, hand[0] - 0.08, hand[1]], 0.04, 4, false);
+      g.cyl([sl.x, ys + 0.03, zf0], [sl.x, ys + 0.11, zf0], 0.05, 6, false);
+      const yc = ys + 0.1;
+      g.cyl([sl.x, yc, zf0], [sl.x, yc + 0.1, zf0], [0.07, 0.1], 8, false);
+      g.cyl([sl.x, yc + 0.1, zf0], [sl.x, yc + 0.22, zf0], [0.1, 0.035], 8, true);
+      g.color(hair);
+      const zb = zf0 + (sl.f || 1) * 0.015;
+      g.cyl([sl.x, yc + 0.13, zb], [sl.x, yc + 0.24, zb], [0.106, 0.04], 8, true);
+    };
     if (sl.seat) {
       const y0 = 0.84;
       g.color(legs);
       const zk = sl.z - sl.f * 0.42; // knees
       g.box(sl.x - 0.16, FLOOR, zk - 0.07, sl.x + 0.16, y0 + 0.02, zk + 0.07); // shins
       g.box(sl.x - 0.17, y0, Math.min(sl.z - sl.f * 0.05, sl.z - sl.f * 0.42), sl.x + 0.17, y0 + 0.15, Math.max(sl.z - sl.f * 0.05, sl.z - sl.f * 0.42));
-      g.color(top);
-      g.cyl([sl.x, y0 + 0.1, sl.z + sl.f * 0.08], [sl.x, y0 + 0.62 * h, sl.z + sl.f * 0.05], [0.2, 0.17], 8);
-      g.color(skin);
-      g.cyl([sl.x, y0 + 0.62 * h, sl.z + sl.f * 0.04], [sl.x, y0 + 0.86 * h, sl.z + sl.f * 0.03], [0.095, 0.085], 8);
-      g.color(hair);
-      g.cyl([sl.x, y0 + 0.8 * h, sl.z + sl.f * 0.05], [sl.x, y0 + 0.89 * h, sl.z + sl.f * 0.04], [0.1, 0.06], 8);
+      upper(y0 + 0.1, 0.5, [y0 + 0.24, sl.z - sl.f * 0.3]);
     } else {
       const y0 = FLOOR;
       g.color(legs);
-      g.cyl([sl.x, y0, sl.z], [sl.x, y0 + 0.82 * h, sl.z], [0.13, 0.16], 8);
-      g.color(top);
-      g.cyl([sl.x, y0 + 0.8 * h, sl.z], [sl.x, y0 + 1.42 * h, sl.z], [0.19, 0.2], 8);
-      g.color(skin);
-      g.cyl([sl.x, y0 + 1.42 * h, sl.z], [sl.x, y0 + 1.66 * h, sl.z], [0.095, 0.085], 8);
-      g.color(hair);
-      g.cyl([sl.x, y0 + 1.6 * h, sl.z], [sl.x, y0 + 1.69 * h, sl.z], [0.1, 0.05], 8);
+      for (const sx of [-1, 1]) g.cyl([sl.x + sx * 0.085, y0, sl.z], [sl.x + sx * 0.09, y0 + 0.84 * h, sl.z], [0.065, 0.085], 6, false);
+      upper(y0 + 0.82 * h, 0.56, [y0 + 0.86 * h, sl.z]);
     }
   });
   g.set('aAnim', NOANIM);
