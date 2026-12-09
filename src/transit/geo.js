@@ -210,11 +210,14 @@ export class Geo {
   /** Append another Geo (same attribute layout). */
   merge(o) {
     const off = this.count;
-    this.p.push(...o.p);
-    this.n.push(...o.n);
-    this.uv.push(...o.uv);
-    this.c.push(...o.c);
-    for (const k of this.extra) this.x[k].push(...(o.x[k] || new Array((o.p.length / 3) * 4).fill(0)));
+    const app = (dst, src) => {
+      for (let i = 0; i < src.length; i++) dst.push(src[i]);
+    };
+    app(this.p, o.p);
+    app(this.n, o.n);
+    app(this.uv, o.uv);
+    app(this.c, o.c);
+    for (const k of this.extra) app(this.x[k], o.x[k] || new Array((o.p.length / 3) * 4).fill(0));
     for (const i of o.idx) this.idx.push(i + off);
   }
   build() {
