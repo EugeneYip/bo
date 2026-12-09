@@ -47,7 +47,12 @@ export const VIEWS = {
   layout_longfellow: { camera: { pos: [-292, 14, -424], target: [-420, 9, -556], fov: 58 }, time: 16.4 },
   layout_bridge: { camera: { pos: [-1182, 5.5, -238], target: [-1200, 6, -430], fov: 60 }, time: 17.0 },
   layout_aerial_backbay: { camera: { pos: [-520, 140, 300], target: [-420, 0, 40] }, time: 15.0 },
-  // [/layout]
+  // westward extension: the E branch at Northeastern (Forsyth St stop), the B branch at BU Central,
+  // the Brighton Ave split at Packard's Corner, and an overview from above the Charles
+  huntington_northeastern: { camera: { pos: [-1194, 5.5, 462], target: [-1238, 0.5, 628], fov: 60 }, time: 16.2 },
+  commave_bu: { camera: { pos: [-1628, 5, -71], target: [-1790, 1, -104], fov: 60 }, time: 16.4 },
+  packards_corner: { camera: { pos: [-2392, 7, -464], target: [-2512, 1.5, -490], fov: 62 }, time: 16.0 },
+  layout_west_aerial: { camera: { pos: [-1500, 520, 350], target: [-2050, 0, -380], fov: 55 }, time: 15.5 },  // [/layout]
   // [buildings] views
   // level, street-height cameras with a natural focal length
   bld_beaconhill_facade: { camera: { pos: [100, 1.7, -279.4], target: [124, 4.8, -270], fov: 50 }, time: 15.5 },

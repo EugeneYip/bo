@@ -8,10 +8,13 @@
 // Lot contract (ARCHITECTURE.md + placeholder compatible):
 //   { poly:[4 x {x,z}], front:{a,b}, normal:{x,z} (unit, lot -> street), center:{x,z}, width, depth,
 //     yaw (facade normal = (sin yaw, cos yaw), i.e. local +z faces the street, same as the placeholder),
-//     district, style, floors, street, block, corner:boolean, edge }
+//     district, style, floors, street, block, corner:boolean, edge, styleId }
+//   style = a style the building generator implements (buildings/lots.js WIDTHS); styleId = the district's
+//   own style id, which differs while the generator lacks it (STYLE_FALLBACK picks the stand-in).
 import { pointInPoly, polyArea, polyBounds, offsetPolylineMiter, slicePolyline, convexOverlap, polyAreaCentroid, dedupe, distToSegment, segIntersect, cumLengths } from './geom.js';
 import { curbHalf, sideWalkWidth } from './roads.js';
 import { RNG } from '../core/rng.js';
+import { WIDTHS as BUILT_STYLES } from './buildings/lots.js';
 
 const LOT_PARAMS = {
   brownstone: { w: [6.5, 9.5], d: [15, 21] },
@@ -25,8 +28,28 @@ const LOT_PARAMS = {
   civic: { w: [18, 34], d: [18, 30] },
   glass_modern: { w: [22, 44], d: [22, 38] },
   campus: { w: [24, 48], d: [18, 30] },
+  // westward extension
+  // (widths from the buildings specs; depths leave the front / back yards and forecourts they need)
+  triple_decker: { w: [9, 12.5], d: [17, 23] }, // detached three-deckers: 2.9-4.5 m front yard, >= 3.5 m back yard
+  brighton_commercial: { w: [12, 30], d: [14, 24] },
+  bu_brownstone: { w: [6, 8.5], d: [15, 21] },
+  midcentury_tower: { w: [24, 44], d: [20, 34] },
+  campus_brick: { w: [24, 44], d: [18, 30] },
+  georgian_hall: { w: [30, 60], d: [20, 30] }, // 14-20 m halls behind a 2-5 m forecourt, a yard behind
+  harvard_sq_commercial: { w: [10, 24], d: [14, 24] },
 };
-const TALL = new Set(['highrise', 'skyscraper', 'glass_modern', 'midrise_modern']);
+const TALL = new Set(['highrise', 'skyscraper', 'glass_modern', 'midrise_modern', 'midcentury_tower']);
+// stand-ins for district styles the building generator does not implement (yet)
+const STYLE_FALLBACK = {
+  triple_decker: 'tenement',
+  brighton_commercial: 'brick_commercial',
+  bu_brownstone: 'brownstone',
+  midcentury_tower: 'midrise_modern',
+  campus_brick: 'campus',
+  georgian_hall: 'campus',
+  harvard_sq_commercial: 'brick_commercial',
+};
+const builtStyle = (id) => (BUILT_STYLES[id] ? id : STYLE_FALLBACK[id] || 'brownstone');
 
 export function districtOf(districts, x, z) {
   for (const d of districts) if (pointInPoly(x, z, d.poly)) return d;
@@ -418,7 +441,8 @@ function subdivide(g, blk, f, prop, d0, districts, pbb, fps, bridgeEdges, inWate
         depth: placed.dep,
         yaw: Math.atan2(-inx, -inz),
         district: dd.id,
-        style: dd.style,
+        style: builtStyle(dd.style),
+        styleId: dd.style,
         floors,
         street: e.name,
         block: blk.id,

@@ -16,6 +16,9 @@ export const RAISED_MATS = new Set(['brick', 'concrete', 'grass', 'yard', 'plaza
 /** Bucket key of the building-apron slabs (ground.js): drawn with the yard material and not collided
  * (world.js), exactly as the sett fill they replaced; here they only claim cells nothing else did. */
 export const APRON_KEY = 'yard:apron';
+/** The same apron as lawn: front and back yards of the low-rise residential districts (ground.js). */
+export const LAWN_APRON_KEY = 'grass:apron';
+export const isApron = (matKey) => matKey === APRON_KEY || matKey === LAWN_APRON_KEY;
 
 /** 0.5 m classification raster over the street network (water tested analytically outside). */
 export function buildRaster(g, bat, lots) {
@@ -77,7 +80,7 @@ export function buildRaster(g, bat, lots) {
   const pass = (pred, classify, apron = false) => {
     for (const b of bat.buckets.values()) {
       const mk = b.matKey.split(':')[0];
-      if (!pred(mk) || (b.matKey === APRON_KEY) !== apron) continue;
+      if (!pred(mk) || isApron(b.matKey) !== apron) continue;
       const p = b.pos, idx = b.idx;
       for (let t = 0; t < idx.length; t += 3) {
         const a = idx[t] * 3, c = idx[t + 1] * 3, d = idx[t + 2] * 3;
@@ -98,9 +101,9 @@ export function buildRaster(g, bat, lots) {
   pass((mk) => RAISED_MATS.has(mk), (mk, y) => (y > 0.08 && y < 0.4 ? { v: C_RAISED | (MAT_OF[mk] << 5), or: false } : null));
   // ground-level parks / plazas outside blocks: material only, never over streets
   pass((mk) => LOW_MATS.has(mk), (mk, y) => (y < 0.08 ? { v: MAT_OF[mk] << 5, or: 2 } : null));
-  // building aprons (paving between the property line and set-back facades, gaps between buildings):
-  // walk height and a slab surface, but only in cells no street, walk or park surface claimed
-  pass((mk) => mk === 'yard', (mk, y) => (y > 0.08 && y < 0.4 ? { v: C_RAISED | (MAT_OF.yard << 5), or: 2 } : null), true);
+  // building aprons (paving or yard lawn between the property line and set-back facades, gaps between
+  // buildings): walk height and their surface, but only in cells no street, walk or park surface claimed
+  pass((mk) => mk === 'yard' || mk === 'grass', (mk, y) => (y > 0.08 && y < 0.4 ? { v: C_RAISED | (MAT_OF[mk] << 5), or: 2 } : null), true);
   // water polygons (scanline, even-odd); do not cover road cells (flat bridges over channels)
   for (const w of WATER) {
     const code = PONDS.has(w.id) ? C_POND : C_WATER;

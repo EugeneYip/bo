@@ -10,7 +10,7 @@ import { Batcher, buildStreets, planCrosswalks, CURB, TRAM_BED_Y } from './roads
 import { buildGround, WATER_Y, BED_Y, INNER, POND_Y, POND_BED_Y } from './ground.js';
 import { buildBridges } from './roadsBridges.js';
 import { buildPedGraph, buildSlots, buildFreedomTrail } from './roadsPed.js';
-import { buildRaster, C_RAISED, C_WATER, C_POND, C_TRACK, F_BRIDGE, F_LOT, SURFACES, APRON_KEY } from './roadsRaster.js';
+import { buildRaster, C_RAISED, C_WATER, C_POND, C_TRACK, F_BRIDGE, F_LOT, SURFACES, isApron } from './roadsRaster.js';
 
 // City layout: road graph -> junction geometry -> blocks & lots -> street surfaces, sidewalks,
 // curbs, markings, bridges, ground and water cut, pedestrian network, furniture slots.
@@ -112,7 +112,7 @@ export async function buildWorld(ctx, onProgress = () => {}) {
   const cp = [], ci = [];
   for (const b of bat.buckets.values()) {
     const mk = b.matKey.split(':')[0];
-    if (!COLLIDE_MATS.has(mk) || b.matKey === APRON_KEY) continue;
+    if (!COLLIDE_MATS.has(mk) || isApron(b.matKey)) continue;
     const off = cp.length / 3;
     for (let i = 0; i < b.pos.length; i++) cp.push(b.pos[i]);
     for (let i = 0; i < b.idx.length; i++) ci.push(b.idx[i] + off);
@@ -240,9 +240,13 @@ export async function buildWorld(ctx, onProgress = () => {}) {
   // Building-lot flags: until the buildings exist the whole lot counts; once they do, only the ground
   // each building really stands on (its footprint after any setback off the street, plus the stoop /
   // pier strip in front), so a set-back facade leaves its apron paving walkable as part of the walk.
-  // FRONT_NEED / TOWER mirror the front strip and pier margin of buildings/lots.js fitToCorridors.
-  const FRONT_NEED = { federal_brick: 1.65, brownstone: 0.12, tenement: 1.0, brick_commercial: 0.35, classic_commercial: 0.35, civic: 0.35, campus: 0.35 };
-  const TOWER = new Set(['skyscraper', 'highrise', 'glass_modern', 'midrise_modern']);
+  // FRONT_NEED / TOWER mirror the front strip and pier margin of buildings/lots.js fitToCorridors
+  // (westward-extension styles included; a style missing here takes the 0.6 m default).
+  const FRONT_NEED = {
+    federal_brick: 1.65, brownstone: 0.12, tenement: 1.0, brick_commercial: 0.35, classic_commercial: 0.35, civic: 0.35, campus: 0.35,
+    triple_decker: 0.12, bu_brownstone: 0.12, georgian_hall: 0.35, brighton_commercial: 0.35, harvard_sq_commercial: 0.35, campus_brick: 0.35,
+  };
+  const TOWER = new Set(['skyscraper', 'highrise', 'glass_modern', 'midrise_modern', 'midcentury_tower']);
   let lotsRefined = false;
   const refineLots = () => {
     const plans = ctx.buildings?.plans;

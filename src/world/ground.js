@@ -1,9 +1,14 @@
 import { offsetPolylineMiter, cumLengths, pointInPoly, polyArea, polyBounds, closestOnPolyline } from './geom.js';
 import { addPoly, addWall, addRows, edging, bleedStrip, wornLine, leafScatter, gravelSpill, CURB, BRICK_DISTRICTS } from './roadsMesh.js';
 import { TILE } from './roadsConst.js';
-import { APRON_KEY } from './roadsRaster.js';
+import { APRON_KEY, LAWN_APRON_KEY } from './roadsRaster.js';
 import { fbm2, RNG } from '../core/rng.js';
-import { WORLD_BOUNDS } from './mapdata.js';
+import { WORLD_BOUNDS, DISTRICTS } from './mapdata.js';
+
+// Low-rise residential districts: the ground round the houses (front yards, side gaps, back yards) is
+// lawn, not paving; from the air these neighborhoods then read green between the roofs, as they do
+const LAWN_STYLES = new Set(['triple_decker']);
+const LAWN_DISTRICTS = new Set(DISTRICTS.filter((d) => LAWN_STYLES.has(d.style)).map((d) => d.id));
 
 // Ground below and around the street network: base terrain with the water cut out, rolling
 // skirt hills beyond the city, riverbed, granite embankments, block fills, parks and paths.
@@ -383,13 +388,14 @@ export function buildGround({ bat, blocks, parks, water, raisedAt, quality, ramp
     else if (blk.kind === 'island') mat = Math.abs(blk.area) < 400 ? 'concrete' : 'grass';
     // building aprons (forecourts, arcades, gaps between buildings): brick continuing the walk in the
     // brick districts, edge-aligned concrete slabs elsewhere (granite setts read as a dark flat slab in shade)
-    if (mat === 'yard') mat = BRICK_DISTRICTS.has(blk.district) ? 'brick' : 'yard';
+    if (mat === 'yard') mat = BRICK_DISTRICTS.has(blk.district) ? 'brick' : LAWN_DISTRICTS.has(blk.district) ? 'lawn' : 'yard';
     if (blk.park) parkBlock.add(blk.park);
     const c = blk.center || blk.prop[0];
-    const tile = TILE[mat === 'yard' ? 'concrete' : mat] || 4;
-    // apron slabs keep the bucket tag 'yard:apron': drawn as yard, but (as the old sett fill) neither
-    // collided nor raised in the raster (world.js / roadsRaster.js skip the tag)
-    addPoly(bat.get(mat === 'yard' ? APRON_KEY : mat, c.x, c.z), blk.prop, blk.holes, CURB, mat === 'grass' ? (x, z) => [x / tile, z / tile] : edgeAlignedUv(blk.prop, tile));
+    const tile = TILE[mat === 'yard' ? 'concrete' : mat === 'lawn' ? 'grass' : mat] || 4;
+    // apron slabs keep the bucket tag 'yard:apron' (yard lawns 'grass:apron'): drawn as yard / grass, but
+    // (as the old sett fill) neither collided nor raised in the raster (world.js / roadsRaster.js skip the tag)
+    const key = mat === 'yard' ? APRON_KEY : mat === 'lawn' ? LAWN_APRON_KEY : mat;
+    addPoly(bat.get(key, c.x, c.z), blk.prop, blk.holes, CURB, mat === 'grass' || mat === 'lawn' ? (x, z) => [x / tile, z / tile] : edgeAlignedUv(blk.prop, tile));
     if (blk.kind === 'park' || blk.kind === 'garden') {
       // granite border where the walk meets the lawn, with worn soil just inside it
       const ring = [...blk.prop, blk.prop[0]];

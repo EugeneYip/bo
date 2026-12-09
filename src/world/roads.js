@@ -391,7 +391,8 @@ function contractShortEdges(g) {
   for (let pass = 0; pass < 6; pass++) {
     let changed = false;
     for (const e of g.edges) {
-      if (e.dead) continue;
+      // an earlier merge in this pass can turn a parallel edge into a loop: contracting it would kill its node
+      if (e.dead || e.a === e.b) continue;
       const A = g.nodes[e.a], B = g.nodes[e.b];
       if (A.edges.length < 3 || B.edges.length < 3) continue;
       if (e.bridge) continue;
