@@ -21,7 +21,10 @@ python3 -I tools/geodata/build.py --game "$WORK/game.json" \
   --buildings "$ROOT/geodata-boston_buildings" --cambridge-buildings "$ROOT/geodata-cambridge_buildings" \
   --openspace "$ROOT/geodata-boston_openspace" --hydro "$ROOT/geodata-boston_hydro" \
   --parkfeatures "$ROOT/geodata-boston_parkfeatures" \
-  --out-geo src/world/geo --out-shots .shots/geodata --out-report tools/geodata/report
+  --out-geo src/world/geo --out-shots .shots/geodata --out-report tools/geodata/report \
+  --extension --frozen-transform src/world/geo/transform.json
+# --extension: phase 5 westward extension (tramways.json, extension_brief.json, extended grid and streets); --frozen-transform keeps
+# the phase 1-4 warp of the committed transform.json, so the existing reference does not move (drop it to refit to mapdata.js)
 rm -rf "$WORK"
 if [ "${KEEP_RAW:-0}" != "1" ]; then
   for d in $DATASETS; do rm -rf "$ROOT/geodata-$d"; done

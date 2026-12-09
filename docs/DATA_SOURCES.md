@@ -32,17 +32,44 @@ coordinate (42.3725 N, 71.0561 W), its `how` field in
 
 | File | Content | Size |
 |---|---|---|
-| `src/world/geo/streets.json` | centrelines in the game frame (anchor-locked warp), class, name, one-way, level; delta-encoded ints, 0.1 m | ~135 KB |
-| `src/world/geo/water_parks.json` | water and open-space polygons in the game frame | ~47 KB |
-| `src/world/geo/buildings_guide.json` | 25 m grid of coverage and median/max real height, towers >= 60 m with real and game heights, vertical rule | ~91 KB |
-| `src/world/geo/transform.json` | projection, similarity, thin-plate-spline warp, anchors with residuals | ~9 KB |
+| `src/world/geo/streets.json` | centrelines in the game frame (anchor-locked warp), class, name, one-way, level; delta-encoded ints, 0.1 m | ~195 KB |
+| `src/world/geo/water_parks.json` | water and open-space polygons in the game frame, plus three derived open spaces (phase 5) | ~75 KB |
+| `src/world/geo/buildings_guide.json` | 25 m grid of coverage and median/max real height over the recommended phase-5 bounds, towers >= 60 m with real and game heights, vertical rule | ~185 KB |
+| `src/world/geo/transform.json` | projection, similarity, thin-plate-spline warp, anchors with residuals; `extension`: the continuation warp and the phase-5 anchors | ~60 KB |
+| `src/world/geo/tramways.json` | Green Line E and B surface alignments, stops, portals, cross-section widths (phase 5) | ~6 KB |
+| `src/world/geo/extension_brief.json` | phase 5: recommended WORLD_BOUNDS, seam check, per-district statistics and authoring brief, data gaps | ~15 KB |
 | `tools/geodata/report/discrepancies.json` | ranked discrepancies between `mapdata.js` and the reference | ~0.5 MB |
 
 These files contain no raw attributes, only geometry, names and the classes we derived.
 
-The report and the derived files describe `mapdata.js` as it was before the bridge re-aims (Charlestown
-Bridge to City Square, Harvard Bridge and Cambridge Mass Ave to MIT's west side). Those edits came from
-the report, and rerunning `tools/geodata/run.sh` measures the current map.
+`tools/geodata/report/` measures the current `mapdata.js` (warp refitted to its landmarks). The reference
+files keep the phase 1-4 warp (`run.sh` passes `--frozen-transform`), so the existing reference does not
+move when landmarks are re-aimed.
+
+## Phase 5: westward extension (Northeastern, Allston, HBS, Harvard)
+
+* **Area.** The fetch box was widened west to 71.142 W (Cambridge: to 42.380 N). The same seven
+  datasets are used; nothing else was downloaded.
+* **Warp.** Inside the current WORLD_BOUNDS the reference is unchanged. Outside, a continuation spline
+  is pinned to the existing warp in a band along the west edge and the west parts of the south and north
+  edges, and relaxes to a uniform similarity (real to game scale ~0.54, the compression the map has at
+  its west edge). The formula and parameters are in `transform.json` (`extension`).
+* **Anchors.** Approximate published coordinates (from memory of public maps, 30 to 370 m off in
+  places) are used **only as seeds**: Widener Library, Memorial Church, Massachusetts Hall, the Harvard
+  Square kiosk, Baker Library, Harvard Stadium, Marsh Chapel, Ell Hall, the MFA, Packard's Corner and the
+  river bridges. Each anchor is the footprint, SAM node or bridge crossing found in the data near its
+  seed, and the rule is in its `how` field (with `seed_offset_m`). None of the Harvard, BU or Northeastern
+  buildings is named in the data; the Ell Hall identification is uncertain and marked tier 2.
+* **Green Line.** No transit dataset was used. The alignment is the midline between the two carriageway
+  centrelines of Huntington Ave and Commonwealth Ave in the City of Boston SAM segments. MBTA stop and
+  portal locations (public) are seeds only, snapped onto that midline; each stop's `how` field gives the
+  seed.
+* **Derived open space.** No PDDL polygon exists for Harvard Yard, the HBS campus or Centennial Common
+  (Cambridge open space is still not used). Harvard Yard and the HBS campus are street-bounded blocks
+  (flood fill between street centrelines); Centennial Common is the open ground between Northeastern
+  roofprints near a seed (approximate). Their names end in "(derived)".
+* **Gaps.** Brookline (south of Comm Ave between BU and Packard's Corner, and west of the Riverway and
+  Longwood) is in neither city's data; `extension_brief.json` lists the empty areas (`data_gaps`).
 
 ### Considered and not used
 
