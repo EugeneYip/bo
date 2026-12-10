@@ -321,30 +321,47 @@ export function createCollectibles(game) {
   const walkY = Number(ctx.world?.sidewalkHeight) || 0.16;
   for (const it of items) it.y = it.sw ? Math.max(groundY(it.x, it.z), walkY) : groundY(it.x, it.z);
 
+  // [perf] only plaques near the player are drawn, packed into the first instance slots with
+  // mesh.count = their number: the 3 instanced meshes used to draw every medallion in the city
+  // (zero-scaled when hidden), ~150k triangles in every view. Glints stay indexed by item.
+  const slotOf = new Int32Array(items.length).fill(-1);
+  let packDirty = true;
   function writeInstance(i, it) {
+    packDirty = true;
     if (found.has(it.id) || !it.vis) {
-      m4.makeScale(0, 0, 0);
-      mesh.setMatrixAt(i, m4);
-      setting.setMatrixAt(i, m4);
-      pool.setMatrixAt(i, m4);
       glowPos[i * 3 + 1] = -1000;
       return;
     }
-    // stone squared to the street; the plaque's star points along it
-    q.setFromAxisAngle(up, it.yaw ?? i * 2.399);
-    v.set(it.x, it.y, it.z);
-    m4.compose(v, q, s.set(1, 1, 1));
-    setting.setMatrixAt(i, m4);
-    v.set(it.x, it.y - 0.003, it.z); // plaque top 4 mm below the stone's top face
-    m4.compose(v, q, s.set(1, 1, 1));
-    mesh.setMatrixAt(i, m4);
-    m4.makeTranslation(it.x, it.y + 0.004, it.z);
-    pool.setMatrixAt(i, m4);
     glowPos[i * 3] = it.x;
     glowPos[i * 3 + 1] = it.y + 0.07;
     glowPos[i * 3 + 2] = it.z;
   }
+  function pack() {
+    packDirty = false;
+    let k = 0;
+    for (let i = 0; i < items.length; i++) {
+      const it = items[i];
+      if (found.has(it.id) || !it.vis) {
+        slotOf[i] = -1;
+        continue;
+      }
+      slotOf[i] = k;
+      // stone squared to the street; the plaque's star points along it
+      q.setFromAxisAngle(up, it.yaw ?? i * 2.399);
+      v.set(it.x, it.y, it.z);
+      m4.compose(v, q, s.set(1, 1, 1));
+      setting.setMatrixAt(k, m4);
+      v.set(it.x, it.y - 0.003, it.z); // plaque top 4 mm below the stone's top face
+      m4.compose(v, q, s.set(1, 1, 1));
+      mesh.setMatrixAt(k, m4);
+      m4.makeTranslation(it.x, it.y + 0.004, it.z);
+      pool.setMatrixAt(k, m4);
+      k++;
+    }
+    mesh.count = setting.count = pool.count = k;
+  }
   const flush = () => {
+    if (packDirty) pack();
     mesh.instanceMatrix.needsUpdate = true;
     setting.instanceMatrix.needsUpdate = true;
     pool.instanceMatrix.needsUpdate = true;
@@ -362,10 +379,7 @@ export function createCollectibles(game) {
         writeInstance(i, it);
         changed = true;
       }
-      if (!vis) {
-        glowCol[i * 3] = glowCol[i * 3 + 1] = glowCol[i * 3 + 2] = 0;
-        pool.instanceColor.setXYZ(i, 0, 0, 0);
-      }
+      if (!vis) glowCol[i * 3] = glowCol[i * 3 + 1] = glowCol[i * 3 + 2] = 0;
     }
     if (changed) flush();
     return changed;
@@ -374,6 +388,7 @@ export function createCollectibles(game) {
     it.vis = false;
     writeInstance(i, it);
   });
+  flush();
 
   const api = {
     items,
@@ -460,7 +475,7 @@ export function createCollectibles(game) {
         // warm pool fades out between 12 and 40 m; a brief four-point glint now and then up close
         const f = Math.min(1, Math.max(0, 1 - (d - 12) / 28));
         const pv = (0.08 + 0.12 * f) * breathe * (d < SHOW ? f + 0.25 * (1 - f) : 1);
-        pool.instanceColor.setXYZ(i, pv * live, pv * live, pv * live);
+        if (slotOf[i] >= 0) pool.instanceColor.setXYZ(slotOf[i], pv * live, pv * live, pv * live);
         // the glint rides the tail of the shimmer, staggered a little per plaque
         const tw = Math.max(0, Math.sin(time * 2.1 - 0.45 - (i % 3) * 0.12)) ** 22 * Math.max(0, 1 - d / 30);
         glowCol[i * 3] = glowCol[i * 3 + 1] = glowCol[i * 3 + 2] = tw * live;

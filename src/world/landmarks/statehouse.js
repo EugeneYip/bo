@@ -520,8 +520,10 @@ export default function build(b) {
   }
   return {
     lod: { near: 140, mid: 900, cull: 5000 },
-    update(t) {
-      ripple(t);
+    update(t, night, e) {
+      // [perf] the flags are mid-tier meshes: no cloth (and normals) to rebuild while they are not
+      // drawn; the wave is a function of t alone, so the first frame they show is the same
+      if (!e?.tiers?.mid || e.tiers.mid.visible) ripple(t);
     },
   };
 }
