@@ -8,6 +8,7 @@
 //                            [--noalloc] [--dist .shots/perf-dist]   (--nobuild --dist <old build>: A/B)
 //                            [--allocmode old]  allocation sampling without objects that die young
 //                            [--drive <sec>]  drive phase length (route re-driven back and forth)
+//                            [--route west]  drive Kenmore -> BU -> Packard's Corner -> Allston instead
 // Takes a machine-wide headless-browser slot (tools/slots.mjs) for the whole session.
 // By default draw calls are no-ops (see NODRAW below): this machine's GPU is CPU SwiftShader shared
 // with other agents, so real rasterisation makes frames take seconds and buries the main-thread work.
@@ -673,10 +674,14 @@ if (PHASES.includes('foot')) {
 if (PHASES.includes('drive') || PHASES.includes('tab')) {
   mk = await profStart();
   await setPhase('drive-enter');
-  const route = await page.evaluate(() => {
+  const route = await page.evaluate((west) => {
     const G = window.__game, ctx = G.ctx, P = window.__perf;
     // Back Bay -> Mass Ave -> Harvard Bridge -> Cambridge -> Longfellow -> Cambridge St -> Gov Center -> North End
-    const pts = P.route([
+    // (--route west: Kenmore -> Comm Ave past BU -> Packard's Corner -> Brighton Ave -> Union Sq, Allston)
+    const pts = P.route(west ? [
+      { x: -1450, z: -70 }, { x: -1603, z: -70 }, { x: -1775, z: -99 }, { x: -2050, z: -270 }, { x: -2445, z: -478 },
+      { x: -2860, z: -672 }, { x: -2953, z: -706 },
+    ] : [
       { x: -720, z: 40 }, { x: -1200, z: 40 }, { x: -1200, z: -560 }, { x: -600, z: -600 },
       { x: -215, z: -362 }, { x: 100, z: -336 }, { x: 300, z: -335 }, { x: 472, z: -411 }, { x: 640, z: -360 },
     ]);
@@ -688,8 +693,8 @@ if (PHASES.includes('drive') || PHASES.includes('tab')) {
     ctx.vehicles.enterNearest();
     P.mark('enter');
     return pts;
-  });
-  log(`route: ${route.length} pts, ${route.reduce((s, p, i) => s + (i ? Math.hypot(p.x - route[i - 1].x, p.z - route[i - 1].z) : 0), 0).toFixed(0)} m`);
+  }, args.route === 'west');
+  log(`route${args.route === 'west' ? ' (west)' : ''}: ${route.length} pts, ${route.reduce((s, p, i) => s + (i ? Math.hypot(p.x - route[i - 1].x, p.z - route[i - 1].z) : 0), 0).toFixed(0)} m`);
   // wait for the enter animation
   for (let i = 0; i < 20; i++) {
     await sleep(0.5);
