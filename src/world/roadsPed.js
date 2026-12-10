@@ -369,13 +369,18 @@ export function buildSlots(g, streetInfo, bridgeInfo, { districtAt, isWater, blo
     if (p.kind !== 'park' && p.kind !== 'garden') continue;
     const bb = polyBounds(p.poly);
     const step = p.kind === 'garden' ? 13 : 15;
+    // only the paths that reach this park can veto a tree (bounding boxes, so the result is unchanged)
+    const near = paths.filter((pa) => {
+      const pb = pa.bb || (pa.bb = polyBounds(pa.pts)), r = pa.w / 2 + 2.5 + step;
+      return pb.minX - r < bb.maxX && pb.maxX + r > bb.minX && pb.minZ - r < bb.maxZ && pb.maxZ + r > bb.minZ;
+    });
     for (let x = bb.minX + step / 2; x < bb.maxX; x += step) {
       for (let z = bb.minZ + step / 2; z < bb.maxZ; z += step) {
         if (rng.next() < 0.35) continue;
         const px = x + rng.float(-step * 0.4, step * 0.4), pz = z + rng.float(-step * 0.4, step * 0.4);
         if (!pointInPoly(px, pz, p.poly) || isWater(px, pz)) continue;
         let ok = true;
-        for (const pa of paths) {
+        for (const pa of near) {
           for (let i = 1; i < pa.pts.length && ok; i++) {
             if (distToSegment(px, pz, pa.pts[i - 1].x, pa.pts[i - 1].z, pa.pts[i].x, pa.pts[i].z).d < pa.w / 2 + 2.5) ok = false;
           }

@@ -1,8 +1,14 @@
 import { offsetPolylineMiter, cumLengths, pointInPoly, polyArea, polyBounds, closestOnPolyline } from './geom.js';
 import { addPoly, addWall, addRows, edging, bleedStrip, wornLine, leafScatter, gravelSpill, CURB, BRICK_DISTRICTS } from './roadsMesh.js';
 import { TILE } from './roadsConst.js';
-import { APRON_KEY } from './roadsRaster.js';
+import { APRON_KEY, LAWN_APRON_KEY, PONDS } from './roadsRaster.js';
 import { fbm2, RNG } from '../core/rng.js';
+import { WORLD_BOUNDS, DISTRICTS } from './mapdata.js';
+
+// Low-rise residential districts: the ground round the houses (front yards, side gaps, back yards) is
+// lawn, not paving; from the air these neighborhoods then read green between the roofs, as they do
+const LAWN_STYLES = new Set(['triple_decker']);
+const LAWN_DISTRICTS = new Set(DISTRICTS.filter((d) => LAWN_STYLES.has(d.style)).map((d) => d.id));
 
 // Ground below and around the street network: base terrain with the water cut out, rolling
 // skirt hills beyond the city, riverbed, granite embankments, block fills, parks and paths.
@@ -13,9 +19,16 @@ export const BED_Y = -3.6;
 // basin, so the clear water shows a wet stone floor instead of a deep pit wall.
 export const POND_Y = -0.1;
 export const POND_BED_Y = -0.9;
-const SMALL_LOOP = 20000; // m²: water loops below this are ponds
-// Flat terrain extent (contains every water polygon); hills ring it out to the horizon.
-export const INNER = { minX: -2700, maxX: 2400, minZ: -2100, maxZ: 1500 };
+const SMALL_LOOP = 20000; // m²: smaller water loops that are not ponds are fens / brooks (river-style banks)
+const loopKey = (p) => `${Math.round(p.x * 100)},${Math.round(p.z * 100)}`;
+// Flat terrain extent: the playable bounds plus a ~1 km flat margin (it contains every water polygon);
+// the skirt hills ring it out to the horizon. Follows WORLD_BOUNDS, so a bigger map needs no edit here.
+export const INNER = {
+  minX: WORLD_BOUNDS.minX - 950,
+  maxX: WORLD_BOUNDS.maxX + 1050,
+  minZ: WORLD_BOUNDS.minZ - 950,
+  maxZ: WORLD_BOUNDS.maxZ + 1000,
+};
 const SKIRT = 3600;
 
 /** Union of water polygons that share exact edges (edge cancellation). Returns loops of {x,z}. */
@@ -127,6 +140,11 @@ export function buildGround({ bat, blocks, parks, water, raisedAt, quality, ramp
 
   // --- riverbed (one big quad under the water cut) ---
   const rb = bat.get('riverbed', 0, 0);
+  // ornamental ponds (water at POND_Y over a shallow basin) are the PONDS water ids, as in the raster and
+  // water.js; every other loop, however small (Fens, Muddy River), holds river-level water over a deep bed
+  const pondKeys = new Set();
+  for (const w of water) if (PONDS.has(w.id)) for (const p of w.poly) pondKeys.add(loopKey(p));
+  const isPond = (loop) => loop.some((p) => pondKeys.has(loopKey(p)));
   for (const loop of loops) {
     const bb = polyBounds(loop);
     const q = [
@@ -135,7 +153,7 @@ export function buildGround({ bat, blocks, parks, water, raisedAt, quality, ramp
       { x: Math.min(INNER.maxX, bb.maxX + 20), z: Math.min(INNER.maxZ, bb.maxZ + 20) },
       { x: Math.max(INNER.minX, bb.minX - 20), z: Math.min(INNER.maxZ, bb.maxZ + 20) },
     ];
-    const small = Math.abs(polyArea(loop)) < SMALL_LOOP;
+    const small = isPond(loop);
     addPoly(rb, q, null, small ? POND_BED_Y : BED_Y, (x, z) => [x / 8, z / 8]);
     if (small) info.pondBeds.push({ x: (q[0].x + q[2].x) / 2, z: (q[0].z + q[2].z) / 2, hx: (q[2].x - q[0].x) / 2, hz: (q[2].z - q[0].z) / 2 });
   }
@@ -187,7 +205,8 @@ export function buildGround({ bat, blocks, parks, water, raisedAt, quality, ramp
   const riverPolys = water.filter((w) => w.id === 'charles').map((w) => w.poly);
   const shoreRng = new RNG('shore-edge');
   for (const loop of loops) {
-    const small = Math.abs(polyArea(loop)) < SMALL_LOOP;
+    const small = isPond(loop);
+    const fen = !small && Math.abs(polyArea(loop)) < SMALL_LOOP;
     const bed = small ? POND_BED_Y : BED_Y;
     const n = loop.length;
     for (let i = 0; i < n; i++) {
@@ -203,7 +222,7 @@ export function buildGround({ bat, blocks, parks, water, raisedAt, quality, ramp
       if (landX < INNER.minX + 5 || landX > INNER.maxX - 5 || landZ < INNER.minZ + 5 || landZ > INNER.maxZ - 5) continue;
       const top = (raisedAt(landX, landZ) ? CURB : 0) + 0.12;
       const wx = mx + rx * f * 2, wz = mz + rz * f * 2;
-      const style = small ? 'pond' : harborPolys.some((p) => pointInPoly(wx, wz, p)) ? 'harbor' : riverPolys.some((p) => pointInPoly(wx, wz, p)) ? 'river' : 'pond';
+      const style = small ? 'pond' : fen ? 'river' : harborPolys.some((p) => pointInPoly(wx, wz, p)) ? 'harbor' : riverPolys.some((p) => pointInPoly(wx, wz, p)) ? 'river' : 'pond';
       for (const [t0, t1] of outsideRamps(a, c)) {
         if (t1 - t0 < 1e-3) continue;
         const A = { x: a.x + dx * t0, z: a.z + dz * t0 }, C = { x: a.x + dx * t1, z: a.z + dz * t1 };
@@ -376,13 +395,14 @@ export function buildGround({ bat, blocks, parks, water, raisedAt, quality, ramp
     else if (blk.kind === 'island') mat = Math.abs(blk.area) < 400 ? 'concrete' : 'grass';
     // building aprons (forecourts, arcades, gaps between buildings): brick continuing the walk in the
     // brick districts, edge-aligned concrete slabs elsewhere (granite setts read as a dark flat slab in shade)
-    if (mat === 'yard') mat = BRICK_DISTRICTS.has(blk.district) ? 'brick' : 'yard';
+    if (mat === 'yard') mat = BRICK_DISTRICTS.has(blk.district) ? 'brick' : LAWN_DISTRICTS.has(blk.district) ? 'lawn' : 'yard';
     if (blk.park) parkBlock.add(blk.park);
     const c = blk.center || blk.prop[0];
-    const tile = TILE[mat === 'yard' ? 'concrete' : mat] || 4;
-    // apron slabs keep the bucket tag 'yard:apron': drawn as yard, but (as the old sett fill) neither
-    // collided nor raised in the raster (world.js / roadsRaster.js skip the tag)
-    addPoly(bat.get(mat === 'yard' ? APRON_KEY : mat, c.x, c.z), blk.prop, blk.holes, CURB, mat === 'grass' ? (x, z) => [x / tile, z / tile] : edgeAlignedUv(blk.prop, tile));
+    const tile = TILE[mat === 'yard' ? 'concrete' : mat === 'lawn' ? 'grass' : mat] || 4;
+    // apron slabs keep the bucket tag 'yard:apron' (yard lawns 'grass:apron'): drawn as yard / grass, but
+    // (as the old sett fill) neither collided nor raised in the raster (world.js / roadsRaster.js skip the tag)
+    const key = mat === 'yard' ? APRON_KEY : mat === 'lawn' ? LAWN_APRON_KEY : mat;
+    addPoly(bat.get(key, c.x, c.z), blk.prop, blk.holes, CURB, mat === 'grass' || mat === 'lawn' ? (x, z) => [x / tile, z / tile] : edgeAlignedUv(blk.prop, tile));
     if (blk.kind === 'park' || blk.kind === 'garden') {
       // granite border where the walk meets the lawn, with worn soil just inside it
       const ring = [...blk.prop, blk.prop[0]];

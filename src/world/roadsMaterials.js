@@ -1993,6 +1993,9 @@ export function createMaterials(ctx) {
   const pathSpill = std(gravelSet, { color: new THREE.Color(0.95, 0.93, 0.9), normalScale: new THREE.Vector2(1.25, 1.25), metalnessMap: null });
   pathSpill.vertexColors = true;
   injectGround(pathSpill, { wear, crack, wetUniform, macroTint: [0.82, 1.1], crackAmt: 0, patchAmt: 0, puddles: 0, midVar: 0.12, bias: -0.2, shuffle: 'dust', spill: true });
+  // tram track bed: dark crushed stone between the reservation curbs, dusty with brake grit
+  const ballast = std(gravelSet, { color: new THREE.Color(0.56, 0.58, 0.63), normalScale: new THREE.Vector2(1.6, 1.6), metalnessMap: null });
+  injectGround(ballast, { wear, crack, wetUniform, macroTint: [0.68, 1.12], crackAmt: 0, patchAmt: 0, puddles: 0.3, midVar: 0.16, bias: -0.15, shuffle: 'dust' });
   const parking = std(asphaltSet, { color: new THREE.Color(0.7, 0.7, 0.72) });
   injectGround(parking, { wear, crack, wetUniform, macroTint: [0.75, 1.12], patchAmt: 1.4, dual: true, aggregate: true, litter: [0.01, 0.12, 0.02] });
   const brick = new THREE.MeshStandardMaterial({ map: pavers.map, normalMap: pavers.normal, normalScale: new THREE.Vector2(1, 1), roughness: 0.84, metalness: 0, color: new THREE.Color(1.02, 0.99, 0.98) });
@@ -2077,7 +2080,9 @@ export function createMaterials(ctx) {
   const bridgeConcrete = new THREE.MeshStandardMaterial({ map: granite, color: new THREE.Color(0.9, 0.88, 0.84), roughness: 0.92 });
   const steel = new THREE.MeshStandardMaterial({ color: new THREE.Color(0.16, 0.2, 0.19), roughness: 0.55, metalness: 0.6 });
   const barrier = new THREE.MeshStandardMaterial({ map: granite, color: new THREE.Color(0.95, 0.94, 0.9), roughness: 0.85 });
-  const riverbed = new THREE.MeshStandardMaterial({ color: new THREE.Color(0.11, 0.13, 0.1), roughness: 1 });
+  // pushed back in depth past the ground base (offset 2 / 8): the bed quads reach under the banks, and from
+  // high up a shallow pond bed would otherwise win the depth test against the lawn above it
+  const riverbed = new THREE.MeshStandardMaterial({ color: new THREE.Color(0.11, 0.13, 0.1), roughness: 1, polygonOffset: true, polygonOffsetFactor: 4, polygonOffsetUnits: 24 });
   const woodTex = makeWoodTexture(aniso);
   // soldier-course brick borders, tactile warning pads, soil / worn-turf bleed along path edges
   const soldier = new THREE.MeshStandardMaterial({ map: soldierTex.map, normalMap: soldierTex.normal, roughness: 0.84, metalness: 0, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -6 });
@@ -2325,7 +2330,7 @@ export function createMaterials(ctx) {
   overlay(curb, -1.5, -4);
   overlay(gutter, -1, -3);
 
-  const all = { asphalt, path, pathSpill, parking, brick, plaza, concrete, yard, cobble, grass, terrain, curb, gutter, wall, bridgeConcrete, steel, barrier, riverbed, marks, decal, trail, groundBase, wood, timber, soldier, tactile, bleed };
+  const all = { asphalt, path, pathSpill, ballast, parking, brick, plaza, concrete, yard, cobble, grass, terrain, curb, gutter, wall, bridgeConcrete, steel, barrier, riverbed, marks, decal, trail, groundBase, wood, timber, soldier, tactile, bleed };
   for (const m of Object.values(all)) m.side = THREE.FrontSide;
   return {
     ...all,

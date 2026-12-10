@@ -1,0 +1,298 @@
+import * as THREE from 'three';
+import { CONTACT_H, TUNNEL_CONTACT_H } from './lines.js';
+import { smoothstep } from './path.js';
+import { col, frameAt, WALL_IN, WALL_OUT, TUNNEL_CEIL } from './track.js';
+
+// Overhead contact system for one line:
+//   street: centre poles between the tracks (on the island at island stops) with a double
+//           cantilever (main arm, stay, insulators, drop tube, registration arm), simple catenary
+//           (messenger + droppers) above a staggered contact wire;
+//   trough: brackets on the trough walls / on short posts on the parapets, trolley wire only;
+//   tunnel: ceiling hangers.
+// Wires are screen-space ribbons (materials.wire): never thinner than a pixel, alpha = coverage.
+
+const STAGGER = 0.2;
+const SPAN = 28;
+const SYS_H = 1.1; // messenger above the contact wire at a support
+const R_CONTACT = 0.0062, R_MESS = 0.0055, R_DROP = 0.0022;
+const PRESAG = 1 / 900; // contact wire midspan sag per metre of span (street spans)
+
+/** Contact wire height (world y) above the track at s. */
+export function contactY(L, s) {
+  if (L.sMouth == null) return L.rail(s) + CONTACT_H;
+  const h = TUNNEL_CONTACT_H + (CONTACT_H - TUNNEL_CONTACT_H) * smoothstep(L.sMouth + 4, L.sMouth + 46, s);
+  return L.rail(s) + h;
+}
+
+/** Support stations on the street section (centre poles), avoiding crossover / crossings / shelters. */
+export function poleStations(L) {
+  const bad = [];
+  if (L.xover) bad.push([L.xover.s0 - 2.5, L.xover.s1 + 2.5]);
+  if (L.source !== 'layout') {
+    for (const st of L.stops) {
+      bad.push([st.r0 - 3.5, st.r0 + 0.8]); // paved crossing + ramp foot
+      if (!st.terminal) bad.push([st.r1 - 0.8, st.r1 + 3.5]);
+      bad.push([st.c - 6, st.c + 6]); // shelter
+    }
+  }
+  // (layout corridors: centre poles on the bed only, never in a junction box)
+  for (const j of L.junctions) bad.push([j.a - (L.source === 'layout' ? 1.5 : 1), j.b + (L.source === 'layout' ? 1.5 : 1)]);
+  const isBad = (s) => bad.find(([a, b]) => s > a && s < b);
+  const out = [];
+  let s = L.sTop + 1.5;
+  const end = L.sEnd - 1.4;
+  while (isBad(s)) s = isBad(s)[1] + 0.5;
+  out.push(s);
+  for (let guard = 0; guard < 200 && s < end - 1; guard++) {
+    let n = Math.min(end, s + SPAN);
+    const z = isBad(n);
+    if (z) {
+      n = z[0] - 0.5;
+      if (n < s + 8) n = z[1] + 0.5;
+    }
+    if (n >= end - 6) n = end;
+    out.push(n);
+    s = n;
+  }
+  return out;
+}
+
+/** Wall / parapet bracket stations on the ramp, ceiling hangers in the tunnel. */
+function rampStations(L) {
+  const out = [];
+  if (L.sMouth == null) return out;
+  for (let s = L.sMouth + 5; s < L.sTop - 6; s += 19) out.push(s);
+  return out;
+}
+
+export function buildCatenary(ctx, L, M, B) {
+  const group = new THREE.Group();
+  group.name = `transit-ocs-${L.id}`;
+  const g = B.cast;
+  const wires = { p: [], o: [], w: [], idx: [] };
+  const colliders = [];
+  const paint = col(0.23, 0.29, 0.26); // dark green-grey poles
+  const galv = col(0.55, 0.57, 0.56);
+  const insul = col(0.36, 0.2, 0.12);
+
+  const wire = (a, b, r) => {
+    const base = wires.p.length / 3;
+    // v0 (a, +), v1 (a, -), v2 (b, -> + side), v3 (b, -> - side): at b the screen direction flips
+    for (const [P, O, side] of [[a, b, 1], [a, b, -1], [b, a, -1], [b, a, 1]]) {
+      wires.p.push(P[0], P[1], P[2]);
+      wires.o.push(O[0], O[1], O[2]);
+      wires.w.push(side, r);
+    }
+    wires.idx.push(base, base + 1, base + 2, base + 1, base + 3, base + 2);
+  };
+  const polyWire = (pts, r) => {
+    for (let i = 0; i < pts.length - 1; i++) wire(pts[i], pts[i + 1], r);
+  };
+  const at = (s, lat, y) => {
+    const f = L.P(s, 0, {});
+    return [f.x - f.tz * lat, y, f.z + f.tx * lat];
+  };
+
+  // ------------------------------------------------------------------ supports
+  const surf = poleStations(L);
+  const ramp = rampStations(L);
+  const tunnel = [];
+  if (L.sMouth != null) for (let s = L.sMouth - 3; s > L.sStart + 4; s -= 12) tunnel.unshift(s);
+  // registration points (contact wire lateral offset at each support), per track
+  const trackLat = (tr, s) => (tr === 'A' ? L.latA(s) : L.latB(s));
+  const regs = { A: [], B: [] };
+  const stations = [...tunnel.map((s) => ({ s, kind: 'tunnel' })), ...ramp.map((s) => ({ s, kind: 'ramp' })), ...surf.map((s) => ({ s, kind: 'pole' }))];
+  stations.forEach((st, i) => {
+    for (const tr of ['A', 'B']) {
+      const stg = (i % 2 ? 1 : -1) * STAGGER * (tr === 'A' ? 1 : -1);
+      const lat = trackLat(tr, st.s) + stg;
+      regs[tr].push({ s: st.s, lat, y: contactY(L, st.s), kind: st.kind, tr });
+    }
+  });
+
+  const pole = (s) => {
+    const f = frameAt(L, () => 0, s);
+    const y0 = 0.02 + Math.max(0, L.rail(s) - 0.2);
+    const onIsland = L.stops.some((st) => st.kind === 'island' && s > st.r0 && s < st.r1);
+    const base = onIsland ? 0.47 : y0 + 0.05;
+    const top = contactY(L, s) + SYS_H + 0.75;
+    g.color(col(0.55, 0.55, 0.53)).set('aMat', [0.9, 0, 0, 2]);
+    if (!onIsland) g.cyl([f.x, base - 0.3, f.z], [f.x, base + 0.18, f.z], 0.26, 8); // concrete plinth
+    g.color(paint).set('aMat', [0.5, 0.55, 0, 2]);
+    g.cyl([f.x, base + 0.18, f.z], [f.x, base + 0.24, f.z], 0.2, 10); // base flange
+    g.cyl([f.x, base + 0.24, f.z], [f.x, top, f.z], [0.11, 0.075], 12, false);
+    g.cyl([f.x, top, f.z], [f.x, top + 0.12, f.z], [0.085, 0.02], 8); // finial
+    colliders.push({ c: { x: f.x, y: base + 1.5, z: f.z }, h: { x: 0.14, y: 1.5, z: 0.14 }, yaw: 0, thin: true });
+    return { f, top };
+  };
+
+  // cantilever from a mount point (lat m, height ym) toward one track at s
+  const cantilever = (s, mLat, reg, withMessenger) => {
+    const latT = reg.lat;
+    const cY = reg.y;
+    const yArm = withMessenger ? cY + SYS_H : cY + 0.42;
+    const sg = Math.sign(latT - mLat) || 1;
+    const tip = latT + sg * 0.35;
+    // pole bracket (hinge clamp) where the arm and the stay meet the mount
+    g.color(paint).set('aMat', [0.5, 0.55, 0, 2]);
+    for (const y of [yArm, yArm + 0.62]) {
+      const p = at(s, mLat + sg * 0.1, y);
+      g.box(p[0] - 0.07, y - 0.06, p[2] - 0.07, p[0] + 0.07, y + 0.06, p[2] + 0.07);
+    }
+    // main arm (tube) and the stay (tie rod) above it
+    g.color(galv).set('aMat', [0.4, 0.85, 0, 2]);
+    g.cyl(at(s, mLat + sg * 0.1, yArm), at(s, tip, yArm), 0.038, 8);
+    const s0p = [mLat + sg * 0.1, yArm + 0.62], s1p = [mLat + (tip - mLat) * 0.68, yArm + 0.03];
+    const stayAt = (t) => at(s, s0p[0] + (s1p[0] - s0p[0]) * t, s0p[1] + (s1p[1] - s0p[1]) * t);
+    g.cyl(stayAt(0), stayAt(1), 0.026, 6); // stay
+    // brown porcelain insulators: on the arm near the mount, and on the stay
+    g.color(insul).set('aMat', [0.35, 0.1, 0, 0]);
+    const ins = mLat + sg * 0.36;
+    for (let k = -2; k <= 2; k++) g.cyl(at(s, ins + sg * (k * 0.05 - 0.02), yArm), at(s, ins + sg * (k * 0.05 + 0.02), yArm), 0.062, 10); // sheds
+    g.cyl(at(s, ins - sg * 0.13, yArm), at(s, ins + sg * 0.13, yArm), 0.042, 8);
+    g.cyl(stayAt(0.1), stayAt(0.22), 0.04, 8);
+    if (withMessenger) {
+      // messenger support: a cap insulator and clamp hanging from the arm over the track
+      const mp = at(s, trackLat(reg.tr, s), yArm);
+      g.color(insul).set('aMat', [0.35, 0.1, 0, 0]);
+      g.cyl([mp[0], yArm - 0.02, mp[2]], [mp[0], yArm - 0.12, mp[2]], 0.045, 8);
+      g.color(galv).set('aMat', [0.4, 0.85, 0, 2]);
+      g.box(mp[0] - 0.03, yArm - 0.16, mp[2] - 0.03, mp[0] + 0.03, yArm - 0.12, mp[2] + 0.03);
+    }
+    // drop tube, steady-arm insulator and the registration (steady) arm to the contact wire
+    const dLat = latT - sg * 0.55;
+    g.color(galv).set('aMat', [0.4, 0.85, 0, 2]);
+    g.cyl(at(s, dLat, yArm), at(s, dLat, cY + 0.3), 0.026, 8);
+    g.box(...(() => { const p = at(s, dLat, cY + 0.3); return [p[0] - 0.045, cY + 0.25, p[2] - 0.045, p[0] + 0.045, cY + 0.33, p[2] + 0.045]; })()); // hinge clip
+    g.color(insul).set('aMat', [0.35, 0.1, 0, 0]);
+    const iA = at(s, dLat + (reg.lat - dLat) * 0.12, cY + 0.3 - 0.28 * 0.12), iB = at(s, dLat + (reg.lat - dLat) * 0.4, cY + 0.3 - 0.28 * 0.4);
+    g.cyl(iA, iB, 0.03, 8);
+    g.color(galv).set('aMat', [0.4, 0.85, 0, 2]);
+    g.cyl(at(s, dLat, cY + 0.3), iA, 0.018, 6);
+    g.cyl(iB, at(s, reg.lat, cY + 0.025), 0.018, 6);
+    g.color(col(0.6, 0.45, 0.3)).set('aMat', [0.3, 0.9, 0, 0]);
+    const cp = at(s, reg.lat, cY + 0.02);
+    g.box(cp[0] - 0.03, cp[1] - 0.022, cp[2] - 0.03, cp[0] + 0.03, cp[1] + 0.03, cp[2] + 0.03); // clamp
+    return { yArm };
+  };
+
+  stations.forEach((st, i) => {
+    const s = st.s;
+    if (st.kind === 'pole') {
+      pole(s);
+      for (const tr of ['A', 'B']) {
+        const reg = regs[tr][i];
+        cantilever(s, 0, reg, true);
+      }
+    } else if (st.kind === 'ramp') {
+      for (const tr of ['A', 'B']) {
+        const reg = regs[tr][i];
+        const side = tr === 'A' ? 1 : -1;
+        const yArm = reg.y + 0.42;
+        const parapetTop = 1.05;
+        let mLat = side * WALL_IN;
+        if (yArm > parapetTop - 0.15) {
+          // short post on the parapet
+          mLat = side * (WALL_IN + WALL_OUT) / 2;
+          g.color(paint).set('aMat', [0.5, 0.55, 0, 2]);
+          g.cyl(at(s, mLat, parapetTop), at(s, mLat, yArm + 0.75), [0.08, 0.06], 10);
+          colliders.push({ c: { x: at(s, mLat, 0)[0], y: parapetTop + 1, z: at(s, mLat, 0)[2] }, h: { x: 0.1, y: 1, z: 0.1 }, yaw: 0, thin: true });
+        } else {
+          g.color(galv).set('aMat', [0.4, 0.85, 0, 2]);
+          const p0 = at(s, mLat, yArm - 0.25), p1 = at(s, mLat, yArm + 0.7);
+          g.cyl(p0, p1, 0.05, 6); // wall plate / bracket stem
+        }
+        cantilever(s, mLat, reg, false);
+      }
+    } else {
+      // tunnel: ceiling hanger per track
+      for (const tr of ['A', 'B']) {
+        const reg = regs[tr][i];
+        g.color(galv).set('aMat', [0.4, 0.85, 0, 2]);
+        g.cyl(at(s, reg.lat, TUNNEL_CEIL), at(s, reg.lat, reg.y + 0.12), 0.02, 6);
+        g.color(insul).set('aMat', [0.35, 0.1, 0, 0]);
+        g.cyl(at(s, reg.lat, reg.y + 0.3), at(s, reg.lat, reg.y + 0.12), 0.04, 8);
+      }
+    }
+  });
+
+  // ------------------------------------------------------------------ wires
+  for (const tr of ['A', 'B']) {
+    const R = regs[tr];
+    // contact wire: straight between registrations (from the tunnel end to the last pole)
+    const pts = [at(L.sStart + 2, R[0].lat, contactY(L, L.sStart + 2))];
+    R.forEach((r, k) => {
+      const p = R[k - 1];
+      if (p && p.kind === 'pole' && r.kind === 'pole') {
+        const span = r.s - p.s, n = Math.max(4, Math.round(span / 4.5));
+        for (let j = 1; j < n; j++) {
+          const u = j / n, s = p.s + span * u;
+          pts.push(at(s, p.lat + (r.lat - p.lat) * u, p.y + (r.y - p.y) * u - PRESAG * span * 4 * u * (1 - u)));
+        }
+      }
+      pts.push(at(r.s, r.lat, r.y));
+    });
+    polyWire(pts, R_CONTACT);
+    // messenger + droppers on the street section
+    const surfR = R.filter((r) => r.kind === 'pole');
+    for (let k = 0; k < surfR.length - 1; k++) {
+      const a = surfR[k], b = surfR[k + 1];
+      const span = b.s - a.s;
+      const n = Math.max(4, Math.round(span / 4.5));
+      const mPts = [];
+      for (let j = 0; j <= n; j++) {
+        const u = j / n, s = a.s + span * u;
+        const latM = trackLat(tr, s);
+        const yC = a.y + (b.y - a.y) * u;
+        const yM = yC + SYS_H - (SYS_H - 0.32) * 4 * u * (1 - u);
+        mPts.push(at(s, latM, yM));
+        if (j > 0 && j < n) {
+          const latC = a.lat + (b.lat - a.lat) * u;
+          const yW = yC - PRESAG * span * 4 * u * (1 - u);
+          wire(at(s, latM, yM), at(s, latC, yW + 0.01), R_DROP);
+        }
+      }
+      polyWire(mPts, R_MESS);
+    }
+  }
+  // crossover wire (A -> B), supported by the supports either side of the crossover
+  if (L.xover) {
+    const a = L.xover.s0 - 3, b = L.xover.s1 + 3;
+    const pts = [];
+    for (let j = 0; j <= 8; j++) {
+      const s = a + ((b - a) * j) / 8;
+      const lat = L.latX(s); // (clamped: one track before the crossover, the other after it)
+      pts.push(at(s, lat, contactY(L, s) + 0.02));
+    }
+    polyWire(pts, R_CONTACT);
+  }
+
+  // contact wire sag below the registration line at s (street spans), for the pantographs
+  L.contactSag = (s) => {
+    if (s <= surf[0] || s >= surf[surf.length - 1]) return 0;
+    let lo = 0, hi = surf.length - 1;
+    while (hi - lo > 1) {
+      const m = (lo + hi) >> 1;
+      if (surf[m] <= s) lo = m;
+      else hi = m;
+    }
+    const span = surf[hi] - surf[lo], u = (s - surf[lo]) / span;
+    return PRESAG * span * 4 * u * (1 - u);
+  };
+
+  // ------------------------------------------------------------------ wire mesh
+  const wg = new THREE.BufferGeometry();
+  wg.setAttribute('position', new THREE.Float32BufferAttribute(wires.p, 3));
+  wg.setAttribute('aOther', new THREE.Float32BufferAttribute(wires.o, 3));
+  wg.setAttribute('aWire', new THREE.Float32BufferAttribute(wires.w, 2));
+  wg.setIndex(wires.idx);
+  wg.computeBoundingSphere();
+  const wm = new THREE.Mesh(wg, M.wire);
+  wm.name = `transit-wires-${L.id}`;
+  wm.castShadow = false;
+  wm.receiveShadow = false;
+  wm.renderOrder = 2;
+  group.add(wm);
+
+  return { group, colliders, regs, stations };
+}

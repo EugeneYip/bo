@@ -56,6 +56,7 @@ uniform vec3 uShadowTint;
 uniform vec3 uHighTint;
 uniform float uWarmth;
 uniform float uBlackLift;
+uniform float uToe;
 uniform float uCurve;
 uniform float uVibrance;
 uniform sampler2D tMeter;
@@ -130,8 +131,13 @@ void mainImage(const in vec4 inputColor, const in vec2 uv, out vec4 outputColor)
 	float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
 	c *= mix(vec3(1.0), uShadowTint, 1.0 - smoothstep(0.0, 0.42, l));
 	c *= mix(vec3(1.0), uHighTint, smoothstep(0.3, 0.95, l));
-	// lifted, slightly blue blacks: shadows keep detail instead of crushing
+	// black point. At night a small lift (slightly blue) keeps dark streets from crushing; by day it
+	// laid a flat veil of about 16/255 over every shadow (milky blacks), so there a luminance toe takes
+	// true shadows (contact shade under cars, crevices) toward black instead: hue kept, and the slope
+	// stays near 1 above about 8/255, so tyre sidewalls and dark window detail keep their steps
 	c += uBlackLift * (1.0 - c) * vec3(0.97, 0.99, 1.03);
+	l = dot(c, vec3(0.2126, 0.7152, 0.0722));
+	c *= l / max(l + uToe, 1e-6);
 	// vibrance: lift muted colours more than already-saturated ones (controlled saturation)
 	float mx = max(c.r, max(c.g, c.b)), mn = min(c.r, min(c.g, c.b));
 	l = dot(c, vec3(0.2126, 0.7152, 0.0722));
@@ -157,7 +163,8 @@ class GradeEffect extends Effect {
         ['uShadowTint', new THREE.Uniform(new THREE.Vector3(0.95, 1.0, 1.06))],
         ['uHighTint', new THREE.Uniform(new THREE.Vector3(1.04, 1.0, 0.94))],
         ['uWarmth', new THREE.Uniform(0.5)],
-        ['uBlackLift', new THREE.Uniform(0.005)],
+        ['uBlackLift', new THREE.Uniform(0)],
+        ['uToe', new THREE.Uniform(0.0008)],
         ['uCurve', new THREE.Uniform(0.2)],
         ['uVibrance', new THREE.Uniform(0.12)],
         ['tMeter', new THREE.Uniform(null)],
@@ -564,6 +571,9 @@ export function createPost(ctx) {
       api.grade.highTint.set(1.012 + golden * 0.006, 1.0, 0.985 - golden * 0.008).lerp(new THREE.Vector3(1.02, 1.0, 0.97), n);
       api.grade.shadowTint.set(0.9, 0.975, 1.12).lerp(new THREE.Vector3(0.94, 0.98, 1.07), n);
       gradeU.get('uSaturation').value = 1.02 + golden * 0.08 - n * 0.08;
+      // black point: a toe toward true black by day, the old shadow lift at night
+      gradeU.get('uBlackLift').value = 0.005 * n;
+      gradeU.get('uToe').value = 0.0008 * (1 - n);
       // daytime: only the sun disc and true hot spots bloom (no halos on sunlit clear-coat)
       // low golden sun: higher threshold and less spread, so the disc doesn't wash a third of the frame
       bloom.intensity = (0.28 - golden * 0.04) * (1 - n) + n;

@@ -41,7 +41,15 @@ const CITY = [
   { name: 'city: South End -> North End', from: [-500, -446], to: [700, 618] },
   { name: 'city: Charlestown -> Kenmore', from: [190, 1000], to: [-1450, 72] },
   { name: 'city: Storrow Drive west -> east', from: [-1650, 213], to: [-90, 540] },
-  { name: 'city: Memorial Drive east -> west', from: [-560, 625], to: [-1650, 612] },
+  { name: 'city: Memorial Drive east -> west', from: [-560, 630], to: [-1662, 379] },
+  { name: 'city: Kenmore -> Allston (Comm Ave)', from: [-1460, 76], to: [-2900, 425] },
+  { name: 'city: Allston -> Kenmore (Comm Ave)', from: [-2900, 425], to: [-1460, 70] },
+  { name: 'city: Kenmore -> Union Sq (Brighton Ave)', from: [-1460, 76], to: [-3040, 702] },
+  { name: 'city: Huntington outbound (Mass Ave -> Longwood)', from: [-1200, -380], to: [-1880, -852] },
+  { name: 'city: Huntington inbound (Longwood -> Mass Ave)', from: [-1880, -858], to: [-1200, -380] },
+  { name: 'city: BU -> MIT via BU Bridge', from: [-1673, 94], to: [-1150, 605] },
+  { name: 'city: Allston Cambridge St -> Memorial Dr via River St Bridge', from: [-2500, 822], to: [-1884, 723] },
+  { name: 'city: Fenway -> Mission Hill (Longwood Ave)', from: [-1560, -175], to: [-1700, -950] },
 ];
 
 // ------------------------------------------------------------------------------------------------
@@ -603,7 +611,7 @@ try {
             window.__game.advance(0.05);
           });
           b.screenshot = path.join(out, `fail_${slug}${blockers.length ? `_${blockers.length + 1}` : ''}.png`);
-          await page.screenshot({ path: b.screenshot });
+          await page.screenshot({ path: b.screenshot, timeout: 180000 });
         }
         blockers.push(b);
         log(`  blocker ${blockers.length}: ${b.reason} at (${b.x}, ${b.y}, ${b.z}) s=${b.s}/${r.length}  ${blockerWhat(b)}`);
