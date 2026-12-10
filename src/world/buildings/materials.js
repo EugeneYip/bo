@@ -71,10 +71,12 @@ export function createFacadeMaterial(arrays, shared, { lod1 = false } = {}) {
         '#include <common>',
         `#include <common>
 attribute vec4 aMat;
+attribute vec2 aBld;
 uniform float uScale[20];
 varying vec2 vTexUv;
 varying vec2 vUvM;
 flat varying float vLayer;
+flat varying vec2 vBld;
 varying vec4 vMatP;
 varying vec3 vWPos;
 ${CELL_HIDE_PARS}`,
@@ -83,6 +85,7 @@ ${CELL_HIDE_PARS}`,
         '#include <begin_vertex>',
         `#include <begin_vertex>
 vLayer = aMat.x;
+vBld = aBld;
 vUvM = uv;
 vTexUv = uv * uScale[int(aMat.x + 0.5)];
 vMatP = aMat / 255.0;`,
@@ -109,6 +112,7 @@ uniform vec3 uSkyHorizon;
 varying vec2 vTexUv;
 varying vec2 vUvM;
 flat varying float vLayer;
+flat varying vec2 vBld;
 varying vec4 vMatP;
 varying vec3 vWPos;
 float bHash(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
@@ -131,15 +135,17 @@ mat3 bTangentFrame(vec3 eye_pos, vec3 surf_norm, vec2 uv) {
       )
       .replace(
         '#include <map_fragment>',
-        `// per-building identity from the vertex tint (drives brick scale, mortar tone and weathering)
-float bId = fract(sin(dot(vColor.rgb, vec3(12.9898, 78.233, 37.719))) * 43758.5453);
+        `// per-building identity from the vertex tint and the building's own hash (drives brick scale, mortar
+// tone and weathering: two buildings cut from the same stone still weather and tone differently)
+float bId = fract(sin(dot(vColor.rgb, vec3(12.9898, 78.233, 37.719))) * 43758.5453 + vBld.y * 0.0028827);
 bool brickL = vLayer < 0.5 || (vLayer > 15.5 && vLayer < 18.5);
 // brick: every building gets its own brick size and coursing offset, so neighbors never line up
 vec2 tUv = brickL ? vTexUv * (0.84 + 0.32 * fract(bId * 3.71)) + vec2(fract(bId * 11.3), 0.0) : vTexUv;
 // brick keeps a slight negative LOD bias (crisp at street level); the rough stone scans get a
 // positive one, so their fine grain never shimmers into static at a distance
 bool roughStone = vLayer > 0.5 && vLayer < 2.5;
-float gK = brickL ? 0.85 : (roughStone ? 1.6 : 1.0);
+// (rock-faced granite most of all: its speckle read as static from across the street)
+float gK = brickL ? 0.85 : (roughStone ? (vLayer > 1.5 ? 2.6 : 1.6) : 1.0);
 vec2 bdx = dFdx(tUv) * gK, bdy = dFdy(tUv) * gK;
 vec4 texA, texB;
 bool photoL = vLayer < 3.5 || (vLayer > 15.5 && vLayer < 18.5);
@@ -168,8 +174,10 @@ vec3 alb = texA.rgb;
 if (roughStone) {
   // pull the scan's high-frequency contrast toward its own mean tone (dressed stone, not gravel)
   vec3 mA = textureLod(uPhotoA, vec3(tUv, pl), 6.0).rgb;
-  float sFar = smoothstep(0.01, 0.05, length(fwidth(tUv)));
-  alb = mix(mA, alb, vLayer < 1.5 ? mix(0.5, 0.22, sFar) : mix(0.38, 0.18, smoothstep(0.006, 0.03, length(fwidth(vUvM)))));
+  float sFar = smoothstep(0.004, 0.022, length(fwidth(vUvM)));
+  alb = mix(mA, alb, vLayer < 1.5 ? mix(0.38, 0.1, sFar) : mix(0.24, 0.04, smoothstep(0.004, 0.02, length(fwidth(vUvM)))));
+  // granite downtown is a light, silvery stone: lifted a little so a shaded canyon is not one dull grey
+  if (vLayer > 1.5) alb *= 1.12;
 }
 float bLum = dot(alb, vec3(0.299, 0.587, 0.114));
 alb = mix(alb, vec3(bLum) * 1.35, vMatP.y);
@@ -241,6 +249,10 @@ if (!brickL && (vLayer < 3.5 || abs(vLayer - 10.0) < 0.5)) {
   float amp = vLayer > 0.5 && vLayer < 1.5 ? 0.08 : 0.16;
   alb *= 1.0 - amp * 0.5 + amp * bHash(pc + bId * 31.0);
 }
+// every stone, concrete or stucco building has its own tone and warmth (quarry, mix and age), so a
+// street of the same stone never reads as one continuous sheet (brick has its kiln runs above)
+bool masonL = brickL || vLayer < 3.5 || abs(vLayer - 12.0) < 0.5;
+if (masonL && !brickL) alb *= mix(vec3(0.86, 0.88, 0.94), vec3(1.12, 1.04, 0.9), fract(bId * 3.17)) * (0.84 + 0.3 * fract(bId * 9.71));
 float gA = vMatP.w;
 float streak = bNoise(vec2(vUvM.x * 2.7, vWPos.y * 0.11)) * bNoise(vec2(vUvM.x * 0.61 + 3.1, vWPos.y * 0.045 + 1.7));
 float blot = bNoise(vec2(vUvM.x * 0.13, vWPos.y * 0.09) + vWPos.xz * 0.02);
@@ -270,6 +282,23 @@ if (dripZ > 0.0) {
   // broad stains run from each sill corner and fan out; the fine drips sit inside them
   float br = bNoise(vec2(vUvM.x * 5.0 + 1.3, vWPos.y * 0.3));
   dirt += dripZ * (smoothstep(0.38, 0.72, dn) * 0.85 + smoothstep(0.35, 0.7, br) * 0.3 + 0.26) * dirtK; // streaks plus a soot band under cornices and sills
+}
+// building-scale weathering that reads from across the street: soot gathers under the roof line and
+// rain washes it down the wall in broad stains of uneven length (a wall cleaned recently carries
+// little of either); the foot of the wall is darkened by splash
+{
+  float topY = max(vBld.x * 0.6, 3.0);
+  float relH = clamp(vWPos.y / topY, 0.0, 1.0);
+  if (masonL && topY < 75.0) {
+    float age = fract(bId * 2.93);
+    float sootTop = smoothstep(0.64, 0.97, relH + 0.1 * (bNoise(vec2(vUvM.x * 0.7, bId * 5.0)) - 0.5));
+    float sx = vUvM.x * 0.85 + bId * 13.0;
+    float sCol = bNoise(vec2(sx, 0.5)) * 0.75 + bNoise(vec2(sx * 3.1, 1.5)) * 0.25;
+    float sLen = 0.3 + 0.55 * bNoise(vec2(sx * 0.6 + 4.0, 2.0));
+    float wash = smoothstep(0.5, 0.78, sCol) * smoothstep(1.0 - sLen, 1.0 - sLen * 0.45, relH);
+    dirt += vertF * (0.18 + 0.42 * age) * (sootTop * 0.5 + wash * 0.42);
+    dirt += vertF * splash * (0.12 + 0.12 * age);
+  }
 }
 alb *= 1.0 - min(dirt, 0.8);
 alb *= 1.0 - uWet * 0.3;
@@ -322,6 +351,9 @@ diffuseColor.rgb *= alb;`,
       .replace(
         '#include <roughnessmap_fragment>',
         `float roughnessFactor = clamp(texB.b + gA * 0.05, 0.04, 1.0);
+// (rough stone: the scan's grain in roughness sparkles as static past a few metres; it settles to
+// an even matte)
+if (vLayer > 0.5 && vLayer < 2.5) roughnessFactor = mix(roughnessFactor, 0.82, smoothstep(0.004, 0.02, length(fwidth(vUvM))));
 roughnessFactor = mix(roughnessFactor, 0.14, uWet * 0.85);`,
       )
       .replace('#include <metalnessmap_fragment>', 'float metalnessFactor = texB.a;')
@@ -332,11 +364,11 @@ roughnessFactor = mix(roughnessFactor, 0.14, uWet * 0.85);`,
   // brick: stronger relief so raked mortar joints read as grooves in raking light
   // (eased off with distance, where the boosted relief only sparkles)
   if (brickL) mapN.xy *= mix(1.9, 0.9, smoothstep(0.012, 0.05, length(fwidth(vTexUv))));
-  else if (vLayer > 0.5 && vLayer < 1.5) mapN.xy *= mix(0.75, 0.35, smoothstep(0.02, 0.08, length(fwidth(vTexUv))));
+  else if (vLayer > 0.5 && vLayer < 1.5) mapN.xy *= mix(0.75, 0.12, smoothstep(0.006, 0.03, length(fwidth(vUvM))));
   // rock-faced granite courses bulge strongly (the scan's normals swing from up to down within each
   // course): beyond arm's length that relief only reads as horizontal stripes, so it eases off by the
   // wall's real pixel footprint
-  else if (vLayer > 1.5 && vLayer < 2.5) mapN.xy *= mix(0.45, 0.1, smoothstep(0.006, 0.03, length(fwidth(vUvM))));
+  else if (vLayer > 1.5 && vLayer < 2.5) mapN.xy *= mix(0.45, 0.0, smoothstep(0.005, 0.025, length(fwidth(vUvM))));
   mapN.z = sqrt(max(0.0, 1.0 - dot(mapN.xy, mapN.xy)));
   mat3 btbn = bTangentFrame(-vViewPosition, normal, vTexUv);
   normal = normalize(btbn * mapN);
@@ -347,12 +379,18 @@ roughnessFactor = mix(roughnessFactor, 0.14, uWet * 0.85);`,
         `{
   // the rough stone scans bake deep course grooves into their AO: keep only a trace of it, or every
   // stone wall reads as horizontal stripes at a distance
-  float sAO = vLayer > 0.5 && vLayer < 2.5 ? mix(1.0, texA.a, 0.3) : texA.a;
+  // (and past a few metres the scan's grain in that AO settles to its mean: it was the speckle that
+  // read as static on granite and limestone fronts from across the street)
+  float sAO = texA.a;
+  if (vLayer > 0.5 && vLayer < 2.5) sAO = mix(1.0, mix(texA.a, textureLod(uPhotoA, vec3(tUv, pl), 6.0).a, smoothstep(0.003, 0.015, length(fwidth(vUvM)))), 0.3);
   float bAO = sAO * vMatP.z;
   // contact occlusion where facades meet the sidewalk
-  float contact = mix(0.42, 1.0, smoothstep(0.08, 1.25, vWPos.y));
+  float contact = mix(0.36, 1.0, smoothstep(0.04, 1.0, vWPos.y));
   bAO *= contact;
-  reflectedLight.directDiffuse *= mix(1.0, contact, 0.5);
+  reflectedLight.directDiffuse *= mix(1.0, contact, 0.7);
+  // a street canyon sees little sky at its foot and much more higher up: upper floors catch the
+  // skylight and the bounce off sunlit walls across the street
+  bAO *= mix(0.9, 1.22, smoothstep(2.0, 42.0, vWPos.y));
   // night: warm wash from street lighting and shop windows, fading with height
   reflectedLight.indirectDiffuse += diffuseColor.rgb * uStreetGlow * exp(-max(vWPos.y, 0.0) * 0.11);
   reflectedLight.indirectDiffuse *= bAO;
@@ -841,7 +879,7 @@ const WINDOW_FRAG_MAIN = /* glsl */ `
   float lampI = lit ? (office ? 0.95 : (shop ? 1.1 : (resto ? 1.0 : (hall ? 1.0 : 0.9)))) * (0.7 + 0.45 * q3) : 0.0;
   if (shop) lampI *= mix(0.7, 1.0, uNight); // shop lighting reads modest against daylight
   if (shop && sv > 8.5 && sv < 9.5) lampI = 0.0; // empty unit, lights off
-  if (shop && sv > 9.5) lampI = max(lampI, 0.8); // opticians keep the shop brightly lit
+  if (shop && sv > 9.5) lampI = max(lampI, 0.6); // opticians keep the shop brightly lit
   vec3 lampP = vec3(RW * (0.35 + 0.3 * q3), RH - 0.15, D * 0.45);
 
   // ---- surfaces ----
@@ -909,7 +947,7 @@ const WINDOW_FRAG_MAIN = /* glsl */ `
     vec2 fl = H.xz;
     if (office) col = vec3(0.28, 0.29, 0.31);
     else if (hall || (shop && (sv == 5.0 || sv == 7.0))) col = vec3(0.52, 0.5, 0.47) * (0.85 + 0.3 * wh(floor(fl * 40.0))) * (fract(fl.x / 1.2) < 0.015 || fract(fl.y / 1.2) < 0.015 ? 0.6 : 1.0);
-    else if (shop) col = sv == 4.0 ? vec3(0.3, 0.29, 0.28) * (0.9 + 0.2 * wh(floor(fl * 0.8))) : sv == 9.0 ? vec3(0.46, 0.45, 0.42) : sv == 10.0 ? vec3(0.78, 0.78, 0.76) : vec3(0.36, 0.24, 0.14) * (0.75 + 0.4 * wh(vec2(floor(fl.x / 0.16), floor(fl.y / 1.1 + floor(fl.x / 0.16) * 0.37))));
+    else if (shop) col = sv == 4.0 ? vec3(0.3, 0.29, 0.28) * (0.9 + 0.2 * wh(floor(fl * 0.8))) : sv == 9.0 ? vec3(0.46, 0.45, 0.42) : sv == 10.0 ? vec3(0.5, 0.36, 0.24) * (0.8 + 0.3 * wh(vec2(floor(fl.x / 0.12), floor(fl.y / 0.9 + floor(fl.x / 0.12) * 0.37)))) : vec3(0.36, 0.24, 0.14) * (0.75 + 0.4 * wh(vec2(floor(fl.x / 0.16), floor(fl.y / 1.1 + floor(fl.x / 0.16) * 0.37))));
     else {
       float plank = wh(vec2(floor(fl.x / 0.14), floor(fl.y / 1.2 + floor(fl.x / 0.14) * 0.37)));
       col = vec3(0.42, 0.27, 0.15) * (0.75 + 0.4 * plank);
@@ -1185,7 +1223,8 @@ const WINDOW_FRAG_MAIN = /* glsl */ `
   interior /= 1.0 + 0.35 * max(interior.r, max(interior.g, interior.b)); // keep lit rooms from clipping to white
   // a shop seen from the bright street by day is a dim room behind the reflections
   // (lit lobbies too: a room lit at a few hundred lux reads dark against a sunlit street)
-  if (shop || hall) interior *= mix(shop ? 0.36 : 0.44, 1.0, smoothstep(0.1, 0.5, uNight));
+  // (shops keep their display lighting up all day, so their rooms read clearly through the glass)
+  if (shop || hall) interior *= mix(shop ? 0.5 : 0.44, 1.0, smoothstep(0.1, 0.5, uNight));
 
   // ---- glass reflection ----
   // per-pane normal jitter (old crown glass is wavy, curtain-wall panels are slightly out of plane)
@@ -1207,6 +1246,7 @@ const WINDOW_FRAG_MAIN = /* glsl */ `
   envC = textureLod(envMap, envMapRotation * R, roughnessToMip(office ? 0.02 : 0.05)).rgb * envMapIntensity;
 #endif
   vec3 refl = envC;
+  vec3 gC = uGroundRefl;
   // the street canyon: the reflected ray is traced to an opposite street wall one street width away,
   // so the buildings, windows and shopfronts across the street appear in the glass with the right
   // perspective (strongly compressed along a grazing ray)
@@ -1215,9 +1255,25 @@ const WINDOW_FRAG_MAIN = /* glsl */ `
     vec2 Rh = R.xz / hl;
     vec2 Th = vec2(Nh.y, -Nh.x);
     float Dw = 15.0 / max(dot(Rh, Nh), 0.08);
+    // a ray falling to the street meets the sidewalk in front of this wall, the curb, the asphalt
+    // with its lane line, then the far sidewalk: the glass mirrors bands of pale paving and dark road
+    // rather than one flat grey
+    if (tanUp < -0.002) {
+      float perp = vWPos.y / -tanUp * max(dot(Rh, Nh), 0.08);
+      float aG = max(fwidth(perp), 0.02);
+      float walk = max(1.0 - smoothstep(3.7 - aG, 3.9 + aG, perp), smoothstep(11.2 - aG, 11.4 + aG, perp));
+      float curb = max(1.0 - smoothstep(0.0, 0.12 + aG, abs(perp - 3.8)), 1.0 - smoothstep(0.0, 0.12 + aG, abs(perp - 11.3)));
+      float lane = (1.0 - smoothstep(0.0, 0.07 + aG, abs(perp - 7.55))) * (1.0 - smoothstep(0.5, 2.0, aG));
+      float gLt = 0.1 + 0.62 * uDayLight;
+      gC = mix(vec3(0.085, 0.087, 0.092), vec3(0.3, 0.27, 0.24), walk) * gLt;
+      gC = mix(gC, vec3(0.42, 0.41, 0.39) * gLt, curb * 0.55 + lane * 0.5);
+      gC = mix(gC, uGroundRefl, smoothstep(30.0, 90.0, perp));
+    }
     float along = dot(vWPos.xz + Rh * Dw, Th);
     float hgt = vWPos.y + tanUp * Dw;
-    float colId = floor(along / 9.0);
+    // downtown the far side is a row of separate towers with lower buildings and sky between them
+    bool towerD = vWin2.x > 40.0;
+    float colId = floor(along / (towerD ? 26.0 : 9.0));
     float ch = wh(vec2(colId, 3.1));
     // a grazing ray sweeps many metres of the far wall per pixel along the street, but hardly any up
     // it: past the point where the buildings and window columns blur together, they resolve to their
@@ -1225,9 +1281,12 @@ const WINDOW_FRAG_MAIN = /* glsl */ `
     float awA = fwidth(along), awH = fwidth(hgt);
     float bBlur = smoothstep(2.0, 8.0, awA), cBlur = smoothstep(0.5, 2.0, awA);
     float Hop = max(vWin2.x, 6.0) * mix(0.55 + 0.9 * ch, 1.0, bBlur);
+    if (towerD) Hop = mix(ch < 0.32 ? 16.0 + 30.0 * ch : vWin2.x * (0.3 + 1.2 * ch), vWin2.x * 0.7, bBlur);
     float wk = (1.0 - farN) * (1.0 - smoothstep(0.5, 1.6, awH)) * (1.0 - 0.45 * cBlur);
     if (hgt < Hop) {
       vec3 fac = ch < 0.4 ? vec3(0.3, 0.16, 0.11) : (ch < 0.72 ? vec3(0.52, 0.47, 0.41) : vec3(0.22, 0.27, 0.32));
+      // reflected towers: pale stone, or glass that itself mirrors the sky
+      if (towerD && ch >= 0.32) fac = ch < 0.6 ? vec3(0.58, 0.56, 0.52) : mix(uSkyHorizon * 0.55, vec3(0.2, 0.25, 0.3), 0.4);
       fac = mix(fac, vec3(0.35, 0.29, 0.26), bBlur);
       vec3 facN = mix(vec3(dot(fac, vec3(0.333))), fac, 0.45);
       vec2 fu = vec2(along / (2.2 + 0.8 * ch), hgt / 3.4);
@@ -1251,9 +1310,9 @@ const WINDOW_FRAG_MAIN = /* glsl */ `
       refl = mix(envC, b, smoothstep(Hop + awH, Hop - 1.5 - awH, hgt) * 0.9);
     }
     // the street and sidewalk below
-    refl = mix(refl, uGroundRefl, smoothstep(0.3, -0.4, hgt));
+    refl = mix(refl, gC, smoothstep(0.3, -0.4, hgt));
   }
-  if (R.y < 0.0) refl = mix(refl, uGroundRefl, smoothstep(0.0, -0.25, R.y));
+  if (R.y < 0.0) refl = mix(refl, gC, smoothstep(0.0, -0.25, R.y));
   // the near curb: street trees stand between the glass and the street a few metres out, nearer than
   // the far wall, so they cover it in the reflection (dark trunks and canopy against the sky). The
   // slots are hashed in world space along the street, so neighboring windows agree; once a trunk
@@ -1270,6 +1329,35 @@ const WINDOW_FRAG_MAIN = /* glsl */ `
     for (int li = 0; li < 2; li++) {
     float Dt = (li == 0 ? 11.4 : 3.8) / cosR;
     float hT = vWPos.y + tanUp * Dt;
+    // cars parked along the curb (the far one first): painted bodies, dark glass, tires in shadow.
+    // They are what makes a shop window read as a mirror of the street from the sidewalk
+    float dC = Dt + (li == 0 ? -1.0 : 1.0) / cosR;
+    float hC = vWPos.y + tanUp * dC;
+    if (nearK > 0.0 && hC > 0.0 && hC < 1.5) {
+      float aC = dot(vWPos.xz + Rh * dC, Th);
+      float cu = aC / 5.8 + float(li) * 0.61, ci = floor(cu);
+      float cr = wh(vec2(ci, 71.0 + float(li) * 3.0));
+      if (cr < 0.7) {
+        float cx = (fract(cu) - 0.5) * 5.8;
+        float halfL = 2.05 + 0.4 * fract(cr * 5.3);
+        float awC = max(fwidth(aC), 1e-3), ahC = max(fwidth(hC), 1e-3);
+        float inL = 1.0 - smoothstep(halfL - awC, halfL + awC, abs(cx));
+        float cab = halfL * (0.5 - 0.22 * clamp((hC - 0.95) / 0.5, 0.0, 1.0));
+        float cabin = (1.0 - smoothstep(cab - awC, cab + awC, abs(cx + 0.15 * halfL * (fract(cr * 9.1) - 0.5)))) * smoothstep(0.93 - ahC, 0.95 + ahC, hC) * (1.0 - smoothstep(1.42 - ahC, 1.44 + ahC, hC));
+        float body = smoothstep(0.24 - ahC, 0.26 + ahC, hC) * (1.0 - smoothstep(0.94 - ahC, 0.96 + ahC, hC));
+        float wx = abs(abs(cx) - halfL * 0.68);
+        float wheel = (1.0 - smoothstep(0.3 - awC, 0.3 + awC, length(vec2(wx, hC - 0.3)))) + (1.0 - smoothstep(0.24 - ahC, 0.26 + ahC, hC)) * 0.6;
+        float pk = fract(cr * 13.7);
+        vec3 paint = pk < 0.22 ? vec3(0.62, 0.62, 0.6) : pk < 0.4 ? vec3(0.42, 0.43, 0.45) : pk < 0.55 ? vec3(0.05, 0.05, 0.055) : pk < 0.68 ? vec3(0.07, 0.1, 0.2) : pk < 0.8 ? vec3(0.38, 0.06, 0.05) : pk < 0.9 ? vec3(0.45, 0.4, 0.3) : vec3(0.13, 0.2, 0.15);
+        vec3 carC = paint * (0.2 + 0.7 * uDayLight) * (0.8 + 0.35 * smoothstep(0.6, 0.92, hC));
+        vec3 glassC = mix(vec3(0.02, 0.022, 0.025), uSkyHorizon * 0.35, 0.35) * (0.4 + 0.6 * uDayLight);
+        vec3 cc = cabin > 0.5 ? glassC : (wheel > 0.5 ? vec3(0.015) : carC);
+        float cov = inL * min(1.0, max(max(body, cabin), wheel));
+        // once a car is a few pixels long it averages to a dull band
+        float farC = smoothstep(0.4, 1.5, awC);
+        refl = mix(refl, mix(cc, paint * 0.25 * (0.2 + 0.7 * uDayLight), farC), cov * nearK * mix(1.0, 0.55, farC));
+      }
+    }
     if (nearK > 0.0 && hT > 0.0 && hT < 11.5) {
       float aT = dot(vWPos.xz + Rh * Dt, Th);
       float tu = aT / 8.6 + float(li) * 0.37, ti = floor(tu);
@@ -1299,7 +1387,7 @@ const WINDOW_FRAG_MAIN = /* glsl */ `
   float cosT = clamp(-dot(V, Np), 0.0, 1.0);
   // coated curtain-wall glass reflects far more than plain sash glass (reflective tints most), and a
   // distant tower integrates sky and cloud over many panes, so it reads lighter still
-  float F0 = office ? ((tintIdx < 1.5 || tintIdx > 3.5) ? 0.22 : 0.15) + 0.08 * farN : (shop ? 0.18 : 0.065);
+  float F0 = office ? ((tintIdx < 1.5 || tintIdx > 3.5) ? 0.32 : 0.22) + 0.08 * farN : (shop ? 0.17 : 0.065);
   vec3 gtint = vec3(1.0);
   if (office) {
     if (tintIdx < 0.5) gtint = vec3(0.55, 0.68, 0.72);
@@ -1313,7 +1401,7 @@ const WINDOW_FRAG_MAIN = /* glsl */ `
   float revealOcc = mix(0.55, 1.0, smoothstep(1.0, 0.82, wuv.y));
   Fr = min(1.0, Fr * 1.15);
   if (!office) {
-    Fr = min(Fr, shop || hall ? 0.48 : 0.6);
+    Fr = min(Fr, shop ? 0.55 : hall ? 0.48 : 0.6);
     // dust and wiping marks make the reflection uneven across a pane
     if (shop) Fr *= 0.85 + 0.3 * wn(wp * vec2(1.4, 0.9) + sd) * (1.0 - farN);
     float gv = wh(cid + sd + 63.1);
@@ -1324,12 +1412,14 @@ const WINDOW_FRAG_MAIN = /* glsl */ `
     refl *= mix(0.78, 1.15, smoothstep(8.0, 140.0, vWPos.y));
   }
   // curtain-wall panels sit slightly out of plane: reflections vary panel to panel
-  if (office) refl *= 0.72 + 0.56 * j1 * (1.0 - 0.5 * farN);
+  // (only slightly: a strong per-panel swing read as a grey patchwork instead of one reflected sky)
+  if (office) refl *= 0.9 + 0.2 * j1 * (1.0 - 0.5 * farN);
   // a soft knee keeps a bright sky (or the sun's halo) in coated glass from clipping to a white slab
   // when a tower is seen edge-on toward the light
   {
     float rm = max(refl.r, max(refl.g, refl.b));
-    if (rm > 0.85) refl *= (0.85 + (rm - 0.85) / (1.0 + 4.0 * (rm - 0.85))) / rm;
+    float kn = office ? 1.05 : 0.85;
+    if (rm > kn) refl *= (kn + (rm - kn) / (1.0 + 2.5 * (rm - kn))) / rm;
   }
   vec3 glass = interior * gtint * 0.85 * (1.0 - Fr) + refl * revealOcc * Fr * mix(vec3(1.0), gtint * 1.35, office ? 0.6 : 0.0);
   if (openW && wp.y < openY - 0.03) glass = interior; // open sash: no pane in front of the room

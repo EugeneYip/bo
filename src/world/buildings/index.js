@@ -151,6 +151,8 @@ export async function createBuildings(ctx, onProgress = () => {}) {
   function emitOne(p, E) {
     E.f.cell = E.w.cell = E.s.cell = p.cell;
     if (E.pxFar) E.pxFar.cell = p.cell;
+    // roof line and identity for the facade shader's weathering (soot toward the top, per-building tone)
+    E.f.setBuilding((p.fam === 'tower' ? p.H : p.H + (p.parapet || 0)) + (p.fp.y0 || 0), (p.seed * 0.6180339) % 1);
     try {
       emitBuilding(p, E);
     } catch (e) {
