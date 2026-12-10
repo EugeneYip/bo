@@ -30,7 +30,9 @@ const LOT_PARAMS = {
   campus: { w: [24, 48], d: [18, 30] },
   // westward extension
   // (widths from the buildings specs; depths leave the front / back yards and forecourts they need)
-  triple_decker: { w: [9, 12.5], d: [17, 23] }, // detached three-deckers: 2.9-4.5 m front yard, >= 3.5 m back yard
+  // detached three-deckers: 2.9-4.5 m front yard, >= 3.5 m back yard. houseD: the house reaches at least
+  // this far back from the front line whatever the lot's depth (a yard plus a 9 m deep house)
+  triple_decker: { w: [9, 12.5], d: [17, 23], houseD: 13.6 },
   brighton_commercial: { w: [12, 30], d: [14, 24] },
   bu_brownstone: { w: [6, 8.5], d: [15, 21] },
   midcentury_tower: { w: [24, 44], d: [20, 34] },
@@ -526,6 +528,19 @@ function subdivide(g, blk, f, prop, d0, districts, pbb, fps, bridgeEdges, inWate
         const cx = (a.x + b.x) / 2 + inx * dep / 2, cz = (a.z + b.z) / 2 + inz * dep / 2;
         if (blocked({ x: cx, z: cz }) || poly.some(blocked) || parkPoke(poly)) continue;
         if (fps.some((fp) => convexOverlap(poly, fp.rect, 0.5))) continue;
+        // a lot shallower than its house: only where the house reaching past the lot's back stays
+        // inside the block (another lot behind it), never where it would stand in the next street
+        if (P.houseD && dep < P.houseD) {
+          const hd = P.houseD;
+          const env = [
+            { x: b.x + inx * hd, z: b.z + inz * hd },
+            { x: a.x + inx * hd, z: a.z + inz * hd },
+          ];
+          const inner = [...env, { x: (env[0].x + env[1].x) / 2, z: (env[0].z + env[1].z) / 2 }].map((p) => ({ x: p.x * 0.96 + (a.x + b.x) * 0.02, z: p.z * 0.96 + (a.z + b.z) * 0.02 }));
+          if (!inner.every((p) => pointInPoly(p.x, p.z, prop)) || env.some(blocked)) continue;
+          const envPoly = [poly[0], poly[1], env[0], env[1]];
+          if (parkPoke(envPoly) || fps.some((fp) => convexOverlap(envPoly, fp.rect, 0.5))) continue;
+        }
         // walled campuses: lots keep clear of the gates and of the footpaths running in from them
         if (keep.length) {
           const lb = polyBounds(poly);

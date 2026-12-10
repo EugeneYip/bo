@@ -879,6 +879,8 @@ export function buildLanes(g) {
         if (!og.ids.length) continue;
         const uturn = og.it.edge === inc.it.edge && og.it.out === inc.it.out;
         if (uturn && n.inc.length > 1) continue;
+        // a footbridge's landings: no turning round on the narrow deck (its railings stand in the way)
+        if (uturn && g.edges[inc.it.edge].foot) continue;
         // turn angle: arriving direction is -inc.d, leaving is og.d
         const ax = -inc.it.d.x, az = -inc.it.d.z;
         const cross = ax * og.it.d.z - az * og.it.d.x; // >0: turning right (x east, z south)

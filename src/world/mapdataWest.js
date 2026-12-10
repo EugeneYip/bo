@@ -304,7 +304,6 @@ export const HARVARD_ROADS = [
   { name: 'Montague Street', type: 'street', pts: L(-1669.5, -1017.1, -1663.8, -1055.7) }, // cambridge
   { name: 'Myrick Street', type: 'street', pts: L(-2601.9, -956.2, -2619.8, -1013.1, -2648.4, -1056.4) }, // allston_n
   { name: 'Newton Street', type: 'street', pts: L(-1654.6, -710.2, -1700.8, -659.4) }, // cambridge
-  { name: 'Nutting Road', type: 'street', width: 9, sidewalk: 2.5, parking: false, pts: L(-2066.9, -1711.8, -2080.6, -1696.5, -2087.3, -1729.2) }, // cambridge
   { name: 'Oxford Street', type: 'street', width: 9, sidewalk: 2.5, parking: false, pts: L(-1685.1, -1781.3, -1691.9, -1934.3, -1687.3, -1947.6) }, // cambridge
   { name: 'Pacific Street', type: 'street', pts: L(-1272.9, -760, -1299.5, -813.5, -1349.3, -880.1) }, // cambridge
   { name: 'Palmer Street', type: 'street', width: 9, sidewalk: 2.5, parking: false, pts: L(-1906.9, -1718.8, -1893, -1650) }, // cambridge
