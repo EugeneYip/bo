@@ -140,7 +140,7 @@ export class Geo {
     if (!skip.includes('+x')) this.quad([x1, y0, z1], [x1, y0, z0], [x1, y1, z0], [x1, y1, z1], uv(dz, dy));
     if (!skip.includes('-x')) this.quad([x0, y0, z0], [x0, y0, z1], [x0, y1, z1], [x0, y1, z0], uv(dz, dy));
   }
-  /** Cylinder between points a and b (arrays), radius r (or [r0, r1]), n sides, caps optional. */
+  /** Cylinder between points a and b (arrays), radius r (or [r0, r1]), n sides; caps: true (both), false, 'a' or 'b' (that end only). */
   cyl(a, b, r, n = 8, caps = true) {
     const r0 = Array.isArray(r) ? r[0] : r, r1 = Array.isArray(r) ? r[1] : r;
     const ax = new THREE.Vector3(b[0] - a[0], b[1] - a[1], b[2] - a[2]);
@@ -164,6 +164,7 @@ export class Geo {
     }
     if (caps) {
       for (const [P, rr, s] of [[a, r0, -1], [b, r1, 1]]) {
+        if ((caps === 'a' && s > 0) || (caps === 'b' && s < 0)) continue;
         const c0 = this.v(P[0], P[1], P[2], ax.x * s, ax.y * s, ax.z * s, 0.5, 0.5);
         for (let i = 0; i < n; i++) {
           const t0 = (i / n) * Math.PI * 2, t1 = ((i + 1) / n) * Math.PI * 2;

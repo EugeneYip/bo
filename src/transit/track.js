@@ -406,7 +406,8 @@ export function buildTrack(ctx, L, M, B) {
           return { x: f.x, y: i === 0 || i === ssP.length - 1 ? y - 0.011 : y, z: f.z, nx: -f.tz, nz: f.tx, s };
         });
         const w = Math.abs(L.latA(cr.a)) + 1.05;
-        sweep(granite, frP, () => [[-w - 0.2, -0.006], [-w, 0], [w, 0], [w + 0.2, -0.006]], { uvS: 1.6, uvV: 1.6, seg: (k) => granite.color(k === 1 ? col(0.62, 0.6, 0.57) : col(0.36, 0.35, 0.34)) });
+        // (vertex PBR with procedural setts, flag 6: no textured batch, no extra draw call)
+        sweep(props, frP, () => [[-w - 0.2, -0.006], [-w, 0], [w, 0], [w + 0.2, -0.006]], { uvS: 1, uvV: 1, seg: (k) => props.color(k === 1 ? col(0.6, 0.59, 0.57) : col(0.36, 0.35, 0.34)).set('aMat', [0.82, 0, 0, k === 1 ? 6 : 0]) });
       }
       const lats = [[L.latA, a, b], [L.latB, a, b]];
       if (L.xover && L.xover.s1 > a && L.xover.s0 < b) lats.push([L.latX, Math.max(a, L.xover.s0), Math.min(b, L.xover.s1)]);

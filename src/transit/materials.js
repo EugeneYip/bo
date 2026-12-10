@@ -167,11 +167,11 @@ export function createTransitMaterials(ctx, { lrvAtlas, signAtlas } = {}) {
     patch(m, `tvpbr-${key}`, (sh) => {
       sh.uniforms.uNight = U.uNight;
       sh.vertexShader = sh.vertexShader
-        .replace('#include <common>', '#include <common>\nattribute vec4 aMat;\nvarying vec4 vMat;\nvarying vec3 vPw;')
-        .replace('#include <begin_vertex>', '#include <begin_vertex>\nvMat = aMat;')
+        .replace('#include <common>', '#include <common>\nattribute vec4 aMat;\nvarying vec4 vMat;\nvarying vec3 vPw;\nvarying vec2 vPUv;')
+        .replace('#include <begin_vertex>', '#include <begin_vertex>\nvMat = aMat;\nvPUv = uv;')
         .replace('#include <project_vertex>', '#include <project_vertex>\n{ vec4 q = vec4( transformed, 1.0 );\n#ifdef USE_INSTANCING\nq = instanceMatrix * q;\n#endif\nvPw = ( modelMatrix * q ).xyz; }');
       sh.fragmentShader = sh.fragmentShader
-        .replace('#include <common>', `#include <common>\nvarying vec4 vMat;\nvarying vec3 vPw;\nuniform float uNight;\nfloat tH( vec2 p ) { return fract( sin( dot( p, vec2( 127.1, 311.7 ) ) ) * 43758.5453 ); }\nfloat tN( vec2 p ) { vec2 i = floor( p ), f = fract( p ); f = f * f * ( 3.0 - 2.0 * f ); return mix( mix( tH( i ), tH( i + vec2( 1, 0 ) ), f.x ), mix( tH( i + vec2( 0, 1 ) ), tH( i + vec2( 1, 1 ) ), f.x ), f.y ); }`)
+        .replace('#include <common>', `#include <common>\nvarying vec4 vMat;\nvarying vec3 vPw;\nvarying vec2 vPUv;\nuniform float uNight;\nfloat tH( vec2 p ) { return fract( sin( dot( p, vec2( 127.1, 311.7 ) ) ) * 43758.5453 ); }\nfloat tN( vec2 p ) { vec2 i = floor( p ), f = fract( p ); f = f * f * ( 3.0 - 2.0 * f ); return mix( mix( tH( i ), tH( i + vec2( 1, 0 ) ), f.x ), mix( tH( i + vec2( 0, 1 ) ), tH( i + vec2( 1, 1 ) ), f.x ), f.y ); }`)
         .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = vMat.x;')
         .replace('#include <metalnessmap_fragment>', 'float metalnessFactor = vMat.y;')
         .replace('#include <color_fragment>', `#include <color_fragment>
@@ -194,6 +194,25 @@ export function createTransitMaterials(ctx, { lrvAtlas, signAtlas } = {}) {
     float fadeT = 1.0 - smoothstep( 0.25, 0.6, max( fwidth( q.x ), fwidth( q.y ) ) );
     float top = smoothstep( 0.24, 0.14, r ), foot = smoothstep( 0.2, 0.3, r ) * smoothstep( 0.42, 0.3, r );
     diffuseColor.rgb *= mix( 0.92, 0.9 + 0.16 * top - 0.3 * foot, fadeT );
+  }
+  // flags 5 / 6: concrete slabs 0.6 x 0.4 m / granite setts 0.2 x 0.12 m in running bond (uv in
+  // metres along / across the strip): a tint per stone, dark joints and a fine speckle, each faded
+  // to its mean once under a pixel
+  if ( vMat.w > 4.5 && vMat.w < 6.5 ) {
+    bool sett = vMat.w > 5.5;
+    vec2 S = sett ? vec2( 0.2, 0.12 ) : vec2( 0.6, 0.4 );
+    float jw = sett ? 0.007 : 0.004;
+    vec2 m = vPUv / S;
+    m.x += 0.5 * mod( floor( m.y ), 2.0 );
+    vec2 id = floor( m );
+    vec2 d = ( 0.5 - abs( fract( m ) - 0.5 ) ) * S;
+    vec2 fwm = max( fwidth( vPUv ), vec2( 1e-5 ) );
+    float fw = max( fwm.x, fwm.y );
+    float joint = 1.0 - smoothstep( jw - 0.5 * fwm.x, jw + 0.5 * fwm.x, d.x ) * smoothstep( jw - 0.5 * fwm.y, jw + 0.5 * fwm.y, d.y );
+    float fadeJ = 1.0 - smoothstep( 3.0 * jw, 10.0 * jw, fw );
+    float tint = mix( 1.0, ( sett ? 0.82 : 0.91 ) + ( sett ? 0.34 : 0.18 ) * tH( id + 0.37 ), 1.0 - smoothstep( 0.12, 0.35, fw / S.y ) );
+    float speck = mix( 1.0, 0.92 + 0.16 * tN( vPw.xz * 37.0 ), 1.0 - smoothstep( 0.006, 0.02, fw ) );
+    diffuseColor.rgb *= tint * speck * mix( 1.0, sett ? 0.4 : 0.45, joint * fadeJ );
   }`)
         .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
   if ( vMat.w > 2.5 && vMat.w < 3.5 ) {

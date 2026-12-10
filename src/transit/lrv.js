@@ -420,9 +420,9 @@ function buildInterior(g) {
     for (const sx of [-1, 1]) g.cyl([x + sx * 0.18, 1.04, -10.5], [x + sx * 0.17, 1.03, -10.6], 0.04, 4, false);
     g.cyl([x, 1.36, -10.03], [x, 1.45, -10.04], 0.05, 6, false);
     g.cyl([x, 1.44, -10.05], [x, 1.54, -10.06], [0.075, 0.1], 8, false);
-    g.cyl([x, 1.54, -10.06], [x, 1.66, -10.06], [0.1, 0.035], 8, true);
+    g.cyl([x, 1.54, -10.06], [x, 1.66, -10.06], [0.1, 0.035], 8, 'b');
     g.color(hair);
-    g.cyl([x, 1.57, -10.04], [x, 1.68, -10.04], [0.106, 0.04], 8, true);
+    g.cyl([x, 1.57, -10.04], [x, 1.68, -10.04], [0.106, 0.04], 8, 'b');
     g.set('aAnim', NOANIM);
   }
   // seats (pairs facing each other), stanchions, grab rails
@@ -432,18 +432,21 @@ function buildInterior(g) {
     const xm = (x0 + x1) / 2, bz = z + facing * 0.22, fz = z - facing * 0.22;
     const zr = (p, q) => [Math.min(p, q), Math.max(p, q)];
     g.color(col(0.13, 0.36, 0.29)).set('aMat', paintM(0.92, 0, 5));
+    // (faces against the next part are left out: the back of the rolled front and of the back pad,
+    // both ends of the cushion, the undersides)
+    const back = facing > 0 ? '+z' : '-z';
     for (const [a, b] of [[x0, xm - 0.01], [xm + 0.01, x1]]) {
       const [c0, c1] = zr(fz + facing * 0.05, bz);
-      g.box(a, 0.76, c0, b, 0.84, c1, { skip: '-y' });
+      g.box(a, 0.76, c0, b, 0.84, c1, { skip: '-y+z-z' });
       const [r0, r1] = zr(fz, fz + facing * 0.05);
-      g.box(a + 0.01, 0.745, r0, b - 0.01, 0.83, r1, { skip: '-y' }); // rolled front
+      g.box(a + 0.01, 0.745, r0, b - 0.01, 0.83, r1, { skip: '-y' + back }); // rolled front
       const [p0, p1] = zr(bz - facing * 0.06, bz);
-      g.box(a + 0.02, 0.86, p0, b - 0.02, 1.36, p1, { skip: '-y' }); // back pad
+      g.box(a + 0.02, 0.86, p0, b - 0.02, 1.36, p1, { skip: '-y' + back }); // back pad
     }
     g.color(col(0.4, 0.42, 0.43)).set('aMat', paintM(0.45, 0.1, 5));
     {
       const [h0, h1] = zr(bz, bz + facing * 0.035);
-      g.box(x0, 0.8, h0, x1, 1.43, h1); // shell
+      g.box(x0, 0.8, h0, x1, 1.43, h1, { skip: '-y' }); // shell
       const xa = Math.abs(x0) < Math.abs(x1) ? x0 : x1;
       g.color(col(0.92, 0.75, 0.1)).set('aMat', paintM(0.35, 0.3, 5));
       const [g0, g1] = zr(xa - 0.025 * Math.sign(xa), xa + 0.06 * Math.sign(xa));
@@ -451,7 +454,7 @@ function buildInterior(g) {
     }
     if (inOpen(z - 0.22) || inOpen(z + 0.22)) return; // on the wheel-well podium
     g.color(col(0.25, 0.26, 0.27)).set('aMat', paintM(0.5, 0.6, 5));
-    g.box(x0 + 0.05, FLOOR, z - 0.12, x1 - 0.05, 0.76, z + 0.12);
+    g.box(x0 + 0.05, FLOOR, z - 0.12, x1 - 0.05, 0.76, z + 0.12, { skip: '+y-y' });
   };
   const bays = [[-8.05, -4.2], [-2.45, -0.6]];
   for (const [a, b] of bays) {
@@ -508,10 +511,10 @@ function buildPassengers(g, rng) {
       g.cyl([sl.x, ys + 0.03, zf0], [sl.x, ys + 0.11, zf0], 0.05, 6, false);
       const yc = ys + 0.1;
       g.cyl([sl.x, yc, zf0], [sl.x, yc + 0.1, zf0], [0.07, 0.1], 8, false);
-      g.cyl([sl.x, yc + 0.1, zf0], [sl.x, yc + 0.22, zf0], [0.1, 0.035], 8, true);
+      g.cyl([sl.x, yc + 0.1, zf0], [sl.x, yc + 0.22, zf0], [0.1, 0.035], 8, 'b');
       g.color(hair);
       const zb = zf0 + (sl.f || 1) * 0.015;
-      g.cyl([sl.x, yc + 0.13, zb], [sl.x, yc + 0.24, zb], [0.106, 0.04], 8, true);
+      g.cyl([sl.x, yc + 0.13, zb], [sl.x, yc + 0.24, zb], [0.106, 0.04], 8, 'b');
     };
     if (sl.seat) {
       const y0 = 0.84;
@@ -574,36 +577,41 @@ function buildDoors(g, glass, lod) {
 const box2 = (g, x0, y0, z0, x1, y1, z1, o) => g.box(Math.min(x0, x1), Math.min(y0, y1), Math.min(z0, z1), Math.max(x0, x1), Math.max(y0, y1), Math.max(z0, z1), o);
 
 /**
- * Bogies: an outside-frame motor bogie under the cab end and the shared articulation bogie (drawn by
- * the pantograph section only). Through the wheel-arch openings (OPEN) and the gap under the skirt
- * one sees polished wheel treads on the rail, axle boxes with chevron rubber primary springs, the
- * side frames, coil secondary springs, amber dampers and the magnetic track brake hanging just above
- * the rail head. LOD1 keeps wheels, frames, axle boxes and the track brake.
+ * Bogies: an outside-frame motor bogie under the cab end and the shared articulation bogie, which
+ * each of the two sections meeting at the pivot draws the half of on its own side (z <= 0), so the
+ * pair makes one bogie. Through the wheel-arch openings (OPEN) and the gap under the skirt one sees
+ * polished wheel treads on the rail, axle boxes with chevron rubber primary springs, the side frames,
+ * coil secondary springs, amber dampers and the magnetic track brake hanging just above the rail
+ * head. LOD1 keeps wheels, frames, axle boxes and the track brake. (Faces that stay hidden, the inner
+ * ends of wheels, hubs and axle boxes, are left out.)
  */
 function buildRunningGear(g, lod) {
   const frameC = col(0.26, 0.265, 0.27), dark = col(0.055, 0.055, 0.06), web = col(0.2, 0.195, 0.19), tread = col(0.66, 0.66, 0.67);
   const rubber = col(0.035, 0.035, 0.04), coil = col(0.13, 0.24, 0.17), amber = col(0.78, 0.5, 0.08);
   const R = WHEEL_R, WX = 0.75;
-  const n = lod === 0 ? 12 : 8;
-  const bogie = (zc, centre) => {
-    g.set('aAnim', centre ? [0, 0, 3, 0] : NOANIM);
-    for (const dz of [-0.9, 0.9]) {
+  const n = lod === 0 ? 10 : 8;
+  g.set('aAnim', NOANIM);
+  const bogie = (zc, half) => {
+    // half: the frames, brake and transom end at the pivot (z = zc), their pivot faces left open
+    const zEnd = (d) => (half ? zc : zc + d);
+    const hs = half ? '+z' : '';
+    for (const dz of half ? [-0.9] : [-0.9, 0.9]) {
       const z = zc + dz;
       for (const sx of [-1, 1]) {
         const x = sx * WX;
         // wheel: dark web, polished tread band and the flange on the gauge side
         g.color(web).set('aMat', paintM(0.5, 0.75));
-        g.cyl([x - sx * 0.06, R, z], [x + sx * 0.06, R, z], R - 0.02, n);
+        g.cyl([x - sx * 0.06, R, z], [x + sx * 0.06, R, z], R - 0.02, n, 'b');
         if (lod === 0) {
           g.color(tread).set('aMat', paintM(0.18, 0.95));
           g.cyl([x - sx * 0.065, R, z], [x + sx * 0.065, R, z], R, n, false);
           g.cyl([x - sx * 0.07, R, z], [x - sx * 0.045, R, z], R + 0.022, n, false);
           g.color(frameC).set('aMat', paintM(0.45, 0.6));
-          g.cyl([x + sx * 0.06, R, z], [x + sx * 0.1, R, z], 0.1, 8); // hub
+          g.cyl([x + sx * 0.06, R, z], [x + sx * 0.1, R, z], 0.1, 8, 'b'); // hub
         }
         // axle box outboard of the wheel
         g.color(frameC).set('aMat', paintM(0.5, 0.55));
-        if (lod === 0) g.cyl([sx * 0.86, R, z], [sx * 1.07, R, z], 0.115, 10);
+        if (lod === 0) g.cyl([sx * 0.86, R, z], [sx * 1.07, R, z], 0.115, 10, 'b');
         else box2(g, sx * 0.86, R - 0.11, z - 0.11, sx * 1.07, R + 0.11, z + 0.11);
         if (lod === 0) {
           // chevron primary springs: rubber / steel layers between the box and the frame, fore and aft
@@ -622,25 +630,26 @@ function buildRunningGear(g, lod) {
     for (const sx of [-1, 1]) {
       // side frame: deep centre with the ends swept up over the axle boxes
       g.color(frameC).set('aMat', paintM(0.5, 0.55));
-      box2(g, sx * 0.9, 0.48, zc - 1.22, sx * 1.06, 0.64, zc + 1.22);
-      box2(g, sx * 0.91, 0.3, zc - 0.52, sx * 1.05, 0.48, zc + 0.52, { skip: '+y' });
+      box2(g, sx * 0.9, 0.48, zc - 1.22, sx * 1.06, 0.64, zEnd(1.22), { skip: hs });
+      box2(g, sx * 0.91, 0.3, zc - 0.52, sx * 1.05, 0.48, zEnd(0.52), { skip: '+y' + hs });
       // magnetic track brake shoe just above the rail head, on its hangers
       g.color(dark).set('aMat', paintM(0.7, 0.3));
-      box2(g, sx * (WX - 0.06), 0.07, zc - 0.58, sx * (WX + 0.07), 0.17, zc + 0.58);
+      box2(g, sx * (WX - 0.06), 0.07, zc - 0.58, sx * (WX + 0.07), 0.17, zEnd(0.58), { skip: hs });
       if (lod === 0) {
-        for (const e of [-1, 1]) box2(g, sx * (WX - 0.02), 0.17, zc + e * 0.42, sx * (WX + 0.03), 0.4, zc + e * 0.36);
+        const ends = half ? [-1] : [-1, 1];
+        for (const e of ends) box2(g, sx * (WX - 0.02), 0.17, zc + e * 0.42, sx * (WX + 0.03), 0.4, zc + e * 0.36);
         // coil secondary springs on the frame (three turns each), amber yaw / vertical damper
-        for (const e of [-1, 1]) {
+        for (const e of ends) {
           g.color(coil).set('aMat', paintM(0.5, 0.35));
-          for (let k = 0; k < 3; k++) g.cyl([sx * 0.98, 0.648 + k * 0.03, zc + e * 0.42], [sx * 0.98, 0.668 + k * 0.03, zc + e * 0.42], 0.1, 8, false);
+          for (let k = 0; k < 3; k++) g.cyl([sx * 0.98, 0.648 + k * 0.03, zc + e * 0.42], [sx * 0.98, 0.668 + k * 0.03, zc + e * 0.42], 0.1, 6, false);
         }
         g.color(amber).set('aMat', paintM(0.4, 0.2));
-        g.cyl([sx * 1.03, 0.4, zc + 0.62], [sx * 1.03, 0.72, zc + 0.9], 0.04, 6);
+        const e = half ? -1 : 1;
+        g.cyl([sx * 1.03, 0.4, zc + e * 0.62], [sx * 1.03, 0.72, zc + e * 0.9], 0.04, 6);
       }
     }
     g.color(frameC).set('aMat', paintM(0.5, 0.55));
-    box2(g, -0.9, 0.36, zc - 0.24, 0.9, 0.52, zc + 0.24, { skip: '-x+x' }); // transom
-    g.set('aAnim', NOANIM);
+    box2(g, -0.9, 0.36, zc - 0.24, 0.9, 0.52, zEnd(0.24), { skip: '-x+x' + hs }); // transom
   };
   bogie(-LRV.bogie, false);
   bogie(0, true);

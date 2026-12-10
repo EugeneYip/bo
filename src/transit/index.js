@@ -146,7 +146,7 @@ export function createTransit(ctx) {
   // the line (LINE_FAR), so a line across town costs no draw calls for its signs, glass and wires
   // (the wire shader has faded them out by then)
   const MAX_DIST = { detail: 450, ballast: 450, concrete: 520, granite: 450, signs: 350, glass: 350 };
-  const LINE_FAR = { granite: 450, signs: 350, glass: 350, wires: 460 };
+  const LINE_FAR = { ballast: 600, granite: 450, signs: 350, glass: 350, wires: 460 };
   const lineCulled = [];
   const lineSamples = layouts.map((L) => {
     const out = [];
@@ -174,7 +174,9 @@ export function createTransit(ctx) {
     const mk = (geo, mat, name, cast) => {
       if (!geo.count) return;
       // long lines: one mesh per ground cell, so the view and the shadow cascades cull them apart
-      const parts = geo.count > 20000 || name === 'props' || name === 'detail' ? geo.buildChunks(CHUNK) : [{ geo: geo.build() }];
+      // (the ballast stays one mesh, culled by its distance to the line: a call per cell would cost more
+      // than its few thousand triangles)
+      const parts = (geo.count > 20000 && name !== 'ballast') || name === 'props' || name === 'detail' ? geo.buildChunks(CHUNK) : [{ geo: geo.build() }];
       parts.forEach((pt, k) => {
         const mesh = new THREE.Mesh(pt.geo, mat);
         mesh.name = `transit-${name}-${L.id}${parts.length > 1 ? '-' + k : ''}`;

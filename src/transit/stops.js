@@ -49,7 +49,7 @@ function topY(st, s) {
 export function buildStops(ctx, L, M, B, signAtlas, lineIndex, nameIndex) {
   const colliders = [];
   const tris = []; // collider trimesh soup [{ p: [...], i: [...] }]
-  const paver = col(0.8, 0.81, 0.84), coping = col(0.8, 0.79, 0.76), tactile = col(0.86, 0.7, 0.1), face = col(0.6, 0.59, 0.56);
+  const paver = col(0.69, 0.685, 0.66), coping = col(0.8, 0.8, 0.78), tactile = col(0.86, 0.7, 0.1), face = col(0.6, 0.59, 0.56);
   const paint = col(0.2, 0.27, 0.23), steel = col(0.62, 0.63, 0.63);
   const at = (s, lat, y) => {
     const f = L.P(s, 0, {});
@@ -91,16 +91,16 @@ export function buildStops(ctx, L, M, B, signAtlas, lineIndex, nameIndex) {
           ? ['face', 'cope', 'cope', 'cope', 'cope', 'tact', 'pave', 'cope', 'cope', 'face'][k]
           : pc.island ? ['face', 'cope', 'cope', 'tact', 'pave', 'tact', 'cope', 'cope', 'face'][k] : ['face', 'cope', 'cope', 'tact', 'pave', 'pave', 'pave', 'cope', 'face'][k];
         if (kind !== want) return false;
-        if (want === 'face') B.concrete.color(face);
-        if (want === 'cope') B.granite.color(coping);
-        if (want === 'pave') B.granite.color(paver);
+        if (want === 'face') B.flat.color(face).set('aMat', [0.9, 0, 0, 2]);
+        if (want === 'cope') B.flat.color(coping).set('aMat', [0.72, 0, 0, 2]);
+        if (want === 'pave') B.flat.color(paver).set('aMat', [0.86, 0, 0, 5]);
         if (want === 'tact') B.flat.color(tactile).set('aMat', [0.7, 0, 0, 3]);
         return true;
       };
       {
-      sweep(B.concrete, frames, (i) => P[i], { seg: segs('face'), uvS: 0.5, uvV: 0.5 });
-      sweep(B.granite, frames, (i) => P[i], { seg: segs('cope'), uvS: 1.5, uvV: 1.5 });
-      sweep(B.granite, frames, (i) => P[i], { seg: segs('pave'), uvS: 0.9, uvV: 0.9 });
+      sweep(B.flat, frames, (i) => P[i], { seg: segs('face'), uvS: 0.5, uvV: 0.5 });
+      sweep(B.flat, frames, (i) => P[i], { seg: segs('cope'), uvS: 1, uvV: 1 });
+      sweep(B.flat, frames, (i) => P[i], { seg: segs('pave'), uvS: 1, uvV: 1 });
       sweep(B.flat, frames, (i) => P[i], { seg: segs('tact'), uvS: 1, uvV: 1 });
       // end faces (ramp toes are flush with the crossing; the terminal's far end is a wall)
       for (const [s, dir] of [[st.r0, -1], [st.r1, 1]]) {
@@ -110,8 +110,8 @@ export function buildStops(ctx, L, M, B, signAtlas, lineIndex, nameIndex) {
         if (y < (lay ? st.y + 0.04 : RAIL_TOP + 0.02)) continue;
         const u0 = pr[0][0], u1 = pr[pr.length - 1][0];
         const Q = (u, v) => [f.x + f.nx * u, v, f.z + f.nz * u];
-        B.concrete.color(face);
-        B.concrete.quadN(Q(u0, yb), Q(u1, yb), Q(u1, y), Q(u0, y), [f.tx * dir, 0, f.tz * dir]);
+        B.flat.color(face).set('aMat', [0.9, 0, 0, 2]);
+        B.flat.quadN(Q(u0, yb), Q(u1, yb), Q(u1, y), Q(u0, y), [f.tx * dir, 0, f.tz * dir]);
       }
       // collider: prism over the top surface (top every 1 m, walls down to the street)
       {
