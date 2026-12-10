@@ -101,22 +101,54 @@ export function createParked(ctx, vs) {
   // neighbours along a kerb never repeat model + colour: the type is re-rolled when it matches the
   // previous car, and the paint steers away from the colours of the last two cars of the same type
   let prev = [];
+  const halfWidth = (type) => {
+    const hw = TYPES[type].body?.halfW;
+    return (hw ? Math.max(...hw.map((q) => q[1])) : 0.92) + 0.02;
+  };
   const pickType = () => {
     let type = rng.weighted(PARKED_MIX);
     for (let k = 0; k < 3 && prev.length && type === prev[0].type && (k > 0 || rng.bool(0.8)); k++) type = rng.weighted(PARKED_MIX);
     if (prev.length && type === prev[0].type && (type === 'taxi' || type === 'police' || type === 'van')) type = prev[0].type === 'sedan' ? 'hatch' : 'sedan';
     return type;
   };
+  const liveried = [];
   const addSlot = (x, z, yaw, type) => {
     const avoid = prev.map((q) => q.key);
     const pk = pickPaint(rng, type, avoid);
     prev = [{ type, key: pk.key }, ...prev].slice(0, 2);
-    const slot = { x, z, yaw, x0: x, z0: z, yaw0: yaw, type, paint: pk.paint, plate: (rng.int(0, 7), vs.nextPlate()), dirt: rng.float(0, 0.5), car: null, gone: false };
+    const slot = { x, z, yaw, x0: x, z0: z, yaw0: yaw, type, paint: pk.paint, key: pk.key, plate: (rng.int(0, 7), vs.nextPlate()), dirt: rng.float(0, 0.5), car: null, gone: false, livery: 0 };
+    if (TYPES[type].liveries) {
+      // (no rng draw: the kerb layout stays as it was)
+      slot.livery = vs.pickLivery(type, x, z, null, liveried);
+      liveried.push(slot);
+    }
     slots.push(slot);
     const key = `${Math.floor(x / CELL)},${Math.floor(z / CELL)}`;
     if (!grid.has(key)) grid.set(key, []);
     grid.get(key).push(slot);
     return slot;
+  };
+  // tram stops (layout's world.streetInfo.tramways; absent without it, so nothing changes there): no
+  // parked cars along a platform's span on either side of the street, nor where the platform side's
+  // travel lanes swing out round it into the parking lane (its lead and taper).
+  let stopBoxes = null;
+  const atTramStop = (x, z) => {
+    if (stopBoxes === null) {
+      stopBoxes = [];
+      const tw = ctx.world?.streetInfo?.tramways;
+      if (Array.isArray(tw)) for (const L of tw) for (const st of L.stops || []) {
+        if (!st.travel || !st.face || !(st.s1 > st.s0)) continue;
+        stopBoxes.push({ x: st.x, z: st.z, tx: st.travel.x, tz: st.travel.z, fx: st.face.x, fz: st.face.z, hl: (st.s1 - st.s0) / 2 });
+      }
+    }
+    for (const B of stopBoxes) {
+      const ex = x - B.x, ez = z - B.z;
+      // along the platform; lat > 0 out past the platform's own kerb (face points from it to its track)
+      const al = Math.abs(ex * B.tx + ez * B.tz), lat = -(ex * B.fx + ez * B.fz);
+      if (lat > -1 && lat < 16 && al < B.hl + 19) return true;
+      if (lat > -26 && lat < 16 && al < B.hl + 3) return true;
+    }
+    return false;
   };
   // the whole footprint (all four corners) must be road surface, clear of the street-props no-parking
   // zones (hydrants, bus stops, bike docks, cafe kerbs) and of static props
@@ -174,21 +206,25 @@ export function createParked(ctx, vs) {
       const sb = oneSide ? 4 : 13;
       const s0 = (e.setA || 0) + sb, s1 = len - (e.setB || 0) - sb;
       if (s1 - s0 < 6) continue;
-      const curbOff = e.width / 2 - 1.12;
       for (const side of oneSide ? [rng.bool() ? 1 : -1] : [1, -1]) {
         const heading = e.oneway ? 1 : side; // two-way: cars face their side's travel direction
         let s = s0 + rng.float(0, 4);
         let seg = 1;
         prev = [];
+        // slots are spaced centre to centre by both cars' half lengths, so a long truck after a short
+        // car keeps the same bumper gap (spacing by the current car alone jammed them together)
+        let nextType = null;
         while (s < s1) {
           while (seg < pts.length - 1 && cum[seg] < s) seg++;
           const a = pts[seg - 1], b = pts[seg];
           const sl = cum[seg] - cum[seg - 1] || 1;
           const u = (s - cum[seg - 1]) / sl;
           const tx = (b.x - a.x) / sl, tz = (b.z - a.z) / sl;
-          const type = pickType();
+          const type = nextType || pickType();
           const L = TYPES[type].L;
-          const lat = curbOff + rng.float(-0.12, 0.06);
+          // a hand's width (16-26 cm) between the kerb face and the widest point of the body, so the
+          // tyres never look jammed into the granite
+          const lat = e.width / 2 - halfWidth(type) - (rng.bool(0.12) ? rng.float(0.34, 0.52) : rng.float(0.15, 0.32));
           // right of the edge direction is (-tz, tx)
           const x = a.x + (b.x - a.x) * u + -tz * lat * side, z = a.z + (b.z - a.z) * u + tx * lat * side;
           const occupied = rng.bool(oneSide ? 0.78 : 0.66);
@@ -206,10 +242,12 @@ export function createParked(ctx, vs) {
             straight = ta[0] * tb[0] + ta[1] * tb[1] > 0.9965 && ta[0] * tx + ta[1] * tz > 0.9965;
           }
           if (occupied && straight && okSpot(x, z, tx, tz, L)) {
-            const yaw = Math.atan2(-tx * heading, -tz * heading) + rng.float(-0.025, 0.025);
+            // nobody parks dead square: a slight toe in or out, now and then a sloppier one
+            const yaw = Math.atan2(-tx * heading, -tz * heading) + (rng.bool(0.15) ? rng.float(-0.045, 0.045) : rng.float(-0.02, 0.02));
             addSlot(x, z, yaw, type);
           }
-          s += L + (oneSide ? rng.float(0.6, 2.0) : rng.float(0.8, 3.4)) + (rng.bool(oneSide ? 0.05 : 0.1) ? rng.float(5, 12) : 0);
+          nextType = pickType();
+          s += (L + TYPES[nextType].L) / 2 + (oneSide ? rng.float(0.6, 2.4) : rng.float(0.8, 4.4)) + (rng.bool(oneSide ? 0.06 : 0.14) ? rng.float(4, 12) : 0);
         }
       }
     }
@@ -225,7 +263,7 @@ export function createParked(ctx, vs) {
         const nx = -p.tz, nz = p.tx;
         const type = pickType();
         const spec = TYPES[type];
-        const off = curb - 0.95 - 0.22;
+        const off = curb - halfWidth(type) - 0.22;
         const x = p.x + nx * off, z = p.z + nz * off;
         const step = spec.L + rng.float(0.8, 3.4) + (rng.bool(0.1) ? rng.float(5, 12) : 0);
         let crossing = false;
@@ -268,12 +306,15 @@ export function createParked(ctx, vs) {
       car.misc[0] = slot.plate;
       car.misc[1] = slot.dirt;
       car.misc[2] = 0;
+      car.livery = slot.livery;
+      car.paintKey = slot.key;
       car.light.fill(0);
       car.body = null;
-    } else car = vs.makeCar(slot.type, { paint: slot.paint, plate: slot.plate, dirt: slot.dirt });
+    } else car = vs.makeCar(slot.type, { paint: slot.paint, plate: slot.plate, dirt: slot.dirt, livery: slot.livery });
     // parked cars dissolve in / out (dithered) over the outer band of their range instead of popping
     car.fadeNear = R;
     car.fadeIn = 0;
+    car.paintKey = slot.key;
     car.role = 'parked';
     car.slot = slot;
     car.x = slot.x;
@@ -376,8 +417,23 @@ export function createParked(ctx, vs) {
       }
       cands.sort((a, b) => a[0] - b[0]);
       const pv = vs.current;
+      const T = ctx.transit;
+      const trams = T && typeof T.trams === 'function' ? T.trams() || [] : null;
       for (const [d, s] of cands) {
         if (live.size >= cap) break;
+        if (s.tramStop === undefined) s.tramStop = atTramStop(s.x, s.z);
+        if (s.tramStop) {
+          s.gone = true;
+          continue;
+        }
+        if (T) {
+          if (s.tramRes === undefined) s.tramRes = typeof T.reservationAt === 'function' && !!T.reservationAt(s.x, s.z, 1.2);
+          if (s.tramRes) {
+            s.gone = true;
+            continue;
+          }
+          if (trams && trams.some((t) => (t.sections || []).some((q) => Math.hypot(q.x - s.x, q.z - s.z) < q.halfLen + 4))) continue;
+        }
         if (pv && Math.hypot(s.x - pv.x, s.z - pv.z) < 7) continue;
         if (lensPts.length && inLens(s.x, s.z, TYPES[s.type].L)) continue;
         // slots are picked up just beyond R (fully dissolved) and fade in as they near; inside the band

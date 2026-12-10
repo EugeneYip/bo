@@ -259,6 +259,9 @@ export function createTraffic(ctx, vs) {
     car.lampEl = r.float(3, 9);
     // by day some drivers run dipped headlamps anyway (auto lamps, habit, dull light)
     car.dayLamp = r.next();
+    // drivers hold their own line in the lane (a queue of cars dead on the centre line reads staged)
+    car.laneBias = r.float(-0.24, 0.24);
+    car.stopAt = -1;
     car.fadeIn = 0;
     car.acc = 0;
     car.wait = 0;
@@ -274,6 +277,23 @@ export function createTraffic(ctx, vs) {
     car.sign = type === 'taxi' && r.bool(0.6);
     planNext(car);
     place(car, 0);
+    car.livery = vs.pickLivery(type, car.x, car.z, car);
+    // a car beside one of the same model and colour family (in traffic or at the kerb) reads as a
+    // clone pair: it is repainted (palette types; fleet colours such as taxis stay as they are)
+    car.paintKey = pk.key;
+    for (let k = 0; k < 3 && car.paintKey[0] === 'p'; k++) {
+      let clash = false;
+      for (const o of vs.cars) {
+        if (o !== car && o.type === type && o.paintKey === car.paintKey && Math.abs(o.x - car.x) + Math.abs(o.z - car.z) < 50) {
+          clash = true;
+          break;
+        }
+      }
+      if (!clash) break;
+      const pk2 = pickPaint(r, type, [car.paintKey, ...recentPaint]);
+      for (let q = 0; q < 4; q++) car.paint[q] = pk2.paint[q];
+      car.paintKey = pk2.key;
+    }
     cars.push(car);
     return car;
   }
@@ -300,7 +320,7 @@ export function createTraffic(ctx, vs) {
     const lat = (car.x - _pk.x) * rx + (car.z - _pk.z) * rz;
     if (Math.abs(lat) < 1.5 || Math.abs(lat) > 5.5) return;
     // the move is spread over distance, not time: the nose never turns more than ~7 deg off the lane
-    const lcDist = clamp(Math.abs(lat) * 1.5 / 0.12, 26, 60);
+    const lcDist = clamp(Math.abs(lat) * 1.5 / 0.08, 36, 80);
     if (nl.len - s < lcDist + 12) return;
     if (lens.on && lensFoot(_pk.x, _pk.z, half)) return;
     car.seg = makeSeg(nl);
@@ -363,7 +383,7 @@ export function createTraffic(ctx, vs) {
     samplePath(car, wb, _p);
     samplePath(car, -wb, _p2);
     // lateral shift (blend through connectors)
-    const latT = lateralFor(car.seg);
+    const latT = lateralFor(car.seg) + (car.laneBias || 0) * (car.seg.lane == null ? 0.4 : 1);
     const lat0 = car.lat;
     if (car.lcD > 0) {
       // lane change: an S-curve from the old lane's line onto the new one
@@ -379,7 +399,7 @@ export function createTraffic(ctx, vs) {
     let yawT = Math.atan2(-hx, -hz);
     // heading follows the lateral drift (a lane change turns the nose, it does not slide sideways)
     if (dt && car.v > 1) {
-      const lr = clamp((car.lat - lat0) / dt, -0.13 * car.v, 0.13 * car.v), fx = hx / hl, fz = hz / hl;
+      const lr = clamp((car.lat - lat0) / dt, -0.09 * car.v, 0.09 * car.v), fx = hx / hl, fz = hz / hl;
       yawT = Math.atan2(-(fx * car.v + nx * lr), -(fz * car.v + nz * lr));
     }
     car.yaw = yawT;
@@ -419,6 +439,39 @@ export function createTraffic(ctx, vs) {
     if (p.length < 24) p.push(car);
   }
 
+  // ---- trams (ctx.transit, when the surface Green Line is running): each train's body sections as
+  // oriented boxes, and the track crossings a tram is on or due at within 8 s. Refreshed once per
+  // update; everything below is a no-op while ctx.transit is absent.
+  const tramBoxes = [], tramHolds = [];
+  const boxOf = (x, z, yaw, hl, hw, v) => ({ x, z, fx: -Math.sin(yaw), fz: -Math.cos(yaw), rx: Math.cos(yaw), rz: -Math.sin(yaw), hl, hw, v });
+  const inObb = (B, x, z, mL, mW) => {
+    const ex = x - B.x, ez = z - B.z;
+    return Math.abs(ex * B.fx + ez * B.fz) < B.hl + mL && Math.abs(ex * B.rx + ez * B.rz) < B.hw + mW;
+  };
+  function refreshTrams() {
+    tramBoxes.length = 0;
+    tramHolds.length = 0;
+    const T = ctx.transit;
+    if (!T) return;
+    if (typeof T.trams === 'function') {
+      for (const t of T.trams() || []) for (const s of t.sections || []) tramBoxes.push(boxOf(s.x, s.z, s.yaw, s.halfLen, s.halfWidth, t.v || 0));
+    }
+    if (typeof T.crossings === 'function') {
+      for (const c of T.crossings() || []) if (c.occupied || c.eta < 8) {
+        const B = boxOf(c.x, c.z, c.yaw, c.halfLen, c.halfWidth, 0);
+        B.occupied = !!c.occupied;
+        tramHolds.push(B);
+      }
+    }
+  }
+  /** On a tram reservation (with pad) or within `margin` m of a tram body section. */
+  const tramNear = (x, z, margin = 6, pad = 1.0) => {
+    const T = ctx.transit;
+    if (!T) return false;
+    for (const B of tramBoxes) if (inObb(B, x, z, margin, margin)) return true;
+    return typeof T.reservationAt === 'function' && !!T.reservationAt(x, z, pad);
+  };
+
   const queueTail = new Map();
   function clashAt(lane, half, v0) {
     // moving cars get a cruising headway plus a random extra, so spawns do not arrive as a clump
@@ -454,6 +507,7 @@ export function createTraffic(ctx, vs) {
       const type = pickType(lane);
       net.sample(lane, s, _p);
       if (clashAt(lane, TYPES[type].L / 2, null)) continue;
+      if (ctx.transit && tramNear(_p.x, _p.z, TYPES[type].L / 2 + 6)) continue;
       if (!initial && !hiddenAt(_p.x, _p.y || 0, _p.z, TYPES[type].L, _p.tx, _p.tz)) continue;
       const car = spawnAt(lane, s, type, lane.speed * rng.float(0.7, 0.95));
       car.far = true;
@@ -484,7 +538,12 @@ export function createTraffic(ctx, vs) {
       const px = f.x + Math.cos(ang) * rad, pz = f.z + Math.sin(ang) * rad;
       const cands = net.near(px, pz, 30).filter(([l]) => usable.has(l));
       if (!cands.length) continue;
-      const [lane, si] = cands[Math.floor(rng.next() * cands.length)];
+      let [lane, si] = cands[Math.floor(rng.next() * cands.length)];
+      // arterials carry most of the traffic: a boulevard / avenue lane near the pick usually wins
+      if (lane.type !== 'boulevard' && lane.type !== 'avenue' && rng.bool(0.7)) {
+        const art = cands.filter(([l]) => l.type === 'boulevard' || l.type === 'avenue');
+        if (art.length) [lane, si] = art[Math.floor(rng.next() * art.length)];
+      }
       let s = clamp(lane.cum[si - 1] + rng.float(0, lane.cum[si] - lane.cum[si - 1]), 4, lane.len - 4);
       const type = pickType(lane);
       const half = TYPES[type].L / 2;
@@ -524,6 +583,7 @@ export function createTraffic(ctx, vs) {
       // never right against the lens of a fixed camera (scripted views)
       if (lens.on && (lensFoot(_p.x, _p.z, half) || lensLine(_p.x, _p.z, half))) continue;
       if (clashAt(lane, half, v0)) continue;
+      if (ctx.transit && tramNear(_p.x, _p.z, half + 6)) continue;
       if (keepOut.size && (pathBlocked(lane) || inKeepOut(_p.x, _p.z, half + 2))) continue;
       if (vs.parkedNear && vs.parkedNear(_p.x, _p.z, 3.0)) continue;
       if (!near) {
@@ -717,6 +777,40 @@ export function createTraffic(ctx, vs) {
         }
       }
     }
+    // trams: a body section in the corridor ahead is a leader (moving along our way: follow it; across
+    // it: wait); a crossing a tram is on, or due at within 8 s, holds us short of the box (a car
+    // already on the crossing drives on off it; one too close to stop for a tram still 8 s out goes)
+    if (tramBoxes.length || tramHolds.length) {
+      const hx = -Math.sin(car.yaw), hz = -Math.cos(car.yaw);
+      for (const B of tramBoxes) {
+        const dx0 = B.x - car.x, dz0 = B.z - car.z, Rr = look + half + B.hl + 4;
+        if (dx0 * dx0 + dz0 * dz0 > Rr * Rr) continue;
+        for (let k = 0; k < nPts; k += 3) {
+          if (!inObb(B, pts[k], pts[k + 1], 0.8, hw + 0.4)) continue;
+          const g = pts[k + 2] - half - 1.5;
+          if (g < gap) {
+            gap = Math.max(0.01, g);
+            vLead = Math.max(0, B.v * (B.fx * hx + B.fz * hz));
+          }
+          break;
+        }
+      }
+      for (const C of tramHolds) {
+        const dx0 = C.x - car.x, dz0 = C.z - car.z, Rr = look + half + C.hl + C.hw + 4;
+        if (dx0 * dx0 + dz0 * dz0 > Rr * Rr) continue;
+        if (inObb(C, car.x, car.z, 0.5, 0.5) || (nPts && inObb(C, pts[0], pts[1], 0.3, 0.3))) continue;
+        for (let k = 0; k < nPts; k += 3) {
+          if (!inObb(C, pts[k], pts[k + 1], 1.0, 1.2)) continue;
+          const g = pts[k + 2] - half - 1.25;
+          const canStop = g > (car.v * car.v) / (2 * 5.5);
+          if ((C.occupied || canStop) && g < gap) {
+            gap = Math.max(0.01, g);
+            vLead = 0;
+          }
+          break;
+        }
+      }
+    }
     // IDM
     const a = car.idmA ?? 2.2, b = 3.2, s0 = car.idmS0 ?? 2.2, Th = car.idmT ?? 1.25;
     const v = car.v;
@@ -758,10 +852,16 @@ export function createTraffic(ctx, vs) {
     const el = ctx.sky ? ctx.sky.sunElevation : 45;
     const w = ctx.weather;
     const dull = w && w.current && w.current !== 'clear' ? 1 : 0;
-    const share = 0.24 + dull * 0.4 + (el < 22 ? 0.18 : 0);
+    // by day only a few drivers run dipped headlamps (more in dull weather and low sun); the rest show
+    // their daytime running lamps
+    const share = 0.07 + dull * 0.35 + (el < 12 ? 0.15 : 0);
     const head = el < (car.lampEl ?? 5) || (w?.wetness || 0) > 0.6 || (car.dayLamp ?? 1) < share ? 1 : 0;
     // brake lamps: on the pedal while slowing, and held while stopped or creeping in a queue
-    const brake = car.acc < -0.45 || car.v < 1.2 ? 1 : 0;
+    // a few drivers ease off the pedal (parking brake) once they have sat at a light for a while
+    if (car.v > 0.15) car.stopAt = -1;
+    else if (!(car.stopAt >= 0)) car.stopAt = time;
+    const eased = car.v <= 0.15 && car.stopAt >= 0 && time - car.stopAt > 1.2 && ((car.dayLamp ?? 0.5) * 9.73) % 1 < 0.45;
+    const brake = car.acc < -0.45 || (car.v < 1.2 && !eased) ? 0.7 + (((car.dayLamp ?? 0.5) * 7.31) % 1) * 0.55 : 0;
     const blinkOn = (time * 1.6 + car.blink) % 1 < 0.5;
     const ind = car.indicator && blinkOn ? car.indicator : 0;
     let misc = 0;
@@ -770,6 +870,8 @@ export function createTraffic(ctx, vs) {
       misc |= ph < 0.5 ? 2 : 4;
     }
     if (car.sign) misc |= 8;
+    // auto lamps: a share of the cars without headlamps on run their tail lamps with the DRL
+    if (!head && (car.dayLamp ?? 1) < share + 0.26) misc |= 64;
     car.light[0] = head;
     car.light[1] = brake;
     car.light[2] = ind;
@@ -793,6 +895,8 @@ export function createTraffic(ctx, vs) {
      * routes avoid it (a junction whose every exit crosses it becomes a stop line), cars stop short of
      * it, and cars caught inside a new zone drive out or are recycled once unseen. Returns remove().
      */
+    /** On a tram reservation or within `margin` m of a tram (false while there are no trams). */
+    tramNear: (x, z, margin, pad) => tramNear(x, z, margin, pad),
     addKeepOut({ x, z, r }) {
       const k = { x, z, r };
       keepOut.add(k);
@@ -806,6 +910,18 @@ export function createTraffic(ctx, vs) {
     clearKeepOuts() {
       keepOut.clear();
       blockedPath.clear();
+    },
+    /**
+     * Recycle traffic overlapping a spawn pose and, for a rolling start, the cars in its path for
+     * `ahead` metres, so a car placed by a view or mission never starts inside or right behind another.
+     */
+    clearAround(x, z, heading = 0, L = 5, ahead = 0) {
+      const fx = -Math.sin(heading), fz = -Math.cos(heading);
+      for (const c of [...cars]) {
+        const dx = c.x - x, dz = c.z - z;
+        const lon = dx * fx + dz * fz, lat = Math.abs(dx * fz - dz * fx);
+        if (Math.hypot(dx, dz) < (L + c.spec.L) / 2 + 3 || (lon > 0 && lon < ahead && lat < 2.6)) despawn(c, 'spawn');
+      }
     },
     /** Remove a traffic car from AI control (player takes it / it is wrecked). */
     release(car) {
@@ -829,6 +945,7 @@ export function createTraffic(ctx, vs) {
     update(dt) {
       if (!net.lanes.length) return;
       time += dt;
+      refreshTrams();
       target = densityOverride ?? Math.round((ctx.quality.settings.trafficCount ?? 30) * DENSITY);
       // the subject itself (not the camera rig's lagging focus) so a teleport repopulates in the same
       // frame the new location first renders

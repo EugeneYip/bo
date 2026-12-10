@@ -137,7 +137,8 @@ export const VIEWS = {
   // 3 m up the kerb from the meters / bike racks so no post stands behind the hood; tight to the kerb
   // kerb edge is straight at z 148.0 here: kerb-side tyres sit 0.13 m off it, car parallel
   // classic 3/4 front from the sidewalk: the kerb runs through the foreground parallel to the car
-  car_closeup: { vehicle: { x: -305, z: 146.97, heading: -1.5708, model: 'sedan' }, camera: { pos: [-300.55, 1.08, 150.05], target: [-304.75, 0.62, 146.97], fov: 40 }, time: 17.2 },
+  // parked in the Charles Street parking lane along the Public Garden (Boylston has no kerb parking)
+  car_closeup: { vehicle: { x: -164.3, z: 84, heading: 3.1416, model: 'sedan' }, camera: { pos: [-168.0, 1.08, 88.45], target: [-164.55, 0.62, 84.25], fov: 40 }, time: 17.2 },
   traffic_boylston: { camera: { pos: [-560, 1.55, 140.0], target: [-470, 0.9, 141.2], fov: 55 }, time: 16.4 },
   traffic_dusk: { camera: { pos: [-560, 1.55, 140.0], target: [-470, 0.9, 141.2], fov: 55 }, time: 18.25 },
   duck_boat: { vehicle: { x: -820, z: -300, heading: 1.2, model: 'duck' }, camera: { pos: [-825.9, 3.0, -309.8], target: [-821.5, 1.3, -300.5], fov: 50 }, time: 16.8 },
@@ -200,6 +201,18 @@ export const VIEWS = {
   geo_zakim_north: { camera: { pos: [85, 1.6, -990], target: [190, 6, -850], fov: 60 }, time: 16.0 },
   geo_zakim_aerial: { camera: { pos: [520, 300, -560], target: [170, 0, -640], fov: 60 }, time: 15.5 },
   // [/geodata]
+  // [transit] views (surface Green Line, E branch on Huntington Ave; staged trains via view.transit;
+  // transit.cam re-places the camera relative to a stop mark / the portal on whatever alignment the
+  // line is laid, the fixed camera is the fallback; transit.layout { cam, trains } replaces both on
+  // the layout alignment, which runs south-west from the Columbus Ave portal: its shots look back
+  // north-east, sun behind)
+  transit_huntington: { camera: { pos: [-999.1, 1.7, 314.5], target: [-1030, 1.8, 312.7], fov: 60 }, time: 16.2, transit: { cam: { line: 'E', route: 'in', stop: 'Northeastern', eye: [7.96, 11.9, 1.62], look: [-22.06, 1.2, 1.7], fov: 60 }, trains: [{ line: 'E', route: 'in', stop: 'Northeastern', state: 'dwell', t: 7 }], layout: { cam: { line: 'E', route: 'out', stop: 'Northeastern', eye: [9, 3.9, 1.65], look: [-22, 1.5, 2.3], fov: 62 }, trains: [{ line: 'E', route: 'out', stop: 'Northeastern', state: 'dwell', t: 7 }, { line: 'E', route: 'in', stop: 'Northeastern', state: 'dwell', t: 4 }] } } },
+  transit_closeup: { camera: { pos: [-997.5, 1.6, 310.2], target: [-1006.2, 1.9, 309.7], fov: 50 }, time: 17.4, transit: { cam: { line: 'E', route: 'in', stop: 'Northeastern', eye: [7.2, 3.4, 1.62], look: [-0.6, 1.35, 1.95], fov: 50 }, trains: [{ line: 'E', route: 'in', stop: 'Northeastern', state: 'dwell', t: 2 }], layout: { cam: { line: 'E', route: 'out', stop: 'Northeastern', eye: [-0.5, 5.0, 1.62], look: [-18, 2.0, 1.95], fov: 50 }, trains: [{ line: 'E', route: 'out', stop: 'Northeastern', before: 13, v: 3 }] } } },
+  transit_wire: { camera: { pos: [-1014.4, 1.6, 299.0], target: [-957.4, 5.5, 298.9], fov: 60 }, time: 16.2, transit: { cam: { line: 'E', route: 'in', stop: 'Northeastern', eye: [-4.18, -10.55, 1.4], look: [51.84, 0, 5.5], fov: 60 }, trains: [{ line: 'E', route: 'in', stop: 'Northeastern', before: -31.9, v: 7 }], layout: { cam: { line: 'E', route: 'in', stop: 'Northeastern', eye: [-4.18, -7.2, 1.4], look: [51.84, 0, 5.5], fov: 60 } } } },
+  transit_portal: { camera: { pos: [-974.0, 4.6, 308.3], target: [-908.6, -3.2, 289.2], fov: 56 }, time: 16.2, transit: { cam: { line: 'E', route: 'out', mouth: 0, eye: [91.78, -6.13, 4.4], look: [23.97, 0.43, -3.2], fov: 56 }, trains: [{ line: 'E', route: 'out', mouth: 47.7, v: 5 }], layout: { cam: { line: 'E', route: 'out', mouth: 0, eye: [40, 9.5, 6.0], look: [0, 0, -3], fov: 56 }, trains: [{ line: 'E', route: 'out', mouth: 24, v: 5 }] } } },
+  transit_stop: { camera: { pos: [-1007.7, 2.12, 307.4], target: [-1037.3, 2.0, 314.0], fov: 60 }, time: 16.6, transit: { cam: { line: 'E', route: 'out', stop: 'Northeastern', eye: [-50.83, 1.04, 1.92], look: [-20.52, 0.09, 1.8], fov: 60 }, trains: [{ line: 'E', route: 'out', stop: 'Northeastern', state: 'dwell', t: 6 }], layout: { cam: { line: 'E', route: 'out', stop: 'Northeastern', eye: [0.5, 5.6, 1.65], look: [-36, 3.0, 1.4], fov: 58 }, trains: [{ line: 'E', route: 'out', stop: 'Northeastern', state: 'dwell', t: 6 }] } } },
+  transit_aerial: { camera: { pos: [-930, 48, 352], target: [-1015, 0, 303], fov: 55 }, time: 15.5, transit: { cam: { line: 'E', route: 'out', stop: 'Northeastern', eye: [-118.84, -57.28, 48], look: [-44.48, 6.73, -0.2], fov: 55 }, layout: { cam: { line: 'E', route: 'out', stop: 'Northeastern', eye: [60, 30, 26], look: [-5, -2, 0], fov: 55 }, trains: [{ line: 'E', route: 'out', stop: 'Northeastern', state: 'dwell', t: 7 }, { line: 'E', route: 'in', stop: 'Northeastern', state: 'dwell', t: 7 }] } } },
+  // [/transit]
 };
 
 export const DEFAULT_SHOT_VIEWS = ['spawn', 'newbury_shops', 'statehouse', 'downtown_skyline', 'drive_boylston', 'night_newbury'];
