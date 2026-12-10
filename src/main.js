@@ -43,6 +43,7 @@ import { createUI } from './ui/hud.js';
 import { createGameplay } from './game/index.js';
 // --- [/gameplay] ---
 // --- [transit] imports ---
+import { createTransit } from './transit/index.js';
 // --- [/transit] ---
 
 // Boot sequence. `ctx` is the shared game context passed to every system — see ARCHITECTURE.md.
@@ -140,6 +141,9 @@ async function boot() {
   // --- [/vehicles] ---
 
   // --- [transit] surface Green Line (light rail on street tracks) ---
+  progress(0.92, 'Stringing the trolley wire');
+  ctx.transit = createTransit(ctx);
+  ctx.engine.add(ctx.transit, 42);
   // --- [/transit] ---
 
   // --- [gameplay] missions, economy, collectibles, save, audio ---
