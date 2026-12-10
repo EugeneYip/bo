@@ -6,6 +6,9 @@ import { sashWall, belt, cupola } from './georgian.js';
 // tall white tower (square stage, open octagonal belfry, copper dome, arrow vane); long two-storey
 // wings with arched ground-floor windows under slate hipped roofs and dormers, and end pavilions.
 // Phase 2 (HBS): nominal footprint w 100 x d 36, local +z = Baker Lawn (towards the river).
+// Not placed until layout publishes the site. Test-rendered (uncommitted) at the brief anchor as
+// { id: 'bakerlibrary', name: 'Baker Library', pos: { x: -2118.6, z: -1268.1 }, rot: 2.88, footprint: { w: 100, d: 36 } };
+// re-fit pos / rot to the published lot and its front street before committing the entry.
 
 const POD = 1.0; // portico floor
 const CX = 14, CF = 6, CB = -14, CH = 16.5; // centre block

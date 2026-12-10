@@ -5,6 +5,9 @@ import * as THREE from 'three';
 // the top rim a continuous open colonnade of Doric columns under a plain entablature. Field
 // markings are plain white lines (no lettering or emblems). Phase 2 (athletics, west of
 // N Harvard St): nominal footprint w 108 x d 124, local +z = the open end, +x across the field.
+// Not placed until layout publishes the site. Test-rendered (uncommitted) at the brief anchor as
+// { id: 'harvardstadium', name: 'Harvard Stadium', pos: { x: -2302.9, z: -1345.9 }, rot: 2.4, footprint: { w: 108, d: 124 } };
+// re-fit pos / rot to the published lot and its front street before committing the entry.
 
 const RI = 27; // field edge (inner face of the stands)
 const DEPTH = 24.5; // stands depth
@@ -27,13 +30,11 @@ export default function build(b) {
   b.add(sweep(path, prof, true), 'hs_seat', { uv: 'box' });
   // the rim walkway behind the top row
   b.add(sweep(path, [[DEPTH, TOP], [DEPTH + 3.2, TOP]], true), 'hs_conc', { uv: 'box' });
-  // ends of the two arms (sections through the stands)
+  // ends of the two arms: the stepped section, one block per row (a triangulated outline of the
+  // staircase leaves zero-area triangles whose normals light up as hot spots)
   for (const s of [-1, 1]) {
-    const sh = new THREE.Shape();
-    sh.moveTo(0, 0);
-    for (const [o, y] of prof.slice(1)) sh.lineTo(s * o, y);
-    sh.lineTo(s * (DEPTH + 3.2), TOP).lineTo(s * (DEPTH + 3.2), 0).lineTo(0, 0);
-    b.extrude(sh, 0.4, 'hs_conc', { x: s * RI, z: ZE + 0.4 });
+    for (let i = 0; i < ROWS; i++) b.box(RUN, Y0 + i * RISE, 0.4, 'hs_conc', { x: s * (RI + (i + 0.5) * RUN), y0: 0, z: ZE + 0.2 });
+    b.box(3.2, TOP, 0.4, 'hs_conc', { x: s * (RI + DEPTH + 1.6), y0: 0, z: ZE + 0.2 });
   }
   outerArcade(b);
   colonnade(b);
@@ -114,7 +115,7 @@ function colonnade(b) {
     const len = Math.hypot(c.x - a.x, c.z - a.z);
     while (acc < len) {
       const t = acc / len;
-      b.colonnade(1, a.x + (c.x - a.x) * t, 0, a.z + (c.z - a.z) * t, y0, h, 0.38, 'hs_conc', { order: 'doric', fluted: false });
+      b.colonnade(1, a.x + (c.x - a.x) * t, 0, a.z + (c.z - a.z) * t, y0, h, 0.55, 'hs_conc', { order: 'doric', fluted: false });
       acc += 4.2;
     }
     acc -= len;

@@ -6,6 +6,9 @@ import { sashWall, belt, chimney, gambrel } from './georgian.js';
 // gables at the ends carrying paired chimneys, two doors on the Yard side with white surrounds.
 // Phase 2 (Harvard Yard): nominal footprint w 32 x d 16, local +z = the Yard side (the front
 // doors), +x along the hall. The builder draws no lawn or paths: the Yard ground is layout's.
+// Not placed until layout publishes the site. Test-rendered (uncommitted) at the brief anchor as
+// { id: 'masshall', name: 'Massachusetts Hall', pos: { x: -1822.5, z: -1699.8 }, rot: 1.31, footprint: { w: 32, d: 16 } };
+// re-fit pos / rot to the published lot and its front street before committing the entry.
 
 const W = 28, D = 11.6, H = 11.2; // eaves height
 const R1 = 1.5, H1 = 2.8, H2 = 1.6; // gambrel: lower slope run and rise, upper rise

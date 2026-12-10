@@ -7,6 +7,9 @@ import { belt, vane } from './georgian.js';
 // and a slender spire with a ball and an arrow vane. The nave has tall round-headed windows
 // between brick pilasters under a slate roof. Phase 2 (Harvard Yard): nominal footprint
 // w 28 x d 56, local +z = the portico (north, onto the Theatre), +x along the front.
+// Not placed until layout publishes the site. Test-rendered (uncommitted) at the brief anchor as
+// { id: 'memorialchurch', name: 'Memorial Church', pos: { x: -1717.8, z: -1700.8 }, rot: -0.401, footprint: { w: 28, d: 56 } };
+// re-fit pos / rot to the published lot and its front street before committing the entry.
 
 const W = 20, ZF = 14, ZB = -26, H = 14.3, RH = 5.0;
 const POD = 1.2; // portico floor

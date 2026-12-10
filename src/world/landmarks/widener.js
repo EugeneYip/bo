@@ -5,6 +5,9 @@ import * as THREE from 'three';
 // colonnade of twelve Corinthian columns under a flat entablature and attic (no pediment) at the
 // head of a wide, steep flight of steps. Phase 2 (Harvard Yard): nominal footprint w 64 x d 52,
 // local +z = the steps (south, onto the Theatre), +x along the front.
+// Not placed until layout publishes the site. Test-rendered (uncommitted) at the brief anchor as
+// { id: 'widener', name: 'Widener Library', pos: { x: -1752.4, z: -1619.1 }, rot: 2.741, footprint: { w: 64, d: 52 } };
+// re-fit pos / rot to the published lot and its front street before committing the entry.
 
 const X = 31, ZF = 17, ZB = -25.5, H = 21; // main cornice top
 const POD = 4.0; // landing / main floor
