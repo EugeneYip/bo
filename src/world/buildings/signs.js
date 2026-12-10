@@ -360,6 +360,16 @@ function drawAwning(g, x, y, S, kind) {
     g.fillStyle = c2;
     for (let i = 0; i < n; i++) if (i % 2) g.fillRect((i * S) / n, 0, S / n, S);
   }
+  // canvas is sewn from widths: faint seams, a sun-faded slope near the head rail and soiling
+  // toward the hem, so a solid awning never reads as one flat sheet of color
+  const slope = g.createLinearGradient(0, 0, 0, S * 0.75);
+  slope.addColorStop(0, 'rgba(255,248,235,0.1)');
+  slope.addColorStop(0.55, 'rgba(0,0,0,0)');
+  slope.addColorStop(1, 'rgba(20,14,8,0.16)');
+  g.fillStyle = slope;
+  g.fillRect(0, 0, S, S * 0.75);
+  g.fillStyle = 'rgba(0,0,0,0.13)';
+  for (let i = 1; i < 6; i++) g.fillRect(Math.round((i * S) / 6) - 1, 0, 2, S * 0.75);
   // valance band (bottom quarter of the cell maps to the vertical flap): hem line + scalloped edge
   g.fillStyle = 'rgba(0,0,0,0.18)';
   g.fillRect(0, S * 0.75, S, 2);

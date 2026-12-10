@@ -172,8 +172,9 @@ if (photoL) {
 }
 vec3 alb = texA.rgb;
 if (roughStone) {
-  // pull the scan's high-frequency contrast toward its own mean tone (dressed stone, not gravel)
-  vec3 mA = textureLod(uPhotoA, vec3(tUv, pl), 6.0).rgb;
+  // pull the scan's high-frequency contrast toward its own mean tone (dressed stone, not gravel);
+  // the mean comes from a mip coarse enough to hold no course banding (a 4.4 m tile in 4 x 4 texels)
+  vec3 mA = textureLod(uPhotoA, vec3(tUv, pl), 8.0).rgb;
   float sFar = smoothstep(0.004, 0.022, length(fwidth(vUvM)));
   alb = mix(mA, alb, vLayer < 1.5 ? mix(0.38, 0.1, sFar) : mix(0.24, 0.04, smoothstep(0.004, 0.02, length(fwidth(vUvM)))));
   // granite downtown is a light, silvery stone: lifted a little so a shaded canyon is not one dull grey
@@ -221,8 +222,8 @@ if (vLayer > 1.5 && vLayer < 2.5) {
   // granite: each course was cut from its own block, so course-to-course tone drifts and the 4.4 m
   // repeat of the scan never stacks into an obvious tile up a tall wall
   float cy = tUv.y * 9.0;
-  float cF = 1.0 - smoothstep(0.3, 0.8, fwidth(cy));
-  alb *= 1.0 + cF * (0.14 * bHash(vec2(floor(cy), bId * 53.0 + floor(vUvM.x / 4.4 + 0.5 * floor(cy)))) - 0.07);
+  float cF = 1.0 - smoothstep(0.12, 0.42, fwidth(cy));
+  alb *= 1.0 + cF * (0.08 * bHash(vec2(floor(cy), bId * 53.0 + floor(vUvM.x / 4.4 + 0.5 * floor(cy)))) - 0.04);
   // dressed blocks: head joints staggered course to course, and every block cut from its own stone
   // (grey, pinkish or buff, lighter or darker), so a granite wall never reads as one speckled sheet
   float row = floor(cy);
@@ -230,8 +231,8 @@ if (vLayer > 1.5 && vLayer < 2.5) {
   float bx = vUvM.x / bw + bHash(vec2(row, bId * 29.0));
   float bt = bHash(vec2(floor(bx), row) + bId * 41.0), bt2 = bHash(vec2(floor(bx), row + 0.5) + bId * 43.0);
   float fxB = max(fwidth(bx), 1e-4);
-  float blockF = cF * (1.0 - smoothstep(0.2, 0.6, fxB));
-  vec3 stoneT = mix(vec3(0.9, 0.92, 0.96), bt2 < 0.5 ? vec3(1.1, 1.01, 0.97) : vec3(1.06, 1.03, 0.94), bt) * (0.88 + 0.24 * bt2);
+  float blockF = cF * (1.0 - smoothstep(0.12, 0.4, fxB));
+  vec3 stoneT = mix(vec3(0.9, 0.92, 0.96), bt2 < 0.5 ? vec3(1.1, 1.01, 0.97) : vec3(1.06, 1.03, 0.94), bt) * (0.93 + 0.14 * bt2);
   alb *= mix(vec3(1.0), stoneT, blockF);
   float dxB = min(fract(bx), 1.0 - fract(bx));
   float jxB = 0.012 / bw;
@@ -382,7 +383,7 @@ roughnessFactor = mix(roughnessFactor, 0.14, uWet * 0.85);`,
   // (and past a few metres the scan's grain in that AO settles to its mean: it was the speckle that
   // read as static on granite and limestone fronts from across the street)
   float sAO = texA.a;
-  if (vLayer > 0.5 && vLayer < 2.5) sAO = mix(1.0, mix(texA.a, textureLod(uPhotoA, vec3(tUv, pl), 6.0).a, smoothstep(0.003, 0.015, length(fwidth(vUvM)))), 0.3);
+  if (vLayer > 0.5 && vLayer < 2.5) sAO = mix(1.0, mix(texA.a, textureLod(uPhotoA, vec3(tUv, pl), 8.0).a, smoothstep(0.003, 0.015, length(fwidth(vUvM)))), 0.3);
   float bAO = sAO * vMatP.z;
   // contact occlusion where facades meet the sidewalk
   float contact = mix(0.36, 1.0, smoothstep(0.04, 1.0, vWPos.y));
@@ -468,6 +469,12 @@ vec3 wallPalette(float t) {
   if (t < 0.84) return vec3(0.22, 0.26, 0.40);
   if (t < 0.92) return vec3(0.86, 0.76, 0.48);
   return vec3(0.55, 0.22, 0.20);
+}
+// galleries and dealers: a warm white box on some, a deep painted feature wall (charcoal, oxblood,
+// teal, sage) on most, so the window reads as a lit room hung with work rather than a blank sheet
+vec3 galleryWall(vec2 sd) {
+  float gw = wh(sd + 19.0);
+  return gw < 0.3 ? vec3(0.66, 0.64, 0.6) : gw < 0.52 ? vec3(0.19, 0.2, 0.21) : gw < 0.72 ? vec3(0.34, 0.14, 0.12) : gw < 0.88 ? vec3(0.12, 0.24, 0.25) : vec3(0.36, 0.4, 0.31);
 }
 // shop interiors: 0 boutique, 1 cafe, 2 florist, 3 bakery, 4 gallery, 5 pharmacy, 6 bookshop,
 // 7 barber / salon, 8 bar, 9 empty, 10 optical, 11 grocery
@@ -638,12 +645,12 @@ vec3 shopWallC(vec2 w, float sv, vec3 base, vec2 sd) {
       }
     }
   } else if (sv < 4.5) {
-    // gallery: warm white walls hung close with large canvases, a dark skirting and a track-light
-    // rail, so the room reads as a gallery rather than a blank grey box
-    col = vec3(0.68, 0.66, 0.62);
-    float gp = 1.35;
+    // gallery: a white box or a painted feature wall hung close with large canvases, a dark skirting
+    // and a track-light rail, so the room reads as a gallery rather than a blank grey box
+    col = galleryWall(sd);
+    float gp = 1.15;
     float pi = floor(w.x / gp);
-    float pw = 0.34 + 0.26 * wh(vec2(pi, 2.0) + sd), ph = 0.32 + 0.34 * wh(vec2(pi, 4.0) + sd);
+    float pw = 0.3 + 0.2 * wh(vec2(pi, 2.0) + sd), ph = 0.32 + 0.34 * wh(vec2(pi, 4.0) + sd);
     vec2 pc = vec2(fract(w.x / gp) * gp - gp * 0.5, w.y - 1.5);
     // track lights throw a soft pool over each canvas
     col *= 0.86 + 0.26 * exp(-pc.x * pc.x * 2.2 - (w.y - 1.85) * (w.y - 1.85) * 1.6);
@@ -664,7 +671,8 @@ vec3 shopWallC(vec2 w, float sv, vec3 base, vec2 sd) {
       } else {
         pcol = mix(mix(c1, c2, smoothstep(0.35, 0.65, n)), c3 * 1.1, smoothstep(0.55, 0.75, wn(u * vec2(13.0, 9.0) + pi * 5.0)));
       }
-      col = (abs(pc.x) > pw - 0.035 || abs(pc.y) > ph - 0.035) ? vec3(0.08) : pcol;
+      // black or gilt frames (gilt reads against a dark feature wall)
+      col = (abs(pc.x) > pw - 0.035 || abs(pc.y) > ph - 0.035) ? (wh(vec2(pi, 18.0) + sd) < 0.4 ? vec3(0.52, 0.4, 0.2) : vec3(0.08)) : pcol;
     }
     if (w.y < 0.1) col = vec3(0.16, 0.15, 0.14);
     if (abs(w.y - 2.55) < 0.025) col = vec3(0.12);
@@ -885,8 +893,9 @@ const WINDOW_FRAG_MAIN = /* glsl */ `
   // ---- surfaces ----
   vec3 wallC = wallPalette(q0);
   if (office) wallC = vec3(0.78, 0.78, 0.76);
-  // galleries and opticians are white boxes; pharmacies and grocers a duller grey-green behind the fixtures
-  if (shop) wallC = sv == 4.0 || sv == 10.0 ? vec3(0.82, 0.82, 0.8) : sv == 5.0 || sv > 10.5 ? vec3(0.62, 0.65, 0.62) : wallPalette(fract(seed * 0.37)) * 0.75 + 0.05;
+  // opticians are white boxes, galleries white or a painted feature wall; pharmacies and grocers a
+  // duller grey-green behind the fixtures
+  if (shop) wallC = sv == 4.0 ? galleryWall(sd) * 1.1 : sv == 10.0 ? vec3(0.82, 0.82, 0.8) :sv == 5.0 || sv > 10.5 ? vec3(0.62, 0.65, 0.62) : wallPalette(fract(seed * 0.37)) * 0.75 + 0.05;
   if (hall) wallC = q0 < 0.5 ? vec3(0.56, 0.5, 0.43) : vec3(0.36, 0.33, 0.3);
   vec3 col;
   float isCeil = 0.0;
@@ -1115,6 +1124,21 @@ const WINDOW_FRAG_MAIN = /* glsl */ `
           vec3 fruit = ft < 0.22 ? vec3(0.62, 0.08, 0.06) : ft < 0.42 ? vec3(0.85, 0.42, 0.05) : ft < 0.58 ? vec3(0.85, 0.75, 0.15) : ft < 0.78 ? vec3(0.3, 0.55, 0.12) : vec3(0.32, 0.1, 0.22);
           dc = fruit * mix(fr < 0.46 ? 0.75 + 0.6 * (0.46 - fr) : 0.3, 0.62, smoothstep(0.035, 0.1, bldShopFp));
           hitD = true;
+        }
+      } else if (sv == 4.0) { // gallery window: a canvas on a floor easel facing the street
+        float ei = floor(Q.x / 2.3 + q2), ex = (fract(Q.x / 2.3 + q2) - 0.5) * 2.3;
+        if (wh(vec2(ei, 21.0) + sd) < 0.75) {
+          float cw = 0.34 + 0.14 * wh(vec2(ei, 22.0) + sd), ch = 0.3 + 0.16 * wh(vec2(ei, 24.0) + sd), cy = 1.08 + ch;
+          vec2 u = vec2(ex / cw, (Q.y - cy) / ch);
+          if (abs(u.x) < 1.0 && abs(u.y) < 1.0) {
+            vec3 c1 = wallPalette(wh(vec2(ei, 25.0) + sd)), c2 = wallPalette(wh(vec2(ei, 26.0) + sd));
+            float n = wn(u * vec2(4.0, 3.0) + ei * 2.7);
+            bool frm = abs(u.x) > 1.0 - 0.05 / cw || abs(u.y) > 1.0 - 0.05 / ch;
+            dc = frm ? vec3(0.06) : mix(c1, c2 * 0.7, smoothstep(0.35, 0.65, u.y * 0.5 + 0.5 + 0.25 * (n - 0.5))) * (0.8 + 0.35 * n);
+            hitD = true;
+          } else if (abs(ex) < 0.025 && Q.y < cy + ch + 0.22) { dc = vec3(0.3, 0.2, 0.12); hitD = true; } // mast
+          else if (Q.y > 1.0 && Q.y < 1.08 && abs(ex) < cw * 0.9) { dc = vec3(0.3, 0.2, 0.12); hitD = true; } // ledge
+          else if (Q.y < 1.08 && abs(abs(ex) - (1.08 - Q.y) * 0.3) < 0.022) { dc = vec3(0.26, 0.18, 0.1); hitD = true; } // splayed legs
         }
       } else if (sv == 1.0) { // pastry counter end with a cake stand
         float cx = fract(Q.x / 2.4) - 0.5;
