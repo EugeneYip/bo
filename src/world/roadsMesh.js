@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { offsetPolylineMiter, slicePolyline, locate, lerpAt, cumLengths, polyArea, pointInPoly, polyBounds } from './geom.js';
-import { curbHalf, sideWalkWidth, deckHeight, laneLayout, edgeFrame } from './roads.js';
+import { curbHalf, sideWalkWidth, deckHeight, laneLayout, edgeFrame, laneBand, tramBump, offsetVar } from './roads.js';
 import { TILE, DECAL } from './roadsConst.js';
 import { RNG, hash2 } from '../core/rng.js';
 
@@ -12,6 +12,11 @@ import { RNG, hash2 } from '../core/rng.js';
 export const CURB = 0.15;
 export const CROSSWALK_W = 3.2;
 export const CURB_TOP_W = 0.2, CURB_BEVEL = 0.02, GUTTER_W = 0.5;
+// tram reservation: the track bed sits just above the street between its curbs, so the rails run on
+// at grade through every junction; platforms stand at curb height, their edge 12 cm from a car body
+export const TRAM_BED_Y = 0.04, TRAM_TRACK_OFF = 1.75, TRAM_PLATFORM_PIN = 0.35;
+// half the swept width of a car about its track centre (2.65 m car + margin): the open gap in the bed-end curbs
+export const TRAM_ENVELOPE = 1.35;
 const COLORED = new Set(['curb', 'gutter', 'wall', 'timber']);
 export const BRICK_DISTRICTS = new Set(['backbay', 'beaconhill', 'northend', 'charlestown', 'govcenter', 'downtown', 'theatre', 'southend']);
 
@@ -188,7 +193,7 @@ export function planCrosswalks(g) {
 
 /** Build all street geometry into the batcher. Returns extra data (ramps, curb lines, strips). */
 export function buildStreets(g, blocksData, bat, { districtAt, mats, quality }) {
-  const info = { strips: [], ramps: [], curbLines: [], drains: [] };
+  const info = { strips: [], ramps: [], curbLines: [], drains: [], tramways: [] };
   const parkProps = (blocksData.blocks || []).filter((b) => b.kind === 'park' || b.kind === 'garden').map((b) => b.prop);
   const parkBoxes = parkProps.map((pp) => polyBounds(pp));
   const inPark = (x, z) =>
@@ -533,6 +538,10 @@ export function buildStreets(g, blocksData, bat, { districtAt, mats, quality }) 
       for (let k = 1; k < prof.length; k++) addProfileFace(bb, c, cc, prof[k - 1][0], prof[k - 1][1], prof[k][0], prof[k][1]);
       continue;
     }
+    if (e.tram) {
+      tramReservation(bat, info, e, a0, a1);
+      continue;
+    }
     // raised grass mall with a central path and granite curbs, rounded noses at the ends
     const half = M / 2;
     const outline = [...offsetPolylineMiter(c, -half, 2)];
@@ -608,6 +617,18 @@ export function buildStreets(g, blocksData, bat, { districtAt, mats, quality }) 
     };
     if (e.markings !== 'none' && l1 - l0 > 1.5) {
       const line = (off, w, col, dash) => markLine(mb, e, off, w, l0, l1, col, dash);
+      // on a tram street with platforms the lane lines swing out with the lanes: an offset given as
+      // magnitude m on the plain band becomes the same share of the pushed-out band
+      const jog = e.tramStops && e.tramStops.length && !e.oneway;
+      const band = (o) => {
+        if (!jog) return o;
+        const side = o >= 0 ? 1 : -1, b0 = laneBand(e, side, null);
+        const frac = (Math.abs(o) - b0.inner) / (b0.outer - b0.inner);
+        return (sv) => {
+          const b = laneBand(e, side, sv);
+          return side * (b.inner + (b.outer - b.inner) * frac);
+        };
+      };
       if (!e.oneway && M === 0) {
         line(0.13, 0.11, Y);
         line(-0.13, 0.11, Y);
@@ -643,20 +664,20 @@ export function buildStreets(g, blocksData, bat, { districtAt, mats, quality }) 
         if (e.type === 'street' && lay.park) {
           const eo = M / 2 + per * lay.laneW + 0.1;
           if (eo < hw - 1.6) {
-            line(eo, 0.1, W);
-            line(-eo, 0.1, W);
-            parkTicks(e, eo, hw, l0, l1, W);
+            line(band(eo), 0.1, W);
+            line(band(-eo), 0.1, W);
+            if (!jog) parkTicks(e, eo, hw, l0, l1, W);
           }
         }
         for (let k = 1; k < per; k++) {
-          line(M / 2 + lay.laneW * k, 0.14, W, [3, 6]);
-          line(-(M / 2 + lay.laneW * k), 0.14, W, [3, 6]);
+          line(band(M / 2 + lay.laneW * k), 0.14, W, [3, 6]);
+          line(band(-(M / 2 + lay.laneW * k)), 0.14, W, [3, 6]);
         }
         if (e.type === 'avenue' || e.type === 'highway' || e.type === 'boulevard' || e.type === 'bridge') {
           const eo = M / 2 + per * lay.laneW + 0.15;
           if (eo < hw - 0.2) {
-            line(eo, 0.12, W);
-            line(-eo, 0.12, W);
+            line(band(eo), 0.12, W);
+            line(band(-eo), 0.12, W);
           }
         }
       }
@@ -884,7 +905,210 @@ export function buildStreets(g, blocksData, bat, { districtAt, mats, quality }) 
       decalRect(bat.get('decal:under', n.x, n.z, 'decal'), f0, nr.float(-rad, rad) * 0.45, nr.float(-rad, rad) * 0.45, nr.float(1.2, 3.2) * (nr.bool() ? 1 : -1), nr.float(2.5, 6), fresh ? (nr.bool() ? DECAL.patch : DECAL.patch3) : DECAL.patch2, [t, t, t * 0.98, 0.95], 1, nr.float(0, 3.14));
     }
   }
+  info.tramways = buildTramways(g);
   return info;
+}
+
+/** Polyline with extra points so no segment is longer than `step` (originals kept). */
+function resample2(pts, step) {
+  const out = [pts[0]];
+  for (let i = 1; i < pts.length; i++) {
+    const a = pts[i - 1], b = pts[i];
+    const k = Math.max(1, Math.ceil(Math.hypot(b.x - a.x, b.z - a.z) / step));
+    for (let j = 1; j <= k; j++) out.push({ x: a.x + ((b.x - a.x) * j) / k, z: a.z + ((b.z - a.z) * j) / k });
+  }
+  return out;
+}
+
+/**
+ * Tram reservation between a0 and a1 along e: granite curbs round a ballast bed just above the
+ * street, rounded noses at the crosswalks, and a concrete platform (tactile edge) beside each far-side
+ * station stop, where the outline bulges out over the swung-out lanes.
+ */
+function tramReservation(bat, info, e, a0, a1) {
+  const c = resample2(slicePolyline(e.pts, e.cum, a0, a1), 2);
+  const cc = cumLengths(c);
+  const mid = c[Math.floor(c.length / 2)];
+  const half = e.median / 2;
+  const N = offsetPolylineMiter(c, 1, 2).map((q, i) => ({ x: q.x - c[i].x, z: q.z - c[i].z }));
+  const hl = c.map((_, i) => half + tramBump(e, -1, a0 + cc[i])), hr = c.map((_, i) => half + tramBump(e, 1, a0 + cc[i]));
+  const at = (i, o) => ({ x: c[i].x + N[i].x * o, z: c[i].z + N[i].z * o });
+  const L = c.map((_, i) => at(i, -hl[i])), R = c.map((_, i) => at(i, hr[i]));
+  // blunt rounded nose (half-ellipse, 1.6 m deep so it stays clear of the crosswalk) across the end at
+  // point i, from lateral offset `from` to `to` (signed, + = right of the edge direction): its points
+  // between angles a and b (0 = the `from` side, PI = the `to` side)
+  const arc = (i, fwd, from, to, a, b, k = 4) => {
+    const j = fwd > 0 ? Math.max(0, i - 1) : Math.min(c.length - 1, i + 1);
+    const dx = c[i].x - c[j].x, dz = c[i].z - c[j].z, l = Math.hypot(dx, dz) || 1;
+    const cen = (from + to) / 2, rl = (to - from) / 2, rf = Math.min(Math.abs(rl), 1.6);
+    const pts = [];
+    for (let q = 0; q <= k; q++) {
+      const ang = a + ((b - a) * q) / k, la = cen - rl * Math.cos(ang), f = rf * Math.sin(ang);
+      pts.push({ x: c[i].x + N[i].x * la + (dx / l) * f, z: c[i].z + N[i].z * la + (dz / l) * f });
+    }
+    return pts;
+  };
+  const angAt = (from, to, target) => Math.acos(Math.max(-1, Math.min(1, ((from + to) / 2 - target) / ((to - from) / 2))));
+  const n = c.length - 1;
+  const fN = -hl[n], tN = hr[n], f0 = hr[0], t0 = -hl[0];
+  const ring = [...L, ...arc(n, 1, fN, tN, Math.PI / 8, (7 * Math.PI) / 8, 6), ...R.slice().reverse(), ...arc(0, -1, f0, t0, Math.PI / 8, (7 * Math.PI) / 8, 6)];
+  const facing = polyArea(ring) < 0 ? -1 : 1;
+  const cb = bat.get('curb', mid.x, mid.z), gb = bat.get('gutter', mid.x, mid.z), bb = bat.get('ballast', mid.x, mid.z);
+  // the ballast bed fills the whole outline (the curbs stand on its rim)
+  addPoly(bb, ring, null, TRAM_BED_Y, (x, z) => [x / 2.4, z / 2.4]);
+  // The rails leave the reservation through its ends and cross the junction at grade, so each nose is
+  // open across the track envelope (both tracks plus the car body): the curb runs as two pieces, one per
+  // side, each ending in a short return stub at the nose. A median too narrow for stubs has none.
+  const gap = TRAM_TRACK_OFF + TRAM_ENVELOPE;
+  const stubs = Math.min(hl[0], hr[0], hl[n], hr[n]) - gap >= 0.4;
+  const leftEnd = arc(n, 1, fN, tN, 0, angAt(fN, tN, -gap)).slice(1), rightEnd = arc(n, 1, fN, tN, angAt(fN, tN, gap), Math.PI).slice(0, -1);
+  const rightStart = arc(0, -1, f0, t0, 0, angAt(f0, t0, gap)).slice(1), leftStart = arc(0, -1, f0, t0, angAt(f0, t0, -gap), Math.PI).slice(0, -1);
+  const pieces = stubs
+    ? [
+        [...leftStart, ...L, ...leftEnd],
+        [...rightEnd, ...R.slice().reverse(), ...rightStart],
+      ]
+    : [L, R.slice().reverse()];
+  for (const pc of pieces) {
+    if (pc.length < 2) continue;
+    const inner = offsetPolylineMiter(pc, -facing * CURB_TOP_W, 2);
+    curbProfile(cb, pc, pc.map(() => CURB), inner, pc.map(() => CURB), facing);
+    gutterStrip(gb, pc, facing);
+    // inner face of the curb, down to the track bed
+    addWall(cb, inner, CURB, TRAM_BED_Y - 0.01, -facing, 1 / TILE.curb, 1 / 0.9);
+    // end faces of the curb where it stops at the track gap
+    for (const [o, q, toward] of [
+      [pc[0], inner[0], pc[1]],
+      [pc[pc.length - 1], inner[inner.length - 1], pc[pc.length - 2]],
+    ]) {
+      const dx = q.x - o.x, dz = q.z - o.z;
+      const side = -dz * (o.x - toward.x) + dx * (o.z - toward.z) >= 0 ? 1 : -1;
+      addWall(cb, [o, q], CURB, TRAM_BED_Y - 0.01, side, 1 / TILE.curb, 1 / 0.9);
+    }
+    info.curbLines.push(pc);
+  }
+  // the bed's 4 cm lip down to the street across each open nose
+  const lips = stubs
+    ? [arc(n, 1, fN, tN, angAt(fN, tN, -gap), angAt(fN, tN, gap), 6), arc(0, -1, f0, t0, angAt(f0, t0, gap), angAt(f0, t0, -gap), 6)]
+    : [arc(n, 1, fN, tN, 0, Math.PI, 8), arc(0, -1, f0, t0, 0, Math.PI, 8)];
+  for (const lip of lips) addWall(bb, lip, TRAM_BED_Y, -0.01, facing, 1 / 2.4, 1 / 2.4);
+  e.tramBed = [a0, a1];
+  // platforms: concrete at curb height from 35 cm outside the curb line of the plain reservation out
+  // to the bulged curb, with a tactile strip along the track edge
+  const pin = half - CURB_TOP_W - TRAM_PLATFORM_PIN;
+  for (const t of e.tramStops || []) {
+    const sg = t.side, hs = sg > 0 ? hr : hl;
+    const rows = [[], []], tac = [[], []], edgePts = [];
+    for (let i = 0; i < c.length; i++) {
+      const outer = hs[i] - CURB_TOP_W;
+      if (outer - pin < 1.2) continue;
+      const u = cc[i] / TILE.concrete;
+      const pi = at(i, sg * pin), po = at(i, sg * outer), pt = at(i, sg * (pin + 0.6));
+      rows[0].push({ ...pi, y: CURB, u, v: 0 });
+      rows[1].push({ ...po, y: CURB, u, v: (outer - pin) / TILE.concrete });
+      tac[0].push({ ...pi, y: CURB + 0.004, u: cc[i] / 0.6, v: 0 });
+      tac[1].push({ ...pt, y: CURB + 0.004, u: cc[i] / 0.6, v: 1 });
+      edgePts.push(pi);
+    }
+    if (rows[0].length < 3) continue;
+    const pm = rows[0][Math.floor(rows[0].length / 2)];
+    addRows(bat.get('concrete', pm.x, pm.z), rows);
+    addRows(bat.get('tactile', pm.x, pm.z), tac);
+    // track-side face of the platform, down to the bed
+    addWall(cb, edgePts, CURB, TRAM_BED_Y - 0.01, -sg, 1 / TILE.curb, 1 / 0.9);
+    // blunt ends
+    for (const k of [0, rows[0].length - 1]) addWall(cb, [rows[0][k], rows[1][k]], CURB, TRAM_BED_Y - 0.01, k ? sg : -sg, 1 / TILE.curb, 1 / 0.9);
+  }
+}
+
+/**
+ * Tram reservations chained along their road through junctions, for the transit system:
+ * [{ name, width, bedY, trackOffset, pts:[{x,y,z}], len, edges:[id], beds:[[s0, s1]], stops:[{ name,
+ *   s0, s1, side, dir, x, z, travel:{x,z}, face:{x,z}, inner, outer, height, edge, node }] }].
+ * s runs along the chain (pts); beds are the curbed stretches (the track crosses junctions at grade
+ * between them); side +1 = right of the chain direction; dir = direction of travel the platform serves
+ * (+1 along the chain; trams keep right, so dir = side); inner / outer = lateral extent of the full-width
+ * platform from the centreline; travel = unit travel direction served, face = from platform toward track.
+ * ends: [{ s, x, z, dir:{x,z}, kind }] for s = 0 and s = len, dir pointing out of the line, kind 'portal'
+ * (the line enters the subway there: cars appear / vanish inside the portal), 'hidden' (it runs on past
+ * the built map), 'terminus' (cars change ends) or 'open' (not authored); portal = the portal end or null.
+ * The bed-end curbs are open across the track envelope (TRAM_TRACK_OFF + TRAM_ENVELOPE either side of the
+ * centreline), so the rails run out of the reservation and over the junction at grade.
+ */
+function buildTramways(g) {
+  const used = new Set(), out = [];
+  const next = (nodeId, e) => {
+    const n = g.nodes[nodeId];
+    const cand = n.inc.map((it) => g.edges[it.edge]).filter((o) => o.tram && o !== e && o.tram === e.tram && !used.has(o.id));
+    return cand.length === 1 ? cand[0] : null;
+  };
+  for (const e0 of g.edges) {
+    if (!e0.tram || used.has(e0.id)) continue;
+    used.add(e0.id);
+    const chain = [{ e: e0, rev: false }];
+    for (let at = e0.b, cur = e0; ; ) {
+      const o = next(at, cur);
+      if (!o) break;
+      used.add(o.id);
+      const rev = o.b === at;
+      chain.push({ e: o, rev });
+      at = rev ? o.a : o.b;
+      cur = o;
+    }
+    for (let at = e0.a, cur = e0; ; ) {
+      const o = next(at, cur);
+      if (!o) break;
+      used.add(o.id);
+      const rev = o.a === at;
+      chain.unshift({ e: o, rev });
+      at = rev ? o.b : o.a;
+      cur = o;
+    }
+    const pts = [], stops = [], beds = [];
+    let sAcc = 0;
+    for (const { e, rev } of chain) {
+      const ep = rev ? e.pts.slice().reverse() : e.pts;
+      for (let i = pts.length ? 1 : 0; i < ep.length; i++) pts.push({ x: ep[i].x, y: TRAM_BED_Y, z: ep[i].z });
+      const half = e.median / 2;
+      for (const t of e.tramStops || []) {
+        // full-width stretch of the platform along the edge
+        const a = t.end === 'A' ? t.z0 + t.lead : t.z0, b = t.end === 'A' ? t.z1 : t.z1 - t.lead;
+        const sa = rev ? e.length - b : a, sb = rev ? e.length - a : b;
+        const sideC = rev ? -t.side : t.side;
+        const f = edgeFrame(e, (a + b) / 2);
+        const offMid = t.side * (half + t.platform / 2 - CURB_TOP_W - TRAM_PLATFORM_PIN / 2);
+        // travel direction served, and the platform's facing toward its track
+        const tx = (rev ? -f.tx : f.tx) * sideC, tz = (rev ? -f.tz : f.tz) * sideC;
+        stops.push({
+          name: t.name, s0: sAcc + sa, s1: sAcc + sb, side: sideC, dir: sideC,
+          x: f.x + f.nx * offMid, z: f.z + f.nz * offMid, travel: { x: tx, z: tz }, face: { x: tz, z: -tx },
+          inner: half - CURB_TOP_W - TRAM_PLATFORM_PIN, outer: half + t.platform - CURB_TOP_W, height: CURB, edge: e.id, node: t.node,
+        });
+      }
+      if (e.tramBed) beds.push(rev ? [sAcc + e.length - e.tramBed[1], sAcc + e.length - e.tramBed[0]] : [sAcc + e.tramBed[0], sAcc + e.tramBed[1]]);
+      sAcc += e.length;
+    }
+    stops.sort((p, q) => p.s0 - q.s0);
+    beds.sort((p, q) => p[0] - q[0]);
+    // what lies past each end: the authored end nearest each chain end (within 60 m), else 'open'
+    const P0 = pts[0], P1 = pts[pts.length - 1];
+    const outward = (a, b) => {
+      const l = Math.hypot(a.x - b.x, a.z - b.z) || 1;
+      return { x: (a.x - b.x) / l, z: (a.z - b.z) / l };
+    };
+    const ends = [
+      { s: 0, x: P0.x, z: P0.z, dir: outward(P0, pts[1]), kind: 'open' },
+      { s: sAcc, x: P1.x, z: P1.z, dir: outward(P1, pts[pts.length - 2]), kind: 'open' },
+    ];
+    for (const en of e0.tram.ends || []) {
+      const x = en.at[0], z = -en.at[1];
+      const d0 = Math.hypot(x - P0.x, z - P0.z), d1 = Math.hypot(x - P1.x, z - P1.z);
+      if (Math.min(d0, d1) <= 60) ends[d0 <= d1 ? 0 : 1].kind = en.kind;
+    }
+    const portal = ends.find((en) => en.kind === 'portal') || null;
+    out.push({ name: e0.name, width: e0.median, bedY: TRAM_BED_Y, trackOffset: TRAM_TRACK_OFF, pts, len: sAcc, edges: chain.map((k) => k.e.id), beds, stops, ends, portal });
+  }
+  return out;
 }
 
 /** Index runs [i0, i1, flag] of consecutive segments of `ss` sharing pred(segment midpoint). */
@@ -1118,6 +1342,7 @@ function gutterStrip(b, pts, facing, s) {
 
 /** Painted line along the edge between s0..s1 at lateral offset; dash = [on, off]. */
 function markLine(mb, e, off, w, s0, s1, col, dash) {
+  const varOff = typeof off === 'function';
   const pieces = [];
   if (dash) {
     const period = dash[0] + dash[1];
@@ -1130,9 +1355,10 @@ function markLine(mb, e, off, w, s0, s1, col, dash) {
   } else pieces.push([s0, s1]);
   const pad = 0.07;
   for (const [a, b] of pieces) {
-    const c = sliceE(e, a, b);
+    const c = varOff ? resample2(sliceE(e, a, b), 2) : sliceE(e, a, b);
     const cc = cumLengths(c);
-    const Lp = offsetPolylineMiter(c, off - w / 2 - pad, 2), Rp = offsetPolylineMiter(c, off + w / 2 + pad, 2);
+    const Lp = varOff ? offsetVar(c, a, (sv) => off(sv) - w / 2 - pad) : offsetPolylineMiter(c, off - w / 2 - pad, 2);
+    const Rp = varOff ? offsetVar(c, a, (sv) => off(sv) + w / 2 + pad) : offsetPolylineMiter(c, off + w / 2 + pad, 2);
     const mid = c[Math.floor(c.length / 2)];
     const bk = mb(mid.x, mid.z);
     const half = (b - a) / 2;
