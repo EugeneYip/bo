@@ -185,6 +185,8 @@ export function planCrosswalks(g) {
         cw = e.type === 'lane' ? 2.6 : n.signal && (e.type === 'avenue' || e.type === 'boulevard') ? 4.0 : CROSSWALK_W;
         // need sidewalks on both sides to land on
         if (sideWalkWidth(e, 1) < 1 || sideWalkWidth(e, -1) < 1) cw = 0;
+        // no crosswalk over a median closed to a right-in / right-out side road (roads.js)
+        if (e.median > 0 && n.inc.some((it) => g.edges[it.edge].rightInOut)) cw = 0;
       }
       e[`cw${end}`] = cw;
     }
