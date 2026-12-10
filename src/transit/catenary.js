@@ -122,7 +122,7 @@ export function buildCatenary(ctx, L, M, B) {
     g.cyl([f.x, base + 0.18, f.z], [f.x, base + 0.24, f.z], 0.2, 10); // base flange
     g.cyl([f.x, base + 0.24, f.z], [f.x, top, f.z], [0.11, 0.075], 12, false);
     g.cyl([f.x, top, f.z], [f.x, top + 0.12, f.z], [0.085, 0.02], 8); // finial
-    colliders.push({ c: { x: f.x, y: base + 1.5, z: f.z }, h: { x: 0.14, y: 1.5, z: 0.14 }, yaw: 0 });
+    colliders.push({ c: { x: f.x, y: base + 1.5, z: f.z }, h: { x: 0.14, y: 1.5, z: 0.14 }, yaw: 0, thin: true });
     return { f, top };
   };
 
@@ -196,7 +196,7 @@ export function buildCatenary(ctx, L, M, B) {
           mLat = side * (WALL_IN + WALL_OUT) / 2;
           g.color(paint).set('aMat', [0.5, 0.55, 0, 2]);
           g.cyl(at(s, mLat, parapetTop), at(s, mLat, yArm + 0.75), [0.08, 0.06], 10);
-          colliders.push({ c: { x: at(s, mLat, 0)[0], y: parapetTop + 1, z: at(s, mLat, 0)[2] }, h: { x: 0.1, y: 1, z: 0.1 }, yaw: 0 });
+          colliders.push({ c: { x: at(s, mLat, 0)[0], y: parapetTop + 1, z: at(s, mLat, 0)[2] }, h: { x: 0.1, y: 1, z: 0.1 }, yaw: 0, thin: true });
         } else {
           g.color(galv).set('aMat', [0.4, 0.85, 0, 2]);
           const p0 = at(s, mLat, yArm - 0.25), p1 = at(s, mLat, yArm + 0.7);

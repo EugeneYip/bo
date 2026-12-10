@@ -133,7 +133,7 @@ export function buildStops(ctx, L, M, B, signAtlas, lineIndex, nameIndex) {
         const m = pts[Math.floor(pts.length / 2)];
         const f = L.P((a + b) / 2, 0, {});
         const c0 = at(m.s, m.lat, 0);
-        colliders.push({ c: { x: c0[0], y: m.y + 0.55, z: c0[2] }, h: { x: 0.04, y: 0.55, z: (b - a) / 2 }, yaw: Math.atan2(f.tx, f.tz) });
+        colliders.push({ c: { x: c0[0], y: m.y + 0.55, z: c0[2] }, h: { x: 0.04, y: 0.55, z: (b - a) / 2 }, yaw: Math.atan2(f.tx, f.tz), thin: true });
       };
       if (pc.island) {
         for (const sgn of [-1, 1]) {
@@ -267,7 +267,7 @@ export function buildStops(ctx, L, M, B, signAtlas, lineIndex, nameIndex) {
           const l0 = dir < 0 ? la : lb, l1 = dir < 0 ? lb : la;
           B.signs.quadN(at(sF, l0, y0), at(sF, l1, y0), at(sF, l1, y1), at(sF, l0, y1), n, n, n, n, [[uvq[0], uvq[1]], [uvq[2], uvq[1]], [uvq[2], uvq[3]], [uvq[0], uvq[3]]]);
         }
-        colliders.push({ c: { x: at(sP, (la + lb) / 2, 0)[0], y: PY + 1.05, z: at(sP, (la + lb) / 2, 0)[2] }, h: { x: (lb - la) / 2 + 0.08, y: 1.0, z: 0.07 }, yaw: Math.atan2(f.tx, f.tz) });
+        colliders.push({ c: { x: at(sP, (la + lb) / 2, 0)[0], y: PY + 1.05, z: at(sP, (la + lb) / 2, 0)[2] }, h: { x: (lb - la) / 2 + 0.08, y: 1.0, z: 0.07 }, yaw: Math.atan2(f.tx, f.tz), thin: true });
       }
       // countdown display hanging under the roof, facing the track(s)
       {
@@ -294,7 +294,7 @@ export function buildStops(ctx, L, M, B, signAtlas, lineIndex, nameIndex) {
         }
       }
       const fc = L.P(sc, 0, {});
-      colliders.push({ c: { x: at(sc, spine, 0)[0], y: PY + 1.2, z: at(sc, spine, 0)[2] }, h: { x: 0.05, y: 1.1, z: SHELTER_L / 2 }, yaw: Math.atan2(fc.tx, fc.tz) });
+      colliders.push({ c: { x: at(sc, spine, 0)[0], y: PY + 1.2, z: at(sc, spine, 0)[2] }, h: { x: 0.05, y: 1.1, z: SHELTER_L / 2 }, yaw: Math.atan2(fc.tx, fc.tz), thin: true });
       // benches (perforated steel): island back-to-back either side of the screen; side: in front
       const benchSides = isl ? [-1, 1] : [sg > 0 ? -1 : 1];
       for (const bs of benchSides) {
@@ -360,7 +360,7 @@ export function buildStops(ctx, L, M, B, signAtlas, lineIndex, nameIndex) {
       const fr = [frameS(s - 0.05, 1), frameS(s + 0.05, 1)];
       sweep(B.cast, fr, () => [[lat - 0.36, PY + 2.26], [lat - 0.36, PY + 2.98], [lat + 0.36, PY + 2.98], [lat + 0.36, PY + 2.26]]);
       sweep(B.cast, fr, () => [[lat - 0.82, PY + 1.98], [lat - 0.82, PY + 2.22], [lat + 0.82, PY + 2.22], [lat + 0.82, PY + 1.98]]);
-      colliders.push({ c: { x: at(s, lat, 0)[0], y: PY + 1.5, z: at(s, lat, 0)[2] }, h: { x: 0.08, y: 1.5, z: 0.08 }, yaw: 0 });
+      colliders.push({ c: { x: at(s, lat, 0)[0], y: PY + 1.5, z: at(s, lat, 0)[2] }, h: { x: 0.08, y: 1.5, z: 0.08 }, yaw: 0, thin: true });
     }
     // validator at the entrance end
     {

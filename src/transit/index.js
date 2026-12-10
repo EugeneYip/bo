@@ -195,7 +195,10 @@ export function createTransit(ctx) {
     mk(B.signs, M.signs, 'signs', false);
     mk(B.glass, M.glass, 'glass', false);
     if (ctx.physics) {
-      for (const c of [...track.colliders, ...ocs.colliders, ...stops.colliders]) bodies.push(addStaticBox(ctx.physics, c.c, c.h, c.yaw, GROUP.STATIC));
+      // thin furniture (poles, posts, railings, shelter screens, panels) joins GROUP.PROP like the
+      // world's fixed street props: still solid to cars, player and peds, but camera / occlusion rays
+      // filtered to GROUP.STATIC see through it (a pole does not hide a car)
+      for (const c of [...track.colliders, ...ocs.colliders, ...stops.colliders]) bodies.push(addStaticBox(ctx.physics, c.c, c.h, c.yaw, c.thin ? GROUP.PROP : GROUP.STATIC));
       for (const t of stops.tris) bodies.push(addStaticTrimesh(ctx.physics, new Float32Array(t.p), new Uint32Array(t.idx), GROUP.STATIC));
     }
     // portal opening for the cut shader
