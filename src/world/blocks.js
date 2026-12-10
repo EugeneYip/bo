@@ -11,7 +11,7 @@
 //     district, style, floors, street, block, corner:boolean, edge, styleId }
 //   style = a style the building generator implements (buildings/lots.js WIDTHS); styleId = the district's
 //   own style id, which differs while the generator lacks it (STYLE_FALLBACK picks the stand-in).
-import { pointInPoly, polyArea, polyBounds, offsetPolylineMiter, slicePolyline, convexOverlap, polyAreaCentroid, dedupe, distToSegment, segIntersect, cumLengths } from './geom.js';
+import { pointInPoly, polyArea, polyBounds, offsetPolylineMiter, slicePolyline, convexOverlap, polyAreaCentroid, dedupe, distToSegment, segIntersect, cumLengths, closestOnPolyline } from './geom.js';
 import { curbHalf, sideWalkWidth } from './roads.js';
 import { RNG } from '../core/rng.js';
 import { WIDTHS as BUILT_STYLES } from './buildings/lots.js';
@@ -249,6 +249,7 @@ export function buildBlocks(g0, { districts, parks, water, landmarks }) {
   const inWater = (x, z) => wbb.some(({ poly, bb }) => x >= bb.minX && x <= bb.maxX && z >= bb.minZ && z <= bb.maxZ && pointInPoly(x, z, poly));
   const pbb = parks.map((p) => ({ p, bb: polyBounds(p.poly) }));
   const inParkBB = (x, z) => pbb.filter(({ bb }) => x >= bb.minX && x <= bb.maxX && z >= bb.minZ && z <= bb.maxZ).map(({ p }) => p);
+  const keep = campusKeepouts(districts, parks);
 
   for (const f of faces) {
     const { prop, curb } = faceOutlines(g, f);
@@ -307,9 +308,108 @@ export function buildBlocks(g0, { districts, parks, water, landmarks }) {
       blk.kind = 'island';
       continue;
     }
-    blk.lots = subdivide(g, blk, f, prop, d, districts, pbb, fps, bridgeEdges, inWater, lots);
+    blk.lots = subdivide(g, blk, f, prop, d, districts, pbb, fps, bridgeEdges, inWater, lots, keep);
+  }
+  // walled campuses (Harvard Yard, HBS): brick walls along the property line, open at the gates
+  for (const blk of blocks) {
+    if (blk.kind === 'outer' || blk.kind === 'water' || blk.kind === 'island' || !blk.district) continue;
+    const d = districts.find((q) => q.id === blk.district);
+    // only blocks really inside the campus (not ones that fall back to it as the nearest district)
+    if (d && d.wall && pointInPoly(blk.center.x, blk.center.z, d.poly)) blk.walls = wallRuns(g, blk, d.wall, keep);
   }
   return { blocks, lots, faces };
+}
+
+/**
+ * Walled campuses: gates (circles on the property line) and the footpaths of the parks inside the
+ * district (corridors). Lots keep clear of both, walls open at both.
+ * -> [{ a, b, r }] segments with a clearance radius (a gate is a zero-length segment).
+ */
+function campusKeepouts(districts, parks) {
+  const out = [];
+  for (const d of districts) {
+    if (!d.wall) continue;
+    const gw = d.wall.gateW ?? 5;
+    for (const q of d.wall.gates || []) out.push({ a: q, b: q, r: gw / 2, gate: true, district: d.id });
+    for (const p of parks) {
+      if (!p.paths || !p.poly.some((q) => pointInPoly(q.x, q.z, d.poly))) continue;
+      for (const path of p.paths) for (let i = 1; i < path.pts.length; i++) out.push({ a: path.pts[i - 1], b: path.pts[i], r: path.w / 2 + 0.8, district: d.id });
+    }
+  }
+  for (const k of out) k.bb = { minX: Math.min(k.a.x, k.b.x) - k.r, maxX: Math.max(k.a.x, k.b.x) + k.r, minZ: Math.min(k.a.z, k.b.z) - k.r, maxZ: Math.max(k.a.z, k.b.z) + k.r };
+  return out;
+}
+
+/** Distance from segment k (a-b) to polygon `poly` (0 when they touch or overlap). */
+function segPolyDist(k, poly) {
+  if (pointInPoly(k.a.x, k.a.z, poly) || pointInPoly(k.b.x, k.b.z, poly)) return 0;
+  let d = Infinity;
+  for (let i = 0; i < poly.length; i++) {
+    const p = poly[i], q = poly[(i + 1) % poly.length];
+    if (segIntersect(k.a, k.b, p, q)) return 0;
+    d = Math.min(d, distToSegment(p.x, p.z, k.a.x, k.a.z, k.b.x, k.b.z).d, distToSegment(k.a.x, k.a.z, p.x, p.z, q.x, q.z).d, distToSegment(k.b.x, k.b.z, p.x, p.z, q.x, q.z).d);
+  }
+  return d;
+}
+
+/**
+ * Wall runs along a block's property line: the stretches fronting the district's walled streets
+ * (all of them when spec.streets is absent), cut open at the gates and where a footpath leaves the
+ * block. -> [{ pts:[{x,z}], h, inward }] (inward: offset sign that points into the block)
+ */
+function wallRuns(g, blk, spec, keep) {
+  const ring = [...blk.prop, blk.prop[0]];
+  const streets = spec.streets ? new Set(spec.streets) : null;
+  const inward = polyArea(blk.prop) < 0 ? 1 : -1;
+  const hs = blk.halfEdges.map((h) => ({ e: g.edges[h.e], off: curbHalf(g.edges[h.e]) + sideWalkWidth(g.edges[h.e], h.dir) }));
+  // 1 m samples round the ring, each tagged wall / open
+  const S = [];
+  for (let i = 1; i < ring.length; i++) {
+    const a = ring[i - 1], b = ring[i];
+    const L = Math.hypot(b.x - a.x, b.z - a.z);
+    const n = Math.max(1, Math.ceil(L));
+    for (let k = 0; k < n; k++) S.push({ x: a.x + ((b.x - a.x) * k) / n, z: a.z + ((b.z - a.z) * k) / n });
+  }
+  for (const q of S) {
+    let best = null, err = Infinity;
+    for (const h of hs) {
+      const v = Math.abs(closestOnPolyline(h.e.pts, q.x, q.z).d - h.off);
+      if (v < err) {
+        err = v;
+        best = h.e;
+      }
+    }
+    q.on = !!best && err < 6 && (!streets || streets.has(best.name));
+    if (!q.on) continue;
+    for (const k of keep) {
+      if (q.x < k.bb.minX || q.x > k.bb.maxX || q.z < k.bb.minZ || q.z > k.bb.maxZ) continue;
+      if (distToSegment(q.x, q.z, k.a.x, k.a.z, k.b.x, k.b.z).d < k.r + 0.5) {
+        q.on = false;
+        break;
+      }
+    }
+  }
+  // runs of consecutive wall samples (the ring is closed: a run may wrap past the start)
+  const n = S.length;
+  const runs = [];
+  let start = S.findIndex((q) => !q.on);
+  if (start < 0) {
+    runs.push({ pts: [...S, S[0]], h: spec.h ?? 2.2, inward, closed: true });
+    return runs;
+  }
+  let cur = null;
+  for (let k = 1; k <= n; k++) {
+    const q = S[(start + k) % n];
+    if (q.on) {
+      if (!cur) cur = [];
+      cur.push(q);
+    } else if (cur) {
+      if (cur.length >= 3) runs.push({ pts: cur, h: spec.h ?? 2.2, inward });
+      cur = null;
+    }
+  }
+  if (cur && cur.length >= 3) runs.push({ pts: cur, h: spec.h ?? 2.2, inward });
+  return runs;
 }
 
 /** True when `poly` comes within the deck half-width + 6 m of any elevated bridge centerline. */
@@ -344,19 +444,28 @@ function underDeck(poly, bridgeEdges) {
   return false;
 }
 
-function subdivide(g, blk, f, prop, d0, districts, pbb, fps, bridgeEdges, inWater, lots) {
+function subdivide(g, blk, f, prop, d0, districts, pbb, fps, bridgeEdges, inWater, lots, keep = []) {
   const out = [];
   const rng = new RNG(`block-${Math.round(blk.center.x)}-${Math.round(blk.center.z)}`);
   // frontage order: wider/more important streets first so corner lots face them
   const rank = { boulevard: 5, avenue: 4, street: 3, lane: 2, bridge: 0, highway: 0 };
   const hs = [...f].filter((h) => {
     const e = g.edges[h.e];
-    return !e.bridge && e.type !== 'highway';
+    return !e.bridge && e.type !== 'highway' && !e.noLots;
   });
   hs.sort((a, b) => (rank[g.edges[b.e].type] || 0) - (rank[g.edges[a.e].type] || 0) || g.edges[b.e].length - g.edges[a.e].length);
   const blocked = (q) => {
     if (inWater(q.x, q.z)) return true;
     for (const { p, bb } of pbb) if (q.x >= bb.minX && q.x <= bb.maxX && q.z >= bb.minZ && q.z <= bb.maxZ && pointInPoly(q.x, q.z, p.poly)) return true;
+    return false;
+  };
+  // a park corner poking into the lot (its corners and centre can all be clear of a park's wedge)
+  const parkPoke = (poly) => {
+    const lb = polyBounds(poly);
+    for (const { p, bb } of pbb) {
+      if (bb.minX > lb.maxX || bb.maxX < lb.minX || bb.minZ > lb.maxZ || bb.maxZ < lb.minZ) continue;
+      if (p.poly.some((q) => q.x >= lb.minX && q.x <= lb.maxX && q.z >= lb.minZ && q.z <= lb.maxZ && pointInPoly(q.x, q.z, poly))) return true;
+    }
     return false;
   };
   for (const h of hs) {
@@ -415,8 +524,13 @@ function subdivide(g, blk, f, prop, d0, districts, pbb, fps, bridgeEdges, inWate
         const shrink = poly.map((p) => ({ x: p.x * 0.96 + (a.x + b.x + inx * dep) * 0.02, z: p.z * 0.96 + (a.z + b.z + inz * dep) * 0.02 }));
         if (!shrink.every((p) => pointInPoly(p.x, p.z, prop))) continue;
         const cx = (a.x + b.x) / 2 + inx * dep / 2, cz = (a.z + b.z) / 2 + inz * dep / 2;
-        if (blocked({ x: cx, z: cz }) || poly.some(blocked)) continue;
+        if (blocked({ x: cx, z: cz }) || poly.some(blocked) || parkPoke(poly)) continue;
         if (fps.some((fp) => convexOverlap(poly, fp.rect, 0.5))) continue;
+        // walled campuses: lots keep clear of the gates and of the footpaths running in from them
+        if (keep.length) {
+          const lb = polyBounds(poly);
+          if (keep.some((k) => k.bb.minX < lb.maxX && k.bb.maxX > lb.minX && k.bb.minZ < lb.maxZ && k.bb.maxZ > lb.minZ && segPolyDist(k, poly) < k.r)) continue;
+        }
         // keep a clear corridor under every elevated deck: the lot must not overlap the deck
         // footprint (plus margin) anywhere, not only at its corners
         if (underDeck(poly, bridgeEdges)) continue;

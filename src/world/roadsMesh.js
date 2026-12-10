@@ -843,14 +843,16 @@ export function buildStreets(g, blocksData, bat, { districtAt, mats, quality }) 
         decalRect(bat.get('decal:under', f.x, f.z, 'decal'), f, off, 0, w * (rng.bool() ? 1 : -1), l, cellP, [t, t, t * 0.98, rng.float(0.85, 1)], rng.bool() ? 1 : -1, rng.float(-0.03, 0.03));
       }
       // routed-and-sealed cracks: short transverse runs across part of a lane, or along a paving
-      // joint; thin and broken (the cell itself has gaps), never a continuous band across a lane
-      for (let s = s0 + rng.float(1, 6); s < s1; s += (narrow ? rng.float(4, 8) : city ? rng.float(7, 15) : rng.float(12, 26)) / dens) {
+      // joint beside a lane line (never down the middle of a lane); thin, faint and broken (the cell
+      // itself has gaps), sparse on the arterials, never a continuous band across a lane
+      const laneW = lay.laneW || 3.2;
+      for (let s = s0 + rng.float(1, 6); s < s1; s += (narrow ? rng.float(6, 11) : city ? rng.float(16, 32) : rng.float(22, 44)) / dens) {
         const f = edgeFrame(e, s);
         const trans = rng.bool(0.5);
-        const L = trans ? rng.float(1.1, 2.6) : rng.float(2, 4.5);
-        const off = trans ? onRoad(rng.float(-hwE, hwE), L / 2) : onRoad(rng.float(-hwE + 0.9, hwE - 0.9), 0.2);
-        const rot = trans ? Math.PI / 2 + rng.float(-0.3, 0.3) : rng.float(-0.05, 0.05);
-        decalRect(bat.get('decal:under', f.x, f.z, 'decal'), f, off, 0, 0.36 * (rng.bool() ? 1 : -1), L, rng.bool() ? DECAL.seal : DECAL.seal2, [1, 1, 1, rng.float(0.6, 0.85)], rng.bool() ? 1 : -1, rot);
+        const L = trans ? rng.float(1.1, 2.4) : rng.float(1.8, 3.6);
+        const off = trans ? onRoad(rng.float(-hwE, hwE), L / 2) : onRoad(rng.pick(lanesOff) + (rng.bool() ? 1 : -1) * (laneW / 2 - rng.float(0.15, 0.35)), 0.2);
+        const rot = trans ? Math.PI / 2 + rng.float(-0.3, 0.3) : rng.float(-0.04, 0.04);
+        decalRect(bat.get('decal:under', f.x, f.z, 'decal'), f, off, 0, rng.float(0.2, 0.26) * (rng.bool() ? 1 : -1), L, rng.bool() ? DECAL.seal : DECAL.seal2, [1, 1, 1, rng.float(0.3, 0.48)], rng.bool() ? 1 : -1, rot);
       }
       // service-connection cuts (water / gas laterals) in the last lane before each curb, clear of the
       // gutter pan; own stream, so adding them leaves every other decal where it was

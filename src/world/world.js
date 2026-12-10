@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { ROADS, ROAD_TYPES, DISTRICTS, PARKS, WATER, LANDMARKS, FREEDOM_TRAIL, RAMPS } from './mapdata.js';
+import { ROADS, ROAD_TYPES, DISTRICTS, PARKS, WATER, LANDMARKS, LANDMARK_SITES, FREEDOM_TRAIL, RAMPS, WORLD_BOUNDS } from './mapdata.js';
 import { pointInPoly, polyBounds, closestOnPolylineInto } from './geom.js';
 import { addStaticBox, addStaticTrimesh } from '../core/physics.js';
 import { buildRoadGraph, computeJunctions, assignSignals, buildLanes, signalState } from './roads.js';
@@ -12,6 +12,7 @@ import { buildBridges } from './roadsBridges.js';
 import { buildPedGraph, buildSlots, buildFreedomTrail } from './roadsPed.js';
 import { buildRaster, C_RAISED, C_WATER, C_POND, C_TRACK, F_BRIDGE, F_LOT, SURFACES, isApron } from './roadsRaster.js';
 import { FRONT_NEED, TOWER_STYLES } from './buildings/lots.js';
+import { planOutskirts, addOutskirtGeometry, buildOutskirtMasses } from './outskirts.js';
 
 // City layout: road graph -> junction geometry -> blocks & lots -> street surfaces, sidewalks,
 // curbs, markings, bridges, ground and water cut, pedestrian network, furniture slots.
@@ -38,7 +39,7 @@ const DISTRICT_TINT = {
   classic_commercial: 0xb3a58f, skyscraper: 0x7f8c99, civic: 0xa39a8c, tenement: 0x8f5440, glass_modern: 0x86a0b5, campus: 0xc2b8a3,
 };
 
-const COLLIDE_MATS = new Set(['brick', 'concrete', 'grass', 'yard', 'plaza', 'parking', 'path', 'ballast', 'curb', 'barrier', 'wall', 'bridgeConcrete']);
+const COLLIDE_MATS = new Set(['brick', 'concrete', 'grass', 'yard', 'plaza', 'parking', 'path', 'ballast', 'curb', 'barrier', 'wall', 'bridgeConcrete', 'campusWall']);
 
 const tick = () => new Promise((r) => setTimeout(r, 0));
 
@@ -55,7 +56,11 @@ export async function buildWorld(ctx, onProgress = () => {}) {
   buildLanes(g);
   planCrosswalks(g);
   for (const n of g.nodes) if (n.signal) n.signal.phase = n.signal.offset; // phase offset (s) for consumers
-  const { blocks, lots } = buildBlocks(g, { districts: DISTRICTS, parks: PARKS, water: WATER, landmarks: LANDMARKS });
+  // reserved landmark sites (layout) count as footprints until the landmarks agent lists them itself
+  const sites = LANDMARK_SITES.filter((q) => !LANDMARKS.some((l) => l.id === q.id));
+  const { blocks, lots } = buildBlocks(g, { districts: DISTRICTS, parks: PARKS, water: WATER, landmarks: [...LANDMARKS, ...sites] });
+  // the world-edge band (outskirts.js): low-detail fabric on all the land round the built map
+  const outskirts = planOutskirts({ g, blocks, parks: PARKS, water: WATER, landmarks: [...LANDMARKS, ...sites], districts: DISTRICTS });
   onProgress(0.15);
   await tick();
 
@@ -89,6 +94,9 @@ export async function buildWorld(ctx, onProgress = () => {}) {
   await tick();
   const bridgeInfo = buildBridges(g, bat);
   const groundInfo = buildGround({ bat, blocks, parks: PARKS, water: WATER, raisedAt, quality: q, ramps: RAMPS, decks: bridgeInfo.decks });
+  // band streets and tree masses in large chunks of their own (seen from far off: always drawn, frustum-culled)
+  const obat = new Batcher(3000);
+  addOutskirtGeometry(obat, outskirts);
   onProgress(0.5);
   await tick();
   const ped = buildPedGraph(g, streetInfo, bridgeInfo, groundInfo);
@@ -132,7 +140,7 @@ export async function buildWorld(ctx, onProgress = () => {}) {
   const group = new THREE.Group();
   group.name = 'layout';
   const meshes = bat.build(mats, {
-    castShadow: new Set(['curb', 'barrier', 'bridgeConcrete', 'wall', 'timber']),
+    castShadow: new Set(['curb', 'barrier', 'bridgeConcrete', 'wall', 'timber', 'campusWall']),
     renderOrder: { marks: 1, decal: 2, trail: 2 },
   });
   for (const m of meshes) {
@@ -140,6 +148,12 @@ export async function buildWorld(ctx, onProgress = () => {}) {
     if (k === 'groundBase' || k === 'terrain' || k === 'riverbed') m.userData.always = true;
     if (k === 'terrain' || k === 'riverbed') m.receiveShadow = k !== 'terrain';
     if (k === 'curb') m.userData.shadowClass = 'lowsun'; // [perf] curbs cast only under a low sun (sky.js)
+    group.add(m);
+  }
+  for (const m of obat.build(mats)) {
+    m.userData.always = true;
+    m.receiveShadow = false;
+    meshes.push(m);
     group.add(m);
   }
   scene.add(group);
@@ -168,6 +182,19 @@ export async function buildWorld(ctx, onProgress = () => {}) {
     placeholderGroup.add(mesh);
   }
   scene.add(placeholderGroup);
+  // placeholder masses on the band's lots (removeOutskirtMasses: the buildings module may replace them);
+  // the ones a car can reach (inside the bounds) are solid
+  const outskirtGroup = new THREE.Group();
+  outskirtGroup.name = 'outskirt-masses';
+  for (const m of buildOutskirtMasses(outskirts, mats.outskirtMass)) outskirtGroup.add(m);
+  scene.add(outskirtGroup);
+  const outskirtBodies = [];
+  const WB = WORLD_BOUNDS;
+  for (const l of outskirts.lots) {
+    if (l.center.x < WB.minX - 60 || l.center.x > WB.maxX + 60 || l.center.z < WB.minZ - 60 || l.center.z > WB.maxZ + 60) continue;
+    const h = l.floors * 3.1;
+    outskirtBodies.push(addStaticBox(ctx.physics, { x: l.center.x, y: h / 2, z: l.center.z }, { x: l.width / 2, y: h / 2, z: l.depth / 2 }, l.yaw));
+  }
   onProgress(1);
 
   // --- queries ---
@@ -299,7 +326,7 @@ export async function buildWorld(ctx, onProgress = () => {}) {
     }
   };
 
-  const stats = { buildMs: Math.round(performance.now() - t0), meshes: meshes.length, triangles: meshes.reduce((s, m) => s + m.geometry.index.count / 3, 0), colliderTris, nodes: g.nodes.length, edges: g.edges.length, lanes: g.lanes.length, lots: lots.length, blocks: blocks.length, trail: Math.round(trail.length) };
+  const stats = { buildMs: Math.round(performance.now() - t0), meshes: meshes.length, triangles: meshes.reduce((s, m) => s + m.geometry.index.count / 3, 0), colliderTris, nodes: g.nodes.length, edges: g.edges.length, lanes: g.lanes.length, lots: lots.length, blocks: blocks.length, trail: Math.round(trail.length), outskirts: outskirts.stats };
   if (ctx.debug || /[?&]debug/.test(globalThis.location?.search || '')) console.info('[layout] world built', stats);
 
   const sidewalks = ped.links;
@@ -331,6 +358,14 @@ export async function buildWorld(ctx, onProgress = () => {}) {
     riverbedLevel: BED_Y,
     ramps: groundInfo.ramps,
     placeholderBuildings: placeholderGroup,
+    // the world-edge band: building footprints (lots), tree masses and streets beyond the built city
+    outskirts: { lots: outskirts.lots, trees: outskirts.trees, streets: outskirts.streets, masses: outskirtGroup },
+    removeOutskirtMasses() {
+      scene.remove(outskirtGroup);
+      outskirtGroup.traverse((o) => o.geometry?.dispose());
+      for (const b of outskirtBodies) ctx.physics.world.removeRigidBody(b);
+      outskirtBodies.length = 0;
+    },
     removePlaceholderBuildings() {
       scene.remove(placeholderGroup);
       placeholderGroup.traverse((o) => o.geometry?.dispose());

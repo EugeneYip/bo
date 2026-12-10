@@ -660,12 +660,13 @@ function makeDecalAtlas(aniso) {
         const s = li ? 0.6 : 1;
         for (const r of runs[li]) {
           if (!r.tar) {
-            stroke(g, r.pts, 3 * s, 'rgba(10,10,11,0.7)');
+            stroke(g, r.pts, 3 * s, 'rgba(24,24,24,0.5)');
             continue;
           }
           // overband squeegeed out to a ragged width, then the glossy core, then grit and tyre wear
-          for (let i = 1; i < r.pts.length; i++) stroke(g, [r.pts[i - 1], r.pts[i]], rng.float(26, 40) * s, `rgba(20,20,21,${rng.float(0.3, 0.46)})`);
-          stroke(g, r.pts, rng.float(12, 18) * s, 'rgba(12,12,13,0.78)');
+          // (weathered tar: a few shades under the asphalt, not black)
+          for (let i = 1; i < r.pts.length; i++) stroke(g, [r.pts[i - 1], r.pts[i]], rng.float(20, 30) * s, `rgba(38,37,36,${rng.float(0.2, 0.32)})`);
+          stroke(g, r.pts, rng.float(8, 12) * s, 'rgba(26,26,26,0.58)');
         }
         for (let i = 0; i < 60 * s; i++) {
           const [px, py] = ln[rng.int(0, ln.length - 1)];
@@ -1696,13 +1697,13 @@ function injectGround(mat, opts) {
               float dl = vLane.y * 0.5 - d;
               float jwob = (texture2D(uWear, wp / 6.0 + vec2(0.2, 0.5)).r - 0.5) * 0.3 + (texture2D(uWear, wp / 1.3 + vec2(0.7, 0.4)).b - 0.5) * 0.05;
               float jcd = abs(dl - 0.22 + jwob);
-              float jon = smoothstep(0.42, 0.56, texture2D(uWear, wp / 9.0 + vec2(0.5, 0.1)).b);
+              float jon = smoothstep(0.5, 0.64, texture2D(uWear, wp / 9.0 + vec2(0.5, 0.1)).b);
               float jpx = length(fwidth(wp));
               float jw = mix(0.015, 0.035, texture2D(uWear, wp / 2.2 + vec2(0.3, 0.3)).r);
               float jm = (1.0 - smoothstep(jw, jw + jpx * 1.2, jcd)) * jon;
               // tar overband squeegeed a few centimetres either side of the open crack
               float jb = (1.0 - smoothstep(jw * 2.4 + 0.03, jw * 2.4 + 0.03 + jpx * 1.5, jcd)) * jon;
-              diffuseColor.rgb *= (1.0 - jb * 0.32) * (1.0 - jm * 0.72);
+              diffuseColor.rgb *= (1.0 - jb * 0.2) * (1.0 - jm * 0.5);
               wfbSeal = max(wfbSeal, max(jm, jb * 0.7) * 0.7);
             }
           #endif
@@ -2077,6 +2078,8 @@ export function createMaterials(ctx) {
   const gutter = new THREE.MeshStandardMaterial({ map: slabTex.map, normalMap: slabTex.normal, normalScale: new THREE.Vector2(0.8, 0.8), roughness: 0.88, metalness: 0, color: new THREE.Color(0.97, 0.94, 0.89), vertexColors: true });
   injectGround(gutter, { wear, crack, wetUniform, macroTint: [0.68, 1.05], crackAmt: 0.3, patchAmt: 0, puddles: 1.0, midVar: 0.08, slabs: true, bias: -0.5, litter: [0.38, 0.62, 0.01, 0.45] });
   const wall = new THREE.MeshStandardMaterial({ map: ashlar, roughness: 0.9, metalness: 0, vertexColors: true });
+  // campus walls (Harvard Yard, HBS): the clay paver units laid up as a running-bond brick wall
+  const campusWall = new THREE.MeshStandardMaterial({ map: pavers.map, normalMap: pavers.normal, normalScale: new THREE.Vector2(0.9, 0.9), roughness: 0.86, metalness: 0, color: new THREE.Color(0.86, 0.79, 0.77) });
   const bridgeConcrete = new THREE.MeshStandardMaterial({ map: granite, color: new THREE.Color(0.9, 0.88, 0.84), roughness: 0.92 });
   const steel = new THREE.MeshStandardMaterial({ color: new THREE.Color(0.16, 0.2, 0.19), roughness: 0.55, metalness: 0.6 });
   const barrier = new THREE.MeshStandardMaterial({ map: granite, color: new THREE.Color(0.95, 0.94, 0.9), roughness: 0.85 });
@@ -2330,7 +2333,11 @@ export function createMaterials(ctx) {
   overlay(curb, -1.5, -4);
   overlay(gutter, -1, -3);
 
-  const all = { asphalt, path, pathSpill, ballast, parking, brick, plaza, concrete, yard, cobble, grass, terrain, curb, gutter, wall, bridgeConcrete, steel, barrier, riverbed, marks, decal, trail, groundBase, wood, timber, soldier, tactile, bleed };
+  // world-edge band (outskirts.js): tree masses and placeholder building masses (vertex colours), band streets
+  const treeMass = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, metalness: 0 });
+  const outskirtMass = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.88, metalness: 0 });
+  const outskirtRoad = parking;
+  const all = { treeMass, outskirtMass, outskirtRoad, asphalt, path, pathSpill, ballast, parking, brick, plaza, concrete, yard, cobble, grass, terrain, curb, gutter, wall, campusWall, bridgeConcrete, steel, barrier, riverbed, marks, decal, trail, groundBase, wood, timber, soldier, tactile, bleed };
   for (const m of Object.values(all)) m.side = THREE.FrontSide;
   return {
     ...all,
