@@ -39,6 +39,7 @@ const DISTRICT_TINT = {
   classic_commercial: 0xb3a58f, skyscraper: 0x7f8c99, civic: 0xa39a8c, tenement: 0x8f5440, glass_modern: 0x86a0b5, campus: 0xc2b8a3,
 };
 
+const TREE_MASS_RANGE = 1800; // m: the band's tree masses are drawn out to about this far from the camera
 const COLLIDE_MATS = new Set(['brick', 'concrete', 'grass', 'yard', 'plaza', 'parking', 'path', 'ballast', 'curb', 'barrier', 'wall', 'bridgeConcrete', 'campusWall']);
 
 const tick = () => new Promise((r) => setTimeout(r, 0));
@@ -94,9 +95,10 @@ export async function buildWorld(ctx, onProgress = () => {}) {
   await tick();
   const bridgeInfo = buildBridges(g, bat);
   const groundInfo = buildGround({ bat, blocks, parks: PARKS, water: WATER, raisedAt, quality: q, ramps: RAMPS, decks: bridgeInfo.decks });
-  // band streets and tree masses in large chunks of their own (seen from far off: always drawn, frustum-culled)
-  const obat = new Batcher(3000);
-  addOutskirtGeometry(obat, outskirts);
+  // band streets in large chunks of their own (seen from far off: always drawn, frustum-culled); its tree
+  // masses in 1.2 km chunks drawn out to TREE_MASS_RANGE from the camera (past that the haze has them)
+  const obat = new Batcher(3000), tbat = new Batcher(1200);
+  addOutskirtGeometry(obat, outskirts, tbat);
   onProgress(0.5);
   await tick();
   const ped = buildPedGraph(g, streetInfo, bridgeInfo, groundInfo);
@@ -152,6 +154,12 @@ export async function buildWorld(ctx, onProgress = () => {}) {
   }
   for (const m of obat.build(mats)) {
     m.userData.always = true;
+    m.receiveShadow = false;
+    meshes.push(m);
+    group.add(m);
+  }
+  for (const m of tbat.build(mats)) {
+    m.userData.cull = { chunk: tbat.chunk, range: TREE_MASS_RANGE };
     m.receiveShadow = false;
     meshes.push(m);
     group.add(m);
@@ -319,6 +327,12 @@ export async function buildWorld(ctx, onProgress = () => {}) {
     cam.getWorldPosition(camPos);
     const lim = (q.drawDistance || 1200) + chunk * 0.75;
     for (const m of meshes) {
+      const c = m.userData.cull;
+      if (c) {
+        const dx = (m.userData.chunk.cx + 0.5) * c.chunk - camPos.x, dz = (m.userData.chunk.cz + 0.5) * c.chunk - camPos.z;
+        m.visible = Math.hypot(dx, dz) < c.range + c.chunk * 0.71 + Math.max(0, camPos.y);
+        continue;
+      }
       if (m.userData.always) continue;
       const { cx, cz } = m.userData.chunk;
       const dx = (cx + 0.5) * chunk - camPos.x, dz = (cz + 0.5) * chunk - camPos.z;

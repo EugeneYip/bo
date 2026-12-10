@@ -12,7 +12,7 @@
 //                normal toward the street). Published for the buildings module (cheap impostor masses).
 //       trees:   [{ x, z, r, h }] canopy masses (radius, height)
 //       streets: [{ a: {x, z}, b: {x, z}, w }] ribbons
-//   addOutskirtGeometry(bat, plan)        streets ('outskirtRoad') and tree masses ('treeMass', vertex colours)
+//   addOutskirtGeometry(bat, plan, tbat)  streets ('outskirtRoad') into bat, tree masses ('treeMass', vertex colours) into tbat
 //   buildOutskirtMasses(plan, material)   -> [THREE.Mesh] placeholder masses for the lots (removable)
 // Deterministic: all randomness from core/rng.js.
 import * as THREE from 'three';
@@ -298,8 +298,9 @@ const lin = (c) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
 const rgb = (h) => [lin(((h >> 16) & 255) / 255), lin(((h >> 8) & 255) / 255), lin((h & 255) / 255)];
 const LEAF = [0x3f5a2c, 0x4b6630, 0x36502a, 0x56703a, 0x445e34, 0x5d6b33].map(rgb);
 
-/** Streets and tree masses into the batcher (its own large chunks: the band is seen from far off). */
-export function addOutskirtGeometry(bat, plan) {
+/** Streets into the batcher (its own large chunks: the band is seen from far off); tree masses into tbat
+ * (smaller chunks, so the caller can drop the far ones: deep in the haze they cost triangles for nothing). */
+export function addOutskirtGeometry(bat, plan, tbat = bat) {
   const Y = 0.025;
   for (const s of plan.streets) {
     const dx = s.b.x - s.a.x, dz = s.b.z - s.a.z, L = Math.hypot(dx, dz) || 1;
@@ -322,7 +323,7 @@ export function addOutskirtGeometry(bat, plan) {
   const rng = new RNG('outskirt-trees');
   const N = 5;
   for (const t of plan.trees) {
-    const b = bat.get('treeMass', t.x, t.z, 'decal');
+    const b = tbat.get('treeMass', t.x, t.z, 'decal');
     const i0 = b.pos.length / 3;
     const base = LEAF[rng.int(0, LEAF.length - 1)], k = rng.float(0.82, 1.12);
     const yc = t.h * 0.55, rot = rng.float(0, Math.PI * 2);
