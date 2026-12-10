@@ -49,7 +49,7 @@ function topY(st, s) {
 export function buildStops(ctx, L, M, B, signAtlas, lineIndex, nameIndex) {
   const colliders = [];
   const tris = []; // collider trimesh soup [{ p: [...], i: [...] }]
-  const paver = col(0.62, 0.61, 0.58), coping = col(0.8, 0.79, 0.76), tactile = col(0.86, 0.7, 0.1), face = col(0.6, 0.59, 0.56);
+  const paver = col(0.8, 0.81, 0.84), coping = col(0.8, 0.79, 0.76), tactile = col(0.86, 0.7, 0.1), face = col(0.6, 0.59, 0.56);
   const paint = col(0.2, 0.27, 0.23), steel = col(0.62, 0.63, 0.63);
   const at = (s, lat, y) => {
     const f = L.P(s, 0, {});
