@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { PropLayer } from './layer.js';
 import { planProps } from './placement.js';
-import { createAtlas } from './atlas.js';
+import { createAtlas, streetKey } from './atlas.js';
 import { createPropMaterial, createSignMaterial, createPanelMaterial, createLightPoolMaterial, signQuadGeometry, PROP_UNIFORMS } from './materials.js';
 import { createPropPhysics } from './physics.js';
 import { createPropQueries } from './queries.js';
@@ -362,7 +362,11 @@ export async function createProps(ctx, onProgress = () => {}) {
   const plan = planProps(ctx, { density: q.propDensity ?? 1 });
   onProgress(0.3);
 
-  const streetNames = [...new Set([...plan.roads.roads.filter((r) => r.type !== 'highway').map((r) => r.name), ...(ctx.world?.slots?.sign || []).flatMap((q) => [q.street, q.cross]).filter(Boolean)])];
+  // street-name blades only for names some sign actually shows (every ROADS name overflowed the
+  // atlas once the map grew west)
+  const shown = new Set();
+  for (const s of [...plan.signs, ...plan.panels]) shown.add(s.front).add(s.back);
+  const streetNames = [...new Set([...plan.roads.roads.filter((r) => r.type !== 'highway').map((r) => r.name), ...(ctx.world?.slots?.sign || []).flatMap((q) => [q.street, q.cross]).filter(Boolean)])].filter((n) => shown.has(streetKey(n)));
   const atlas = await createAtlas(streetNames, plan.stations, q.anisotropy || 8);
   onProgress(0.5);
 
