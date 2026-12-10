@@ -60,8 +60,18 @@ function facadeBay(b, gran, w, H, n) {
   b.wall(w, H - 1.4, 0.7, holes, gran);
   b.glaze(holes, 'winSashDark', { recess: 0.45, aoTop: 0.55, litRatio: 0.3 });
   // rustication: channelled courses on the ground storey
+  // (broken at the windows so the joints never cross the glass)
   b.inTier('mid', () => {
-    for (let y = 0.9; y < 7.2; y += 0.9) b.box(w, 0.07, 0.08, 'graniteDark', { y0: y, z: 0.03, tint: 0x8f8d88 });
+    for (let y = 0.9; y < 7.2; y += 0.9) {
+      if (y < 1.5 || y > 6.3) {
+        b.box(w, 0.07, 0.08, 'graniteDark', { y0: y, z: 0.03, tint: 0x8f8d88 });
+        continue;
+      }
+      for (let i = 0; i <= n; i++) {
+        const xa = i === 0 ? -w / 2 : xs[i - 1] + 1.1, xb = i === n ? w / 2 : xs[i] - 1.1;
+        if (xb - xa > 0.05) b.box(xb - xa, 0.07, 0.08, 'graniteDark', { x: (xa + xb) / 2, y0: y, z: 0.03, tint: 0x8f8d88 });
+      }
+    }
   });
   b.box(w + 0.2, 0.6, 0.4, gran, { y0: 7.2, z: 0.18 }); // sill course
   b.box(w + 0.1, 0.7, 0.35, gran, { y0: 0, z: 0.16, tint: 0xc4c2bc }); // base

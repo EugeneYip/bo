@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { openingPath } from './kit.js';
 
 // Marsh Chapel and Marsh Plaza (Boston University, Commonwealth Ave). Collegiate Gothic in pale
 // limestone: a steep slate-roofed chapel whose gabled front (great pointed window over a deep
@@ -15,7 +16,7 @@ export default function build(b) {
   const lime = L.variant('limestone', 'mc_lime', { color: 0xeae2d2, grime: 0.42, soilY: PY, soilH: 2.2, macro: 0.22, courseVar: 0.08, flood: { color: 0xffe2bd, intensity: 0.9, y0: 0, y1: 22, top: 0.3 } });
   L.define('mc_pave', { pbr: 'granite_tile_04', scale: 3.2, color: 0xd9d4cb, rough: 0.82, macro: 0.16, grime: 0.15 });
   L.define('mc_bronze', { color: 0x3c3428, metal: 0.8, rough: 0.38, noise: 1.0, macro: 0.12, envBoost: 1.3, patina: { color: 0x5f8f7c, amount: 0.35 } });
-  L.define('mc_hedge', { color: 0x3f5a2e, rough: 0.95, macro: 0.3 });
+  L.define('mc_hedge', { pbr: 'leafy_grass', scale: 1.4, color: 0x6f8a5c, rough: 0.95, macro: 0.3 });
 
   plaza(b, lime);
   chapel(b, lime);
@@ -69,8 +70,8 @@ function doves(b, x, z) {
   const path = (t) => new THREE.Vector3(x + Math.sin(t * 2.2) * 1.3 * (1 - t * 0.3), y0 + t * 8.2, z - 1.2 + t * 2.4 + Math.sin(t * 3.4) * 0.6);
   const pts = [];
   for (let i = 0; i <= 10; i++) pts.push(path(i / 10));
-  b.tube(pts, 0.11, 'mc_bronze', { segments: 40, radial: 8, tier: 'base' });
-  b.tube(pts.slice(0, 6), 0.17, 'mc_bronze', { segments: 16, radial: 8, tier: 'mid' }); // thicker root
+  b.tube(pts, 0.07, 'mc_bronze', { segments: 40, radial: 8, tier: 'base' });
+  b.tube(pts.slice(0, 5), 0.11, 'mc_bronze', { segments: 16, radial: 8, tier: 'mid' }); // thicker root
   b.inTier('mid', () => {
     for (let k = 0; k < 50; k++) {
       const t = 0.08 + (k / 50) * 0.92;
@@ -107,8 +108,9 @@ function chapel(b, lime) {
   // core mass (inside the walls) and roof
   b.box(W - 1.6, H, len - 1.6, lime, { y0: 0, z: (ZF + ZB) / 2 });
   b.solid(W + 1, H + 4, len, { y0: 0, z: (ZF + ZB) / 2 });
-  b.gable(len + 0.6, W + 1.2, RH, 'slate', { y0: H + 0.6, z: (ZF + ZB) / 2, ry: Math.PI / 2 });
-  b.box(0.35, 0.35, len, 'copper', { y0: H + 0.6 + RH - 0.1, z: (ZF + ZB) / 2, tier: 'mid' }); // ridge
+  // roof stops inside the front gable wall (which rises above it with coped edges)
+  b.gable(len - 0.2, W + 1.2, RH, 'slate', { y0: H + 0.6, z: (ZF - 0.5 + ZB - 0.3) / 2, ry: Math.PI / 2 });
+  b.box(0.35, 0.35, len - 0.8, 'copper', { y0: H + 0.6 + RH - 0.1, z: (ZF + ZB) / 2 - 0.4, tier: 'mid' }); // ridge
   // ---- west front (faces the plaza)
   b.at({ z: ZF, y: 0 }, () => {
     const holes = [
@@ -117,13 +119,13 @@ function chapel(b, lime) {
       { x: -5.6, y: 2.4, w: 1.1, h: 3.2, arch: 'pointed' },
       { x: 5.6, y: 2.4, w: 1.1, h: 3.2, arch: 'pointed' },
     ];
-    b.wall(W, H, 1.0, holes, lime);
+    // one slab for the front and its gable (the great window rises into the gable)
+    const front = new THREE.Shape();
+    front.moveTo(-W / 2, 0).lineTo(W / 2, 0).lineTo(W / 2, H).lineTo(0, H + RH + 0.9).lineTo(-W / 2, H).lineTo(-W / 2, 0);
+    for (const h of holes) front.holes.push(openingPath(h));
+    b.extrude(front, 1.0, lime, { curveSegments: 12 });
     b.glaze(holes.filter((h) => !h.door), 'winChurch', { recess: 0.55, aoTop: 0.5, litRatio: 0.7 });
     b.glaze(holes.filter((h) => h.door), 'door', { recess: 0.9 });
-    // gable wall above the eaves, with a coped edge and a niche
-    const gab = new THREE.Shape();
-    gab.moveTo(-W / 2, 0).lineTo(W / 2, 0).lineTo(0, RH + 0.9).lineTo(-W / 2, 0);
-    b.extrude(gab, 1.0, lime, { y: H });
     for (const s of [-1, 1]) {
       const ang = Math.atan2(RH + 0.9, W / 2);
       const l = Math.hypot(W / 2, RH + 0.9);

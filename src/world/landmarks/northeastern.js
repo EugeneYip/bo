@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 
-// Northeastern University frontage on Huntington Ave: a long four-storey academic block in buff
-// brick over a limestone base, with a limestone central pavilion that rises above the roofline.
+// Northeastern University frontage on Huntington Ave: a long four-storey academic block in
+// red-brown brick over a limestone base, with a limestone central pavilion that rises above the roofline.
 // The pavilion holds a recessed two-storey entrance portico behind square piers, three tall
 // window slots with bronze spandrels above, and a stepped parapet with a blank tablet (no
 // lettering). A raised granite terrace with steps, brick planters and hedged beds fronts the
@@ -15,7 +15,7 @@ export default function build(b) {
   const brick = L.variant('brickPale', 'neu_brick', { rgb: [1.62, 1.4, 1.04], grime: 0.18, macro: 0.16 });
   const lime = L.variant('limestone', 'neu_lime', { color: 0xe7e0d0, grime: 0.24, soilY: 0, soilH: 2.5, flood: { color: 0xffe6c4, intensity: 0.8, y0: 0, y1: 23, top: 0.3 } });
   L.define('neu_pave', { pbr: 'granite_tile_04', scale: 2.6, color: 0xcfcac2, rough: 0.86, macro: 0.15, grime: 0.12 });
-  L.define('neu_hedge', { color: 0x3d5a2d, rough: 0.95, macro: 0.3 });
+  L.define('neu_hedge', { pbr: 'leafy_grass', scale: 1.4, color: 0x6f8a5c, rough: 0.95, macro: 0.3 });
   L.define('neu_bronze', { color: 0x3a3127, metal: 0.75, rough: 0.45, macro: 0.08, envBoost: 1.2 });
 
   block(b, brick, lime);
