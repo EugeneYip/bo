@@ -13,11 +13,14 @@ await withGame('paused=1&quality=low&autostart=1', async ({ eval: ev, errors }) 
     for (let i = 0; i < 24; i++) g.advance(0.25);
     const fwd = (c) => [-Math.sin(c.yaw), -Math.cos(c.yaw)];
     // a moving traffic car near the camera with a straight run of lane `ahead` m in front
-    const pick = (ahead) => {
+    // (clear: no other car on its lane up to 12 m past the stub, and the stub 20 m short of the junction,
+    // so the stub never lands on a car and the queue behind it is this car alone)
+    const pick = (ahead, clear = false) => {
       for (let tries = 0; tries < 12; tries++) {
         const cam = ctx.engine.camera.position;
         for (const c of V.cars) {
-          if (c.role !== 'traffic' || !c.seg || !c.seg.lane || c.v < 2 || c.seg.len - c.s < ahead + 8) continue;
+          if (c.role !== 'traffic' || !c.seg || !c.seg.lane || c.v < 2 || c.seg.len - c.s < ahead + (clear ? 20 : 8)) continue;
+          if (clear && [...V.cars].some((o) => o !== c && o.seg && o.seg.path === c.seg.path && o.s > c.s && o.s - c.s < ahead + 12)) continue;
           // in front of the camera and near it, so the traffic system never recycles it mid-test
           const me = ctx.engine.camera.matrixWorld.elements;
           if (Math.hypot(c.x - cam.x, c.z - cam.z) > 110 || (c.x - cam.x) * -me[8] + (c.z - cam.z) * -me[10] < 5) continue;
@@ -64,7 +67,7 @@ await withGame('paused=1&quality=low&autostart=1', async ({ eval: ev, errors }) 
       out.goneOnA = { alive: V.cars.has(a), gap: +along(a, X.x, X.z).toFixed(2) };
       X = null;
       // 2. a tram standing in the lane 26 m ahead
-      const b = pick(26);
+      const b = pick(26, true);
       if (!b) return { ...out, skip: 'tram' };
       const [bx, bz] = fwd(b);
       S = { x: b.x + bx * 26, z: b.z + bz * 26, yaw: b.yaw, halfLen: 5.45, halfWidth: 1.345 };
@@ -76,13 +79,27 @@ await withGame('paused=1&quality=low&autostart=1', async ({ eval: ev, errors }) 
       out.queued = { alive: V.cars.has(b), v: +b.v.toFixed(2), gap: +along(b, S.x, S.z).toFixed(2), minGap: +minGap.toFixed(2) };
       const sx = S.x, sz = S.z, x0 = b.x, z0 = b.z;
       S = null;
-      // (up to 30 s: the queue may also be waiting out a red light ahead)
+      // (up to 90 s, a full signal cycle: the queue may also be waiting out a red light just ahead)
       let moved = 0;
-      for (let i = 0; i < 150 && V.cars.has(b) && moved < 6; i++) {
+      for (let i = 0; i < 450 && V.cars.has(b) && moved < 6; i++) {
         g.advance(0.2);
         moved = Math.hypot(b.x - x0, b.z - z0);
       }
-      out.goneOnB = { alive: V.cars.has(b), gap: +along(b, sx, sz).toFixed(2), moved: +moved.toFixed(2) };
+      const sq = ctx.props?.signals?.query?.(b.x, b.z, -Math.sin(b.yaw), -Math.cos(b.yaw), 60);
+      out.goneOnB = { alive: V.cars.has(b), gap: +along(b, sx, sz).toFixed(2), moved: +moved.toFixed(2), v: +b.v.toFixed(2), signal: sq ? sq.state + '@' + (sq.distance - b.spec.L / 2).toFixed(1) : null };
+      if (moved < 6 && V.cars.has(b)) {
+        // what is in its way: anything within 3.5 m of its lane over the next 25 m
+        const [hx, hz] = fwd(b), seen = [];
+        const look = (kind, x, z, v) => {
+          const al = (x - b.x) * hx + (z - b.z) * hz - b.spec.L / 2, lat = (x - b.x) * hz - (z - b.z) * hx;
+          if (al > -1 && al < 25 && Math.abs(lat) < 3.5) seen.push(kind + '@' + al.toFixed(1) + '/' + lat.toFixed(1) + (v ? ' v' + v.toFixed(1) : ''));
+        };
+        for (const o of V.cars) if (o !== b) look(o.role + ':' + (o.type || o.spec?.id), o.x, o.z, o.v);
+        if (ctx.player?.position) look('player', ctx.player.position.x, ctx.player.position.z);
+        for (const p of ctx.peds?.nearby?.(b, 60) || []) look('ped', (p.position || p).x, (p.position || p).z);
+        out.goneOnB.ahead = seen;
+        out.goneOnB.state = { wait: +(b.wait || 0).toFixed(1), toEnd: +(b.seg.len - b.s).toFixed(1), next: !!b.nextSeg, blockers: b.blockers?.size };
+      }
     } finally {
       ctx.transit = real;
     }
