@@ -57,6 +57,9 @@ uniform vec3 uHighTint;
 uniform float uWarmth;
 uniform float uBlackLift;
 uniform float uToe;
+uniform float uEase;
+uniform float uVeil;
+uniform float uWhite;
 uniform float uCurve;
 uniform float uVibrance;
 uniform sampler2D tMeter;
@@ -137,12 +140,38 @@ void mainImage(const in vec4 inputColor, const in vec2 uv, out vec4 outputColor)
 	// stays near 1 above about 8/255, so tyre sidewalls and dark window detail keep their steps
 	c += uBlackLift * (1.0 - c) * vec3(0.97, 0.99, 1.03);
 	l = dot(c, vec3(0.2126, 0.7152, 0.0722));
-	c *= l / max(l + uToe, 1e-6);
+	{
+		float lt = l * l / max(l + uToe, 1e-6);
+		// the toe eased where it bit hardest: the deepest shade (2-6/255) comes up about 3 codes, so
+		// a bumper underside or the foot of a tyre does not sink into the contact shadow beneath it;
+		// faded out by about 15/255, so the depth of ordinary shade is kept
+		float y = toDisplay(vec3(lt)).x * 255.0;
+		lt = toLinear(vec3((y + uEase * y * exp(-y / 3.2)) / 255.0)).x;
+		// colour: the shade keeps the softer, slightly cool chromaticity the old veil gave it (only its
+		// luminance is gone), so taking the veil away does not drift warm shade toward orange
+		vec3 cv = c + uVeil * (1.0 - smoothstep(40.0, 150.0, y)) * (1.0 - c) * vec3(0.97, 0.99, 1.03);
+		c = cv * (lt / max(dot(cv, vec3(0.2126, 0.7152, 0.0722)), 1e-6));
+	}
 	// vibrance: lift muted colours more than already-saturated ones (controlled saturation)
 	float mx = max(c.r, max(c.g, c.b)), mn = min(c.r, min(c.g, c.b));
 	l = dot(c, vec3(0.2126, 0.7152, 0.0722));
 	c = l + (c - l) * (1.0 + uVibrance * (1.0 - clamp((mx - mn) / max(mx, 1e-3), 0.0, 1.0)));
 	c = clamp(c, 0.0, 1.0);
+	// white point: AgX's long shoulder left the brightest sunlit whites (paint, signs, a lamp globe,
+	// cloud tops) near 220/255. Above 168/255 luminance is opened toward white (a smooth S: slope 1 at
+	// the knee, flat at the top, peaking at 253/255); the pixel is scaled as a whole, so hue is kept,
+	// and the scale stops where its brightest channel would pass 253/255, so saturated colours (sunlit
+	// leaves, a red sign) neither clip nor glow. Midtones are untouched
+	if (uWhite > 0.0) {
+		float lw = dot(c, vec3(0.2126, 0.7152, 0.0722));
+		float d = toDisplay(vec3(lw)).x;
+		if (d > 0.66) {
+			float u = (d - 0.66) / 0.34;
+			float e = mix(d, 0.66 + 0.332 * (1.0 - pow(1.0 - u, 4.5) * (1.0 + 3.5 * u)), uWhite);
+			float pk = max(c.r, max(c.g, c.b));
+			c *= max(min(toLinear(vec3(e)).x / lw, toLinear(vec3(0.992)).x / max(pk, 1e-4)), 1.0);
+		}
+	}
 	// dither against banding in the sky, added in display (sRGB) space at +-0.4/255: added to the
 	// linear value it grew to several steps of noise in dark shade once encoded. Only when this is
 	// the last colour pass; the sharpen pass dithers its own output instead (sharpening a dithered
@@ -165,6 +194,9 @@ class GradeEffect extends Effect {
         ['uWarmth', new THREE.Uniform(0.5)],
         ['uBlackLift', new THREE.Uniform(0)],
         ['uToe', new THREE.Uniform(0.0008)],
+        ['uEase', new THREE.Uniform(2.6)],
+        ['uVeil', new THREE.Uniform(0.005)],
+        ['uWhite', new THREE.Uniform(1)],
         ['uCurve', new THREE.Uniform(0.2)],
         ['uVibrance', new THREE.Uniform(0.12)],
         ['tMeter', new THREE.Uniform(null)],
@@ -371,6 +403,8 @@ void mainImage(const in vec4 inputColor, const in vec2 uv, const in float depth,
 		// dark side: never far below the unsharpened value, and nothing toward black; bright side capped
 		s = max(s, c - 0.045 * smoothstep(0.09, 0.3, c));
 		s = min(s, c + 0.09);
+		// and never sharpened up into clipping: the grade's white point peaks at 253/255
+		s = min(s, max(c, vec3(0.992)));
 	}
 	s = clamp(s + (gHash(gl_FragCoord.xy) - 0.5) * (0.8 / 255.0), 0.0, 1.0);
 	outputColor = vec4(toLinear(s), inputColor.a);
@@ -574,6 +608,10 @@ export function createPost(ctx) {
       // black point: a toe toward true black by day, the old shadow lift at night
       gradeU.get('uBlackLift').value = 0.005 * n;
       gradeU.get('uToe').value = 0.0008 * (1 - n);
+      gradeU.get('uEase').value = 2.6 * (1 - n);
+      gradeU.get('uVeil').value = 0.005 * (1 - n);
+      // white point by day (night frames, lamps and neon, keep their grade)
+      gradeU.get('uWhite').value = 1 - n;
       // daytime: only the sun disc and true hot spots bloom (no halos on sunlit clear-coat)
       // low golden sun: higher threshold and less spread, so the disc doesn't wash a third of the frame
       bloom.intensity = (0.28 - golden * 0.04) * (1 - n) + n;
