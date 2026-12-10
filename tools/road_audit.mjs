@@ -235,12 +235,17 @@ async function pageAudit(o) {
   // Lane polylines on straight bridges carry only their end heights, so the expected surface on a
   // bridge comes from the layout's own deck profile (roads.deckHeight, imported from the same
   // module instance the game uses) at the closest centreline parameter.
-  let deckHeight = null;
-  try {
-    deckHeight = (await import('/src/world/roads.js')).deckHeight;
-  } catch (err) {
-    deckHeight = null;
+  // window.__game.deckHeight works on dev and production (vite preview) builds alike; the source
+  // import below only resolves on a dev server and is kept for builds older than that hook.
+  let deckHeight = typeof window.__game.deckHeight === 'function' ? window.__game.deckHeight : null;
+  if (!deckHeight) {
+    try {
+      deckHeight = (await import('/src/world/roads.js')).deckHeight;
+    } catch (err) {
+      deckHeight = null;
+    }
   }
+  if (typeof deckHeight !== 'function') console.warn('road_audit: layout deck profile unavailable; using the fallback ramp model (bridge results are approximate)');
   if (typeof deckHeight !== 'function') {
     deckHeight = (e, s) => {
       if (!e.bridge || !e.bridge.deck) return 0;

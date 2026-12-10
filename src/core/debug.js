@@ -1,4 +1,5 @@
 import { VIEWS } from './views.js';
+import { deckHeight } from '../world/roads.js';
 
 // window.__game — automation & debugging API (used by tools/shot.mjs and critics).
 //   __game.ready            true once the world is built and the first frames rendered
@@ -9,12 +10,14 @@ import { VIEWS } from './views.js';
 //   __game.teleport(x,z,h)  move the player
 //   __game.stats()          fps, draw calls, triangles, memory
 //   __game.ctx              everything (for console debugging)
+//   __game.deckHeight(e, s) the layout's bridge deck profile (QA tools work on dev and production builds)
 
 export function installDebug(ctx) {
   const api = {
     ready: false,
     errors: [],
     ctx,
+    deckHeight,
     pause() {
       ctx.engine.paused = true;
     },

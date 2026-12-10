@@ -36,7 +36,7 @@ export class BodySurface {
     this.arches = (spec.axles || []).map((d) => ({ d, y: spec.wheelR, r: spec.wheelR + (b.archGap ?? 0.06), flare: b.flare ?? 0.01 }));
     // t samples for meshing
     // close range: denser rows across the shoulder, belt and hood crown so highlights run smooth
-    const per = detail >= 1 ? [4, 3, 8, 3, 6, 4, 7] : [1, 2, 4, 1, 2, 2, 3];
+    const per = detail >= 2 ? [6, 4, 12, 4, 9, 6, 10] : detail >= 1 ? [4, 3, 8, 3, 6, 4, 7] : detail >= 0 ? [1, 2, 4, 1, 2, 2, 3] : [1, 1, 2, 1, 1, 1, 2];
     const ts = [];
     for (let s = 0; s < SEG_T.length - 1; s++) for (let k = 0; k < per[s]; k++) ts.push(lerp(SEG_T[s], SEG_T[s + 1], k / per[s]));
     ts.push(1);
@@ -196,13 +196,13 @@ export class BodySurface {
   /** Station list with extra required stations merged in (window/door boundaries etc). */
   stations(extra = [], spacing) {
     const L = this.L;
-    const sp = spacing ?? (this.detail >= 1 ? 0.105 : 0.22);
+    const sp = spacing ?? (this.detail >= 2 ? 0.07 : this.detail >= 1 ? 0.105 : 0.22);
     const set = new Set();
     const add = (d) => set.add(Math.round(clamp(d, 0, L) * 10000) / 10000);
     for (let d = 0; d <= L; d += sp) add(d);
     add(L);
     const b = this.b;
-    const nEnd = this.detail >= 1 ? 7 : 3;
+    const nEnd = this.detail >= 2 ? 12 : this.detail >= 1 ? 7 : 3;
     for (let i = 0; i <= nEnd; i++) {
       const th = (i / nEnd) * (Math.PI / 2);
       add((b.endF ?? 0.2) * (1 - Math.cos(th)));
@@ -210,7 +210,7 @@ export class BodySurface {
     }
     for (const a of this.arches) {
       // cosine spacing: stations crowd the steep ends of the arch so the opening reads round, not stepped
-      const n = this.detail >= 1 ? 30 : 8;
+      const n = this.detail >= 2 ? 40 : this.detail >= 1 ? 30 : 8;
       for (let i = 0; i <= n; i++) add(a.d - a.r * Math.cos((Math.PI * i) / n));
       add(a.d - a.r - 0.002);
       add(a.d + a.r + 0.002);
