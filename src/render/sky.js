@@ -41,6 +41,9 @@ const lerp = THREE.MathUtils.lerp;
 
 const FAR_CASTER_LAYER = 6;
 const DBG = new Set(typeof location !== 'undefined' ? (new URLSearchParams(location.search).get('skydbg') || '').split(',') : []);
+// [perf] the same set, for in-page A/B benches of the caster culls (norefine / nochunk / noinstcull
+// switched at runtime on one game state)
+if (typeof window !== 'undefined') window.__skydbg = DBG;
 
 // Cascade fit for the sun (a copy of SunLightShadow.updateMatrices with a tunable split): the
 // stock split averages uniform and logarithmic (lambda 0.5); leaning logarithmic gives the near
@@ -432,7 +435,7 @@ function fitSunCascades(sh, light, viewCamera, lambda) {
       fr.yMin = RECEIVER_Y_MIN;
       // the depth compare's own tolerance: normal bias and PCF (in the margin), depth bias, slack
       fr.zSlack = fr.margin + Math.abs(sh.bias) * (cc.far - cc.near) + 0.5;
-      fr.rf = REFINE && planes === 6 && fr.ne > 0;
+      fr.rf = !DBG.has('norefine') && planes === 6 && fr.ne > 0;
       let zLo = Infinity, zHi = -Infinity;
       for (let j = 2; j < 24; j += 3) {
         zLo = Math.min(zLo, C[j]);
@@ -445,7 +448,6 @@ function fitSunCascades(sh, light, viewCamera, lambda) {
 }
 // [perf] lowest surface that can receive sun shadow: the river bed (BED_Y -3.6) with room to spare
 const RECEIVER_Y_MIN = -6;
-const REFINE = !DBG.has('norefine');
 // debug: ?nocasterpolicy renders every caster into every shadow pass (for before/after numbers)
 const NO_CASTER_POLICY = typeof location !== 'undefined' && new URLSearchParams(location.search).has('nocasterpolicy');
 
@@ -700,6 +702,7 @@ export function createSky(ctx) {
       };
     }
     sm.render = (lights, sc, cam) => {
+      if (DBG.has('nochunk') !== chunkOff) setChunked(!chunkOff);
       const c0 = renderer.info.render.calls, t0 = renderer.info.render.triangles;
       shadowStats.inPass = true;
       if (profile && shadowStats.frame !== ctx.engine.frame) for (const k in profile) delete profile[k];
@@ -718,6 +721,17 @@ export function createSky(ctx) {
     };
   }
   let casterScanT = -1;
+  // chunked landmark casters (original, batched twin) pairs; ?skydbg=nochunk at runtime (window.__skydbg)
+  // gives the casting back to the originals
+  const chunked = [];
+  let chunkOff = false;
+  function setChunked(off) {
+    chunkOff = off;
+    for (let i = 0; i < chunked.length; i += 2) {
+      chunked[i].castShadow = off;
+      chunked[i + 1].visible = !off;
+    }
+  }
   // 'near' casters skip every shadow pass but the first cascade: instanced meshes draw zero
   // instances, plain meshes an empty draw range (restored right after the pass)
   function nearCascadeOnly(renderer_, object, camera_, shadowCamera, geometry) {
@@ -881,10 +895,14 @@ export function createSky(ctx) {
       let cam = shadowCamera, cf = null;
       const fr = sun.shadow._frustums;
       if (instCullOn && fr) for (let i = 0; i < fr.length; i++) if (shadowCamera === sun.shadow.getCamera(i) && fr[i] instanceof CascadeFrustum && fr[i].ne) (cam = fr[i].cullCam), (cf = fr[i]);
-      this._updateDrawParameters(cam, geometry, depthMaterial);
-      // [perf] the box above is the footprint's bounding box: the instances it kept are tested
-      // against the footprint hull and its sun-side refinement as well (order kept)
-      if (cf && cf.rf && !this.sortObjects) {
+      // [perf] the box above is the footprint's bounding box: the instances it keeps are tested
+      // against the footprint hull and its sun-side refinement as well (order kept); the grid pre-cull
+      // (core/perf/batchcull.js) runs that test inside its own loop and per ground cell
+      const fpTest = cf && cf.rf && !this.sortObjects;
+      this.wfbSphereTest = fpTest ? cf : null;
+      const done = this._updateDrawParameters(cam, geometry, depthMaterial) === true;
+      this.wfbSphereTest = null;
+      if (fpTest && !done) {
         const starts = this._multiDrawStarts, counts = this._multiDrawCounts, ind = this._indirectTexture.image.data, info = this._instanceInfo;
         let w = 0;
         for (let k = 0, n = this._multiDrawCount; k < n; k++) {
@@ -903,13 +921,15 @@ export function createSky(ctx) {
   }
   function hookShadow(o, before, after) {
     const pb = o.onBeforeShadow, pa = o.onAfterShadow;
-    o.onBeforeShadow = function (...a) {
-      pb.apply(this, a);
-      before(...a);
+    // [perf] three's seven arguments passed on as they are (a rest array and a spread per caster per
+    // shadow pass were garbage)
+    o.onBeforeShadow = function (r_, obj, cam, shCam, geo, depthMat, group) {
+      pb.call(this, r_, obj, cam, shCam, geo, depthMat, group);
+      before(r_, obj, cam, shCam, geo, depthMat, group);
     };
-    o.onAfterShadow = function (...a) {
-      after(...a);
-      pa.apply(this, a);
+    o.onAfterShadow = function (r_, obj, cam, shCam, geo, depthMat, group) {
+      after(r_, obj, cam, shCam, geo, depthMat, group);
+      pa.call(this, r_, obj, cam, shCam, geo, depthMat, group);
     };
   }
   // [perf] 'lowsun' casters (curbs): their shadow is a few centimetres wide under a high sun, where
@@ -973,6 +993,7 @@ export function createSky(ctx) {
           if (!DBG.has('nochunk') && chunkable(o)) {
             const tw = chunkCaster(o, (1 << 5) | (1 << FAR_CASTER_LAYER));
             if (tw) {
+              chunked.push(o, tw);
               o.userData.wfbCaster = 'chunked';
               return applyCaster(tw, 'all');
             }

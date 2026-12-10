@@ -17,6 +17,7 @@
 // A real update of the original (`needsUpdate` set outside the render) is passed on to the twins.
 // Off with ?perfdbg=notwopass.
 import * as THREE from 'three';
+import { perfOn } from './switches.js';
 
 const OFF = typeof location !== 'undefined' && (new URLSearchParams(location.search).get('perfdbg') || '').split(',').includes('notwopass');
 
@@ -53,8 +54,8 @@ export function installTwoPassTwins(renderer) {
   // onBeforeRender of their own keep three's stock path
   const proto = THREE.Material.prototype;
   const obr = proto.onBeforeRender;
-  proto.onBeforeRender = function (...a) {
-    if (this.transparent === true && this.side === THREE.DoubleSide && this.forceSinglePass === false && !this.isShaderMaterial && !(this.transmission > 0)) {
+  proto.onBeforeRender = function (r_, scene, camera, geometry, object, group) {
+    if (perfOn.twopass && this.transparent === true && this.side === THREE.DoubleSide && this.forceSinglePass === false && !this.isShaderMaterial && !(this.transmission > 0)) {
       pending = this;
       const tw = twinsOf(this);
       if (tw.version !== this.version) {
@@ -63,7 +64,7 @@ export function installTwoPassTwins(renderer) {
         tw.front.needsUpdate = true;
       }
     } else pending = null;
-    return obr.apply(this, a);
+    return obr.call(this, r_, scene, camera, geometry, object, group);
   };
   const rbd = renderer.renderBufferDirect;
   renderer.renderBufferDirect = function (camera, scene, geometry, material, object, group) {

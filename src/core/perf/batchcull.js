@@ -13,16 +13,26 @@
 //
 // The grid is rebuilt when the instance matrices, the instance or geometry count, or the batch's
 // vertex data change; a batch whose matrices keep changing stays on three's own loop. Unsorted
-// multi-draw batches only (the sorted and merged paths keep three's loop). Off with
-// ?perfdbg=nobatchgrid.
+// multi-draw batches of two or more instances only (the sorted and merged paths keep three's loop).
+// three re-uploads the instance-id texture after every pass; here only a pass whose list differs
+// from the one in the texture flags an upload. Off with ?perfdbg=nobatchgrid.
+//
+// A caller may also hand a pass a second, world-space sphere test (`mesh.wfbSphereTest`, an object
+// with intersectsSphereFootprint(sphere): the sun cascades' light-space footprint in render/sky.js)
+// that an instance must pass as well. Cells are tested against it too (it is monotone in the sphere:
+// a cell whose sphere fails it holds no instance that passes), and the instances are tested with
+// the same world sphere the caller's own filter used, so the draw list is the one that filter left.
+// The call then returns true (false or undefined: the caller filters itself).
 import * as THREE from 'three';
+import { perfOn } from './switches.js';
 
 const OFF = typeof location !== 'undefined' && (new URLSearchParams(location.search).get('perfdbg') || '').split(',').includes('nobatchgrid');
 const CELL = 64; // metres (local units) per grid cell
-const MIN_INSTANCES = 64; // smaller batches keep three's loop
+const MIN_INSTANCES = 2; // a single instance keeps three's loop
 const SETTLE = 60; // calls with unchanged matrices before a changed batch is re-binned
 
-const _m = new THREE.Matrix4(), _f = new THREE.Frustum(), _s = new THREE.Sphere(), _cs = new THREE.Sphere();
+const _m = new THREE.Matrix4(), _f = new THREE.Frustum(), _s = new THREE.Sphere(), _cs = new THREE.Sphere(), _ws = new THREE.Sphere();
+const _I = new THREE.Matrix4();
 
 export function installBatchedGridCull() {
   const proto = THREE.BatchedMesh.prototype;
@@ -31,7 +41,7 @@ export function installBatchedGridCull() {
   proto._wfbGridCull = true;
   const states = new WeakMap();
   proto._updateDrawParameters = function (camera, geometry, material, drawFormat = 'multiDraw') {
-    if (!this.perObjectFrustumCulled || this.sortObjects || drawFormat !== 'multiDraw' || material.wireframe || camera.isArrayCamera || this._instanceInfo.length < MIN_INSTANCES) {
+    if (!perfOn.batchgrid || !this.perObjectFrustumCulled || this.sortObjects || drawFormat !== 'multiDraw' || material.wireframe || camera.isArrayCamera || this._instanceInfo.length < MIN_INSTANCES) {
       return stock.call(this, camera, geometry, material, drawFormat);
     }
     let st = states.get(this);
@@ -121,7 +131,13 @@ function bin(mesh) {
     sph[c * 4 + 2] = cz;
     sph[c * 4 + 3] = R * (1 + 1e-6) + 1e-3;
   }
-  return { nc, start, idx, sph, open, mark: new Uint32Array(n), stamp: 0 };
+  // the geometries' bounding spheres (three's cached ones; a geometry change re-bins, see the key)
+  const gs = new Float64Array(mesh._geometryCount * 4).fill(NaN);
+  for (let g = 0; g < mesh._geometryCount; g++) {
+    const s = mesh.getBoundingSphereAt(g, _s);
+    if (s) gs.set([s.center.x, s.center.y, s.center.z, s.radius], g * 4);
+  }
+  return { nc, start, idx, sph, open, gs, mark: new Uint32Array(n), stamp: 0 };
 }
 
 /** three's multi-draw parameter update (unsorted, not wireframe), with the cell pre-test */
@@ -133,38 +149,57 @@ function gridCull(mesh, G, camera, geometry) {
     G.mark.fill(0);
     G.stamp = 1;
   }
-  const stamp = G.stamp, mark = G.mark, sph = G.sph, start = G.start, idx = G.idx, open = G.open;
+  const stamp = G.stamp, mark = G.mark, sph = G.sph, start = G.start, idx = G.idx, open = G.open, gs = G.gs, ic = _s.center;
+  // the caller's world-space test (sky.js: cascade footprint), on world spheres: local ones carried
+  // through the batch's world matrix exactly as the caller's own filter did (skipped when identity)
+  const fp = mesh.wfbSphereTest || null, mw = mesh.matrixWorld, mwI = fp !== null && mw.equals(_I);
   for (let c = 0; c < G.nc; c++) {
     if (!open[c]) {
       _cs.center.set(sph[c * 4], sph[c * 4 + 1], sph[c * 4 + 2]);
       _cs.radius = sph[c * 4 + 3];
       if (!_f.intersectsSphere(_cs)) continue;
+      if (fp !== null && !fp.intersectsSphereFootprint(mwI ? _cs : _ws.copy(_cs).applyMatrix4(mw))) continue;
     }
     for (let j = start[c], e = start[c + 1]; j < e; j++) {
       const i = idx[j], inf = info[i];
       if (!inf.visible || !inf.active) continue;
-      // three's own per-instance test
-      _m.fromArray(data, i * 16);
-      mesh.getBoundingSphereAt(inf.geometryIndex, _s).applyMatrix4(_m);
-      if (_f.intersectsSphere(_s)) mark[i] = stamp;
+      // three's own per-instance test (getBoundingSphereAt(...).applyMatrix4(instance matrix)),
+      // written out on the matrix data: the same operations in the same order, so the same sphere
+      const g = inf.geometryIndex * 4, o = i * 16;
+      const x = gs[g], y = gs[g + 1], z = gs[g + 2];
+      const e0 = data[o], e1 = data[o + 1], e2 = data[o + 2], e4 = data[o + 4], e5 = data[o + 5], e6 = data[o + 6], e8 = data[o + 8], e9 = data[o + 9], e10 = data[o + 10];
+      const w = 1 / (data[o + 3] * x + data[o + 7] * y + data[o + 11] * z + data[o + 15]);
+      ic.x = (e0 * x + e4 * y + e8 * z + data[o + 12]) * w;
+      ic.y = (e1 * x + e5 * y + e9 * z + data[o + 13]) * w;
+      ic.z = (e2 * x + e6 * y + e10 * z + data[o + 14]) * w;
+      _s.radius = gs[g + 3] * Math.sqrt(Math.max(e0 * e0 + e1 * e1 + e2 * e2, e4 * e4 + e5 * e5 + e6 * e6, e8 * e8 + e9 * e9 + e10 * e10));
+      if (!_f.intersectsSphere(_s)) continue;
+      if (fp !== null && !fp.intersectsSphereFootprint(mwI ? _s : _ws.copy(_s).applyMatrix4(mw))) continue;
+      mark[i] = stamp;
     }
   }
   const index = geometry.getIndex();
   const bpe = index === null ? 1 : index.array.BYTES_PER_ELEMENT;
   const starts = mesh._multiDrawStarts, counts = mesh._multiDrawCounts, gl = mesh._geometryInfo;
-  const ind = mesh._indirectTexture.image.data;
-  let k = 0;
+  const ind = mesh._indirectTexture.image.data, prevN = mesh._multiDrawCount;
+  let k = 0, changed = false;
   for (let i = 0; i < n; i++) {
     if (mark[i] !== stamp) continue;
     const g = gl[info[i].geometryIndex];
     starts[k] = g.start * bpe;
     counts[k] = g.count;
-    ind[k] = i;
+    if (ind[k] !== i) {
+      ind[k] = i;
+      changed = true;
+    }
     k++;
   }
-  mesh._indirectTexture.needsUpdate = true;
+  // the instance-id texture is uploaded again only when its list changed: the GPU copy is the array
+  // as it stands, or an upload is pending (every writer of the array flags one when it changes it)
+  if (changed || k !== prevN) mesh._indirectTexture.needsUpdate = true;
   mesh._multiDrawCount = k;
   mesh._mergedDrawCount = 0;
   mesh._multiDrawBytesPerElement = bpe;
   mesh._visibilityChanged = false;
+  return fp !== null;
 }

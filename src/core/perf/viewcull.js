@@ -11,13 +11,14 @@
 // the same. Meshes sharing one instance buffer share the selection, the twin buffers and the upload,
 // and twin buffers whose content did not change are not uploaded again. Off with ?perfdbg=noviewcull.
 import * as THREE from 'three';
+import { perfOn } from './switches.js';
 
 const OFF = typeof location !== 'undefined' && (new URLSearchParams(location.search).get('perfdbg') || '').split(',').includes('noviewcull');
 const GROUPS = new Set(['vehicles']);
 const SHADOW_LAYER = 5;
 const MARGIN = 1.0; // m on every instance sphere (shader-side wobble, rounding)
 
-const _pm = new THREE.Matrix4(), _fr = new THREE.Frustum(), _m = new THREE.Matrix4(), _w = new THREE.Matrix4(), _s = new THREE.Sphere();
+const _pm = new THREE.Matrix4(), _fr = new THREE.Frustum(), _s = new THREE.Sphere();
 const _I = new THREE.Matrix4();
 
 // The view twin sorts at O's depth: it shares O's bounding sphere, which the renderer computes (from
@@ -99,12 +100,19 @@ function fill(group, frustum) {
   if (!any) return;
   const mw = members[0].o.matrixWorld;
   const src = group.key.array;
+  // instance sphere in world space without composing matrices: centre W (M c), radius r |M| |W|
+  // (largest axis scales: three's own bound for the rigid, uniformly scaled fleet, never smaller)
+  const we = mw.elements, wsc = mw.getMaxScaleOnAxis(), bx = sphere.center.x, by = sphere.center.y, bz = sphere.center.z, br = sphere.radius * wsc;
+  const ic = _s.center;
   let k = 0, changed = false;
   for (let i = 0; i < n; i++) {
-    _m.fromArray(src, i * 16);
-    _w.multiplyMatrices(mw, _m);
-    _s.copy(sphere).applyMatrix4(_w);
-    _s.radius += MARGIN;
+    const o = i * 16;
+    const m0 = src[o], m1 = src[o + 1], m2 = src[o + 2], m4 = src[o + 4], m5 = src[o + 5], m6 = src[o + 6], m8 = src[o + 8], m9 = src[o + 9], m10 = src[o + 10];
+    const lx = m0 * bx + m4 * by + m8 * bz + src[o + 12], ly = m1 * bx + m5 * by + m9 * bz + src[o + 13], lz = m2 * bx + m6 * by + m10 * bz + src[o + 14];
+    ic.x = we[0] * lx + we[4] * ly + we[8] * lz + we[12];
+    ic.y = we[1] * lx + we[5] * ly + we[9] * lz + we[13];
+    ic.z = we[2] * lx + we[6] * ly + we[10] * lz + we[14];
+    _s.radius = br * Math.sqrt(Math.max(m0 * m0 + m1 * m1 + m2 * m2, m4 * m4 + m5 * m5 + m6 * m6, m8 * m8 + m9 * m9 + m10 * m10)) + MARGIN;
     if (!frustum.intersectsSphere(_s)) continue;
     for (let p = 0; p < list.length; p++) {
       const a = list[p][0], b = list[p][1], s = a.itemSize;
@@ -119,12 +127,14 @@ function fill(group, frustum) {
     }
     sel[k++] = i;
   }
-  // each member draws the selected instances below its own count (they come first: selection order)
+  // each member draws the selected instances below its own count (they come first: selection order);
+  // a twin with none in view is hidden: no render-list entry, matrices or draw setup for nothing
   for (const m of members) {
     const c = Math.min(m.o.count, m.o.instanceMatrix.count);
     let km = k;
     while (km > 0 && sel[km - 1] >= c) km--;
     m.v.count = km;
+    m.v.visible = km > 0;
   }
   // upload only what changed: entries past a shrunken count are never read, a grown count re-uploads
   if (k && (changed || k > group.k)) {
@@ -166,12 +176,22 @@ export function installViewCull(engine) {
     }
   };
   const prev = scene.onBeforeRender;
+  let live = true; // the twins draw (runtime switch perfOn.viewcull: the originals draw again while off)
+  const setLive = (on) => {
+    live = on;
+    for (const g of groups) for (const m of g.members) {
+      if (on) m.o.layers.disable(0);
+      else m.o.layers.enable(0);
+      m.v.visible = false; // until the next fill
+    }
+  };
   scene.onBeforeRender = function (renderer, sc, camera, target) {
-    if (engine.frame - scanFrame > 120) {
+    if (perfOn.viewcull !== live) setLive(perfOn.viewcull);
+    if (live && engine.frame - scanFrame > 120) {
       scanFrame = engine.frame;
       scan();
     }
-    if (groups.length) {
+    if (live && groups.length) {
       _pm.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
       _fr.setFromProjectionMatrix(_pm, camera.coordinateSystem, camera.reversedDepth);
       for (const g of groups) fill(g, _fr);

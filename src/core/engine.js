@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { FrameMonitor } from './perf/monitor.js';
+import { installEmptyDrawSkip } from './perf/emptydraw.js';
 import { installTwoPassTwins } from './perf/twopass.js';
 import { installViewCull } from './perf/viewcull.js';
 import { installBatchedGridCull } from './perf/batchcull.js';
@@ -58,6 +59,9 @@ export class Engine {
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFShadowMap; // r18x: PCF is soft-filtered; PCFSoft was removed
     this.renderer.info.autoReset = false;
+    // instanced / batched draws with nothing to draw skip the program and binding setup (installed
+    // first: the two-pass twins below wrap it)
+    installEmptyDrawSkip(this.renderer);
     // transparent double-sided materials: per-pass single-sided twins instead of a program rebuild per pass
     installTwoPassTwins(this.renderer);
     // map-wide batched meshes (trees) pre-cull their instances by ground cell in every pass (see perf/batchcull.js)

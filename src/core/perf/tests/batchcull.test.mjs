@@ -2,7 +2,8 @@
 // Deterministic check of the BatchedMesh grid pre-cull (core/perf/batchcull.js) against three's own
 // per-instance loop: identical draw lists (count, starts, counts, instance order) for 200 random
 // perspective and orthographic cameras over a map-sized batch of 6000 instances, also after
-// geometry swaps that do not re-bin; prints the time per pass of both.
+// geometry swaps that do not re-bin, and with a caller's footprint test fused in (vs the caller's own
+// post-filter, moved and identity batch frames); prints the time per pass of both.
 //   node src/core/perf/tests/batchcull.test.mjs
 import * as THREE from 'three';
 import { installBatchedGridCull } from '../batchcull.js';
@@ -54,11 +55,15 @@ for (let c = 0; c < 200; c++) {
 }
 const ref = cams.map((cam) => (stock.call(mesh, cam, geometry, material), snap()));
 installBatchedGridCull();
-let bad = 0, drawn = 0;
-cams.forEach((cam, i) => {
+let bad = 0, drawn = 0, badUpload = 0, prevList = null;
+// each camera twice in a row: the instance-id texture is flagged for upload exactly when the list changed
+cams.flatMap((c) => [c, c]).forEach((cam, j) => {
+  const v0 = mesh._indirectTexture.version;
   mesh._updateDrawParameters(cam, geometry, material);
-  const a = snap(), b = ref[i];
-  drawn += a.n;
+  const a = snap(), b = ref[j >> 1], list = JSON.stringify(a.ind);
+  if ((mesh._indirectTexture.version > v0) !== (list !== prevList)) badUpload++;
+  prevList = list;
+  if (j % 2 === 0) drawn += a.n;
   if (JSON.stringify(a) !== JSON.stringify(b)) bad++;
 });
 // geometry swaps (LOD) without re-binning: still identical
@@ -70,11 +75,71 @@ cams.forEach((cam) => {
   mesh._updateDrawParameters(cam, geometry, material);
   if (JSON.stringify(snap()) !== JSON.stringify(b)) bad2++;
 });
+// a caller's world-space sphere test (sky.js hands the cascade footprint): a convex light-space hull
+// in x/z grown by the sphere radius, and a depth limit that grows with it, like the footprint and its
+// sun-side refinement. Grid result == three's loop + the caller's own post-filter, both world frames.
+const _bm = new THREE.Matrix4(), _bs = new THREE.Sphere();
+const postFilter = (fp) => {
+  const starts = mesh._multiDrawStarts, counts = mesh._multiDrawCounts, ind = mesh._indirectTexture.image.data, info = mesh._instanceInfo;
+  let w = 0;
+  for (let k = 0, n = mesh._multiDrawCount; k < n; k++) {
+    const i = ind[k];
+    mesh.getMatrixAt(i, _bm);
+    mesh.getBoundingSphereAt(info[i].geometryIndex, _bs).applyMatrix4(_bm).applyMatrix4(mesh.matrixWorld);
+    if (!fp.intersectsSphereFootprint(_bs)) continue;
+    starts[w] = starts[k];
+    counts[w] = counts[k];
+    ind[w] = i;
+    w++;
+  }
+  mesh._multiDrawCount = w;
+};
+const footprint = (cam) => {
+  // around the camera's ground point, so that it cuts the camera's draw list (not empties it)
+  const cx = cam.position.x + (R() - 0.5) * 300, cz = cam.position.z + (R() - 0.5) * 300, n = 3 + Math.floor(R() * 6), a0 = R() * 6.28, edges = [];
+  const pts = [];
+  for (let k = 0; k < n; k++) {
+    const a = a0 + (k / n) * 6.28, r = 40 + R() * 400;
+    pts.push([cx + Math.cos(a) * r, cz + Math.sin(a) * r]);
+  }
+  for (let k = 0; k < n; k++) {
+    const [px, pz] = pts[k], [qx, qz] = pts[(k + 1) % n], L = Math.hypot(qx - px, qz - pz), nx = (qz - pz) / L, nz = -(qx - px) / L;
+    edges.push([nx, nz, nx * px + nz * pz]);
+  }
+  const yCut = R() * 12, margin = R() * 2;
+  return {
+    intersectsSphereFootprint(sp) {
+      const c = sp.center, r = sp.radius + margin;
+      for (const [nx, nz, o] of edges) if (nx * c.x + nz * c.z - o > r) return false;
+      return c.y + sp.radius >= yCut;
+    },
+  };
+};
+let bad3 = 0, fpDrawn = 0, fpRef = 0;
+for (const pos of [[3, 0, -2], [0, 0, 0]]) {
+  mesh.position.set(...pos);
+  mesh.updateMatrixWorld();
+  cams.forEach((cam) => {
+    const fp = footprint(cam);
+    stock.call(mesh, cam, geometry, material);
+    fpRef += mesh._multiDrawCount;
+    postFilter(fp);
+    const b = snap();
+    mesh.wfbSphereTest = fp;
+    const done = mesh._updateDrawParameters(cam, geometry, material);
+    mesh.wfbSphereTest = null;
+    if (done !== true) postFilter(fp);
+    fpDrawn += mesh._multiDrawCount;
+    if (done !== true || JSON.stringify(snap()) !== JSON.stringify(b)) bad3++;
+  });
+}
+mesh.position.set(3, 0, -2);
+mesh.updateMatrixWorld();
 const T = (f) => { const t = performance.now(); for (let r = 0; r < 5; r++) for (const cam of cams) f(cam); return (performance.now() - t) / (5 * cams.length); };
 const tStock = T((cam) => stock.call(mesh, cam, geometry, material));
 const tGrid = T((cam) => mesh._updateDrawParameters(cam, geometry, material));
-console.log({ cams: cams.length, mismatches: bad, mismatchesAfterGeometrySwap: bad2, avgDrawn: Math.round(drawn / cams.length), stockMsPerPass: +tStock.toFixed(3), gridMsPerPass: +tGrid.toFixed(3) });
-if (bad || bad2 || !mesh.constructor.prototype._wfbGridCull) {
+console.log({ cams: cams.length, mismatches: bad, uploadFlagErrors: badUpload, mismatchesAfterGeometrySwap: bad2, mismatchesWithFootprint: bad3, avgDrawn: Math.round(drawn / cams.length), avgFootprintKept: Math.round(fpDrawn / (2 * cams.length)), avgBeforeFootprint: Math.round(fpRef / (2 * cams.length)), stockMsPerPass: +tStock.toFixed(3), gridMsPerPass: +tGrid.toFixed(3) });
+if (bad || bad2 || bad3 || badUpload || !mesh.constructor.prototype._wfbGridCull) {
   console.error('FAIL: the grid pre-cull changed a draw list');
   process.exit(1);
 }
