@@ -38,6 +38,8 @@ export function edgeProps(road, types) {
     surface: road.surface || t.surface || 'asphalt',
     markings: t.markings || 'street',
     oneway: !!road.oneway,
+    // right in / right out where it meets a road with a median: no left turns across that median, no crosswalk over it
+    rightInOut: !!road.rightInOut,
     bridge: isBridge ? { deck: road.bridge.deck ?? 6, structure: road.bridge.structure || null, mainSpan: road.bridge.mainSpan || null } : null,
   };
 }
@@ -882,6 +884,11 @@ export function buildLanes(g) {
         // cut through the corner island / railing end. Keep one only if the lane has no other exit.
         if (!uturn && Math.abs(ang) > 2.36 && outgoing.some((o) => o !== og && o.ids.length && !(o.it.edge === inc.it.edge && o.it.out === inc.it.out))) continue;
         const turn = uturn ? 'uturn' : Math.abs(ang) < 0.6 ? 'straight' : ang > 0 ? 'right' : 'left';
+        if (turn === 'left' || turn === 'straight') {
+          // a closed median: a right-in / right-out road neither turns left across it nor crosses it
+          const ei = g.edges[inc.it.edge], eo = g.edges[og.it.edge];
+          if ((ei.rightInOut && eo.median > 0) || (eo.rightInOut && ei.median > 0)) continue;
+        }
         const nOut = og.ids.length;
         const pairs = [];
         if (turn === 'straight') for (let k = 0; k < nIn; k++) pairs.push([k, Math.min(k, nOut - 1)]);
@@ -945,6 +952,8 @@ export function assignSignals(g) {
     const streetish = types.filter((t) => t !== 'lane').length;
     n.signal = null;
     n.crosswalk = deg >= 3;
+    // a right-in / right-out side road against a closed median needs no signal (it only merges)
+    if (n.inc.some((it) => g.edges[it.edge].rightInOut) && n.inc.every((it) => g.edges[it.edge].rightInOut || g.edges[it.edge].median > 0)) continue;
     if (deg >= 3 && ((major >= 1 && streetish >= 2) || (deg >= 4 && streetish >= 4))) {
       // group approaches by axis
       const groups = [];
