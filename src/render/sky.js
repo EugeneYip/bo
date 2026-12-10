@@ -814,6 +814,9 @@ export function createSky(ctx) {
         let ci = -1;
         for (let i = 0; i < nc; i++) if (shCam === sun.shadow.getCamera(i)) ci = i;
         const n = obj.count;
+        // [perf] the caster is visited before its twins in every pass: only this cascade's twin, and
+        // only with a non-empty selection, stays visible (a hidden twin costs no draw call setup)
+        for (let j = 0; j < nc; j++) twins[j].visible = false;
         if (!instCullOn) {
           if (mode === 'near' && ci !== 0) nearCascadeOnly(r_, obj, c_, shCam, geometry);
           return;
@@ -858,6 +861,7 @@ export function createSky(ctx) {
             t.instanceMatrix.needsUpdate = true;
           }
           t.userData.wfbK = k;
+          t.visible = k > 0;
         }
         obj.userData.wfbSavedCount = n; // the twins draw instead
         obj.count = 0;
