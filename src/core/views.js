@@ -85,7 +85,7 @@ export const VIEWS = {
   lm_customhouse: { camera: { pos: [678, 3, -152], target: [735, 85, -212], fov: 62 }, time: 16.8 },
   lm_oldnorth: { camera: { pos: [691.3, 2.2, -583], target: [737.2, 21, -630.4], fov: 55 }, time: 16.5 }, // from Fleet St across the Paul Revere Mall: statue, sunlit nave, steeple
   lm_hancock: { camera: { pos: [-612, 2, 232], target: [-550, 140, 292], fov: 62 }, time: 16.0 },
-  lm_hancock_copley: { camera: { pos: [-700, 1.8, 150], target: [-560, 90, 285], fov: 62 }, time: 16.0 }, // glass over Trinity from Copley Square
+  lm_hancock_copley: { camera: { pos: [-700, 22, 152], target: [-560, 100, 288], fov: 62 }, time: 16.0 }, // glass over Trinity from above Copley Square (clear of traffic and trees)
   lm_pru: { camera: { pos: [-850, 4, 112], target: [-930, 120, 197], fov: 60 }, time: 16.4 },
   lm_bpl: { camera: { pos: [-668, 3, 168], target: [-750, 13, 196], fov: 58 }, time: 16.2 },
   lm_faneuil: { camera: { pos: [478, 4, -322], target: [560, 14, -293], fov: 62 }, time: 16.6 },
