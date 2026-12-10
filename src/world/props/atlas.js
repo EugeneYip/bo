@@ -8,6 +8,7 @@ import barlow700 from '@fontsource/barlow-condensed/files/barlow-condensed-latin
 // [u0, v0, du, dv] for flipY'd canvas textures.
 
 const SIZE = 2048;
+const MAX_SIDE = 8192; // WebGL2 guarantees at least 2048; every desktop and mobile GPU we target has 8192+
 const PAD = 6;
 export const LINE_COLORS = { red: '#da291c', green: '#00843d', orange: '#ed8b00', blue: '#003da5', silver: '#7c878e' };
 const FONT = '"WFB Barlow", "Barlow Condensed", "Arial Narrow", "Liberation Sans Narrow", "DejaVu Sans Condensed", sans-serif';
@@ -301,17 +302,24 @@ export async function createAtlas(streets, stations, anisotropy = 8) {
     reqs.push({ key, w, h });
     return { x: 0, y: 0, w, h };
   }, streets, stations);
-  const { rects: layout, height } = layoutRects(reqs, SIZE);
+  // keep the canvas inside the GPU texture limit: a taller layout is laid out again twice as wide
+  // (three.js would otherwise downscale the whole atlas and blur every sign)
+  let W = SIZE;
+  let { rects: layout, height } = layoutRects(reqs, W);
+  while (height > MAX_SIDE && W < MAX_SIDE) {
+    W *= 2;
+    ({ rects: layout, height } = layoutRects(reqs, W));
+  }
   const H = Math.ceil(height / 256) * 256;
   const canvas = document.createElement('canvas');
-  canvas.width = SIZE;
+  canvas.width = W;
   canvas.height = H;
   const g = canvas.getContext('2d');
-  g.clearRect(0, 0, SIZE, H);
+  g.clearRect(0, 0, W, H);
   const rects = new Map();
   drawAll(g, (key, w, h) => {
     const r = layout.get(key);
-    rects.set(key, [r.x / SIZE, 1 - (r.y + r.h) / H, r.w / SIZE, r.h / H]);
+    rects.set(key, [r.x / W, 1 - (r.y + r.h) / H, r.w / W, r.h / H]);
     return r;
   }, streets, stations);
 
