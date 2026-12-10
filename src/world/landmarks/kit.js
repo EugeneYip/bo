@@ -616,6 +616,14 @@ export function openingPath(h, asShape = false) {
     p.moveTo(x0, y0).lineTo(x1, y0).lineTo(x1, y1 - r);
     p.absarc(h.x, y1 - r, r, 0, Math.PI, false);
     p.lineTo(x0, y0);
+  } else if (h.arch === 'pointed') {
+    // Gothic two-centred arch: radius 0.8 w, centres inside the springing points
+    const r = h.w * 0.8, rise = Math.sqrt(r * r - (h.w / 2) * (h.w / 2)), ys = y1 - rise;
+    const a = Math.acos((r - h.w / 2) / r);
+    p.moveTo(x0, y0).lineTo(x1, y0).lineTo(x1, ys);
+    p.absarc(x1 - r, ys, r, 0, a, false);
+    p.absarc(x0 + r, ys, r, Math.PI - a, Math.PI, false);
+    p.lineTo(x0, y0);
   } else if (h.arch === 'seg') {
     const rise = h.w * 0.18;
     const r = (h.w * h.w) / (8 * rise) + rise / 2;

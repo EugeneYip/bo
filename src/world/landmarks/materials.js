@@ -171,7 +171,10 @@ export function createMaterialLibrary(ctx) {
       if (d.emissiveMap) p.emissiveMap = d.emissiveMap;
       if (d.mapTex) p.map = d.mapTex;
       if (d.roughMap) p.roughnessMap = d.roughMap;
-      if (d.normalTex) p.normalMap = d.normalTex;
+      if (d.normalTex) {
+        p.normalMap = d.normalTex;
+        if (d.normalScale != null) p.normalScale = new THREE.Vector2(d.normalScale, d.normalScale);
+      }
       // sharp at grazing angles (procedural canvases too, not just the PBR set)
       for (const k of ['map', 'normalMap', 'aoMap', 'roughnessMap', 'emissiveMap']) if (p[k] && p[k].anisotropy < 8) p[k].anisotropy = 8;
       if (d.alphaTest) {

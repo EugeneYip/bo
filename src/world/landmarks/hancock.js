@@ -8,7 +8,10 @@ import { mulberry32 } from '../../core/rng.js';
 export default function build(b) {
   const L = b.lib;
   const tex = curtainTextures();
-  L.define('hk_glass', { color: 0xb9cde0, metal: 1, rough: 1, mapTex: tex.map, roughMap: tex.rough, emissiveMap: tex.emissive, emissive: 0xffffff, emIntensity: 1.3, emDay: 0, scale: 32, envBoost: 1.6, macro: 0.02 });
+  // reflective glass, not a mirror: ~20-30 % reflectance (darker base), panels slightly rougher and
+  // each one tilted and bowed a little (oil canning) so the sun breaks into a scatter of glints
+  // instead of one full-height white shaft, and the sky reflection never blows the tower out
+  L.define('hk_glass', { color: 0x8a9db2, metal: 1, rough: 1, mapTex: tex.map, roughMap: tex.rough, normalTex: tex.normal, normalScale: 1, emissiveMap: tex.emissive, emissive: 0xffffff, emIntensity: 1.3, emDay: 0, scale: 32, envBoost: 1.05, macro: 0.03 });
   const H = 241;
   const plan = notchedRhombus();
   b.prism(plan, 0, H, 'hk_glass', { caps: 'none' });
@@ -75,7 +78,7 @@ function curtainTextures() {
   const rough = canvasTex(S, S, (g) => {
     for (let r = 0; r < rows; r++) {
       for (let c = 0; c < cols; c++) {
-        const v = 10 + rnd() * 22;
+        const v = 18 + rnd() * 26;
         g.fillStyle = `rgb(${v},${v},${v})`;
         g.fillRect(c * cw, r * rh, cw, rh);
       }
@@ -95,5 +98,30 @@ function curtainTextures() {
       }
     }
   });
-  return { map, rough, emissive };
+  // oil canning: per-panel tilt (+-2 deg) plus a pillow bow, flat mullions
+  const tilt = [];
+  for (let i = 0; i < rows * cols; i++) tilt.push([(rnd() - 0.5) * 0.07, (rnd() - 0.5) * 0.07, 0.02 + rnd() * 0.035]);
+  const normal = canvasTex(S, S, (g) => {
+    const img = g.createImageData(S, S), d = img.data;
+    for (let y = 0; y < S; y++) {
+      const r = Math.floor(y / rh), v = (y - r * rh) / rh;
+      for (let x = 0; x < S; x++) {
+        const c = Math.floor(x / cw), u = (x - c * cw) / cw;
+        const o = (y * S + x) * 4;
+        let nx = 0, ny = 0;
+        if (u > 0.04 && u < 0.96 && v > 0.03 && v < 0.97) {
+          const [tx, ty, bow] = tilt[r * cols + c];
+          nx = tx + (u - 0.5) * 2 * bow;
+          ny = ty + (v - 0.5) * 2 * bow * 0.6;
+        }
+        const nz = Math.sqrt(Math.max(0, 1 - nx * nx - ny * ny));
+        d[o] = Math.round((nx * 0.5 + 0.5) * 255);
+        d[o + 1] = Math.round((0.5 - ny * 0.5) * 255);
+        d[o + 2] = Math.round((nz * 0.5 + 0.5) * 255);
+        d[o + 3] = 255;
+      }
+    }
+    g.putImageData(img, 0, 0);
+  }, { srgb: false });
+  return { map, rough, emissive, normal };
 }
