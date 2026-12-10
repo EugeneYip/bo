@@ -143,19 +143,22 @@ export function resolveTramways(world) {
 
 /** Smooth corner-free rail profile: tunnel level -> constant grade -> street level. */
 export function railProfile(sMouth, sTop, y1 = RAIL_TOP) {
-  const L = sTop - sMouth, Lt = Math.min(14, 0.2 * L);
+  // parabolic vertical curves: a long crest at the ramp top, where trains are seen tipping over (an
+  // articulated car bends by ~bogie spacing / radius there), and a short sag at the mouth, which the
+  // tunnel hides; constant grade between
+  const L = sTop - sMouth, Lt = Math.min(20, 0.4 * L), Lb = Math.min(8, 0.14 * L);
   const y0 = TUNNEL_RAIL;
-  const gr = (y1 - y0) / (L - Lt);
+  const gr = (y1 - y0) / (L - (Lt + Lb) / 2);
   return (s) => {
     const u = s - sMouth;
     if (u <= 0) return y0;
     if (u >= L) return y1;
-    if (u < Lt) return y0 + (gr * u * u) / (2 * Lt);
+    if (u < Lb) return y0 + (gr * u * u) / (2 * Lb);
     if (u > L - Lt) {
       const w = L - u;
       return y1 - (gr * w * w) / (2 * Lt);
     }
-    return y0 + (gr * Lt) / 2 + gr * (u - Lt);
+    return y0 + (gr * Lb) / 2 + gr * (u - Lb);
   };
 }
 
@@ -599,10 +602,11 @@ function layoutLineBed(corr, opts = {}) {
     const u = clamp(s, 0, length), k = Math.floor(u), f = u - k;
     return gTab[k] + (gTab[Math.min(k + 1, gTab.length - 1)] - gTab[k]) * f;
   };
-  // rails: set in the ballast on the beds, flush with the road across the junction boxes
+  // rails: on sleepers in the ballast on the beds, flush with the road across the junction boxes;
+  // they climb back onto the bed over ~7 m (about 3 %) past each box
   const bedW = (s) => {
     let w = 0;
-    for (const [a, b] of beds) if (s > a - 1.6 && s < b + 1.6) w = Math.max(w, smoothstep(a - 1.5, a + 1.0, s) * (1 - smoothstep(b - 1.0, b + 1.5, s)));
+    for (const [a, b] of beds) if (s > a - 1.6 && s < b + 1.6) w = Math.max(w, smoothstep(a - 1.5, a + 5.5, s) * (1 - smoothstep(b - 5.5, b + 1.5, s)));
     return w;
   };
   const ramp = sMouth != null ? railProfile(sMouth, sTop, yBed) : null;
@@ -692,7 +696,7 @@ function layoutLineBed(corr, opts = {}) {
   };
   return {
     id: corr.id, line: corr.line, name: corr.name, source: 'layout', width: corr.width, bedY: corr.bedY, trackOffset: HT,
-    pts, c, length, beds, sStart, sMouth, sTop, sSpawn: routeOut.s0, sGone: routeIn.s1, sEnd, rail, stops, xover, termStop: T, endKind, trough,
+    pts, c, length, beds, sStart, sMouth, sTop, sSpawn: routeOut.s0, sGone: routeIn.s1, sEnd, rail, road, stops, xover, termStop: T, endKind, trough,
     junctions, spread, latA, latB, latX, latOut: latA, latIn, half, routes: { out: routeOut, in: routeIn }, P,
   };
 }
