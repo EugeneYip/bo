@@ -302,58 +302,69 @@ void mainImage(const in vec4 inputColor, const in vec2 uv, const in float depth,
 	outputColor = vec4(uShaftColor * (acc / float(N)) * fall * uStrength * gate, 0.0);
 }`;
 
-// Content-adaptive sharpening (after AA), on display (sRGB) values so shade is sharpened as the eye
-// sees it. Three parts, all scaled by the local detail (3x3 luminance spread), so flat or
-// low-detail regions (sky, painted metal, flat paint, pale stone far off) get almost none while
-// brick, asphalt, gravel, grass and bark keep their bite:
-// - contrast-adaptive sharpen (strongest on low-contrast detail, backing off on hard edges);
-// - its result is clamped to the local 5-tap range: the undershoot hard (a dark ring along an edge
-//   is the most visible artifact) and the overshoot moderately, capped at ~13/255;
-// - a small-radius (2 px), luminance-only, edge-aware clarity: a bilateral local mean ignores
-//   neighbours on the far side of a hard edge, so mortar, gravel and grain gain mid-frequency
-//   contrast without ringing along rooflines, lamp posts or the player.
+// Sharpening (after AA), on display (sRGB) values so shade is sharpened as the eye sees it.
+// - Sky pixels (from the depth buffer, with a soft roll-off over the last 5% before the far plane)
+//   are left exactly as rendered: no rings around globes, lamp posts or crowns, no mottled sky.
+// - Everything else gets full contrast-adaptive gain plus a small-radius (2 px), luminance-only,
+//   edge-aware clarity, so asphalt, gravel, brick, slate and bark keep their grain. Only areas of
+//   near-zero local variance (car paint, skin, flat paint) are pulled back.
+// - The dark side is clamped hard: at most 4% of the local range below the local minimum, at most
+//   ~11/255 below the unsharpened value, and nothing at all toward black, so no dark rings, no
+//   inked outlines, no black stair-steps on curb lines and no crushed blacks. The bright side may
+//   overshoot the local maximum by up to 45% of the local range (capped at ~20/255).
 // It is the last colour pass, so it also adds the final-output dither.
 const SHARPEN_FRAG = /* glsl */ `
 uniform float uSharp;
 uniform float uClarity;
+uniform vec2 uCamNF;
 ${DISPLAY_GLSL}
 const vec3 LUMW = vec3(0.2126, 0.7152, 0.0722);
 vec3 tapD(vec2 uv, vec2 o) { return toDisplay(texture2D(inputBuffer, uv + o * texelSize).rgb); }
-void mainImage(const in vec4 inputColor, const in vec2 uv, out vec4 outputColor) {
-	vec3 c = toDisplay(inputColor.rgb);
-	vec3 a = tapD(uv, vec2(0.0, -1.0)), b = tapD(uv, vec2(-1.0, 0.0));
-	vec3 d = tapD(uv, vec2(1.0, 0.0)), e = tapD(uv, vec2(0.0, 1.0));
-	vec3 f = tapD(uv, vec2(-1.0, -1.0)), g = tapD(uv, vec2(1.0, -1.0));
-	vec3 h = tapD(uv, vec2(-1.0, 1.0)), k = tapD(uv, vec2(1.0, 1.0));
-	// local detail: luminance spread over the 3x3 block
-	float l0 = dot(c, LUMW);
-	float la = dot(a, LUMW), lb = dot(b, LUMW), ld = dot(d, LUMW), le = dot(e, LUMW);
-	float lf = dot(f, LUMW), lg = dot(g, LUMW), lh = dot(h, LUMW), lk = dot(k, LUMW);
-	float lm = (l0 + la + lb + ld + le + lf + lg + lh + lk) / 9.0;
-	float lv = ((l0 - lm) * (l0 - lm) + (la - lm) * (la - lm) + (lb - lm) * (lb - lm) + (ld - lm) * (ld - lm) + (le - lm) * (le - lm)
-		+ (lf - lm) * (lf - lm) + (lg - lm) * (lg - lm) + (lh - lm) * (lh - lm) + (lk - lm) * (lk - lm)) / 9.0;
-	float detail = smoothstep(0.008, 0.032, sqrt(lv));
-	// contrast-adaptive sharpen, gated by detail
-	vec3 mn = min(min(min(a, b), min(d, e)), c);
-	vec3 mx = max(max(max(a, b), max(d, e)), c);
-	vec3 amp = sqrt(clamp(min(mn, 1.0 - mx) / max(mx, 1e-4), 0.0, 1.0));
-	vec3 w = -amp * mix(0.125, 0.2, uSharp) * detail;
-	vec3 s = (c + (a + b + d + e) * w) / (1.0 + 4.0 * w);
-	vec3 r = mx - mn;
-	s = clamp(s, mn - r * 0.04, mx + min(r * 0.3, vec3(0.05)));
-	// edge-aware clarity (2 px, luminance only)
-	float acc = l0, ws = 1.0;
-	for (int i = 0; i < 8; i++) {
-		vec2 o = i == 0 ? vec2(2.0, 0.0) : i == 1 ? vec2(-2.0, 0.0) : i == 2 ? vec2(0.0, 2.0) : i == 3 ? vec2(0.0, -2.0)
-			: i == 4 ? vec2(2.0, 2.0) : i == 5 ? vec2(-2.0, -2.0) : i == 6 ? vec2(2.0, -2.0) : vec2(-2.0, 2.0);
-		float li = dot(tapD(uv, o), LUMW);
-		float wi = exp(-((li - l0) * (li - l0)) / (0.06 * 0.06));
-		acc += wi * li;
-		ws += wi;
+void mainImage(const in vec4 inputColor, const in vec2 uv, const in float depth, out vec4 outputColor) {
+	vec3 c0 = inputColor.rgb;
+	// sky: linear view distance from the perspective depth, rolled off over the last 5%
+	float viewZ = uCamNF.x * uCamNF.y / max(uCamNF.y - depth * (uCamNF.y - uCamNF.x), 1e-4);
+	float ground = 1.0 - smoothstep(0.95, 0.995, viewZ / uCamNF.y);
+	vec3 c = toDisplay(c0);
+	vec3 s = c;
+	if (ground > 0.0) {
+		vec3 a = tapD(uv, vec2(0.0, -1.0)), b = tapD(uv, vec2(-1.0, 0.0));
+		vec3 d = tapD(uv, vec2(1.0, 0.0)), e = tapD(uv, vec2(0.0, 1.0));
+		vec3 f = tapD(uv, vec2(-1.0, -1.0)), g = tapD(uv, vec2(1.0, -1.0));
+		vec3 h = tapD(uv, vec2(-1.0, 1.0)), k = tapD(uv, vec2(1.0, 1.0));
+		// near-zero local variance (car paint, skin, flat paint) is pulled back; any grain is not
+		float l0 = dot(c, LUMW);
+		float la = dot(a, LUMW), lb = dot(b, LUMW), ld = dot(d, LUMW), le = dot(e, LUMW);
+		float lf = dot(f, LUMW), lg = dot(g, LUMW), lh = dot(h, LUMW), lk = dot(k, LUMW);
+		float lm = (l0 + la + lb + ld + le + lf + lg + lh + lk) / 9.0;
+		float lv = ((l0 - lm) * (l0 - lm) + (la - lm) * (la - lm) + (lb - lm) * (lb - lm) + (ld - lm) * (ld - lm) + (le - lm) * (le - lm)
+			+ (lf - lm) * (lf - lm) + (lg - lm) * (lg - lm) + (lh - lm) * (lh - lm) + (lk - lm) * (lk - lm)) / 9.0;
+		float gain = smoothstep(0.0008, 0.0035, sqrt(lv)) * ground;
+		// contrast-adaptive sharpen
+		vec3 mn = min(min(min(a, b), min(d, e)), c);
+		vec3 mx = max(max(max(a, b), max(d, e)), c);
+		vec3 amp = sqrt(clamp(min(mn, 1.0 - mx) / max(mx, 1e-4), 0.0, 1.0));
+		vec3 w = -amp * mix(0.125, 0.2, uSharp) * gain;
+		s = (c + (a + b + d + e) * w) / (1.0 + 4.0 * w);
+		vec3 r = mx - mn;
+		s = clamp(s, mn - r * 0.04, mx + min(r * 0.45, vec3(0.08)));
+		// edge-aware clarity (2 px, luminance only)
+		float acc = l0, ws = 1.0;
+		for (int i = 0; i < 8; i++) {
+			vec2 o = i == 0 ? vec2(2.0, 0.0) : i == 1 ? vec2(-2.0, 0.0) : i == 2 ? vec2(0.0, 2.0) : i == 3 ? vec2(0.0, -2.0)
+				: i == 4 ? vec2(2.0, 2.0) : i == 5 ? vec2(-2.0, -2.0) : i == 6 ? vec2(2.0, -2.0) : vec2(-2.0, 2.0);
+			float li = dot(tapD(uv, o), LUMW);
+			float wi = exp(-((li - l0) * (li - l0)) / (0.06 * 0.06));
+			acc += wi * li;
+			ws += wi;
+		}
+		float dl = clamp(l0 - acc / ws, -0.05, 0.05) * uClarity * gain;
+		float ls = dot(s, LUMW);
+		s *= (ls + dl) / max(ls, 1e-3);
+		// dark side: never far below the unsharpened value, and nothing toward black; bright side capped
+		s = max(s, c - 0.045 * smoothstep(0.09, 0.3, c));
+		s = min(s, c + 0.09);
 	}
-	float dl = clamp(l0 - acc / ws, -0.05, 0.05) * uClarity * detail;
-	float ls = dot(s, LUMW);
-	s *= (ls + dl) / max(ls, 1e-3);
 	s = clamp(s + (gHash(gl_FragCoord.xy) - 0.5) * (0.8 / 255.0), 0.0, 1.0);
 	outputColor = vec4(toLinear(s), inputColor.a);
 }`;
@@ -362,10 +373,11 @@ class SharpenEffect extends Effect {
   constructor() {
     super('SharpenEffect', SHARPEN_FRAG, {
       blendFunction: BlendFunction.SRC,
-      attributes: EffectAttribute.CONVOLUTION,
+      attributes: EffectAttribute.CONVOLUTION | EffectAttribute.DEPTH,
       uniforms: new Map([
-        ['uSharp', new THREE.Uniform(1.0)],
-        ['uClarity', new THREE.Uniform(1.7)],
+        ['uSharp', new THREE.Uniform(0.9)],
+        ['uClarity', new THREE.Uniform(2.6)],
+        ['uCamNF', new THREE.Uniform(new THREE.Vector2(0.1, 4000))],
       ]),
     });
   }
@@ -475,8 +487,8 @@ export function createPost(ctx) {
     // the last colour pass dithers the final output (the grade only when nothing follows it)
     grade.uniforms.get('uDither').value = sharpOn ? 0 : 1;
     if (sharpOn) {
-      sharpen.uniforms.get('uSharp').value = s.name === 'medium' ? 0.7 : 1.0;
-      sharpen.uniforms.get('uClarity').value = s.name === 'medium' ? 1.2 : 1.7;
+      sharpen.uniforms.get('uSharp').value = s.name === 'medium' ? 0.65 : 0.9;
+      sharpen.uniforms.get('uClarity').value = s.name === 'medium' ? 1.8 : 2.6;
       sharpPass = new EffectPass(camera, sharpen);
       composer.addPass(sharpPass);
     }
@@ -541,6 +553,8 @@ export function createPost(ctx) {
       rebuild();
     },
     update() {
+      // the sharpen pass reads linear view distance from depth (sky is left untouched)
+      sharpen.uniforms.get('uCamNF').value.set(camera.near, camera.far);
       if (meterProfile) ctx.engine.stats.meterLog2 = +grade.meter.read(renderer).toFixed(3);
       // time-of-day grade: warm golden afternoon, neutral-cool night
       const n = ctx.sky?.nightFactor ?? 0;
