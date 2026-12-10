@@ -690,8 +690,15 @@ function buildRoadIndex() {
   };
 }
 
+// [perf] each water body's bounds (outside them, inside-or-near is false: the river polygons run to
+// hundreds of points and the leaf litter asks for every drift on each cover rebuild)
+const _waterBox = new Map();
 function inWater(x, z, margin = 0) {
   for (const w of WATER) {
+    let b = _waterBox.get(w);
+    if (!b) _waterBox.set(w, (b = polyBounds(w.poly)));
+    const m = margin + 1e-6;
+    if (x < b.minX - m || x > b.maxX + m || z < b.minZ - m || z > b.maxZ + m) continue;
     if (pointInPoly(x, z, w.poly)) return true;
     if (margin > 0) {
       const p = w.poly;

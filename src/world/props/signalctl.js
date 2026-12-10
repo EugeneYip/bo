@@ -66,6 +66,18 @@ export function createSignalController(plan, headLayer, pedLayer) {
     return best;
   }
   const armForEdge = (it, edgeId) => it.arms.find((a) => a.edge === edgeId) || null;
+  // intersection index by 64 m cell (built on the first query), for query()
+  const QG = 64;
+  let qGrid = null;
+  const buildQGrid = () => {
+    qGrid = new Map();
+    for (let idx = 0; idx < inters.length; idx++) {
+      const it = inters[idx], k = (Math.floor(it.x / QG) + 32768) * 65536 + Math.floor(it.z / QG) + 32768;
+      let c = qGrid.get(k);
+      if (!c) qGrid.set(k, (c = []));
+      c.push(idx);
+    }
+  };
   const stateOf = (it, arm, t) => STATE_NAMES[lensState(it.sig, arm ? arm.phase : -1, t)];
 
   const api = {
@@ -83,21 +95,33 @@ export function createSignalController(plan, headLayer, pedLayer) {
      * (behind the crosswalk on layout junctions).
      */
     query(x, z, dirX, dirZ, maxDist = 45) {
-      let best = null, bd = Infinity, bArm = null;
-      for (const it of inters) {
-        const dx = it.x - x, dz = it.z - z;
-        if (Math.abs(dx) > maxDist + 30 || Math.abs(dz) > maxDist + 30) continue;
-        const along = dx * dirX + dz * dirZ;
-        if (along <= 0) continue;
-        const arm = armFor(it, dirX, dirZ);
-        if (!arm) continue;
-        const lateral = Math.abs(dx * -dirZ + dz * dirX);
-        if (lateral > Math.max(14, arm.halfW + 2)) continue;
-        const dist = along - arm.stop;
-        if (dist > maxDist || along >= bd) continue;
-        bd = along;
-        best = it;
-        bArm = arm;
+      // [perf] through a grid of the intersections instead of a scan of all of them (every traffic
+      // car calls this every frame, a populate on every attempt): the same candidates and the same
+      // winner (nearest along the heading, the earliest-listed one on a tie, as the scan picked)
+      if (!qGrid) buildQGrid();
+      const R = maxDist + 30;
+      const i0 = Math.floor((x - R) / QG), i1 = Math.floor((x + R) / QG), j0 = Math.floor((z - R) / QG), j1 = Math.floor((z + R) / QG);
+      let best = null, bd = Infinity, bArm = null, bi = -1;
+      for (let gi = i0; gi <= i1; gi++) for (let gj = j0; gj <= j1; gj++) {
+        const cell = qGrid.get((gi + 32768) * 65536 + gj + 32768);
+        if (!cell) continue;
+        for (let n = 0; n < cell.length; n++) {
+          const idx = cell[n], it = inters[idx];
+          const dx = it.x - x, dz = it.z - z;
+          if (Math.abs(dx) > R || Math.abs(dz) > R) continue;
+          const along = dx * dirX + dz * dirZ;
+          if (along <= 0) continue;
+          const arm = armFor(it, dirX, dirZ);
+          if (!arm) continue;
+          const lateral = Math.abs(dx * -dirZ + dz * dirX);
+          if (lateral > Math.max(14, arm.halfW + 2)) continue;
+          const dist = along - arm.stop;
+          if (dist > maxDist || along > bd || (along === bd && idx > bi)) continue;
+          bd = along;
+          best = it;
+          bArm = arm;
+          bi = idx;
+        }
       }
       if (!best) return null;
       return {
