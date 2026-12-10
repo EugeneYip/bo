@@ -4,6 +4,7 @@ import { installEmptyDrawSkip } from './perf/emptydraw.js';
 import { installTwoPassTwins } from './perf/twopass.js';
 import { installViewCull } from './perf/viewcull.js';
 import { installBatchedGridCull } from './perf/batchcull.js';
+import { installAOTransparencyPass } from './perf/aotransp.js';
 
 // Engine: owns the renderer, scene, main camera and the frame loop.
 //
@@ -66,6 +67,8 @@ export class Engine {
     installTwoPassTwins(this.renderer);
     // map-wide batched meshes (trees) pre-cull their instances by ground cell in every pass (see perf/batchcull.js)
     installBatchedGridCull();
+    // N8AO's two transparency coverage renders keep the beauty pass's shadow maps (see perf/aotransp.js)
+    installAOTransparencyPass();
     // Shader errors are checked once per program at link time; with KHR_parallel_shader_compile
     // three polls completion instead of blocking (see perf/warmup.js).
 

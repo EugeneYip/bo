@@ -3,5 +3,5 @@
 // same page, so that its cost is measured on the same game state (tools: in-page paired benches):
 //   window.__perfOn.viewcull = false
 // Read once per call by each component (a property read).
-export const perfOn = { emptyskip: true, twopass: true, batchgrid: true, viewcull: true };
+export const perfOn = { emptyskip: true, twopass: true, batchgrid: true, viewcull: true, aotransp: true };
 if (typeof window !== 'undefined') window.__perfOn = perfOn;

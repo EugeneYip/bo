@@ -128,13 +128,13 @@ function fill(group, frustum) {
     sel[k++] = i;
   }
   // each member draws the selected instances below its own count (they come first: selection order);
-  // a twin with none in view is hidden: no render-list entry, matrices or draw setup for nothing
+  // a twin with none in view costs no draw setup (perf/emptydraw.js). Visibility is left alone: the
+  // AO pass's coverage renders switch it per material.
   for (const m of members) {
     const c = Math.min(m.o.count, m.o.instanceMatrix.count);
     let km = k;
     while (km > 0 && sel[km - 1] >= c) km--;
     m.v.count = km;
-    m.v.visible = km > 0;
   }
   // upload only what changed: entries past a shrunken count are never read, a grown count re-uploads
   if (k && (changed || k > group.k)) {
@@ -176,13 +176,14 @@ export function installViewCull(engine) {
     }
   };
   const prev = scene.onBeforeRender;
+  let lastCam = null, lastFrame = -1;
   let live = true; // the twins draw (runtime switch perfOn.viewcull: the originals draw again while off)
   const setLive = (on) => {
     live = on;
     for (const g of groups) for (const m of g.members) {
       if (on) m.o.layers.disable(0);
       else m.o.layers.enable(0);
-      m.v.visible = false; // until the next fill
+      m.v.count = 0; // until the next fill
     }
   };
   scene.onBeforeRender = function (renderer, sc, camera, target) {
@@ -191,7 +192,10 @@ export function installViewCull(engine) {
       scanFrame = engine.frame;
       scan();
     }
-    if (live && groups.length) {
+    // the AO pass's coverage renders draw the same frame from the same camera: the selection holds
+    if (live && groups.length && !(camera === lastCam && engine.frame === lastFrame)) {
+      lastCam = camera;
+      lastFrame = engine.frame;
       _pm.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
       _fr.setFromProjectionMatrix(_pm, camera.coordinateSystem, camera.reversedDepth);
       for (const g of groups) fill(g, _fr);
