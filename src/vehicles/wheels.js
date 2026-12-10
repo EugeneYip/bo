@@ -82,7 +82,7 @@ export function buildWheel(style, detail = 1) {
   const geo = new Geo();
   const seg = detail >= 1 ? 36 : 14;
   const truck = style === 'truck' || style === 'bus';
-  const rimR = truck ? 0.66 : 0.72; // rim lip radius relative to the tyre
+  const rimR = truck ? 0.64 : 0.67; // rim lip radius relative to the tyre (a real sidewall below the rim)
   // --- tyre ---
   const prof = [
     [rimR - 0.02, -0.44],

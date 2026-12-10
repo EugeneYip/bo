@@ -31,6 +31,8 @@ const PLAYER_PLATE = plateCode(PLATE_CODES - 4712);
 
 const _v = new THREE.Vector3(), _v2 = new THREE.Vector3(), _q = new THREE.Quaternion(), _s1 = new THREE.Vector3(1, 1, 1);
 const _frustum = new THREE.Frustum(), _pm = new THREE.Matrix4(), _sphere = new THREE.Sphere();
+const _vis = [], _near = [];
+const _spk = {};
 const smooth01 = (x) => (x <= 0 ? 0 : x >= 1 ? 1 : x * x * (3 - 2 * x));
 // candy red: a bright base with a light flake so the colour (not the reflection) carries it in daylight
 const HERO_PAINT = [0.47, 0.028, 0.034, 0.3];
@@ -41,11 +43,16 @@ export function createVehicles(ctx) {
   const models = {};
   const liveryK = q.name === 'high' || q.name === 'ultra' ? 2 : 1;
   for (const id of TYPE_IDS) models[id] = buildModel(id, TYPES[id], 1, liveryK);
+  // high tiers: a finer body loft (round noses, fender crowns and roof edges with no facets) for the
+  // hero cars only, the player's and the nearest two in view; the rest of the near street keeps the
+  // standard full-detail body
+  const heroModels = {};
+  if (liveryK > 1) for (const id of TYPE_IDS) if (TYPES[id].kind === 'car') heroModels[id] = buildModel(id, TYPES[id], 2, liveryK, true);
   const buildMs = performance.now() - t0;
 
   const mats = createVehicleMaterials(ctx);
   const capScale = clamp((q.trafficCount ?? 30) / 50, 0.4, 1.5);
-  const fleet = new Fleet(ctx, mats, models, { capLod0: Math.round(40 * capScale) + 6, capLod1: Math.round(110 * capScale) + 10 });
+  const fleet = new Fleet(ctx, mats, models, { capLod0: Math.round(40 * capScale) + 6, capLod1: Math.round(110 * capScale) + 10, heroModels });
   const env = createVehicleEnv(ctx, mats);
   for (const m of mats.paintMaterials) mats.envTargets.push(m);
   env.update(true);
@@ -58,6 +65,7 @@ export function createVehicles(ctx) {
   let plateN = 0;
   let probeKey = null, probeLast = null;
 
+  let parkedRef = null;
   const vs = {
     /** A licence plate code no live car shares (textures.js plateCode). */
     nextPlate: () => plateCode(plateN++),
@@ -65,6 +73,36 @@ export function createVehicles(ctx) {
     net,
     current: null,
     cars,
+    // a type with several liveries (box trucks): the one least seen among that type nearby (closer
+    // ones count more), so two trucks in one street never carry the same livery
+    pickLivery(type, x, z, self = null, list = cars) {
+      const n = TYPES[type].liveries?.length || 0;
+      if (n < 2) return 0;
+      // a livery already on a truck within sight (~170 m) is out while another one is free; among the
+      // rest the least seen further out wins
+      const w = new Array(n).fill(0), seen = new Array(n).fill(false);
+      const add = (c) => {
+        if (c === self || c.type !== type) return;
+        const d = Math.hypot(c.x - x, c.z - z);
+        const lv = (c.livery | 0) % n;
+        if (d < 170) seen[lv] = true;
+        if (d < 320) w[lv] += 1 / (1 + d / 40);
+      };
+      for (const c of list) add(c);
+      // live traffic picks also see the kerb's trucks that have not been filled yet
+      if (list === cars && parkedRef) for (const s of parkedRef.slots) if (!s.car && !s.gone && s.livery != null && TYPES[s.type].liveries) add(s);
+      const s0 = Math.abs(Math.floor(x * 0.37 + z * 0.61)) % n;
+      let best = -1;
+      for (let k = 0; k < n; k++) {
+        const i = (s0 + k) % n;
+        if (!seen[i] && (best < 0 || w[i] < w[best] - 1e-6)) best = i;
+      }
+      if (best < 0) {
+        best = s0;
+        for (let k = 1; k < n; k++) if (w[(s0 + k) % n] < w[best] - 1e-6) best = (s0 + k) % n;
+      }
+      return best;
+    },
     makeCar(type, opts = {}) {
       const model = models[type];
       const pos = new THREE.Vector3(), vel = new THREE.Vector3();
@@ -91,6 +129,7 @@ export function createVehicles(ctx) {
         },
         paint: opts.paint ? [...opts.paint] : [0.7, 0.7, 0.72, 0.4],
         misc: [opts.plate ?? vs.nextPlate(), opts.dirt ?? 0, 0, seed++ % 1000],
+        livery: opts.livery | 0,
         light: [0, 0, 0, 0],
         matrix: new THREE.Matrix4(),
         quat: new THREE.Quaternion(),
@@ -173,6 +212,7 @@ export function createVehicles(ctx) {
   }
 
   const parked = createParked(ctx, vs);
+  parkedRef = parked;
   const traffic = createTraffic(ctx, vs);
 
   // ----------------------------------------------------------------------------------------
@@ -231,7 +271,23 @@ export function createVehicles(ctx) {
     if (vs.current) exitPlayerVehicle(true);
     const type = TYPES[model] ? model : 'sedan';
     const spec = TYPES[type];
-    const car = vs.makeCar(type, { paint: paint || (type === 'sedan' ? HERO_PAINT : [...spec.colors[0], spec.metallic]), plate: vs.playerPlate ?? PLAYER_PLATE, dirt: 0.22 });
+    if (speed > 0) {
+      // a rolling start has to be in a lane: snap to the nearest lane centre running the same way
+      // (gp_drive's pose sat 3 m right of the kerb lane, in the parking lane, and hit a planter)
+      const ln = net.nearest(x, z, 4.5, heading);
+      if (ln) {
+        net.sample(ln.lane, ln.s, _spk);
+        x = _spk.x;
+        z = _spk.z;
+        const lh = Math.atan2(-_spk.tx, -_spk.tz);
+        if (Math.abs(wrapAngle(lh - heading)) < 0.35) heading = lh;
+      }
+    }
+    // no traffic car inside the spawn, nor (rolling start) in the first seconds of its path
+    traffic.clearAround(x, z, heading, spec.L, speed * 2.5);
+    const car = vs.makeCar(type, { paint: paint || (type === 'sedan' ? HERO_PAINT : [...spec.colors[0], spec.metallic]), plate: vs.playerPlate ?? PLAYER_PLATE, dirt: 0.06 });
+    // the player's car is kept fresh: no aged / hazed clear coat (the paint ages per seed)
+    car.misc[3] = 0;
     car.spawned = true;
     car.x = x;
     car.z = z;
@@ -248,7 +304,9 @@ export function createVehicles(ctx) {
     becomePlayer(car);
     if (speed > 0) {
       // rolling start (views / missions): body velocity, wheel spin and a cruise hold
-      car.body.body.setLinvel({ x: -Math.sin(heading) * speed, y: 0, z: -Math.cos(heading) * speed }, true);
+      // (through setVelocity: a bare setLinvel read as a 12 m/s impact on the first step, which shook
+      // the camera, threw sparks and sent the crowd running at every rolling-start view)
+      car.body.setVelocity(-Math.sin(heading) * speed, 0, -Math.cos(heading) * speed);
       for (const w of car.body.wheels) w.spinVel = speed / (w.def?.r || 0.33);
       car.speed = speed;
       car.cruise = speed;
@@ -484,7 +542,8 @@ export function createVehicles(ctx) {
               if (oc && oc !== car) {
                 other = 'vehicle';
                 if (oc.role === 'traffic') wreck(oc, car);
-              } else if (!oc && other === 'static') other = (o.collisionGroups() >>> 16) & 2 ? 'prop' : 'static';
+              } else if (!oc && ctx.transit?.isTramBody?.(o.parent())) other = 'tram';
+              else if (!oc && other === 'static') other = (o.collisionGroups() >>> 16) & 2 ? 'prop' : 'static';
               world.contactPair(col, o, (m) => {
                 if (!point && m.numSolverContacts() > 0) point = m.solverContactPoint(0);
               });
@@ -492,7 +551,7 @@ export function createVehicles(ctx) {
           }
           const pt = point ? new THREE.Vector3(point.x, point.y, point.z) : new THREE.Vector3(car.x, car.y + 0.5, car.z);
           ctx.events.emit('vehicle:collision', { vehicle: car, intensity: lastImpactT, speed: lastImpactT, impulse: lastImpactT * 2, vehicleSpeed: Math.abs(car.speed), mass: car.spec.phys.mass, point: pt, position: pt, other });
-          if (lastImpactT > 3 && (other === 'static' || other === 'vehicle')) {
+          if (lastImpactT > 3 && (other === 'static' || other === 'vehicle' || other === 'tram')) {
             const nx = pt.x - car.x, nz = pt.z - car.z;
             const l = Math.hypot(nx, nz) || 1;
             fx.sparks(pt.x, Math.max(0.3, pt.y), pt.z, nx / l, nz / l, Math.abs(car.speed), Math.min(24, 6 + lastImpactT * 2));
@@ -561,7 +620,8 @@ export function createVehicles(ctx) {
           car.beamK = 1 - 0.7 * night; // the real headlight spot takes over at night
           car.light[1] = brakeLit;
           car.light[2] = 0;
-          car.light[3] = (b.reversing && car.speed < 0.5 ? 1 : 0) | (car.type === 'taxi' ? 8 : 0);
+          // auto lamps: the tail lamps run with the daytime lights whenever the headlamps are off
+          car.light[3] = (b.reversing && car.speed < 0.5 ? 1 : 0) | (car.type === 'taxi' ? 8 : 0) | (head ? 0 : 64);
           if (car.type === 'police' && inp?.down('horn')) car.light[3] |= (simTime * 3) % 1 < 0.5 ? 2 : 4;
           const hs = headSpot;
           hs.intensity = head ? 2600 * night : 0;
@@ -582,7 +642,8 @@ export function createVehicles(ctx) {
       }
       fx.update(dt);
       // local reflection probe on the subject: a scripted view's subject (a close target, or a point
-      // ~20 m down the street), else the player's car, else the camera
+      // ~20 m down the street), else the player's car, else the camera. Captured above the roof line
+      // (~2.5 m) so the street ring reads as facades and the horizon rather than a bumper-height wall
       {
         const ov = ctx.cameraOverride;
         const gh = ctx.world?.groundHeight;
@@ -590,11 +651,11 @@ export function createVehicles(ctx) {
         if (ov && ov.pos) {
           const t = ov.target || ov.pos, dx = t[0] - ov.pos[0], dz = t[2] - ov.pos[2], d = Math.hypot(dx, dz) || 1, s = Math.min(d, 20);
           const x = ov.pos[0] + (dx / d) * s, z = ov.pos[2] + (dz / d) * s;
-          p = { x, y: (gh ? gh(x, z) : 0) + 1.15, z };
-        } else if (car) p = { x: car.x, y: (car.groundY ?? car.y ?? 0) + 1.15, z: car.z };
+          p = { x, y: (gh ? gh(x, z) : 0) + 2.5, z };
+        } else if (car) p = { x: car.x, y: (car.groundY ?? car.y ?? 0) + 2.5, z: car.z };
         else {
           const cp = ctx.engine.camera.position;
-          p = { x: cp.x, y: (gh ? gh(cp.x, cp.z) : 0) + 1.3, z: cp.z };
+          p = { x: cp.x, y: (gh ? gh(cp.x, cp.z) : 0) + 2.5, z: cp.z };
         }
         const key = ov && ov.pos ? ov.pos.join(',') + (ov.target ? '>' + ov.target.join(',') : '') : '';
         const cut = key !== probeKey || !probeLast || Math.hypot(p.x - probeLast.x, p.z - probeLast.z) > 60;
@@ -610,7 +671,13 @@ export function createVehicles(ctx) {
       cam.updateMatrixWorld();
       _pm.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse);
       _frustum.setFromProjectionMatrix(_pm);
-      const lod0D = q.name === 'low' ? 20 : q.name === 'medium' ? 32 : 46;
+      const lod0D = q.name === 'low' ? 20 : q.name === 'medium' ? 32 : 44;
+      // full detail for the nearest few cars only (the player's always): a jam filling the near street
+      // would otherwise put ~20 full-detail cars (~45k tris each with wheels) in a single frame
+      const lod0N = q.name === 'low' ? 4 : q.name === 'medium' ? 6 : 8;
+      const lod2D = q.name === 'low' ? 50 : q.name === 'medium' ? 65 : 80;
+      const vis = _vis;
+      vis.length = 0;
       const maxD = Math.min(q.drawDistance ?? 800, 420);
       fleet.begin();
       const cx = cam.position.x, cz = cam.position.z;
@@ -626,7 +693,13 @@ export function createVehicles(ctx) {
         _sphere.center.set(c.x, c.y + 1, c.z);
         _sphere.radius = c.spec.L * 0.55 + 6;
         if (!_frustum.intersectsSphere(_sphere)) continue;
-        c.lod = c === vs.current || d < lod0D ? 0 : 1;
+        // rank key with hysteresis: a car already at full detail keeps it until another is 4 m closer
+        c._d = d - (c.lod === 0 ? 4 : 0);
+        // full-detail slots go to cars in (or just at the edge of) the view, not to cars beside or behind
+        // the camera that the wide culling sphere above lets through
+        _sphere.radius = c.spec.L * 0.55 + 1.5;
+        c._inV = _frustum.intersectsSphere(_sphere);
+        c.lod = d > lod2D ? 2 : 1;
         // dithered dissolve at the edge of the car draw distance (and the parked-car range), so cars
         // never pop in or out of existence at a range boundary
         let fade = d > fadeFar0 ? smooth01((d - fadeFar0) / 45) : 0;
@@ -634,6 +707,24 @@ export function createVehicles(ctx) {
         if (c.fadeIn > 0) fade = Math.max(fade, smooth01(c.fadeIn));
         c.misc[2] = fade;
         if (fade > 0.995) continue;
+        vis.push(c);
+      }
+      _near.length = 0;
+      for (const c of vis) if (c._d < lod0D && (c._inV || c === vs.current)) _near.push(c);
+      _near.sort((a, b) => a._d - b._d);
+      let k0 = 0;
+      for (const c of _near) if (c === vs.current || k0++ < lod0N) c.lod = 0;
+      if (vs.current) vs.current.lod = 0;
+      // hero bodies: the player's car and the two nearest full-detail cars (a held hero keeps it until
+      // another car is 3 m closer)
+      for (const c of vis) c._hk = c.lod === 0 && c !== vs.current ? c._d - (c.hero ? 3 : 0) : Infinity;
+      _near.sort((a, b) => a._hk - b._hk);
+      let kh = 0;
+      for (const c of vis) c.hero = false;
+      for (const c of _near) if (c._hk < Infinity && kh++ < 2) c.hero = true;
+      if (vs.current) vs.current.hero = true;
+      for (const c of vis) {
+        c.wheelLo = c !== vs.current && c._d > 17;
         fleet.draw(c);
       }
       fleet.end();
@@ -656,7 +747,7 @@ export function createVehicles(ctx) {
     if (oc.body) {
       const vx = -Math.sin(oc.yaw) * oc.v, vz = -Math.cos(oc.yaw) * oc.v;
       setMode(oc, 'parked');
-      oc.body.body.setLinvel({ x: vx, y: 0, z: vz }, true);
+      oc.body.setVelocity(vx, 0, vz);
       vs.registerBody(oc);
     }
     ctx.events.emit('vehicle:horn', { vehicle: oc, position: new THREE.Vector3(oc.x, 1, oc.z), source: 'traffic' });

@@ -1,10 +1,12 @@
 import * as THREE from 'three';
-import { detailAtlas, lightsAtlas, blobTexture, beamTexture } from './textures.js';
+import { detailAtlas, lightsAtlas, blobTexture, beamTexture, busSignTexture, BUS_SIGNS, BOX_LIVERIES } from './textures.js';
+import { TYPES } from './specs.js';
 
 // Vehicle materials. Per-instance data arrives as InstancedBufferAttributes shared by every part of
 // a (type, LOD) batch:
 //   aPaint vec4  rgb paint colour, a = metalness
-//   aMisc  vec4  x = licence plate code (see textures.js plateCode), y = dirt, z = fade, w = seed
+//   aMisc  vec4  x = licence plate code (see textures.js plateCode), y = dirt, z = fade,
+//                w = seed (0..999) + 1000 * livery cell
 //   aLight vec4  x = headlights, y = brake, z = indicator bits (1 L, 2 R), w = misc bits
 //                (1 reverse, 2 police A, 4 police B, 8 roof sign, 16 engine off)
 
@@ -45,6 +47,7 @@ function inject(shader, { vsHead = '', vsMain = '', fsHead = '', replace = [] })
   }
 }
 
+
 export function createVehicleMaterials(ctx) {
   const qn = ctx.quality?.name;
   const detail = detailAtlas(qn === 'high' || qn === 'ultra' ? 2 : 1);
@@ -55,8 +58,15 @@ export function createVehicleMaterials(ctx) {
   // The clear coat samples the vehicles' own street probe (live sky + a skyline ring + dark ground),
   // so roofs, hoods and shoulders mirror a horizon line and building silhouettes instead of a flat
   // sky sheen; the base layer and diffuse fill keep using the atmosphere's scene.environment.
-  mats.ccEnv = { uCCEnv: { value: null }, uCCEnvOn: { value: 0 } };
+  mats.ccEnv = { uCCEnv: { value: null }, uCCSky: { value: null }, uCCEnvOn: { value: 0 }, uCCGain: { value: 2.4 }, uCCCon: { value: 0.5 } };
+  // sky / horizon / ground colours of the live sky (fed each frame), shared by the coat and the glass
+  mats.glassUniforms = {
+    uGlassHor: { value: new THREE.Color(0.75, 0.8, 0.86) },
+    uGlassZen: { value: new THREE.Color(0.3, 0.45, 0.75) },
+    uGlassGnd: { value: new THREE.Color(0.06, 0.06, 0.06) },
+  };
   mats.makePaint = (livery) => {
+    const cellInv = 1 / ((livery && livery.userData.cells) || 1);
     const m = new THREE.MeshPhysicalMaterial({
       map: livery,
       color: 0xffffff,
@@ -68,12 +78,18 @@ export function createVehicleMaterials(ctx) {
       envMapIntensity: 1.0,
     });
     m.onBeforeCompile = (sh) => {
-      Object.assign(sh.uniforms, mats.ccEnv);
+      Object.assign(sh.uniforms, mats.ccEnv, mats.glassUniforms);
+      sh.uniforms.uLivInv = { value: cellInv };
       inject(sh, {
-        vsHead: PAINT_VS[0],
+        vsHead: PAINT_VS[0] + 'uniform float uLivInv;\n',
         vsMain: PAINT_VS[1],
-        fsHead: 'varying vec4 vPaint;\nvarying vec4 vMisc;\nuniform samplerCube uCCEnv;\nuniform float uCCEnvOn;\n',
+        fsHead: 'varying vec4 vPaint;\nvarying vec4 vMisc;\nuniform samplerCube uCCEnv;\nuniform samplerCube uCCSky;\nuniform float uCCEnvOn;\nuniform float uCCGain;\nuniform float uCCCon;\nuniform vec3 uGlassHor;\nuniform vec3 uGlassZen;\nuniform vec3 uGlassGnd;\n',
         replace: [
+          // a multi-livery type stacks one texture cell per livery: pick this instance's cell
+          ['vs', '#include <uv_vertex>', `#include <uv_vertex>
+#ifdef USE_MAP
+vMapUv.y = (vMapUv.y + floor(aMisc.w / 1000.0)) * uLivInv;
+#endif`],
           ['fs', '#include <map_fragment>', `#include <map_fragment>
 float pMask = 1.0;
 #ifdef USE_MAP
@@ -98,7 +114,10 @@ material.clearcoat *= mix(1.0, smoothstep(0.06, 0.4, max(sampledDiffuseColor.r, 
 material.clearcoatRoughness = clamp(material.clearcoatRoughness + dirtMask * 0.3 + pAge * 0.07, 0.0, 1.0);
 material.clearcoat *= 1.0 - pAge * 0.25;
 // art-directed coat: a little more facing reflectance than a bare 1.5 IOR so the sky reads on roofs
-material.clearcoatF0 = vec3(0.065);
+material.clearcoatF0 = vec3(0.07);
+// the grazing rise is held at 0.6: at eye height a bonnet keeps the body colour under the sky it
+// mirrors instead of turning into a grey-white sheet that no longer matches the doors
+material.clearcoatF90 = 0.6;
 #endif`],
           // sun glints: the base coat's broad lobe is mostly hidden under the clear coat (a wide white
           // smear reads as plastic); the clear coat keeps a tight, bright glint, capped below the
@@ -111,7 +130,11 @@ material.clearcoatF0 = vec3(0.065);
   reflectedLight.directSpecular *= min(1.0, 0.3 / max(bsL, 1e-4));
   #ifdef USE_CLEARCOAT
   float ccL = dot(clearcoatSpecularDirect, LUM);
-  clearcoatSpecularDirect *= min(1.0, 2.2 / max(ccL, 1e-4));
+  // a tight sun glint on the lacquer is allowed to bloom a little on smooth panels; where the normal
+  // turns fast across a pixel (edges, small radii) a glint is sub-pixel and only sparkles, so it is
+  // held below the bloom threshold there
+  float ccCv = length(fwidth(geometryClearcoatNormal));
+  clearcoatSpecularDirect *= min(1.0, mix(4.5, 1.2, smoothstep(0.03, 0.2, ccCv)) / max(ccL, 1e-4));
   #endif
 }`],
           // ground occlusion: reflections that point below the horizon see dark asphalt, not sky
@@ -127,7 +150,21 @@ material.clearcoatF0 = vec3(0.065);
     vec3 ccR = reflect(-geometryViewDir, geometryClearcoatNormal);
     ccR = normalize(mix(ccR, geometryClearcoatNormal, pow4(material.clearcoatRoughness)));
     ccR = inverseTransformDirection(ccR, viewMatrix);
-    clearcoatRadiance = textureLod(uCCEnv, envMapRotation * ccR, roughnessToMip(material.clearcoatRoughness)).rgb * envMapIntensity * 1.5;
+    // the coat mirrors the street probe: the real facades, trees, kerb and sky captured around the
+    // subject car, so doors carry a distorted street and a bonnet the canopy and sky above it. It is
+    // read at the level the pixel footprint needs (crisp on a flat door, pre-filtered on a tight
+    // radius or a far car, so it never sparkles) and never finer than the lacquer's own roughness.
+    const vec3 CCL = vec3(0.2126, 0.7152, 0.0722);
+    vec3 ccW = envMapRotation * ccR;
+    float ccFp = max(length(dFdx(ccW)), length(dFdy(ccW)));
+    float ccLod = max(roughnessToMip(max(material.clearcoatRoughness, 0.03)), log2(max(ccFp, 1e-5) * 163.0) + 0.5);
+    vec3 ccLoc = textureLod(uCCEnv, ccW, ccLod).rgb;
+    // a little extra contrast around the probe's mid level: dark facades and canopies against the
+    // bright sky gaps are what read as lacquer
+    float ccLl = dot(ccLoc, CCL);
+    float ccMid = dot(textureLod(uCCEnv, ccW, roughnessToMip(0.85)).rgb, CCL);
+    ccLoc *= clamp(pow(max(ccLl, 1e-4) / max(ccMid, 1e-4), uCCCon), 0.45, 2.0);
+    clearcoatRadiance = ccLoc * uCCGain;
   } else
   #endif
   clearcoatRadiance *= gOcc;
@@ -143,25 +180,25 @@ material.clearcoatF0 = vec3(0.065);
   // ---- tinted glass with a Fresnel-driven opacity (reflective at grazing angles)
   // The env probe alone is too soft to read as glass from the chase camera, so a sky/horizon/ground
   // gradient (colours fed from the live sky each frame) is reflected on top with Schlick Fresnel.
-  mats.glassUniforms = {
-    uGlassHor: { value: new THREE.Color(0.75, 0.8, 0.86) },
-    uGlassZen: { value: new THREE.Color(0.3, 0.45, 0.75) },
-    uGlassGnd: { value: new THREE.Color(0.06, 0.06, 0.06) },
-  };
-  mats.glass = new THREE.MeshStandardMaterial({ color: 0x080b0e, roughness: 0.03, metalness: 0.0, transparent: true, opacity: 0.64, envMapIntensity: 1.6, side: THREE.DoubleSide });
+  mats.glass = new THREE.MeshStandardMaterial({ color: 0x0a0d10, roughness: 0.03, metalness: 0.0, transparent: true, opacity: 0.34, envMapIntensity: 1.2, side: THREE.DoubleSide });
   mats.glass.onBeforeCompile = (sh) => {
-    Object.assign(sh.uniforms, mats.glassUniforms);
+    Object.assign(sh.uniforms, mats.glassUniforms, mats.ccEnv);
     inject(sh, {
-      fsHead: 'uniform vec3 uGlassHor;\nuniform vec3 uGlassZen;\nuniform vec3 uGlassGnd;\n',
+      fsHead: 'uniform vec3 uGlassHor;\nuniform vec3 uGlassZen;\nuniform vec3 uGlassGnd;\nuniform samplerCube uCCEnv;\nuniform float uCCEnvOn;\n',
       replace: [['fs', '#include <opaque_fragment>', `vec3 gN = normalize(normal), gV = normalize(vViewPosition);
 float gNdV = clamp(abs(dot(gN, gV)), 0.0, 1.0);
 float vfres = 0.1 + 0.9 * pow(1.0 - gNdV, 3.0);
 vec3 gR = inverseTransformDirection(reflect(-gV, gN * sign(dot(gN, gV) + 1e-4)), viewMatrix);
-vec3 gSky = mix(uGlassHor, uGlassZen, smoothstep(0.02, 0.55, gR.y));
-// a soft dark band just above the horizon stands in for the city skyline
-gSky = mix(gSky, uGlassGnd * 2.2, (1.0 - smoothstep(0.02, 0.16, gR.y)) * step(0.0, gR.y) * 0.55);
-vec3 gRefl = mix(uGlassGnd, gSky, smoothstep(-0.04, 0.02, gR.y));
-outgoingLight += gRefl * (0.2 + 0.8 * vfres) * 0.85;
+// the street probe, footprint-filtered like the paint (the analytic gradient is the fallback)
+vec3 gRefl = mix(uGlassGnd, uGlassHor, smoothstep(-0.05, 0.05, gR.y));
+#ifdef ENVMAP_TYPE_PMREM
+if (uCCEnvOn > 0.5) {
+  vec3 gW = envMapRotation * gR;
+  float gFp = max(length(dFdx(gW)), length(dFdy(gW)));
+  gRefl = textureLod(uCCEnv, gW, max(0.0, log2(max(gFp, 1e-5) * 163.0) + 0.5)).rgb * 1.2;
+}
+#endif
+outgoingLight += gRefl * (0.04 + 0.96 * vfres) * 0.9;
 gl_FragColor = vec4(outgoingLight, mix(diffuseColor.a, 0.98, vfres));`]],
     });
   };
@@ -209,11 +246,13 @@ if (uv.y > 1.5 && (mod(floor(aLight.w / 16.0), 2.0) > 0.5 || mod(floor(aLight.w 
 
   // ---- lamps: lens base colour + emissive pattern scaled per lamp type and instance state
   mats.lights = new THREE.MeshStandardMaterial({ map: la.map, emissiveMap: la.emissive, emissive: 0xffffff, roughness: 0.06, metalness: 0.0, envMapIntensity: 1.2 });
+  const signTex = busSignTexture();
   mats.lights.onBeforeCompile = (sh) => {
+    sh.uniforms.uSignTex = { value: signTex };
     inject(sh, {
-      vsHead: 'attribute vec4 aLight;\nattribute vec4 aMisc;\nvarying vec4 vLight;\nvarying float vSideX;\nvarying float vFade;\n',
-      vsMain: 'vLight = aLight;\nvSideX = position.x;\nvFade = aMisc.z;\n',
-      fsHead: 'varying vec4 vLight;\nvarying float vSideX;\nvarying float vFade;\n',
+      vsHead: 'attribute vec4 aLight;\nattribute vec4 aMisc;\nvarying vec4 vLight;\nvarying float vSideX;\nvarying float vFade;\nflat varying float vSeed;\n',
+      vsMain: 'vLight = aLight;\nvSideX = position.x;\nvFade = aMisc.z;\nvSeed = mod(aMisc.w, 1000.0);\n',
+      fsHead: `varying vec4 vLight;\nvarying float vSideX;\nvarying float vFade;\nflat varying float vSeed;\nuniform sampler2D uSignTex;\n#define SIGN_ROWS ${BUS_SIGNS.length}.0\n`,
       replace: [['fs', '#include <clipping_planes_fragment>', `#include <clipping_planes_fragment>
 if (vFade > 0.001 && fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) < vFade) discard;`], ['fs', '#include <emissivemap_fragment>', `#include <emissivemap_fragment>
 {
@@ -223,15 +262,19 @@ if (vFade > 0.001 && fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.067110
   float indL = mod(ind, 2.0), indR = mod(floor(ind / 2.0), 2.0);
   float rev = mod(misc, 2.0), polA = mod(floor(misc / 2.0), 2.0), polB = mod(floor(misc / 4.0), 2.0);
   float sgn = mod(floor(misc / 8.0), 2.0), off = mod(floor(misc / 16.0), 2.0);
+  // running tail lamps (lit with the daytime lamps, without the headlamps)
+  float tl = max(head, mod(floor(misc / 64.0), 2.0));
   float myInd = vSideX < 0.0 ? indL : indR;
   float k = 0.0;
   // by day an unlit headlamp still shows a little reflector sparkle; the DRL strip is always on
-  if (band < 0.5) k = 0.22 + head * 3.0;
-  else if (band < 1.5) k = 2.4;
+  if (band < 0.5) k = 0.22 + head * 2.2;
+  else if (band < 1.5) k = 1.0;
   else if (band < 2.5) k = myInd * 6.0;
   // tail lamps are dark red lenses by day: they light with the headlamps, or as brake lamps
-  else if (band < 3.5) k = head * 2.0 + brake * 4.2;
-  else if (band < 4.5) k = brake * 6.0;
+  // tail and brake read apart: a dim running glow, the brake well above it (kept below the tone
+  // curve's shoulder so the lens pattern survives instead of flattening into a glowing block)
+  else if (band < 3.5) k = tl * 1.1 + brake * 2.0;
+  else if (band < 4.5) k = brake * 2.7;
   else if (band < 5.5) k = rev * 3.5;
   else if (band < 6.5) k = myInd * 6.0;
   else {
@@ -243,12 +286,21 @@ if (vFade > 0.001 && fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.067110
   if (off > 0.5 && band > 0.5 && band < 6.5 && band != 2.0 && band != 6.0) k = 0.0;
   if (off > 0.5 && band < 0.5) k = 0.0;
   totalEmissiveRadiance *= k;
-  // red lamps: the lens itself glows faintly around the bulb cores (ribs / reflector cups read lit)
+  // bus destination sign: the row this bus's seed picks from the sign atlas
+  if (band > 6.5 && lu >= 0.75) {
+    float sf = clamp(fract((1.0 - vEmissiveMapUv.y) * 8.0), 0.01, 0.99);
+    float row = mod(floor(vSeed * 0.37), SIGN_ROWS);
+    totalEmissiveRadiance = emissive * texture2D(uSignTex, vec2((lu - 0.75) * 4.0, 1.0 - (row + sf) / SIGN_ROWS)).rgb * 2.6 * (1.0 - off);
+  }
+  // red lamps: the lens itself glows faintly around the bulb cores (ribs / reflector cups read lit);
+  // an unlit lens is a deeper, darker red so a parked car never looks as if its lamps were on
   if (band > 2.5 && band < 4.5) {
-    float lensK = band < 3.5 ? (off > 0.5 ? 0.0 : head * 0.8 + brake * 1.6) : brake * 1.8;
+    float litK = clamp(band < 3.5 ? (off > 0.5 ? 0.0 : tl + brake) : brake, 0.0, 1.0);
+    diffuseColor.rgb *= mix(0.5, 1.0, litK);
+    float lensK = band < 3.5 ? (off > 0.5 ? 0.0 : tl * 0.4 + brake * 0.75) : brake * 0.8;
     totalEmissiveRadiance += diffuseColor.rgb * lensK;
     // keep red lamps red through the filmic tone curve (bright reds drift toward salmon / orange)
-    totalEmissiveRadiance *= vec3(1.0, 0.12, 0.13);
+    totalEmissiveRadiance *= vec3(1.0, 0.075, 0.07);
   }
 }`]],
     });
@@ -257,12 +309,23 @@ if (vFade > 0.001 && fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.067110
 
   // ---- far LOD: vertex colours; pure-white vertices take the instance paint
   mats.lod1 = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.22, metalness: 0.0, envMapIntensity: 1.25 });
+  // the far LODs bake the first livery's main colour into their vertex colours; other liveries swap it
+  const livSec = (TYPES.van.liveries || ['parcel']).map((n) => new THREE.Vector3(...BOX_LIVERIES[n].lod));
+  while (livSec.length < 4) livSec.push(livSec[0].clone());
   mats.lod1.onBeforeCompile = (sh) => {
+    sh.uniforms.uLivSec = { value: livSec.slice(0, 4) };
     inject(sh, {
-      vsHead: 'attribute vec4 aPaint;\nattribute vec4 aMisc;\nvarying vec4 vPaint;\nvarying float vFade;\n',
+      vsHead: 'attribute vec4 aPaint;\nattribute vec4 aMisc;\nvarying vec4 vPaint;\nvarying float vFade;\nuniform vec3 uLivSec[4];\n',
       vsMain: 'vPaint = aPaint;\nvFade = aMisc.z;\n',
       fsHead: 'varying vec4 vPaint;\nvarying float vFade;\n',
-      replace: [['fs', '#include <clipping_planes_fragment>', `#include <clipping_planes_fragment>
+      replace: [['vs', '#include <color_vertex>', `#include <color_vertex>
+#ifdef USE_COLOR
+{
+  float lv = floor(aMisc.w / 1000.0);
+  vec3 d0 = abs(color.rgb - uLivSec[0]);
+  if (lv > 0.5 && d0.r + d0.g + d0.b < 0.03) vColor.rgb = lv < 1.5 ? uLivSec[1] : lv < 2.5 ? uLivSec[2] : uLivSec[3];
+}
+#endif`],['fs', '#include <clipping_planes_fragment>', `#include <clipping_planes_fragment>
 if (vFade > 0.001 && fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) < vFade) discard;`],
       ['fs', '#include <color_fragment>', `float tintM = step(2.985, vColor.r + vColor.g + vColor.b);
 #include <color_fragment>
@@ -299,7 +362,8 @@ void main() {
   vec2 p = vUv * 2.0 - 1.0;
   float r2 = dot(p, p);
   if (r2 > 1.0) discard;
-  float a = (exp(-r2 * 14.0) * 0.75 + exp(-r2 * 3.5) * 0.25) * (1.0 - r2);
+  // a hot core with a fast falloff: a soft disc of even glow read as a pink halo
+  float a = (exp(-r2 * 24.0) * 0.85 + exp(-r2 * 7.0) * 0.15) * (1.0 - r2);
   gl_FragColor = vec4(vC * a, 1.0);
 }`,
     transparent: true,
@@ -550,9 +614,12 @@ export function createVehicleEnv(ctx, materials) {
         last.src = src;
         build();
       }
-      const target = loc.ok && locPM ? locPM.texture : pm.texture;
-      materials.ccEnv.uCCEnv.value = target;
+      // the street probe feeds only the clear coat's flank reflections; glass, trim, wheels, the far
+      // LOD and the coat's up-facing half keep the clean sky probe (no canopy smears on windows)
+      materials.ccEnv.uCCEnv.value = loc.ok && locPM ? locPM.texture : pm.texture;
+      materials.ccEnv.uCCSky.value = pm.texture;
       materials.ccEnv.uCCEnvOn.value = 1;
+      const target = pm.texture;
       const envI = ctx.engine.scene.environment ? ctx.engine.scene.environmentIntensity ?? 1 : 1;
       for (const m of [...materials.envTargets, ...extra]) {
         if (m.userData.envBase == null) m.userData.envBase = m.envMapIntensity;
