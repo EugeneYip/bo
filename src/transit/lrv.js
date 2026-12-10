@@ -497,8 +497,11 @@ function buildPassengers(g, rng) {
       const ys = yh + len * h;
       const zf0 = sl.z + (sl.f || 0) * 0.04;
       g.color(top);
+      // (torso and shoulders flattened front to back: a chest, not a drum)
+      g.transform(new THREE.Matrix4().makeTranslation(sl.x, 0, zf0).multiply(new THREE.Matrix4().makeScale(1, 1, 0.68)).multiply(new THREE.Matrix4().makeTranslation(-sl.x, 0, -zf0)));
       g.cyl([sl.x, yh, zf0], [sl.x, ys, zf0], [0.155, 0.19], 8, false);
       g.cyl([sl.x, ys, zf0], [sl.x, ys + 0.07, zf0], [0.19, 0.08], 8, false);
+      g.transform(null);
       for (const sx of [-1, 1]) g.cyl([sl.x + sx * 0.2, ys - 0.02, zf0], [sl.x + sx * 0.19, hand[0], hand[1]], [0.055, 0.045], 5, false);
       g.color(skin);
       for (const sx of [-1, 1]) g.cyl([sl.x + sx * 0.19, hand[0], hand[1]], [sl.x + sx * 0.18, hand[0] - 0.08, hand[1]], 0.04, 4, false);

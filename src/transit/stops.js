@@ -78,7 +78,8 @@ export function buildStops(ctx, L, M, B, signAtlas, lineIndex, nameIndex) {
           // track face from the ballast bed, granite coping with a rounded nosing that oversails
           // the face, tactile strip, pavers, a back kerb and the back face down onto layout's top
           const yk = Math.min(st.y - 0.012, y - 0.045);
-          return [[a - 0.012, L.bedY - 0.02], [a - 0.012, y - 0.085], [a - 0.05, y - 0.08], [a - 0.05, y - 0.02], [a - 0.032, y], [a + 0.42, y], [a + 1.02, y], [b - 0.32, y], [b - 0.03, y], [b + 0.008, y - 0.03], [b + 0.008, yk]];
+          // (the nosing reaches 0.14 m past layout's edge: a 0.2 m gap to the car body at the sill)
+          return [[a - 0.012, L.bedY - 0.02], [a - 0.012, y - 0.09], [a - 0.15, y - 0.085], [a - 0.15, y - 0.022], [a - 0.13, y], [a + 0.42, y], [a + 1.02, y], [b - 0.32, y], [b - 0.03, y], [b + 0.008, y - 0.03], [b + 0.008, yk]];
         }
         return [[a, -0.03], [a, y - 0.025], [a + 0.025, y], [a + COPING, y], [a + COPING + TACTILE, y], [b - 0.3, y], [b - 0.3, y], [b - 0.02, y], [b, y - 0.02], [b, -0.03]];
       };

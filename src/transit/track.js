@@ -558,6 +558,12 @@ export function buildTrack(ctx, L, M, B) {
       concrete.color(col(0.72, 0.71, 0.68));
       concrete.box(-WALL_OUT - 0.05, PARAPET, -0.4, WALL_OUT + 0.05, PARAPET + 0.09, 0.05, { uvScale: 0.5 });
       concrete.transform(null);
+      // a lit strip under the lintel just inside the mouth (always on), so the opening reads as a
+      // lit tunnel rather than a black void
+      props.transform(mt);
+      props.color(col(1.0, 0.9, 0.72)).set('aMat', [0.4, 0, 2.4, 0]);
+      props.box(-2.9, TUNNEL_CEIL - 0.05, -0.75, 2.9, TUNNEL_CEIL - 0.005, -0.62, { skip: '+y' });
+      props.transform(null);
     }
     // tunnel ceiling (seen from below through the mouth) and the back wall
     const ssT = samples(L, L.sStart, L.sMouth - 0.6, 3);
