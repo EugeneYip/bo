@@ -1,0 +1,80 @@
+import * as THREE from 'three';
+import { sashWall, belt, chimney, gambrel } from './georgian.js';
+
+// Massachusetts Hall (Harvard Yard, 1720): the oldest hall in the Yard. Plain red brick, three
+// storeys of small-paned sash windows under a slate gambrel roof with dormers, brick gambrel
+// gables at the ends carrying paired chimneys, two doors on the Yard side with white surrounds.
+// Phase 2 (Harvard Yard): nominal footprint w 32 x d 16, local +z = the Yard side (the front
+// doors), +x along the hall. The builder draws no lawn or paths: the Yard ground is layout's.
+
+const W = 28, D = 11.6, H = 11.2; // eaves height
+const R1 = 1.5, H1 = 2.8, H2 = 1.6; // gambrel: lower slope run and rise, upper rise
+
+export default function build(b) {
+  const L = b.lib;
+  const brick = L.variant('brickOld', 'mh_brick', { rgb: [1.16, 0.96, 0.88], grime: 0.26, macro: 0.24 });
+  b.box(W - 0.9, H, D - 0.9, brick, { y0: 0 });
+  b.solid(W, H + H1 + H2, D, { y0: 0 });
+  b.ring(W, D, [[0.12, 0], [0.12, 0.55], [0, 0.62]], 'granite', { y: 0 });
+
+  // long faces: twelve bays, doors in the fourth bay from each end on the Yard side
+  const rows = [{ y: 1.1, h: 2.1 }, { y: 4.5, h: 2.0 }, { y: 7.9, h: 1.9 }];
+  for (const [z, ry, front] of [[D / 2, 0, true], [-D / 2, Math.PI, false]]) {
+    b.at({ z, ry }, () => {
+      const step = (W - 2) / 12;
+      const doorX = [3, 8].map((c) => -W / 2 + 1 + step * (c + 0.5));
+      const doors = front ? doorX.map((x) => ({ x, y: 0.62, w: 1.3, h: 2.6, door: true })) : [];
+      sashWall(b, W, H, brick, { cols: 12, rows, ww: 1.05, margin: 1, trim: 'whitePaint', keystone: false, extra: doors, skip: (c, r) => front && r === 0 && (c === 3 || c === 8), paneTier: front ? undefined : 'mid' });
+      if (front) {
+        b.glaze(doors, 'door', { recess: 0.3 });
+        for (const x of doorX) doorway(b, x);
+      }
+      belt(b, W, 3.75, brick);
+      belt(b, W, 7.15, brick);
+      b.aoStrip(W, 1.0, { y: H - 0.5, z: 0.02, k: 0.35 });
+    });
+  }
+  // gambrel ends: brick gables with two windows a floor and paired chimneys
+  for (const s of [-1, 1]) {
+    b.at({ x: s * (W / 2), ry: (s * Math.PI) / 2 }, () => {
+      sashWall(b, D - 0.9, H, brick, { cols: 2, rows, ww: 1.0, margin: 1.6, trim: 'whitePaint', keystone: false, paneTier: 'mid' });
+      belt(b, D - 0.9, 3.75, brick);
+      belt(b, D - 0.9, 7.15, brick);
+      const g = new THREE.Shape(), d = D / 2 + 0.15;
+      g.moveTo(-d, 0).lineTo(d, 0).lineTo(d - R1, H1 + 0.12).lineTo(0, H1 + H2 + 0.18).lineTo(-d + R1, H1 + 0.12).lineTo(-d, 0);
+      b.extrude(g, 0.45, brick, { y: H });
+      b.quad(1.0, 1.1, 'winSash', { y: H + 1.75, z: 0.02, uvRect: [0.5, 0, 1, 1], tier: 'mid' }); // attic light
+    });
+    for (const z of [-2.4, 2.4]) chimney(b, s * (W / 2 - 0.75), z, H - 1, H1 + H2 + 2.6, brick, 1.6, 1.0);
+  }
+  // white eaves cornice and the slate gambrel with dormers on both slopes
+  b.ring(W, D, [[0, 0], [0.22, 0.12], [0.4, 0.32], [0.4, 0.46], [0, 0.52]], 'whitePaint', { y: H - 0.5 });
+  gambrel(b, W - 0.3, D + 0.7, H, H1, R1, H2, 'slate');
+  b.inTier('mid', () => {
+    for (const s of [-1, 1]) {
+      for (let i = 0; i < 5; i++) {
+        const x = -10 + i * 5;
+        b.at({ x, y: H + 0.55, z: s * (D / 2 + 0.15), ry: s > 0 ? 0 : Math.PI }, () => {
+          b.box(1.5, 1.7, 1.6, 'whitePaint', { y0: 0, z: -0.8 });
+          b.quad(0.95, 1.15, 'winSash', { y: 0.9, z: 0.02, uvRect: [0.5, 0, 1, 1] });
+          b.gable(1.9, 1.9, 0.75, 'slate', { y0: 1.7, z: -0.75, ry: Math.PI / 2 });
+        });
+      }
+    }
+  });
+  return { lod: { near: 90, mid: 600, cull: 2200 } };
+}
+
+/** White door surround: pilasters, entablature and a small pediment; two granite steps. */
+function doorway(b, x) {
+  b.inTier('mid', () => {
+    for (const s of [-1, 1]) b.box(0.28, 2.9, 0.14, 'whitePaint', { x: x + s * 0.85, y0: 0.62, z: 0.07 });
+    b.box(2.1, 0.4, 0.2, 'whitePaint', { x, y0: 3.5, z: 0.1 });
+    const p = new THREE.Shape();
+    p.moveTo(-1.2, 0).lineTo(1.2, 0).lineTo(0, 0.7).lineTo(-1.2, 0);
+    b.extrude(p, 0.25, 'whitePaint', { x, y: 3.9, z: 0.25 });
+  });
+  b.box(2.4, 0.3, 1.4, 'granite', { x, y0: 0, z: 0.7 });
+  b.box(2.0, 0.6, 0.7, 'granite', { x, y0: 0, z: 0.35 });
+  b.solid(2.4, 0.6, 1.4, { x, y0: 0, z: 0.7 });
+}
