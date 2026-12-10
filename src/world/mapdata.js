@@ -170,9 +170,11 @@ export const ROADS = [
   { name: 'Chelsea Street', type: 'street', pts: line([342, 990], [520, 950], [640, 912]) },
   { name: 'Bunker Hill Street', type: 'street', pts: line([342, 1052], [500, 1100]) },
   // ---------------- Westward extension: Kenmore -> BU -> Allston (Comm Ave, Green Line B) ----------------
-  // Kenmore to the B-branch portal (Blandford St) keeps the mall; west of it the surface Green Line runs in a
-  // curbed reservation (the median) to the west edge, stops at junctions (tramways.json stop positions).
-  { name: 'Commonwealth Avenue', type: 'boulevard', pts: line([-1450, 70], [-1540, 64]) },
+  // Kenmore to the B-branch portal (Blandford St): the boulevard's cross-section, but the portal trough runs
+  // in its median, so the mall planting (elms, benches, lamps) ends at Kenmore: a plain grass median here (an
+  // avenue with the boulevard's widths). West of the portal the surface Green Line runs in a curbed
+  // reservation (the median) to the west edge, stops at junctions (tramways.json stop positions).
+  { name: 'Commonwealth Avenue', type: 'avenue', pts: line([-1450, 70], [-1540, 64]), width: 34, sidewalk: 5, median: 12, parking: true },
   // an avenue, not a boulevard: the median is the track reservation, not a tree mall (no mall elms / benches)
   // the B dives into the subway at the Blandford St portal (east end) and runs on toward Boston College past the map edge
   { name: 'Commonwealth Avenue', type: 'avenue', pts: line([-1540, 64], [-1603, 70], [-1681, 82], [-1775, 99], [-1812, 111], [-1838, 126], [-1866, 146], [-1897, 168], [-2050, 270], [-2177, 351], [-2291, 416], [-2415, 477], [-2445, 478], [-2467, 475], [-2533, 444], [-2575, 435], [-2622, 440], [-2696, 466], [-2724, 460], [-2758, 456], [-2850, 428], [-2971, 388], [-3019, 400], [-3060, 428], [-3100, 452]), width: 34, sidewalk: 5, median: 8, parking: true, tram: { width: 8, ends: [{ at: [-1540, 64], kind: 'portal' }, { at: [-3100, 452], kind: 'hidden' }], stations: [{ name: 'Boston University East', at: [-1639.9, 74.8] }, { name: 'Boston University Central', at: [-1729, 90.2] }, { name: 'Amory Street', at: [-1982.8, 224.5] }, { name: 'Babcock Street', at: [-2296.2, 418.1] }, { name: "Packard's Corner", at: [-2458.3, 475.5] }, { name: 'Harvard Avenue', at: [-2757.9, 456.5] }] } },
@@ -209,7 +211,8 @@ export const ROADS = [
   { name: 'Longwood Avenue', type: 'avenue', pts: line([-1625, -858], [-1665, -822], [-1739, -800], [-1851, -707], [-1896, -651], [-1996, -503]) },
   { name: 'Parker Street', type: 'street', pts: line([-1310, -742], [-1336, -843], [-1400, -926], [-1465, -995]) },
   { name: 'Tremont Street', type: 'avenue', pts: line([-750, -458], [-820, -545], [-930, -680], [-1060, -800], [-1136, -858], [-1198, -904], [-1250, -955], [-1300, -995]) },
-  { name: 'Gainsborough Street', type: 'street', pts: line([-1205, -475], [-1069, -462], [-904, -608], [-876, -614]) },
+  // right in / right out at Huntington: the median stays closed there (no left turns, no crosswalk over the E portal trough)
+  { name: 'Gainsborough Street', type: 'street', pts: line([-1205, -475], [-1069, -462], [-904, -608], [-876, -614]), rightInOut: true },
   { name: 'Saint Botolph Street', type: 'street', pts: line([-900, -390], [-925, -470], [-963, -581], [-1033, -620], [-1110, -650], [-1190, -675]) },
   { name: 'Leon Street', type: 'street', pts: line([-1278, -705], [-1215, -760], [-1225, -890]) },
   { name: 'Greenleaf Street', type: 'street', pts: line([-1160, -740], [-1215, -760]) },
