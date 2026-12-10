@@ -101,6 +101,12 @@ export const VIEWS = {
   lm_ica: { camera: { pos: [1112, 4, -2], target: [1080, 13, 58], fov: 62 }, time: 16.6 },
   lm_csplaza: { camera: { pos: [-999, 26, 322.2], target: [-1044.1, 24, 261.5], fov: 62 }, time: 16.2 },
   lm_cityhall: { camera: { pos: [378, 3, -345], target: [390, 20, -418], fov: 62 }, time: 16.4 },
+  lm_marshchapel: { camera: { pos: [-1749.5, 3.6, -73.7], target: [-1712.1, 13, -145.1], fov: 55 }, time: 13.0 }, // from the far Comm Ave sidewalk
+  lm_marshchapel_street: { camera: { pos: [-1708.0, 1.7, -106.3], target: [-1715.7, 8, -136.6], fov: 62 }, time: 13.0 }, // plaza edge, chapel portal
+  lm_mfa: { camera: { pos: [-1394.3, 4, 808.4], target: [-1387.0, 11, 720.5], fov: 58 }, time: 11.0 }, // across Huntington
+  lm_mfa_street: { camera: { pos: [-1382.3, 1.7, 758.8], target: [-1382.3, 7, 729.3], fov: 62 }, time: 11.0 }, // forecourt from the sidewalk
+  lm_neu: { camera: { pos: [-1288.3, 3.5, 686.2], target: [-1230.2, 10, 685.3], fov: 56 }, time: 16.8 }, // across Huntington
+  lm_neu_street: { camera: { pos: [-1236.9, 1.7, 660.6], target: [-1237.4, 7, 684.3], fov: 62 }, time: 16.8 }, // along the terrace from the sidewalk
   // [/landmarks]
   // [atmosphere] views
   // sunset up the Charles basin, facing the sun (proposed main-menu backdrop)
