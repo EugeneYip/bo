@@ -124,7 +124,8 @@ export const VIEWS = {
   // 3 m up the kerb from the meters / bike racks so no post stands behind the hood; tight to the kerb
   // kerb edge is straight at z 148.0 here: kerb-side tyres sit 0.13 m off it, car parallel
   // classic 3/4 front from the sidewalk: the kerb runs through the foreground parallel to the car
-  car_closeup: { vehicle: { x: -305, z: 146.97, heading: -1.5708, model: 'sedan' }, camera: { pos: [-300.55, 1.08, 150.05], target: [-304.75, 0.62, 146.97], fov: 40 }, time: 17.2 },
+  // parked in the Charles Street parking lane along the Public Garden (Boylston has no kerb parking)
+  car_closeup: { vehicle: { x: -164.3, z: 84, heading: 3.1416, model: 'sedan' }, camera: { pos: [-168.0, 1.08, 88.45], target: [-164.55, 0.62, 84.25], fov: 40 }, time: 17.2 },
   traffic_boylston: { camera: { pos: [-560, 1.55, 140.0], target: [-470, 0.9, 141.2], fov: 55 }, time: 16.4 },
   traffic_dusk: { camera: { pos: [-560, 1.55, 140.0], target: [-470, 0.9, 141.2], fov: 55 }, time: 18.25 },
   duck_boat: { vehicle: { x: -820, z: -300, heading: 1.2, model: 'duck' }, camera: { pos: [-825.9, 3.0, -309.8], target: [-821.5, 1.3, -300.5], fov: 50 }, time: 16.8 },
