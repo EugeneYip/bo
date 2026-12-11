@@ -12,7 +12,7 @@ import { hedge, bench, bollard, treePit } from './furniture.js';
 // second-floor windows over a brick soldier course, and short attic windows on a limestone sill band,
 // all with real steel sash frames; the end bays step forward with limestone quoins; a full cornice
 // (frieze, modillions, corona) and a coped brick parapet crown it. The pavilion holds a recessed
-// entrance portico behind square piers, three tall window slots with bronze spandrels, and an
+// entrance portico behind square piers, three tall steel-sash window slots, and an
 // attic with the university's name carved on a tablet under a moulded coping. A raised granite
 // terrace with steps, brick planters, hedged beds and lanterns fronts the avenue.
 // Local +z = Huntington (west), +x along it; footprint x +-33, z +-11.
@@ -198,16 +198,13 @@ function pavilion(b, lime) {
     });
     b.aoStrip(PX * 2 - 3.2, 1.6, { y: PT - TY, z: 0.02, k: 0.5 });
   });
-  // upper front: three tall window slots with bronze spandrels, fins between
+  // upper front: three tall steel-sash window slots, fins between
   b.at({ z: PF, y: PT }, () => {
     const hU = PH - PT, slots = [-4.2, 0, 4.2];
     const holes = slots.map((x) => ({ x, y: 1.4, w: 2.2, h: hU - 5.6 }));
     b.wall(PX * 2, hU, 0.6, holes, lime);
     for (const hl of holes) sashWindow(b, hl, openingPath, { recess: 0.42, cols: 3, rows: 3, frame: 'neu_frame', fw: 0.07, aoTop: 0.5 });
     b.inTier('mid', () => {
-      for (const x of slots) {
-        for (const y of [1.4 + 2.2, 1.4 + 4.6]) b.box(2.2, 0.75, 0.05, 'neu_bronze', { x, y0: y, z: -0.34 });
-      }
       for (const x of [-6.3, -2.1, 2.1, 6.3]) {
         b.box(0.55, hU - 4.9, 0.3, lime, { x, y0: 0.7, z: 0.15 });
         // moulded base and a block capital with a necking: the fins read as stripped pilasters

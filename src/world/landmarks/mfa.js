@@ -3,7 +3,7 @@ import { openingPath } from './kit.js';
 import { carvedTextMaps } from './textures.js';
 import { lampPost } from './lamps.js';
 import { hedge, bench } from './furniture.js';
-import { equestrian, pedestal } from './statues.js';
+import { pedestal } from './statues.js';
 import { sashWindow, windowMaterials } from './glass.js';
 
 // Museum of Fine Arts (Huntington Ave). Beaux-Arts in pale grey granite, two tall storeys: long
@@ -446,8 +446,8 @@ function forecourt(b, gran) {
     // benches facing the round bed
     for (const dz of [-2.6, 2.6]) bench(b, s * 7.4, PY, zc + 1.0 + dz, -s * Math.PI / 2);
   }
-  // round bed on the axis: granite kerb, lawn ring, clipped hedge ring, flowers and, on a moulded
-  // granite pedestal, the bronze rider with arms flung wide to the sky, facing the avenue
+  // round bed on the axis: granite kerb, lawn ring, clipped hedge ring, flowers and a moulded
+  // granite die with bronze tablets front and back under a low capstone
   const SZ = zc + 1.0;
   b.lathe([[4.1, PY], [4.4, PY], [4.4, PY + 0.24], [4.32, PY + 0.3], [4.1, PY + 0.3]], gran, { z: SZ, seg: 48 });
   b.cyl(4.12, 0.12, 'mfa_lawn', { y0: PY, z: SZ, seg: 40 });
@@ -460,8 +460,8 @@ function forecourt(b, gran) {
     }
   });
   b.at({ z: SZ }, () => {
-    const top = pedestal(b, 1.3, 3.0, 1.7, gran, 'mfa_bronze', { y0: PY + 0.1, back: true });
-    b.at({ y: top, s: 1.3 }, () => equestrian(b, 'mfa_bronze', { hat: 'none', arm: 'appeal' }));
+    const top = pedestal(b, 2.2, 1.4, 1.15, gran, 'mfa_bronze', { y0: PY + 0.1, back: true });
+    b.hip(2.5, 1.7, 0.32, gran, { y0: top, tint: 0xe4e1da });
   });
   b.solid(8.8, 1.2, 8.8, { y0: 0, z: SZ });
 }

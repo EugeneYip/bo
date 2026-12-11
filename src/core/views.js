@@ -86,7 +86,7 @@ export const VIEWS = {
   lm_oldnorth: { camera: { pos: [691.3, 2.2, -583], target: [737.2, 21, -630.4], fov: 55 }, time: 16.5 }, // from Fleet St across the Paul Revere Mall: statue, sunlit nave, steeple
   lm_hancock: { camera: { pos: [-612, 2, 232], target: [-550, 140, 292], fov: 62 }, time: 16.0 },
   lm_hancock_copley: { camera: { pos: [-715, 20, 188], target: [-621.2, 66.5, 222.6], fov: 64 }, time: 16.0 }, // over Copley Square from the west: Trinity's west front, the glass tower's notched end and acute corner behind
-  lm_pru: { camera: { pos: [-1078, 2.0, 312], target: [-1003.7, 42.4, 245.1], fov: 62 }, time: 16.4 }, // from the west end of Christian Science Plaza: dome and portico, the whole tower behind, Huntington traffic
+  lm_pru: { camera: { pos: [-1110, 38, 330], target: [-983.7, 93, 216.3], fov: 54 }, time: 16.4 }, // raised over Huntington Ave, near level: the Mother Church dome and bell tower before the whole tower
   lm_bpl: { camera: { pos: [-668, 3, 168], target: [-750, 13, 196], fov: 58 }, time: 16.2 },
   lm_faneuil: { camera: { pos: [478, 4, -322], target: [560, 14, -293], fov: 62 }, time: 16.6 },
   lm_trinity: { camera: { pos: [-700, 3, 160], target: [-634, 24, 200], fov: 60 }, time: 16.3 },
