@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 import { openingPath } from './kit.js';
 import { lampPost, lampMaterials } from './lamps.js';
-import { stainedMaterial } from './glass.js';
+import { stainedMaterial, variantRect } from './glass.js';
+import { hedge, bench } from './furniture.js';
 
 // Marsh Chapel and Marsh Plaza (Boston University, Commonwealth Ave). Collegiate Gothic in pale
 // limestone: a steep slate-roofed chapel whose gabled front (great pointed window over a deep
@@ -16,12 +17,14 @@ export default function build(b) {
   const L = b.lib;
   // own limestone walling: random-coursed ashlar (high and low courses), tooled, per-block tone
   const lime = L.define('mc_lime', { proc: 'stone', stone: 'marsh', scale: 4.8, color: 0xffffff, rough: 0.92, grime: 0.34, soilY: PY, soilH: 2.2, macro: 0.14, blockVar: 0.045, blockHue: 0.012, flood: { color: 0xffe2bd, intensity: 0.9, y0: 0, y1: 22, top: 0.3 } });
+  L.variant('mc_lime', 'mc_walk', { emissive: 0x9a9080, emIntensity: 0.4, emDay: 1, grime: 0.2 }); // the cloister walk: plaza light bounced in, never a black hole
   stainedMaterial(L, 'mc_glassGreat', 'mc_great', { lights: [0.137, 0.379, 0.621, 0.863], lightW: 0.204, seed: 41 });
-  stainedMaterial(L, 'mc_glassSide', 'mc_side', { lights: [0.27, 0.73], lightW: 0.44, seed: 57 });
-  stainedMaterial(L, 'mc_glassLancet', 'mc_lancet', { lights: [0.5], lightW: 0.86, seed: 63 });
+  stainedMaterial(L, 'mc_glassSide', 'mc_side', { lights: [0.27, 0.73], lightW: 0.44, seed: 57, variants: 4 });
+  stainedMaterial(L, 'mc_glassLancet', 'mc_lancet', { lights: [0.5], lightW: 0.86, seed: 63, variants: 4 });
   L.define('mc_pave', { pbr: 'granite_tile_04', scale: 3.2, color: 0xd9d4cb, rough: 0.82, macro: 0.16, grime: 0.15 });
   L.define('mc_bronze', { color: 0x3c3428, metal: 0.8, rough: 0.38, noise: 1.0, macro: 0.12, envBoost: 1.3, patina: { color: 0x5f8f7c, amount: 0.35 } });
   L.define('mc_hedge', { pbr: 'leafy_grass', scale: 1.4, color: 0x6f8a5c, rough: 0.95, macro: 0.3 });
+  L.define('mc_lampLit', { color: 0x3a3428, emissive: 0xffd08a, emIntensity: 1.6, emDay: 0.5, rough: 0.3, macro: 0 });
   L.define('mc_soil', { color: 0x3a2e24, rough: 1, macro: 0.2 });
   L.define('mc_oak', { pbr: 'wood_planks', scale: 2.4, color: 0x7a5638, rough: 0.72, macro: 0.1 });
   lampMaterials(L);
@@ -47,23 +50,13 @@ function plaza(b, lime) {
   b.cyl(5.2, 0.012, 'graniteDark', { y0: PY, z: MZ, seg: 48, tier: 'mid' });
   b.cyl(4.9, 0.02, 'mc_bronze', { y0: PY, z: MZ, seg: 48, tier: 'mid' });
   b.cyl(4.6, 0.028, 'mc_pave', { y0: PY, z: MZ, seg: 48, tier: 'mid' });
-  for (let i = 0; i < 8; i++) {
-    const a = (i / 8) * Math.PI * 2, len = i % 2 ? 2.4 : 4.1;
-    const P = (px, py) => [px * Math.cos(a) + py * Math.sin(a), -px * Math.sin(a) + py * Math.cos(a)];
-    const star = new THREE.Shape();
-    star.moveTo(...P(0, 0)).lineTo(...P(-0.32, 0.9)).lineTo(...P(0, len)).lineTo(...P(0.32, 0.9)).lineTo(...P(0, 0));
-    b.extrude(star, 0.01, i % 2 ? 'graniteDark' : 'granite', { y: PY + 0.04, z: MZ, rx: -Math.PI / 2, tier: 'mid' });
-  }
   drum(b, 0, MZ);
-  // stone benches facing the axis, hedged beds and planting along the sides
+  // benches facing the axis, hedged beds along the sides
   for (const s of [-1, 1]) {
-    for (const z of [12.5, 17.5, 22.5]) {
-      b.box(0.65, 0.46, 2.6, 'granite', { x: s * 8.4, y0: PY, z });
-      b.box(0.5, 0.06, 2.4, 'granite', { x: s * 8.4, y0: PY + 0.46, z, tint: 0xece8e0, tier: 'mid' });
-      b.solid(0.65, 0.5, 2.6, { x: s * 8.4, y0: 0, z });
-    }
+    // slatted benches on cast-iron standards facing the axis
+    for (const z of [12.5, 17.5, 22.5]) bench(b, s * 8.4, PY, z, -s * Math.PI / 2);
     b.box(5.2, 0.5, 20, lime, { x: s * 18.6, y0: PY, z: 18.5 }); // raised bed kerb
-    b.box(4.8, 0.9, 19.6, 'mc_hedge', { x: s * 18.6, y0: PY + 0.1, z: 18.5, tier: 'mid' });
+    hedge(b, s * 18.6, PY + 0.45, 18.5, 4.7, 0.75, 19.4);
     b.solid(5.2, 1.0, 20, { x: s * 18.6, y0: 0, z: 18.5 });
     for (const z of [10.5, 27]) lampPost(b, s * 13.2, PY, z);
   }
@@ -112,7 +105,7 @@ function chapel(b, lime) {
     b.aoStrip(GW.w, 2.2, { y: GW.y + GW.h, z: -FD + 0.25, k: 0.55 });
     tracery(b, GW, lime, -0.36);
     for (const l of lancets) {
-      b.pane(openingPath(l, true), 'mc_glassLancet', { z: -FD + 0.3, uvRect: [0, 0, 1, 1] });
+      b.pane(openingPath(l, true), 'mc_glassLancet', { z: -FD + 0.3, uvRect: variantRect(Math.floor(b.rand() * 4), 4) });
       orders(b, l, lime, [[0.18, 0.1], [0.16, 0.22]]);
     }
     for (const s of [-1, 1]) {
@@ -172,9 +165,9 @@ function chapel(b, lime) {
       // crockets up the eight arrises
       for (let i = 0; i < 8; i++) {
         const a = (i / 8) * Math.PI * 2 + Math.PI / 8;
-        for (let k = 1; k <= 5; k++) {
-          const t = k / 6.3, rr = sr + (0.06 - sr) * t + 0.06;
-          b.add(new THREE.SphereGeometry(0.15, 6, 4), lime, { x: x + Math.sin(a) * rr, y: sp0 + sh * t, z: z + Math.cos(a) * rr, ry: a, rx: -0.5, sx: 0.65, sy: 1.0, sz: 1.7 });
+        for (let k = 1; k <= 3; k++) {
+          const t = k / 4.2, rr = sr + (0.06 - sr) * t + 0.1;
+          b.add(new THREE.SphereGeometry(0.27, 8, 5), lime, { x: x + Math.sin(a) * rr, y: sp0 + sh * t, z: z + Math.cos(a) * rr, ry: a, rx: -0.5, sx: 0.75, sy: 1.05, sz: 1.55 });
         }
       }
       // finial: a cross of buds
@@ -199,7 +192,7 @@ function chapel(b, lime) {
       const holes = [];
       for (let i = 0; i < 5; i++) holes.push({ x: -12 + i * 6, y: 3.4, w: 2.5, h: 8.2, arch: 'pointed' });
       b.wall(len, H, 0.8, holes, lime);
-      for (const hl of holes) b.pane(openingPath(hl, true), 'mc_glassSide', { z: -0.5, uvRect: [0, 0, 1, 1] });
+      for (const hl of holes) b.pane(openingPath(hl, true), 'mc_glassSide', { z: -0.5, uvRect: variantRect(Math.floor(b.rand() * 4), 4) });
       for (const hl of holes) {
         pointedRing(b, hl.x, hl.y, hl.w, hl.h, 0.22, lime, 0.12);
         b.box(0.14, 5.6, 0.2, lime, { x: hl.x, y0: hl.y, z: -0.25, tier: 'mid' });
@@ -221,7 +214,7 @@ function chapel(b, lime) {
   b.at({ z: ZB, ry: Math.PI }, () => {
     const holes = [{ x: 0, y: 6, w: 5, h: 7.5, arch: 'pointed' }];
     b.wall(W, H, 0.9, holes, lime);
-    for (const hl of holes) b.pane(openingPath(hl, true), 'mc_glassSide', { z: -0.5, uvRect: [0, 0, 1, 1] });
+    for (const hl of holes) b.pane(openingPath(hl, true), 'mc_glassSide', { z: -0.5, uvRect: variantRect(Math.floor(b.rand() * 4), 4) });
     const gab = new THREE.Shape();
     gab.moveTo(-W / 2, 0).lineTo(W / 2, 0).lineTo(0, RH + 0.6).lineTo(-W / 2, 0);
     b.extrude(gab, 0.9, lime, { y: H });
@@ -250,12 +243,18 @@ function cloisterWing(b, lime, s) {
     for (const x of bays) for (const dx of [-0.58, 0.58]) lights.push({ x: x + dx, y: 6.0, w: 0.86, h: 2.5, arch: 'pointed' });
     b.wall(w, H, 0.8, [...holes, ...lights], lime);
     for (const l of lights) {
-      b.pane(openingPath(l, true), 'mc_glassLancet', { z: -0.45, uvRect: [0, 0, 1, 1] });
+      b.pane(openingPath(l, true), 'mc_glassLancet', { z: -0.45, uvRect: variantRect(Math.floor(b.rand() * 4), 4) });
       pointedRing(b, l.x, l.y, l.w, l.h, 0.14, lime, 0.08);
     }
     for (const x of bays) b.box(0.3, 0.3, 0.3, lime, { x, y0: 5.75, z: 0.1, tier: 'mid' }); // sill corbel under each pair
-    b.box(w - 1.2, 4.4, 0.2, lime, { y0: 0, z: -2.9, tint: 0xb8b0a2 }); // back wall of the walk
-    b.box(w - 1.2, 0.2, 2.2, lime, { y0: 4.5, z: -1.8, tint: 0xa9a294 }); // walk ceiling
+    b.box(w - 1.2, 4.4, 0.2, 'mc_walk', { y0: 0, z: -2.9 }); // back wall of the walk (light bounced off the plaza)
+    b.box(w - 1.2, 0.2, 2.2, 'mc_walk', { y0: 4.5, z: -1.8, tint: 0xd8d0c2 }); // walk ceiling
+    for (const x of bays) {
+      // blind arcading on the back wall and a lantern hanging in each bay
+      if (x !== bays[1]) b.at({ z: -2.79 }, () => pointedRing(b, x, PY + 0.6, 1.6, 2.6, 0.14, lime, 0.1));
+      b.box(0.02, 0.6, 0.02, 'iron', { x, y0: 3.9, z: -1.5 });
+      b.box(0.28, 0.42, 0.28, 'mc_lampLit', { x, y0: 3.45, z: -1.5 });
+    }
     b.aoStrip(w - 1.2, 2.2, { y: 4.5, z: -2.78, k: 0.55 });
     // a pointed oak door in the back wall of the middle bay
     b.at({ x: bays[1], z: -2.78 }, () => {
@@ -278,7 +277,12 @@ function cloisterWing(b, lime, s) {
       for (let i = 0; i < n; i++) {
         const x = -w / 2 + step * (i + 0.5);
         b.box(0.95, 0.72, 0.5, lime, { x, y0: H + 0.87, z: 0.0 });
-        b.box(1.05, 0.1, 0.6, lime, { x, y0: H + 1.59, z: 0.0, tint: 0xf3eee4 });
+        b.box(1.05, 0.1, 0.62, lime, { x, y0: H + 1.59, z: 0.0, tint: 0xf3eee4 });
+        b.gable(1.05, 0.62, 0.18, lime, { x, y0: H + 1.69, z: 0.0, tint: 0xf3eee4 }); // weathered coping
+        if (i % 2) {
+          b.box(0.07, 0.46, 0.04, 'glassDark', { x, y0: H + 1.0, z: 0.25 }); // arrow loop
+          b.box(0.26, 0.06, 0.04, 'glassDark', { x, y0: H + 1.22, z: 0.25 });
+        }
       }
     });
     b.stain(w - 1, 2.4, { y: H - 0.3, z: 0.02, k: 0.35 });
@@ -317,14 +321,15 @@ function pointedRing(b, x, y, w, h, wd, mat, proud) {
 }
 
 /** Small Gothic pinnacle: square shaft, cap, crocketed spirelet with a bud finial. */
-function pinnacle(b, mat, x, y, z, w, h) {
+function pinnacle(b, mat, x, y, z, w0, h) {
+  const w = Math.max(w0, 0.46);
   b.inTier('mid', () => {
     b.box(w, h * 0.42, w, mat, { x, y0: y, z });
     b.box(w * 1.25, h * 0.05, w * 1.25, mat, { x, y0: y + h * 0.42, z });
     b.add(new THREE.ConeGeometry(w * 0.72, h * 0.53, 4), mat, { x, y: y + h * 0.47 + h * 0.265, z, ry: Math.PI / 4 });
     for (let i = 0; i < 4; i++) {
       const a = (i / 4) * Math.PI * 2;
-      b.add(new THREE.SphereGeometry(w * 0.2, 5, 3), mat, { x: x + Math.sin(a) * w * 0.38, y: y + h * 0.62, z: z + Math.cos(a) * w * 0.38, ry: a, sz: 1.5 });
+      b.add(new THREE.SphereGeometry(w * 0.27, 7, 4), mat, { x: x + Math.sin(a) * w * 0.4, y: y + h * 0.64, z: z + Math.cos(a) * w * 0.4, ry: a, sz: 1.4 });
     }
     b.sphere(w * 0.22, mat, { x, y: y + h + 0.02, z, seg: 6, rings: 4 });
   });
