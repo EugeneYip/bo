@@ -73,7 +73,7 @@ export default function build(b) {
   facade('pru_skywalk', 3.0, 9.0, 0.32, 0.9);
   L.define('pru_alu', { color: 0xc4c2bb, metal: 0.55, rough: 0.38, macro: 0.03 });
   L.define('pru_bronze', { color: 0x3b3833, metal: 0.6, rough: 0.42, macro: 0.03 });
-  L.define('pru_stone', { proc: 'stone', stone: 'neu', scale: 4.8, color: 0xf2efe8, rough: 0.9, grime: 0.22, macro: 0.12, blockVar: 0.05, blockHue: 0.015, flood: { color: 0xfff0dc, intensity: 0.6, y0: 0, y1: 16, top: 0.3 } });
+  L.define('pru_stone', { proc: 'stone', stone: 'neu', scale: 4.8, color: 0xf2efe8, rough: 0.9, grime: 0.14, macro: 0.04, blockVar: 0.035, blockHue: 0.012, flood: { color: 0xfff0dc, intensity: 0.6, y0: 0, y1: 16, top: 0.3 } });
   const stone = 'pru_stone';
   const W = 48;
   // ---------------------------------------------------------------- podium (shopping centre)

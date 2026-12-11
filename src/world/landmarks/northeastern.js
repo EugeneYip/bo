@@ -25,7 +25,7 @@ export default function build(b) {
   const flood = { color: 0xffe6c4, intensity: 0.8, y0: 0, y1: 23, top: 0.3 };
   const brick = L.variant('brickPale', 'neu_brick', { rgb: [1.62, 1.4, 1.04], grime: 0.18, macro: 0.16 });
   L.variant('brickPale', 'neu_brickDark', { rgb: [1.25, 1.02, 0.78], grime: 0.2, macro: 0.16 });
-  const lime = L.define('neu_lime', { proc: 'stone', stone: 'neu', scale: 4.8, color: 0xffffff, rough: 0.9, grime: 0.24, soilY: 0, soilH: 2.5, macro: 0.07, blockVar: 0.035, blockHue: 0.012, flood });
+  const lime = L.define('neu_lime', { proc: 'stone', stone: 'neu', scale: 4.8, color: 0xffffff, rough: 0.9, grime: 0.14, soilY: 0, soilH: 2.5, macro: 0.04, blockVar: 0.035, blockHue: 0.012, flood });
   L.define('neu_pave', { pbr: 'granite_tile_04', scale: 2.6, color: 0xcfcac2, rough: 0.86, macro: 0.15, grime: 0.12 });
   L.define('neu_hedge', { pbr: 'leafy_grass', scale: 1.4, color: 0x6f8a5c, rough: 0.95, macro: 0.3 });
   L.define('neu_bronze', { color: 0x3a3127, metal: 0.75, rough: 0.45, macro: 0.08, envBoost: 1.2 });

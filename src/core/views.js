@@ -85,8 +85,8 @@ export const VIEWS = {
   lm_customhouse: { camera: { pos: [678, 3, -152], target: [735, 85, -212], fov: 62 }, time: 16.8 },
   lm_oldnorth: { camera: { pos: [691.3, 2.2, -583], target: [737.2, 21, -630.4], fov: 55 }, time: 16.5 }, // from Fleet St across the Paul Revere Mall: statue, sunlit nave, steeple
   lm_hancock: { camera: { pos: [-612, 2, 232], target: [-550, 140, 292], fov: 62 }, time: 16.0 },
-  lm_hancock_copley: { camera: { pos: [-700, 22, 152], target: [-560, 100, 288], fov: 62 }, time: 16.0 }, // glass over Trinity from above Copley Square (clear of traffic and trees)
-  lm_pru: { camera: { pos: [-850, 4, 112], target: [-930, 120, 197], fov: 60 }, time: 16.4 },
+  lm_hancock_copley: { camera: { pos: [-705, 16, 125], target: [-549.5, 85, 291.7], fov: 64 }, time: 16.0 }, // over Boylston St: Trinity, its plaza and the glass tower behind (BPL out of frame)
+  lm_pru: { camera: { pos: [-960, 18, 380], target: [-930, 100, 197], fov: 64 }, time: 16.4 }, // over Christian Science Plaza: whole shaft, skywalk, crown and masts
   lm_bpl: { camera: { pos: [-668, 3, 168], target: [-750, 13, 196], fov: 58 }, time: 16.2 },
   lm_faneuil: { camera: { pos: [478, 4, -322], target: [560, 14, -293], fov: 62 }, time: 16.6 },
   lm_trinity: { camera: { pos: [-700, 3, 160], target: [-634, 24, 200], fov: 60 }, time: 16.3 },
@@ -102,18 +102,12 @@ export const VIEWS = {
   lm_ica: { camera: { pos: [1112, 4, -2], target: [1080, 13, 58], fov: 62 }, time: 16.6 },
   lm_csplaza: { camera: { pos: [-999, 26, 322.2], target: [-1044.1, 24, 261.5], fov: 62 }, time: 16.2 },
   lm_cityhall: { camera: { pos: [378, 3, -345], target: [390, 20, -418], fov: 62 }, time: 16.4 },
-  lm_marshchapel: { camera: { pos: [-1749.5, 3.6, -73.7], target: [-1712.1, 13, -145.1], fov: 55 }, time: 13.0 }, // from the far Comm Ave sidewalk
+  lm_marshchapel: { camera: { pos: [-1732.8, 10.5, -85.7], target: [-1712.1, 12.5, -145.1], fov: 48 }, time: 13.0 }, // across Comm Ave from above the catenary, so no pole or wire crosses the front
   lm_marshchapel_street: { camera: { pos: [-1708.0, 1.7, -106.3], target: [-1715.7, 8, -136.6], fov: 62 }, time: 13.0 }, // plaza edge, chapel portal
   lm_mfa: { camera: { pos: [-1384.4, 3.2, 801.4], target: [-1383.5, 11, 718.6], fov: 58 }, time: 11.0 }, // across Huntington
   lm_mfa_street: { camera: { pos: [-1382.3, 1.7, 758.8], target: [-1382.3, 7, 729.3], fov: 62 }, time: 11.0 }, // forecourt from the sidewalk
   lm_neu: { camera: { pos: [-1272.3, 3.2, 651.8], target: [-1231.0, 10, 687.1], fov: 56 }, time: 16.8 }, // across Huntington
   lm_neu_street: { camera: { pos: [-1236.9, 1.7, 660.6], target: [-1237.4, 7, 684.3], fov: 62 }, time: 16.8 }, // along the terrace from the sidewalk
-  lm_tmp_mca: { camera: { pos: [-1737.7, 3.6, -71.55], target: [-1712.1, 13, -145.1], fov: 55 }, time: 13.0 },
-  lm_tmp_mcc: { camera: { pos: [-1732.8, 3.6, -85.7], target: [-1712.1, 13.5, -145.1], fov: 52 }, time: 13.0 },
-  lm_tmp_hka: { camera: { pos: [-728, 16, 131], target: [-585, 70, 275], fov: 64 }, time: 16.0 },
-  lm_tmp_pa: { camera: { pos: [-930, 2.5, 360], target: [-930, 82, 197], fov: 62 }, time: 16.4 },
-  lm_tmp_pb: { camera: { pos: [-960, 18, 380], target: [-930, 95, 197], fov: 60 }, time: 16.4 },
-  lm_tmp_hk: { camera: { pos: [-700, 22, 152], target: [-560, 74, 288], fov: 66 }, time: 16.0 },
   // [/landmarks]
   // [atmosphere] views
   // sunset up the Charles basin, facing the sun (proposed main-menu backdrop)
