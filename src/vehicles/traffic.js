@@ -110,6 +110,38 @@ export function createTraffic(ctx, vs) {
     return occludedPt(cp, x + tx * h, y + 1.3, z + tz * h) && occludedPt(cp, x - tx * h, y + 1.3, z - tz * h) && occludedPt(cp, x, y + 1.6, z);
   }
   const carHidden = (c) => hiddenAt(c.x, c.y, c.z, c.spec.L, -Math.sin(c.yaw), -Math.cos(c.yaw));
+  // [s7] last guard on the removal path, the pop probe's own visibility test: three points along the
+  // car 1 m up, inside the projected view, with a clear line to the camera past every static
+  // collider. hiddenAt's rays (higher up, against the camera-blocking colliders only) can pass a car
+  // the eye still sees through a gap; such a car dissolves out instead of vanishing (see removeHidden)
+  const SEE_GROUPS = groups(0xffff, GROUP.STATIC);
+  const _sv = new THREE.Vector3();
+  function seenAt(cam, x, y, z) {
+    _sv.set(x, y, z).project(cam);
+    if (!(_sv.z > -1 && _sv.z < 1 && Math.abs(_sv.x) <= 1 && Math.abs(_sv.y) <= 1)) return false;
+    const phys = ctx.physics;
+    if (!phys || !phys.world || !phys.RAPIER) return true;
+    const cp = cam.position, dx = x - cp.x, dy = y - cp.y, dz = z - cp.z;
+    const d = Math.hypot(dx, dy, dz);
+    if (d < 1) return true;
+    if (!_ray) _ray = new phys.RAPIER.Ray({ x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: 1 });
+    _ray.origin.x = cp.x; _ray.origin.y = cp.y; _ray.origin.z = cp.z;
+    _ray.dir.x = dx / d; _ray.dir.y = dy / d; _ray.dir.z = dz / d;
+    const hit = phys.world.castRay(_ray, d, true, undefined, SEE_GROUPS);
+    return !hit || hit.timeOfImpact <= 0.3 || hit.timeOfImpact >= d - 1.0;
+  }
+  function carSeen(c) {
+    const cam = ctx.engine.camera, h = c.spec.L * 0.45, tx = -Math.sin(c.yaw) * h, tz = -Math.cos(c.yaw) * h, y = (c.y || 0) + 1.0;
+    return seenAt(cam, c.x, y, c.z) || seenAt(cam, c.x + tx, y, c.z + tz) || seenAt(cam, c.x - tx, y, c.z - tz);
+  }
+  /** Remove a car the hidden test passed: at once when nothing can see it, else dissolve it out. */
+  function removeHidden(car, why) {
+    if (!carSeen(car)) despawn(car, why);
+    else {
+      car.outWhy = why;
+      logEv('dissolve', car, why);
+    }
+  }
   /** Optional spawn / despawn log for pop tests: ctx.traffic.log = [] turns it on. */
   function logEv(ev, c, extra) {
     if (!api.log) return;
@@ -269,6 +301,7 @@ export function createTraffic(ctx, vs) {
     car.laneBias = r.float(-0.24, 0.24);
     car.stopAt = -1;
     car.fadeIn = 0;
+    car.outWhy = '';
     car.acc = 0;
     car.wait = 0;
     car.honk = 0;
@@ -1010,6 +1043,11 @@ export function createTraffic(ctx, vs) {
       camFrustum();
       const me = ctx.engine.camera.matrixWorld.elements;
       for (const car of [...cars]) {
+        if (car.outWhy) {
+          // dissolving out (removeHidden): gone once fully dissolved
+          if (car.fadeIn >= 1) despawn(car, car.outWhy);
+          continue;
+        }
         const d = Math.hypot(car.x - f.x, car.z - f.z);
         if (car.far) {
           // ambient arterial car: lives out to FAR_R; joins the local pool once it comes close
@@ -1023,7 +1061,7 @@ export function createTraffic(ctx, vs) {
           else if ((!car.nextSeg && car.s >= car.seg.len - 0.5) || car.wait > 40) why = 'stuck';
           else if (farCount > ft) why = 'budget';
           else if (d > R_SPAWN && rng.bool(dt * 0.05)) why = 'recycle';
-          if (why && carHidden(car)) despawn(car, why);
+          if (why && carHidden(car)) removeHidden(car, why);
           continue;
         }
         let why = '';
@@ -1034,7 +1072,7 @@ export function createTraffic(ctx, vs) {
         else if (keepOut.size && inKeepOut(car.x, car.z, car.spec.L / 2)) why = 'keepout';
         // over the (possibly overridden) budget: thin out wherever nobody is looking
         else if (cars.length - farCount > target && d > MIN_HIDDEN_D) why = 'budget';
-        if (why && carHidden(car)) despawn(car, why);
+        if (why && carHidden(car)) removeHidden(car, why);
       }
       if (farPopulate > 0 && --farPopulate === 0) {
         farLeft = farTarget() * 2;
@@ -1084,7 +1122,8 @@ export function createTraffic(ctx, vs) {
         if (car.lcD > 0 && car.lcU < 0.6) car.indicator = car.lcSide;
         place(car, dt);
         lights(car);
-        if (car.fadeIn > 0) car.fadeIn = Math.max(0, car.fadeIn - dt);
+        if (car.outWhy) car.fadeIn = Math.min(1, car.fadeIn + dt);
+        else if (car.fadeIn > 0) car.fadeIn = Math.max(0, car.fadeIn - dt);
         // wheel visuals
         car.wheelSpin = (car.wheelSpin || 0) + (car.v / car.spec.wheelR) * dt;
         car.setWheels(car.wheelSpin, car.steerVis);
