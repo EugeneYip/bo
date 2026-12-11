@@ -24,7 +24,7 @@ function kit(b, m) {
 }
 
 /** Walking horse (near fore raised) and rider, about 2.9 m nose to tail and 2.75 m to the hat.
- * o.hat: 'tricorn' | 'slouch'; o.arm: 'raised' | 'reins'. */
+ * o.hat: 'tricorn' | 'slouch' | 'none'; o.arm: 'raised' | 'reins' | 'appeal'. */
 export function equestrian(b, m, o = {}) {
   const { ell, chain } = kit(b, m);
   b.inTier(o.tier || 'mid', () => {
@@ -64,10 +64,20 @@ export function equestrian(b, m, o = {}) {
     ell(0.24, 0.1, 0.15, { y: 2.42, z: -0.06 }); // shoulders
     ell(0.07, 0.08, 0.07, { y: 2.56, z: -0.04 }); // neck
     ell(0.11, 0.13, 0.12, { y: 2.68, z: -0.02 });
-    chain([V(0.23, 2.42, -0.06), V(0.3, 2.14, 0.08), V(0.17, 2.02, 0.34)], [0.065, 0.055, 0.05]); // reins hand
-    if (o.arm === 'reins') chain([V(-0.23, 2.42, -0.06), V(-0.3, 2.14, 0.08), V(-0.15, 2.02, 0.34)], [0.065, 0.055, 0.05]);
-    else chain([V(-0.23, 2.42, -0.06), V(-0.42, 2.28, 0.14), V(-0.5, 2.5, 0.36)], [0.065, 0.055, 0.05]);
-    if (o.hat === 'slouch') {
+    if (o.arm === 'appeal') {
+      // both arms flung wide and up, palms open to the sky
+      for (const s of [-1, 1]) {
+        chain([V(s * 0.23, 2.42, -0.06), V(s * 0.5, 2.58, 0.02), V(s * 0.78, 2.8, 0.08)], [0.066, 0.056, 0.05]);
+        ell(0.035, 0.09, 0.06, { x: s * 0.84, y: 2.86, z: 0.09, rz: s * 0.6 });
+      }
+    } else {
+      chain([V(0.23, 2.42, -0.06), V(0.3, 2.14, 0.08), V(0.17, 2.02, 0.34)], [0.065, 0.055, 0.05]); // reins hand
+      if (o.arm === 'reins') chain([V(-0.23, 2.42, -0.06), V(-0.3, 2.14, 0.08), V(-0.15, 2.02, 0.34)], [0.065, 0.055, 0.05]);
+      else chain([V(-0.23, 2.42, -0.06), V(-0.42, 2.28, 0.14), V(-0.5, 2.5, 0.36)], [0.065, 0.055, 0.05]);
+    }
+    if (o.hat === 'none') {
+      ell(0.1, 0.05, 0.11, { y: 2.76, z: -0.05 }); // hair
+    } else if (o.hat === 'slouch') {
       b.cyl(0.25, 0.03, m, { y0: 2.76, z: -0.02, seg: 14 });
       b.cyl(0.12, 0.13, m, { y0: 2.78, z: -0.02, seg: 12, r2: 0.1 });
     } else {

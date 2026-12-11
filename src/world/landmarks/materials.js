@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { loadPBR } from '../../core/assets.js';
 import { windowAtlas, noiseNormal, patinaMap, fallbackSkyEquirect, louverTexture, brickMaps, ashlarMap, goldLeafMaps, formConcreteMaps, gildMaps } from './textures.js';
+import { stoneMaps, STONES } from './stone.js';
 
 // Landmark material library. One shared instance per material name; builders refer to materials by
 // name and may register landmark-specific variants with lib.define(name, def).
@@ -105,6 +106,7 @@ export function createMaterialLibrary(ctx) {
     const d = defs[name];
     if (!d) throw new Error(`[landmarks] unknown material ${name}`);
     let m;
+    let stoneSet = null;
     if (d.custom) {
       m = d.custom();
     } else {
@@ -130,6 +132,20 @@ export function createMaterialLibrary(ctx) {
         p.map = am.map;
         p.normalMap = am.normalMap;
         p.normalScale = new THREE.Vector2(d.normalScale ?? 0.8, d.normalScale ?? 0.8);
+      } else if (d.proc === 'stone' && d.mapTex) {
+        // a variant that brings its own map (column flutes, carved panels): keep the stone's tone
+        const preset = typeof d.stone === 'string' ? STONES[d.stone] : d.stone;
+        const t = preset.tone || [205, 198, 186];
+        p.color = new THREE.Color().setRGB(t[0] / 255, t[1] / 255, t[2] / 255, THREE.SRGBColorSpace).multiply(new THREE.Color(d.color ?? 0xffffff));
+      } else if (d.proc === 'stone') {
+        // per-building walling (see stone.js): own coursing, metric normal map, per-block tint
+        const preset = typeof d.stone === 'string' ? STONES[d.stone] : d.stone;
+        const sm = stoneMaps(d.stoneKey || (typeof d.stone === 'string' ? d.stone : name), { ...preset, tile: d.scale ?? preset.tile });
+        p.map = sm.map;
+        p.normalMap = sm.normalMap;
+        p.roughnessMap = sm.roughnessMap;
+        p.normalScale = new THREE.Vector2(d.normalScale ?? 1, d.normalScale ?? 1);
+        stoneSet = sm;
       } else if (d.proc === 'gold') {
         const gm = goldLeafMaps();
         p.map = gm.map;
@@ -171,7 +187,10 @@ export function createMaterialLibrary(ctx) {
       if (d.emissiveMap) p.emissiveMap = d.emissiveMap;
       if (d.mapTex) p.map = d.mapTex;
       if (d.roughMap) p.roughnessMap = d.roughMap;
-      if (d.normalTex) p.normalMap = d.normalTex;
+      if (d.normalTex) {
+        p.normalMap = d.normalTex;
+        if (d.normalScale != null) p.normalScale = new THREE.Vector2(d.normalScale, d.normalScale);
+      }
       // sharp at grazing angles (procedural canvases too, not just the PBR set)
       for (const k of ['map', 'normalMap', 'aoMap', 'roughnessMap', 'emissiveMap']) if (p[k] && p[k].anisotropy < 8) p[k].anisotropy = 8;
       if (d.alphaTest) {
@@ -195,6 +214,8 @@ export function createMaterialLibrary(ctx) {
       glossy.push(m);
     }
     if (d.toneMapped === false) m.toneMapped = false;
+    if (stoneSet) m.userData.lmStone = stoneSet;
+    if (d.prepare) d.prepare(m, ctx);
     patch(m, d);
     return m;
   }
@@ -277,7 +298,10 @@ function patch(m, d) {
     uLmPatina: { value: new THREE.Vector4(...new THREE.Color(d.patina?.color ?? 0x4f8a73).toArray(), d.patina?.amount ?? 0) },
     uLmCourse: { value: new THREE.Vector2(d.courses ?? (d.proc === 'ashlar' ? 16 : 0), d.courseVar ?? (d.proc === 'ashlar' ? 0.07 : 0)) },
     uLmMinW: { value: new THREE.Vector2(d.minPx ?? 0, d.baseR ?? 0) },
+    uLmIdMap: { value: m.userData.lmStone?.idMap ?? null },
+    uLmBlock: { value: new THREE.Vector3(d.blockVar ?? 0.07, d.blockHue ?? 0.025, m.userData.lmStone?.texels ?? 1024) },
   };
+  for (const [k, v] of Object.entries(d.uniforms || {})) uniforms[k] = v;
   m.userData.lmUniforms = uniforms;
   m.userData.envBase = d.envBoost ?? 1;
   m.onBeforeCompile = (shader) => {
@@ -305,7 +329,8 @@ function patch(m, d) {
       '#include <project_vertex>',
       '#include <project_vertex>\n vLmW = (modelMatrix * vec4(transformed, 1.0)).xyz;',
     );
-    shader.fragmentShader = FRAG_HEAD + shader.fragmentShader
+    const stoneHead = m.userData.lmStone ? '#define LM_STONE\nuniform sampler2D uLmIdMap;\nuniform vec3 uLmBlock;\n' : '';
+    shader.fragmentShader = stoneHead + (d.fragHead || '') + FRAG_HEAD + shader.fragmentShader
       .replace(
         '#include <color_fragment>',
         `float lmPat = 0.0;
@@ -320,6 +345,23 @@ function patch(m, d) {
             float row = floor(vMapUv.y * uLmCourse.x);
             float rn = lmNoise(vec2((vLmW.x + vLmW.z) * 0.11 + row * 5.3, row * 1.7));
             diffuseColor.rgb *= 1.0 + uLmCourse.y * (rn - 0.5) * 1.6;
+          }
+          #endif
+          #if defined(LM_STONE) && defined(USE_MAP)
+          {
+            // every block of every tile gets its own tone (ids from a nearest-filtered map; the tile
+            // index comes from the block's own start so a block straddling the seam stays one block)
+            vec4 bid = texture2D(uLmIdMap, vMapUv);
+            float fu = fract(vMapUv.x);
+            float tx = floor(vMapUv.x) - (bid.g > fu + 0.004 ? 1.0 : 0.0);
+            float ty = floor(vMapUv.y);
+            float h1 = lmHash(vec2(bid.r * 255.0 + tx * 17.0, ty * 31.0 - bid.r * 41.0));
+            float h2 = lmHash(vec2(h1 * 91.7 + ty, tx * 3.1 + bid.r * 13.0));
+            vec2 dd = max(abs(dFdx(vMapUv)), abs(dFdy(vMapUv))) * uLmBlock.z;
+            float fade = 1.0 - smoothstep(24.0, 96.0, max(dd.x, dd.y));
+            diffuseColor.rgb *= 1.0 + uLmBlock.x * (h1 - 0.5) * 2.0 * fade;
+            float hw = uLmBlock.y * (h2 - 0.5) * 2.0 * fade;
+            diffuseColor.rgb *= vec3(1.0 + hw, 1.0 + hw * 0.2, 1.0 - hw);
           }
           #endif
           diffuseColor.rgb = mix(vec3(dot(diffuseColor.rgb, vec3(0.299, 0.587, 0.114))), diffuseColor.rgb, uLmSat);
@@ -364,6 +406,7 @@ function patch(m, d) {
           totalEmissiveRadiance += diffuseColor.rgb * uLmFlood * uLmNight * fall * facing;
         }`,
       );
+    if (d.onShader) d.onShader(shader);
   };
-  m.customProgramCacheKey = () => (d.minPx ? 'lm-v2-cable' : 'lm-v2');
+  m.customProgramCacheKey = () => (d.minPx ? 'lm-v2-cable' : 'lm-v2') + (m.userData.lmStone ? '-stone' : '') + (d.shaderKey ? `-${d.shaderKey}` : '');
 }

@@ -125,6 +125,18 @@ export class LandmarkBuilder {
     const mdef = this.lib.def(matName);
     if ((o.uv || mdef.uv || 'box') === 'box') boxUV(g, mdef.scale || 2);
     else if (!g.attributes.uv) g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(g.attributes.position.count * 2), 2));
+    else if (o.alignV && !o.rx && !o.rz) {
+      // upright lathes/cylinders: v starts at the part's height, so courses run on from the walls
+      // (and from the stage below) instead of restarting at every drum, shaft and cap
+      const p = g.attributes.position, uv = g.attributes.uv;
+      let minY = Infinity, minV = Infinity;
+      for (let i = 0; i < p.count; i++) {
+        minY = Math.min(minY, p.getY(i));
+        minV = Math.min(minV, uv.getY(i));
+      }
+      const dv = minY / (mdef.scale || 2) - minV;
+      for (let i = 0; i < uv.count; i++) uv.setY(i, uv.getY(i) + dv);
+    }
     // vertex colour: tint x ground-contact ambient occlusion
     const pos = g.attributes.position;
     const col = new Float32Array(pos.count * 3);
@@ -164,13 +176,16 @@ export class LandmarkBuilder {
   cyl(r, h, mat, o = {}) {
     const seg = o.seg || 16;
     const g = new THREE.CylinderGeometry(o.r2 ?? r, r, h, seg, 1, !!o.open, o.thetaStart || 0, o.thetaLength || Math.PI * 2);
-    latheUV(g, (r + (o.r2 ?? r)) / 2, h, this.lib.def(mat).scale || 2);
+    latheUV(g, (r + (o.r2 ?? r)) / 2, h, this.lib.def(mat).scale || 2, o.thetaLength || Math.PI * 2);
     const y = (o.y0 ?? (o.y != null ? o.y - h / 2 : 0)) + h / 2;
-    return this.add(g, mat, { ...o, y, uv: 'keep' });
+    // flat: faceted (octagonal turrets, polygonal drums) instead of smooth-shaded
+    const gg = o.flat ? g.toNonIndexed() : g;
+    if (o.flat) gg.computeVertexNormals();
+    return this.add(gg, mat, { ...o, y, uv: 'keep', alignV: true });
   }
   /** Lathe from [[r, y], ...] (bottom to top). */
   lathe(profile, mat, o = {}) {
-    return this.add(lathe(profile, o.seg || 24, this.lib.def(mat).scale || 2, o.phiStart, o.phiLength), mat, { ...o, uv: 'keep' });
+    return this.add(lathe(profile, o.seg || 24, this.lib.def(mat).scale || 2, o.phiStart, o.phiLength), mat, { ...o, uv: 'keep', alignV: true });
   }
   sphere(r, mat, o = {}) {
     const g = new THREE.SphereGeometry(r, o.seg || 16, o.rings || 10, 0, Math.PI * 2, o.thetaStart || 0, o.thetaLength || Math.PI);
@@ -580,19 +595,22 @@ export function lathe(profile, seg = 24, scale = 2, phiStart = 0, phiLength = Ma
   let rAvg = 0;
   for (const p of pts) rAvg += p.x;
   rAvg /= pts.length;
-  const circ = rAvg * phiLength;
+  // a full turn wraps a whole number of texture tiles (no seam where the lathe closes)
+  const full = phiLength >= Math.PI * 2 - 1e-6;
+  const reps = full ? Math.max(1, Math.round((rAvg * phiLength) / scale)) : (rAvg * phiLength) / scale;
   const uv = g.attributes.uv;
   for (let i = 0; i < uv.count; i++) {
     const j = Math.round(uv.getY(i) * (pts.length - 1));
-    uv.setXY(i, (uv.getX(i) * circ) / scale, lens[Math.min(j, lens.length - 1)] / scale);
+    uv.setXY(i, uv.getX(i) * reps, lens[Math.min(j, lens.length - 1)] / scale);
   }
   return g;
 }
 
-function latheUV(g, r, h, scale) {
+function latheUV(g, r, h, scale, thetaLength = Math.PI * 2) {
   const uv = g.attributes.uv;
-  const circ = Math.PI * 2 * r;
-  for (let i = 0; i < uv.count; i++) uv.setXY(i, (uv.getX(i) * circ) / scale, (uv.getY(i) * h) / scale);
+  const circ = thetaLength * r;
+  const reps = thetaLength >= Math.PI * 2 - 1e-6 ? Math.max(1, Math.round(circ / scale)) : circ / scale;
+  for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * reps, (uv.getY(i) * h) / scale);
 }
 
 export function normaliseUV(g, rect) {
@@ -615,6 +633,14 @@ export function openingPath(h, asShape = false) {
     const r = h.w / 2;
     p.moveTo(x0, y0).lineTo(x1, y0).lineTo(x1, y1 - r);
     p.absarc(h.x, y1 - r, r, 0, Math.PI, false);
+    p.lineTo(x0, y0);
+  } else if (h.arch === 'pointed') {
+    // Gothic two-centred arch: radius 0.8 w, centres inside the springing points
+    const r = h.w * 0.8, rise = Math.sqrt(r * r - (h.w / 2) * (h.w / 2)), ys = y1 - rise;
+    const a = Math.acos((r - h.w / 2) / r);
+    p.moveTo(x0, y0).lineTo(x1, y0).lineTo(x1, ys);
+    p.absarc(x1 - r, ys, r, 0, a, false);
+    p.absarc(x0 + r, ys, r, Math.PI - a, Math.PI, false);
     p.lineTo(x0, y0);
   } else if (h.arch === 'seg') {
     const rise = h.w * 0.18;
