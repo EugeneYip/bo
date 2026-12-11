@@ -6,7 +6,7 @@ import { addStaticBox, addStaticTrimesh } from '../core/physics.js';
 import { buildRoadGraph, computeJunctions, assignSignals, buildLanes, signalState } from './roads.js';
 import { buildBlocks, districtOf, footprintRect } from './blocks.js';
 import { createMaterials } from './roadsMaterials.js';
-import { Batcher, buildStreets, planCrosswalks, CURB, TRAM_BED_Y } from './roadsMesh.js';
+import { Batcher, buildStreets, planCrosswalks, cutRects, CURB, TRAM_BED_Y } from './roadsMesh.js';
 import { buildGround, WATER_Y, BED_Y, INNER, POND_Y, POND_BED_Y } from './ground.js';
 import { buildBridges } from './roadsBridges.js';
 import { buildPedGraph, buildSlots, buildFreedomTrail } from './roadsPed.js';
@@ -21,7 +21,8 @@ import { planOutskirts, addOutskirtGeometry, buildOutskirtMasses } from './outsk
 //   roadGraph {nodes, edges, lanes, signalState(nodeId, t)}, lanes, blocks, lots, sidewalks (ped links,
 //   .nodes = ped nodes), pedGraph, slots, parks, water {polys, loops, level, pondLevel}, waterLevel,
 //   pondLevel, freedomTrail, districtAt, isWater, isWalkable, groundHeight(x, z, yHint?), surfaceAt,
-//   streetInfo { tramways }, placeholderBuildings, removePlaceholderBuildings(), update(dt), dispose() }
+//   streetInfo { tramways }, placeholderBuildings, removePlaceholderBuildings(), cutOpenings(rects),
+//   update(dt), dispose() }
 // streetInfo.tramways: surface tram reservations (ROADS entries with `tram`), chained per road, see
 //   buildTramways in roadsMesh.js: centreline pts, width, bed height, track offset hint, curbed bed
 //   spans, far-side platform stops and what lies past each end (ends: portal / hidden / terminus / open,
@@ -331,8 +332,24 @@ export async function buildWorld(ctx, onProgress = () => {}) {
     const dx = (m.userData.chunk.cx + 0.5) * c.chunk - camPos.x, dz = (m.userData.chunk.cz + 0.5) * c.chunk - camPos.z;
     m.visible = Math.hypot(dx, dz) < c.range + c.chunk * 0.71 + Math.max(0, camPos.y);
   };
+  // tram portals: once transit is up, the street is opened over each portal's trough (the openings
+  // its cut shader is given, ctx.transit.materials.U uPortA / uPortB), so the ramp and the tunnel
+  // mouth are seen through a real hole in the roadway, tram bed, curbs and the ground under them
+  let portalsCut = false;
+  const cutPortals = () => {
+    portalsCut = true;
+    const U = ctx.transit.materials?.U;
+    if (!U?.uPortA || !U?.uPortB) return;
+    const rects = [];
+    for (let k = 0; k < U.uPortB.value.length; k++) {
+      const A = U.uPortA.value[k], B = U.uPortB.value[k];
+      if (B.w > 0.5 && B.x > 0 && B.y > 0) rects.push({ cx: A.x, cz: A.y, dx: A.z, dz: A.w, halfAlong: B.x, halfAcross: B.y });
+    }
+    if (rects.length) cutRects(meshes, rects, BED_Y - 0.5, 1.2);
+  };
   const update = (dt) => {
     mats.wetUniform.value = ctx.weather?.wetness ?? 0;
+    if (!portalsCut && ctx.transit) cutPortals();
     acc += dt;
     if (acc < 0.25) return;
     acc = 0;
@@ -387,6 +404,17 @@ export async function buildWorld(ctx, onProgress = () => {}) {
     placeholderBuildings: placeholderGroup,
     // the world-edge band: building footprints (lots), tree masses and streets beyond the built city
     outskirts: { lots: outskirts.lots, trees: outskirts.trees, streets: outskirts.streets, masses: outskirtGroup },
+    /**
+     * Opens the street over below-grade openings (a tram portal's trough): rects as transit/track.js
+     * `portal` ({ cx, cz, dx, dz, halfAlong, halfAcross }). Every layout surface from the riverbed
+     * plane up to street furniture height (roadway, tram bed, curbs, markings, the ground base and
+     * riverbed under them) is cut exactly to each rectangle; the physics floor and the ground raster
+     * stay as they were. The transit portals are cut by update() on its own. Returns the triangles
+     * removed or split.
+     */
+    cutOpenings(rects) {
+      return cutRects(meshes, rects, BED_Y - 0.5, 1.2);
+    },
     removeOutskirtMasses() {
       scene.remove(outskirtGroup);
       massMeshes.length = 0;
