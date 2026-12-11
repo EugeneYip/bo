@@ -31,7 +31,14 @@ const HK_FRAG = /* glsl */ `
   vec2 tilt = warp * 0.022 + nearK * ((vec2(r1, r2) - 0.5) * 0.018 + (f - 0.5) * vec2(0.026, 0.018) * (0.4 + r3));
   vec3 Np = normalize(Ng + Th * tilt.x + vec3(0.0, tilt.y, 0.0));
   vec3 R = reflect(-Vw, Np);
-  vec3 sky = textureCube(uHkRefl, normalize(vec3(R.x, max(R.y, 0.02), R.z))).rgb;
+  // the live sky (clouds included), softened by four taps across the light's own waviness so it
+  // reads as a reflection in glass, not as a painted cloud
+  vec3 Rs = normalize(vec3(R.x, max(R.y, 0.02), R.z));
+  vec3 Tb = normalize(cross(Rs, vec3(0.0, 1.0, 0.0)) + vec3(1e-4));
+  vec3 Bb = cross(Tb, Rs);
+  float bl = 0.018 + 0.02 * r3;
+  vec3 sky = 0.25 * (textureCube(uHkRefl, normalize(Rs + Tb * bl)).rgb + textureCube(uHkRefl, normalize(Rs - Tb * bl)).rgb
+    + textureCube(uHkRefl, normalize(Rs + Bb * bl)).rgb + textureCube(uHkRefl, normalize(Rs - Bb * bl)).rgb);
   sky = mix(sky, vec3(0.05, 0.06, 0.07) + sky * 0.22, smoothstep(0.02, -0.3, R.y));
   float NdV = clamp(dot(Np, Vw), 0.0, 1.0);
   float F = 0.3 + 0.7 * pow(1.0 - NdV, 5.0);
@@ -69,6 +76,19 @@ export default function build(b) {
   const H = 241;
   const plan = notchedRhombus();
   b.prism(plan, 0, H, 'hk_glass', { caps: 'none' });
+  // the notches: their glass sees mostly the opposite notch face, so it reads dark full height
+  L.define('hk_notch', { color: 0x0c1218, rough: 0.25, metal: 0.55, envBoost: 0.6, macro: 0 });
+  for (const k of [2, 7]) {
+    const n = [plan[k], plan[k + 1], plan[k + 2]];
+    for (let i = 0; i < 2; i++) {
+      const [ax, az] = n[i], [bx, bz] = n[i + 1];
+      const len = Math.hypot(bx - ax, bz - az);
+      const ry = Math.atan2(-(bz - az), bx - ax);
+      // one quad each way, 4 cm along its own normal: the one facing out sits in front of the
+      // glass, the other ends up inside the tower and is never seen
+      for (const r of [ry, ry + Math.PI]) b.quad(len, H, 'hk_notch', { x: (ax + bx) / 2 + Math.sin(r) * 0.04, y: H / 2, z: (az + bz) / 2 + Math.cos(r) * 0.04, ry: r, tier: 'base' });
+    }
+  }
   b.prism(plan.map(([x, z]) => [x * 0.985, z * 0.95]), H - 0.01, H + 0.6, 'steelDark', { caps: 'top' });
   // dark recessed lobby band and plaza
   b.prism(plan.map(([x, z]) => [x * 0.97, z * 0.92]), 0, 7, 'glassDark', { caps: 'none', tier: 'mid' });
@@ -81,8 +101,9 @@ export default function build(b) {
 }
 
 function notchedRhombus() {
-  // parallelogram 76 x 26 sheared 6 m, with a 2.4 m V notch centred on each short end
-  const A = [-38, 13], B2 = [32, 13], C = [38, -13], D = [-32, -13];
+  // parallelogram 76 x 26 sheared 12 m (the ends run at a sharp angle), with a deep V notch
+  // centred on each short end
+  const A = [-38, 13], B2 = [26, 13], C = [38, -13], D = [-26, -13];
   const notch = (p, q) => {
     const mx = (p[0] + q[0]) / 2, mz = (p[1] + q[1]) / 2;
     const dx = q[0] - p[0], dz = q[1] - p[1];
@@ -94,8 +115,8 @@ function notchedRhombus() {
       nx = -nx;
       nz = -nz;
     }
-    const hw = 2.6;
-    return [[mx - ux * hw, mz - uz * hw], [mx + nx * 2.4, mz + nz * 2.4], [mx + ux * hw, mz + uz * hw]];
+    const hw = 3.4;
+    return [[mx - ux * hw, mz - uz * hw], [mx + nx * 3.6, mz + nz * 3.6], [mx + ux * hw, mz + uz * hw]];
   };
   return [A, B2, ...notch(B2, C), C, D, ...notch(D, A)];
 }
