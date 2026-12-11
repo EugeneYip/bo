@@ -44,8 +44,10 @@ const HK_FRAG = /* glsl */ `
   sky = mix(sky, vec3(0.05, 0.06, 0.07) + sky * 0.22, smoothstep(0.02, -0.3, R.y));
   float NdV = clamp(dot(Np, Vw), 0.0, 1.0);
   float F = 0.3 + 0.7 * pow(1.0 - NdV, 5.0);
-  // per-light tint only close up, and faint: from the plaza the wall is one continuous mirror
-  vec3 tint = mix(vec3(0.91, 0.96, 1.02), mix(vec3(0.89, 0.95, 1.03), vec3(0.95, 0.97, 0.99), r3) * (0.96 + 0.08 * r1), nearK);
+  // per-light tone: each pane sits a touch off true, so neighbours reflect a little lighter or darker
+  // (whole lights, never strips); it holds to a few pixels a light and fades before it could alias
+  float toneK = 1.0 - smoothstep(0.12, 0.34, max(fw.x, fw.y));
+  vec3 tint = mix(vec3(0.91, 0.96, 1.02), mix(vec3(0.88, 0.95, 1.04), vec3(0.96, 0.97, 0.98), r3) * (0.86 + 0.26 * r1), toneK);
   float grid = max(hkLine(pc.x, 0.06, fw.x), hkLine(pc.y, 0.04, fw.y));
   vec3 glass = outgoingLight * (1.0 - F) + sky * tint * F;
   // brushed aluminum mullions: a lighter, matte grey that picks up the sky diffusely

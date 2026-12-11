@@ -973,32 +973,50 @@ export function gildMaps() {
   });
 }
 
-/** Wash-down staining: dark streaks hanging from the top edge (under sills, cornices, copings),
- * irregular lengths and strengths. Alpha only (black), tile 4 m wide, repeats horizontally. */
+/** Wash-down staining: separate drips hanging below a ledge (sills, cornices, copings), each with a
+ * soft head a little below the edge, its own width, length and strength, tapering as it runs, over
+ * a faint broken soot line that feathers in from the edge (no ruler-straight top). Alpha only
+ * (black), tile 4 m wide, repeats horizontally. */
 export function streakTex() {
-  return cached('streaks', () => canvasTex(256, 128, (g, w, h) => {
+  return cached('streaks2', () => canvasTex(256, 128, (g, w, h) => {
     const rnd = mulberry32(3131);
+    const ss = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
     const col = new Float32Array(w * h);
-    for (let s = 0; s < 70; s++) {
-      const x0 = rnd() * w, wd = 2 + rnd() * 9, len = 0.25 + rnd() * 0.75, a = 0.25 + rnd() * 0.75;
+    // drip points come in loose clusters (joints and sill ends shed water together)
+    const centres = [];
+    for (let c = 0; c < 9; c++) centres.push(rnd() * w);
+    for (let s = 0; s < 44; s++) {
+      const x0 = centres[s % centres.length] + (rnd() - 0.5) * 26;
+      const wd = 1.4 + rnd() * 6, len = 0.18 + rnd() * 0.8, a = 0.2 + rnd() * 0.8;
+      const s0 = rnd() * 0.09, ramp = 0.03 + rnd() * 0.06, wob = rnd() * 6.28;
       for (let y = 0; y < h; y++) {
         const t = y / (h - 1);
-        if (t > len) break;
-        const fall = Math.pow(1 - t / len, 1.4);
-        for (let dx = -Math.ceil(wd); dx <= Math.ceil(wd); dx++) {
-          const x = (Math.round(x0 + dx) + w) % w;
-          const e = Math.exp(-(dx * dx) / (wd * wd * 0.35));
-          col[y * w + x] = Math.max(col[y * w + x], a * fall * e);
+        if (t > s0 + len) break;
+        const head = ss(s0 - ramp, s0 + ramp, t);
+        const u = Math.max(0, (t - s0) / len);
+        const fall = Math.pow(1 - u, 1.5);
+        const ww = wd * (1 - 0.45 * u);
+        const xc = x0 + Math.sin(t * 9 + wob) * 1.2;
+        for (let dx = -Math.ceil(ww * 1.6); dx <= Math.ceil(ww * 1.6); dx++) {
+          const x = (Math.round(xc + dx) + w * 4) % w;
+          const e = Math.exp(-((dx + Math.round(xc) - xc) ** 2) / (ww * ww * 0.35));
+          col[y * w + x] = Math.max(col[y * w + x], a * head * fall * e);
         }
       }
     }
+    // faint soot line along the ledge, broken up along its length (periodic noise so it tiles)
+    const ph = [rnd() * 6.28, rnd() * 6.28, rnd() * 6.28];
     const img = g.createImageData(w, h);
     for (let y = 0; y < h; y++) {
-      const top = Math.pow(1 - y / (h - 1), 3) * 0.55; // continuous soot band right under the ledge
+      const t = y / (h - 1);
+      const band = ss(0.0, 0.05, t) * (1 - ss(0.04, 0.28, t));
       for (let x = 0; x < w; x++) {
+        const v = x / w * Math.PI * 2;
+        const n = 0.5 + 0.22 * Math.sin(3 * v + ph[0]) + 0.17 * Math.sin(7 * v + ph[1]) + 0.11 * Math.sin(13 * v + ph[2]);
+        const top = 0.16 * band * Math.max(0, Math.min(1, n));
         const i = (y * w + x) * 4;
         img.data[i] = img.data[i + 1] = img.data[i + 2] = 0;
-        img.data[i + 3] = Math.round(255 * Math.min(1, col[y * w + x] * 0.8 + top));
+        img.data[i + 3] = Math.round(255 * Math.min(1, col[y * w + x] * 0.75 + top));
       }
     }
     g.putImageData(img, 0, 0);

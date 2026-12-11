@@ -39,7 +39,8 @@ export default function build(b) {
         b.inTier('mid', () => {
           for (let i = 0; i <= 5; i++) b.box(1.2, 18, 0.35, lime, { x: -20 + i * 8, y0: 7, z: 0.2 });
         });
-        b.stain(EW - 2, 5.0, { y: 24.9, z: 0.05, k: 0.6 }); // wash-down under the cornice, above the arched heads
+        // wash-down under the cornice, bay by bay between the pilasters, above the arched heads
+        for (let i = 0; i < 5; i++) b.stain(6.4, 5.0, { x: -16 + i * 8, y: 24.9, z: 0.05, k: 0.55 });
       });
     });
   }

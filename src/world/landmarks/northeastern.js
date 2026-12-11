@@ -25,8 +25,10 @@ export default function build(b) {
   const L = b.lib;
   const flood = { color: 0xffe6c4, intensity: 0.8, y0: 0, y1: 23, top: 0.3 };
   // red face brick (photographed) with broad world-space variation so the repeat does not show
-  const brick = L.define('neu_brick', { pbr: 'brick_4', arm: true, scale: 1.12, rgb: [1.08, 0.98, 0.92], normalScale: 1.1, grime: 0.22, macro: 0.2 });
-  L.define('neu_brickDark', { pbr: 'brick_4', arm: true, scale: 1.12, rgb: [0.78, 0.66, 0.58], normalScale: 1.1, grime: 0.2, macro: 0.16 });
+  // (far off, the mip average of brick and pale mortar drifts to tan: the far field is steered to
+  // the red-brown a Boston brick wall keeps across the street)
+  const brick = L.define('neu_brick', { pbr: 'brick_4', arm: true, scale: 1.12, rgb: [1.08, 0.98, 0.92], normalScale: 1.1, grime: 0.22, macro: 0.2, far: { color: 0x94523d, px: [18, 56], flat: 0.65 } });
+  L.define('neu_brickDark', { pbr: 'brick_4', arm: true, scale: 1.12, rgb: [0.78, 0.66, 0.58], normalScale: 1.1, grime: 0.2, macro: 0.16, far: { color: 0x6a3a2d, px: [18, 56], flat: 0.65 } });
   const lime = L.define('neu_lime', { proc: 'stone', stone: 'neu', scale: 4.8, color: 0xffffff, rough: 0.9, grime: 0.14, soilY: 0, soilH: 2.5, macro: 0.04, blockVar: 0.035, blockHue: 0.012, flood });
   // brick pavers: a fine pattern, so the few degrees between the facade and the avenue never read as skewed seams
   L.define('neu_pave', { pbr: 'short_bricks_floor', scale: 2.2, color: 0xc9a48c, rough: 0.9, macro: 0.18, grime: 0.1 });

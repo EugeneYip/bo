@@ -234,14 +234,20 @@ export class LandmarkBuilder {
     return this.quad(w, h, name, { ...o, y: (o.y ?? 0) - h / 2, tier: o.tier || 'mid' });
   }
   /** Wash-down staining hanging from o.y (top edge) on a +z facing wall: w x h quad, o.k strength
-   * (4 levels), o.seed shifts the streak pattern so neighbouring stains differ. */
+   * (4 levels). Every call draws its own strength, length, width and streak offset from the
+   * builder's seeded generator, so a row of bays never repeats one stain. */
   stain(w, h, o = {}) {
-    const q = Math.max(1, Math.min(4, Math.round((o.k ?? 0.5) * 4)));
+    const k = (o.k ?? 0.5) * (0.7 + 0.55 * this.rand());
+    const q = Math.max(1, Math.min(4, Math.round(k * 4)));
     const name = 'stain_' + q;
-    this.lib.define(name, { mapTex: streakTex(), color: 0x120c07, transparent: true, opacity: q / 4, rough: 1, uv: 'keep', ao: false, vertexColors: false, castShadow: false, receiveShadow: false });
-    this._stainSeed = (this._stainSeed || 0) + 1;
-    const u0 = ((o.seed ?? this._stainSeed) * 0.618034) % 1;
-    return this.quad(w, h, name, { ...o, y: (o.y ?? 0) - h / 2, uvRect: [u0, 0, u0 + w / 4, 1], tier: o.tier || 'mid' });
+    // light: a wash reads 10-15 luma darker than the wall, its drips a little more
+    this.lib.define(name, { mapTex: streakTex(), color: 0x1a130c, transparent: true, opacity: q * 0.11, rough: 1, uv: 'keep', ao: false, vertexColors: false, castShadow: false, receiveShadow: false });
+    const hh = h * (0.65 + 0.5 * this.rand());
+    const ww = w * (0.82 + 0.18 * this.rand());
+    const tile = 3.2 + 1.8 * this.rand();
+    const u0 = o.seed != null ? (o.seed * 0.618034) % 1 : this.rand();
+    const x = (o.x ?? 0) + (w - ww) * (this.rand() - 0.5);
+    return this.quad(ww, hh, name, { ...o, x, y: (o.y ?? 0) - hh / 2, uvRect: [u0, 0, u0 + ww / tile, 1], tier: o.tier || 'mid' });
   }
   /** Soft contact occlusion, centred at (o.x, o.y, o.z), facing +z: kind 'band' (vertical, on the wall
    * behind a column) or 'blob' (radial; pass rx: -PI / 2 to lay it on a floor). o.k strength. */

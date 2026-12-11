@@ -316,20 +316,22 @@ function dome(b, gran, dy, dz) {
       const a = (i / 16) * Math.PI * 2;
       b.box(0.75, DH - 0.7, 0.32, gran, { x: Math.sin(a) * (R + 0.08), y0: dy + 0.6, z: dz + Math.cos(a) * (R + 0.08), ry: a });
       b.box(0.95, 0.3, 0.42, gran, { x: Math.sin(a) * (R + 0.1), y0: dy + DH - 0.4, z: dz + Math.cos(a) * (R + 0.1), ry: a });
-      if (i % 2 === 0) {
+      {
+        // a tall round-arched light in every bay between the pilasters, set back in a deep reveal
         const am = a + Math.PI / 16;
         b.at({ x: Math.sin(am) * (R - 0.04), z: dz + Math.cos(am) * (R - 0.04), ry: am }, () => {
-          const w = { x: 0, y: dy + 1.2, w: 1.3, h: 2.9, arch: true };
+          const w = { x: 0, y: dy + 0.85, w: 1.9, h: 3.75, arch: true }, r = w.w / 2;
           b.pane(openingPath(w, true), 'lm_winGlass', { z: 0.06, uvRect: [0, 0, 1, 1] });
           const ring = new THREE.Shape();
-          const cy = w.y + w.h - 0.65;
-          ring.absarc(0, cy, 0.86, 0, Math.PI, false);
-          ring.lineTo(-0.65, cy);
-          ring.absarc(0, cy, 0.65, Math.PI, 0, true);
-          ring.lineTo(0.86, cy);
-          b.extrude(ring, 0.12, gran, { z: 0.2 });
-          for (const sd of [-1, 1]) b.box(0.18, w.h - 0.65, 0.12, gran, { x: sd * 0.745, y0: w.y, z: 0.14 });
-          b.box(1.7, 0.14, 0.26, gran, { y0: w.y - 0.14, z: 0.13 });
+          const cy = w.y + w.h - r;
+          ring.absarc(0, cy, r + 0.2, 0, Math.PI, false);
+          ring.lineTo(-r, cy);
+          ring.absarc(0, cy, r, Math.PI, 0, true);
+          ring.lineTo(r + 0.2, cy);
+          b.extrude(ring, 0.34, gran, { z: 0.4 });
+          for (const sd of [-1, 1]) b.box(0.2, w.h - r, 0.34, gran, { x: sd * (r + 0.1), y0: w.y, z: 0.23 });
+          b.box(2.5, 0.16, 0.5, gran, { y0: w.y - 0.16, z: 0.27 });
+          b.box(0.34, 0.5, 0.2, gran, { y0: w.y + w.h - 0.05, z: 0.36 }); // keystone
         });
       }
     }

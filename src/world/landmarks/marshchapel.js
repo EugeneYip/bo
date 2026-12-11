@@ -53,10 +53,14 @@ function plaza(b, lime) {
   b.cyl(4.9, 0.02, 'mc_bronze', { y0: PY, z: MZ, seg: 48, tier: 'mid' });
   b.cyl(4.6, 0.028, 'mc_pave', { y0: PY, z: MZ, seg: 48, tier: 'mid' });
   drum(b, 0, MZ);
-  // benches facing the axis, hedged beds along the sides
+  // slatted benches on cast-iron standards: four on the diagonals round the compass, facing the
+  // sculpture, and a pair on each side backed against the hedged beds along the cross paths
+  for (const a of [Math.PI / 4, (3 * Math.PI) / 4, (5 * Math.PI) / 4, (7 * Math.PI) / 4]) {
+    bench(b, Math.sin(a) * 7.2, PY, MZ + Math.cos(a) * 7.2, a + Math.PI);
+  }
+  // hedged beds along the sides
   for (const s of [-1, 1]) {
-    // slatted benches on cast-iron standards facing the axis
-    for (const z of [12.5, 17.5, 22.5]) bench(b, s * 8.4, PY, z, -s * Math.PI / 2);
+    for (const z of [13.2, 23.8]) bench(b, s * 15.35, PY, z, -s * Math.PI / 2);
     b.box(5.2, 0.5, 20, lime, { x: s * 18.6, y0: PY, z: 18.5 }); // raised bed kerb
     hedge(b, s * 18.6, PY + 0.45, 18.5, 4.7, 0.75, 19.4);
     b.solid(5.2, 1.0, 20, { x: s * 18.6, y0: 0, z: 18.5 });

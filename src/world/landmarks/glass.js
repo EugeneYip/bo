@@ -180,7 +180,7 @@ export function stainedMaterial(L, name, key, opts) {
 
 /** Clear window glass (dark interior, sky reflection rising toward grazing) and dark sash paint. */
 export function windowMaterials(L) {
-  L.define('lm_winGlass', { color: 0x262c31, rough: 0.05, metal: 0.12, envBoost: 1.6, macro: 0, uv: 'keep', skyGlass: true });
+  L.define('lm_winGlass', { color: 0x262c31, rough: 0.05, metal: 0.12, envBoost: 1.6, macro: 0, uv: 'keep', skyGlass: true, skyF0: 0.24 });
   L.define('lm_sash', { color: 0x221f1b, rough: 0.55, metal: 0.2, macro: 0.04 });
 }
 
