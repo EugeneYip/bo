@@ -1,0 +1,390 @@
+import * as THREE from 'three';
+import { openingPath } from './kit.js';
+import { carvedTextMaps } from './textures.js';
+import { lampPost } from './lamps.js';
+import { sashWindow, windowMaterials } from './glass.js';
+
+// Museum of Fine Arts (Huntington Ave). Beaux-Arts in pale grey granite, two tall storeys: long
+// wings with a giant pilaster order over a rusticated ground floor (deep-set sash windows in
+// moulded segmental surrounds with keystones), artists' names carved in the frieze, a central
+// pavilion with a six-column Ionic portico on a podium under a full entablature (the museum's name
+// in the frieze) and a pediment, a ribbed copper dome on a windowed drum with an open lantern, glazed
+// gallery monitors on the roof, and on the Fenway side the long Ionic colonnade. The forecourt on
+// the avenue has lawns, a granite walk and a round planted bed with a granite urn. Local +z = the
+// avenue (south-east), +x along it.
+
+const PY = 0.16; // forecourt paving top
+const POD = 2.2; // portico podium top
+const NAMES_W = ['PHIDIAS', 'PRAXITELES', 'APELLES', 'GIOTTO', 'MASACCIO', 'DONATELLO', 'LEONARDO'];
+const NAMES_E = ['RAPHAEL', 'TITIAN', 'DVRER', 'RVBENS', 'REMBRANDT', 'VELASQVEZ', 'TVRNER'];
+
+export default function build(b) {
+  const L = b.lib;
+  const flood = { color: 0xffe6c4, intensity: 1.0, y0: 0, y1: 24, top: 0.3 };
+  // own granite walling: long tall courses, fine joints, speckle, per-block tone
+  const gran = L.define('mfa_granite', { proc: 'stone', stone: 'mfa', scale: 6.0, color: 0xffffff, rough: 0.9, grime: 0.34, soilY: 0, soilH: 3, macro: 0.16, blockVar: 0.05, blockHue: 0.012, sat: 0.8, flood });
+  L.define('mfa_bronze', { color: 0x352d22, metal: 0.8, rough: 0.4, noise: 1.0, macro: 0.12, envBoost: 1.3, patina: { color: 0x5b927d, amount: 0.65 } });
+  L.define('mfa_pave', { pbr: 'granite_tile_04', scale: 3.0, color: 0xd5d0c7, rough: 0.85, macro: 0.15, grime: 0.12 });
+  L.define('mfa_lawn', { pbr: 'leafy_grass', scale: 3.5, color: 0xa7b88f, rough: 0.95, macro: 0.3 });
+  L.define('mfa_hedge', { pbr: 'leafy_grass', scale: 1.3, color: 0x5f7a4c, rough: 0.95, macro: 0.3 });
+  L.define('mfa_soil', { color: 0x3b2f25, rough: 1, macro: 0.25 });
+  L.define('mfa_niche', { color: 0x8a8781, rough: 0.95, macro: 0.1 });
+  L.define('mfa_bloomA', { color: 0xb8364a, rough: 0.85, macro: 0.25 });
+  L.define('mfa_bloomB', { color: 0xe0b23c, rough: 0.85, macro: 0.25 });
+  L.define('mfa_rib', { color: 0xffffff, map: 'patina', rough: 0.55, metal: 0.2, scale: 3, macro: 0.1 });
+  const ink = { base: '#cfccc6', ink: '#7f7a72', fill: 0.86 };
+  for (const [nm, list] of [['mfa_namesW', NAMES_W], ['mfa_namesE', NAMES_E]]) {
+    const t = carvedTextMaps(list, { w: 4096, h: 100, ...ink });
+    L.define(nm, { mapTex: t.map, normalTex: t.normalMap, normalScale: 2.2, uv: 'keep', color: 0xffffff, rough: 0.85, macro: 0.1, grime: 0.3, flood });
+  }
+  const title = carvedTextMaps(['MVSEVM OF FINE ARTS'], { w: 2048, h: 120, ...ink, fill: 0.9 });
+  L.define('mfa_title', { mapTex: title.map, normalTex: title.normalMap, normalScale: 2.4, uv: 'keep', color: 0xffffff, rough: 0.85, macro: 0.1, grime: 0.25, flood });
+  windowMaterials(L);
+
+  wings(b, gran);
+  pavilion(b, gran);
+  fenwayColonnade(b, gran);
+  forecourt(b, gran);
+  return { lod: { near: 150, mid: 900, cull: 4200 } };
+}
+
+/** Main block x +-56, z -24..+6, 20 m; side and front wings with pilasters, roof monitors. */
+function wings(b, gran) {
+  const X = 56, ZF = 6, ZB = -24, H = 20;
+  b.box(X * 2 - 1.8, H, ZF - ZB - 1.8, gran, { y0: 0, z: (ZF + ZB) / 2 });
+  b.solid(X * 2, H + 2, ZF - ZB, { y0: 0, z: (ZF + ZB) / 2 });
+  b.box(X * 2 - 2, 0.4, ZF - ZB - 2, 'concrete', { y0: H, z: (ZF + ZB) / 2, tint: 0x9a9a98 });
+  // gallery monitors: glazed hipped lanterns along both wings
+  for (const s of [-1, 1]) {
+    for (const z of [-15, -3]) {
+      b.box(30, 1.2, 7, gran, { x: s * 35, y0: H + 0.4, z });
+      b.hip(30.4, 7.4, 2.2, 'glassBlue', { x: s * 35, y0: H + 1.6, z, tier: 'mid' });
+    }
+  }
+  // front wings (either side of the pavilion): rusticated ground floor with tall windows, a giant
+  // order of pilasters framing blind gallery panels above, names in the frieze, cornice and attic
+  for (const s of [-1, 1]) {
+    const w = X - 14, cx = s * (14 + w / 2);
+    b.at({ x: cx, z: ZF }, () => facadeBay(b, gran, w, H, 7, s < 0 ? 'mfa_namesW' : 'mfa_namesE'));
+  }
+  // short end faces and the long sides: same order, fewer openings
+  for (const s of [-1, 1]) {
+    b.at({ x: s * X, z: (ZF + ZB) / 2, ry: s * Math.PI / 2 }, () => facadeBay(b, gran, ZF - ZB, H, 5, null));
+  }
+  // continuous cornice (bed mould, corona, cymatium) and attic coping round the whole block
+  b.ring(X * 2, ZF - ZB, [[0, 0], [0.2, 0.15], [0.35, 0.3], [0.5, 0.42], [1.0, 0.5], [1.0, 0.92], [1.12, 1.02], [1.12, 1.12], [0.2, 1.2]], gran, { y: H - 1.4, z: (ZF + ZB) / 2 });
+  b.ring(X * 2, ZF - ZB, [[0, 0], [0, 1.1], [0.15, 1.25]], gran, { y: H - 0.25, z: (ZF + ZB) / 2, caps: 'none' });
+  // dentil course under the corona on the avenue front
+  b.inTier('near', () => {
+    for (const s of [-1, 1]) {
+      for (let x = 14.4; x < X - 0.2; x += 0.5) b.box(0.24, 0.22, 0.28, gran, { x: s * x, y0: H - 1.08, z: ZF + 0.45 });
+    }
+  });
+}
+
+/** One run of facade (width w, facing +z): n bays. names: carved-names material for the frieze. */
+function facadeBay(b, gran, w, H, n, names) {
+  const bay = w / n;
+  const xs = Array.from({ length: n }, (_, i) => -w / 2 + bay * (i + 0.5));
+  const holes = xs.map((x) => ({ x, y: 1.6, w: 2.0, h: 4.6, arch: 'seg' }));
+  b.wall(w, H - 1.4, 0.9, holes, gran);
+  for (const hl of holes) {
+    sashWindow(b, hl, openingPath, { recess: 0.66, cols: 2, rows: 3, aoTop: 0.55 });
+    segSurround(b, gran, hl);
+  }
+  // rustication: channelled courses on the ground storey
+  // (broken at the window surrounds so the joints never cross them)
+  b.inTier('mid', () => {
+    for (let y = 0.9; y < 7.2; y += 0.9) {
+      if (y < 1.2 || y > 6.9) {
+        b.box(w, 0.07, 0.08, 'graniteDark', { y0: y, z: 0.03, tint: 0x8f8d88 });
+        continue;
+      }
+      for (let i = 0; i <= n; i++) {
+        const xa = i === 0 ? -w / 2 : xs[i - 1] + 1.45, xb = i === n ? w / 2 : xs[i] - 1.45;
+        if (xb - xa > 0.05) b.box(xb - xa, 0.07, 0.08, 'graniteDark', { x: (xa + xb) / 2, y0: y, z: 0.03, tint: 0x8f8d88 });
+      }
+    }
+  });
+  b.box(w + 0.2, 0.6, 0.4, gran, { y0: 7.2, z: 0.18 }); // sill course
+  b.box(w + 0.1, 0.7, 0.35, gran, { y0: 0, z: 0.16, tint: 0xc4c2bc }); // base
+  // giant order: pilasters at bay edges, recessed blind panels with a raised frame between
+  for (let i = 0; i <= n; i++) {
+    const x = -w / 2 + bay * i;
+    const e = i === 0 || i === n ? 0.6 : 0;
+    const px = x + (i === 0 ? e / 2 : i === n ? -e / 2 : 0);
+    b.box(1.1 + e, H - 1.4 - 7.8, 0.32, gran, { x: px, y0: 7.8, z: 0.16 });
+    b.inTier('mid', () => {
+      b.box(1.4 + e, 0.5, 0.5, gran, { x: px, y0: H - 1.9, z: 0.24 }); // capital block
+      b.box(1.5 + e, 0.12, 0.56, gran, { x: px, y0: H - 1.52, z: 0.26 }); // abacus
+      for (const vx of [-1, 1]) b.cyl(0.13, 0.42, gran, { x: px + vx * (0.42 + e / 2), y: H - 1.65, z: 0.5, rx: Math.PI / 2, seg: 10 }); // volutes
+      b.box(1.3 + e, 0.35, 0.42, gran, { x: px, y0: 7.8, z: 0.2 }); // base
+    });
+  }
+  b.inTier('mid', () => {
+    for (const x of xs) {
+      b.box(bay - 2.6, 0.22, 0.12, gran, { x, y0: 9.4, z: 0.06 });
+      b.box(bay - 2.6, 0.22, 0.12, gran, { x, y0: 15.6, z: 0.06 });
+      for (const sx of [-1, 1]) b.box(0.22, 6.4, 0.12, gran, { x: x + (sx * (bay - 2.8)) / 2, y0: 9.4, z: 0.06 });
+      b.aoStrip(bay - 3.0, 0.6, { x, y: 15.6, z: 0.02, k: 0.3 });
+    }
+  });
+  // frieze: names between the capitals (one per bay)
+  if (names) {
+    xs.forEach((x, i) => b.quad(bay - 1.7, 0.86, names, { x, y: 17.1, z: 0.015, uvRect: [i / n, 0, (i + 1) / n, 1], tier: 'mid' }));
+  }
+  b.box(w, 0.16, 0.2, gran, { y0: 16.45, z: 0.08, tier: 'mid' }); // architrave fillet
+  b.aoStrip(w, 1.2, { y: H - 1.4, z: 0.02, k: 0.45 });
+  for (const x of xs) b.stain(bay - 1.2, 3.2, { x, y: H - 1.5, z: 0.02, k: 0.3 });
+}
+
+/** Moulded segmental architrave round a 'seg' opening, a projecting keystone, and a sill on brackets. */
+function segSurround(b, gran, hl) {
+  const t = 0.3;
+  const rise = hl.w * 0.18;
+  const r = (hl.w * hl.w) / (8 * rise) + rise / 2;
+  const y1 = hl.y + hl.h, cy = y1 - r;
+  const x0 = hl.x - hl.w / 2, x1 = hl.x + hl.w / 2;
+  const yo = cy + Math.sqrt((r + t) ** 2 - (hl.w / 2 + t) ** 2), yi = y1 - rise;
+  const aO = Math.atan2(yo - cy, hl.w / 2 + t), aI = Math.atan2(yi - cy, hl.w / 2);
+  const s = new THREE.Shape();
+  s.moveTo(x1 + t, hl.y);
+  s.lineTo(x1 + t, yo);
+  s.absarc(hl.x, cy, r + t, aO, Math.PI - aO, false);
+  s.lineTo(x0 - t, hl.y);
+  s.lineTo(x0, hl.y);
+  s.lineTo(x0, yi);
+  s.absarc(hl.x, cy, r, Math.PI - aI, aI, true);
+  s.lineTo(x1, hl.y);
+  s.lineTo(x1 + t, hl.y);
+  b.inTier('mid', () => {
+    b.extrude(s, 0.16, gran, { z: 0.16, curveSegments: 12 });
+    // keystone (tapered), sill and brackets
+    const k = new THREE.Shape();
+    k.moveTo(-0.2, 0).lineTo(0.2, 0).lineTo(0.3, 0.85).lineTo(-0.3, 0.85).lineTo(-0.2, 0);
+    b.extrude(k, 0.34, gran, { x: hl.x, y: y1 - 0.12, z: 0.3 });
+    b.box(hl.w + 0.8, 0.16, 0.38, gran, { x: hl.x, y0: hl.y - 0.16, z: 0.17 });
+    for (const sd of [-1, 1]) b.box(0.24, 0.34, 0.26, gran, { x: hl.x + sd * (hl.w / 2 + 0.1), y0: hl.y - 0.5, z: 0.12 });
+  });
+}
+
+/** Central pavilion: x +-14, to z 8.6, 23 m; six Ionic columns in antis on a podium, dome behind. */
+function pavilion(b, gran) {
+  const X = 14, ZF = 8.6, ZB = -8, H = 23;
+  const ZW = ZF - 2.4; // portico back wall
+  b.box(X * 2 - 0.8, H, ZW - 0.6 - ZB, gran, { y0: 0, z: (ZW - 0.6 + ZB) / 2 });
+  b.solid(X * 2, H, ZW - ZB, { y0: 0, z: (ZW + ZB) / 2 });
+  b.box(20, H - (POD + 12), ZF - ZW, gran, { y0: POD + 12, z: (ZF + ZW) / 2 }); // mass over the portico
+  // flanking piers of the pavilion front (solid granite, slightly proud) with framed niches
+  for (const s of [-1, 1]) {
+    b.box(3.6, H, 5.2, gran, { x: s * (X - 1.8), y0: 0, z: ZW - 0.6 + 2.6 });
+    b.solid(3.6, H, 5.2, { x: s * (X - 1.8), y0: 0, z: ZW - 0.6 + 2.6 });
+    b.at({ x: s * (X - 1.8), z: ZW + 4.6 }, () => {
+      const niche = { x: 0, y: 6.0, w: 1.7, h: 4.6, arch: true };
+      b.pane(openingPath(niche, true), 'mfa_niche', { z: -0.01, tier: 'mid' });
+      const ring = new THREE.Shape();
+      ring.absarc(0, 6.0 + 4.6 - 0.85, 1.1, 0, Math.PI, false);
+      ring.lineTo(-0.85, 6.0 + 4.6 - 0.85);
+      ring.absarc(0, 6.0 + 4.6 - 0.85, 0.85, Math.PI, 0, true);
+      ring.lineTo(1.1, 6.0 + 4.6 - 0.85);
+      b.extrude(ring, 0.14, gran, { z: 0.14, tier: 'mid' });
+      for (const sd of [-1, 1]) b.box(0.25, 3.75, 0.14, gran, { x: sd * 0.975, y0: 6.0, z: 0.07, tier: 'mid' });
+      b.box(2.3, 0.2, 0.3, gran, { y0: 5.8, z: 0.15, tier: 'mid' });
+      b.aoStrip(1.7, 1.4, { y: 10.6, z: 0.01, k: 0.5 });
+    });
+  }
+  // podium and steps
+  b.box(X * 2 - 1, POD, ZF + 5.1 - ZW, gran, { y0: 0, z: (ZF + 5.1 + ZW) / 2 });
+  b.solid(X * 2 - 1, POD, ZF + 5.1 - ZW, { y0: 0, z: (ZF + 5.1 + ZW) / 2 });
+  const nSteps = 8, run = 0.62;
+  for (let i = 0; i < nSteps; i++) {
+    const h = PY + ((POD - PY) * (i + 1)) / (nSteps + 1);
+    const z0 = ZF + 5.1 + (nSteps - 1 - i) * run;
+    b.box(22, h, run + 0.02, 'granite', { y0: 0, z: z0 + run / 2, tint: 0xe2ded6 });
+    b.solid(22, h, run, { y0: 0, z: z0 + run / 2 });
+  }
+  for (const s of [-1, 1]) {
+    b.box(1.6, POD + 0.5, nSteps * run + 0.6, gran, { x: s * 11.8, y0: 0, z: ZF + 5.1 + (nSteps * run) / 2 }); // cheek walls
+    lampPost(b, s * 11.8, POD + 0.5, ZF + 5.1 + nSteps * run - 0.4, { h: 2.6 });
+  }
+  // portico: entrance wall with three doors (windows over), six Ionic columns, entablature, pediment
+  b.at({ z: ZW }, () => {
+    const doors = [-4.2, 0, 4.2].map((x) => ({ x, y: POD, w: 2.5, h: 6.2, door: true }));
+    const wins = [-4.2, 0, 4.2].map((x) => ({ x, y: POD + 7.4, w: 2.4, h: 3.2, arch: true }));
+    b.wall(20, H, 0.8, [...doors, ...wins], gran);
+    b.glaze(doors, 'door', { recess: 0.5 });
+    for (const hl of wins) sashWindow(b, hl, openingPath, { recess: 0.5, cols: 3, rows: 2 });
+    for (const x of [-4.2, 0, 4.2]) {
+      b.box(3.2, 0.5, 0.4, gran, { x, y0: POD + 6.3, z: 0.2, tier: 'mid' }); // door cornices
+      for (const sd of [-1, 1]) b.box(0.3, 6.3, 0.16, gran, { x: x + sd * 1.4, y0: POD, z: 0.08, tier: 'mid' }); // architraves
+    }
+    b.aoStrip(20, 4.5, { y: POD + 12.3, z: 0.02, k: 0.6 });
+  });
+  b.box(20, 0.3, 3.4, gran, { y0: POD + 12.0, z: ZF - 0.7, tint: 0xb8b6b0 }); // portico ceiling
+  b.colonnade(6, -7.5, 7.5, ZF + 1.3, POD, 12, 0.72, gran, { order: 'ionic', deep: true });
+  for (let i = 0; i < 6; i++) b.aoShape('blob', 2.6, 2.6, { x: -7.5 + i * 3, y: POD + 0.012, z: ZF + 1.3, rx: -Math.PI / 2, k: 0.55 });
+  const eY = POD + 12;
+  // architrave in three fasciae, frieze with the museum's name, cornice with dentils and modillions
+  b.box(21.0, 0.38, 4.5, gran, { y0: eY, z: ZF - 0.15 });
+  b.box(21.1, 0.4, 4.6, gran, { y0: eY + 0.38, z: ZF - 0.1 });
+  b.box(21.2, 0.42, 4.7, gran, { y0: eY + 0.78, z: ZF - 0.05 });
+  b.box(21.3, 0.12, 4.82, gran, { y0: eY + 1.2, z: ZF - 0.04, tint: 0xeceae5 });
+  b.box(21.2, 1.35, 4.5, gran, { y0: eY + 1.32, z: ZF - 0.15 }); // frieze
+  b.quad(16.2, 0.95, 'mfa_title', { y: eY + 2.0, z: ZF + 2.105, tier: 'mid' });
+  b.box(21.6, 0.28, 4.9, gran, { y0: eY + 2.67, z: ZF - 0.05 }); // bed mould
+  b.box(22.6, 0.6, 5.7, gran, { y0: eY + 2.95, z: ZF + 0.2, tint: 0xeceae5 }); // corona
+  b.box(22.8, 0.18, 5.85, gran, { y0: eY + 3.55, z: ZF + 0.22 }); // cymatium
+  b.inTier('near', () => {
+    for (let x = -10.6; x <= 10.61; x += 0.45) b.box(0.2, 0.24, 0.22, gran, { x, y0: eY + 2.71, z: ZF + 2.4 });
+    for (let x = -10.5; x <= 10.51; x += 1.5) b.box(0.32, 0.26, 0.7, gran, { x, y0: eY + 2.95 - 0.02, z: ZF + 2.7 });
+  });
+  b.aoStrip(21.4, 1.0, { y: eY, z: ZF + 2.11, k: 0.5 });
+  b.aoStrip(21.6, 0.8, { y: eY + 2.95, z: ZF + 2.47, k: 0.45 });
+  // pediment: recessed tympanum with a carved wreath, raking cornices, acroteria
+  const pY = eY + 3.73, PH = 3.9, PW = 22.8;
+  const tri = new THREE.Shape();
+  tri.moveTo(-PW / 2 + 0.6, 0).lineTo(PW / 2 - 0.6, 0).lineTo(0, PH - 0.5).lineTo(-PW / 2 + 0.6, 0);
+  b.extrude(tri, 2.0, gran, { y: pY, z: ZF + 2.4 });
+  const ang = Math.atan2(PH, PW / 2), rl = Math.hypot(PW / 2, PH);
+  for (const s of [-1, 1]) {
+    b.box(rl + 0.4, 0.62, 1.1, gran, { x: (s * PW) / 4, y: pY + PH / 2 + 0.12, z: ZF + 2.4, rz: -s * ang, tint: 0xeceae5 });
+    b.box(rl + 0.4, 0.2, 0.9, gran, { x: (s * PW) / 4, y: pY + PH / 2 - 0.3, z: ZF + 2.55, rz: -s * ang, tier: 'mid' });
+    b.box(0.9, 0.9, 0.9, gran, { x: s * (PW / 2 - 0.4), y0: pY + 0.1, z: ZF + 2.2, tier: 'mid' }); // end acroteria
+  }
+  b.box(0.8, 1.2, 0.8, gran, { y0: pY + PH - 0.1, z: ZF + 2.1, tier: 'mid' }); // apex acroterion
+  b.inTier('mid', () => {
+    b.add(new THREE.TorusGeometry(1.05, 0.2, 8, 28), gran, { y: pY + 1.6, z: ZF + 2.5 });
+    b.cyl(0.7, 0.18, gran, { y: pY + 1.6, z: ZF + 2.45, rx: Math.PI / 2, seg: 20 });
+    for (const s of [-1, 1]) {
+      const pts = [];
+      for (let i = 0; i <= 8; i++) {
+        const t = i / 8;
+        pts.push(new THREE.Vector3(s * (1.2 + t * 4.6), pY + 1.4 - Math.sin(t * Math.PI) * 0.55 + t * 0.15, ZF + 2.48));
+      }
+      b.tube(pts, 0.13, gran, { segments: 16, radial: 5 });
+    }
+  });
+  b.aoStrip(PW - 1.4, 1.6, { y: pY + PH - 0.6, z: ZF + 2.42, k: 0.35 });
+  b.box(20, H - eY - 3.0, 1.4, gran, { y0: eY + 3.0, z: ZF + 0.9 }); // attic behind the pediment
+  dome(b, gran, H, -2.5);
+}
+
+/** Rotunda: windowed drum with pilasters and a dentilled cornice, a ribbed copper dome, open lantern. */
+function dome(b, gran, dy, dz) {
+  const R = 9.2, DH = 5.6;
+  b.lathe([[9.55, dy], [9.55, dy + 0.5], [9.3, dy + 0.62]], gran, { z: dz, seg: 48 });
+  b.cyl(R, DH, gran, { y0: dy, z: dz, seg: 48 });
+  b.inTier('mid', () => {
+    for (let i = 0; i < 16; i++) {
+      const a = (i / 16) * Math.PI * 2;
+      b.box(0.75, DH - 0.7, 0.32, gran, { x: Math.sin(a) * (R + 0.08), y0: dy + 0.6, z: dz + Math.cos(a) * (R + 0.08), ry: a });
+      b.box(0.95, 0.3, 0.42, gran, { x: Math.sin(a) * (R + 0.1), y0: dy + DH - 0.4, z: dz + Math.cos(a) * (R + 0.1), ry: a });
+      if (i % 2 === 0) {
+        const am = a + Math.PI / 16;
+        b.at({ x: Math.sin(am) * (R - 0.04), z: dz + Math.cos(am) * (R - 0.04), ry: am }, () => {
+          const w = { x: 0, y: dy + 1.2, w: 1.3, h: 2.9, arch: true };
+          b.pane(openingPath(w, true), 'lm_winGlass', { z: 0.06, uvRect: [0, 0, 1, 1] });
+          const ring = new THREE.Shape();
+          const cy = w.y + w.h - 0.65;
+          ring.absarc(0, cy, 0.86, 0, Math.PI, false);
+          ring.lineTo(-0.65, cy);
+          ring.absarc(0, cy, 0.65, Math.PI, 0, true);
+          ring.lineTo(0.86, cy);
+          b.extrude(ring, 0.12, gran, { z: 0.2 });
+          for (const sd of [-1, 1]) b.box(0.18, w.h - 0.65, 0.12, gran, { x: sd * 0.745, y0: w.y, z: 0.14 });
+          b.box(1.7, 0.14, 0.26, gran, { y0: w.y - 0.14, z: 0.13 });
+        });
+      }
+    }
+  });
+  b.lathe([[R, dy + DH], [R + 0.25, dy + DH + 0.2], [R + 0.5, dy + DH + 0.45], [R + 0.62, dy + DH + 0.75], [R + 0.62, dy + DH + 0.95], [R - 0.1, dy + DH + 1.05]], gran, { z: dz, seg: 48 });
+  b.inTier('near', () => {
+    for (let i = 0; i < 96; i++) {
+      const a = (i / 96) * Math.PI * 2;
+      b.box(0.16, 0.18, 0.2, gran, { x: Math.sin(a) * (R + 0.32), y0: dy + DH + 0.24, z: dz + Math.cos(a) * (R + 0.32), ry: a });
+    }
+  });
+  // copper shell with standing ribs
+  const y0 = dy + DH + 1.05, RS = 9.0, RH = 5.8, R1 = 1.9;
+  const prof = [];
+  for (let i = 0; i <= 14; i++) {
+    const t = (i / 14) * (Math.PI / 2);
+    prof.push([Math.max(R1, RS * Math.cos(t)), y0 + RH * Math.sin(t)]);
+  }
+  b.lathe(prof, 'copper', { z: dz, seg: 48 });
+  b.inTier('mid', () => {
+    for (let k = 0; k < 16; k++) {
+      const a = (k / 16) * Math.PI * 2;
+      const pts = prof.filter(([r]) => r > R1 + 0.05).map(([r, y]) => new THREE.Vector3(Math.sin(a) * (r + 0.06), y + 0.06, dz + Math.cos(a) * (r + 0.06)));
+      b.tube(pts, 0.13, 'mfa_rib', { segments: 18, radial: 5 });
+    }
+  });
+  // lantern: base ring, eight columns round a dark core, entablature, small cupola and finial
+  const ly = y0 + RH - 0.05;
+  b.cyl(2.2, 0.5, gran, { y0: ly, z: dz, seg: 24 });
+  b.cyl(1.25, 2.1, 'glassDark', { y0: ly + 0.5, z: dz, seg: 16 });
+  b.inTier('mid', () => {
+    for (let i = 0; i < 8; i++) {
+      const a = (i / 8) * Math.PI * 2;
+      b.cyl(0.15, 2.1, gran, { x: Math.sin(a) * 1.75, y0: ly + 0.5, z: dz + Math.cos(a) * 1.75, seg: 8 });
+    }
+  });
+  b.lathe([[1.9, ly + 2.6], [2.25, ly + 2.75], [2.25, ly + 3.0], [1.7, ly + 3.1]], gran, { z: dz, seg: 24 });
+  b.lathe([[1.75, ly + 3.1], [1.6, ly + 3.6], [1.1, ly + 4.1], [0.45, ly + 4.4], [0.18, ly + 4.5]], 'copper', { z: dz, seg: 24 });
+  b.inTier('mid', () => {
+    b.sphere(0.32, 'mfa_rib', { y: ly + 4.85, z: dz, seg: 10, rings: 6 });
+    b.cyl(0.06, 1.0, 'mfa_rib', { y0: ly + 5.1, z: dz, seg: 6, r2: 0.01 });
+  });
+}
+
+/** Fenway front: the long Ionic colonnade before the gallery wall. */
+function fenwayColonnade(b, gran) {
+  const ZB = -24, Y0 = 4.2, CH = 11.0;
+  b.box(100, Y0, 3.4, gran, { y0: 0, z: ZB - 1.6 }); // raised basement
+  b.solid(100, Y0, 3.4, { y0: 0, z: ZB - 1.6 });
+  b.inTier('mid', () => {
+    for (let y = 0.8; y < Y0; y += 0.85) b.box(100.1, 0.07, 3.5, 'graniteDark', { y0: y, z: ZB - 1.6, tint: 0x8f8d88 });
+  });
+  b.at({ ry: Math.PI }, () => {
+    b.colonnade(17, -48, 48, -ZB + 2.0, Y0, CH, 0.62, gran, { order: 'ionic', fluted: true });
+  });
+  const eY = Y0 + CH;
+  b.box(100, 1.0, 3.6, gran, { y0: eY, z: ZB - 1.5 });
+  b.box(100, 1.1, 3.4, gran, { y0: eY + 1.0, z: ZB - 1.5 });
+  b.box(100.8, 0.45, 4.1, gran, { y0: eY + 2.1, z: ZB - 1.7, tint: 0xeceae5 });
+  b.box(98, 0.3, 3.0, gran, { y0: eY - 0.3, z: ZB - 1.4, tint: 0xb4b2ac }); // colonnade ceiling
+  b.at({ ry: Math.PI }, () => b.aoStrip(98, 3.2, { y: eY - 0.3, z: -ZB + 0.02, k: 0.55 }));
+}
+
+/** Forecourt on the avenue: lawns either side of a granite walk, a round planted bed, lamps. */
+function forecourt(b, gran) {
+  const Z0 = 8.6 + 5.1 + 0.62 * 8, Z1 = 30; // from the foot of the steps to the sidewalk
+  const zc = (Z0 + Z1) / 2;
+  b.box(112, PY, 24, 'mfa_pave', { y0: 0, z: 18 });
+  for (const s of [-1, 1]) {
+    // lawns with a granite kerb
+    const lz = 18.6, ld = 18;
+    b.box(40, 0.1, ld, 'mfa_lawn', { x: s * 32, y0: PY, z: lz });
+    b.box(40.4, 0.22, 0.3, 'granite', { x: s * 32, y0: PY, z: lz + ld / 2 });
+    b.box(40.4, 0.22, 0.3, 'granite', { x: s * 32, y0: PY, z: lz - ld / 2 });
+    b.box(0.3, 0.22, ld, 'granite', { x: s * 12.15, y0: PY, z: lz });
+    // the front wings' foundation planting strip
+    b.box(42, 0.6, 1.6, 'mfa_hedge', { x: s * 35, y0: 0, z: 7.0, tier: 'mid' });
+  }
+  // round bed on the axis: granite kerb, lawn ring, clipped hedge ring, flowers, a granite urn
+  const SZ = zc + 1.0;
+  b.lathe([[4.1, PY], [4.4, PY], [4.4, PY + 0.24], [4.32, PY + 0.3], [4.1, PY + 0.3]], 'granite', { z: SZ, seg: 48 });
+  b.cyl(4.12, 0.12, 'mfa_lawn', { y0: PY, z: SZ, seg: 40 });
+  b.inTier('mid', () => {
+    b.lathe([[3.05, PY + 0.1], [3.45, PY + 0.14], [3.55, PY + 0.55], [3.35, PY + 0.8], [3.0, PY + 0.8], [2.85, PY + 0.5], [2.9, PY + 0.12]], 'mfa_hedge', { z: SZ, seg: 36, uv: 'box' });
+    b.cyl(2.85, 0.1, 'mfa_soil', { y0: PY + 0.1, z: SZ, seg: 32 });
+    for (let i = 0; i < 22; i++) {
+      const a = (i / 22) * Math.PI * 2, rr = 2.3 + (i % 2) * 0.25;
+      b.sphere(0.32, i % 3 ? 'mfa_bloomA' : 'mfa_bloomB', { x: Math.sin(a) * rr, y: PY + 0.22, z: SZ + Math.cos(a) * rr, seg: 8, rings: 5, sy: 0.6, uv: 'box' });
+    }
+  });
+  b.lathe([[0.9, PY + 0.2], [0.9, PY + 0.55], [0.55, PY + 0.62], [0.42, PY + 0.75], [0.5, PY + 0.95], [0.95, PY + 1.6], [1.08, PY + 1.82], [1.0, PY + 1.92], [0.85, PY + 1.92]], 'granite', { z: SZ, seg: 24 });
+  b.sphere(0.95, 'mfa_hedge', { y: PY + 1.9, z: SZ, seg: 14, rings: 8, sy: 0.7, uv: 'box', tier: 'mid' });
+  b.solid(8.8, 1.2, 8.8, { y0: 0, z: SZ });
+  for (const s of [-1, 1]) for (const z of [Z0 + 1.5, Z1 - 1.5]) lampPost(b, s * 10.4, PY, z);
+}
