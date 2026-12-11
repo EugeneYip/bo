@@ -90,7 +90,8 @@ export function createVehicles(ctx) {
       };
       for (const c of list) add(c);
       // live traffic picks also see the kerb's trucks that have not been filled yet
-      if (list === cars && parkedRef) for (const s of parkedRef.slots) if (!s.car && !s.gone && s.livery != null && TYPES[s.type].liveries) add(s);
+      // ([perf] every kerb slot in the city: the box test first, as add() ignores anything past 320 m)
+      if (list === cars && parkedRef) for (const s of parkedRef.slots) if (Math.abs(s.x - x) < 320 && Math.abs(s.z - z) < 320 && !s.car && !s.gone && s.livery != null && TYPES[s.type].liveries) add(s);
       const s0 = Math.abs(Math.floor(x * 0.37 + z * 0.61)) % n;
       let best = -1;
       for (let k = 0; k < n; k++) {
