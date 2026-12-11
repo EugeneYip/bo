@@ -2,18 +2,25 @@ import * as THREE from 'three';
 import { LRV, EDGE_GAP } from './corridors.js';
 import { RAIL_TOP } from './lines.js';
 import { col, sweep, samples } from './track.js';
+import { TILE } from '../world/roadsConst.js';
+
+const TILE_CONCRETE = TILE.concrete; // layout's platform slab repeat (its uv: metres / this)
 
 // Surface stops: low platforms (island in the narrow fallback, side platforms where layout widens
 // the median) with granite coping, yellow tactile strip, concrete pavers, 1:12 ramps at the ends
 // with railings, a glass shelter (roof canopy with name boards on the fascia, LED strip, glass
 // screen, perforated-steel benches), name totems with the line roundel at both ends, a map board,
 // a timetable, a validator. Original designs only (green band + generic tram roundel).
-// Layout corridors (stop kind 'layout'): layout builds the platform itself (concrete, coping,
-// tactile strip); transit adds the furniture on it: back-edge railing, shelter, totems, validator.
+// Layout corridors (stop kind 'layout'): layout builds a kerb-height platform; transit lays a
+// level-boarding deck on it (coping, tactile strip, pavers, end ramps) and adds the furniture:
+// back-edge railing, shelter, totems, validator.
 
 export const PLAT_Y = 0.47; // platform top above the street (0.27 above the rail head)
 const COPING = 0.16, TACTILE = 0.46; // granite edge, then the detectable warning strip
 const SHELTER_L = 8.4, ROOF_Y = PLAT_Y + 2.62;
+// layout platforms: transit lays a boarding deck over layout's kerb-height platform, its top level
+// with the low-floor cars (floor 0.36 above the rail head), ramped down to layout's top at the ends
+const DECK = 0.33, RAMP_L = 5.2;
 
 /**
  * Platform pieces for a stop: [{ sign (+1 / -1 side of the centreline), lat0, lat1 (|lat| from the
@@ -32,17 +39,46 @@ const islandHalf = (L, s, st) => Math.min(st.w / 2, L.latA(s) - LRV.width / 2 - 
 
 /** Top height at s along the stop (ramps fall to the rail-head crossing level). */
 function topY(st, s) {
-  if (st.kind === 'layout') return st.y;
+  if (st.kind === 'layout') {
+    const lo = st.y + 0.012, k = Math.min(1, Math.max(0, (s - st.s0) / RAMP_L), Math.max(0, (st.s1 - s) / RAMP_L));
+    return lo + (st.deckY - lo) * k;
+  }
   if (s >= st.s0 && s <= st.s1) return PLAT_Y;
   if (s < st.s0) return RAIL_TOP + (PLAT_Y - RAIL_TOP) * Math.max(0, (s - st.r0) / (st.s0 - st.r0));
   if (st.r1 <= st.s1) return PLAT_Y;
   return RAIL_TOP + (PLAT_Y - RAIL_TOP) * Math.max(0, (st.r1 - s) / (st.r1 - st.s1));
 }
 
+/** Road-graph edge that carries a layout platform (its paving uv runs along it), or null. */
+function roadEdgeOf(ctx, st) {
+  const edges = ctx.world?.roadGraph?.edges;
+  if (!edges || st.roadEdge == null) return null;
+  const e = edges[st.roadEdge]?.id === st.roadEdge ? edges[st.roadEdge] : edges.find((q) => q.id === st.roadEdge);
+  return e && e.pts?.length > 1 && e.cum && e.tramBed ? e : null;
+}
+
+/** Arc position along edge e of the point nearest (x, z). */
+function edgeArc(e, x, z) {
+  let best = Infinity, out = 0;
+  for (let i = 0; i < e.pts.length - 1; i++) {
+    const a = e.pts[i], b = e.pts[i + 1];
+    const dx = b.x - a.x, dz = b.z - a.z, l2 = dx * dx + dz * dz || 1;
+    const t = Math.min(1, Math.max(0, ((x - a.x) * dx + (z - a.z) * dz) / l2));
+    const px = a.x + dx * t - x, pz = a.z + dz * t - z, d = px * px + pz * pz;
+    if (d < best) {
+      best = d;
+      out = e.cum[i] + t * Math.sqrt(l2);
+    }
+  }
+  return out;
+}
+
 export function buildStops(ctx, L, M, B, signAtlas, lineIndex, nameIndex) {
   const colliders = [];
   const tris = []; // collider trimesh soup [{ p: [...], i: [...] }]
-  const paver = col(0.62, 0.61, 0.58), coping = col(0.8, 0.79, 0.76), tactile = col(0.86, 0.7, 0.1), face = col(0.6, 0.59, 0.56);
+  const paver = col(0.69, 0.685, 0.66), coping = col(0.8, 0.8, 0.78), tactile = col(0.86, 0.7, 0.1), face = col(0.6, 0.59, 0.56);
+  // layout decks: a weathered granite nosing no brighter than the slabs, darker faces
+  const nosing = col(0.5, 0.5, 0.48), deckFace = col(0.5, 0.49, 0.47);
   const paint = col(0.2, 0.27, 0.23), steel = col(0.62, 0.63, 0.63);
   const at = (s, lat, y) => {
     const f = L.P(s, 0, {});
@@ -55,7 +91,8 @@ export function buildStops(ctx, L, M, B, signAtlas, lineIndex, nameIndex) {
 
   for (const st of L.stops) {
     const lay = st.kind === 'layout';
-    const PY = lay ? st.y : PLAT_Y, ROOF = PY + (ROOF_Y - PLAT_Y);
+    if (lay) st.deckY = L.rail(st.c) + DECK;
+    const PY = lay ? st.deckY : PLAT_Y, ROOF = PY + (ROOF_Y - PLAT_Y);
     const ss = samples(L, st.r0, st.r1, 1);
     for (const pc of pieces(L, st)) {
       // cross-section in outward coordinates u (island: u = lateral, centred)
@@ -66,35 +103,70 @@ export function buildStops(ctx, L, M, B, signAtlas, lineIndex, nameIndex) {
           return [[-h, -0.03], [-h, y - 0.025], [-h + 0.025, y], [-h + COPING, y], [-h + COPING + TACTILE, y], [h - COPING - TACTILE, y], [h - COPING, y], [h - 0.025, y], [h, y - 0.025], [h, -0.03]];
         }
         const a = pc.edge, b = pc.edge + pc.w;
+        if (lay) {
+          // track face from the ballast bed, a granite nosing that oversails the face, then the
+          // tactile strip and the slabs where layout has them (layout's own materials, see below),
+          // and the back face down onto layout's top
+          const yk = Math.min(st.y - 0.012, y - 0.045);
+          // (the nosing reaches 0.14 m past layout's edge: a 0.2 m gap to the car body at the sill)
+          return [[a - 0.012, L.bedY - 0.02], [a - 0.012, y - 0.09], [a - 0.15, y - 0.085], [a - 0.15, y - 0.022], [a - 0.13, y], [a, y], [a + 0.6, y], [b - 0.03, y], [b + 0.008, y - 0.03], [b + 0.008, yk]];
+        }
         return [[a, -0.03], [a, y - 0.025], [a + 0.025, y], [a + COPING, y], [a + COPING + TACTILE, y], [b - 0.3, y], [b - 0.3, y], [b - 0.02, y], [b, y - 0.02], [b, -0.03]];
       };
       const frames = ss.map((s) => frameS(s, pc.island ? 1 : pc.sign));
       const P = ss.map((s) => prof(s));
       const segs = (want) => (k) => {
         // 0 track face, 1 bevel, 2 coping, 3 tactile, 4 pavers, 5 tactile|back strip, 6 coping|pavers, 7 bevel, 8 back face
-        const kind = pc.island ? ['face', 'cope', 'cope', 'tact', 'pave', 'tact', 'cope', 'cope', 'face'][k] : ['face', 'cope', 'cope', 'tact', 'pave', 'pave', 'pave', 'cope', 'face'][k];
+        const kind = lay
+          ? ['face', 'cope', 'cope', 'cope', 'cope', 'tact', 'pave', 'cope', 'face'][k]
+          : pc.island ? ['face', 'cope', 'cope', 'tact', 'pave', 'tact', 'cope', 'cope', 'face'][k] : ['face', 'cope', 'cope', 'tact', 'pave', 'pave', 'pave', 'cope', 'face'][k];
         if (kind !== want) return false;
-        if (want === 'face') B.concrete.color(face);
-        if (want === 'cope') B.granite.color(coping);
-        if (want === 'pave') B.granite.color(paver);
+        if (want === 'face') B.flat.color(lay ? deckFace : face).set('aMat', [0.9, 0, 0, 2]);
+        if (want === 'cope') B.flat.color(lay ? nosing : coping).set('aMat', [lay ? 0.8 : 0.72, 0, 0, 2]);
+        if (want === 'pave') B.flat.color(paver).set('aMat', [0.86, 0, 0, 5]);
         if (want === 'tact') B.flat.color(tactile).set('aMat', [0.7, 0, 0, 3]);
         return true;
       };
+      {
+      sweep(B.flat, frames, (i) => P[i], { seg: segs('face'), uvS: 0.5, uvV: 0.5 });
+      sweep(B.flat, frames, (i) => P[i], { seg: segs('cope'), uvS: 1, uvV: 1 });
       if (!lay) {
-      sweep(B.concrete, frames, (i) => P[i], { seg: segs('face'), uvS: 0.5, uvV: 0.5 });
-      sweep(B.granite, frames, (i) => P[i], { seg: segs('cope'), uvS: 1.5, uvV: 1.5 });
-      sweep(B.granite, frames, (i) => P[i], { seg: segs('pave'), uvS: 0.9, uvV: 0.9 });
-      sweep(B.flat, frames, (i) => P[i], { seg: segs('tact'), uvS: 1, uvV: 1 });
+        sweep(B.flat, frames, (i) => P[i], { seg: segs('pave'), uvS: 1, uvV: 1 });
+        sweep(B.flat, frames, (i) => P[i], { seg: segs('tact'), uvS: 1, uvV: 1 });
+      } else {
+        // the deck's slabs and tactile strip in layout's own platform materials, laid out as layout
+        // lays them (u along the bed from its start, v across from the platform edge), so both run on
+        // unbroken from layout's platform up the ramps onto the deck
+        const re = roadEdgeOf(ctx, st);
+        const a = pc.edge, b = pc.edge + pc.w;
+        const U = ss.map((s, i) => (re ? edgeArc(re, frames[i].x, frames[i].z) - re.tramBed[0] : s));
+        const topN = ss.map((s, i) => {
+          const dy = (topY(st, s + 0.25) - topY(st, s - 0.25)) / 0.5, l = Math.hypot(dy, 1);
+          return [(-frames[i].tx * dy) / l, 1 / l, (-frames[i].tz * dy) / l];
+        });
+        const strip = (g, u0, u1, tile) => {
+          for (let i = 0; i < ss.length - 1; i++) {
+            const f0 = frames[i], f1 = frames[i + 1], y0 = topY(st, ss[i]), y1 = topY(st, ss[i + 1]);
+            const Q = (f, u, y) => [f.x + f.nx * u, y, f.z + f.nz * u];
+            const v0 = (u0 - a) / tile, v1 = (u1 - a) / tile;
+            g.quadN(Q(f0, u0, y0), Q(f0, u1, y0), Q(f1, u1, y1), Q(f1, u0, y1), topN[i], topN[i], topN[i + 1], topN[i + 1], [
+              [U[i] / tile, v0], [U[i] / tile, v1], [U[i + 1] / tile, v1], [U[i + 1] / tile, v0],
+            ]);
+          }
+        };
+        strip(B.deck, a + 0.6, b - 0.03, TILE_CONCRETE);
+        strip(B.tactile, a, a + 0.6, 0.6);
+      }
       // end faces (ramp toes are flush with the crossing; the terminal's far end is a wall)
       for (const [s, dir] of [[st.r0, -1], [st.r1, 1]]) {
         const f = frameS(s, pc.island ? 1 : pc.sign);
         const pr = prof(s);
-        const y = topY(st, s);
-        if (y < RAIL_TOP + 0.02) continue;
+        const y = topY(st, s), yb = lay ? st.y - 0.012 : -0.03;
+        if (y < (lay ? st.y + 0.04 : RAIL_TOP + 0.02)) continue;
         const u0 = pr[0][0], u1 = pr[pr.length - 1][0];
         const Q = (u, v) => [f.x + f.nx * u, v, f.z + f.nz * u];
-        B.concrete.color(face);
-        B.concrete.quadN(Q(u0, -0.03), Q(u1, -0.03), Q(u1, y), Q(u0, y), [f.tx * dir, 0, f.tz * dir]);
+        B.flat.color(face).set('aMat', [0.9, 0, 0, 2]);
+        B.flat.quadN(Q(u0, yb), Q(u1, yb), Q(u1, y), Q(u0, y), [f.tx * dir, 0, f.tz * dir]);
       }
       // collider: prism over the top surface (top every 1 m, walls down to the street)
       {
@@ -102,7 +174,8 @@ export function buildStops(ctx, L, M, B, signAtlas, lineIndex, nameIndex) {
         for (const [i, s] of ss.entries()) {
           const pr = prof(s), f = frames[i];
           const u0 = pr[0][0], u1 = pr[pr.length - 1][0], y = topY(st, s);
-          for (const [u, v] of [[u0, -0.05], [u0, y], [u1, y], [u1, -0.05]]) p.push(f.x + f.nx * u, v, f.z + f.nz * u);
+          const yb = lay ? st.y - 0.05 : -0.05;
+          for (const [u, v] of [[u0, yb], [u0, y], [u1, y], [u1, yb]]) p.push(f.x + f.nx * u, v, f.z + f.nz * u);
         }
         const n = ss.length;
         for (let i = 0; i < n - 1; i++) {
@@ -112,9 +185,10 @@ export function buildStops(ctx, L, M, B, signAtlas, lineIndex, nameIndex) {
         idx.push(0, 1, 2, 0, 2, 3, (n - 1) * 4, (n - 1) * 4 + 2, (n - 1) * 4 + 1, (n - 1) * 4, (n - 1) * 4 + 3, (n - 1) * 4 + 2);
         tris.push({ p, idx });
       }
-      } // (layout platforms: built by layout)
+      } // (layout platforms: the deck sits on layout's platform)
 
       // railings: island -> both ramp edges (+2 m onto the level); side -> the back edge (traffic side)
+      // (thin furniture and fittings go to the detail batch: no shadow pass, culled at range)
       const rail = (lat, a, b) => {
         const step = 1.25;
         const n = Math.max(1, Math.round((b - a) / step));
@@ -123,12 +197,12 @@ export function buildStops(ctx, L, M, B, signAtlas, lineIndex, nameIndex) {
           const s = a + ((b - a) * k) / n;
           pts.push({ s, lat: typeof lat === 'function' ? lat(s) : lat, y: topY(st, s) });
         }
-        B.cast.color(paint).set('aMat', [0.5, 0.55, 0, 2]);
-        for (const q of pts) B.cast.cyl(at(q.s, q.lat, q.y), at(q.s, q.lat, q.y + 1.0), 0.022, 6, false);
+        B.flat.color(paint).set('aMat', [0.5, 0.55, 0, 2]);
+        for (const q of pts) B.flat.cyl(at(q.s, q.lat, q.y), at(q.s, q.lat, q.y + 1.0), 0.024, 4, false);
         for (let k = 0; k < pts.length - 1; k++) {
           const q0 = pts[k], q1 = pts[k + 1];
-          B.cast.cyl(at(q0.s, q0.lat, q0.y + 1.0), at(q1.s, q1.lat, q1.y + 1.0), 0.026, 6, false);
-          B.cast.cyl(at(q0.s, q0.lat, q0.y + 0.5), at(q1.s, q1.lat, q1.y + 0.5), 0.012, 5, false);
+          B.flat.cyl(at(q0.s, q0.lat, q0.y + 1.0), at(q1.s, q1.lat, q1.y + 1.0), 0.026, 6, false);
+          B.flat.cyl(at(q0.s, q0.lat, q0.y + 0.5), at(q1.s, q1.lat, q1.y + 0.5), 0.012, 5, false);
         }
         const m = pts[Math.floor(pts.length / 2)];
         const f = L.P((a + b) / 2, 0, {});
@@ -144,10 +218,10 @@ export function buildStops(ctx, L, M, B, signAtlas, lineIndex, nameIndex) {
           // end railing across the far end
           const s = st.s1 - 0.12;
           const h = islandHalf(L, s, st) - 0.14;
-          B.cast.color(paint).set('aMat', [0.5, 0.55, 0, 2]);
-          for (const lat of [-h, 0, h]) B.cast.cyl(at(s, lat, PLAT_Y), at(s, lat, PLAT_Y + 1), 0.022, 6, false);
-          B.cast.cyl(at(s, -h, PLAT_Y + 1), at(s, h, PLAT_Y + 1), 0.026, 6, false);
-          B.cast.cyl(at(s, -h, PLAT_Y + 0.5), at(s, h, PLAT_Y + 0.5), 0.012, 5, false);
+          B.flat.color(paint).set('aMat', [0.5, 0.55, 0, 2]);
+          for (const lat of [-h, 0, h]) B.flat.cyl(at(s, lat, PLAT_Y), at(s, lat, PLAT_Y + 1), 0.022, 6, false);
+          B.flat.cyl(at(s, -h, PLAT_Y + 1), at(s, h, PLAT_Y + 1), 0.026, 6, false);
+          B.flat.cyl(at(s, -h, PLAT_Y + 0.5), at(s, h, PLAT_Y + 0.5), 0.012, 5, false);
         }
       } else {
         rail(pc.sign * (pc.edge + pc.w - 0.12), st.r0 + 0.3, st.r1 - 0.3);
@@ -162,23 +236,27 @@ export function buildStops(ctx, L, M, B, signAtlas, lineIndex, nameIndex) {
       const U = (u) => (isl ? u : sg * (st.edge + st.w - 0.45 - u)); // side: u measured from the back toward the track
       const sc = st.c;
       const posts = [-SHELTER_L / 2, -SHELTER_L / 6, SHELTER_L / 6, SHELTER_L / 2].map((d) => sc + d);
-      const roofW = isl ? Math.min(2.3, st.w - 0.2) : 2.1;
+      const roofW = isl ? Math.min(2.3, st.w - 0.2) : lay ? 2.55 : 2.1;
       const spine = isl ? 0 : U(0); // glass screen line
       B.cast.color(col(0.2, 0.22, 0.22)).set('aMat', [0.42, 0.75, 0, 2]);
       for (const s of posts) {
         const p0 = at(s, spine, PY), p1 = at(s, spine, ROOF);
-        B.cast.cyl(p0, p1, 0.055, 8);
+        B.cast.cyl(p0, p1, 0.062, 8);
       }
-      // roof: slab + fascia + gutter, slight overhang
+      // canopy: a deep painted fascia with an aluminium capping lip all round, carried on tapered
+      // cantilever beams off each post; slight overhang past the end posts
       const r0 = sc - SHELTER_L / 2 - 0.25, r1 = sc + SHELTER_L / 2 + 0.25;
       const uA = isl ? -roofW / 2 : U(-0.15), uB = isl ? roofW / 2 : U(roofW - 0.15);
       const lo = Math.min(uA, uB), hi = Math.max(uA, uB);
       const ssR = [r0, r1];
       const fr = ssR.map((s) => frameS(s, 1));
-      sweep(B.cast, fr, () => [[lo, ROOF], [lo, ROOF + 0.16], [hi, ROOF + 0.16], [hi, ROOF]], {
+      const FH = 0.19, LIP = 0.06, LO = 0.014; // fascia height, capping depth / overhang
+      const green = col(0.11, 0.38, 0.22), alu = col(0.7, 0.72, 0.72), deck = col(0.5, 0.52, 0.52);
+      sweep(B.cast, fr, () => [[lo, ROOF], [lo, ROOF + FH], [lo - LO, ROOF + FH], [lo - LO, ROOF + FH + LIP], [hi + LO, ROOF + FH + LIP], [hi + LO, ROOF + FH], [hi, ROOF + FH], [hi, ROOF]], {
         seg: (k) => {
-          if (k === 1) B.cast.color(col(0.55, 0.57, 0.57)).set('aMat', [0.5, 0.6, 0, 2]);
-          else B.cast.color(col(0.12, 0.42, 0.24)).set('aMat', [0.45, 0.3, 0, 0]);
+          if (k === 0 || k === 6) B.cast.color(green).set('aMat', [0.42, 0.3, 0, 0]);
+          else if (k === 3) B.cast.color(deck).set('aMat', [0.6, 0.5, 0, 2]);
+          else B.cast.color(alu).set('aMat', [0.3, 0.9, 0, 2]);
         },
       });
       // soffit (light panel) with an LED strip along each long edge
@@ -186,12 +264,31 @@ export function buildStops(ctx, L, M, B, signAtlas, lineIndex, nameIndex) {
       sweep(B.flat, fr, () => [[hi, ROOF], [lo, ROOF]]);
       B.flat.color(col(1.0, 0.92, 0.78)).set('aMat', [0.3, 0, 4.0, 4]);
       for (const u of [lo + 0.12, hi - 0.12]) sweep(B.flat, fr, () => [[u + 0.03, ROOF - 0.012], [u - 0.03, ROOF - 0.012]]);
-      // end caps of the roof
+      // end caps of the canopy (fascia + lip)
       for (const [s, dir] of [[r0, -1], [r1, 1]]) {
-        const f = frameS(s, 1);
-        const Q = (u, v) => [f.x + f.nx * u, v, f.z + f.nz * u];
-        B.cast.color(col(0.12, 0.42, 0.24)).set('aMat', [0.45, 0.3, 0, 0]);
-        B.cast.quadN(Q(lo, ROOF), Q(hi, ROOF), Q(hi, ROOF + 0.16), Q(lo, ROOF + 0.16), [f.tx * dir, 0, f.tz * dir]);
+        const f = frameS(s, 1), f2 = frameS(s + dir * LO, 1);
+        const Q = (g, u, v) => [g.x + g.nx * u, v, g.z + g.nz * u];
+        const n = [f.tx * dir, 0, f.tz * dir];
+        B.cast.color(green).set('aMat', [0.42, 0.3, 0, 0]);
+        B.cast.quadN(Q(f, lo, ROOF), Q(f, hi, ROOF), Q(f, hi, ROOF + FH), Q(f, lo, ROOF + FH), n);
+        B.cast.color(alu).set('aMat', [0.3, 0.9, 0, 2]);
+        B.cast.quadN(Q(f2, lo - LO, ROOF + FH), Q(f2, hi + LO, ROOF + FH), Q(f2, hi + LO, ROOF + FH + LIP), Q(f2, lo - LO, ROOF + FH + LIP), n);
+        B.cast.quadN(Q(f, lo - LO, ROOF + FH), Q(f, hi + LO, ROOF + FH), Q(f2, hi + LO, ROOF + FH), Q(f2, lo - LO, ROOF + FH), [0, -1, 0]);
+      }
+      // cantilever beams under the soffit, one per post, deepest at the post (detail batch: the
+      // canopy above casts the shadow)
+      B.flat.color(col(0.2, 0.22, 0.22)).set('aMat', [0.42, 0.75, 0, 2]);
+      for (const s of posts) {
+        const uL = lo + 0.06, uR = hi - 0.06, sp = Math.min(uR - 0.05, Math.max(uL + 0.05, spine));
+        const frB = [frameS(s - 0.04, 1), frameS(s + 0.04, 1)];
+        const pr = [[uR, ROOF], [uR, ROOF - 0.045], [sp, ROOF - 0.2], [uL, ROOF - 0.045], [uL, ROOF]];
+        sweep(B.flat, frB, () => pr);
+        for (const [g, dir] of [[frB[0], -1], [frB[1], 1]]) {
+          const Q = (u, v) => [g.x + g.nx * u, v, g.z + g.nz * u];
+          const n = [g.tx * dir, 0, g.tz * dir];
+          B.flat.quadN(Q(uR, ROOF), Q(uR, ROOF - 0.045), Q(sp, ROOF - 0.2), Q(sp, ROOF), n);
+          B.flat.quadN(Q(sp, ROOF), Q(sp, ROOF - 0.2), Q(uL, ROOF - 0.045), Q(uL, ROOF), n);
+        }
       }
       // name boards on the fascia, both long faces (island) / track face (side)
       const uv = signAtlas.nameUV(nameIndex(st.name));
@@ -207,8 +304,8 @@ export function buildStops(ctx, L, M, B, signAtlas, lineIndex, nameIndex) {
         const n = [-f.tz * out, 0, f.tx * out];
         B.signs.quadN(A, Bq, C, D, n, n, n, n, [[uv[0], uv[1]], [uv[2], uv[1]], [uv[2], uv[3]], [uv[0], uv[3]]]);
         // hangers
-        B.cast.color(col(0.2, 0.22, 0.22)).set('aMat', [0.42, 0.75, 0, 2]);
-        for (const s of [sA + 0.3, sB - 0.3]) B.cast.cyl(at(s, u - out * 0.03, yB), at(s, u - out * 0.03, ROOF), 0.012, 5, false);
+        B.flat.color(col(0.2, 0.22, 0.22)).set('aMat', [0.42, 0.75, 0, 2]);
+        for (const s of [sA + 0.3, sB - 0.3]) B.flat.cyl(at(s, u - out * 0.03, yB), at(s, u - out * 0.03, ROOF), 0.012, 5, false);
       }
       // glass screen between the posts
       for (let k = 0; k < posts.length - 1; k++) {
@@ -217,6 +314,12 @@ export function buildStops(ctx, L, M, B, signAtlas, lineIndex, nameIndex) {
         const n = [-f.tz, 0, f.tx];
         B.glass.quadN(at(a, spine, PY + 0.12), at(b, spine, PY + 0.12), at(b, spine, ROOF - 0.08), at(a, spine, ROOF - 0.08), n);
         B.glass.quadN(at(b, spine, PY + 0.12), at(a, spine, PY + 0.12), at(a, spine, ROOF - 0.08), at(b, spine, ROOF - 0.08), [-n[0], 0, -n[2]]);
+        // pane frame: bottom rail, a mid rail and a head rail (box sections between the posts)
+        B.flat.color(col(0.2, 0.22, 0.22)).set('aMat', [0.42, 0.75, 0, 2]);
+        const frP = [frameS(a - 0.02, 1), frameS(b + 0.02, 1)];
+        for (const [yc, hh] of [[PY + 0.1, 0.035], [PY + 0.9, 0.022], [ROOF - 0.06, 0.03]]) {
+          sweep(B.flat, frP, () => [[spine - 0.03, yc - hh], [spine - 0.03, yc + hh], [spine + 0.03, yc + hh], [spine + 0.03, yc - hh], [spine - 0.03, yc - hh]]);
+        }
         // frosted band (manifestation) so the glass reads
         B.flat.color(col(0.92, 0.93, 0.92)).set('aMat', [0.5, 0, 0, 0]);
         for (const o of [-0.004, 0.004]) {
@@ -224,10 +327,10 @@ export function buildStops(ctx, L, M, B, signAtlas, lineIndex, nameIndex) {
         }
       }
       // post feet: base plates with bolt caps
-      B.cast.color(col(0.2, 0.22, 0.22)).set('aMat', [0.5, 0.7, 0, 2]);
+      B.flat.color(col(0.2, 0.22, 0.22)).set('aMat', [0.5, 0.7, 0, 2]);
       for (const s of posts) {
         const p = at(s, spine, PY);
-        B.cast.box(p[0] - 0.13, PY, p[2] - 0.13, p[0] + 0.13, PY + 0.02, p[2] + 0.13, { skip: '-y' });
+        B.flat.box(p[0] - 0.13, PY, p[2] - 0.13, p[0] + 0.13, PY + 0.02, p[2] + 0.13, { skip: '-y' });
       }
       // ends of the shelter: a glass end screen at the start, a backlit poster case at the far end
       const depth = isl ? [-0.9, 0.9] : [U(0.05), U(1.2)];
@@ -238,9 +341,9 @@ export function buildStops(ctx, L, M, B, signAtlas, lineIndex, nameIndex) {
         const n = [f.tx, 0, f.tz];
         B.glass.quadN(at(s, depth[0], PY + 0.12), at(s, depth[1], PY + 0.12), at(s, depth[1], ROOF - 0.08), at(s, depth[0], ROOF - 0.08), n);
         B.glass.quadN(at(s, depth[1], PY + 0.12), at(s, depth[0], PY + 0.12), at(s, depth[0], ROOF - 0.08), at(s, depth[1], ROOF - 0.08), [-n[0], 0, -n[2]]);
-        B.cast.color(col(0.2, 0.22, 0.22)).set('aMat', [0.42, 0.75, 0, 2]);
-        B.cast.cyl(at(s, depth[0], PY + 0.12), at(s, depth[1], PY + 0.12), 0.025, 6, false); // bottom rail
-        B.cast.cyl(at(s, depth[0], ROOF - 0.06), at(s, depth[1], ROOF - 0.06), 0.025, 6, false); // top rail
+        B.flat.color(col(0.2, 0.22, 0.22)).set('aMat', [0.42, 0.75, 0, 2]);
+        B.flat.cyl(at(s, depth[0], PY + 0.12), at(s, depth[1], PY + 0.12), 0.025, 6, false); // bottom rail
+        B.flat.cyl(at(s, depth[0], ROOF - 0.06), at(s, depth[1], ROOF - 0.06), 0.025, 6, false); // top rail
         const outer = isl ? null : depth[1];
         if (outer != null) B.cast.cyl(at(s, outer, PY), at(s, outer, ROOF), 0.04, 8); // front post
       }
@@ -281,9 +384,12 @@ export function buildStops(ctx, L, M, B, signAtlas, lineIndex, nameIndex) {
         B.cast.transform(mt);
         B.cast.color(col(0.1, 0.1, 0.11)).set('aMat', [0.45, 0.6, 0, 2]);
         B.cast.box(-0.05, yA - 0.03, -0.5, 0.05, yB + 0.03, 0.5);
-        B.cast.box(-0.012, yB + 0.03, -0.32, 0.012, ROOF, -0.3);
-        B.cast.box(-0.012, yB + 0.03, 0.3, 0.012, ROOF, 0.32);
         B.cast.transform(null);
+        B.flat.transform(mt);
+        B.flat.color(col(0.1, 0.1, 0.11)).set('aMat', [0.45, 0.6, 0, 2]);
+        B.flat.box(-0.012, yB + 0.03, -0.32, 0.012, ROOF, -0.3);
+        B.flat.box(-0.012, yB + 0.03, 0.3, 0.012, ROOF, 0.32);
+        B.flat.transform(null);
         const ld = latDir(f);
         for (const ns of isl ? [1, -1] : [-sg]) {
           const lf = lat + ns * 0.052;
@@ -307,7 +413,8 @@ export function buildStops(ctx, L, M, B, signAtlas, lineIndex, nameIndex) {
           // backrest
           const ub = spine + bs * 0.1;
           sweep(B.cast, fr2, () => [[ub - 0.02, PY + 0.5], [ub - 0.02, PY + 0.88], [ub + 0.02, PY + 0.88], [ub + 0.02, PY + 0.5]]);
-          for (const s of [a + 0.15, b - 0.15]) B.cast.cyl(at(s, (u0 + u1) / 2, PY), at(s, (u0 + u1) / 2, PY + 0.4), 0.025, 6, false);
+          B.flat.color(col(0.34, 0.36, 0.37)).set('aMat', [0.45, 0.85, 0, 2]);
+          for (const s of [a + 0.15, b - 0.15]) B.flat.cyl(at(s, (u0 + u1) / 2, PY), at(s, (u0 + u1) / 2, PY + 0.4), 0.025, 6, false);
         }
       }
       // map board (+ side of the screen) and timetable (- side), framed
@@ -331,42 +438,65 @@ export function buildStops(ctx, L, M, B, signAtlas, lineIndex, nameIndex) {
       const vh = q[3] - q[1];
       return [q[0] + (20 / 1024) * (q[2] - q[0]), q[1] + vh * (18 / 128), q[0] + (112 / 1024) * (q[2] - q[0]), q[1] + vh * (110 / 128)];
     })();
-    const totemAt = [st.s0 + 1.3];
-    if (!st.terminal || lay) totemAt.push(st.s1 - 1.3);
+    const inset = lay ? RAMP_L + 0.9 : 1.3; // (layout: at the top of the end ramps)
+    const totemAt = [st.s0 + inset];
+    if (!st.terminal || lay) totemAt.push(st.s1 - inset);
     for (const s of totemAt) {
-      const lat = st.kind === 'island' ? 0 : (lay ? st.sideLat : st.terminal ? -1 : 1) * (st.edge + st.w - 0.5);
+      const lat = st.kind === 'island' ? 0 : (lay ? st.sideLat : st.terminal ? -1 : 1) * (st.edge + st.w - 0.75); // (panels clear of the back railing)
       const f = L.P(s, 0, {});
+      // pylon: a slim post on a base plate with a cap; a roundel panel and a name board on it,
+      // each a framed box (the face sits in a raised rim) at a size that suits the post
       B.cast.color(col(0.14, 0.16, 0.16)).set('aMat', [0.45, 0.7, 0, 2]);
-      B.cast.cyl(at(s, lat, PY), at(s, lat, PY + 3.0), 0.05, 8);
-      // roundel panel (both faces along the street) and name board under it
+      B.cast.cyl(at(s, lat, PY), at(s, lat, PY + 2.78), 0.06, 8);
+      B.flat.color(col(0.14, 0.16, 0.16)).set('aMat', [0.45, 0.7, 0, 2]);
+      B.flat.cyl(at(s, lat, PY + 2.78), at(s, lat, PY + 2.82), 0.075, 8);
+      {
+        const p = at(s, lat, PY);
+        B.flat.box(p[0] - 0.16, PY, p[2] - 0.16, p[0] + 0.16, PY + 0.025, p[2] + 0.16, { skip: '-y' });
+      }
+      const R = 0.26, yR = PY + 2.42; // roundel half size / centre
+      const W2 = 0.56, H2 = 0.14, yN = PY + 1.86; // name board half width / height / bottom
+      const D = 0.045; // half depth of the panel boxes
       for (const dir of [-1, 1]) {
         const n = [f.tx * dir, 0, f.tz * dir];
-        const ds = dir * 0.06;
-        const R = 0.34;
-        const P0 = (du, y) => {
-          const p = at(s + ds, lat + du, y);
-          return p;
-        };
+        const P0 = (du, y) => at(s + dir * (D + 0.004), lat + du, y);
         // seen from +s the panel's left edge is at +lat (and the other way round)
         const ua = dir > 0 ? R : -R, ub = -ua;
-        B.signs.quadN(P0(ua, PY + 2.62 - R), P0(ub, PY + 2.62 - R), P0(ub, PY + 2.62 + R), P0(ua, PY + 2.62 + R), n, n, n, n, [[roundelUV[0], roundelUV[1]], [roundelUV[2], roundelUV[1]], [roundelUV[2], roundelUV[3]], [roundelUV[0], roundelUV[3]]]);
+        B.signs.quadN(P0(ua, yR - R), P0(ub, yR - R), P0(ub, yR + R), P0(ua, yR + R), n, n, n, n, [[roundelUV[0], roundelUV[1]], [roundelUV[2], roundelUV[1]], [roundelUV[2], roundelUV[3]], [roundelUV[0], roundelUV[3]]]);
         const q = signAtlas.nameUV(nameIndex(st.name));
-        const W2 = 0.8, H2 = 0.2;
         const va = dir > 0 ? W2 : -W2, vb = -va;
-        B.signs.quadN(P0(va, PY + 2.0), P0(vb, PY + 2.0), P0(vb, PY + 2.0 + H2), P0(va, PY + 2.0 + H2), n, n, n, n, [[q[0], q[1]], [q[2], q[1]], [q[2], q[3]], [q[0], q[3]]]);
+        B.signs.quadN(P0(va, yN), P0(vb, yN), P0(vb, yN + 2 * H2), P0(va, yN + 2 * H2), n, n, n, n, [[q[0], q[1]], [q[2], q[1]], [q[2], q[3]], [q[0], q[3]]]);
       }
-      // panel backs / frames
+      // panel boxes (closed below) and the raised rims round the faces
       B.cast.color(col(0.1, 0.36, 0.21)).set('aMat', [0.5, 0.3, 0, 0]);
-      const fr = [frameS(s - 0.05, 1), frameS(s + 0.05, 1)];
-      sweep(B.cast, fr, () => [[lat - 0.36, PY + 2.26], [lat - 0.36, PY + 2.98], [lat + 0.36, PY + 2.98], [lat + 0.36, PY + 2.26]]);
-      sweep(B.cast, fr, () => [[lat - 0.82, PY + 1.98], [lat - 0.82, PY + 2.22], [lat + 0.82, PY + 2.22], [lat + 0.82, PY + 1.98]]);
+      const fr = [frameS(s - D, 1), frameS(s + D, 1)];
+      const boxP = (h, y0, y1) => [[lat - h, y0], [lat - h, y1], [lat + h, y1], [lat + h, y0], [lat - h, y0]];
+      sweep(B.cast, fr, () => boxP(R + 0.035, yR - R - 0.035, yR + R + 0.035));
+      sweep(B.cast, fr, () => boxP(W2 + 0.03, yN - 0.03, yN + 2 * H2 + 0.03));
+      for (const dir of [-1, 1]) {
+        const n = [f.tx * dir, 0, f.tz * dir];
+        const fr2 = [frameS(s + dir * D, 1), frameS(s + dir * (D + 0.016), 1)];
+        if (dir < 0) fr2.reverse();
+        const sF = s + dir * (D + 0.016);
+        const Q = (ss, u, y) => at(ss, lat + u, y);
+        for (const [h, y0, y1] of [[R + 0.035, yR - R - 0.035, yR + R + 0.035], [W2 + 0.03, yN - 0.03, yN + 2 * H2 + 0.03]]) {
+          const t = 0.022;
+          B.cast.color(col(0.1, 0.36, 0.21)).set('aMat', [0.5, 0.3, 0, 0]);
+          B.cast.quadN(Q(s + dir * D, -h, y0), Q(s + dir * D, h, y0), Q(s + dir * D, h, y1), Q(s + dir * D, -h, y1), n); // box face behind the sign
+          // (rims: detail batch, no shadow pass)
+          B.flat.color(col(0.07, 0.25, 0.15)).set('aMat', [0.4, 0.5, 0, 0]);
+          sweep(B.flat, fr2, () => [[lat - h, y0], [lat - h, y1], [lat + h, y1], [lat + h, y0], [lat - h, y0]]);
+          sweep(B.flat, fr2, () => [[lat - h + t, y0 + t], [lat + h - t, y0 + t], [lat + h - t, y1 - t], [lat - h + t, y1 - t], [lat - h + t, y0 + t]]);
+          for (const [ua, ub, ya, yb] of [[-h, h, y0, y0 + t], [-h, h, y1 - t, y1], [-h, -h + t, y0 + t, y1 - t], [h - t, h, y0 + t, y1 - t]]) B.flat.quadN(Q(sF, ua, ya), Q(sF, ub, ya), Q(sF, ub, yb), Q(sF, ua, yb), n);
+        }
+      }
       colliders.push({ c: { x: at(s, lat, 0)[0], y: PY + 1.5, z: at(s, lat, 0)[2] }, h: { x: 0.08, y: 1.5, z: 0.08 }, yaw: 0, thin: true });
     }
     // validator at the entrance end
     {
       // (layout: at the junction end of the platform, where passengers come on)
       const es = lay && st.dir < 0 ? -1 : 1;
-      const s = es > 0 ? st.s0 + 3.2 : st.s1 - 3.2;
+      const s = es > 0 ? st.s0 + (lay ? RAMP_L + 2.0 : 3.2) : st.s1 - (lay ? RAMP_L + 2.0 : 3.2);
       const lat = st.kind === 'island' ? 0.0 : (lay ? st.sideLat : st.terminal ? -1 : 1) * (st.edge + st.w - 0.6);
       const f = L.P(s, 0, {});
       const m = new THREE.Matrix4().makeRotationY(Math.atan2(es * f.tx, es * f.tz));
@@ -375,9 +505,11 @@ export function buildStops(ctx, L, M, B, signAtlas, lineIndex, nameIndex) {
       B.cast.transform(m);
       B.cast.color(col(0.18, 0.2, 0.2)).set('aMat', [0.4, 0.7, 0, 2]);
       B.cast.box(-0.15, 0, -0.12, 0.15, 1.25, 0.12);
-      B.cast.color(col(0.2, 0.75, 0.45)).set('aMat', [0.3, 0, 2.5, 0]);
-      B.cast.box(-0.1, 1.05, -0.125, 0.1, 1.17, -0.121);
       B.cast.transform(null);
+      B.flat.transform(m);
+      B.flat.color(col(0.2, 0.75, 0.45)).set('aMat', [0.3, 0, 2.5, 0]);
+      B.flat.box(-0.1, 1.05, -0.125, 0.1, 1.17, -0.121);
+      B.flat.transform(null);
       const pu = signAtlas.panelUV(0);
       const n = [-f.tx * es, 0, -f.tz * es];
       const Q = (du, y) => at(s - es * 0.123, lat + es * du, PY + y);
