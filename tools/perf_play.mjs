@@ -6,7 +6,9 @@
 //                            [--w 1280] [--h 720] [--scale 1] [--nobuild] [--noprofile]
 //                            [--phases foot,drive,tab] [--url http://...] [--extra k=v&k2=v2] [--draw]
 //                            [--noalloc] [--dist .shots/perf-dist]   (--nobuild --dist <old build>: A/B)
+//                            [--allocmode old]  allocation sampling without objects that die young
 //                            [--drive <sec>]  drive phase length (route re-driven back and forth)
+//                            [--route west]  drive Kenmore -> BU -> Packard's Corner -> Allston instead
 // Takes a machine-wide headless-browser slot (tools/slots.mjs) for the whole session.
 // By default draw calls are no-ops (see NODRAW below): this machine's GPU is CPU SwiftShader shared
 // with other agents, so real rasterisation makes frames take seconds and buries the main-thread work.
@@ -378,7 +380,7 @@ await page.evaluate(() => {
         progSeen = new Set(r.info.programs.map((p) => p.id));
       }
       medianEst += (ms > medianEst ? 0.02 : -0.02) * medianEst; // running median-ish
-      if (ms > Math.max(40, medianEst * 2) || np > 0 || nt > 0 || gl.link > 0 || gl.texMB > 0.5 || gl.bufMB > 1) {
+      if (ms > 30 || np > 0 || nt > 0 || gl.link > 0 || gl.texMB > 0.5 || gl.bufMB > 1) {
         const arr = Object.entries(parts).filter(([, v]) => v > 0.5).sort((a, b) => b[1] - a[1]).slice(0, 10).map(([k, v]) => [k, +v.toFixed(1)]);
         P.slow.push({ i, start: s, ms: +ms.toFixed(1), np, nt, ng, gl, phase: P.phase, parts: arr });
       }
@@ -639,7 +641,9 @@ const ALLOC = !args.noalloc;
 async function allocStart() {
   if (!ALLOC) return;
   await cdp.send('HeapProfiler.enable');
-  await cdp.send('HeapProfiler.startSampling', { samplingInterval: 16384, includeObjectsCollectedByMajorGC: true, includeObjectsCollectedByMinorGC: true });
+  // --allocmode old: leave out objects that die young (scavenged), so the list shows what reaches the
+  // old generation (promoted garbage drives the major GCs, and their pauses)
+  await cdp.send('HeapProfiler.startSampling', { samplingInterval: 16384, includeObjectsCollectedByMajorGC: true, includeObjectsCollectedByMinorGC: args.allocmode !== 'old' });
 }
 async function allocStop() {
   if (!ALLOC) return;
@@ -670,10 +674,14 @@ if (PHASES.includes('foot')) {
 if (PHASES.includes('drive') || PHASES.includes('tab')) {
   mk = await profStart();
   await setPhase('drive-enter');
-  const route = await page.evaluate(() => {
+  const route = await page.evaluate((west) => {
     const G = window.__game, ctx = G.ctx, P = window.__perf;
     // Back Bay -> Mass Ave -> Harvard Bridge -> Cambridge -> Longfellow -> Cambridge St -> Gov Center -> North End
-    const pts = P.route([
+    // (--route west: Kenmore -> Comm Ave past BU -> Packard's Corner -> Brighton Ave -> Union Sq, Allston)
+    const pts = P.route(west ? [
+      { x: -1450, z: -70 }, { x: -1603, z: -70 }, { x: -1775, z: -99 }, { x: -2050, z: -270 }, { x: -2445, z: -478 },
+      { x: -2860, z: -672 }, { x: -2953, z: -706 },
+    ] : [
       { x: -720, z: 40 }, { x: -1200, z: 40 }, { x: -1200, z: -560 }, { x: -600, z: -600 },
       { x: -215, z: -362 }, { x: 100, z: -336 }, { x: 300, z: -335 }, { x: 472, z: -411 }, { x: 640, z: -360 },
     ]);
@@ -685,8 +693,8 @@ if (PHASES.includes('drive') || PHASES.includes('tab')) {
     ctx.vehicles.enterNearest();
     P.mark('enter');
     return pts;
-  });
-  log(`route: ${route.length} pts, ${route.reduce((s, p, i) => s + (i ? Math.hypot(p.x - route[i - 1].x, p.z - route[i - 1].z) : 0), 0).toFixed(0)} m`);
+  }, args.route === 'west');
+  log(`route${args.route === 'west' ? ' (west)' : ''}: ${route.length} pts, ${route.reduce((s, p, i) => s + (i ? Math.hypot(p.x - route[i - 1].x, p.z - route[i - 1].z) : 0), 0).toFixed(0)} m`);
   // wait for the enter animation
   for (let i = 0; i < 20; i++) {
     await sleep(0.5);
@@ -974,6 +982,51 @@ for (const f of ticks) {
     parts: sl ? sl.parts.slice(0, 6) : [], cpu: { sampledMs: att.sampledMs, gapMs: att.gapMs, self: att.self, app: att.app }, _att: att,
   });
 }
+// every frame over 33 ms (tab phase excluded) with its dominant cause: GC (CPU profile), shader /
+// program compile (link + status sync), GPU uploads (texture / buffer), the game systems of that
+// tick (physics, traffic, crowd, streaming/build, env/reflection, render, other), time outside the
+// tick (waiting on the GPU / compositor) and sampler gaps (renderer process not scheduled)
+const SLOW_MS = 33;
+const sysClass = (k) => (k === 'physics.step' ? 'physics' : /^(vehicles|vehicleRender|traffic)/.test(k) ? 'traffic AI' : /^(peds|crowd|characters)/.test(k) ? 'crowd AI' : /^(buildings|props|vegetation|landmarks|world|layout)/.test(k) ? 'streaming/build' : /^(sky|weather|env|water|probe)/.test(k) ? 'env/reflection' : k === 'render' ? 'render' : 'other systems');
+const slowFrames = [];
+for (const f of rafFrames) {
+  if (inTab(f.t1) || f.dt <= SLOW_MS) continue;
+  const tk = ticks.filter((t) => t[0] >= f.t0 - 1 && t[0] < f.t1);
+  const att = attribute(f.t0, f.t1);
+  let gc = 0;
+  for (const [k, v] of att._self) if (k.startsWith('(garbage collector)')) gc += v;
+  const c = { GC: gc, 'shader compile': 0, 'GPU upload': 0 };
+  let tickMs = 0;
+  for (const t of tk) {
+    tickMs += t[1];
+    c['shader compile'] += t[9];
+    c['GPU upload'] += t[11] + t[13];
+    const sl = data.slow.find((x) => Math.abs(x.start - t[0]) < 0.01);
+    for (const [k, v] of sl ? sl.parts : []) {
+      const cl = sysClass(k);
+      // uploads and program syncs happen inside render: only the rest is render's own
+      c[cl] = (c[cl] || 0) + (cl === 'render' ? Math.max(0, v - t[9] - t[11] - t[13]) : v);
+    }
+  }
+  // GC pauses run inside some system's time: taken out of the largest system bucket once
+  if (gc > 0) {
+    let big = null;
+    for (const k in c) if (!['GC', 'shader compile', 'GPU upload'].includes(k) && (!big || c[k] > c[big])) big = k;
+    if (big) c[big] = Math.max(0, c[big] - gc);
+  }
+  c['outside tick (GPU wait)'] = Math.max(0, f.dt - tickMs);
+  if (att.gapMs > f.dt * 0.6) c['not scheduled (sampler gap)'] = att.gapMs;
+  const [cause, ms] = Object.entries(c).sort((a, b) => b[1] - a[1])[0];
+  slowFrames.push({ at: r1((f.t0 - tStart) / 1000), phase: phaseAt(f.t0), transition: isTransition(f.t1), dt: r1(f.dt), tick: r1(tickMs), cause, causeMs: r1(ms), parts: Object.fromEntries(Object.entries(c).filter(([, v]) => v >= 1).map(([k, v]) => [k, r1(v)])) });
+}
+const slowCauses = {};
+for (const sf of slowFrames) {
+  const e = (slowCauses[sf.cause] ||= { frames: 0, steady: 0, ms: 0, causeMs: 0 });
+  e.frames++;
+  if (!sf.transition) e.steady++;
+  e.ms = r1(e.ms + sf.dt);
+  e.causeMs = r1(e.causeMs + sf.causeMs);
+}
 const aggTickApp = new Map();
 for (const h of tickHitches) if (!h.transition) for (const [k, v] of h._att._app) aggTickApp.set(k, (aggTickApp.get(k) || 0) + v);
 for (const h of tickHitches) delete h._att;
@@ -1074,6 +1127,7 @@ const bigUploadSites = (() => {
   return [...g.values()].sort((a, b) => b.MB - a.MB).slice(0, 20);
 })();
 const report = {
+  slowFrames33: { count: slowFrames.length, byCause: Object.entries(slowCauses).sort((a, b) => b[1].ms - a[1].ms), frames: slowFrames },
   url,
   viewport: [W, H],
   loadMs,
@@ -1172,6 +1226,8 @@ if (report.rapier) {
 }
 if (report.physicsSamples) L.push(`physics bodies ${report.physicsSamples.bodies.join('-')}, colliders ${report.physicsSamples.colliders.join('-')}, active (awake non-fixed) ${report.physicsSamples.active.join('-')}`);
 L.push('');
+L.push(`frames over ${SLOW_MS} ms by dominant cause: ${report.slowFrames33.count} frames (cause: frames, steady, frame ms, cause ms)`);
+for (const [k, v] of report.slowFrames33.byCause) L.push(`  ${k}: ${v.frames}, ${v.steady} steady, ${v.ms} ms, ${v.causeMs} ms`);
 L.push(`hitches (rAF dt >= ${r1(hitchThresh)} ms; median ${r1(medDt)}): ${hitches.length} total, ${report.hitchCount.steady} steady-state`);
 L.push('top steady-state causes (deepest game function on stack, ms sampled):');
 for (const [k, v] of report.topCausesApp.slice(0, 12)) L.push(`  ${String(v).padStart(7)}  ${k}`);

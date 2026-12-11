@@ -515,6 +515,10 @@ export const LANDMARKS = [
   { id: 'aquarium', name: 'New England Aquarium', pos: P(950, 336), rot: -Math.PI / 2, footprint: { w: 46, d: 66 } },
   { id: 'ica', name: 'Institute of Contemporary Art', pos: P(1080, -60), rot: Math.PI, footprint: { w: 62, d: 44 } },
   { id: 'acornstreet', name: 'Acorn Street', pos: P(-111, 199), rot: 0, footprint: { w: 76, d: 44 } },
+  // westward extension (game x, z from the layout lots, not P()): plaza on Comm Ave behind its sidewalk
+  { id: 'marshchapel', name: 'Marsh Chapel', pos: { x: -1712.8, z: -141.2 }, rot: -0.18, district: 'bu', footprint: { w: 44, d: 60 }, plant: { y: 0.16, trees: [[-18.6, 11.5, 'redMaple'], [18.6, 11.5, 'redMaple'], [-18.6, 25.5, 'elm'], [18.6, 25.5, 'elm']] } },
+  { id: 'mfa', name: 'Museum of Fine Arts', pos: { x: -1387, z: 720.5 }, rot: 0.493, district: 'northeastern', footprint: { w: 120, d: 60 }, plant: { y: 0.16, trees: [[-50, 12, 'oak'], [50, 12, 'oak'], [-50, 25.5, 'green'], [50, 25.5, 'green']] } }, // forecourt on Huntington, colonnade on the Fenway
+  { id: 'northeastern', name: 'Northeastern University', pos: { x: -1232, z: 684.5 }, rot: -1.98, district: 'northeastern', footprint: { w: 66, d: 22 }, plant: { y: 0.16, trees: [[-31, 8.6, 'redMaple'], [31, 8.6, 'redMaple']] } }, // Huntington frontage between Forsyth St and the avenue
 ];
 for (const l of LANDMARKS) {
   const c = Math.cos(l.rot || 0), s = Math.sin(l.rot || 0);

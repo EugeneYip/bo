@@ -143,17 +143,27 @@ export class LaneNet {
 
   /** Lanes with segments near (x,z): array of [lane, segIndex]. */
   near(x, z, r) {
+    // [perf] numeric cell keys and a per-call stamp per lane segment instead of a string per cell
+    // and a Set per call (same entries, same order)
+    if (!this._gridN) {
+      this._gridN = new Map();
+      for (const [key, c] of this.grid) {
+        const [i, j] = key.split(',').map(Number);
+        this._gridN.set(i * 65536 + j, c);
+      }
+      this._stamp = 0;
+    }
     const out = [];
-    const seen = new Set();
+    const stamp = ++this._stamp;
     const c0 = Math.floor((x - r) / CELL), c1 = Math.floor((x + r) / CELL);
     const d0 = Math.floor((z - r) / CELL), d1 = Math.floor((z + r) / CELL);
     for (let i = c0; i <= c1; i++) for (let j = d0; j <= d1; j++) {
-      const c = this.grid.get(`${i},${j}`);
+      const c = this._gridN.get(i * 65536 + j);
       if (!c) continue;
       for (const e of c) {
-        const k = e[0].id * 4096 + e[1];
-        if (seen.has(k)) continue;
-        seen.add(k);
+        const l = e[0], ns = l._nearStamp || (l._nearStamp = new Int32Array(l.pts.length + 1));
+        if (ns[e[1]] === stamp) continue; // the same lane segment listed in another cell
+        ns[e[1]] = stamp;
         out.push(e);
       }
     }

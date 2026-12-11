@@ -37,6 +37,15 @@ import aquarium from './aquarium.js';
 import ica from './ica.js';
 import acornstreet from './acornstreet.js';
 import parkmanbandstand from './parkmanbandstand.js';
+import marshchapel from './marshchapel.js';
+import mfa from './mfa.js';
+import northeastern from './northeastern.js';
+// phase 2 (Harvard Yard, HBS, athletics): builders ready, placed once layout publishes their sites
+import widener from './widener.js';
+import memorialchurch from './memorialchurch.js';
+import masshall from './masshall.js';
+import bakerlibrary from './bakerlibrary.js';
+import harvardstadium from './harvardstadium.js';
 
 // Builds every landmark in mapdata LANDMARKS and runs their LOD / night / animation system.
 // Contract: ctx.landmarks = Map(id -> { object, def, height, radius }).
@@ -46,7 +55,8 @@ const BUILDERS = {
   statehouse, zakim, fenwaypark, oldnorthchurch, customhouse, kenmoresign, hancock, prudential, trinitychurch, bpl,
   faneuilhall, quincymarket, longfellow, bunkerhill, ussconstitution, mitdome, parkstreetchurch, soldiersmonument,
   swanboats, washingtonstatue, christianscience, oldstatehouse, cityhall, tdgarden, chinatowngate, southstation,
-  longwharf, aquarium, ica, acornstreet, parkmanbandstand,
+  longwharf, aquarium, ica, acornstreet, parkmanbandstand, marshchapel, mfa, northeastern,
+  widener, memorialchurch, masshall, bakerlibrary, harvardstadium,
 };
 
 const LOD_SCALE = { low: 0.55, medium: 0.8, high: 1, ultra: 1.3 };
