@@ -344,9 +344,19 @@ function buildInterior(g) {
     if (!open) continue;
     for (const sx of [1, -1]) {
       g.quadN([sx * WELL_X, ARCH + 0.005, a], [sx * 1.27, ARCH + 0.005, a], [sx * 1.27, ARCH + 0.005, b], [sx * WELL_X, ARCH + 0.005, b], [0, 1, 0]);
-      g.color(col(0.3, 0.31, 0.32)).set('aMat', paintM(0.7, 0, 5));
+      // risers in the floor's dark grey with a yellow step nosing along their top edges (a pale
+      // riser read as a bare slab through an open door)
+      g.color(col(0.16, 0.17, 0.18)).set('aMat', paintM(0.7, 0, 5));
       g.quadN([sx * WELL_X, FLOOR, a], [sx * WELL_X, FLOOR, b], [sx * WELL_X, ARCH + 0.005, b], [sx * WELL_X, ARCH + 0.005, a], [-sx, 0, 0]);
-      for (const [z, f] of [[a, -1], [b, 1]]) if (Math.abs(z - END) > 1e-6) g.quadN([sx * WELL_X, FLOOR, z], [sx * 1.27, FLOOR, z], [sx * 1.27, ARCH + 0.005, z], [sx * WELL_X, ARCH + 0.005, z], [0, 0, f]);
+      const ends = [[a, -1], [b, 1]].filter(([z]) => Math.abs(z - END) > 1e-6);
+      for (const [z, f] of ends) g.quadN([sx * WELL_X, FLOOR, z], [sx * 1.27, FLOOR, z], [sx * 1.27, ARCH + 0.005, z], [sx * WELL_X, ARCH + 0.005, z], [0, 0, f]);
+      g.color(col(0.85, 0.66, 0.08)).set('aMat', paintM(0.6, 0, 5));
+      const [n0, n1] = sx > 0 ? [WELL_X - 0.008, WELL_X + 0.04] : [-WELL_X - 0.04, -WELL_X + 0.008];
+      g.box(n0, ARCH - 0.035, a, n1, ARCH + 0.009, b, { skip: '-y' });
+      for (const [z, f] of ends) {
+        const [z0, z1] = f < 0 ? [z - 0.008, z + 0.04] : [z - 0.04, z + 0.008];
+        g.box(Math.min(sx * WELL_X, sx * 1.27), ARCH - 0.035, z0, Math.max(sx * WELL_X, sx * 1.27), ARCH + 0.009, z1, { skip: '-y' });
+      }
       g.color(col(0.2, 0.22, 0.24)).set('aMat', paintM(0.75, 0, 5));
     }
   }
@@ -461,8 +471,12 @@ function buildInterior(g) {
       g.box(g0, 1.43, h0 - 0.01, g1, 1.49, h1 + 0.01, { skip: '-y' }); // grab handle
     }
     if (inOpen(z - 0.22) || inOpen(z + 0.22)) return; // on the wheel-well podium
+    // cantilevered off the side wall: a rail under the cushion and one slim leg at the aisle end
+    // (the floor stays visible beneath, so the pair reads as seats rather than a block)
     g.color(col(0.25, 0.26, 0.27)).set('aMat', paintM(0.5, 0.6, 5));
-    g.box(x0 + 0.05, FLOOR, z - 0.12, x1 - 0.05, 0.76, z + 0.12, { skip: '+y-y' });
+    const xl = Math.abs(x0) < Math.abs(x1) ? x0 + 0.06 : x1 - 0.06;
+    g.box(x0 + 0.03, 0.7, z - 0.03, x1 - 0.03, 0.76, z + 0.03, { skip: '+y' });
+    g.box(xl - 0.025, FLOOR, z - 0.025, xl + 0.025, 0.7, z + 0.025, { skip: '+y-y' });
   };
   const bays = [[-8.05, -4.2], [-2.45, -0.6]];
   for (const [a, b] of bays) {

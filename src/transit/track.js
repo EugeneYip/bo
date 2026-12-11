@@ -501,7 +501,8 @@ export function buildTrack(ctx, L, M, B) {
         cast.cyl(pt(s0, parTop(s0) + 0.21), pt(s1, parTop(s1) + 0.21), 0.012, 5, false);
       }
       // safety walkway over the cable trough along each wall foot (precast lids, a lighter nosing)
-      // through the trough and the tunnel; a handrail on brackets on the wall above it
+      // through the trough and the tunnel; a handrail on brackets on the wall above it in the tunnel
+      // (in the open trough a rail this thin aliases into a broken dotted line along the wall)
       const WK = 3.22, wkY = (s) => rail(s) + 0.27;
       const wf = frames.filter((f) => f.s < L.sTop - 4);
       sweep(concrete, wf, (i) => {
@@ -509,14 +510,13 @@ export function buildTrack(ctx, L, M, B) {
         return [[WK, rail(s) - 0.3], [WK, y - 0.025], [WK + 0.025, y], [WALL_IN, y]];
       }, { uvS: 0.5, uvV: 0.5, seg: (k) => concrete.color(k === 0 ? col(0.5, 0.5, 0.48) : col(0.66, 0.65, 0.62)) });
       const hS = [];
-      for (let s = L.sStart + 3; s < L.sTop - 12; s += 3) if (parTop(s) - wkY(s) > 1.6 || s < L.sMouth) hS.push(s);
+      for (let s = L.sStart + 3; s < L.sMouth - 1; s += 3) hS.push(s);
       const hl = side * (WALL_IN - 0.07);
       const hp = (s, dy) => {
         const f = L.P(s, 0, {});
         return [f.x - f.tz * hl, wkY(s) + dy, f.z + f.tx * hl];
       };
-      // (painted dark like the parapet railings: a bright galvanised rail this thin glints into a
-      // broken dotted line along the wall at range)
+      // (painted dark like the parapet railings)
       props.color(col(0.2, 0.25, 0.22)).set('aMat', [0.6, 0.4, 0, 2]);
       for (let i = 0; i < hS.length - 1; i++) if (hS[i + 1] - hS[i] < 3.5) props.cyl(hp(hS[i], 1.0), hp(hS[i + 1], 1.0), 0.026, 5, false);
       for (const s of hS) {

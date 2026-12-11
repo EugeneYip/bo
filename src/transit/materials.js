@@ -45,15 +45,27 @@ uniform float uCutOn;
 uniform vec4 uPortA[${MAX_PORTALS}];
 uniform vec4 uPortB[${MAX_PORTALS}];
 uniform mat4 uTProj;
-bool tOpening( vec2 p ) {
+int tOpening( vec2 p ) {
   for ( int i = 0; i < ${MAX_PORTALS}; i++ ) {
     if ( uPortB[i].w < 0.5 ) continue;
     vec2 d = p - uPortA[i].xy;
     float a = dot( d, uPortA[i].zw );
     float b = dot( d, vec2( -uPortA[i].w, uPortA[i].z ) );
-    if ( abs( a ) < uPortB[i].x && abs( b ) < uPortB[i].y ) return true;
+    if ( abs( a ) < uPortB[i].x && abs( b ) < uPortB[i].y ) return i;
   }
-  return false;
+  return -1;
+}
+// height of the view ray (camera + k * rd) where, seen from above, it enters opening i
+float tEntryH( int i, vec3 rd ) {
+  vec2 o = cameraPosition.xz - uPortA[i].xy;
+  vec2 ax = uPortA[i].zw, ay = vec2( -uPortA[i].w, uPortA[i].z );
+  vec2 oc = vec2( dot( o, ax ), dot( o, ay ) ), dc = vec2( dot( rd.xz, ax ), dot( rd.xz, ay ) );
+  vec2 hw = uPortB[i].xy;
+  float k = 0.0;
+  for ( int j = 0; j < 2; j++ ) {
+    if ( abs( dc[j] ) > 1e-6 ) k = max( k, min( ( -hw[j] - oc[j] ) / dc[j], ( hw[j] - oc[j] ) / dc[j] ) );
+  }
+  return cameraPosition.y + rd.y * k;
 }
 float tTunnelLight( vec3 wp ) {
   float f = 1.0;
@@ -76,23 +88,35 @@ float tTunnelLight( vec3 wp ) {
 }
 void tPortalDepth() {
   float fd = gl_FragCoord.z;
-  if ( uCutOn > 0.5 && vTWorld.y < -0.004 && cameraPosition.y > 0.02 ) {
-    vec3 rd = vTWorld - cameraPosition;
+  vec3 rd = vTWorld - cameraPosition;
+  if ( uCutOn > 0.5 && cameraPosition.y > 0.02 && rd.y < -1e-4 ) {
     vec3 p0 = cameraPosition + rd * ( -cameraPosition.y / rd.y );
-    if ( !tOpening( p0.xz ) ) discard;
-    // depth of the same view ray where it is still H above the street: in front of the street and
-    // of anything painted on it (decals carry polygon offsets worth a few pixels of depth, so H
-    // grows with distance), behind everything standing above the opening. H falls toward a floor
-    // just above the reservation bed with the distance travelled below the street, steeply over
-    // the first metres, so the trough's own surfaces (car body, rails, ballast) keep their true
-    // order by centimetres of depth instead of fighting over a fraction of a millimetre.
-    float dB = length( vTWorld - p0 );
-    float H0 = min( 0.1 + 0.0065 * length( p0 - cameraPosition ), 0.8 * cameraPosition.y );
-    float lo = min( 0.12, 0.5 * H0 );
-    float H = mix( H0, lo, 1.0 - exp( -dB / 6.0 ) ) * ( 1.0 - 0.5 * clamp( dB / 300.0, 0.0, 1.0 ) );
-    vec3 pd = cameraPosition + rd * ( ( H - cameraPosition.y ) / rd.y );
-    vec4 cl = uTProj * viewMatrix * vec4( pd, 1.0 );
-    fd = clamp( 0.5 * cl.z / cl.w + 0.5, 0.0, 1.0 );
+    int pi = tOpening( p0.xz );
+    if ( pi < 0 ) {
+      if ( vTWorld.y < -0.004 ) discard;
+    } else {
+      // A view ray that meets the street inside the opening: every transit surface on it below a
+      // cap Hc (the trough and whatever is in it, below the street and above it) is written at the
+      // depth of the same ray where it is H above the street, H = lo .. Hc falling with the true
+      // drop below the cap. So it lies in front of the street and of anything painted on it (lo;
+      // decals carry polygon offsets worth a few pixels of depth, which grows with distance), and
+      // behind everything outside the opening: the cap stays under the ray's height where, seen
+      // from above, it crosses into the opening, so a parapet, car or pedestrian it passes first is
+      // still in front. Surfaces above the cap keep their true depth, those below it keep their
+      // true order; the window is metres tall where the opening is seen from above, so surfaces
+      // centimetres apart in the trough (sleepers on ballast, a destination display on the cab)
+      // stay apart in the depth buffer instead of fighting over a fraction of a millimetre.
+      float D = length( p0 - cameraPosition );
+      float H0 = min( 0.1 + 0.0065 * D, 0.8 * cameraPosition.y );
+      float lo = min( 0.12, 0.5 * H0 );
+      float Hc = max( H0, min( min( 0.45 * cameraPosition.y, 3.0 ), tEntryH( pi, rd ) - 0.08 ) );
+      if ( vTWorld.y < Hc ) {
+        float H = lo + ( Hc - lo ) * exp( -( Hc - vTWorld.y ) / 5.0 );
+        vec3 pd = cameraPosition + rd * ( ( H - cameraPosition.y ) / rd.y );
+        vec4 cl = uTProj * viewMatrix * vec4( pd, 1.0 );
+        fd = clamp( 0.5 * cl.z / cl.w + 0.5, 0.0, 1.0 );
+      }
+    }
   }
   gl_FragDepth = fd;
 }
@@ -322,9 +346,16 @@ float tV( vec2 p ) {
   vec4 mvQ = modelViewMatrix * vec4( aOther, 1.0 );
   // gone by 450 m (transit/index.js stops drawing a line's wires past 460 m)
   vFar = 1.0 - smoothstep( 360.0, 450.0, length( mvPosition.xyz ) );
-  // contact wire / messenger keep at least ~45 % coverage; droppers (thin) fade out by 140 m
-  vFloor = aWire.y > 0.004 ? 0.45 : 0.25;
-  if ( aWire.y < 0.004 ) vFar *= 1.0 - smoothstep( 90.0, 140.0, length( mvPosition.xyz ) );
+  // contact wire / messenger keep a coverage floor: light close up (a near wire across the sky must
+  // not read as a cable), firmer from ~20 m out where the wire is far thinner than a pixel and would
+  // otherwise vanish against a pale facade, leaving a raised pantograph touching nothing; the
+  // contact wire (the one the pantograph presses) firmest and a little wider there (a 1.4 px line
+  // at 45 m was lost against a stone front). Droppers (thin) fade out by 140 m.
+  float dEye = length( mvPosition.xyz );
+  float mid = smoothstep( 12.0, 32.0, dEye ) * ( 1.0 - 0.6 * smoothstep( 140.0, 320.0, dEye ) );
+  vFloor = aWire.y > 0.006 ? 0.45 + 0.45 * mid : aWire.y > 0.004 ? 0.45 + 0.2 * mid : 0.25;
+  float minPx = uMinPx * ( aWire.y > 0.006 ? 1.0 + 0.6 * mid : aWire.y > 0.004 ? 1.0 + 0.15 * mid : 1.0 );
+  if ( aWire.y < 0.004 ) vFar *= 1.0 - smoothstep( 90.0, 140.0, dEye );
   // clip the segment against a plane just in front of the camera before expanding it in screen
   // space (an end behind the eye would project mirrored and blow the ribbon up to the whole view)
   const float T_NEAR = -0.15;
@@ -341,7 +372,7 @@ float tV( vec2 p ) {
   // (drawn at 0.8 of the true width: a dark ribbon against a bright sky reads heavier than a real
   // wire, which catches the light along its top)
   float radPx = 0.8 * aWire.y * projectionMatrix[1][1] * uRes.y * 0.5 / max( cp.w, 0.01 );
-  float px = max( radPx, uMinPx );
+  float px = max( radPx, minPx );
   vCov = clamp( radPx / px, 0.0, 1.0 );
   // the quad reaches a pixel past the core; the fragment fades that pixel out
   float hw = px + 1.0;
