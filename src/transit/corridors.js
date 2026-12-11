@@ -602,7 +602,11 @@ function layoutLineBed(corr, opts = {}) {
   // rails: set in the ballast on the beds, flush with the road across the junction boxes
   const bedW = (s) => {
     let w = 0;
-    for (const [a, b] of beds) if (s > a - 1.6 && s < b + 1.6) w = Math.max(w, smoothstep(a - 1.5, a + 1.0, s) * (1 - smoothstep(b - 1.0, b + 1.5, s)));
+    // (indexed: per tram per obstacle per step, so no iterator / destructuring garbage)
+    for (let i = 0; i < beds.length; i++) {
+      const a = beds[i][0], b = beds[i][1];
+      if (s > a - 1.6 && s < b + 1.6) w = Math.max(w, smoothstep(a - 1.5, a + 1.0, s) * (1 - smoothstep(b - 1.0, b + 1.5, s)));
+    }
     return w;
   };
   const ramp = sMouth != null ? railProfile(sMouth, sTop, yBed) : null;

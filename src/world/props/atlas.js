@@ -330,10 +330,15 @@ export async function createAtlas(streets, stations, anisotropy = 8) {
   texture.minFilter = THREE.LinearMipmapLinearFilter;
   texture.magFilter = THREE.LinearFilter;
   texture.needsUpdate = true;
+  // [perf] the atlas is drawn once: after its upload the canvas backing store (W x H x 4 bytes of
+  // RAM, more than 50 MB) is only dead weight, so it is shrunk to a pixel (nothing re-uploads it)
+  texture.onUpdate = () => {
+    texture.onUpdate = null;
+    canvas.width = canvas.height = 1;
+  };
 
   return {
     texture,
-    canvas,
     has: (key) => rects.has(key),
     rect: (key) => rects.get(key) || rects.get('back'),
     dispose() {
