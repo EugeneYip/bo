@@ -4,7 +4,7 @@ import { GROUP, groups } from '../../core/physics.js';
 import { makeFootprints, sightlineCap } from './lots.js';
 import { planBuilding, linkNeighbors, emitBuilding, colliders, capHeight } from './generate.js';
 import { FacadeBuffer, WindowBuffer, SignBuffer, ProxyBuffer, mat } from './geo.js';
-import { makeArraysAsync, LAYER as L, isBrick } from './textures.js';
+import { makeArraysAsync, prefetchArrays, LAYER as L, isBrick } from './textures.js';
 import { createSignAtlas } from './signs.js';
 import { createShared, createFacadeMaterial, createLod1DepthMaterial, createWindowMaterial, createSignMaterial } from './materials.js';
 
@@ -28,6 +28,16 @@ const FINE_DIST = { low: 0, medium: 60, high: 72, ultra: 150 };
 // elsewhere the shadow proxies and the analytic window-reveal shadow carry the look
 const NEAR_CAST_DIST = { low: 0, medium: 0, high: 0, ultra: 12 };
 
+// facade array sizes per quality tier (photo layers, procedural layers)
+const arraySizes = (tier) => (tier === 'low' ? { photo: 512, proc: 256 } : { photo: 1024, proc: 512 });
+
+/** [perf] Start the facade-array workers at the start of boot (main.js); createBuildings picks them up. */
+export function prefetchBuildingTextures(ctx) {
+  const sz = arraySizes(ctx.quality.settings.name || 'high');
+  prefetchArrays('photo', sz.photo);
+  prefetchArrays('proc', sz.proc);
+}
+
 export async function createBuildings(ctx, onProgress = () => {}) {
   const q = ctx.quality.settings;
   const scene = ctx.engine.scene;
@@ -36,8 +46,9 @@ export async function createBuildings(ctx, onProgress = () => {}) {
 
   // --- textures (start async loads first) ---
   // [perf] both arrays are generated on worker threads (textures.js makeArraysAsync)
-  const photoP = makeArraysAsync('photo', tier === 'low' ? 512 : 1024, q.anisotropy || 4);
-  const procP = makeArraysAsync('proc', tier === 'low' ? 256 : 512, q.anisotropy || 4);
+  const sz = arraySizes(tier);
+  const photoP = makeArraysAsync('photo', sz.photo, q.anisotropy || 4);
+  const procP = makeArraysAsync('proc', sz.proc, q.anisotropy || 4);
   const atlas = createSignAtlas(tier === 'low' ? 1024 : 2048, q.anisotropy || 4);
   onProgress(0.1);
 

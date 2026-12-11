@@ -22,7 +22,7 @@ import { createWeather } from './world/weather.js';
 import { buildWorld } from './world/world.js';
 // --- [/layout] ---
 // --- [buildings] imports ---
-import { createBuildings } from './world/buildings/index.js';
+import { createBuildings, prefetchBuildingTextures } from './world/buildings/index.js';
 // --- [/buildings] ---
 // --- [landmarks] imports ---
 import { buildLandmarks } from './world/landmarks/index.js';
@@ -78,6 +78,7 @@ async function boot() {
   ctx.ui = createUI(ctx);
   // --- [/ui] ---
   progress(0.02, 'Starting physics');
+  prefetchBuildingTextures(ctx); // [perf] facade arrays start on worker threads now, ready by the buildings step
 
   ctx.physics = await initPhysics();
   ctx.engine.physicsStep = () => ctx.physics.world.step();

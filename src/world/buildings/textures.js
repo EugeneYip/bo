@@ -377,23 +377,15 @@ export function makeProcArrays(size = 512, anisotropy = 8) {
   return arrayTextures(procArrayData(size), anisotropy);
 }
 
-/**
- * [perf] The facade arrays generated on a worker thread while the main thread plans the buildings
- * (procedural layers 0.8-1.7 s and photo-layer processing 0.6-1.2 s of main-thread load time).
- * The same functions run there, so the bytes are the same; when workers are unavailable or fail,
- * the arrays are made here as before.
- *   kind 'proc' -> makeProcArrays(size), 'photo' -> loadPhotoArrays(size)
- */
-export function makeArraysAsync(kind, size, anisotropy = 8) {
-  const local = () => (kind === 'photo' ? loadPhotoArrays(size, anisotropy) : makeProcArrays(size, anisotropy));
-  return new Promise((resolve, reject) => {
+/** The array data of `kind` made on a worker thread; resolves null when workers are unavailable or fail. */
+function workerArrayData(kind, size) {
+  return new Promise((resolve) => {
     let w = null, done = false;
     const finish = (data) => {
       if (done) return;
       done = true;
       w?.terminate();
-      if (data) resolve(arrayTextures(data, anisotropy));
-      else Promise.resolve().then(local).then(resolve, reject);
+      resolve(data || null);
     };
     if (typeof Worker === 'undefined' || (kind === 'photo' && typeof OffscreenCanvas === 'undefined')) return finish(null);
     try {
@@ -409,4 +401,32 @@ export function makeArraysAsync(kind, size, anisotropy = 8) {
     // the worker resolves URLs against its own script: hand it an absolute texture base
     w.postMessage({ kind, size, base: kind === 'photo' ? new URL(BASE, location.href).href : null });
   });
+}
+
+// [perf] start-up: worker runs started early in boot (prefetchArrays), by `${kind}:${size}`
+const prefetched = new Map();
+
+/**
+ * [perf] Start making the array data of `kind` at `size` on a worker thread now (main.js calls this
+ * at the start of boot through prefetchBuildingTextures), so it is ready when createBuildings asks
+ * for it instead of being waited for there (2.5-6.5 s with nothing else to do, measured).
+ */
+export function prefetchArrays(kind, size) {
+  const key = `${kind}:${size}`;
+  if (!prefetched.has(key)) prefetched.set(key, workerArrayData(kind, size));
+}
+
+/**
+ * [perf] The facade arrays generated on a worker thread while the main thread plans the buildings
+ * (procedural layers 0.8-1.7 s and photo-layer processing 0.6-1.2 s of main-thread load time), or
+ * earlier when prefetchArrays started them. The same functions run there, so the bytes are the
+ * same; when workers are unavailable or fail, the arrays are made here as before.
+ *   kind 'proc' -> makeProcArrays(size), 'photo' -> loadPhotoArrays(size)
+ */
+export function makeArraysAsync(kind, size, anisotropy = 8) {
+  const key = `${kind}:${size}`;
+  const data = prefetched.get(key) || workerArrayData(kind, size);
+  // a run for another size (quality changed since boot) is not needed any more
+  for (const k of [...prefetched.keys()]) if (k.startsWith(kind + ':')) prefetched.delete(k);
+  return data.then((d) => (d ? arrayTextures(d, anisotropy) : kind === 'photo' ? loadPhotoArrays(size, anisotropy) : makeProcArrays(size, anisotropy)));
 }

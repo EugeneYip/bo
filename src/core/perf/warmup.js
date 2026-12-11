@@ -18,6 +18,9 @@ import * as THREE from 'three';
 //      shadow-depth variants (MeshDepthMaterial clones for alpha-tested / instanced / batched
 //      casters, custom depth materials), uploads all geometry, and fills the shadow maps once.
 //      Visibility and culling flags are restored immediately; nothing reaches the screen.
+// Pass 1 only starts the compiles: with KHR_parallel_shader_compile the driver links them while
+// pass 2 uploads (without it, the programs are created there and linked as the GPU process gets to
+// them, as before).
 
 // yield to the browser (loading screen animates); setTimeout fallback: rAF never fires in a background tab
 const nextFrame = () => new Promise((r) => {
@@ -151,7 +154,7 @@ export function createWarmer(ctx) {
     }
   }
 
-  const stats = { ms: 0, programsBefore: 0, programsAfter: 0, texturesUploaded: 0, compileMs: 0, uploadMs: 0, renderMs: 0 };
+  const stats = { ms: 0, programsBefore: 0, programsAfter: 0, texturesUploaded: 0, compileMs: 0, uploadMs: 0, linkWaitMs: 0, forceMs: 0, renderMs: 0 };
 
   return {
     stats,
@@ -170,14 +173,19 @@ export function createWarmer(ctx) {
       if (!eng.scene.environment) ctx.sky?.update?.(0);
       eng.systems.find((s) => s.name === 'landmarks')?.lib?.update?.(ctx.sky?.nightFactor ?? 0);
       let t = performance.now();
-      await compile(eng.scene);
+      // only started here: with KHR_parallel_shader_compile the driver links the programs while the
+      // textures upload (one after the other before: up to the whole compile wait added to the load)
+      const mainP = compile(eng.scene);
       stats.compileMs = Math.round(performance.now() - t);
-      onProgress?.(0.4);
+      onProgress?.(0.1);
       t = performance.now();
       // 50 ms slices: the loading screen only redraws its progress bar, and every yield waits for a
       // frame (12 ms slices left ~0.7 s of the upload idle on a loaded machine, measured)
-      stats.texturesUploaded = await upload(eng.scene, 50, (p) => onProgress?.(0.4 + p * 0.3));
+      stats.texturesUploaded = await upload(eng.scene, 50, (p) => onProgress?.(0.1 + p * 0.6));
       stats.uploadMs = Math.round(performance.now() - t);
+      t = performance.now();
+      await mainP;
+      stats.linkWaitMs = Math.round(performance.now() - t);
       onProgress?.(0.7);
       await nextFrame();
       t = performance.now();
@@ -204,6 +212,7 @@ export function createWarmer(ctx) {
         for (const g of geos) g.dispose();
         mat.dispose();
       }
+      stats.forceMs = Math.round(performance.now() - t);
       // one real frame through the post-processing chain (composer passes, bloom, AA, water SSR):
       // ~20 more programs that would otherwise compile on the first visible frame
       const drawEmpty = renderer.wfbDrawEmpty;
