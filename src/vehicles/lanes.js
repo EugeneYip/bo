@@ -162,11 +162,11 @@ export class LaneNet {
     // [perf] the answer depends only on the cell range (the grid never changes): filtered queries (a
     // populate makes hundreds around one place) are kept per `only` set, a bounded number of ranges
     let memo = null, mk = 0;
-    if (only !== null && c1 - c0 < 8 && d1 - d0 < 8) {
+    if (only !== null && c0 >= -2048 && c1 < 2048 && d0 >= -2048 && d1 < 2048 && c1 - c0 < 8 && d1 - d0 < 8) {
       const byOnly = this._nearMemo || (this._nearMemo = new WeakMap());
       memo = byOnly.get(only);
       if (!memo) byOnly.set(only, (memo = new Map()));
-      mk = ((c0 + 32768) * 65536 + d0 + 32768) * 64 + (c1 - c0) * 8 + (d1 - d0);
+      mk = ((c0 + 2048) * 4096 + d0 + 2048) * 64 + (c1 - c0) * 8 + (d1 - d0); // (a small integer: no boxing)
       const hit = memo.get(mk);
       if (hit) {
         for (let k = 0; k < hit.length; k++) out.push(hit[k]);

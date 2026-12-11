@@ -1588,9 +1588,16 @@ const LITTER = ['#c8641e', '#c08a2a', '#d9a52a', '#7a4a26', '#a8763a', '#b05a22'
     const near = tier === 'low' ? 32 : tier === 'medium' ? 45 : tier === 'ultra' ? 85 : 58;
     const mid = tier === 'low' ? 90 : tier === 'medium' ? 130 : tier === 'ultra' ? 240 : 170;
     const far = s2.drawDistance;
+    // [perf] squared distances pick the band (no Math.hypot per tree: it allocates and is slow);
+    // within a hair of a band edge, where rounding could differ, the original Math.hypot decides
+    const n2 = near * near, m2 = mid * mid, f2 = far * far;
     for (const t of trees) {
-      const d = Math.hypot(t.x - cp.x, t.z - cp.z);
-      const lod = d < near ? 0 : d < mid ? 1 : d < far ? 2 : 3;
+      const dx = t.x - cp.x, dz = t.z - cp.z, q = dx * dx + dz * dz;
+      let lod;
+      if (Math.abs(q - n2) <= n2 * 1e-9 || Math.abs(q - m2) <= m2 * 1e-9 || Math.abs(q - f2) <= f2 * 1e-9) {
+        const d = Math.hypot(dx, dz);
+        lod = d < near ? 0 : d < mid ? 1 : d < far ? 2 : 3;
+      } else lod = q < n2 ? 0 : q < m2 ? 1 : q < f2 ? 2 : 3;
       if (lod === t.lod) continue;
       if (lod === 3) {
         barkMesh.setVisibleAt(t.bi, false);
