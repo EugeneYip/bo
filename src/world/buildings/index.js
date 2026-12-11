@@ -4,7 +4,7 @@ import { GROUP, groups } from '../../core/physics.js';
 import { makeFootprints, sightlineCap } from './lots.js';
 import { planBuilding, linkNeighbors, emitBuilding, colliders, capHeight } from './generate.js';
 import { FacadeBuffer, WindowBuffer, SignBuffer, ProxyBuffer, mat } from './geo.js';
-import { loadPhotoArrays, makeProcArrays, LAYER as L, isBrick } from './textures.js';
+import { makeArraysAsync, LAYER as L, isBrick } from './textures.js';
 import { createSignAtlas } from './signs.js';
 import { createShared, createFacadeMaterial, createLod1DepthMaterial, createWindowMaterial, createSignMaterial } from './materials.js';
 
@@ -35,8 +35,9 @@ export async function createBuildings(ctx, onProgress = () => {}) {
   const t0 = performance.now();
 
   // --- textures (start async loads first) ---
-  const photoP = loadPhotoArrays(tier === 'low' ? 512 : 1024, q.anisotropy || 4);
-  const proc = makeProcArrays(tier === 'low' ? 256 : 512, q.anisotropy || 4);
+  // [perf] both arrays are generated on worker threads (textures.js makeArraysAsync)
+  const photoP = makeArraysAsync('photo', tier === 'low' ? 512 : 1024, q.anisotropy || 4);
+  const procP = makeArraysAsync('proc', tier === 'low' ? 256 : 512, q.anisotropy || 4);
   const atlas = createSignAtlas(tier === 'low' ? 1024 : 2048, q.anisotropy || 4);
   onProgress(0.1);
 
@@ -100,6 +101,7 @@ export async function createBuildings(ctx, onProgress = () => {}) {
 
   // --- materials ---
   const photo = await photoP;
+  const proc = await procP;
   tm.photo = Math.round(performance.now() - t0);
   onProgress(0.4);
   const arrays = { photo, proc };

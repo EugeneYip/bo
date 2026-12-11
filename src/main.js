@@ -9,6 +9,7 @@ import { createCameraRig } from './core/camera.js';
 import { SPAWN } from './world/mapdata.js';
 import { createWarmer } from './core/perf/warmup.js';
 import { createAdaptive } from './core/perf/adaptive.js';
+import { releaseStaticTextures } from './core/perf/texrelease.js';
 // --- [atmosphere] imports ---
 import { createSky } from './render/sky.js';
 import { createPost } from './render/post.js';
@@ -174,6 +175,8 @@ async function boot() {
   ctx.weather?.prepareMaterials?.(); // wet-surface shader patch now, so rain onset never recompiles the city
   const warm = params.has('warm') || (!params.has('nowarm') && !params.has('paused'));
   if (warm) ctx.perf.warmStats = await ctx.perf.warmer.run((p) => progress(0.97 + p * 0.03, 'Warming up the city'));
+  // static generated textures drop their CPU pixel copies once uploaded (perf/texrelease.js)
+  ctx.perf.texFreedMB = Math.round(releaseStaticTextures(ctx) / 1048576);
   // --- [/perf] ---
 
   if (params.has('paused')) {

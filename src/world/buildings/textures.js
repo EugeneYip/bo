@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { releaseAfterUpload } from '../../core/perf/texrelease.js';
 import { hash2 } from '../../core/rng.js';
 
 // Facade texture arrays.
@@ -59,7 +60,8 @@ async function loadImage(url) {
 }
 
 function pixels(img, size) {
-  const c = document.createElement('canvas');
+  // (an OffscreenCanvas on procworker.js's thread: the same CPU-backed 2D canvas)
+  const c = typeof document !== 'undefined' ? document.createElement('canvas') : new OffscreenCanvas(size, size);
   c.width = c.height = size;
   const g = c.getContext('2d', { willReadFrequently: true });
   // draw flipped so that row 0 = bottom of the image (GL texture convention)
@@ -79,17 +81,18 @@ function makeArray(data, size, layers, srgb) {
   t.generateMipmaps = true;
   t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
   t.needsUpdate = true;
-  return t;
+  // [perf] static layers: the Uint8Array copy (28 MB per photo array) is freed after the upload
+  return releaseAfterUpload(t);
 }
 
-/** Load the four scanned PBR sets into texture arrays (size 1024 or 512). */
-export async function loadPhotoArrays(size = 1024, anisotropy = 8) {
+/** The scanned layers' pixels { A, B } (also run by procworker.js, with an absolute `base`). */
+export async function photoArrayData(size = 1024, base = BASE) {
   const layerBytes = size * size * 4;
   const A = new Uint8Array(layerBytes * PHOTO.length);
   const B = new Uint8Array(layerBytes * PHOTO.length);
   await Promise.all(
     PHOTO.map(async (L, li) => {
-      const [diff, nor, arm] = await Promise.all(['diff', 'nor_gl', 'arm'].map((m) => loadImage(`${BASE}${L.id}/${L.id}_${m}.webp`)));
+      const [diff, nor, arm] = await Promise.all(['diff', 'nor_gl', 'arm'].map((m) => loadImage(`${base}${L.id}/${L.id}_${m}.webp`)));
       const d = pixels(diff, size), n = pixels(nor, size), r = pixels(arm, size);
       const o = li * layerBytes;
       // luminance statistics for normalization
@@ -128,10 +131,12 @@ export async function loadPhotoArrays(size = 1024, anisotropy = 8) {
       arm.close?.();
     }),
   );
-  const tA = makeArray(A, size, PHOTO.length, true);
-  const tB = makeArray(B, size, PHOTO.length, false);
-  tA.anisotropy = tB.anisotropy = anisotropy;
-  return { A: tA, B: tB };
+  return { A, B, S: size, nLayers: PHOTO.length };
+}
+
+/** Load the four scanned PBR sets into texture arrays (size 1024 or 512). */
+export async function loadPhotoArrays(size = 1024, anisotropy = 8) {
+  return arrayTextures(await photoArrayData(size), anisotropy);
 }
 
 // ------------------------------------------------------------------------------------------------
@@ -314,7 +319,8 @@ const GEN = {
   },
 };
 
-export function makeProcArrays(size = 512, anisotropy = 8) {
+/** The procedural layers' pixels: { A, B, S, nLayers } (pure, also run by procworker.js). */
+export function procArrayData(size = 512) {
   const S = size;
   const nLayers = 16 - PHOTO_LAYERS + 1;
   const layerBytes = S * S * 4;
@@ -357,8 +363,50 @@ export function makeProcArrays(size = 512, anisotropy = 8) {
       }
     }
   }
+  return { A, B, S, nLayers };
+}
+
+function arrayTextures({ A, B, S, nLayers }, anisotropy) {
   const tA = makeArray(A, S, nLayers, true);
   const tB = makeArray(B, S, nLayers, false);
   tA.anisotropy = tB.anisotropy = anisotropy;
   return { A: tA, B: tB };
+}
+
+export function makeProcArrays(size = 512, anisotropy = 8) {
+  return arrayTextures(procArrayData(size), anisotropy);
+}
+
+/**
+ * [perf] The facade arrays generated on a worker thread while the main thread plans the buildings
+ * (procedural layers 0.8-1.7 s and photo-layer processing 0.6-1.2 s of main-thread load time).
+ * The same functions run there, so the bytes are the same; when workers are unavailable or fail,
+ * the arrays are made here as before.
+ *   kind 'proc' -> makeProcArrays(size), 'photo' -> loadPhotoArrays(size)
+ */
+export function makeArraysAsync(kind, size, anisotropy = 8) {
+  const local = () => (kind === 'photo' ? loadPhotoArrays(size, anisotropy) : makeProcArrays(size, anisotropy));
+  return new Promise((resolve, reject) => {
+    let w = null, done = false;
+    const finish = (data) => {
+      if (done) return;
+      done = true;
+      w?.terminate();
+      if (data) resolve(arrayTextures(data, anisotropy));
+      else Promise.resolve().then(local).then(resolve, reject);
+    };
+    if (typeof Worker === 'undefined' || (kind === 'photo' && typeof OffscreenCanvas === 'undefined')) return finish(null);
+    try {
+      w = new Worker(new URL('./procworker.js', import.meta.url), { type: 'module' });
+    } catch {
+      return finish(null);
+    }
+    w.onmessage = (e) => finish(e.data && e.data.A ? e.data : null);
+    w.onerror = (e) => {
+      e.preventDefault?.();
+      finish(null);
+    };
+    // the worker resolves URLs against its own script: hand it an absolute texture base
+    w.postMessage({ kind, size, base: kind === 'photo' ? new URL(BASE, location.href).href : null });
+  });
 }

@@ -174,7 +174,9 @@ export function createWarmer(ctx) {
       stats.compileMs = Math.round(performance.now() - t);
       onProgress?.(0.4);
       t = performance.now();
-      stats.texturesUploaded = await upload(eng.scene, 12, (p) => onProgress?.(0.4 + p * 0.3));
+      // 50 ms slices: the loading screen only redraws its progress bar, and every yield waits for a
+      // frame (12 ms slices left ~0.7 s of the upload idle on a loaded machine, measured)
+      stats.texturesUploaded = await upload(eng.scene, 50, (p) => onProgress?.(0.4 + p * 0.3));
       stats.uploadMs = Math.round(performance.now() - t);
       onProgress?.(0.7);
       await nextFrame();

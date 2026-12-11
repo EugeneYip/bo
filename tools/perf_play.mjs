@@ -9,6 +9,8 @@
 //                            [--allocmode old]  allocation sampling without objects that die young
 //                            [--drive <sec>]  drive phase length (route re-driven back and forth)
 //                            [--route west]  drive Kenmore -> BU -> Packard's Corner -> Allston instead
+//                            [--tracegc]  V8 trace: every full GC (pause, phases, heap, reason) and the
+//                                         CPU share of long main-thread tasks (the CPU profile is unreliable then)
 // Takes a machine-wide headless-browser slot (tools/slots.mjs) for the whole session.
 // By default draw calls are no-ops (see NODRAW below): this machine's GPU is CPU SwiftShader shared
 // with other agents, so real rasterisation makes frames take seconds and buries the main-thread work.
@@ -191,7 +193,7 @@ try {
   loadOk = false;
 }
 const loadMs = Date.now() - tLoad;
-const boot = await page.evaluate(() => ({ ready: !!window.__game?.ready, errors: window.__game?.errors || [], stats: window.__game?.stats?.() }));
+const boot = await page.evaluate(() => ({ ready: !!window.__game?.ready, errors: window.__game?.errors || [], stats: window.__game?.stats?.(), warm: window.__game?.ctx?.perf?.warmStats || null, texFreedMB: window.__game?.ctx?.perf?.texFreedMB ?? null }));
 log(`ready=${boot.ready} in ${loadMs} ms`, JSON.stringify(boot.stats));
 if (!loadOk || !boot.ready) {
   fs.writeFileSync(path.join(out, 'perf_report.json'), JSON.stringify({ url, loadMs, boot, pageErrors, consoleErrors }, null, 2));
@@ -651,8 +653,40 @@ async function allocStop() {
   allocProfile = profile;
 }
 
+// ------------------------------------------------------------------ GC trace (--tracegc)
+// V8's per-collection record (pause, reason, phase times, heap sizes) from the trace category
+// disabled-by-default-v8.gc; a user-timing mark maps trace time to performance.now()
+// Long main-thread tasks (toplevel RunTask >= 40 ms) are kept with their wall and thread-CPU time:
+// a task whose CPU time is far below its wall time was descheduled (machine contention), not busy.
+const gcRecs = [], gcCal = [], longRuns = [];
+async function gcTraceStart() {
+  if (!args.tracegc) return;
+  cdp.on('Tracing.dataCollected', (e) => {
+    for (const ev of e.value) {
+      if (ev.ph === 'X' && ev.dur >= 40000 && ev.cat === 'toplevel' && /RunTask/.test(ev.name)) longRuns.push({ ts: ev.ts, pid: ev.pid, tid: ev.tid, dur: ev.dur / 1000, tdur: ev.tdur != null ? ev.tdur / 1000 : null });
+      else if (ev.name === 'V8.GCTraceGCNVP') {
+        try {
+          gcRecs.push({ ts: ev.ts, ...JSON.parse(ev.args.value) });
+        } catch {
+          /* malformed record */
+        }
+      } else if (ev.name === 'wfb-gc-cal' && ev.args?.data?.startTime != null) gcCal.push({ ts: ev.ts, t: ev.args.data.startTime, pid: ev.pid, tid: ev.tid });
+    }
+  });
+  await cdp.send('Tracing.start', { traceConfig: { includedCategories: ['disabled-by-default-v8.gc', 'blink.user_timing', 'toplevel'], excludedCategories: ['*'] }, transferMode: 'ReportEvents' });
+  await page.evaluate(() => performance.mark('wfb-gc-cal'));
+}
+async function gcTraceStop() {
+  if (!args.tracegc) return;
+  await page.evaluate(() => performance.mark('wfb-gc-cal'));
+  const done = new Promise((r) => cdp.once('Tracing.tracingComplete', r));
+  await cdp.send('Tracing.end');
+  await Promise.race([done, sleep(30)]);
+}
+
 // ------------------------------------------------------------------ the session
 await sleep(3); // let the first frames settle after ready
+await gcTraceStart();
 await allocStart();
 const allocT0 = Date.now();
 let mk = await profStart();
@@ -732,6 +766,7 @@ if (PHASES.includes('drive') || PHASES.includes('tab')) {
 await setPhase('end');
 await sleep(1);
 await allocStop();
+await gcTraceStop();
 const allocSeconds = (Date.now() - allocT0) / 1000;
 
 // ------------------------------------------------------------------ collect
@@ -1132,6 +1167,7 @@ const report = {
   viewport: [W, H],
   loadMs,
   bootStats: boot.stats,
+  loadEnd: { warm: boot.warm, texFreedMB: boot.texFreedMB },
   medianFrameMs: r1(medDt),
   medianTickMs: r1(medTick),
   frameTime: {
@@ -1168,6 +1204,21 @@ const report = {
   bigUploadSites,
   materialVariants: data.variants,
   heap: { minMB: Math.min(...heap), maxMB: Math.max(...heap), gcDropsOver8MB: gcDrops },
+  gcTrace: args.tracegc ? gcRecs.filter((g) => g.gc !== 's' || g.pause >= 10).map((g) => {
+    const t = gcCal.length ? gcCal[0].t + (g.ts - gcCal[0].ts) / 1000 : 0;
+    const k = (x) => r1(x || 0);
+    return {
+      at: r1((t - tStart) / 1000), phase: phaseAt(t), gc: g.gc, pauseMs: k(g.pause), reason: g.reason, collector: g.collector_reason, incremental: !!g.is_incremental, reduceMemory: !!g.reduce_memory,
+      heapMB: [k(g.start_object_size / 1048576), k(g.end_object_size / 1048576)], limitMB: k(g.old_gen_allocation_limit / 1048576), promotedMB: k(g.promoted / 1048576),
+      nvp: g.gc === 's' ? undefined : Object.fromEntries(Object.entries(g).filter(([kk, v]) => typeof v === 'number' && v >= 0.5 && /^(mark|clear|evacuate|finish|sweep|incremental|heap\.|epilogue|prologue|complete)/.test(kk)).map(([kk, v]) => [kk, k(v)])),
+      parts: g.gc === 's' ? { scavenge: k(g.scavenge) } : { mark: k(g.mark), markFinishIncr: k(g['mark.finish_incremental']), ephemeron: k(g['mark.ephemeron.marking']), embedder: k(g['mark.embedder_tracing']), clear: k(g.clear), evacuate: k(g.evacuate), evacCopy: k(g['evacuate.copy']), updPtrs: k(g['evacuate.update_pointers']), sweep: k(g.sweep), finish: k(g.finish), incrementalSteps: k(g['incremental.steps_took'] ?? g.incremental) },
+    };
+  }) : undefined,
+  // main-thread tasks >= 40 ms during play with their CPU share (--tracegc)
+  longRunTasks: args.tracegc && gcCal.length ? longRuns.filter((r) => r.pid === gcCal[0].pid && r.tid === gcCal[0].tid).map((r) => {
+    const t = gcCal[0].t + (r.ts - gcCal[0].ts) / 1000;
+    return { at: r1((t - tStart) / 1000), phase: phaseAt(t), wallMs: r1(r.dur), cpuMs: r.tdur == null ? null : r1(r.tdur), cpuShare: r.tdur == null ? null : +(r.tdur / r.dur).toFixed(2) };
+  }) : undefined,
   longTasks: { count: data.longtasks.length, over100: data.longtasks.filter((l) => l[1] > 100).length, over250: data.longtasks.filter((l) => l[1] > 250).length },
   driverResets: data.resets,
   profiles: profIndex.map((p) => ({ label: p.label, gc: p.gc, samples: p.p.samples.length, calibrated: p.calibrated, calibSpreadMs: p.calibSpread && r1(p.calibSpread) })),
@@ -1192,6 +1243,7 @@ const L = [];
 const ft = report.frameTime, tt = report.tickTime;
 L.push(`Wicked Fast perf soak  ${new Date().toISOString()}  ${url}`);
 L.push(`viewport ${W}x${H}  load ${loadMs} ms  quality ${boot.stats?.quality}  boot programs=${boot.stats?.programs} textures=${boot.stats?.textures}`);
+if (boot.warm) L.push(`load-end: warm-up ${boot.warm.ms} ms (compile ${boot.warm.compileMs}, upload ${boot.warm.uploadMs}, render ${boot.warm.renderMs}); texture CPU copies freed at ready ${boot.texFreedMB ?? '-'} MB`);
 L.push(`rAF frame ms   all:    p50 ${ft.all.p50}  p95 ${ft.all.p95}  p99 ${ft.all.p99}  max ${ft.all.max}  (n=${ft.all.frames})`);
 L.push(`               steady: p50 ${ft.steady.p50}  p95 ${ft.steady.p95}  p99 ${ft.steady.p99}  max ${ft.steady.max}  (n=${ft.steady.frames})`);
 L.push(`  frames >50/100/250 ms (abs, all):        ${ft.all.over50} / ${ft.all.over100} / ${ft.all.over250}`);
@@ -1203,6 +1255,14 @@ if (tabReturn) L.push(`tab return: max dt ${tabReturn.maxDt} ms, max tick ${tabR
 L.push(`pending after load: ${data.pending.materialsWithoutProgram}/${data.pending.materials} materials without a program, ${data.pending.texturesNotUploaded}/${data.pending.textures} textures not uploaded (${data.pending.notUploadedMB} MB), ${data.pending.pointLights} point/spot lights`);
 L.push(`scene: ${data.pending.objects} objects, ${data.pending.meshes} meshes; physics: ${JSON.stringify(data.pending.physics)}`);
 L.push(`programs compiled during play: ${report.newProgramsAfterStart.map((p) => `${p.at}s ${p.name}`).join(', ')}`);
+if (report.gcTrace) {
+  const major = report.gcTrace.filter((g) => g.gc !== 's');
+  L.push(`full GCs during the session (V8 trace): ${major.length}, pauses ${major.map((g) => g.pauseMs).join(', ') || '-'} ms; scavenges >= 10 ms: ${report.gcTrace.length - major.length}`);
+  const lr = report.longRunTasks || [];
+  const starved = lr.filter((r) => r.cpuShare != null && r.cpuShare < 0.7);
+  L.push(`main-thread tasks >= 40 ms (trace): ${lr.length}, ${starved.length} of them with under 70% CPU time (descheduled: machine contention); >= 100 ms: ${lr.filter((r) => r.wallMs >= 100).map((r) => `${r.at}s ${r.wallMs}/${r.cpuMs} ms`).join(', ') || '-'}`);
+  for (const g of report.gcTrace) L.push(`  ${String(g.at).padStart(6)}s ${String(g.phase).padEnd(12)} ${g.gc} pause ${g.pauseMs} ms  ${g.reason}${g.collector ? ' / ' + g.collector : ''}${g.incremental ? ' (incremental)' : ' (atomic)'}  heap ${g.heapMB[0]} -> ${g.heapMB[1]} MB (limit ${g.limitMB})  ${Object.entries(g.parts).filter(([, v]) => v >= 0.5).map(([k, v]) => k + ' ' + v).join(' ')}`);
+}
 L.push(`GC on the main thread (CPU profile): ${report.profiles.map((p) => `${p.label} ${p.gc.ms} ms (${p.gc.msPerSec} ms/s, longest ${p.gc.maxRunMs} ms)`).join('; ')}`);
 L.push(`adaptive resolution changes: ${(report.adaptiveLog || []).map((e) => JSON.stringify(e)).join(' ') || 'none'}`);
 for (const p of report.newProgramsAfterStart) L.push(`  ${p.at}s ${p.name || '(unnamed)'} vs ${p.vs || '-'}: ${(p.diff || []).join(' ')}  used by ${(p.users || []).join(', ') || '?'}`);
