@@ -3,12 +3,16 @@
 // Local +z = south (plaza and pool).
 
 import * as THREE from 'three';
-import { domeProfile } from './kit.js';
+import { domeProfile, openingPath } from './kit.js';
+import { stainedMaterial, windowMaterials } from './glass.js';
 
 export default function build(b) {
   const L = b.lib;
   const lime = L.variant('limestone', 'cs_lime', { color: 0xece4d4, flood: { color: 0xfff2dc, intensity: 0.9, y0: 0, y1: 36, top: 0.4 } });
-  const domeM = L.variant('limestone', 'cs_dome', { color: 0xe8e2d6, flood: { color: 0xf4f6ff, intensity: 1.5, y0: 30, y1: 68, top: 1.0 } });
+  // the dome is smooth dressed limestone (no coursing pattern: a coursed dome reads as an igloo)
+  const domeM = L.define('cs_dome', { color: 0xe7e2d7, rough: 0.72, macro: 0.07, grime: 0.16, soilY: 40, soilH: 2, flood: { color: 0xf4f6ff, intensity: 1.5, y0: 30, y1: 68, top: 1.0 } });
+  windowMaterials(L);
+  stainedMaterial(L, 'cs_rose', 'cs_rose', { lights: [0.5], lightW: 0.92, seed: 91, palette: 'roman' });
   const granite = L.variant('graniteWarm', 'cs_granite', { flood: { color: 0xffe8c8, intensity: 0.8, y0: 0, y1: 40, top: 0.4 } });
 
   // ---------------------------------------------------------------- domed extension
@@ -43,15 +47,38 @@ export default function build(b) {
       const a = (i / 16) * Math.PI * 2;
       b.cyl(0.42, 8.2, lime, { x: EX + Math.sin(a) * 13.7, y0: 30.3, z: EZ + Math.cos(a) * 13.7, seg: 8 });
       const a2 = a + Math.PI / 16;
-      b.box(1.6, 4.6, 0.3, 'winChurch', { x: EX + Math.sin(a2) * 13.25, y0: 32.2, z: EZ + Math.cos(a2) * 13.25, ry: a2, uv: 'keep' });
+      b.at({ x: EX + Math.sin(a2) * 13.22, z: EZ + Math.cos(a2) * 13.22, ry: a2 }, () => {
+        const w = { x: 0, y: 31.8, w: 1.7, h: 5.2, arch: true };
+        b.pane(openingPath(w, true), 'lm_winGlass', { z: 0.0 });
+        const ring = new THREE.Shape();
+        const cy = w.y + w.h - 0.85;
+        ring.absarc(0, cy, 1.1, 0, Math.PI, false);
+        ring.lineTo(-0.85, cy);
+        ring.absarc(0, cy, 0.85, Math.PI, 0, true);
+        ring.lineTo(1.1, cy);
+        b.extrude(ring, 0.14, lime, { z: 0.14 });
+        for (const sd of [-1, 1]) b.box(0.25, w.h - 0.85, 0.14, lime, { x: sd * 0.975, y0: w.y, z: 0.07 });
+        b.box(2.1, 0.16, 0.3, lime, { y0: w.y - 0.16, z: 0.15 });
+      });
     }
   });
   b.cyl(14.2, 1.2, lime, { x: EX, y0: 39, z: EZ, seg: 40 });
   b.lathe(domeProfile(13.6, 15.5, 16, 2.2), domeM, { x: EX, y: 40.2, z: EZ, seg: 48 });
+  // lantern: a colonnaded drum of arched lights, cornice, small dome, gilded ball and finial
   const ly = 40.2 + 15.2;
-  b.cyl(2.4, 4.4, lime, { x: EX, y0: ly, z: EZ, seg: 12 });
-  b.lathe(domeProfile(2.8, 2.6, 8, 0.2), domeM, { x: EX, y: ly + 4.4, z: EZ, seg: 16 });
-  b.cyl(0.08, 3, 'gold', { x: EX, y0: ly + 6.8, z: EZ, seg: 6 });
+  b.cyl(3.4, 1.0, lime, { x: EX, y0: ly - 0.4, z: EZ, seg: 24 });
+  b.cyl(2.3, 6.2, lime, { x: EX, y0: ly + 0.6, z: EZ, seg: 16 });
+  b.inTier('mid', () => {
+    for (let i = 0; i < 8; i++) {
+      const a = (i / 8) * Math.PI * 2, am = a + Math.PI / 8;
+      b.cyl(0.2, 5.6, lime, { x: EX + Math.sin(a) * 2.75, y0: ly + 0.6, z: EZ + Math.cos(a) * 2.75, seg: 8 });
+      b.at({ x: EX + Math.sin(am) * 2.31, z: EZ + Math.cos(am) * 2.31, ry: am }, () => b.pane(openingPath({ x: 0, y: ly + 1.2, w: 1.0, h: 4.0, arch: true }, true), 'glassDark', { z: 0.01 }));
+    }
+  });
+  b.lathe([[3.0, ly + 6.2], [3.25, ly + 6.5], [3.25, ly + 6.85], [2.6, ly + 7.0]], lime, { x: EX, z: EZ, seg: 24 });
+  b.lathe(domeProfile(2.7, 2.6, 8, 0.25), domeM, { x: EX, y: ly + 7.0, z: EZ, seg: 20 });
+  b.sphere(0.45, 'gold', { x: EX, y: ly + 10.0, z: EZ, seg: 12, rings: 8 });
+  b.cyl(0.08, 2.4, 'gold', { x: EX, y0: ly + 10.3, z: EZ, seg: 6 });
 
   // Corinthian portico on the south face of the extension
   b.at({ x: EX, z: EZ + EW / 2 }, () => {
@@ -75,10 +102,17 @@ export default function build(b) {
     });
   }
   b.at({ x: OX, z: OZ + 15 }, () => {
-    b.pane(roseShape(3.2), 'winChurch', { y: 9.5, z: 0.04, uvRect: [0, 0, 0.5, 1] });
-    b.add(new THREE.TorusGeometry(3.3, 0.22, 8, 40), granite, { y: 9.5, z: 0.12 });
-    b.add(new THREE.TorusGeometry(1.2, 0.1, 6, 24), granite, { y: 9.5, z: 0.1, tier: 'mid' });
-    for (let i = 0; i < 12; i++) b.box(0.12, 2.0, 0.12, granite, { y: 9.5 + Math.cos((i / 12) * Math.PI * 2) * 2.2, x: Math.sin((i / 12) * Math.PI * 2) * 2.2, z: 0.1, rz: -(i / 12) * Math.PI * 2, tier: 'mid' });
+    // rose window: stained glass set back behind a stone grille (centre roundel, twelve foiled lights)
+    b.pane(roseShape(3.2), 'cs_rose', { y: 9.5, z: -0.2 });
+    const g = roseShape(3.25);
+    g.holes.push(circlePath(0, 0, 0.85));
+    for (let i = 0; i < 12; i++) {
+      const a = (i / 12) * Math.PI * 2;
+      g.holes.push(circlePath(Math.sin(a) * 2.2, Math.cos(a) * 2.2, 0.62));
+      g.holes.push(circlePath(Math.sin(a + Math.PI / 12) * 1.45, Math.cos(a + Math.PI / 12) * 1.45, 0.24));
+    }
+    b.extrude(g, 0.3, granite, { y: 9.5, z: 0.12, curveSegments: 10 });
+    b.add(new THREE.TorusGeometry(3.35, 0.24, 8, 40), granite, { y: 9.5, z: 0.14 });
     b.quad(3, 4.4, 'door', { y: 2.2, z: 0.04, uvRect: [0, 0, 0.5, 1] });
   });
   // bell tower with pyramid roof
@@ -95,8 +129,25 @@ export default function build(b) {
     }
   });
   b.ring(8, 8, [[0, 0], [0.4, 0.3], [0.4, 0.8], [0, 1]], granite, { x: TX, y: 33, z: TZ });
-  b.hip(8.6, 8.6, 9, 'slate', { x: TX, y0: 34, z: TZ });
-  for (const sx of [-1, 1]) for (const sz of [-1, 1]) b.cyl(0.6, 3, granite, { x: TX + sx * 4, y0: 34, z: TZ + sz * 4, r2: 0.05, seg: 8 });
+  // corbel table under the eaves, a tall stone spire with a gabled lucarne on each face, corner
+  // pinnacles on square shafts and an iron finial
+  b.inTier('mid', () => {
+    for (let k = 0; k < 4; k++) b.at({ x: TX, z: TZ, ry: (k * Math.PI) / 2 }, () => {
+      for (let i = 0; i < 9; i++) b.box(0.3, 0.4, 0.3, granite, { x: -3.6 + i * 0.9, y0: 32.4, z: 4.1 });
+      b.at({ z: 3.4, y: 34.2 }, () => {
+        b.box(2.2, 2.6, 1.6, granite, { y0: 0, z: -0.2 });
+        b.pane(openingPath({ x: 0, y: 0.3, w: 1.0, h: 1.9, arch: true }, true), 'glassDark', { z: 0.61 });
+        b.gable(1.9, 2.5, 1.4, 'slate', { y0: 2.6, z: -0.2, ry: Math.PI / 2 });
+      });
+    });
+  });
+  b.add(new THREE.ConeGeometry(5.6, 16, 4, 1, true), granite, { x: TX, y: 34 + 8, z: TZ, ry: Math.PI / 4 });
+  b.add(new THREE.ConeGeometry(0.5, 1.2, 4), granite, { x: TX, y: 34 + 16.3, z: TZ, ry: Math.PI / 4 });
+  b.cyl(0.07, 2.6, 'iron', { x: TX, y0: 50.8, z: TZ, seg: 6 });
+  for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
+    b.box(1.1, 2.4, 1.1, granite, { x: TX + sx * 3.9, y0: 34, z: TZ + sz * 3.9 });
+    b.add(new THREE.ConeGeometry(0.8, 3.4, 4), granite, { x: TX + sx * 3.9, y: 34 + 2.4 + 1.7, z: TZ + sz * 3.9, ry: Math.PI / 4 });
+  }
 
   // ---------------------------------------------------------------- reflecting pool
   b.box(98, 0.5, 15, 'granite', { y0: 0, z: 22 });
@@ -109,4 +160,10 @@ function roseShape(r) {
   const s = new THREE.Shape();
   s.absarc(0, 0, r, 0, Math.PI * 2, false);
   return s;
+}
+
+function circlePath(x, y, r) {
+  const p = new THREE.Path();
+  p.absarc(x, y, r, 0, Math.PI * 2, true);
+  return p;
 }

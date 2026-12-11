@@ -3,6 +3,7 @@ import { openingPath } from './kit.js';
 import { carvedTextMaps } from './textures.js';
 import { lampPost } from './lamps.js';
 import { sashWindow, windowMaterials } from './glass.js';
+import { hedge, bench, bollard, treePit } from './furniture.js';
 
 // Northeastern University frontage on Huntington Ave: a long four-storey academic block in
 // red-brown brick over a limestone base, with a limestone central pavilion that rises above the
@@ -23,10 +24,11 @@ const FL = [1.35, 5.1, 8.85, 12.6]; // sill heights per storey
 export default function build(b) {
   const L = b.lib;
   const flood = { color: 0xffe6c4, intensity: 0.8, y0: 0, y1: 23, top: 0.3 };
-  const brick = L.variant('brickPale', 'neu_brick', { rgb: [1.62, 1.4, 1.04], grime: 0.18, macro: 0.16 });
+  const brick = L.variant('brickPale', 'neu_brick', { rgb: [1.62, 1.4, 1.04], grime: 0.18, macro: 0.22, courses: 64, courseVar: 0.045 }); // course-by-course tint drift: no visible tile repeat
   L.variant('brickPale', 'neu_brickDark', { rgb: [1.25, 1.02, 0.78], grime: 0.2, macro: 0.16 });
   const lime = L.define('neu_lime', { proc: 'stone', stone: 'neu', scale: 4.8, color: 0xffffff, rough: 0.9, grime: 0.14, soilY: 0, soilH: 2.5, macro: 0.04, blockVar: 0.035, blockHue: 0.012, flood });
-  L.define('neu_pave', { pbr: 'granite_tile_04', scale: 2.6, color: 0xcfcac2, rough: 0.86, macro: 0.15, grime: 0.12 });
+  // brick pavers: a fine pattern, so the few degrees between the facade and the avenue never read as skewed seams
+  L.define('neu_pave', { pbr: 'short_bricks_floor', scale: 2.2, color: 0xc9a48c, rough: 0.9, macro: 0.18, grime: 0.1 });
   L.define('neu_hedge', { pbr: 'leafy_grass', scale: 1.4, color: 0x6f8a5c, rough: 0.95, macro: 0.3 });
   L.define('neu_bronze', { color: 0x3a3127, metal: 0.75, rough: 0.45, macro: 0.08, envBoost: 1.2 });
   L.define('neu_frame', { color: 0x2e2a25, metal: 0.4, rough: 0.5, macro: 0.03 });
@@ -56,7 +58,7 @@ function rows(w, cols, margin) {
 /** Glaze and dress one facade run's openings (storey by storey). */
 function dress(b, holes, lime, near = true) {
   for (const hl of holes) {
-    sashWindow(b, hl, openingPath, { recess: 0.26, cols: hl.st === 3 ? 2 : 3, rows: hl.st === 0 ? 3 : 2, frame: 'neu_frame', fw: 0.07, aoTop: 0.45, tier: near ? 'mid' : 'near' });
+    sashWindow(b, hl, openingPath, { recess: 0.38, cols: hl.st === 3 ? 2 : 3, rows: hl.st === 0 ? 3 : 2, frame: 'neu_frame', fw: 0.07, aoTop: 0.45, tier: near ? 'mid' : 'near' });
     b.inTier('mid', () => {
       b.box(hl.w + 0.3, 0.14, 0.24, 'neu_lime', { x: hl.x, y0: hl.y - 0.14, z: 0.08 }); // sill
       if (hl.st === 0) b.box(hl.w + 0.1, 0.12, 0.06, 'neu_frame', { x: hl.x, y0: hl.y + hl.h * 0.7, z: -0.2 }); // transom
@@ -205,7 +207,19 @@ function pavilion(b, lime) {
       for (const x of slots) {
         for (const y of [1.4 + 2.2, 1.4 + 4.6]) b.box(2.2, 0.75, 0.05, 'neu_bronze', { x, y0: y, z: -0.34 });
       }
-      for (const x of [-6.3, -2.1, 2.1, 6.3]) b.box(0.55, hU - 4.9, 0.3, lime, { x, y0: 0.7, z: 0.15 });
+      for (const x of [-6.3, -2.1, 2.1, 6.3]) {
+        b.box(0.55, hU - 4.9, 0.3, lime, { x, y0: 0.7, z: 0.15 });
+        // moulded base and a block capital with a necking: the fins read as stripped pilasters
+        b.box(0.78, 0.32, 0.42, lime, { x, y0: 0.7, z: 0.21 });
+        b.box(0.7, 0.12, 0.38, lime, { x, y0: hU - 4.55, z: 0.19, tint: 0xe6e0d4 });
+        b.box(0.86, 0.34, 0.48, lime, { x, y0: hU - 4.43, z: 0.24 });
+      }
+      // rusticated quoins up the pavilion corners
+      for (let y = 0.5, i = 0; y < hU - 2.6; y += 0.62, i++) {
+        for (const sd of [-1, 1]) b.box(i % 2 ? 0.7 : 1.05, 0.52, 0.1, lime, { x: sd * (8.6 - (i % 2 ? 0.35 : 0.525)), y0: y, z: 0.05 });
+      }
+      // dentil course under the crowning cornice
+      for (let x = -8.45; x <= 8.45; x += 0.3) b.box(0.15, 0.12, 0.14, lime, { x, y0: hU - 2.29, z: 0.07 });
     });
     b.box(PX * 2 + 0.3, 0.4, 0.35, lime, { y0: 0, z: 0.17 }); // band over the portico
     // attic: carved name on a framed tablet
@@ -247,22 +261,16 @@ function terrace(b, brick, lime) {
     // brick planters on the terrace flanks, hedged
     b.box(3.2, 0.75, 2.6, brick, { x: s * 10.4, y0: TY, z: 8.3 });
     b.box(3.4, 0.1, 2.8, lime, { x: s * 10.4, y0: TY + 0.75, z: 8.3, tier: 'mid' });
-    b.box(2.8, 0.7, 2.2, 'neu_hedge', { x: s * 10.4, y0: TY + 0.8, z: 8.3, tier: 'mid' });
+    hedge(b, s * 10.4, TY + 0.78, 8.3, 2.7, 0.75, 2.1);
     b.solid(3.2, 1.6, 2.6, { x: s * 10.4, y0: 0, z: 8.3 });
     // hedged beds along the wings, granite kerbs
     b.box(18.4, 0.42, 3.0, lime, { x: s * 21.7, y0: 0, z: 5.1 });
-    b.box(18.0, 0.85, 2.6, 'neu_hedge', { x: s * 21.7, y0: 0.4, z: 5.1, tier: 'mid' });
+    hedge(b, s * 21.7, 0.38, 5.1, 17.8, 0.9, 2.5);
     b.solid(18.4, 1.25, 3.0, { x: s * 21.7, y0: 0, z: 5.1 });
-    for (const x of [16, 27]) bench(b, s * x, 7.2);
+    for (const x of [16, 27]) bench(b, s * x, PY, 7.75);
+    for (const x of [13.6, 19.6, 25.4]) bollard(b, s * x, PY, 10.45);
+    treePit(b, s * 31, PY, 8.6, 1.5);
     lampPost(b, s * 12.6, PY, 10.0);
   }
 }
 
-function bench(b, x, z) {
-  b.inTier('mid', () => {
-    b.box(2.2, 0.08, 0.6, 'woodDark', { x, y0: PY + 0.42, z });
-    b.box(2.2, 0.5, 0.08, 'woodDark', { x, y0: PY + 0.5, z: z - 0.3 });
-    for (const sx of [-0.9, 0.9]) b.box(0.08, 0.42, 0.55, 'iron', { x: x + sx, y0: PY, z });
-  });
-  b.solid(2.2, 0.9, 0.7, { x, y0: 0, z });
-}
