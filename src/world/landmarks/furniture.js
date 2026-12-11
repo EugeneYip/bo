@@ -7,8 +7,7 @@ import * as THREE from 'three';
 
 export function furnitureMaterials(L) {
   if (L.defs.lm_shrub) return;
-  L.define('lm_shrub', { pbr: 'leafy_grass', arm: true, scale: 1.1, rgb: [0.42, 0.58, 0.3], macro: 0.35, normalScale: 2.0, ao: false });
-  L.define('lm_shrubCore', { color: 0x1d2a17, rough: 1, macro: 0.1, ao: false });
+  L.define('lm_shrub', { pbr: 'leafy_grass', arm: true, scale: 0.9, rgb: [0.42, 0.58, 0.3], macro: 0.35, normalScale: 2.0 });
   L.define('lm_castIron', { color: 0x1c211d, metal: 0.55, rough: 0.5, macro: 0.05 });
   L.define('lm_slat', { pbr: 'wood_planks', scale: 1.2, color: 0x8a6a48, rough: 0.7, macro: 0.08 });
   L.define('lm_soil', { pbr: 'gravel_floor', scale: 1.5, color: 0x4a3c30, rough: 1, macro: 0.2, ao: false });
@@ -17,40 +16,41 @@ export function furnitureMaterials(L) {
 
 /**
  * Clipped hedge, w (x) by d (z), h tall, standing on y0, centred at x, z (in the builder frame):
- * a dark core and rows of overlapping, slightly irregular crowns so the silhouette is soft.
+ * a clipped body with slightly bellied sides and rounded shoulders, broken up by leaf clumps
+ * sunk into its top and flanks, so it reads as a sheared shrub, neither a grass cube nor a row of
+ * balls.
  */
 export function hedge(b, x, y0, z, w, h, d, o = {}) {
   furnitureMaterials(b.lib);
   const tier = o.tier || 'mid';
-  // body: a leafy block, a little shaded, inset so the crowns bulge past its faces
-  b.box(Math.max(0.2, w - 0.16), h * 0.8, Math.max(0.2, d - 0.16), 'lm_shrub', { x, y0, z, tier, uv: 'box', tint: 0xa8a8a8 });
   const alongX = w >= d;
   const len = alongX ? w : d, wid = alongX ? d : w;
-  const rows = Math.max(1, Math.round(wid / 2.2));
-  const rw = wid / rows;
-  const seg = Math.max(1, Math.round(len / 1.7));
-  const sl = len / seg;
-  // crowns: long, low, heavily overlapping mounds so the top is one soft clipped ridge with a gentle
-  // undulation, not a row of balls
-  for (let r = 0; r < rows; r++) {
-    const cw = -wid / 2 + rw * (r + 0.5);
-    for (let i = 0; i <= seg; i++) {
-      const hl = sl * (0.72 + b.rand() * 0.22);
-      const cl = THREE.MathUtils.clamp(-len / 2 + sl * i + (b.rand() - 0.5) * sl * 0.35, -len / 2 + hl * 0.9, len / 2 - hl * 0.9);
-      const hw = rw * 0.5 * (1.0 + b.rand() * 0.06);
-      const hy = h * (0.3 + b.rand() * 0.07);
-      const yc = y0 + h - hy * (0.97 + b.rand() * 0.06);
-      const px = alongX ? x + cl : x + cw, pz = alongX ? z + cw : z + cl;
-      b.sphere(1, 'lm_shrub', { x: px, y: yc, z: pz, sx: alongX ? hl : hw, sy: hy, sz: alongX ? hw : hl, seg: 12, rings: 6, uv: 'box', tier });
-    }
+  const hw = wid / 2, rc = Math.min(0.32, wid * 0.22, h * 0.45);
+  const sh = new THREE.Shape();
+  sh.moveTo(-hw * 0.92, 0);
+  sh.lineTo(hw * 0.92, 0);
+  sh.quadraticCurveTo(hw * 1.02, h * 0.4, hw, h - rc);
+  sh.quadraticCurveTo(hw, h, hw - rc, h);
+  sh.quadraticCurveTo(0, h + Math.min(0.06, wid * 0.03), -hw + rc, h);
+  sh.quadraticCurveTo(-hw, h, -hw, h - rc);
+  sh.quadraticCurveTo(-hw * 1.02, h * 0.4, -hw * 0.92, 0);
+  const frame = alongX ? { x: x + len / 2, y: y0, z, ry: Math.PI / 2 } : { x, y: y0, z: z + len / 2 };
+  b.at(frame, () => b.extrude(sh, len, 'lm_shrub', { tier, curveSegments: 4, tint: 0xc4c4c4 }));
+  // leaf clumps: small, squat and mostly sunk, so they only break the sheared surface
+  const P = (l, c, y) => (alongX ? { x: x + l, y, z: z + c } : { x: x + c, y, z: z + l });
+  const nTop = Math.round(len * wid * 0.9);
+  for (let i = 0; i < nTop; i++) {
+    const r = 0.2 + b.rand() * 0.16;
+    const l = (b.rand() - 0.5) * (len - 0.4), c = (b.rand() - 0.5) * (wid - 0.5);
+    b.sphere(r, 'lm_shrub', { ...P(l, c, y0 + h - r * 0.42), sy: 0.55, seg: 8, rings: 5, uv: 'box', tier });
   }
-  // flanks: a shallow bulge low on the long faces so they are not planar
-  for (const s of [-1, 1]) {
-    for (let i = 0; i < seg; i++) {
-      const cl = -len / 2 + sl * (i + 0.5);
-      const off = s * (wid / 2 - 0.2);
-      const px = alongX ? x + cl : x + off, pz = alongX ? z + off : z + cl;
-      b.sphere(1, 'lm_shrub', { x: px, y: y0 + h * 0.4, z: pz, sx: alongX ? sl * 0.62 : 0.32, sy: h * 0.38, sz: alongX ? 0.32 : sl * 0.62, seg: 10, rings: 5, uv: 'box', tier, tint: 0xbcbcbc });
+  const nSide = Math.round(len * 1.1);
+  for (const sd of [-1, 1]) {
+    for (let i = 0; i < nSide; i++) {
+      const r = 0.18 + b.rand() * 0.14;
+      const l = (b.rand() - 0.5) * (len - 0.4);
+      const yy = y0 + h * (0.3 + b.rand() * 0.5);
+      b.sphere(r, 'lm_shrub', { ...P(l, sd * (hw - r * 0.45), yy), [alongX ? 'sz' : 'sx']: 0.5, seg: 8, rings: 5, uv: 'box', tier, tint: 0xd8d8d8 });
     }
   }
 }

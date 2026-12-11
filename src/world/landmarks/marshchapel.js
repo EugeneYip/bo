@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { openingPath } from './kit.js';
 import { lampPost, lampMaterials } from './lamps.js';
 import { stainedMaterial, variantRect } from './glass.js';
-import { hedge, bench, bollard } from './furniture.js';
+import { hedge, bench } from './furniture.js';
 
 // Marsh Chapel and Marsh Plaza (Boston University, Commonwealth Ave). Collegiate Gothic in pale
 // limestone: a steep slate-roofed chapel whose gabled front (great pointed window over a deep
@@ -57,8 +57,6 @@ function plaza(b, lime) {
     for (const z of [12.5, 17.5, 22.5]) bench(b, s * 8.4, PY, z, -s * Math.PI / 2);
     b.box(5.2, 0.5, 20, lime, { x: s * 18.6, y0: PY, z: 18.5 }); // raised bed kerb
     hedge(b, s * 18.6, PY + 0.45, 18.5, 4.7, 0.75, 19.4);
-    // cast-iron bollards along the sidewalk edge
-    for (const x of [2.6, 5.2, 7.8]) bollard(b, s * x, PY, 29.9);
     b.solid(5.2, 1.0, 20, { x: s * 18.6, y0: 0, z: 18.5 });
     for (const z of [10.5, 27]) lampPost(b, s * 13.2, PY, z);
   }

@@ -72,11 +72,19 @@ export async function buildLandmarks(ctx, onProgress = () => {}) {
   const entries = [];
   let totalTris = 0;
   const box = new THREE.Box3();
+  // the build is sliced: yield to the event loop every ~40 ms so the loading screen keeps painting
+  // and no single main-thread block holds every landmark (and its procedural stone maps)
+  let tSlice = performance.now(), maxMs = 0, maxId = '';
 
   for (let i = 0; i < LANDMARKS.length; i++) {
     const def = LANDMARKS[i];
     const fn = BUILDERS[def.id];
     if (!fn) continue;
+    if (performance.now() - tSlice > 40) {
+      await new Promise((r) => setTimeout(r, 0));
+      tSlice = performance.now();
+    }
+    const t0 = performance.now();
     const b = new LandmarkBuilder(lib, def, ctx);
     let info = {};
     try {
@@ -123,12 +131,15 @@ export async function buildLandmarks(ctx, onProgress = () => {}) {
     };
     entries.push(entry);
     map.set(def.id, { object: group, def, height: entry.height, radius });
+    const ms = performance.now() - t0;
+    if (ms > maxMs) [maxMs, maxId] = [ms, def.id];
     onProgress((i + 1) / LANDMARKS.length);
   }
   scene.add(root);
   const tGeo = performance.now() - tBuild0;
   await assets.whenIdle(); // textures decoded before the first frame (no empty-texture uploads)
-  ctx.landmarkStats = { buildMs: Math.round(tGeo), totalMs: Math.round(performance.now() - tBuild0), tris: totalTris };
+  ctx.landmarkStats = { buildMs: Math.round(tGeo), totalMs: Math.round(performance.now() - tBuild0), tris: totalTris, maxSliceMs: Math.round(maxMs), maxSliceId: maxId };
+  if (typeof globalThis !== 'undefined') (globalThis.__lmStats ??= {}).build = ctx.landmarkStats;
 
   const system = {
     name: 'landmarks',

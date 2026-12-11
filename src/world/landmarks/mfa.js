@@ -444,7 +444,9 @@ function forecourt(b, gran) {
   b.lathe([[0.9, PY + 0.2], [0.9, PY + 0.55], [0.55, PY + 0.62], [0.42, PY + 0.75], [0.5, PY + 0.95], [0.95, PY + 1.6], [1.08, PY + 1.82], [1.0, PY + 1.92], [0.85, PY + 1.92]], gran, { z: SZ, seg: 24 });
   b.sphere(0.95, 'mfa_hedge', { y: PY + 1.9, z: SZ, seg: 14, rings: 8, sy: 0.7, uv: 'box', tier: 'mid' });
   b.solid(8.8, 1.2, 8.8, { y0: 0, z: SZ });
-  for (const s of [-1, 1]) for (const z of [Z0 + 1.5, Z1 - 1.5]) lampPost(b, s * 10.4, PY, z);
+  // lamps flank the walk at the foot of the steps (none nearer the street: they would stand in
+  // front of the portico from the sidewalk)
+  for (const s of [-1, 1]) lampPost(b, s * 10.4, PY, Z0 + 1.5);
 }
 
 /** Moulded architrave round a round-headed upper window, a cornice on consoles over it and a
