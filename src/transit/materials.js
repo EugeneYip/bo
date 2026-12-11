@@ -350,9 +350,11 @@ float tV( vec2 p ) {
   // not read as a cable), firmer from ~20 m out where the wire is far thinner than a pixel and would
   // otherwise vanish against a pale facade, leaving a raised pantograph touching nothing; the
   // contact wire (the one the pantograph presses) firmest and a little wider there (a 1.4 px line
-  // at 45 m was lost against a stone front). Droppers (thin) fade out by 140 m.
+  // at 45 m was lost against a stone front), and from nearer in (a tram 15-20 m off across the street
+  // showed its pantograph pressing a wire too faint to see). Droppers (thin) fade out by 140 m.
   float dEye = length( mvPosition.xyz );
-  float mid = smoothstep( 12.0, 32.0, dEye ) * ( 1.0 - 0.6 * smoothstep( 140.0, 320.0, dEye ) );
+  float wFar = 1.0 - 0.6 * smoothstep( 140.0, 320.0, dEye );
+  float mid = aWire.y > 0.006 ? smoothstep( 4.0, 14.0, dEye ) * wFar : smoothstep( 12.0, 32.0, dEye ) * wFar;
   vFloor = aWire.y > 0.006 ? 0.45 + 0.45 * mid : aWire.y > 0.004 ? 0.45 + 0.2 * mid : 0.25;
   float minPx = uMinPx * ( aWire.y > 0.006 ? 1.0 + 0.6 * mid : aWire.y > 0.004 ? 1.0 + 0.15 * mid : 1.0 );
   if ( aWire.y < 0.004 ) vFar *= 1.0 - smoothstep( 90.0, 140.0, dEye );

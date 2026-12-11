@@ -677,16 +677,84 @@ function buildRunningGear(g, lod) {
   bogie(0, true);
 }
 
+/**
+ * Roof equipment case, symmetric about x = 0: vertical sides up to y1 - ch, then chamfered all round
+ * to a top inset by 1.4 ch (flat-shaded, so the bevels catch the light and the case reads as pressed
+ * sheet metal rather than a block).
+ */
+function caseBox(g, x, y0, y1, za, zb, ch) {
+  const ym = y1 - ch, c = ch * 1.4, xi = x - c, z0 = za + c, z1 = zb - c;
+  const l = Math.hypot(ch, c), a = ch / l, b = c / l;
+  g.box(-x, y0, za, x, ym, zb, { skip: '+y-y' });
+  g.quadN([x, ym, za], [x, ym, zb], [xi, y1, z1], [xi, y1, z0], [a, b, 0]);
+  g.quadN([-x, ym, zb], [-x, ym, za], [-xi, y1, z0], [-xi, y1, z1], [-a, b, 0]);
+  g.quadN([x, ym, zb], [-x, ym, zb], [-xi, y1, z1], [xi, y1, z1], [0, b, a]);
+  g.quadN([-x, ym, za], [x, ym, za], [xi, y1, z0], [-xi, y1, z0], [0, b, -a]);
+  g.quadN([xi, y1, z0], [xi, y1, z1], [-xi, y1, z1], [-xi, y1, z0], [0, 1, 0]);
+}
+
 function buildRoof(g, lod) {
   const N8 = lod ? 4 : 8, N6 = lod ? 4 : 6, N5 = lod ? 3 : 5; // (LOD1: coarse tubes)
-  // HVAC unit and converter box (rounded boxes), cables to the pantograph
   g.set('aAnim', NOANIM);
-  g.color(col(0.62, 0.64, 0.64)).set('aMat', paintM(0.45, 0.4));
-  g.box(-0.85, 3.25, -2.9, 0.85, 3.6, -0.9);
-  g.box(-0.7, 3.25, -9.2, 0.7, 3.5, -7.4);
+  // saloon air-conditioning unit: body-white chamfered case with louvred side intakes and two
+  // condenser fans on top; seen from the street the louvres give it the horizontal ribbing of the
+  // real thing, from above the fan grilles
+  const HX = 0.88, HY0 = 3.2, HY1 = 3.62, HZ0 = -3.2, HZ1 = -0.75;
+  const caseW = col(0.74, 0.75, 0.73), slat = col(0.6, 0.61, 0.6), recess = col(0.06, 0.065, 0.07);
+  g.color(caseW).set('aMat', paintM(0.42, 0.15));
+  caseBox(g, HX, HY0, HY1, HZ0, HZ1, 0.09);
+  const louvres = [[-3.02, -2.12], [-1.86, -0.93]];
+  for (const sx of [1, -1]) {
+    for (const [za, zb] of louvres) {
+      const xo = sx * (HX + 0.002);
+      g.color(recess).set('aMat', paintM(0.8, 0.2));
+      g.quadN([xo, 3.27, za], [xo, 3.27, zb], [xo, 3.5, zb], [xo, 3.5, za], [sx, 0, 0]);
+      if (lod === 0) {
+        g.color(slat).set('aMat', paintM(0.45, 0.3));
+        for (let k = 0; k < 5; k++) {
+          const y = 3.285 + k * 0.042;
+          box2(g, sx * HX, y, za + 0.02, sx * (HX + 0.024), y + 0.016, zb - 0.02, { skip: sx > 0 ? '-x' : '+x' });
+        }
+        // frame round the intake
+        g.color(caseW).set('aMat', paintM(0.42, 0.15));
+        for (const y of [3.255, 3.5]) box2(g, sx * HX, y, za - 0.02, sx * (HX + 0.03), y + 0.02, zb + 0.02, { skip: sx > 0 ? '-x' : '+x' });
+        for (const z of [za - 0.02, zb]) box2(g, sx * HX, 3.275, z, sx * (HX + 0.03), 3.5, z + 0.02, { skip: (sx > 0 ? '-x' : '+x') + '+y-y' });
+      }
+    }
+  }
   if (lod === 0) {
-    g.color(col(0.2, 0.21, 0.22)).set('aMat', paintM(0.6, 0.3));
-    for (let k = 0; k < 4; k++) g.box(-0.62 + k * 0.32, 3.601, -2.6, -0.42 + k * 0.32, 3.605, -1.2); // grilles
+    for (const z of [-2.55, -1.4]) {
+      g.color(caseW).set('aMat', paintM(0.42, 0.15));
+      g.cyl([0, HY1 - 0.005, z], [0, HY1 + 0.03, z], 0.36, 16, 'b'); // fan shroud
+      g.color(recess).set('aMat', paintM(0.7, 0.4));
+      g.cyl([0, HY1 + 0.03, z], [0, HY1 + 0.034, z], 0.31, 16, 'b'); // grille
+      g.color(slat).set('aMat', paintM(0.45, 0.3));
+      for (const r of [0.12, 0.22]) g.cyl([0, HY1 + 0.034, z], [0, HY1 + 0.04, z], r, 16, false); // grille rings
+      g.cyl([0, HY1 + 0.034, z], [0, HY1 + 0.06, z], 0.06, 8, 'b'); // motor hub
+    }
+  }
+  // traction converter: grey metal case with heat-sink fins down both sides and the braking
+  // resistor's grilled box on top, behind the cab
+  const CX = 0.72, CZ0 = -9.15, CZ1 = -7.1;
+  const metal = col(0.4, 0.42, 0.43), fin = col(0.5, 0.52, 0.53), grille = col(0.11, 0.115, 0.12);
+  g.color(metal).set('aMat', paintM(0.45, 0.5));
+  caseBox(g, CX, 3.2, 3.48, CZ0, CZ1, 0.05);
+  g.color(grille).set('aMat', paintM(0.75, 0.4));
+  caseBox(g, 0.5, 3.47, 3.6, -8.9, -7.35, 0.03);
+  if (lod === 0) {
+    g.color(fin).set('aMat', paintM(0.4, 0.6));
+    for (const sx of [1, -1]) for (let k = 0; k < 14; k++) {
+      const z = CZ0 + 0.2 + k * 0.125;
+      box2(g, sx * CX, 3.25, z, sx * (CX + 0.035), 3.43, z + 0.03, { skip: sx > 0 ? '-x' : '+x' });
+    }
+    g.color(metal).set('aMat', paintM(0.45, 0.5));
+    for (const x of [-0.5, 0.5]) box2(g, x - 0.025, 3.6, -8.9, x + 0.025, 3.62, -7.35, { skip: '-y' }); // resistor frame rails
+    for (let k = 0; k < 7; k++) box2(g, -0.475, 3.6, -8.82 + k * 0.215, 0.475, 3.612, -8.79 + k * 0.215, { skip: '-y-x+x' }); // grille bars
+    // cable conduits from the pantograph frame to the converter, surge arrester by the frame
+    g.color(col(0.13, 0.135, 0.14)).set('aMat', paintM(0.6, 0.3));
+    for (const x of [-0.3, 0.3]) g.cyl([x, 3.31, PANTO_Z - 0.7], [x, 3.31, CZ1], 0.035, 6, false);
+    g.color(col(0.5, 0.25, 0.15)).set('aMat', paintM(0.4, 0.1));
+    g.cyl([0.62, 3.26, PANTO_Z - 0.95], [0.62, 3.46, PANTO_Z - 0.95], 0.05, 8);
     // roof fairing at the cab
     g.color(1, 1, 1).set('aMat', LIV);
     g.box(-0.95, 3.22, -10.3, 0.95, 3.36, -9.3);
