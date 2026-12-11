@@ -3,7 +3,7 @@ import { LANDMARKS } from '../mapdata.js';
 import { addStaticBox } from '../../core/physics.js';
 import { LandmarkBuilder } from './kit.js';
 import { createMaterialLibrary, NIGHT, TIME } from './materials.js';
-import { loadFont } from './textures.js';
+import { loadFont, brickMaps, ashlarMap, goldLeafMaps } from './textures.js';
 import { assets } from '../../core/assets.js';
 
 import statehouse from './statehouse.js';
@@ -75,6 +75,16 @@ export async function buildLandmarks(ctx, onProgress = () => {}) {
   // the build is sliced: yield to the event loop every ~40 ms so the loading screen keeps painting
   // and no single main-thread block holds every landmark (and its procedural stone maps)
   let tSlice = performance.now(), maxMs = 0, maxId = '';
+  // the shared procedural walling and gilding maps get slices of their own, so the first landmark
+  // to use them (the State House) does not pay for all of them in one block
+  const prewarm = {};
+  for (const [k, fn] of [['brick', brickMaps], ['ashlar', ashlarMap], ['gold', goldLeafMaps]]) {
+    await new Promise((r) => setTimeout(r, 0));
+    const t0 = performance.now();
+    fn();
+    prewarm[k] = Math.round(performance.now() - t0);
+  }
+  tSlice = performance.now();
 
   for (let i = 0; i < LANDMARKS.length; i++) {
     const def = LANDMARKS[i];
@@ -138,7 +148,7 @@ export async function buildLandmarks(ctx, onProgress = () => {}) {
   scene.add(root);
   const tGeo = performance.now() - tBuild0;
   await assets.whenIdle(); // textures decoded before the first frame (no empty-texture uploads)
-  ctx.landmarkStats = { buildMs: Math.round(tGeo), totalMs: Math.round(performance.now() - tBuild0), tris: totalTris, maxSliceMs: Math.round(maxMs), maxSliceId: maxId };
+  ctx.landmarkStats = { buildMs: Math.round(tGeo), totalMs: Math.round(performance.now() - tBuild0), tris: totalTris, maxSliceMs: Math.round(maxMs), maxSliceId: maxId, prewarm };
   if (typeof globalThis !== 'undefined') (globalThis.__lmStats ??= {}).build = ctx.landmarkStats;
 
   const system = {
