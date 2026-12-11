@@ -1,5 +1,10 @@
 import * as THREE from 'three';
 import { FrameMonitor } from './perf/monitor.js';
+import { installEmptyDrawSkip } from './perf/emptydraw.js';
+import { installTwoPassTwins } from './perf/twopass.js';
+import { installViewCull } from './perf/viewcull.js';
+import { installBatchedGridCull } from './perf/batchcull.js';
+import { installAOTransparencyPass } from './perf/aotransp.js';
 
 // Engine: owns the renderer, scene, main camera and the frame loop.
 //
@@ -55,10 +60,21 @@ export class Engine {
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFShadowMap; // r18x: PCF is soft-filtered; PCFSoft was removed
     this.renderer.info.autoReset = false;
+    // instanced / batched draws with nothing to draw skip the program and binding setup (installed
+    // first: the two-pass twins below wrap it)
+    installEmptyDrawSkip(this.renderer);
+    // transparent double-sided materials: per-pass single-sided twins instead of a program rebuild per pass
+    installTwoPassTwins(this.renderer);
+    // map-wide batched meshes (trees) pre-cull their instances by ground cell in every pass (see perf/batchcull.js)
+    installBatchedGridCull();
+    // N8AO's two transparency coverage renders keep the beauty pass's shadow maps (see perf/aotransp.js)
+    installAOTransparencyPass();
     // Shader errors are checked once per program at link time; with KHR_parallel_shader_compile
     // three polls completion instead of blocking (see perf/warmup.js).
 
     this.scene = new THREE.Scene();
+    // instanced vehicle meshes: the camera draws only the instances in view (see perf/viewcull.js)
+    installViewCull(this);
     this.camera = new THREE.PerspectiveCamera(62, 1, 0.1, 4000);
     this.camera.position.set(0, 20, 40);
 
@@ -201,7 +217,10 @@ export class Engine {
       this._fail(s, phase, err);
     }
     if (prof) {
-      const k = `${s.name || `system@${s._order}`}.${phase}`;
+      // per-system profile keys are built once (a template string per system per phase per frame
+      // was the profiler's own garbage)
+      const ks = s._profKeys || (s._profKeys = {});
+      const k = ks[phase] || (ks[phase] = `${s.name || `system@${s._order}`}.${phase}`);
       prof[k] = (prof[k] || 0) + performance.now() - t0;
     }
   }

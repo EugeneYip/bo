@@ -130,13 +130,16 @@ export function createWarmer(ctx) {
         o.shadow.needsUpdate = true;
       }
     });
+    const drawEmpty = renderer.wfbDrawEmpty;
     try {
       sm.autoUpdate = true;
+      renderer.wfbDrawEmpty = true; // empty instanced / batched draws compile their programs too (perf/emptydraw.js)
       renderer.setRenderTarget(target());
       renderer.render(root, eng.camera);
     } catch (e) {
       console.warn('[perf] warm-up render failed', e);
     } finally {
+      renderer.wfbDrawEmpty = drawEmpty;
       renderer.setRenderTarget(prev);
       sm.autoUpdate = prevAuto;
       sm.needsUpdate = prevNeeds;
@@ -201,10 +204,14 @@ export function createWarmer(ctx) {
       }
       // one real frame through the post-processing chain (composer passes, bloom, AA, water SSR):
       // ~20 more programs that would otherwise compile on the first visible frame
+      const drawEmpty = renderer.wfbDrawEmpty;
       try {
+        renderer.wfbDrawEmpty = true;
         if (eng.renderFn) eng.renderFn(eng.fixedDt);
       } catch (e) {
         console.warn('[perf] warm-up post frame failed', e);
+      } finally {
+        renderer.wfbDrawEmpty = drawEmpty;
       }
       stats.renderMs = Math.round(performance.now() - t);
       onProgress?.(1);
