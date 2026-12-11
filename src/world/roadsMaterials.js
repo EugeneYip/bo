@@ -39,11 +39,19 @@ function makeWearTexture(aniso) {
   const g = c.getContext('2d');
   const img = g.createImageData(S, S);
   const P = 8; // noise period in cells (tileable)
-  const tn = (x, y, per, salt) => {
+  // [perf] the wrapped lattice values are tabulated once per octave (the same valueNoise2 calls,
+  // made once per lattice point instead of four times per sample: 9.4M calls -> 37k, same bits)
+  const lattice = (per, salt) => {
+    const t = new Float64Array(per * per);
+    for (let j = 0; j < per; j++) for (let i = 0; i < per; i++) t[j * per + i] = valueNoise2(i, j, salt);
+    return t;
+  };
+  const LR = [0, 1, 2, 3, 4].map((o) => lattice(P << o, 11 + o)), LB = [0, 1, 2, 3].map((o) => lattice(P << (o + 1), 41 + o));
+  const tn = (x, y, per, T) => {
     // tileable value noise via wrapped lattice
     const xi = Math.floor(x), yi = Math.floor(y);
     const xf = x - xi, yf = y - yi;
-    const h = (a, b) => valueNoise2(((a % per) + per) % per, ((b % per) + per) % per, salt);
+    const h = (a, b) => T[(((b % per) + per) % per) * per + (((a % per) + per) % per)];
     const u = xf * xf * (3 - 2 * xf), v = yf * yf * (3 - 2 * yf);
     const a = h(xi, yi), b = h(xi + 1, yi), cc = h(xi, yi + 1), d = h(xi + 1, yi + 1);
     return a + (b - a) * u + (cc - a) * v + (a - b - cc + d) * u * v;
@@ -53,7 +61,7 @@ function makeWearTexture(aniso) {
       const u = (x / S) * P, v = (y / S) * P;
       let r = 0, amp = 0.5, f = 1, nrm = 0;
       for (let o = 0; o < 5; o++) {
-        r += amp * tn(u * f, v * f, P * f, 11 + o);
+        r += amp * tn(u * f, v * f, P * f, LR[o]);
         nrm += amp;
         amp *= 0.5;
         f *= 2;
@@ -64,7 +72,7 @@ function makeWearTexture(aniso) {
       f = 2;
       nrm = 0;
       for (let o = 0; o < 4; o++) {
-        b += amp * tn(u * f, v * f, P * f, 41 + o);
+        b += amp * tn(u * f, v * f, P * f, LB[o]);
         nrm += amp;
         amp *= 0.5;
         f *= 2;

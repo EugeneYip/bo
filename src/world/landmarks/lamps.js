@@ -1,8 +1,8 @@
 import * as THREE from 'three';
 
 // Cast-iron post lanterns for landmark plazas and walks (shared by Marsh Plaza, the MFA forecourt and
-// the Northeastern terrace). A moulded base, a tapering fluted-look shaft with collars and a ladder
-// bar, and a four-sided tapered lantern: iron cup, corner bars and a hipped cap with a finial. The
+// the Northeastern terrace). A moulded base, a tapering fluted-look shaft with collars and a short ladder
+// rest, and a four-sided tapered lantern: iron cup, corner bars and a hipped cap with a finial. The
 // glass is grey and reflective by day and glows warm only after dark (it never reads as a white box).
 
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
@@ -23,9 +23,9 @@ export function lampPost(b, x, y, z, o = {}) {
       b.lathe([[0.21, 0], [0.21, 0.09], [0.18, 0.13], [0.16, 0.2], [0.13, 0.52], [0.115, 0.58], [0.1, 0.64], [0.082, 0.72]], iron, { seg: 12 });
       b.cyl(0.072, h - 0.72, iron, { y0: 0.72, r2: 0.056, seg: 10 });
       for (const cy of [1.35, h - 0.16]) b.lathe([[0.07, cy], [0.095, cy + 0.03], [0.095, cy + 0.07], [0.065, cy + 0.1]], iron, { seg: 10 });
-      // ladder bar with ball ends
-      b.box(0.62, 0.035, 0.035, iron, { y: h - 0.42 });
-      for (const s of [-1, 1]) b.sphere(0.032, iron, { x: s * 0.31, y: h - 0.42, seg: 6, rings: 4 });
+      // ladder rest: two short stubs tight under the lantern (a long crossbar reads as a defect)
+      b.box(0.26, 0.022, 0.022, iron, { y: h - 0.3 });
+      for (const s of [-1, 1]) b.sphere(0.022, iron, { x: s * 0.13, y: h - 0.3, seg: 6, rings: 4 });
       // lantern: cup, tapered glass body, corner bars, cap, finial
       const y0 = h;
       b.lathe([[0.03, y0 - 0.02], [0.1, y0 + 0.05], [0.16, y0 + 0.12], [0.17, y0 + 0.16]], iron, { seg: 12 });

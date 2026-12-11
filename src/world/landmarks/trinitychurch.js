@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { stainedMaterial } from './glass.js';
+import { stainedMaterial, variantRect } from './glass.js';
 
 // Trinity Church (Richardsonian Romanesque): rock-faced pinkish granite with Longmeadow brownstone
 // trim in bands, voussoirs and a chequered frieze (polychrome), a cruciform plan under steep red
@@ -13,21 +13,22 @@ import { stainedMaterial } from './glass.js';
 export default function build(b) {
   const L = b.lib;
   const flood = { color: 0xffd9b0, intensity: 0.9, y0: 0, y1: 66, top: 0.35 };
-  const stone = L.define('tc_stone', { proc: 'stone', stone: 'trinity', scale: 4.0, color: 0xffffff, rough: 0.95, grime: 0.28, soilH: 2.5, macro: 0.14, blockVar: 0.08, blockHue: 0.035, flood });
+  const stone = L.define('tc_stone', { proc: 'stone', stone: 'trinity', scale: 3.0, color: 0xffffff, rough: 0.95, grime: 0.3, soilH: 2.5, macro: 0.12, blockVar: 0.05, blockHue: 0.02, flood });
   const trim = L.define('tc_trim', { proc: 'stone', stone: 'brownstone', scale: 3.2, color: 0xffffff, rough: 0.9, grime: 0.22, macro: 0.12, blockVar: 0.05, blockHue: 0.02, flood });
   L.define('tc_void', { color: 0x0e0c0b, rough: 1, macro: 0 });
   L.define('tc_ridge', { color: 0x8a412e, rough: 0.7, macro: 0.1 });
   L.define('tc_pave', { pbr: 'granite_tile_04', scale: 2.8, color: 0xcfc6ba, rough: 0.86, macro: 0.15, grime: 0.12 });
-  stainedMaterial(L, 'tc_glass', 'tc_lancet', { lights: [0.5], lightW: 0.8, seed: 77, palette: 'roman' });
+  stainedMaterial(L, 'tc_glass', 'tc_lancet', { lights: [0.5], lightW: 0.8, seed: 77, palette: 'roman', variants: 4 });
   stainedMaterial(L, 'tc_rose', 'tc_rose', { lights: [0.25, 0.5, 0.75], lightW: 0.22, seed: 83, palette: 'roman' });
-  const roof = 'clayTile';
+  // red tile with course-by-course tone drift and a stronger relief, so the roofs never read as flat paint
+  const roof = L.variant('clayTile', 'tc_roof', { color: 0xc27c64, courses: 10, courseVar: 0.08, macro: 0.22, normalScale: 1.7, grime: 0.18 });
   const WH = 15; // wall height
 
   const band = (w, y, h = 0.45, z = 0.1) => b.box(w + 0.12, h, 0.24, trim, { y0: y, z, tier: 'mid' });
   const romWall = (w, holes, opts = {}) => {
     b.wall(w, opts.h ?? WH, 0.9, holes, stone);
     for (const hl of holes) {
-      b.pane(archShape(hl.w, hl.h), hl.glass || opts.glass || 'tc_glass', { x: hl.x, y: hl.y, z: -0.62 });
+      b.pane(archShape(hl.w, hl.h), hl.glass || opts.glass || 'tc_glass', { x: hl.x, y: hl.y, z: -0.62, uvRect: (hl.glass || opts.glass) ? [0, 0, 1, 1] : variantRect(Math.floor(b.rand() * 4), 4) });
       voussoirs(b, hl.x, hl.y + hl.h - hl.w / 2, hl.w / 2, 0.5, trim, stone);
       b.box(hl.w + 0.4, 0.22, 0.3, trim, { x: hl.x, y0: hl.y - 0.22, z: 0.1, tier: 'mid' });
     }
@@ -49,6 +50,15 @@ export default function build(b) {
   b.gable(49, 16.6, 10.5, roof, { y0: WH, z: 0 });
   b.cyl(0.24, 34, 'tc_ridge', { y: WH + 11.05, z: 2.5, rx: Math.PI / 2, seg: 8, tier: 'mid' });
   b.cyl(0.24, 49, 'tc_ridge', { y: WH + 10.55, rz: Math.PI / 2, seg: 8, tier: 'mid' });
+  // terracotta cresting along the ridges and stone crosses on the gable apexes
+  b.inTier('mid', () => {
+    for (let z = -13.5; z <= 18.5; z += 1.25) if (Math.abs(z) > 8.2) b.add(new THREE.ConeGeometry(0.16, 0.5, 4), 'tc_ridge', { y: WH + 11.5, z: 2.5 + z - 2.5, ry: Math.PI / 4 });
+    for (let x = -23.5; x <= 23.5; x += 1.25) if (Math.abs(x) > 8.2) b.add(new THREE.ConeGeometry(0.16, 0.5, 4), 'tc_ridge', { x, y: WH + 11.0, ry: Math.PI / 4 });
+    for (const [x, y, z, ry] of [[0, WH + 11.3, 19.6, 0], [-24.6, WH + 10.8, 0, Math.PI / 2], [24.6, WH + 10.8, 0, Math.PI / 2]]) {
+      b.box(0.36, 2.0, 0.36, trim, { x, y0: y, z, ry });
+      b.box(1.3, 0.34, 0.36, trim, { x, y0: y + 1.2, z, ry });
+    }
+  });
   for (const s of [-1, 1]) {
     b.at({ x: s * 24.3, y: WH, ry: (s * Math.PI) / 2 }, () => {
       b.extrude(tri(16, 10.5), 0.9, stone);
@@ -68,7 +78,7 @@ export default function build(b) {
     for (let i = 0; i < 5; i++) {
       const a = Math.PI / 2 + ((i + 0.5) / 5) * Math.PI;
       b.at({ x: Math.sin(a) * 8.65, z: -14.5 + Math.cos(a) * 8.65, ry: a }, () => {
-        b.pane(archShape(1.5, 5), 'tc_glass', { y: 3.0, z: 0.02 });
+        b.pane(archShape(1.5, 5), 'tc_glass', { y: 3.0, z: 0.02, uvRect: variantRect(Math.floor(b.rand() * 4), 4) });
         voussoirs(b, 0, 7.25, 0.75, 0.38, trim, stone, 0.06);
       });
     }
@@ -89,12 +99,27 @@ export default function build(b) {
     b.hip(7.0, 7.0, 8.5, roof, { x, y0: 28.1, z: 21.6 });
     hipRolls(b, x, 28.1, 21.6, 7.0, 8.5);
     b.cyl(0.07, 1.6, 'iron', { x, y0: 36.5, z: 21.6, seg: 6, tier: 'mid' });
-    b.at({ x, z: 24.82 }, () => {
-      for (const hl of [{ y: 11.6, w: 1.4, h: 4.2 }, { y: 20.2, w: 2.4, h: 5.6 }]) {
-        b.pane(archShape(hl.w, hl.h), 'tc_void', { y: hl.y, z: 0.01, tier: 'mid' });
-        voussoirs(b, 0, hl.y + hl.h - hl.w / 2, hl.w / 2, 0.42, trim, stone, 0.06);
-        b.cyl(0.12, hl.h - hl.w / 2 - 0.1, 'graniteWarm', { y0: hl.y, z: 0.12, seg: 8, tier: 'mid' });
-      }
+    // belfry stage: paired arched openings on every face, colonnette between, a lower slit on the front
+    for (let k = 0; k < 4; k++) {
+      b.at({ x, z: 21.6, ry: (k * Math.PI) / 2 }, () => {
+        b.at({ z: 3.22 }, () => {
+          const pair = [-1.25, 1.25].map((dx) => ({ x: dx, y: 20.4, w: 1.6, h: 5.2 }));
+          if (k === 0) pair.push({ x: 0, y: 11.6, w: 1.4, h: 4.2 });
+          for (const hl of pair) {
+            b.pane(archShape(hl.w, hl.h), 'tc_void', { x: hl.x, y: hl.y, z: 0.01, tier: 'mid' });
+            voussoirs(b, hl.x, hl.y + hl.h - hl.w / 2, hl.w / 2, 0.36, trim, stone, 0.06);
+            b.box(hl.w + 0.3, 0.2, 0.26, trim, { x: hl.x, y0: hl.y - 0.2, z: 0.1, tier: 'mid' });
+          }
+          b.inTier('mid', () => {
+            b.cyl(0.16, 4.2, 'graniteWarm', { y0: 20.4, z: 0.16, seg: 8 });
+            b.box(0.5, 0.36, 0.42, trim, { y0: 24.6, z: 0.16 });
+            for (let i = 0; i < 7; i++) b.box(0.3, 0.42, 0.34, trim, { x: -2.7 + i * 0.9, y0: 26.9, z: 0.17 });
+          });
+        });
+      });
+    }
+    b.inTier('mid', () => {
+      for (const cx of [-1, 1]) for (const cz of [-1, 1]) b.cyl(0.24, 26.2, 'graniteWarm', { x: x + cx * 3.2, y0: 1.1, z: 21.6 + cz * 3.2, seg: 8 });
     });
   }
   // triple-arched porch
@@ -132,19 +157,34 @@ export default function build(b) {
  * (twin lights on a colonnette set back inside each), chequered frieze, corbelled cornice, gabled
  * dormers at the foot of the pyramid roof, and four round corner turrets with arcaded lanterns. */
 function tower(b, stone, trim, roof, WH) {
-  const TS = 15, TB = WH + 26; // top of the tower walls
+  const TS = 15, LS = 12, TB = WH + 29; // lower stage height, top of the tower walls (cross at ~64 m)
   b.box(TS - 1.6, TB - WH + 1, TS - 1.6, stone, { y0: WH - 1 });
   b.solid(TS, 42, TS, { y0: 0 });
   for (let k = 0; k < 4; k++) {
     b.at({ ry: (k * Math.PI) / 2 }, () => {
       // lower stage: plain banded wall
       b.at({ z: TS / 2, y: WH - 1 }, () => {
-        b.wall(TS, 10, 0.8, [], stone);
+        // blind arcade: five recessed arches on colonnettes (real depth, stone back panels)
+        const blind = [-5.2, -2.6, 0, 2.6, 5.2].map((x) => ({ x, y: 5.6, w: 1.9, h: 4.6, arch: true }));
+        b.wall(TS, LS, 0.8, blind, stone);
+        for (const hl of blind) {
+          b.pane(archShape(hl.w, hl.h), stone, { x: hl.x, y: hl.y, z: -0.42 });
+          b.aoShape('band', hl.w, hl.h, { x: hl.x, y: hl.y + hl.h / 2, z: -0.41, k: 0.45 });
+          voussoirs(b, hl.x, hl.y + hl.h - hl.w / 2, hl.w / 2, 0.36, trim, stone, 0.06);
+        }
+        b.inTier('mid', () => {
+          for (const x of [-6.5, -3.9, -1.3, 1.3, 3.9, 6.5]) {
+            b.cyl(0.14, 3.4, 'graniteWarm', { x, y0: 5.6, z: 0.14, seg: 8 });
+            b.box(0.42, 0.3, 0.36, trim, { x, y0: 9.0, z: 0.14 });
+            b.box(0.38, 0.22, 0.34, trim, { x, y0: 5.4, z: 0.14 });
+          }
+        });
         b.box(TS + 0.2, 0.45, 0.25, trim, { y0: 4.5, z: 0.1, tier: 'mid' });
+        b.box(TS + 0.2, 0.3, 0.3, trim, { y0: 5.1, z: 0.12, tier: 'mid' });
       });
-      b.at({ z: TS / 2, y: WH + 9 }, () => {
+      b.at({ z: TS / 2, y: WH - 1 + LS }, () => {
         const holes = [-4.6, 0, 4.6].map((x) => ({ x, y: 3.6, w: 2.7, h: 9.0, arch: true }));
-        b.wall(TS, TB - WH - 9, 1.1, holes, stone);
+        b.wall(TS, TB - WH + 1 - LS, 1.1, holes, stone);
         for (const hl of holes) {
           // the opening: dark void behind a stone screen of twin arched lights and an oculus
           b.pane(archShape(hl.w, hl.h), 'tc_void', { x: hl.x, y: hl.y, z: -1.05 });
@@ -161,9 +201,9 @@ function tower(b, stone, trim, roof, WH) {
         // chequered brownstone frieze, then a corbel table under the cornice
         b.inTier('mid', () => {
           for (let i = 0; i < 14; i++) for (let j = 0; j < 2; j++) if ((i + j) % 2 === 0) b.box(0.62, 0.62, 0.1, trim, { x: -TS / 2 + 1.05 + i * 0.99, y: 14.0 + j * 0.62, z: 0.05 });
-          for (let i = 0; i < 16; i++) b.box(0.32, 0.45, 0.4, trim, { x: -TS / 2 + 0.8 + i * 0.89, y0: TB - WH - 9 - 0.9, z: 0.2 });
+          for (let i = 0; i < 16; i++) b.box(0.32, 0.45, 0.4, trim, { x: -TS / 2 + 0.8 + i * 0.89, y0: TB - WH + 1 - LS - 0.9, z: 0.2 });
         });
-        b.box(TS + 0.9, 0.55, 0.85, trim, { y0: TB - WH - 9 - 0.45, z: 0.3 });
+        b.box(TS + 0.9, 0.55, 0.85, trim, { y0: TB - WH + 1 - LS - 0.45, z: 0.3 });
       });
       // gabled dormer at the foot of the roof, an arched opening in its face
       b.at({ z: TS / 2 - 0.2, y: TB + 0.1 }, () => {
@@ -179,7 +219,7 @@ function tower(b, stone, trim, roof, WH) {
     });
   }
   // pyramid roof with hip rolls and an iron cross
-  const RW = TS + 1.4, RH = 16.5;
+  const RW = TS + 1.4, RH = 18.6;
   b.hip(RW, RW, RH, roof, { y0: TB + 0.4 });
   hipRolls(b, 0, TB + 0.4, 0, RW, RH);
   b.cyl(0.25, 2.5, 'iron', { y0: TB + RH + 0.2, seg: 6 });
@@ -187,7 +227,7 @@ function tower(b, stone, trim, roof, WH) {
   b.box(1.1, 0.14, 0.14, 'iron', { y: TB + RH + 3.7, tier: 'mid' });
   // corner turrets: twelve-sided, banded, an arcaded open lantern, conical caps
   for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
-    const x = sx * (TS / 2), z = sz * (TS / 2), y0 = WH + 9, yL = TB + 1.2;
+    const x = sx * (TS / 2), z = sz * (TS / 2), y0 = WH - 1 + LS, yL = TB + 1.2;
     const poly = { x, z, seg: 12, flat: true };
     b.cyl(2.0, yL - y0, stone, { ...poly, y0 });
     for (const y of [y0 + 2.2, y0 + 15.3]) b.cyl(2.12, 0.55, trim, { ...poly, y0: y, tier: 'mid' });
