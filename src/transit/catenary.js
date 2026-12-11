@@ -68,12 +68,13 @@ function rampStations(L) {
 export function buildCatenary(ctx, L, M, B) {
   const group = new THREE.Group();
   group.name = `transit-ocs-${L.id}`;
-  const g = B.cast;
+  const g = B.cast, d = B.flat;
   const wires = { p: [], o: [], w: [], idx: [] };
   const colliders = [];
   const paint = col(0.23, 0.29, 0.26); // dark green-grey poles
   const galv = col(0.55, 0.57, 0.56);
   const insul = col(0.36, 0.2, 0.12);
+  const armC = col(0.16, 0.19, 0.18); // painted cantilever tubes: dark against the sky, like the poles
 
   const wire = (a, b, r) => {
     const base = wires.p.length / 3;
@@ -126,7 +127,9 @@ export function buildCatenary(ctx, L, M, B) {
     return { f, top };
   };
 
-  // cantilever from a mount point (lat m, height ym) toward one track at s
+  // cantilever from a mount point (lat m, height ym) toward one track at s. The tubes (arm, stay,
+  // drop tube) are cast props (shadows, seen from afar); the small fittings (clamps, insulators,
+  // the registration arm) go to the detail batch: no shadow pass, culled at range with the rails
   const cantilever = (s, mLat, reg, withMessenger) => {
     const latT = reg.lat;
     const cY = reg.y;
@@ -134,45 +137,46 @@ export function buildCatenary(ctx, L, M, B) {
     const sg = Math.sign(latT - mLat) || 1;
     const tip = latT + sg * 0.35;
     // pole bracket (hinge clamp) where the arm and the stay meet the mount
-    g.color(paint).set('aMat', [0.5, 0.55, 0, 2]);
+    d.color(paint).set('aMat', [0.5, 0.55, 0, 2]);
     for (const y of [yArm, yArm + 0.62]) {
       const p = at(s, mLat + sg * 0.1, y);
-      g.box(p[0] - 0.07, y - 0.06, p[2] - 0.07, p[0] + 0.07, y + 0.06, p[2] + 0.07);
+      d.box(p[0] - 0.07, y - 0.06, p[2] - 0.07, p[0] + 0.07, y + 0.06, p[2] + 0.07, { skip: '-y' });
     }
     // main arm (tube) and the stay (tie rod) above it
-    g.color(galv).set('aMat', [0.4, 0.85, 0, 2]);
-    g.cyl(at(s, mLat + sg * 0.1, yArm), at(s, tip, yArm), 0.038, 8);
+    g.color(armC).set('aMat', [0.45, 0.6, 0, 2]);
+    g.cyl(at(s, mLat + sg * 0.1, yArm), at(s, tip, yArm), 0.046, 8);
     const s0p = [mLat + sg * 0.1, yArm + 0.62], s1p = [mLat + (tip - mLat) * 0.68, yArm + 0.03];
     const stayAt = (t) => at(s, s0p[0] + (s1p[0] - s0p[0]) * t, s0p[1] + (s1p[1] - s0p[1]) * t);
-    g.cyl(stayAt(0), stayAt(1), 0.026, 6); // stay
+    g.cyl(stayAt(0), stayAt(1), 0.032, 6); // stay
     // brown porcelain insulators: on the arm near the mount, and on the stay
-    g.color(insul).set('aMat', [0.35, 0.1, 0, 0]);
+    d.color(insul).set('aMat', [0.35, 0.1, 0, 0]);
     const ins = mLat + sg * 0.36;
-    for (let k = -2; k <= 2; k++) g.cyl(at(s, ins + sg * (k * 0.05 - 0.02), yArm), at(s, ins + sg * (k * 0.05 + 0.02), yArm), 0.062, 10); // sheds
-    g.cyl(at(s, ins - sg * 0.13, yArm), at(s, ins + sg * 0.13, yArm), 0.042, 8);
-    g.cyl(stayAt(0.1), stayAt(0.22), 0.04, 8);
+    for (let k = -1; k <= 1; k++) d.cyl(at(s, ins + sg * (k * 0.07 - 0.02), yArm), at(s, ins + sg * (k * 0.07 + 0.02), yArm), 0.064, 8); // sheds
+    d.cyl(at(s, ins - sg * 0.13, yArm), at(s, ins + sg * 0.13, yArm), 0.05, 8, false);
+    d.cyl(stayAt(0.1), stayAt(0.22), 0.044, 8, false);
     if (withMessenger) {
       // messenger support: a cap insulator and clamp hanging from the arm over the track
       const mp = at(s, trackLat(reg.tr, s), yArm);
-      g.color(insul).set('aMat', [0.35, 0.1, 0, 0]);
-      g.cyl([mp[0], yArm - 0.02, mp[2]], [mp[0], yArm - 0.12, mp[2]], 0.045, 8);
-      g.color(galv).set('aMat', [0.4, 0.85, 0, 2]);
-      g.box(mp[0] - 0.03, yArm - 0.16, mp[2] - 0.03, mp[0] + 0.03, yArm - 0.12, mp[2] + 0.03);
+      d.color(insul).set('aMat', [0.35, 0.1, 0, 0]);
+      d.cyl([mp[0], yArm - 0.02, mp[2]], [mp[0], yArm - 0.12, mp[2]], 0.045, 8);
+      d.color(galv).set('aMat', [0.4, 0.85, 0, 2]);
+      d.box(mp[0] - 0.03, yArm - 0.16, mp[2] - 0.03, mp[0] + 0.03, yArm - 0.12, mp[2] + 0.03, { skip: '+y' });
     }
     // drop tube, steady-arm insulator and the registration (steady) arm to the contact wire
     const dLat = latT - sg * 0.55;
-    g.color(galv).set('aMat', [0.4, 0.85, 0, 2]);
-    g.cyl(at(s, dLat, yArm), at(s, dLat, cY + 0.3), 0.026, 8);
-    g.box(...(() => { const p = at(s, dLat, cY + 0.3); return [p[0] - 0.045, cY + 0.25, p[2] - 0.045, p[0] + 0.045, cY + 0.33, p[2] + 0.045]; })()); // hinge clip
-    g.color(insul).set('aMat', [0.35, 0.1, 0, 0]);
+    g.color(armC).set('aMat', [0.45, 0.6, 0, 2]);
+    g.cyl(at(s, dLat, yArm), at(s, dLat, cY + 0.3), 0.03, 8, false);
+    d.color(galv).set('aMat', [0.4, 0.85, 0, 2]);
+    d.box(...(() => { const p = at(s, dLat, cY + 0.3); return [p[0] - 0.045, cY + 0.25, p[2] - 0.045, p[0] + 0.045, cY + 0.33, p[2] + 0.045]; })()); // hinge clip
+    d.color(insul).set('aMat', [0.35, 0.1, 0, 0]);
     const iA = at(s, dLat + (reg.lat - dLat) * 0.12, cY + 0.3 - 0.28 * 0.12), iB = at(s, dLat + (reg.lat - dLat) * 0.4, cY + 0.3 - 0.28 * 0.4);
-    g.cyl(iA, iB, 0.03, 8);
-    g.color(galv).set('aMat', [0.4, 0.85, 0, 2]);
-    g.cyl(at(s, dLat, cY + 0.3), iA, 0.018, 6);
-    g.cyl(iB, at(s, reg.lat, cY + 0.025), 0.018, 6);
-    g.color(col(0.6, 0.45, 0.3)).set('aMat', [0.3, 0.9, 0, 0]);
+    d.cyl(iA, iB, 0.032, 8);
+    d.color(galv).set('aMat', [0.4, 0.85, 0, 2]);
+    d.cyl(at(s, dLat, cY + 0.3), iA, 0.02, 6, false);
+    d.cyl(iB, at(s, reg.lat, cY + 0.025), 0.02, 6, false);
+    d.color(col(0.6, 0.45, 0.3)).set('aMat', [0.3, 0.9, 0, 0]);
     const cp = at(s, reg.lat, cY + 0.02);
-    g.box(cp[0] - 0.03, cp[1] - 0.022, cp[2] - 0.03, cp[0] + 0.03, cp[1] + 0.03, cp[2] + 0.03); // clamp
+    d.box(cp[0] - 0.03, cp[1] - 0.022, cp[2] - 0.03, cp[0] + 0.03, cp[1] + 0.03, cp[2] + 0.03); // clamp
     return { yArm };
   };
 

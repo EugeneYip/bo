@@ -45,15 +45,27 @@ uniform float uCutOn;
 uniform vec4 uPortA[${MAX_PORTALS}];
 uniform vec4 uPortB[${MAX_PORTALS}];
 uniform mat4 uTProj;
-bool tOpening( vec2 p ) {
+int tOpening( vec2 p ) {
   for ( int i = 0; i < ${MAX_PORTALS}; i++ ) {
     if ( uPortB[i].w < 0.5 ) continue;
     vec2 d = p - uPortA[i].xy;
     float a = dot( d, uPortA[i].zw );
     float b = dot( d, vec2( -uPortA[i].w, uPortA[i].z ) );
-    if ( abs( a ) < uPortB[i].x && abs( b ) < uPortB[i].y ) return true;
+    if ( abs( a ) < uPortB[i].x && abs( b ) < uPortB[i].y ) return i;
   }
-  return false;
+  return -1;
+}
+// height of the view ray (camera + k * rd) where, seen from above, it enters opening i
+float tEntryH( int i, vec3 rd ) {
+  vec2 o = cameraPosition.xz - uPortA[i].xy;
+  vec2 ax = uPortA[i].zw, ay = vec2( -uPortA[i].w, uPortA[i].z );
+  vec2 oc = vec2( dot( o, ax ), dot( o, ay ) ), dc = vec2( dot( rd.xz, ax ), dot( rd.xz, ay ) );
+  vec2 hw = uPortB[i].xy;
+  float k = 0.0;
+  for ( int j = 0; j < 2; j++ ) {
+    if ( abs( dc[j] ) > 1e-6 ) k = max( k, min( ( -hw[j] - oc[j] ) / dc[j], ( hw[j] - oc[j] ) / dc[j] ) );
+  }
+  return cameraPosition.y + rd.y * k;
 }
 float tTunnelLight( vec3 wp ) {
   float f = 1.0;
@@ -63,29 +75,48 @@ float tTunnelLight( vec3 wp ) {
     float a = dot( d, uPortA[i].zw );
     float b = dot( d, vec2( -uPortA[i].w, uPortA[i].z ) );
     float inside = ( -uPortB[i].x ) - a; // metres behind the mouth
-    if ( abs( b ) < uPortB[i].y + 1.5 && wp.y < -0.15 && inside > -0.5 ) f = min( f, 0.035 + 0.965 * exp( -max( inside, 0.0 ) / 7.0 ) );
+    if ( abs( b ) < uPortB[i].y + 1.5 && wp.y < -0.15 && inside > -0.5 ) {
+      // daylight dies away over the first metres; deeper in, pools of light under the wall lamps
+      // (every 9 m from 4 m in) keep the walls, walkways and cars readable
+      float day = 0.035 + 0.965 * exp( -max( inside, 0.0 ) / 7.0 );
+      float c = 0.5 + 0.5 * cos( 6.2832 * ( inside - 4.0 ) / 9.0 );
+      float lamps = ( 0.06 + 0.22 * c * c * c ) * smoothstep( 1.0, 4.0, inside );
+      f = min( f, max( day, lamps ) );
+    }
   }
   return f;
 }
 void tPortalDepth() {
   float fd = gl_FragCoord.z;
-  if ( uCutOn > 0.5 && vTWorld.y < -0.004 && cameraPosition.y > 0.02 ) {
-    vec3 rd = vTWorld - cameraPosition;
+  vec3 rd = vTWorld - cameraPosition;
+  if ( uCutOn > 0.5 && cameraPosition.y > 0.02 && rd.y < -1e-4 ) {
     vec3 p0 = cameraPosition + rd * ( -cameraPosition.y / rd.y );
-    if ( !tOpening( p0.xz ) ) discard;
-    // depth of the same view ray where it is still H above the street: in front of the street and
-    // of anything painted on it (decals carry polygon offsets worth a few pixels of depth, so H
-    // grows with distance), behind everything standing above the opening. H falls toward a floor
-    // just above the reservation bed with the distance travelled below the street, steeply over
-    // the first metres, so the trough's own surfaces (car body, rails, ballast) keep their true
-    // order by centimetres of depth instead of fighting over a fraction of a millimetre.
-    float dB = length( vTWorld - p0 );
-    float H0 = min( 0.1 + 0.0065 * length( p0 - cameraPosition ), 0.8 * cameraPosition.y );
-    float lo = min( 0.12, 0.5 * H0 );
-    float H = mix( H0, lo, 1.0 - exp( -dB / 6.0 ) ) * ( 1.0 - 0.5 * clamp( dB / 300.0, 0.0, 1.0 ) );
-    vec3 pd = cameraPosition + rd * ( ( H - cameraPosition.y ) / rd.y );
-    vec4 cl = uTProj * viewMatrix * vec4( pd, 1.0 );
-    fd = clamp( 0.5 * cl.z / cl.w + 0.5, 0.0, 1.0 );
+    int pi = tOpening( p0.xz );
+    if ( pi < 0 ) {
+      if ( vTWorld.y < -0.004 ) discard;
+    } else {
+      // A view ray that meets the street inside the opening: every transit surface on it below a
+      // cap Hc (the trough and whatever is in it, below the street and above it) is written at the
+      // depth of the same ray where it is H above the street, H = lo .. Hc falling with the true
+      // drop below the cap. So it lies in front of the street and of anything painted on it (lo;
+      // decals carry polygon offsets worth a few pixels of depth, which grows with distance), and
+      // behind everything outside the opening: the cap stays under the ray's height where, seen
+      // from above, it crosses into the opening, so a parapet, car or pedestrian it passes first is
+      // still in front. Surfaces above the cap keep their true depth, those below it keep their
+      // true order; the window is metres tall where the opening is seen from above, so surfaces
+      // centimetres apart in the trough (sleepers on ballast, a destination display on the cab)
+      // stay apart in the depth buffer instead of fighting over a fraction of a millimetre.
+      float D = length( p0 - cameraPosition );
+      float H0 = min( 0.1 + 0.0065 * D, 0.8 * cameraPosition.y );
+      float lo = min( 0.12, 0.5 * H0 );
+      float Hc = max( H0, min( min( 0.45 * cameraPosition.y, 3.0 ), tEntryH( pi, rd ) - 0.08 ) );
+      if ( vTWorld.y < Hc ) {
+        float H = lo + ( Hc - lo ) * exp( -( Hc - vTWorld.y ) / 5.0 );
+        vec3 pd = cameraPosition + rd * ( ( H - cameraPosition.y ) / rd.y );
+        vec4 cl = uTProj * viewMatrix * vec4( pd, 1.0 );
+        fd = clamp( 0.5 * cl.z / cl.w + 0.5, 0.0, 1.0 );
+      }
+    }
   }
   gl_FragDepth = fd;
 }
@@ -103,6 +134,26 @@ function patch(mat, key, fn) {
   mat.customProgramCacheKey = () => `${pk ? pk() : ''}|${key}`;
 }
 
+// Glazing reflects a street-canyon sky: a sky gradient over a ragged skyline and the ground,
+// Fresnel-weighted, so windscreens, windows and shelter screens read as glass, not dark holes.
+// (needs uNight; f0 = reflectance head-on, k = overall strength)
+const REFL_HEAD = /* glsl */ `
+float gH( vec2 p ) { return fract( sin( dot( p, vec2( 127.1, 311.7 ) ) ) * 43758.5453 ); }
+float gN( vec2 p ) { vec2 i = floor( p ), f = fract( p ); f = f * f * ( 3.0 - 2.0 * f ); return mix( mix( gH( i ), gH( i + vec2( 1, 0 ) ), f.x ), mix( gH( i + vec2( 0, 1 ) ), gH( i + vec2( 1, 1 ) ), f.x ), f.y ); }`;
+const REFL_MAIN = (f0, k) => /* glsl */ `{
+  vec3 V = normalize( vViewPosition );
+  vec3 Rw = normalize( ( vec4( reflect( -V, normal ), 0.0 ) * viewMatrix ).xyz );
+  float up = Rw.y, az = atan( Rw.x, Rw.z );
+  float sl = 0.03 + 0.2 * gN( vec2( az * 6.0, 1.7 ) ) * gN( vec2( az * 2.0, 4.1 ) );
+  vec3 sky = mix( vec3( 1.25, 1.3, 1.36 ), vec3( 0.42, 0.62, 0.98 ), smoothstep( 0.04, 0.75, up ) );
+  vec3 bld = vec3( 0.2, 0.21, 0.22 ) * ( 0.7 + 0.6 * gN( vec2( az * 45.0, up * 26.0 ) ) );
+  sky = mix( bld, sky, smoothstep( sl - 0.012, sl + 0.012, up ) );
+  sky = mix( vec3( 0.08, 0.08, 0.085 ), sky, smoothstep( -0.1, 0.0, up ) );
+  float F = ${f0.toFixed(3)} + ${(1 - f0).toFixed(3)} * pow( 1.0 - clamp( dot( normal, V ), 0.0, 1.0 ), 4.0 );
+  outgoingLight = mix( outgoingLight, sky * ( 1.0 - 0.88 * uNight ), F * ${k.toFixed(3)} );
+  diffuseColor.a = mix( diffuseColor.a, 1.0, F * ${(0.85 * k).toFixed(3)} );
+}`;
+
 /** Shared uniforms + every transit material. */
 export function createTransitMaterials(ctx, { lrvAtlas, signAtlas } = {}) {
   const U = {
@@ -113,7 +164,7 @@ export function createTransitMaterials(ctx, { lrvAtlas, signAtlas } = {}) {
     uNight: { value: 0 },
     uTime: { value: 0 },
     uRes: { value: new THREE.Vector2(1280, 720) },
-    uMinPx: { value: 0.75 },
+    uMinPx: { value: 0.7 },
     uAtlas: { value: lrvAtlas || null },
   };
 
@@ -140,11 +191,11 @@ export function createTransitMaterials(ctx, { lrvAtlas, signAtlas } = {}) {
     patch(m, `tvpbr-${key}`, (sh) => {
       sh.uniforms.uNight = U.uNight;
       sh.vertexShader = sh.vertexShader
-        .replace('#include <common>', '#include <common>\nattribute vec4 aMat;\nvarying vec4 vMat;\nvarying vec3 vPw;')
-        .replace('#include <begin_vertex>', '#include <begin_vertex>\nvMat = aMat;')
+        .replace('#include <common>', '#include <common>\nattribute vec4 aMat;\nvarying vec4 vMat;\nvarying vec3 vPw;\nvarying vec2 vPUv;')
+        .replace('#include <begin_vertex>', '#include <begin_vertex>\nvMat = aMat;\nvPUv = uv;')
         .replace('#include <project_vertex>', '#include <project_vertex>\n{ vec4 q = vec4( transformed, 1.0 );\n#ifdef USE_INSTANCING\nq = instanceMatrix * q;\n#endif\nvPw = ( modelMatrix * q ).xyz; }');
       sh.fragmentShader = sh.fragmentShader
-        .replace('#include <common>', `#include <common>\nvarying vec4 vMat;\nvarying vec3 vPw;\nuniform float uNight;\nfloat tH( vec2 p ) { return fract( sin( dot( p, vec2( 127.1, 311.7 ) ) ) * 43758.5453 ); }\nfloat tN( vec2 p ) { vec2 i = floor( p ), f = fract( p ); f = f * f * ( 3.0 - 2.0 * f ); return mix( mix( tH( i ), tH( i + vec2( 1, 0 ) ), f.x ), mix( tH( i + vec2( 0, 1 ) ), tH( i + vec2( 1, 1 ) ), f.x ), f.y ); }`)
+        .replace('#include <common>', `#include <common>\nvarying vec4 vMat;\nvarying vec3 vPw;\nvarying vec2 vPUv;\nuniform float uNight;\nfloat tH( vec2 p ) { return fract( sin( dot( p, vec2( 127.1, 311.7 ) ) ) * 43758.5453 ); }\nfloat tN( vec2 p ) { vec2 i = floor( p ), f = fract( p ); f = f * f * ( 3.0 - 2.0 * f ); return mix( mix( tH( i ), tH( i + vec2( 1, 0 ) ), f.x ), mix( tH( i + vec2( 0, 1 ) ), tH( i + vec2( 1, 1 ) ), f.x ), f.y ); }`)
         .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = vMat.x;')
         .replace('#include <metalnessmap_fragment>', 'float metalnessFactor = vMat.y;')
         .replace('#include <color_fragment>', `#include <color_fragment>
@@ -167,6 +218,25 @@ export function createTransitMaterials(ctx, { lrvAtlas, signAtlas } = {}) {
     float fadeT = 1.0 - smoothstep( 0.25, 0.6, max( fwidth( q.x ), fwidth( q.y ) ) );
     float top = smoothstep( 0.24, 0.14, r ), foot = smoothstep( 0.2, 0.3, r ) * smoothstep( 0.42, 0.3, r );
     diffuseColor.rgb *= mix( 0.92, 0.9 + 0.16 * top - 0.3 * foot, fadeT );
+  }
+  // flags 5 / 6: concrete slabs 0.6 x 0.4 m / granite setts 0.2 x 0.12 m in running bond (uv in
+  // metres along / across the strip): a tint per stone, dark joints and a fine speckle, each faded
+  // to its mean once under a pixel
+  if ( vMat.w > 4.5 && vMat.w < 6.5 ) {
+    bool sett = vMat.w > 5.5;
+    vec2 S = sett ? vec2( 0.2, 0.12 ) : vec2( 0.6, 0.4 );
+    float jw = sett ? 0.007 : 0.004;
+    vec2 m = vPUv / S;
+    m.x += 0.5 * mod( floor( m.y ), 2.0 );
+    vec2 id = floor( m );
+    vec2 d = ( 0.5 - abs( fract( m ) - 0.5 ) ) * S;
+    vec2 fwm = max( fwidth( vPUv ), vec2( 1e-5 ) );
+    float fw = max( fwm.x, fwm.y );
+    float joint = 1.0 - smoothstep( jw - 0.5 * fwm.x, jw + 0.5 * fwm.x, d.x ) * smoothstep( jw - 0.5 * fwm.y, jw + 0.5 * fwm.y, d.y );
+    float fadeJ = 1.0 - smoothstep( 3.0 * jw, 10.0 * jw, fw );
+    float tint = mix( 1.0, ( sett ? 0.82 : 0.91 ) + ( sett ? 0.34 : 0.18 ) * tH( id + 0.37 ), 1.0 - smoothstep( 0.12, 0.35, fw / S.y ) );
+    float speck = mix( 1.0, 0.92 + 0.16 * tN( vPw.xz * 37.0 ), 1.0 - smoothstep( 0.006, 0.02, fw ) );
+    diffuseColor.rgb *= tint * speck * mix( 1.0, sett ? 0.4 : 0.45, joint * fadeJ );
   }`)
         .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
   if ( vMat.w > 2.5 && vMat.w < 3.5 ) {
@@ -191,7 +261,7 @@ export function createTransitMaterials(ctx, { lrvAtlas, signAtlas } = {}) {
     return withCut(m, `tex-${id}`);
   };
 
-  const ballast = pbrTex('gravel_floor', [1, 1], { ns: 1.0 });
+  const ballast = pbrTex('gravel_floor', [1, 1], { ns: 0.5 });
   const sleeper = pbrTex('concrete_wall_008', [1, 1], { ns: 0.6 });
   const concrete = pbrTex('concrete_wall_008', [1, 1], { ns: 0.9 });
   const HASH = /* glsl */ `
@@ -210,8 +280,11 @@ float tV( vec2 p ) {
   {
     float l = dot( diffuseColor.rgb, vec3( 0.3, 0.59, 0.11 ) );
     diffuseColor.rgb = mix( vec3( l ), diffuseColor.rgb, 0.35 ) * vec3( 1.0, 0.99, 0.97 );
-    float n = tV( vTWorld.xz * 0.35 ) * 0.6 + tV( vTWorld.xz * 1.7 ) * 0.4;
-    diffuseColor.rgb *= 0.84 + 0.3 * n;
+    // pebbles fade to their mean tone once a stone is under a few pixels (no shimmer at range)
+    float far = smoothstep( 0.006, 0.04, length( fwidth( vMapUv ) ) );
+    diffuseColor.rgb = mix( diffuseColor.rgb, vec3( 0.43, 0.42, 0.405 ), 0.7 * far );
+    float n = tV( vTWorld.xz * 0.35 ) * 0.6 + tV( vTWorld.xz * 1.7 ) * 0.4 * ( 1.0 - far );
+    diffuseColor.rgb *= 0.86 + 0.26 * n;
   }`);
   });
   // cast concrete (trough walls, headwall): formwork panel joints every 6 m with a recessed
@@ -226,18 +299,25 @@ float tV( vec2 p ) {
     float fw = max( fwidth( m.x ), 1e-4 );
     float joint = 1.0 - smoothstep( 0.008, 0.008 + 1.2 * fw, jx );
     float tie = 1.0 - smoothstep( 0.02, 0.02 + 1.2 * max( fwidth( m.y ), 1e-4 ), abs( fract( m.y / 1.2 + 0.5 ) - 0.5 ) * 1.2 );
-    float streak = tV( vec2( m.x * 2.3, 0.5 ) ) * tV( vec2( m.x * 7.1, m.y * 0.25 ) );
+    float streak = smoothstep( 0.25, 0.85, tV( vec2( m.x * 1.6, 0.5 ) ) ) * tV( vec2( m.x * 7.1, m.y * 0.25 ) );
     float top = smoothstep( -3.0, 1.0, vTWorld.y );
     float damp = 1.0 - smoothstep( 0.0, 0.9, m.y );
-    diffuseColor.rgb *= ( 1.0 - 0.55 * joint ) * ( 1.0 - 0.06 * tie ) * ( 1.0 - 0.28 * streak * top ) * ( 1.0 - 0.22 * damp ) * ( 0.92 + 0.16 * tV( m * vec2( 0.4, 0.9 ) ) );
+    diffuseColor.rgb *= ( 1.0 - 0.55 * joint ) * ( 1.0 - 0.06 * tie ) * ( 1.0 - 0.45 * streak * top ) * ( 1.0 - 0.22 * damp ) * ( 0.92 + 0.16 * tV( m * vec2( 0.4, 0.9 ) ) );
   }`);
   });
   const granite = pbrTex('granite_tile_04', [1, 1], { ns: 0.8 });
   const grass = pbrTex('leafy_grass', [1, 1], { ns: 1.0 });
   const props = vertexPbr('props');
-  const glass = withCut(new THREE.MeshStandardMaterial({ color: 0x9fb4b8, transparent: true, opacity: 0.2, roughness: 0.04, metalness: 0.1, envMapIntensity: 1.6, depthWrite: false }), 'sglass');
+  const glass = new THREE.MeshStandardMaterial({ color: 0x9fb4b8, transparent: true, opacity: 0.24, roughness: 0.04, metalness: 0.1, envMapIntensity: 1.6, depthWrite: false });
+  patch(glass, 'sglass-refl', (sh) => {
+    sh.uniforms.uNight = U.uNight;
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <common>', `#include <common>\nuniform float uNight;\n${REFL_HEAD}`)
+      .replace('#include <opaque_fragment>', `${REFL_MAIN(0.06, 0.75)}\n#include <opaque_fragment>`);
+  });
+  withCut(glass, 'sglass');
   const signs = withCut(
-    new THREE.MeshStandardMaterial({ map: signAtlas || null, emissiveMap: signAtlas || null, emissive: 0xffffff, emissiveIntensity: 0.0, roughness: 0.45, metalness: 0.05 }),
+    new THREE.MeshStandardMaterial({ map: signAtlas || null, emissiveMap: signAtlas || null, emissive: 0xffffff, emissiveIntensity: 0.0, roughness: 0.36, metalness: 0.05, envMapIntensity: 1.3 }),
     'signs',
   );
   patch(signs, 'signs-night', (sh) => {
@@ -248,24 +328,36 @@ float tV( vec2 p ) {
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
   float tLed = step( 0.75, vMapUv.x ) * step( 0.1875, vMapUv.y ) * step( vMapUv.y, 0.21875 );
   float tAd = step( 0.5, vMapUv.x ) * step( vMapUv.x, 0.75 ) * step( vMapUv.y, 0.21875 );
-  totalEmissiveRadiance = diffuseColor.rgb * ( 0.06 + 1.25 * uNight + 2.2 * tLed + 0.25 * tAd );`);
+  totalEmissiveRadiance = diffuseColor.rgb * ( 0.012 + 1.25 * uNight + 2.2 * tLed + 0.25 * tAd );`);
   });
 
   // ------------------------------------------------------------------ overhead wires
   // Screen-space ribbons: every segment is a quad expanded to max(true width, uMinPx) pixels plus a
   // one-pixel feather (analytic edge antialiasing), alpha = coverage, so a 12 mm wire neither
   // stair-steps, shimmers nor vanishes; it fades as it really thins (never below a visible floor).
-  const wire = new THREE.MeshBasicMaterial({ color: 0x2a2724, transparent: true, depthWrite: false, side: THREE.DoubleSide });
+  const wire = new THREE.MeshBasicMaterial({ color: 0x332f2b, transparent: true, depthWrite: false, side: THREE.DoubleSide });
   patch(wire, 'twire', (sh) => {
     Object.assign(sh.uniforms, { uRes: U.uRes, uMinPx: U.uMinPx });
     sh.vertexShader = sh.vertexShader
-      .replace('#include <common>', '#include <common>\nattribute vec3 aOther;\nattribute vec2 aWire;\nuniform vec2 uRes;\nuniform float uMinPx;\nvarying float vCov;\nvarying float vSide;\nvarying float vHw;\nvarying float vFar;\n' + CUT_PARS_V)
+      .replace('#include <common>', '#include <common>\nattribute vec3 aOther;\nattribute vec2 aWire;\nuniform vec2 uRes;\nuniform float uMinPx;\nvarying float vCov;\nvarying float vSide;\nvarying float vHw;\nvarying float vFar;\nvarying float vFloor;\n' + CUT_PARS_V)
       .replace(
         '#include <project_vertex>',
         `vec4 mvPosition = modelViewMatrix * vec4( transformed, 1.0 );
   vec4 mvQ = modelViewMatrix * vec4( aOther, 1.0 );
   // gone by 450 m (transit/index.js stops drawing a line's wires past 460 m)
   vFar = 1.0 - smoothstep( 360.0, 450.0, length( mvPosition.xyz ) );
+  // contact wire / messenger keep a coverage floor: light close up (a near wire across the sky must
+  // not read as a cable), firmer from ~20 m out where the wire is far thinner than a pixel and would
+  // otherwise vanish against a pale facade, leaving a raised pantograph touching nothing; the
+  // contact wire (the one the pantograph presses) firmest and a little wider there (a 1.4 px line
+  // at 45 m was lost against a stone front), and from nearer in (a tram 15-20 m off across the street
+  // showed its pantograph pressing a wire too faint to see). Droppers (thin) fade out by 140 m.
+  float dEye = length( mvPosition.xyz );
+  float wFar = 1.0 - 0.6 * smoothstep( 140.0, 320.0, dEye );
+  float mid = aWire.y > 0.006 ? smoothstep( 4.0, 14.0, dEye ) * wFar : smoothstep( 12.0, 32.0, dEye ) * wFar;
+  vFloor = aWire.y > 0.006 ? 0.45 + 0.45 * mid : aWire.y > 0.004 ? 0.45 + 0.2 * mid : 0.25;
+  float minPx = uMinPx * ( aWire.y > 0.006 ? 1.0 + 0.6 * mid : aWire.y > 0.004 ? 1.0 + 0.15 * mid : 1.0 );
+  if ( aWire.y < 0.004 ) vFar *= 1.0 - smoothstep( 90.0, 140.0, dEye );
   // clip the segment against a plane just in front of the camera before expanding it in screen
   // space (an end behind the eye would project mirrored and blow the ribbon up to the whole view)
   const float T_NEAR = -0.15;
@@ -279,8 +371,10 @@ float tV( vec2 p ) {
   float dl = length( dir );
   dir = dl > 1e-4 ? dir / dl : vec2( 1.0, 0.0 );
   vec2 perp = vec2( -dir.y, dir.x );
-  float radPx = aWire.y * projectionMatrix[1][1] * uRes.y * 0.5 / max( cp.w, 0.01 );
-  float px = max( radPx, uMinPx );
+  // (drawn at 0.8 of the true width: a dark ribbon against a bright sky reads heavier than a real
+  // wire, which catches the light along its top)
+  float radPx = 0.8 * aWire.y * projectionMatrix[1][1] * uRes.y * 0.5 / max( cp.w, 0.01 );
+  float px = max( radPx, minPx );
   vCov = clamp( radPx / px, 0.0, 1.0 );
   // the quad reaches a pixel past the core; the fragment fades that pixel out
   float hw = px + 1.0;
@@ -291,9 +385,9 @@ float tV( vec2 p ) {
   ${CUT_V}`,
       );
     sh.fragmentShader = sh.fragmentShader
-      .replace('#include <common>', '#include <common>\nvarying float vCov;\nvarying float vSide;\nvarying float vHw;\nvarying float vFar;\n' + CUT_PARS_F)
+      .replace('#include <common>', '#include <common>\nvarying float vCov;\nvarying float vSide;\nvarying float vHw;\nvarying float vFar;\nvarying float vFloor;\n' + CUT_PARS_F)
       .replace('#include <clipping_planes_fragment>', '#include <clipping_planes_fragment>\n tPortalDepth();')
-      .replace('#include <opaque_fragment>', 'outgoingLight *= 0.6 + 0.4 * tTunnelLight( vTWorld );\n diffuseColor.a *= max( vCov, 0.3 ) * clamp( vHw + 0.5 - abs( vSide ), 0.0, 1.0 ) * vFar;\n#include <opaque_fragment>');
+      .replace('#include <opaque_fragment>', 'outgoingLight *= 0.6 + 0.4 * tTunnelLight( vTWorld );\n diffuseColor.a *= max( vCov, vFloor ) * clamp( vHw + 0.5 - abs( vSide ), 0.0, 1.0 ) * vFar;\n#include <opaque_fragment>');
   });
 
   // ------------------------------------------------------------------ light-rail vehicle
@@ -406,6 +500,11 @@ vec3 lGlow() {
       sh.fragmentShader = sh.fragmentShader
         .replace('#include <common>', `#include <common>\n${LRV_F_HEAD}`)
         .replace('#include <clipping_planes_fragment>', `#include <clipping_planes_fragment>\n if ( vI0.x > 0.001 && ${IGN} < vI0.x ) discard;`);
+      if (glass) {
+        sh.fragmentShader = sh.fragmentShader
+          .replace('#include <common>', `#include <common>\n${REFL_HEAD}`)
+          .replace('#include <opaque_fragment>', `${REFL_MAIN(0.04, 0.6)}\n#include <opaque_fragment>`);
+      }
       if (!glass) {
         sh.fragmentShader = sh.fragmentShader
           .replace('#include <color_fragment>', `#include <color_fragment>
@@ -422,7 +521,9 @@ vec3 lGlow() {
     return withCut(mat, `lrv-${key}`);
   };
   const lrvBody = lrvPatch(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, metalness: 1, envMapIntensity: 1.25 }), 'body', false);
-  const lrvGlass = lrvPatch(new THREE.MeshStandardMaterial({ color: 0x3e4b4a, transparent: true, opacity: 0.4, roughness: 0.03, metalness: 0.15, envMapIntensity: 2.0 }), 'glass', true);
+  // (clear, dark-tinted glazing with a modest reflection: a stronger one turns the raked windscreen
+  // milky and the cab behind it ghostly)
+  const lrvGlass = lrvPatch(new THREE.MeshStandardMaterial({ color: 0x26302f, transparent: true, opacity: 0.34, roughness: 0.03, metalness: 0.1, envMapIntensity: 1.4 }), 'glass', true);
   const proxy = new THREE.MeshBasicMaterial({ color: 0x000000 });
 
   const all = { ballast, sleeper, concrete, granite, grass, props, glass, signs, wire, lrvBody, lrvGlass, proxy };
