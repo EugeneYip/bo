@@ -108,6 +108,12 @@ export const VIEWS = {
   lm_mfa_street: { camera: { pos: [-1382.3, 1.7, 758.8], target: [-1382.3, 7, 729.3], fov: 62 }, time: 11.0 }, // forecourt from the sidewalk
   lm_neu: { camera: { pos: [-1272.3, 3.2, 651.8], target: [-1231.0, 10, 687.1], fov: 56 }, time: 16.8 }, // across Huntington
   lm_neu_street: { camera: { pos: [-1236.9, 1.7, 660.6], target: [-1237.4, 7, 684.3], fov: 62 }, time: 16.8 }, // along the terrace from the sidewalk
+  lm_tmp_mca: { camera: { pos: [-1737.7, 3.6, -71.55], target: [-1712.1, 13, -145.1], fov: 55 }, time: 13.0 },
+  lm_tmp_mcc: { camera: { pos: [-1732.8, 3.6, -85.7], target: [-1712.1, 13.5, -145.1], fov: 52 }, time: 13.0 },
+  lm_tmp_hka: { camera: { pos: [-728, 16, 131], target: [-585, 70, 275], fov: 64 }, time: 16.0 },
+  lm_tmp_pa: { camera: { pos: [-930, 2.5, 360], target: [-930, 82, 197], fov: 62 }, time: 16.4 },
+  lm_tmp_pb: { camera: { pos: [-960, 18, 380], target: [-930, 95, 197], fov: 60 }, time: 16.4 },
+  lm_tmp_hk: { camera: { pos: [-700, 22, 152], target: [-560, 74, 288], fov: 66 }, time: 16.0 },
   // [/landmarks]
   // [atmosphere] views
   // sunset up the Charles basin, facing the sun (proposed main-menu backdrop)

@@ -1,17 +1,71 @@
-import { canvasTex } from './textures.js';
-import { mulberry32 } from '../../core/rng.js';
-
 // 200 Clarendon (Hancock Tower): 241 m mirror-glass rhomboid with V-notched short ends. The
-// curtain wall is a metallic mirror (reflects the sky environment) with a mullion grid, subtle
-// per-panel reflectance/roughness variation ("oil canning") and scattered lit floors at night.
+// curtain wall is shaded per pixel: a grid of 1.5 x 4 m lights with slim mullions (box-filtered, so
+// it never shimmers at distance), each light set slightly askew and bowed (oil canning) so the
+// reflected sky and clouds break up panel by panel, a reflectance that rises with Fresnel toward
+// grazing, a faint per-panel tint, and the city below the horizon reflected dark. The reflection
+// samples the sky as the eye sees it (clouds included), not the dimmed lighting capture.
+
+const HK_HEAD = /* glsl */ `
+uniform samplerCube uHkRefl;
+float hkI(float u, float w) { return floor(u) * w + min(fract(u), w); }
+float hkLine(float x, float w, float fw) {
+  float a = x + w * 0.5 - fw * 0.5;
+  return (hkI(a + fw, w) - hkI(a, w)) / fw;
+}
+`;
+
+const HK_FRAG = /* glsl */ `
+#ifndef FLAT_SHADED
+{
+  vec3 Ng = normalize(inverseTransformDirection(normalize(vNormal) * faceDirection, viewMatrix));
+  vec3 Vw = normalize(cameraPosition - vLmW);
+  vec3 Th = normalize(vec3(-Ng.z, 0.0, Ng.x) + vec3(1e-5, 0.0, 0.0));
+  vec2 pc = vec2(dot(vLmW.xz, Th.xz) / 1.52, vLmW.y / 3.96);
+  vec2 cell = floor(pc), f = fract(pc);
+  float r1 = lmHash(cell + 0.37), r2 = lmHash(cell.yx * 1.31 + 7.1), r3 = lmHash(cell * 0.71 + 13.7);
+  vec2 fw = max(fwidth(pc), vec2(1e-4));
+  // per-light skew and bow fade out once a light is only a few pixels wide (no sequin noise);
+  // a broad, slow warp across groups of lights stays, so reflected clouds bend gently
+  float nearK = 1.0 - smoothstep(0.05, 0.22, max(fw.x, fw.y));
+  vec2 warp = vec2(lmNoise(pc * vec2(0.16, 0.09)), lmNoise(pc * vec2(0.09, 0.13) + 5.3)) - 0.5;
+  vec2 tilt = warp * 0.022 + nearK * ((vec2(r1, r2) - 0.5) * 0.018 + (f - 0.5) * vec2(0.026, 0.018) * (0.4 + r3));
+  vec3 Np = normalize(Ng + Th * tilt.x + vec3(0.0, tilt.y, 0.0));
+  vec3 R = reflect(-Vw, Np);
+  vec3 sky = textureCube(uHkRefl, normalize(vec3(R.x, max(R.y, 0.02), R.z))).rgb;
+  sky = mix(sky, vec3(0.05, 0.06, 0.07) + sky * 0.22, smoothstep(0.02, -0.3, R.y));
+  float NdV = clamp(dot(Np, Vw), 0.0, 1.0);
+  float F = 0.3 + 0.7 * pow(1.0 - NdV, 5.0);
+  vec3 tint = mix(vec3(0.86, 0.95, 1.04), vec3(0.97, 0.98, 0.99), r3) * (0.88 + 0.2 * r1);
+  float grid = max(hkLine(pc.x, 0.06, fw.x), hkLine(pc.y, 0.04, fw.y));
+  vec3 glass = outgoingLight * (1.0 - F) + sky * tint * F;
+  // brushed aluminum mullions: a lighter, matte grey that picks up the sky diffusely
+  vec3 mull = vec3(dot(sky, vec3(0.3, 0.4, 0.3))) * vec3(0.52, 0.55, 0.58) + outgoingLight * 0.6 + vec3(0.02);
+  outgoingLight = mix(glass, mull, grid);
+  // offices lit after dark (whole floors in runs)
+  float lit = step(0.6, lmHash(vec2(cell.y * 3.7, floor(cell.x / 7.0) + 0.5))) * step(0.22, r2);
+  outgoingLight += vec3(1.0, 0.93, 0.8) * 0.85 * lit * uLmNight * (1.0 - grid) * (1.0 - F);
+}
+#endif
+`;
 
 export default function build(b) {
   const L = b.lib;
-  const tex = curtainTextures();
-  // reflective glass, not a mirror: ~20-30 % reflectance (darker base), panels slightly rougher and
-  // each one tilted and bowed a little (oil canning) so the sun breaks into a scatter of glints
-  // instead of one full-height white shaft, and the sky reflection never blows the tower out
-  L.define('hk_glass', { color: 0x8a9db2, metal: 1, rough: 1, mapTex: tex.map, roughMap: tex.rough, normalTex: tex.normal, normalScale: 1, emissiveMap: tex.emissive, emissive: 0xffffff, emIntensity: 1.3, emDay: 0, scale: 32, envBoost: 1.05, macro: 0.03 });
+  const ctx = b.ctx;
+  L.define('hk_glass', {
+    color: 0x1b2833,
+    rough: 0.38,
+    metal: 0,
+    macro: 0,
+    shaderKey: 'hk',
+    fragHead: HK_HEAD,
+    uniforms: { uHkRefl: { get value() { return ctx.sky?.reflCube ?? ctx.sky?.envCube ?? null; } } },
+    onShader: (shader) => {
+      shader.fragmentShader = shader.fragmentShader.replace('#include <opaque_fragment>', `${HK_FRAG}\n#include <opaque_fragment>`);
+    },
+    prepare: (m) => {
+      m.envMapIntensity = 0.35;
+    },
+  });
   const H = 241;
   const plan = notchedRhombus();
   b.prism(plan, 0, H, 'hk_glass', { caps: 'none' });
@@ -44,84 +98,4 @@ function notchedRhombus() {
     return [[mx - ux * hw, mz - uz * hw], [mx + nx * 2.4, mz + nz * 2.4], [mx + ux * hw, mz + uz * hw]];
   };
   return [A, B2, ...notch(B2, C), C, D, ...notch(D, A)];
-}
-
-function curtainTextures() {
-  const S = 1024, cols = 16, rows = 8; // 32 m tile: 2 m panels, 4 m floors
-  const rnd = mulberry32(241);
-  const shade = [], lit = [];
-  for (let r = 0; r < rows; r++) {
-    const floorLit = rnd() < 0.35;
-    for (let c = 0; c < cols; c++) {
-      shade.push(0.86 + rnd() * 0.14);
-      lit.push(floorLit ? rnd() < 0.8 : rnd() < 0.08);
-    }
-  }
-  const cw = S / cols, rh = S / rows;
-  const map = canvasTex(S, S, (g) => {
-    for (let r = 0; r < rows; r++) {
-      for (let c = 0; c < cols; c++) {
-        const k = shade[r * cols + c];
-        g.fillStyle = `rgb(${Math.round(200 * k)},${Math.round(214 * k)},${Math.round(228 * k)})`;
-        g.fillRect(c * cw, r * rh, cw, rh);
-      }
-    }
-    g.fillStyle = '#4a5560';
-    for (let c = 0; c <= cols; c++) g.fillRect(c * cw - 2, 0, 4, S);
-    for (let r = 0; r <= rows; r++) {
-      g.fillRect(0, r * rh - 3, S, 6);
-      g.fillStyle = 'rgba(60,70,80,0.6)';
-      g.fillRect(0, r * rh + rh * 0.78, S, rh * 0.22); // spandrel band
-      g.fillStyle = '#4a5560';
-    }
-  });
-  const rough = canvasTex(S, S, (g) => {
-    for (let r = 0; r < rows; r++) {
-      for (let c = 0; c < cols; c++) {
-        const v = 18 + rnd() * 26;
-        g.fillStyle = `rgb(${v},${v},${v})`;
-        g.fillRect(c * cw, r * rh, cw, rh);
-      }
-    }
-    g.fillStyle = '#909090';
-    for (let c = 0; c <= cols; c++) g.fillRect(c * cw - 2, 0, 4, S);
-    for (let r = 0; r <= rows; r++) g.fillRect(0, r * rh - 3, S, 6);
-  }, { srgb: false });
-  const emissive = canvasTex(S, S, (g) => {
-    g.fillStyle = '#000';
-    g.fillRect(0, 0, S, S);
-    for (let r = 0; r < rows; r++) {
-      for (let c = 0; c < cols; c++) {
-        if (!lit[r * cols + c]) continue;
-        g.fillStyle = rnd() < 0.7 ? '#e9f0ff' : '#ffe2b0';
-        g.fillRect(c * cw + 3, r * rh + 4, cw - 6, rh * 0.74);
-      }
-    }
-  });
-  // oil canning: per-panel tilt (+-2 deg) plus a pillow bow, flat mullions
-  const tilt = [];
-  for (let i = 0; i < rows * cols; i++) tilt.push([(rnd() - 0.5) * 0.07, (rnd() - 0.5) * 0.07, 0.02 + rnd() * 0.035]);
-  const normal = canvasTex(S, S, (g) => {
-    const img = g.createImageData(S, S), d = img.data;
-    for (let y = 0; y < S; y++) {
-      const r = Math.floor(y / rh), v = (y - r * rh) / rh;
-      for (let x = 0; x < S; x++) {
-        const c = Math.floor(x / cw), u = (x - c * cw) / cw;
-        const o = (y * S + x) * 4;
-        let nx = 0, ny = 0;
-        if (u > 0.04 && u < 0.96 && v > 0.03 && v < 0.97) {
-          const [tx, ty, bow] = tilt[r * cols + c];
-          nx = tx + (u - 0.5) * 2 * bow;
-          ny = ty + (v - 0.5) * 2 * bow * 0.6;
-        }
-        const nz = Math.sqrt(Math.max(0, 1 - nx * nx - ny * ny));
-        d[o] = Math.round((nx * 0.5 + 0.5) * 255);
-        d[o + 1] = Math.round((0.5 - ny * 0.5) * 255);
-        d[o + 2] = Math.round((nz * 0.5 + 0.5) * 255);
-        d[o + 3] = 255;
-      }
-    }
-    g.putImageData(img, 0, 0);
-  }, { srgb: false });
-  return { map, rough, emissive, normal };
 }
