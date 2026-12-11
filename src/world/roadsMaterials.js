@@ -1994,9 +1994,10 @@ export function createMaterials(ctx) {
   const pathSpill = std(gravelSet, { color: new THREE.Color(0.95, 0.93, 0.9), normalScale: new THREE.Vector2(1.25, 1.25), metalnessMap: null });
   pathSpill.vertexColors = true;
   injectGround(pathSpill, { wear, crack, wetUniform, macroTint: [0.82, 1.1], crackAmt: 0, patchAmt: 0, puddles: 0, midVar: 0.12, bias: -0.2, shuffle: 'dust', spill: true });
-  // tram track bed: dark crushed stone between the reservation curbs, dusty with brake grit
-  const ballast = std(gravelSet, { color: new THREE.Color(0.56, 0.58, 0.63), normalScale: new THREE.Vector2(1.6, 1.6), metalnessMap: null });
-  injectGround(ballast, { wear, crack, wetUniform, macroTint: [0.68, 1.12], crackAmt: 0, patchAmt: 0, puddles: 0.3, midVar: 0.16, bias: -0.15, shuffle: 'dust' });
+  // tram track bed: dark crushed stone between the reservation curbs, dusty with brake grit. Seen along
+  // the bed at grazing angles: soft normals and a slightly blurred lookup, or its highlights shimmer
+  const ballast = std(gravelSet, { color: new THREE.Color(0.56, 0.58, 0.63), normalScale: new THREE.Vector2(0.75, 0.75), metalnessMap: null });
+  injectGround(ballast, { wear, crack, wetUniform, macroTint: [0.68, 1.12], crackAmt: 0, patchAmt: 0, puddles: 0.3, midVar: 0.16, bias: 0.2, shuffle: 'dust' });
   const parking = std(asphaltSet, { color: new THREE.Color(0.7, 0.7, 0.72) });
   injectGround(parking, { wear, crack, wetUniform, macroTint: [0.75, 1.12], patchAmt: 1.4, dual: true, aggregate: true, litter: [0.01, 0.12, 0.02] });
   const brick = new THREE.MeshStandardMaterial({ map: pavers.map, normalMap: pavers.normal, normalScale: new THREE.Vector2(1, 1), roughness: 0.84, metalness: 0, color: new THREE.Color(1.02, 0.99, 0.98) });
