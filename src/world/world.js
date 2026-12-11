@@ -39,7 +39,11 @@ const DISTRICT_TINT = {
   classic_commercial: 0xb3a58f, skyscraper: 0x7f8c99, civic: 0xa39a8c, tenement: 0x8f5440, glass_modern: 0x86a0b5, campus: 0xc2b8a3,
 };
 
-const TREE_MASS_RANGE = 1800; // m: the band's tree masses are drawn out to about this far from the camera
+// the world-edge band's tree masses and placeholder masses, in chunks of their own, are drawn out to about
+// this far from the camera (each chunk is a draw call, but one far off-screen no longer drags in its
+// neighbours' triangles; past these ranges the haze has them)
+const TREE_MASS_CHUNK = 600, TREE_MASS_RANGE = 1800;
+const BAND_MASS_CHUNK = 800, BAND_MASS_RANGE = 2600;
 const COLLIDE_MATS = new Set(['brick', 'concrete', 'grass', 'yard', 'plaza', 'parking', 'path', 'ballast', 'curb', 'barrier', 'wall', 'bridgeConcrete', 'campusWall']);
 
 const tick = () => new Promise((r) => setTimeout(r, 0));
@@ -96,8 +100,8 @@ export async function buildWorld(ctx, onProgress = () => {}) {
   const bridgeInfo = buildBridges(g, bat);
   const groundInfo = buildGround({ bat, blocks, parks: PARKS, water: WATER, raisedAt, quality: q, ramps: RAMPS, decks: bridgeInfo.decks });
   // band streets in large chunks of their own (seen from far off: always drawn, frustum-culled); its tree
-  // masses in 1.2 km chunks drawn out to TREE_MASS_RANGE from the camera (past that the haze has them)
-  const obat = new Batcher(3000), tbat = new Batcher(1200);
+  // masses in chunks drawn out to TREE_MASS_RANGE from the camera (past that the haze has them)
+  const obat = new Batcher(3000), tbat = new Batcher(TREE_MASS_CHUNK);
   addOutskirtGeometry(obat, outskirts, tbat);
   onProgress(0.5);
   await tick();
@@ -194,7 +198,11 @@ export async function buildWorld(ctx, onProgress = () => {}) {
   // the ones a car can reach (inside the bounds) are solid
   const outskirtGroup = new THREE.Group();
   outskirtGroup.name = 'outskirt-masses';
-  for (const m of buildOutskirtMasses(outskirts, mats.outskirtMass)) outskirtGroup.add(m);
+  const massMeshes = buildOutskirtMasses(outskirts, mats.outskirtMass, BAND_MASS_CHUNK);
+  for (const m of massMeshes) {
+    m.userData.cull = { chunk: BAND_MASS_CHUNK, range: BAND_MASS_RANGE };
+    outskirtGroup.add(m);
+  }
   scene.add(outskirtGroup);
   const outskirtBodies = [];
   const WB = WORLD_BOUNDS;
@@ -317,6 +325,12 @@ export async function buildWorld(ctx, onProgress = () => {}) {
   let acc = 1;
   const camPos = new THREE.Vector3();
   const chunk = bat.chunk;
+  // the band's chunks: drawn within their range of the camera (its height counts toward it)
+  const ranged = (m) => {
+    const c = m.userData.cull;
+    const dx = (m.userData.chunk.cx + 0.5) * c.chunk - camPos.x, dz = (m.userData.chunk.cz + 0.5) * c.chunk - camPos.z;
+    m.visible = Math.hypot(dx, dz) < c.range + c.chunk * 0.71 + Math.max(0, camPos.y);
+  };
   const update = (dt) => {
     mats.wetUniform.value = ctx.weather?.wetness ?? 0;
     acc += dt;
@@ -326,11 +340,10 @@ export async function buildWorld(ctx, onProgress = () => {}) {
     if (!cam) return;
     cam.getWorldPosition(camPos);
     const lim = (q.drawDistance || 1200) + chunk * 0.75;
+    for (const m of massMeshes) ranged(m);
     for (const m of meshes) {
-      const c = m.userData.cull;
-      if (c) {
-        const dx = (m.userData.chunk.cx + 0.5) * c.chunk - camPos.x, dz = (m.userData.chunk.cz + 0.5) * c.chunk - camPos.z;
-        m.visible = Math.hypot(dx, dz) < c.range + c.chunk * 0.71 + Math.max(0, camPos.y);
+      if (m.userData.cull) {
+        ranged(m);
         continue;
       }
       if (m.userData.always) continue;
@@ -376,6 +389,7 @@ export async function buildWorld(ctx, onProgress = () => {}) {
     outskirts: { lots: outskirts.lots, trees: outskirts.trees, streets: outskirts.streets, masses: outskirtGroup },
     removeOutskirtMasses() {
       scene.remove(outskirtGroup);
+      massMeshes.length = 0;
       outskirtGroup.traverse((o) => o.geometry?.dispose());
       for (const b of outskirtBodies) ctx.physics.world.removeRigidBody(b);
       outskirtBodies.length = 0;

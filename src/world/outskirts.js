@@ -13,7 +13,8 @@
 //       trees:   [{ x, z, r, h }] canopy masses (radius, height)
 //       streets: [{ a: {x, z}, b: {x, z}, w }] ribbons
 //   addOutskirtGeometry(bat, plan, tbat)  streets ('outskirtRoad') into bat, tree masses ('treeMass', vertex colours) into tbat
-//   buildOutskirtMasses(plan, material)   -> [THREE.Mesh] placeholder masses for the lots (removable)
+//   buildOutskirtMasses(plan, material, chunk) -> [THREE.Mesh] placeholder masses for the lots, one per chunk
+//                                         (userData.chunk = { cx, cz }; removable)
 // Deterministic: all randomness from core/rng.js.
 import * as THREE from 'three';
 import { RNG } from '../core/rng.js';
@@ -366,13 +367,14 @@ const ROOF = [0x3d3b3a, 0x4a4643, 0x545049, 0x35383b].map(rgb);
 const wallsFor = (style = '') =>
   /triple|brighton|clap|wood/.test(style) ? WALLS.clap : /brownstone/.test(style) ? WALLS.brown : /tower|modern|glass|highrise|skyscraper|midrise/.test(style) ? WALLS.modern : WALLS.brick;
 
-/** Placeholder masses on the band's lots, merged per 3 km cell (few draw calls; frustum-culled per cell). The buildings module may replace them. */
-export function buildOutskirtMasses(plan, material) {
+/** Placeholder masses on the band's lots, merged per `chunk` m square (frustum-culled per chunk, and the caller
+ * can drop the far ones). The buildings module may replace them. */
+export function buildOutskirtMasses(plan, material, chunk = 800) {
   const cells = new Map();
   const rng = new RNG('outskirt-masses');
   for (const l of plan.lots) {
-    const key = `${Math.floor(l.center.x / 3000)},${Math.floor(l.center.z / 3000)}`;
-    if (!cells.has(key)) cells.set(key, { pos: [], nor: [], col: [], idx: [] });
+    const kx = Math.floor(l.center.x / chunk), kz = Math.floor(l.center.z / chunk), key = `${kx},${kz}`;
+    if (!cells.has(key)) cells.set(key, { cx: kx, cz: kz, pos: [], nor: [], col: [], idx: [] });
     const m = cells.get(key);
     const h = l.floors * 3.1 + rng.float(0.3, 1.6);
     const wc = wallsFor(l.style), w = wc[rng.int(0, wc.length - 1)], r = ROOF[rng.int(0, ROOF.length - 1)];
@@ -420,6 +422,7 @@ export function buildOutskirtMasses(plan, material) {
     geo.computeBoundingSphere();
     const mesh = new THREE.Mesh(geo, material);
     mesh.name = `layout:outskirtMass:${key}`;
+    mesh.userData.chunk = { cx: m.cx, cz: m.cz };
     mesh.matrixAutoUpdate = false;
     mesh.updateMatrix();
     meshes.push(mesh);
