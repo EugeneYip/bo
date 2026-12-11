@@ -140,7 +140,7 @@ export function createTransitMaterials(ctx, { lrvAtlas, signAtlas } = {}) {
     uNight: { value: 0 },
     uTime: { value: 0 },
     uRes: { value: new THREE.Vector2(1280, 720) },
-    uMinPx: { value: 0.9 },
+    uMinPx: { value: 0.7 },
     uAtlas: { value: lrvAtlas || null },
   };
 
@@ -311,7 +311,7 @@ float tV( vec2 p ) {
   // Screen-space ribbons: every segment is a quad expanded to max(true width, uMinPx) pixels plus a
   // one-pixel feather (analytic edge antialiasing), alpha = coverage, so a 12 mm wire neither
   // stair-steps, shimmers nor vanishes; it fades as it really thins (never below a visible floor).
-  const wire = new THREE.MeshBasicMaterial({ color: 0x2a2724, transparent: true, depthWrite: false, side: THREE.DoubleSide });
+  const wire = new THREE.MeshBasicMaterial({ color: 0x332f2b, transparent: true, depthWrite: false, side: THREE.DoubleSide });
   patch(wire, 'twire', (sh) => {
     Object.assign(sh.uniforms, { uRes: U.uRes, uMinPx: U.uMinPx });
     sh.vertexShader = sh.vertexShader
@@ -322,8 +322,8 @@ float tV( vec2 p ) {
   vec4 mvQ = modelViewMatrix * vec4( aOther, 1.0 );
   // gone by 450 m (transit/index.js stops drawing a line's wires past 460 m)
   vFar = 1.0 - smoothstep( 360.0, 450.0, length( mvPosition.xyz ) );
-  // contact wire / messenger keep at least ~60 % coverage; droppers (thin) fade out by 140 m
-  vFloor = aWire.y > 0.004 ? 0.6 : 0.3;
+  // contact wire / messenger keep at least ~45 % coverage; droppers (thin) fade out by 140 m
+  vFloor = aWire.y > 0.004 ? 0.45 : 0.25;
   if ( aWire.y < 0.004 ) vFar *= 1.0 - smoothstep( 90.0, 140.0, length( mvPosition.xyz ) );
   // clip the segment against a plane just in front of the camera before expanding it in screen
   // space (an end behind the eye would project mirrored and blow the ribbon up to the whole view)
@@ -338,7 +338,9 @@ float tV( vec2 p ) {
   float dl = length( dir );
   dir = dl > 1e-4 ? dir / dl : vec2( 1.0, 0.0 );
   vec2 perp = vec2( -dir.y, dir.x );
-  float radPx = aWire.y * projectionMatrix[1][1] * uRes.y * 0.5 / max( cp.w, 0.01 );
+  // (drawn at 0.8 of the true width: a dark ribbon against a bright sky reads heavier than a real
+  // wire, which catches the light along its top)
+  float radPx = 0.8 * aWire.y * projectionMatrix[1][1] * uRes.y * 0.5 / max( cp.w, 0.01 );
   float px = max( radPx, uMinPx );
   vCov = clamp( radPx / px, 0.0, 1.0 );
   // the quad reaches a pixel past the core; the fragment fades that pixel out
@@ -468,7 +470,7 @@ vec3 lGlow() {
       if (glass) {
         sh.fragmentShader = sh.fragmentShader
           .replace('#include <common>', `#include <common>\n${REFL_HEAD}`)
-          .replace('#include <opaque_fragment>', `${REFL_MAIN(0.1, 1.0)}\n#include <opaque_fragment>`);
+          .replace('#include <opaque_fragment>', `${REFL_MAIN(0.04, 0.6)}\n#include <opaque_fragment>`);
       }
       if (!glass) {
         sh.fragmentShader = sh.fragmentShader
@@ -486,7 +488,9 @@ vec3 lGlow() {
     return withCut(mat, `lrv-${key}`);
   };
   const lrvBody = lrvPatch(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, metalness: 1, envMapIntensity: 1.25 }), 'body', false);
-  const lrvGlass = lrvPatch(new THREE.MeshStandardMaterial({ color: 0x3e4b4a, transparent: true, opacity: 0.4, roughness: 0.03, metalness: 0.15, envMapIntensity: 2.0 }), 'glass', true);
+  // (clear, dark-tinted glazing with a modest reflection: a stronger one turns the raked windscreen
+  // milky and the cab behind it ghostly)
+  const lrvGlass = lrvPatch(new THREE.MeshStandardMaterial({ color: 0x26302f, transparent: true, opacity: 0.34, roughness: 0.03, metalness: 0.1, envMapIntensity: 1.4 }), 'glass', true);
   const proxy = new THREE.MeshBasicMaterial({ color: 0x000000 });
 
   const all = { ballast, sleeper, concrete, granite, grass, props, glass, signs, wire, lrvBody, lrvGlass, proxy };

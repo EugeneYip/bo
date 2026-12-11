@@ -454,7 +454,7 @@ function layoutCorridor(line, tw, g) {
   const sgn = (v) => (v < 0 ? -1 : 1);
   let stops = (tw.stops || [])
     .filter((st) => st && st.s1 > st.s0 + 5)
-    .map((st) => ({ name: st.name || '', s0: st.s0, s1: st.s1, side: sgn(st.side ?? st.dir ?? 1), dir: sgn(st.dir ?? st.side ?? 1), inner: st.inner, outer: st.outer, height: st.height }));
+    .map((st) => ({ name: st.name || '', s0: st.s0, s1: st.s1, side: sgn(st.side ?? st.dir ?? 1), dir: sgn(st.dir ?? st.side ?? 1), inner: st.inner, outer: st.outer, height: st.height, roadEdge: st.edge ?? null }));
   let beds = (tw.beds || []).filter((b) => b && b[1] > b[0] + 1).map((b) => [Math.max(0, b[0]), Math.min(len, b[1])]);
   if (!beds.length) beds = [[0, len]];
   // outbound: away from the portal; without one, the direction in which the stops come in this
@@ -627,7 +627,8 @@ function layoutLineBed(corr, opts = {}) {
       const edge = st.inner ?? HT + LRV.width / 2 + EDGE_GAP;
       const w = Math.max(1.5, (st.outer ?? edge + 3) - edge);
       const at = st.dir > 0 ? Math.max(st.s1 - 1, st.s0 - 1 + TRAIN_LEN) : Math.min(st.s0 + 1, st.s1 + 1 - TRAIN_LEN);
-      return { name: st.name, kind: 'layout', c: (st.s0 + st.s1) / 2, s0: st.s0, s1: st.s1, r0: st.s0, r1: st.s1, w, edge, y: st.height ?? 0.15, sideLat: st.side, dir: st.dir, at, hs: 0, terminal: false };
+      // (roadEdge: the road-graph edge whose bed carries the platform, for matching layout's paving)
+      return { name: st.name, kind: 'layout', c: (st.s0 + st.s1) / 2, s0: st.s0, s1: st.s1, r0: st.s0, r1: st.s1, w, edge, y: st.height ?? 0.15, sideLat: st.side, dir: st.dir, at, hs: 0, terminal: false, roadEdge: st.roadEdge ?? null };
     });
   const outStops = stops.filter((st) => st.dir > 0 && st.at < bed1 - 0.8);
   // far end: a stub terminal at the last outbound platform when the layout marks the end a terminus

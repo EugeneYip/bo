@@ -2,6 +2,9 @@ import * as THREE from 'three';
 import { LRV, EDGE_GAP } from './corridors.js';
 import { RAIL_TOP } from './lines.js';
 import { col, sweep, samples } from './track.js';
+import { TILE } from '../world/roadsConst.js';
+
+const TILE_CONCRETE = TILE.concrete; // layout's platform slab repeat (its uv: metres / this)
 
 // Surface stops: low platforms (island in the narrow fallback, side platforms where layout widens
 // the median) with granite coping, yellow tactile strip, concrete pavers, 1:12 ramps at the ends
@@ -46,10 +49,36 @@ function topY(st, s) {
   return RAIL_TOP + (PLAT_Y - RAIL_TOP) * Math.max(0, (st.r1 - s) / (st.r1 - st.s1));
 }
 
+/** Road-graph edge that carries a layout platform (its paving uv runs along it), or null. */
+function roadEdgeOf(ctx, st) {
+  const edges = ctx.world?.roadGraph?.edges;
+  if (!edges || st.roadEdge == null) return null;
+  const e = edges[st.roadEdge]?.id === st.roadEdge ? edges[st.roadEdge] : edges.find((q) => q.id === st.roadEdge);
+  return e && e.pts?.length > 1 && e.cum && e.tramBed ? e : null;
+}
+
+/** Arc position along edge e of the point nearest (x, z). */
+function edgeArc(e, x, z) {
+  let best = Infinity, out = 0;
+  for (let i = 0; i < e.pts.length - 1; i++) {
+    const a = e.pts[i], b = e.pts[i + 1];
+    const dx = b.x - a.x, dz = b.z - a.z, l2 = dx * dx + dz * dz || 1;
+    const t = Math.min(1, Math.max(0, ((x - a.x) * dx + (z - a.z) * dz) / l2));
+    const px = a.x + dx * t - x, pz = a.z + dz * t - z, d = px * px + pz * pz;
+    if (d < best) {
+      best = d;
+      out = e.cum[i] + t * Math.sqrt(l2);
+    }
+  }
+  return out;
+}
+
 export function buildStops(ctx, L, M, B, signAtlas, lineIndex, nameIndex) {
   const colliders = [];
   const tris = []; // collider trimesh soup [{ p: [...], i: [...] }]
   const paver = col(0.69, 0.685, 0.66), coping = col(0.8, 0.8, 0.78), tactile = col(0.86, 0.7, 0.1), face = col(0.6, 0.59, 0.56);
+  // layout decks: a weathered granite nosing no brighter than the slabs, darker faces
+  const nosing = col(0.5, 0.5, 0.48), deckFace = col(0.5, 0.49, 0.47);
   const paint = col(0.2, 0.27, 0.23), steel = col(0.62, 0.63, 0.63);
   const at = (s, lat, y) => {
     const f = L.P(s, 0, {});
@@ -75,11 +104,12 @@ export function buildStops(ctx, L, M, B, signAtlas, lineIndex, nameIndex) {
         }
         const a = pc.edge, b = pc.edge + pc.w;
         if (lay) {
-          // track face from the ballast bed, granite coping with a rounded nosing that oversails
-          // the face, tactile strip, pavers, a back kerb and the back face down onto layout's top
+          // track face from the ballast bed, a granite nosing that oversails the face, then the
+          // tactile strip and the slabs where layout has them (layout's own materials, see below),
+          // and the back face down onto layout's top
           const yk = Math.min(st.y - 0.012, y - 0.045);
           // (the nosing reaches 0.14 m past layout's edge: a 0.2 m gap to the car body at the sill)
-          return [[a - 0.012, L.bedY - 0.02], [a - 0.012, y - 0.09], [a - 0.15, y - 0.085], [a - 0.15, y - 0.022], [a - 0.13, y], [a + 0.42, y], [a + 1.02, y], [b - 0.32, y], [b - 0.03, y], [b + 0.008, y - 0.03], [b + 0.008, yk]];
+          return [[a - 0.012, L.bedY - 0.02], [a - 0.012, y - 0.09], [a - 0.15, y - 0.085], [a - 0.15, y - 0.022], [a - 0.13, y], [a, y], [a + 0.6, y], [b - 0.03, y], [b + 0.008, y - 0.03], [b + 0.008, yk]];
         }
         return [[a, -0.03], [a, y - 0.025], [a + 0.025, y], [a + COPING, y], [a + COPING + TACTILE, y], [b - 0.3, y], [b - 0.3, y], [b - 0.02, y], [b, y - 0.02], [b, -0.03]];
       };
@@ -88,11 +118,11 @@ export function buildStops(ctx, L, M, B, signAtlas, lineIndex, nameIndex) {
       const segs = (want) => (k) => {
         // 0 track face, 1 bevel, 2 coping, 3 tactile, 4 pavers, 5 tactile|back strip, 6 coping|pavers, 7 bevel, 8 back face
         const kind = lay
-          ? ['face', 'cope', 'cope', 'cope', 'cope', 'tact', 'pave', 'cope', 'cope', 'face'][k]
+          ? ['face', 'cope', 'cope', 'cope', 'cope', 'tact', 'pave', 'cope', 'face'][k]
           : pc.island ? ['face', 'cope', 'cope', 'tact', 'pave', 'tact', 'cope', 'cope', 'face'][k] : ['face', 'cope', 'cope', 'tact', 'pave', 'pave', 'pave', 'cope', 'face'][k];
         if (kind !== want) return false;
-        if (want === 'face') B.flat.color(face).set('aMat', [0.9, 0, 0, 2]);
-        if (want === 'cope') B.flat.color(coping).set('aMat', [0.72, 0, 0, 2]);
+        if (want === 'face') B.flat.color(lay ? deckFace : face).set('aMat', [0.9, 0, 0, 2]);
+        if (want === 'cope') B.flat.color(lay ? nosing : coping).set('aMat', [lay ? 0.8 : 0.72, 0, 0, 2]);
         if (want === 'pave') B.flat.color(paver).set('aMat', [0.86, 0, 0, 5]);
         if (want === 'tact') B.flat.color(tactile).set('aMat', [0.7, 0, 0, 3]);
         return true;
@@ -100,8 +130,33 @@ export function buildStops(ctx, L, M, B, signAtlas, lineIndex, nameIndex) {
       {
       sweep(B.flat, frames, (i) => P[i], { seg: segs('face'), uvS: 0.5, uvV: 0.5 });
       sweep(B.flat, frames, (i) => P[i], { seg: segs('cope'), uvS: 1, uvV: 1 });
-      sweep(B.flat, frames, (i) => P[i], { seg: segs('pave'), uvS: 1, uvV: 1 });
-      sweep(B.flat, frames, (i) => P[i], { seg: segs('tact'), uvS: 1, uvV: 1 });
+      if (!lay) {
+        sweep(B.flat, frames, (i) => P[i], { seg: segs('pave'), uvS: 1, uvV: 1 });
+        sweep(B.flat, frames, (i) => P[i], { seg: segs('tact'), uvS: 1, uvV: 1 });
+      } else {
+        // the deck's slabs and tactile strip in layout's own platform materials, laid out as layout
+        // lays them (u along the bed from its start, v across from the platform edge), so both run on
+        // unbroken from layout's platform up the ramps onto the deck
+        const re = roadEdgeOf(ctx, st);
+        const a = pc.edge, b = pc.edge + pc.w;
+        const U = ss.map((s, i) => (re ? edgeArc(re, frames[i].x, frames[i].z) - re.tramBed[0] : s));
+        const topN = ss.map((s, i) => {
+          const dy = (topY(st, s + 0.25) - topY(st, s - 0.25)) / 0.5, l = Math.hypot(dy, 1);
+          return [(-frames[i].tx * dy) / l, 1 / l, (-frames[i].tz * dy) / l];
+        });
+        const strip = (g, u0, u1, tile) => {
+          for (let i = 0; i < ss.length - 1; i++) {
+            const f0 = frames[i], f1 = frames[i + 1], y0 = topY(st, ss[i]), y1 = topY(st, ss[i + 1]);
+            const Q = (f, u, y) => [f.x + f.nx * u, y, f.z + f.nz * u];
+            const v0 = (u0 - a) / tile, v1 = (u1 - a) / tile;
+            g.quadN(Q(f0, u0, y0), Q(f0, u1, y0), Q(f1, u1, y1), Q(f1, u0, y1), topN[i], topN[i], topN[i + 1], topN[i + 1], [
+              [U[i] / tile, v0], [U[i] / tile, v1], [U[i + 1] / tile, v1], [U[i + 1] / tile, v0],
+            ]);
+          }
+        };
+        strip(B.deck, a + 0.6, b - 0.03, TILE_CONCRETE);
+        strip(B.tactile, a, a + 0.6, 0.6);
+      }
       // end faces (ramp toes are flush with the crossing; the terminal's far end is a wall)
       for (const [s, dir] of [[st.r0, -1], [st.r1, 1]]) {
         const f = frameS(s, pc.island ? 1 : pc.sign);

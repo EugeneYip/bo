@@ -97,17 +97,20 @@ export function sweep(g, frames, prof, { seg = null, uvS = 0.5, uvV = 0.5, yUp =
 }
 
 // rail cross-section (relative to the head centre, v = 0 at the head top), clockwise
+// (a flat-bottom rail: the foot's sloping top, the thin web leaning out to the underside of the
+// head, which stays in shadow, then the head and its running band; the head is the only bright
+// part, as on real track)
 const RAIL_PROF = [
   [-0.075, -RAIL_H],
-  [-0.036, -0.044],
-  [-0.036, -0.008],
+  [-0.011, -0.13],
+  [-0.034, -0.047],
   [-0.03, 0],
   [0.03, 0],
-  [0.036, -0.008],
-  [0.036, -0.044],
+  [0.034, -0.047],
+  [0.011, -0.13],
   [0.075, -RAIL_H],
 ];
-// per segment: 0 flank, 1 head side, 2 corner, 3 running band, 4 corner, 5 head side, 6 flank
+// per segment: 0 foot, 1 web + head underside, 2 head side, 3 running band, 2, 1, 0
 const RAIL_SEG = [0, 1, 2, 3, 2, 1, 0];
 
 /**
@@ -115,9 +118,11 @@ const RAIL_SEG = [0, 1, 2, 3, 2, 1, 0];
  *   cast: vertex-PBR props that cast shadows (poles, railings, shelters, bumpers)
  *   flat: vertex-PBR detail that does not (rails, grooves, tactile strips, lamps)
  *   ballast / concrete (casts) / granite / signs / glass
+ *   deck / tactile: the boarding decks' slabs and tactile strips, drawn with layout's own platform
+ *     materials (uv as layout lays them)
  */
 export function createBatches() {
-  return { cast: new Geo(['aMat']), flat: new Geo(['aMat']), ballast: new Geo(), concrete: new Geo(), granite: new Geo(), signs: new Geo(), glass: new Geo() };
+  return { cast: new Geo(['aMat']), flat: new Geo(['aMat']), ballast: new Geo(), concrete: new Geo(), granite: new Geo(), signs: new Geo(), glass: new Geo(), deck: new Geo(), tactile: new Geo() };
 }
 
 /**
@@ -174,7 +179,8 @@ export function buildTrack(ctx, L, M, B) {
   const inCrossing = (s, pad = 0) => crossings.some((c) => s > c.a - pad && s < c.b + pad);
 
   // ------------------------------------------------------------------ rails
-  const steelTop = col(0.6, 0.6, 0.61), steelSide = col(0.36, 0.25, 0.18), steelFlank = col(0.27, 0.17, 0.11);
+  // polished running band, worn steel head sides, a dark weathered web and foot (brown-grey, not orange)
+  const steelTop = col(0.66, 0.66, 0.67), steelHead = col(0.38, 0.36, 0.35), steelSide = col(0.16, 0.14, 0.13), steelFlank = col(0.21, 0.18, 0.16);
   const tracks = [
     { lat: L.latA, a: L.sStart, b: surf1 - 0.6 },
     { lat: L.latB, a: L.sStart, b: surf1 - 0.6 },
@@ -190,9 +196,9 @@ export function buildTrack(ctx, L, M, B) {
         seg: (k) => {
           const t = RAIL_SEG[k];
           if (t === 3) props.color(steelTop).set('aMat', [0.2, 0.95, 0, 1]);
-          else if (t === 2) props.color(col(0.5, 0.48, 0.47)).set('aMat', [0.38, 0.8, 0, 1]);
-          else if (t === 1) props.color(steelSide).set('aMat', [0.62, 0.45, 0, 1]);
-          else props.color(steelFlank).set('aMat', [0.85, 0.25, 0, 1]);
+          else if (t === 2) props.color(steelHead).set('aMat', [0.45, 0.7, 0, 1]);
+          else if (t === 1) props.color(steelSide).set('aMat', [0.85, 0.2, 0, 1]);
+          else props.color(steelFlank).set('aMat', [0.9, 0.15, 0, 1]);
         },
       });
     }
@@ -509,8 +515,10 @@ export function buildTrack(ctx, L, M, B) {
         const f = L.P(s, 0, {});
         return [f.x - f.tz * hl, wkY(s) + dy, f.z + f.tx * hl];
       };
-      props.color(col(0.58, 0.6, 0.6)).set('aMat', [0.4, 0.85, 0, 2]);
-      for (let i = 0; i < hS.length - 1; i++) if (hS[i + 1] - hS[i] < 3.5) props.cyl(hp(hS[i], 1.0), hp(hS[i + 1], 1.0), 0.022, 5, false);
+      // (painted dark like the parapet railings: a bright galvanised rail this thin glints into a
+      // broken dotted line along the wall at range)
+      props.color(col(0.2, 0.25, 0.22)).set('aMat', [0.6, 0.4, 0, 2]);
+      for (let i = 0; i < hS.length - 1; i++) if (hS[i + 1] - hS[i] < 3.5) props.cyl(hp(hS[i], 1.0), hp(hS[i + 1], 1.0), 0.026, 5, false);
       for (const s of hS) {
         const f = L.P(s, 0, {});
         const q = (lat, dy) => [f.x - f.tz * lat, wkY(s) + dy, f.z + f.tx * lat];
