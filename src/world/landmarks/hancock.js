@@ -24,11 +24,13 @@ const HK_FRAG = /* glsl */ `
   vec2 cell = floor(pc), f = fract(pc);
   float r1 = lmHash(cell + 0.37), r2 = lmHash(cell.yx * 1.31 + 7.1), r3 = lmHash(cell * 0.71 + 13.7);
   vec2 fw = max(fwidth(pc), vec2(1e-4));
-  // per-light skew and bow fade out once a light is only a few pixels wide (no sequin noise);
-  // a broad, slow warp across groups of lights stays, so reflected clouds bend gently
-  float nearK = 1.0 - smoothstep(0.05, 0.22, max(fw.x, fw.y));
-  vec2 warp = vec2(lmNoise(pc * vec2(0.16, 0.09)), lmNoise(pc * vec2(0.09, 0.13) + 5.3)) - 0.5;
-  vec2 tilt = warp * 0.022 + nearK * ((vec2(r1, r2) - 0.5) * 0.018 + (f - 0.5) * vec2(0.026, 0.018) * (0.4 + r3));
+  // the reflection stays continuous across the lights: only a broad, slow warp bends reflected
+  // clouds (no per-light tilt, which stair-steps the image pane by pane); a faint bow inside each
+  // light survives at close range only
+  float nearK = 1.0 - smoothstep(0.02, 0.08, max(fw.x, fw.y));
+  vec2 warp = vec2(lmNoise(pc * vec2(0.11, 0.06)), lmNoise(pc * vec2(0.06, 0.09) + 5.3)) - 0.5;
+  vec2 bow = sin(f * 3.14159) - 0.64;
+  vec2 tilt = warp * 0.03 + nearK * bow * vec2(0.006, 0.004);
   vec3 Np = normalize(Ng + Th * tilt.x + vec3(0.0, tilt.y, 0.0));
   vec3 R = reflect(-Vw, Np);
   // the live sky (clouds included), softened by four taps across the light's own waviness so it
@@ -36,13 +38,14 @@ const HK_FRAG = /* glsl */ `
   vec3 Rs = normalize(vec3(R.x, max(R.y, 0.02), R.z));
   vec3 Tb = normalize(cross(Rs, vec3(0.0, 1.0, 0.0)) + vec3(1e-4));
   vec3 Bb = cross(Tb, Rs);
-  float bl = 0.018 + 0.02 * r3;
+  float bl = 0.028;
   vec3 sky = 0.25 * (textureCube(uHkRefl, normalize(Rs + Tb * bl)).rgb + textureCube(uHkRefl, normalize(Rs - Tb * bl)).rgb
     + textureCube(uHkRefl, normalize(Rs + Bb * bl)).rgb + textureCube(uHkRefl, normalize(Rs - Bb * bl)).rgb);
   sky = mix(sky, vec3(0.05, 0.06, 0.07) + sky * 0.22, smoothstep(0.02, -0.3, R.y));
   float NdV = clamp(dot(Np, Vw), 0.0, 1.0);
   float F = 0.3 + 0.7 * pow(1.0 - NdV, 5.0);
-  vec3 tint = mix(vec3(0.86, 0.95, 1.04), vec3(0.97, 0.98, 0.99), r3) * (0.88 + 0.2 * r1);
+  // per-light tint only close up, and faint: from the plaza the wall is one continuous mirror
+  vec3 tint = mix(vec3(0.91, 0.96, 1.02), mix(vec3(0.89, 0.95, 1.03), vec3(0.95, 0.97, 0.99), r3) * (0.96 + 0.08 * r1), nearK);
   float grid = max(hkLine(pc.x, 0.06, fw.x), hkLine(pc.y, 0.04, fw.y));
   vec3 glass = outgoingLight * (1.0 - F) + sky * tint * F;
   // brushed aluminum mullions: a lighter, matte grey that picks up the sky diffusely

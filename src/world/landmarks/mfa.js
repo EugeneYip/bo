@@ -2,7 +2,8 @@ import * as THREE from 'three';
 import { openingPath } from './kit.js';
 import { carvedTextMaps } from './textures.js';
 import { lampPost } from './lamps.js';
-import { hedge, bench, bollard } from './furniture.js';
+import { hedge, bench } from './furniture.js';
+import { equestrian, pedestal } from './statues.js';
 import { sashWindow, windowMaterials } from './glass.js';
 
 // Museum of Fine Arts (Huntington Ave). Beaux-Arts in pale grey granite, two tall storeys: long
@@ -144,7 +145,12 @@ function facadeBay(b, gran, w, H, n, names) {
   }
   b.box(w, 0.16, 0.2, gran, { y0: 16.45, z: 0.08, tier: 'mid' }); // architrave fillet
   b.aoStrip(w, 1.2, { y: H - 1.4, z: 0.02, k: 0.45 });
-  for (const x of xs) b.stain(bay - 1.2, 3.2, { x, y: H - 1.5, z: 0.02, k: 0.3 });
+  for (const x of xs) b.stain(bay - 1.2, 3.3, { x, y: H - 1.5, z: 0.02, k: 0.55 });
+  // wash-down from the sill course over the rusticated piers between the ground-floor windows
+  for (let i = 0; i <= n; i++) {
+    const x = -w / 2 + bay * i, sw = bay - 3.1;
+    if (sw > 0.3) b.stain(sw, 3.4, { x: x + (i === 0 ? sw / 2 : i === n ? -sw / 2 : 0), y: 7.18, z: 0.12, k: 0.45 });
+  }
 }
 
 /** Moulded segmental architrave round a 'seg' opening, a projecting keystone, and a sill on brackets. */
@@ -221,10 +227,10 @@ function pavilion(b, gran) {
     const zc = ZF + 5.1 + (nSteps * run) / 2, ze = ZF + 5.1 + nSteps * run;
     b.box(1.6, POD + 0.5, nSteps * run + 0.6, gran, { x: s * 11.8, y0: 0, z: zc }); // cheek walls
     b.box(1.8, 0.16, nSteps * run + 0.8, gran, { x: s * 11.8, y0: POD + 0.5, z: zc, tint: 0xf2f0eb, tier: 'mid' }); // coping
-    // a stone urn on a die at the foot of each cheek wall; the lanterns stand on the paving beside it
+    // a stone urn on a die at the foot of each cheek wall; a lantern stands clear in front of it
     b.box(1.3, 0.5, 1.3, gran, { x: s * 11.8, y0: POD + 0.66, z: ze - 0.4 });
     b.lathe([[0, 0], [0.34, 0], [0.34, 0.12], [0.22, 0.2], [0.17, 0.34], [0.3, 0.52], [0.44, 0.8], [0.46, 0.92], [0.38, 1.02], [0.42, 1.08], [0.42, 1.14], [0, 1.16]], gran, { x: s * 11.8, y: POD + 1.16, z: ze - 0.4, seg: 20 });
-    lampPost(b, s * 13.5, PY, ze - 0.2);
+    lampPost(b, s * 13.7, PY, ze + 1.5);
   }
   // portico: entrance wall with three doors (windows over), six Ionic columns, entablature, pediment
   b.at({ z: ZW }, () => {
@@ -285,6 +291,18 @@ function pavilion(b, gran) {
   });
   b.aoStrip(PW - 1.4, 1.6, { y: pY + PH - 0.6, z: ZF + 2.42, k: 0.35 });
   b.box(20, H - eY - 3.0, 1.4, gran, { y0: eY + 3.0, z: ZF + 0.9 }); // attic behind the pediment
+  // the pavilion roof reads as an attic round the rotunda's base, not a bare block: cornice and
+  // balustrade on three sides, urns on the front corners, a stepped circular base for the drum
+  b.ring(X * 2 - 0.8, ZW - 0.6 - ZB, [[0, 0], [0.25, 0.2], [0.45, 0.55], [0.45, 0.75], [0, 0.85]], gran, { y: H - 0.85, z: (ZW - 0.6 + ZB) / 2 });
+  b.balustrade(19, 1.05, gran, { y0: H, z: ZF + 1.25 }); // on the attic over the pediment
+  for (const s of [-1, 1]) {
+    b.balustrade(ZW - ZB - 1.8, 1.05, gran, { x: s * (X - 0.75), y0: H, z: (ZW - 0.6 + ZB) / 2 - 0.2, ry: Math.PI / 2 });
+    for (const [ux, uz] of [[10.1, ZF + 1.25], [X - 0.75, ZW - 1.0]]) {
+      b.box(1.0, 1.25, 1.0, gran, { x: s * ux, y0: H, z: uz });
+      b.lathe([[0, 0], [0.3, 0], [0.3, 0.1], [0.18, 0.18], [0.15, 0.3], [0.28, 0.5], [0.38, 0.76], [0.32, 0.88], [0.36, 0.94], [0, 0.96]], gran, { x: s * ux, y: H + 1.25, z: uz, seg: 16, tier: 'mid' });
+    }
+  }
+  b.lathe([[10.7, H], [10.7, H + 0.35], [10.35, H + 0.45], [9.5, H + 0.45]], gran, { z: -2.5, seg: 48 });
   dome(b, gran, H, -2.5);
 }
 
@@ -425,11 +443,11 @@ function forecourt(b, gran) {
     b.box(0.3, 0.22, ld, gran, { x: s * 12.15, y0: PY, z: lz, tint: 0xeeece7 });
     // the front wings' foundation planting strip
     hedge(b, s * 35, 0.1, 7.0, 41, 0.8, 1.5);
-    // benches facing the round bed, bollards where the forecourt meets the sidewalk
+    // benches facing the round bed
     for (const dz of [-2.6, 2.6]) bench(b, s * 7.4, PY, zc + 1.0 + dz, -s * Math.PI / 2);
-    for (const x of [3.2, 6.4, 9.6]) bollard(b, s * x, PY, Z1 - 0.5);
   }
-  // round bed on the axis: granite kerb, lawn ring, clipped hedge ring, flowers, a granite urn
+  // round bed on the axis: granite kerb, lawn ring, clipped hedge ring, flowers and, on a moulded
+  // granite pedestal, the bronze rider with arms flung wide to the sky, facing the avenue
   const SZ = zc + 1.0;
   b.lathe([[4.1, PY], [4.4, PY], [4.4, PY + 0.24], [4.32, PY + 0.3], [4.1, PY + 0.3]], gran, { z: SZ, seg: 48 });
   b.cyl(4.12, 0.12, 'mfa_lawn', { y0: PY, z: SZ, seg: 40 });
@@ -441,12 +459,11 @@ function forecourt(b, gran) {
       b.sphere(0.32, i % 3 ? 'mfa_bloomA' : 'mfa_bloomB', { x: Math.sin(a) * rr, y: PY + 0.22, z: SZ + Math.cos(a) * rr, seg: 8, rings: 5, sy: 0.6, uv: 'box' });
     }
   });
-  b.lathe([[0.9, PY + 0.2], [0.9, PY + 0.55], [0.55, PY + 0.62], [0.42, PY + 0.75], [0.5, PY + 0.95], [0.95, PY + 1.6], [1.08, PY + 1.82], [1.0, PY + 1.92], [0.85, PY + 1.92]], gran, { z: SZ, seg: 24 });
-  b.sphere(0.95, 'mfa_hedge', { y: PY + 1.9, z: SZ, seg: 14, rings: 8, sy: 0.7, uv: 'box', tier: 'mid' });
+  b.at({ z: SZ }, () => {
+    const top = pedestal(b, 1.3, 3.0, 1.7, gran, 'mfa_bronze', { y0: PY + 0.1, back: true });
+    b.at({ y: top, s: 1.3 }, () => equestrian(b, 'mfa_bronze', { hat: 'none', arm: 'appeal' }));
+  });
   b.solid(8.8, 1.2, 8.8, { y0: 0, z: SZ });
-  // lamps flank the walk at the foot of the steps (none nearer the street: they would stand in
-  // front of the portico from the sidewalk)
-  for (const s of [-1, 1]) lampPost(b, s * 10.4, PY, Z0 + 1.5);
 }
 
 /** Moulded architrave round a round-headed upper window, a cornice on consoles over it and a

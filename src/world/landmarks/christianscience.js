@@ -8,9 +8,13 @@ import { stainedMaterial, windowMaterials } from './glass.js';
 
 export default function build(b) {
   const L = b.lib;
-  const lime = L.variant('limestone', 'cs_lime', { color: 0xece4d4, flood: { color: 0xfff2dc, intensity: 0.9, y0: 0, y1: 36, top: 0.4 } });
-  // the dome is smooth dressed limestone (no coursing pattern: a coursed dome reads as an igloo)
-  const domeM = L.define('cs_dome', { color: 0xe7e2d7, rough: 0.72, macro: 0.07, grime: 0.16, soilY: 40, soilH: 2, flood: { color: 0xf4f6ff, intensity: 1.5, y0: 30, y1: 68, top: 1.0 } });
+  // the extension's walling: the shared smooth Indiana-limestone ashlar (fine joints, long blocks)
+  const lime = L.define('cs_lime', { proc: 'stone', stone: 'neu', scale: 4.8, color: 0xf2ede3, rough: 0.86, grime: 0.36, soilH: 3, macro: 0.14, blockVar: 0.05, blockHue: 0.012, flood: { color: 0xfff2dc, intensity: 0.9, y0: 0, y1: 36, top: 0.4 } });
+  // the dome is coursed Indiana limestone (the shared smooth-ashlar walling: long blocks, fine
+  // joints, per-block tone), weathered darker in the lower courses and streaked under the lantern
+  const domeM = L.define('cs_dome', { proc: 'stone', stone: 'neu', scale: 4.0, color: 0xf2eee6, rough: 0.82, macro: 0.12, grime: 0.34, soilY: 40, soilH: 3, blockVar: 0.06, blockHue: 0.012, flood: { color: 0xf4f6ff, intensity: 1.2, y0: 30, y1: 68, top: 0.8 } });
+  // roofs and the bell-tower spire: grey slate (not walling stretched up a pyramid)
+  const slate = L.variant('slate', 'cs_slate', { color: 0xaeb3b9, macro: 0.16, grime: 0.2, soilY: 0, soilH: 0.1 });
   windowMaterials(L);
   stainedMaterial(L, 'cs_rose', 'cs_rose', { lights: [0.5], lightW: 0.92, seed: 91, palette: 'roman' });
   const granite = L.variant('graniteWarm', 'cs_granite', { flood: { color: 0xffe8c8, intensity: 0.8, y0: 0, y1: 40, top: 0.4 } });
@@ -34,6 +38,7 @@ export default function build(b) {
         b.inTier('mid', () => {
           for (let i = 0; i <= 5; i++) b.box(1.2, 18, 0.35, lime, { x: -20 + i * 8, y0: 7, z: 0.2 });
         });
+        b.stain(EW - 2, 5.0, { y: 24.9, z: 0.05, k: 0.6 }); // wash-down under the cornice, above the arched heads
       });
     });
   }
@@ -93,7 +98,7 @@ export default function build(b) {
   const OX = 28, OZ = -16;
   b.box(20.4, 14, 30, granite, { x: OX, y0: 0, z: OZ });
   b.solid(22, 22, 30, { x: OX, z: OZ });
-  b.gable(30.6, 22.8, 8, 'slate', { x: OX, y0: 14, z: OZ, ry: Math.PI / 2 });
+  b.gable(30.6, 22.8, 8, slate, { x: OX, y0: 14, z: OZ, ry: Math.PI / 2 });
   for (const s of [-1, 1]) {
     b.at({ x: OX + (s * 11), z: OZ, ry: (s * Math.PI) / 2 }, () => {
       const holes = [0, 1, 2, 3].map((i) => ({ x: -10.5 + i * 7, y: 4, w: 2.2, h: 6, arch: true }));
@@ -137,12 +142,12 @@ export default function build(b) {
       b.at({ z: 3.4, y: 34.2 }, () => {
         b.box(2.2, 2.6, 1.6, granite, { y0: 0, z: -0.2 });
         b.pane(openingPath({ x: 0, y: 0.3, w: 1.0, h: 1.9, arch: true }, true), 'glassDark', { z: 0.61 });
-        b.gable(1.9, 2.5, 1.4, 'slate', { y0: 2.6, z: -0.2, ry: Math.PI / 2 });
+        b.gable(1.9, 2.5, 1.4, slate, { y0: 2.6, z: -0.2, ry: Math.PI / 2 });
       });
     });
   });
-  b.add(new THREE.ConeGeometry(5.6, 16, 4, 1, true), granite, { x: TX, y: 34 + 8, z: TZ, ry: Math.PI / 4 });
-  b.add(new THREE.ConeGeometry(0.5, 1.2, 4), granite, { x: TX, y: 34 + 16.3, z: TZ, ry: Math.PI / 4 });
+  b.add(new THREE.ConeGeometry(5.6, 16, 4, 1, true), slate, { x: TX, y: 34 + 8, z: TZ, ry: Math.PI / 4 });
+  b.add(new THREE.ConeGeometry(0.5, 1.2, 4), 'copper', { x: TX, y: 34 + 16.3, z: TZ, ry: Math.PI / 4 });
   b.cyl(0.07, 2.6, 'iron', { x: TX, y0: 50.8, z: TZ, seg: 6 });
   for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
     b.box(1.1, 2.4, 1.1, granite, { x: TX + sx * 3.9, y0: 34, z: TZ + sz * 3.9 });

@@ -51,7 +51,7 @@ const DEFS = {
   monsterGreen: { color: 0x2a5e3c, rough: 0.72, macro: 0.05 },
   cable: { color: 0xf7f7f4, metal: 0.3, rough: 0.28, emissive: 0xcfe2ff, emDay: 0, emIntensity: 1.6, minPx: 0.0007, baseR: 0.16 },
   glassBlue: { color: 0x6f8aa3, metal: 0.9, rough: 0.08, envBoost: 1.2 },
-  glassDark: { color: 0x2a3540, metal: 0.6, rough: 0.12 },
+  glassDark: { color: 0x2a3540, metal: 0.6, rough: 0.12, skyGlass: true },
   black: { color: 0x141414, rough: 0.6 },
   hullBlack: { color: 0x121314, rough: 0.55, metal: 0.05 },
   white: { color: 0xf3f2ee, rough: 0.5 },
@@ -216,7 +216,7 @@ export function createMaterialLibrary(ctx) {
     if (d.toneMapped === false) m.toneMapped = false;
     if (stoneSet) m.userData.lmStone = stoneSet;
     if (d.prepare) d.prepare(m, ctx);
-    patch(m, d);
+    patch(m, d, ctx);
     return m;
   }
 
@@ -260,6 +260,26 @@ export function createMaterialLibrary(ctx) {
 const VERT_HEAD = /* glsl */ `
 varying vec3 vLmW;
 `;
+// skyGlass: window glass reflects the live sky as the eye sees it (Fresnel, a floor of ~12% so a
+// window seen square-on still carries a sheen), the street below the horizon, and a per-pane tone
+// from the vertex tint; the reflection gives way to lit interiors after dark
+const SKY_GLASS_FRAG = /* glsl */ `
+#ifndef FLAT_SHADED
+{
+  vec3 Ng = normalize(inverseTransformDirection(normalize(vNormal) * faceDirection, viewMatrix));
+  vec3 Vw = normalize(cameraPosition - vLmW);
+  vec3 R = reflect(-Vw, Ng);
+  vec3 sky = textureCube(uLmSkyRefl, normalize(vec3(R.x, max(R.y, 0.02), R.z))).rgb;
+  sky = mix(sky, vec3(0.045) + sky * 0.22, smoothstep(0.03, -0.25, R.y));
+  float F = 0.12 + 0.88 * pow(1.0 - clamp(dot(Ng, Vw), 0.0, 1.0), 5.0);
+  #ifdef USE_COLOR
+  F *= clamp(vColor.g, 0.6, 1.4);
+  #endif
+  outgoingLight = mix(outgoingLight, sky, clamp(F, 0.0, 1.0) * (1.0 - 0.6 * uLmNight));
+}
+#endif
+`;
+
 const FRAG_HEAD = /* glsl */ `
 varying vec3 vLmW;
 uniform float uLmNight;
@@ -281,7 +301,7 @@ float lmNoise(vec2 p) {
 }
 `;
 
-function patch(m, d) {
+function patch(m, d, ctx) {
   const macro = d.macro ?? 0;
   const fl = d.flood;
   const floodColor = new THREE.Color(fl ? fl.color ?? 0xffe2b0 : 0x000000).multiplyScalar(fl ? fl.intensity ?? 1 : 0);
@@ -301,6 +321,7 @@ function patch(m, d) {
     uLmIdMap: { value: m.userData.lmStone?.idMap ?? null },
     uLmBlock: { value: new THREE.Vector3(d.blockVar ?? 0.07, d.blockHue ?? 0.025, m.userData.lmStone?.texels ?? 1024) },
   };
+  if (d.skyGlass) uniforms.uLmSkyRefl = { get value() { return ctx?.sky?.reflCube ?? ctx?.sky?.envCube ?? null; } };
   for (const [k, v] of Object.entries(d.uniforms || {})) uniforms[k] = v;
   m.userData.lmUniforms = uniforms;
   m.userData.envBase = d.envBoost ?? 1;
@@ -330,7 +351,8 @@ function patch(m, d) {
       '#include <project_vertex>\n vLmW = (modelMatrix * vec4(transformed, 1.0)).xyz;',
     );
     const stoneHead = m.userData.lmStone ? '#define LM_STONE\nuniform sampler2D uLmIdMap;\nuniform vec3 uLmBlock;\n' : '';
-    shader.fragmentShader = stoneHead + (d.fragHead || '') + FRAG_HEAD + shader.fragmentShader
+    const skyHead = d.skyGlass ? 'uniform samplerCube uLmSkyRefl;\n' : '';
+    shader.fragmentShader = stoneHead + skyHead + (d.fragHead || '') + FRAG_HEAD + shader.fragmentShader
       .replace(
         '#include <color_fragment>',
         `float lmPat = 0.0;
@@ -413,6 +435,7 @@ function patch(m, d) {
         }`,
       );
     if (d.onShader) d.onShader(shader);
+    if (d.skyGlass) shader.fragmentShader = shader.fragmentShader.replace('#include <opaque_fragment>', `${SKY_GLASS_FRAG}\n#include <opaque_fragment>`);
   };
-  m.customProgramCacheKey = () => (d.minPx ? 'lm-v2-cable' : 'lm-v2') + (m.userData.lmStone ? '-stone' : '') + (d.shaderKey ? `-${d.shaderKey}` : '');
+  m.customProgramCacheKey = () => (d.minPx ? 'lm-v2-cable' : 'lm-v2') + (m.userData.lmStone ? '-stone' : '') + (d.shaderKey ? `-${d.shaderKey}` : '') + (d.skyGlass ? '-sky' : '');
 }

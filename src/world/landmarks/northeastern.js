@@ -24,8 +24,9 @@ const FL = [1.35, 5.1, 8.85, 12.6]; // sill heights per storey
 export default function build(b) {
   const L = b.lib;
   const flood = { color: 0xffe6c4, intensity: 0.8, y0: 0, y1: 23, top: 0.3 };
-  const brick = L.variant('brickPale', 'neu_brick', { rgb: [1.62, 1.4, 1.04], grime: 0.18, macro: 0.22, courses: 64, courseVar: 0.045 }); // course-by-course tint drift: no visible tile repeat
-  L.variant('brickPale', 'neu_brickDark', { rgb: [1.25, 1.02, 0.78], grime: 0.2, macro: 0.16 });
+  // red face brick (photographed) with broad world-space variation so the repeat does not show
+  const brick = L.define('neu_brick', { pbr: 'brick_4', arm: true, scale: 1.12, rgb: [1.08, 0.98, 0.92], normalScale: 1.1, grime: 0.22, macro: 0.2 });
+  L.define('neu_brickDark', { pbr: 'brick_4', arm: true, scale: 1.12, rgb: [0.78, 0.66, 0.58], normalScale: 1.1, grime: 0.2, macro: 0.16 });
   const lime = L.define('neu_lime', { proc: 'stone', stone: 'neu', scale: 4.8, color: 0xffffff, rough: 0.9, grime: 0.14, soilY: 0, soilH: 2.5, macro: 0.04, blockVar: 0.035, blockHue: 0.012, flood });
   // brick pavers: a fine pattern, so the few degrees between the facade and the avenue never read as skewed seams
   L.define('neu_pave', { pbr: 'short_bricks_floor', scale: 2.2, color: 0xc9a48c, rough: 0.9, macro: 0.18, grime: 0.1 });

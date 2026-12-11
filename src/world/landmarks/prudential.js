@@ -36,16 +36,25 @@ const PRU_FRAG = /* glsl */ `
     // into moire, so it fades out and the grid itself settles to its average
     float fwm = max(fw.x, fw.y);
     float nearK = 1.0 - smoothstep(0.12, 0.45, fwm);
-    float r1 = mix(0.5, lmHash(cell + 0.5), nearK), r2 = mix(0.0, lmHash(cell.yx * 1.7 + 3.3), nearK);
+    float r1 = mix(0.5, lmHash(cell + 0.5), nearK), r2 = lmHash(cell.yx * 1.7 + 3.3);
+    // occupancy in runs of three windows on a floor: still several pixels across from the plaza,
+    // so blinds and glass tone vary without aliasing; per-window detail joins in close up
+    float gK = 1.0 - smoothstep(0.12, 0.45, max(fw.x / 3.0, fw.y));
+    vec2 gc = vec2(floor(pc.x / 3.0), cell.y);
+    float g1 = lmHash(gc * 1.13 + 9.7), g2 = lmHash(gc.yx * 0.77 + vec2(2.1, floor(gc.x / 4.0) * 0.37));
+    float bG = step(0.64, g2) * (0.55 + 0.45 * g1);
+    float bW = step(0.8, r2) * (0.45 + 0.55 * lmHash(cell + 4.1));
+    float blind = mix(0.2, mix(bG, max(bG * 0.75, bW), nearK), gK);
+    float gTone = mix(1.0, 0.78 + 0.44 * g1, gK);
     float aluAvg = 1.0 - (1.0 - uPru.z) * (1.0 - uPru.w);
     alu = mix(alu, aluAvg, smoothstep(0.3, 0.9, fwm));
     vec3 R = reflect(-Vw, Ng);
     vec3 sky = textureCube(uPruRefl, normalize(vec3(R.x, max(R.y, 0.02), R.z))).rgb;
     sky = mix(sky, vec3(0.05, 0.06, 0.07) + sky * 0.2, smoothstep(0.02, -0.3, R.y));
     float F = 0.07 + 0.93 * pow(1.0 - clamp(dot(Ng, Vw), 0.0, 1.0), 5.0);
-    vec3 win = outgoingLight * 0.07 * vec3(0.75, 0.85, 0.95) + sky * F * (0.8 + 0.4 * r1);
-    // interior: a few blinds drawn by day, offices lit by night
-    win = mix(win, outgoingLight * 0.45, step(0.86, r2) * (1.0 - uLmNight));
+    vec3 win = outgoingLight * 0.07 * vec3(0.75, 0.85, 0.95) + sky * F * (0.8 + 0.4 * r1) * gTone;
+    // interior: blinds drawn in runs by day (pale, a little warm), offices lit by night
+    win = mix(win, outgoingLight * (0.38 + 0.2 * g1) * vec3(1.0, 0.98, 0.94), blind * (1.0 - uLmNight));
     float lit = step(0.66, lmHash(vec2(cell.y * 2.3, floor(cell.x / 3.0) + 0.5))) * step(0.2, r1);
     win += vec3(1.0, 0.9, 0.74) * 0.75 * lit * uLmNight;
     outgoingLight = mix(win, outgoingLight, alu);

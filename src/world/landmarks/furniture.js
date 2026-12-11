@@ -55,29 +55,37 @@ export function hedge(b, x, y0, z, w, h, d, o = {}) {
   }
 }
 
-/** Park bench (1.9 m) on two cast-iron standards, seat facing +z after ry. */
+/** Park bench (2.3 m) on three solid cast-iron end frames, seat facing +z after ry: heavy enough
+ * to read from across a plaza, not a wire sketch. */
+const benchFrame = (() => {
+  // side profile in (z forward, y up): front leg, under-seat rail, raked back leg and back post
+  const P = [[0.28, 0], [0.18, 0], [0.15, 0.3], [-0.13, 0.3], [-0.19, 0], [-0.29, 0], [-0.24, 0.43], [-0.37, 0.93], [-0.28, 0.96], [-0.15, 0.47], [0.27, 0.47], [0.28, 0]];
+  const sh = new THREE.Shape();
+  sh.moveTo(P[0][0], P[0][1]);
+  for (let i = 1; i < P.length; i++) sh.lineTo(P[i][0], P[i][1]);
+  return sh;
+})();
 export function bench(b, x, y0, z, ry = 0, o = {}) {
   furnitureMaterials(b.lib);
-  const tier = o.tier || 'near';
+  const L = 2.3;
   b.at({ x, y: y0, z, ry }, () => {
-    b.inTier(tier, () => {
-      // standards: front leg, back leg running up into the back bearer, seat bearer, scrolled arm
-      const V = (sx, y, z) => new THREE.Vector3(sx, y, z);
-      for (const sx of [-0.85, 0.85]) {
-        b.strut(V(sx, 0, 0.21), V(sx, 0.42, 0.18), 0.05, 'lm_castIron');
-        b.strut(V(sx, 0, -0.24), V(sx, 0.44, -0.2), 0.05, 'lm_castIron');
-        b.strut(V(sx, 0.44, -0.2), V(sx, 0.88, -0.3), 0.045, 'lm_castIron');
-        b.strut(V(sx, 0.41, 0.25), V(sx, 0.42, -0.22), 0.045, 'lm_castIron');
-        b.strut(V(sx, 0.42, 0.2), V(sx, 0.63, 0.25), 0.04, 'lm_castIron');
-        b.strut(V(sx, 0.64, 0.27), V(sx, 0.66, -0.2), 0.05, 'lm_castIron');
-        b.sphere(0.035, 'lm_castIron', { x: sx, y: 0.64, z: 0.28, seg: 8, rings: 5 });
+    b.inTier(o.tier || 'mid', () => {
+      for (const sx of [-L / 2 + 0.1, 0, L / 2 - 0.1]) {
+        b.at({ x: sx - 0.04, ry: -Math.PI / 2 }, () => b.extrude(benchFrame, 0.08, 'lm_castIron', { curveSegments: 1 }));
+        if (sx !== 0) {
+          // scrolled arm on the end frames
+          const V = (y, zz) => new THREE.Vector3(sx, y, zz);
+          b.strut(V(0.46, 0.24), V(0.66, 0.27), 0.06, 'lm_castIron');
+          b.strut(V(0.68, 0.33), V(0.7, -0.25), 0.07, 'lm_castIron');
+          b.sphere(0.05, 'lm_castIron', { x: sx, y: 0.68, z: 0.33, seg: 8, rings: 5 });
+        }
       }
       // seat and back slats
-      for (let i = 0; i < 4; i++) b.box(1.9, 0.035, 0.085, 'lm_slat', { y0: 0.43 + i * 0.006, z: 0.16 - i * 0.105 });
-      for (let i = 0; i < 3; i++) b.box(1.9, 0.08, 0.03, 'lm_slat', { y: 0.56 + i * 0.11, z: -0.22 - i * 0.025, rx: -0.24 });
+      for (let i = 0; i < 5; i++) b.box(L, 0.045, 0.085, 'lm_slat', { y0: 0.47 + i * 0.005, z: 0.22 - i * 0.1 });
+      for (let i = 0; i < 4; i++) b.box(L, 0.095, 0.035, 'lm_slat', { y: 0.57 + i * 0.105, z: -0.235 - i * 0.026, rx: -0.24 });
     });
   });
-  b.solid(1.9, 0.9, 0.62, { x, y0, z, ry });
+  b.solid(L, 0.95, 0.66, { x, y0, z, ry });
 }
 
 /** Cast-iron bollard (0.95 m) with a collar and a domed cap. */
