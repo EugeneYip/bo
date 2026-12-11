@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { openingPath } from './kit.js';
 import { carvedTextMaps } from './textures.js';
 import { lampPost } from './lamps.js';
+import { hedge, bench, bollard } from './furniture.js';
 import { sashWindow, windowMaterials } from './glass.js';
 
 // Museum of Fine Arts (Huntington Ave). Beaux-Arts in pale grey granite, two tall storeys: long
@@ -29,6 +30,8 @@ export default function build(b) {
   L.define('mfa_hedge', { pbr: 'leafy_grass', scale: 1.3, color: 0x5f7a4c, rough: 0.95, macro: 0.3 });
   L.define('mfa_soil', { color: 0x3b2f25, rough: 1, macro: 0.25 });
   L.define('mfa_niche', { color: 0x8a8781, rough: 0.95, macro: 0.1 });
+  L.define('mfa_door', { pbr: 'wood_planks', scale: 2.2, color: 0x5e4630, rough: 0.6, macro: 0.08 });
+  L.define('mfa_lobby', { color: 0x3a3226, emissive: 0xffd7a0, emIntensity: 1.4, emDay: 0.45, rough: 0.3, metal: 0.2, macro: 0 });
   L.define('mfa_bloomA', { color: 0xb8364a, rough: 0.85, macro: 0.25 });
   L.define('mfa_bloomB', { color: 0xe0b23c, rough: 0.85, macro: 0.25 });
   L.define('mfa_rib', { color: 0xffffff, map: 'patina', rough: 0.55, metal: 0.2, scale: 3, macro: 0.1 });
@@ -87,10 +90,16 @@ function facadeBay(b, gran, w, H, n, names) {
   const bay = w / n;
   const xs = Array.from({ length: n }, (_, i) => -w / 2 + bay * (i + 0.5));
   const holes = xs.map((x) => ({ x, y: 1.6, w: 2.0, h: 4.6, arch: 'seg' }));
-  b.wall(w, H - 1.4, 0.9, holes, gran);
+  // piano nobile: a round-headed window in every bay between the giant pilasters
+  const upper = xs.map((x) => ({ x, y: 10.0, w: 2.1, h: 4.5, arch: true }));
+  b.wall(w, H - 1.4, 0.9, [...holes, ...upper], gran);
   for (const hl of holes) {
     sashWindow(b, hl, openingPath, { recess: 0.66, cols: 2, rows: 3, aoTop: 0.55 });
     segSurround(b, gran, hl);
+  }
+  for (const hl of upper) {
+    sashWindow(b, hl, openingPath, { recess: 0.62, cols: 2, rows: 3, aoTop: 0.5, sillH: 1.0 });
+    upperSurround(b, gran, hl);
   }
   // rustication: channelled courses on the ground storey
   // (broken at the window surrounds so the joints never cross them)
@@ -121,17 +130,17 @@ function facadeBay(b, gran, w, H, n, names) {
       b.box(1.3 + e, 0.35, 0.42, gran, { x: px, y0: 7.8, z: 0.2 }); // base
     });
   }
-  b.inTier('mid', () => {
-    for (const x of xs) {
-      b.box(bay - 2.6, 0.22, 0.12, gran, { x, y0: 9.4, z: 0.06 });
-      b.box(bay - 2.6, 0.22, 0.12, gran, { x, y0: 15.6, z: 0.06 });
-      for (const sx of [-1, 1]) b.box(0.22, 6.4, 0.12, gran, { x: x + (sx * (bay - 2.8)) / 2, y0: 9.4, z: 0.06 });
-      b.aoStrip(bay - 3.0, 0.6, { x, y: 15.6, z: 0.02, k: 0.3 });
-    }
-  });
+
   // frieze: names between the capitals (one per bay)
   if (names) {
     xs.forEach((x, i) => b.quad(bay - 1.7, 0.86, names, { x, y: 17.1, z: 0.015, uvRect: [i / n, 0, (i + 1) / n, 1], tier: 'mid' }));
+    // each name on a sunk tablet: a moulded frame standing proud of the frieze
+    b.inTier('mid', () => {
+      for (const x of xs) {
+        for (const y of [16.6, 17.52]) b.box(bay - 1.5, 0.1, 0.12, gran, { x, y0: y, z: 0.06, tint: 0xf0eee9 });
+        for (const sx of [-1, 1]) b.box(0.1, 1.02, 0.12, gran, { x: x + (sx * (bay - 1.6)) / 2, y0: 16.6, z: 0.06, tint: 0xf0eee9 });
+      }
+    });
   }
   b.box(w, 0.16, 0.2, gran, { y0: 16.45, z: 0.08, tier: 'mid' }); // architrave fillet
   b.aoStrip(w, 1.2, { y: H - 1.4, z: 0.02, k: 0.45 });
@@ -182,6 +191,10 @@ function pavilion(b, gran) {
     b.at({ x: s * (X - 1.8), z: ZW + 4.6 }, () => {
       const niche = { x: 0, y: 6.0, w: 1.7, h: 4.6, arch: true };
       b.pane(openingPath(niche, true), 'mfa_niche', { z: -0.01, tier: 'mid' });
+      b.aoShape('band', 1.7, 4.6, { y: 6.0 + 2.3, z: 0.0, k: 0.5 });
+      // a vase on a bracket in the niche (the niche reads as a recess, not a painted arch)
+      b.box(1.1, 0.22, 0.55, gran, { y0: 6.0, z: 0.26 });
+      b.lathe([[0, 0], [0.24, 0], [0.24, 0.1], [0.14, 0.18], [0.12, 0.3], [0.3, 0.6], [0.36, 0.95], [0.3, 1.12], [0.32, 1.2], [0, 1.22]], gran, { y: 6.22, z: 0.28, seg: 16 });
       const ring = new THREE.Shape();
       ring.absarc(0, 6.0 + 4.6 - 0.85, 1.1, 0, Math.PI, false);
       ring.lineTo(-0.85, 6.0 + 4.6 - 0.85);
@@ -200,19 +213,25 @@ function pavilion(b, gran) {
   for (let i = 0; i < nSteps; i++) {
     const h = PY + ((POD - PY) * (i + 1)) / (nSteps + 1);
     const z0 = ZF + 5.1 + (nSteps - 1 - i) * run;
-    b.box(22, h, run + 0.02, 'granite', { y0: 0, z: z0 + run / 2, tint: 0xe2ded6 });
+    b.box(22, h, run + 0.02, gran, { y0: 0, z: z0 + run / 2, tint: 0xf0eee9 });
+    b.box(22, 0.05, 0.06, 'graniteDark', { y0: h - 0.05, z: z0 + run + 0.01, tint: 0x9c9a95, tier: 'near' }); // nosing shadow line
     b.solid(22, h, run, { y0: 0, z: z0 + run / 2 });
   }
   for (const s of [-1, 1]) {
-    b.box(1.6, POD + 0.5, nSteps * run + 0.6, gran, { x: s * 11.8, y0: 0, z: ZF + 5.1 + (nSteps * run) / 2 }); // cheek walls
-    lampPost(b, s * 11.8, POD + 0.5, ZF + 5.1 + nSteps * run - 0.4, { h: 2.6 });
+    const zc = ZF + 5.1 + (nSteps * run) / 2, ze = ZF + 5.1 + nSteps * run;
+    b.box(1.6, POD + 0.5, nSteps * run + 0.6, gran, { x: s * 11.8, y0: 0, z: zc }); // cheek walls
+    b.box(1.8, 0.16, nSteps * run + 0.8, gran, { x: s * 11.8, y0: POD + 0.5, z: zc, tint: 0xf2f0eb, tier: 'mid' }); // coping
+    // a stone urn on a die at the foot of each cheek wall; the lanterns stand on the paving beside it
+    b.box(1.3, 0.5, 1.3, gran, { x: s * 11.8, y0: POD + 0.66, z: ze - 0.4 });
+    b.lathe([[0, 0], [0.34, 0], [0.34, 0.12], [0.22, 0.2], [0.17, 0.34], [0.3, 0.52], [0.44, 0.8], [0.46, 0.92], [0.38, 1.02], [0.42, 1.08], [0.42, 1.14], [0, 1.16]], gran, { x: s * 11.8, y: POD + 1.16, z: ze - 0.4, seg: 20 });
+    lampPost(b, s * 13.5, PY, ze - 0.2);
   }
   // portico: entrance wall with three doors (windows over), six Ionic columns, entablature, pediment
   b.at({ z: ZW }, () => {
     const doors = [-4.2, 0, 4.2].map((x) => ({ x, y: POD, w: 2.5, h: 6.2, door: true }));
     const wins = [-4.2, 0, 4.2].map((x) => ({ x, y: POD + 7.4, w: 2.4, h: 3.2, arch: true }));
     b.wall(20, H, 0.8, [...doors, ...wins], gran);
-    b.glaze(doors, 'door', { recess: 0.5 });
+    for (const hl of doors) museumDoor(b, hl, -0.5);
     for (const hl of wins) sashWindow(b, hl, openingPath, { recess: 0.5, cols: 3, rows: 2 });
     for (const x of [-4.2, 0, 4.2]) {
       b.box(3.2, 0.5, 0.4, gran, { x, y0: POD + 6.3, z: 0.2, tier: 'mid' }); // door cornices
@@ -316,24 +335,60 @@ function dome(b, gran, dy, dz) {
     for (let k = 0; k < 16; k++) {
       const a = (k / 16) * Math.PI * 2;
       const pts = prof.filter(([r]) => r > R1 + 0.05).map(([r, y]) => new THREE.Vector3(Math.sin(a) * (r + 0.06), y + 0.06, dz + Math.cos(a) * (r + 0.06)));
-      b.tube(pts, 0.13, 'mfa_rib', { segments: 18, radial: 5 });
+      b.tube(pts, 0.19, 'mfa_rib', { segments: 18, radial: 6 });
     }
   });
-  // lantern: base ring, eight columns round a dark core, entablature, small cupola and finial
-  const ly = y0 + RH - 0.05;
-  b.cyl(2.2, 0.5, gran, { y0: ly, z: dz, seg: 24 });
-  b.cyl(1.25, 2.1, 'glassDark', { y0: ly + 0.5, z: dz, seg: 16 });
+  // stepped stone rings at the springing (the shell rises out of them), a seam band higher up and
+  // eight lucarnes (round dormer lights in stone frames) between the ribs
+  b.lathe([[RS + 0.55, y0 - 0.02], [RS + 0.55, y0 + 0.4], [RS + 0.3, y0 + 0.42], [RS + 0.3, y0 + 0.8], [RS + 0.05, y0 + 0.82], [RS + 0.02, y0 + 1.15]], gran, { z: dz, seg: 48 });
+  b.inTier('mid', () => {
+    const tb = 0.62, rb = RS * Math.cos(tb), yb = y0 + RH * Math.sin(tb);
+    b.add(new THREE.TorusGeometry(rb + 0.04, 0.09, 6, 48), 'mfa_rib', { y: yb, z: dz, rx: Math.PI / 2 });
+    for (let k = 0; k < 8; k++) {
+      const a = ((k + 0.5) / 8) * Math.PI * 2;
+      const t = 0.3, r = RS * Math.cos(t) + 0.1, y = y0 + RH * Math.sin(t);
+      const tilt = Math.atan2(RS * Math.sin(t), RH * Math.cos(t)) * 0.6;
+      b.at({ x: Math.sin(a) * r, y, z: dz + Math.cos(a) * r, ry: a }, () => {
+        b.at({ rx: -tilt }, () => {
+          b.add(new THREE.TorusGeometry(0.62, 0.17, 8, 20), gran, {});
+          b.cyl(0.5, 0.12, 'glassDark', { y: 0, z: -0.04, rx: Math.PI / 2, seg: 16 });
+          b.box(0.5, 0.36, 0.3, gran, { y: 0.78, z: 0.02 });
+        });
+      });
+    }
+  });
+  // lantern: balustraded base, eight paired columns before arched lights, entablature, ribbed
+  // cupola, ball and finial (sized to the dome: it reads from the avenue)
+  const ly = y0 + RH - 0.05, LR = 2.3, LH = 3.4;
+  b.cyl(LR + 0.35, 1.1, gran, { y0: ly - 0.5, z: dz, seg: 24 });
+  b.lathe([[LR + 0.45, ly + 0.6], [LR + 0.45, ly + 0.72], [LR + 0.3, ly + 0.8]], gran, { z: dz, seg: 24 });
+  b.cyl(LR - 0.35, LH, gran, { y0: ly + 0.8, z: dz, seg: 16 });
   b.inTier('mid', () => {
     for (let i = 0; i < 8; i++) {
-      const a = (i / 8) * Math.PI * 2;
-      b.cyl(0.15, 2.1, gran, { x: Math.sin(a) * 1.75, y0: ly + 0.5, z: dz + Math.cos(a) * 1.75, seg: 8 });
+      const a = (i / 8) * Math.PI * 2, am = a + Math.PI / 8;
+      for (const d of [-0.2, 0.2]) b.cyl(0.13, LH, gran, { x: Math.sin(a + d / LR) * LR, y0: ly + 0.8, z: dz + Math.cos(a + d / LR) * LR, seg: 8 });
+      b.at({ x: Math.sin(am) * (LR - 0.33), z: dz + Math.cos(am) * (LR - 0.33), ry: am }, () => {
+        b.pane(openingPath({ x: 0, y: ly + 1.05, w: 0.9, h: 2.5, arch: true }, true), 'glassDark', { z: 0.02 });
+      });
     }
   });
-  b.lathe([[1.9, ly + 2.6], [2.25, ly + 2.75], [2.25, ly + 3.0], [1.7, ly + 3.1]], gran, { z: dz, seg: 24 });
-  b.lathe([[1.75, ly + 3.1], [1.6, ly + 3.6], [1.1, ly + 4.1], [0.45, ly + 4.4], [0.18, ly + 4.5]], 'copper', { z: dz, seg: 24 });
+  b.lathe([[LR + 0.2, ly + 0.8 + LH], [LR + 0.45, ly + LH + 1.0], [LR + 0.45, ly + LH + 1.3], [LR + 0.6, ly + LH + 1.45], [LR + 0.6, ly + LH + 1.6], [LR - 0.2, ly + LH + 1.7]], gran, { z: dz, seg: 24 });
+  const cy0 = ly + LH + 1.7;
+  const cup = [];
+  for (let i = 0; i <= 8; i++) {
+    const t = (i / 8) * (Math.PI / 2);
+    cup.push([Math.max(0.22, (LR - 0.1) * Math.cos(t)), cy0 + 1.9 * Math.sin(t)]);
+  }
+  b.lathe(cup, 'copper', { z: dz, seg: 24 });
   b.inTier('mid', () => {
-    b.sphere(0.32, 'mfa_rib', { y: ly + 4.85, z: dz, seg: 10, rings: 6 });
-    b.cyl(0.06, 1.0, 'mfa_rib', { y0: ly + 5.1, z: dz, seg: 6, r2: 0.01 });
+    for (let k = 0; k < 8; k++) {
+      const a = (k / 8) * Math.PI * 2;
+      const pts = cup.filter(([r]) => r > 0.3).map(([r, y]) => new THREE.Vector3(Math.sin(a) * (r + 0.04), y + 0.04, dz + Math.cos(a) * (r + 0.04)));
+      b.tube(pts, 0.07, 'mfa_rib', { segments: 8, radial: 4 });
+    }
+    b.lathe([[0.3, cy0 + 1.85], [0.36, cy0 + 2.1], [0.2, cy0 + 2.3]], 'mfa_rib', { z: dz, seg: 10 });
+    b.sphere(0.42, 'mfa_rib', { y: cy0 + 2.7, z: dz, seg: 12, rings: 8 });
+    b.cyl(0.07, 1.6, 'mfa_rib', { y0: cy0 + 3.05, z: dz, seg: 6, r2: 0.012 });
   });
 }
 
@@ -365,15 +420,18 @@ function forecourt(b, gran) {
     // lawns with a granite kerb
     const lz = 18.6, ld = 18;
     b.box(40, 0.1, ld, 'mfa_lawn', { x: s * 32, y0: PY, z: lz });
-    b.box(40.4, 0.22, 0.3, 'granite', { x: s * 32, y0: PY, z: lz + ld / 2 });
-    b.box(40.4, 0.22, 0.3, 'granite', { x: s * 32, y0: PY, z: lz - ld / 2 });
-    b.box(0.3, 0.22, ld, 'granite', { x: s * 12.15, y0: PY, z: lz });
+    b.box(40.4, 0.22, 0.3, gran, { x: s * 32, y0: PY, z: lz + ld / 2, tint: 0xeeece7 });
+    b.box(40.4, 0.22, 0.3, gran, { x: s * 32, y0: PY, z: lz - ld / 2, tint: 0xeeece7 });
+    b.box(0.3, 0.22, ld, gran, { x: s * 12.15, y0: PY, z: lz, tint: 0xeeece7 });
     // the front wings' foundation planting strip
-    b.box(42, 0.6, 1.6, 'mfa_hedge', { x: s * 35, y0: 0, z: 7.0, tier: 'mid' });
+    hedge(b, s * 35, 0.1, 7.0, 41, 0.8, 1.5);
+    // benches facing the round bed, bollards where the forecourt meets the sidewalk
+    for (const dz of [-2.6, 2.6]) bench(b, s * 7.4, PY, zc + 1.0 + dz, -s * Math.PI / 2);
+    for (const x of [3.2, 6.4, 9.6]) bollard(b, s * x, PY, Z1 - 0.5);
   }
   // round bed on the axis: granite kerb, lawn ring, clipped hedge ring, flowers, a granite urn
   const SZ = zc + 1.0;
-  b.lathe([[4.1, PY], [4.4, PY], [4.4, PY + 0.24], [4.32, PY + 0.3], [4.1, PY + 0.3]], 'granite', { z: SZ, seg: 48 });
+  b.lathe([[4.1, PY], [4.4, PY], [4.4, PY + 0.24], [4.32, PY + 0.3], [4.1, PY + 0.3]], gran, { z: SZ, seg: 48 });
   b.cyl(4.12, 0.12, 'mfa_lawn', { y0: PY, z: SZ, seg: 40 });
   b.inTier('mid', () => {
     b.lathe([[3.05, PY + 0.1], [3.45, PY + 0.14], [3.55, PY + 0.55], [3.35, PY + 0.8], [3.0, PY + 0.8], [2.85, PY + 0.5], [2.9, PY + 0.12]], 'mfa_hedge', { z: SZ, seg: 36, uv: 'box' });
@@ -383,8 +441,56 @@ function forecourt(b, gran) {
       b.sphere(0.32, i % 3 ? 'mfa_bloomA' : 'mfa_bloomB', { x: Math.sin(a) * rr, y: PY + 0.22, z: SZ + Math.cos(a) * rr, seg: 8, rings: 5, sy: 0.6, uv: 'box' });
     }
   });
-  b.lathe([[0.9, PY + 0.2], [0.9, PY + 0.55], [0.55, PY + 0.62], [0.42, PY + 0.75], [0.5, PY + 0.95], [0.95, PY + 1.6], [1.08, PY + 1.82], [1.0, PY + 1.92], [0.85, PY + 1.92]], 'granite', { z: SZ, seg: 24 });
+  b.lathe([[0.9, PY + 0.2], [0.9, PY + 0.55], [0.55, PY + 0.62], [0.42, PY + 0.75], [0.5, PY + 0.95], [0.95, PY + 1.6], [1.08, PY + 1.82], [1.0, PY + 1.92], [0.85, PY + 1.92]], gran, { z: SZ, seg: 24 });
   b.sphere(0.95, 'mfa_hedge', { y: PY + 1.9, z: SZ, seg: 14, rings: 8, sy: 0.7, uv: 'box', tier: 'mid' });
   b.solid(8.8, 1.2, 8.8, { y0: 0, z: SZ });
-  for (const s of [-1, 1]) for (const z of [Z0 + 1.5, Z1 - 1.5]) lampPost(b, s * 10.4, PY, z);
+  // lamps flank the walk at the foot of the steps (none nearer the street: they would stand in
+  // front of the portico from the sidewalk)
+  for (const s of [-1, 1]) lampPost(b, s * 10.4, PY, Z0 + 1.5);
+}
+
+/** Moulded architrave round a round-headed upper window, a cornice on consoles over it and a
+ * balustered apron under the sill. */
+function upperSurround(b, gran, hl) {
+  const spring = hl.y + hl.h - hl.w / 2, r = hl.w / 2;
+  b.inTier('mid', () => {
+    for (const s of [-1, 1]) b.box(0.24, spring - hl.y, 0.16, gran, { x: hl.x + s * (r + 0.12), y0: hl.y, z: 0.08 });
+    const ring = new THREE.Shape();
+    ring.absarc(0, 0, r + 0.24, 0, Math.PI, false);
+    ring.lineTo(-r, 0);
+    ring.absarc(0, 0, r, Math.PI, 0, true);
+    ring.lineTo(r + 0.24, 0);
+    b.extrude(ring, 0.16, gran, { x: hl.x, y: spring, z: 0.16 });
+    b.box(0.4, 0.62, 0.3, gran, { x: hl.x, y0: hl.y + hl.h - 0.3, z: 0.16 }); // keystone
+    // segmental pediment on consoles
+    const ped = new THREE.Shape();
+    ped.moveTo(-r - 0.6, 0).lineTo(r + 0.6, 0).quadraticCurveTo(0, 1.1, -r - 0.6, 0);
+    b.extrude(ped, 0.42, gran, { x: hl.x, y: hl.y + hl.h + 0.45, z: 0.42 });
+    for (const s of [-1, 1]) b.box(0.26, 0.55, 0.38, gran, { x: hl.x + s * (r + 0.42), y0: hl.y + hl.h - 0.1, z: 0.19 });
+    // sill and apron with balusters
+    b.box(hl.w + 0.8, 0.2, 0.42, gran, { x: hl.x, y0: hl.y - 0.2, z: 0.2 });
+    b.box(hl.w + 0.5, 0.12, 0.2, gran, { x: hl.x, y0: hl.y - 0.95, z: 0.1 });
+  });
+  b.inTier('near', () => {
+    for (let i = 0; i < 5; i++) b.lathe([[0.07, 0], [0.11, 0.12], [0.07, 0.3], [0.1, 0.52], [0.07, 0.62]], gran, { x: hl.x - 0.8 + i * 0.4, y: hl.y - 0.83, z: 0.1, seg: 8 });
+  });
+}
+
+/** Panelled double door with a bronze-barred transom over a lit vestibule, set back z in its opening. */
+function museumDoor(b, hl, z) {
+  const tH = 1.6, lH = hl.h - tH - 0.16;
+  b.box(hl.w, tH, 0.05, 'mfa_lobby', { x: hl.x, y0: hl.y + lH + 0.16, z: z - 0.08 });
+  b.inTier('mid', () => {
+    b.box(hl.w, 0.16, 0.14, 'mfa_bronze', { x: hl.x, y0: hl.y + lH, z });
+    for (let i = 1; i < 4; i++) b.box(0.05, tH, 0.06, 'mfa_bronze', { x: hl.x - hl.w / 2 + (hl.w * i) / 4, y0: hl.y + lH + 0.16, z: z - 0.03 });
+  });
+  for (const s of [-1, 1]) {
+    const lw = hl.w / 2 - 0.03, lx = hl.x + (s * hl.w) / 4;
+    b.box(lw, lH, 0.09, 'mfa_door', { x: lx, y0: hl.y, z: z - 0.02 });
+    b.inTier('mid', () => {
+      for (const [py, ph] of [[0.35, 1.25], [1.9, 2.2]]) b.box(lw - 0.34, ph, 0.05, 'mfa_door', { x: lx, y0: hl.y + py, z: z + 0.04, tint: 0xcfc6b8 });
+      b.box(0.05, 0.4, 0.06, 'mfa_bronze', { x: hl.x + s * 0.1, y0: hl.y + 1.6, z: z + 0.06 });
+    });
+  }
+  b.aoStrip(hl.w, 1.4, { x: hl.x, y: hl.y + hl.h, z: z + 0.1, k: 0.5 });
 }

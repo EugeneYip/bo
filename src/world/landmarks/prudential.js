@@ -32,7 +32,13 @@ const PRU_FRAG = /* glsl */ `
     float span = pruBand(pc.y, uPru.w, fw.y);
     float alu = 1.0 - (1.0 - pier) * (1.0 - span);
     vec2 cell = floor(pc);
-    float r1 = lmHash(cell + 0.5), r2 = lmHash(cell.yx * 1.7 + 3.3);
+    // per-window variation only while a window spans a few pixels; beyond that it would alias
+    // into moire, so it fades out and the grid itself settles to its average
+    float fwm = max(fw.x, fw.y);
+    float nearK = 1.0 - smoothstep(0.12, 0.45, fwm);
+    float r1 = mix(0.5, lmHash(cell + 0.5), nearK), r2 = mix(0.0, lmHash(cell.yx * 1.7 + 3.3), nearK);
+    float aluAvg = 1.0 - (1.0 - uPru.z) * (1.0 - uPru.w);
+    alu = mix(alu, aluAvg, smoothstep(0.3, 0.9, fwm));
     vec3 R = reflect(-Vw, Ng);
     vec3 sky = textureCube(uPruRefl, normalize(vec3(R.x, max(R.y, 0.02), R.z))).rgb;
     sky = mix(sky, vec3(0.05, 0.06, 0.07) + sky * 0.2, smoothstep(0.02, -0.3, R.y));
@@ -72,6 +78,8 @@ export default function build(b) {
   facade('pru_facade', 1.5, 3.96, 0.42, 1.05);
   facade('pru_skywalk', 3.0, 9.0, 0.32, 0.9);
   L.define('pru_alu', { color: 0xc4c2bb, metal: 0.55, rough: 0.38, macro: 0.03 });
+  L.define('pru_aluLight', { color: 0xdedcd6, metal: 0.45, rough: 0.34, macro: 0.03 });
+  L.define('pru_plant', { color: 0x8e8d89, metal: 0.2, rough: 0.6, macro: 0.05 });
   L.define('pru_bronze', { color: 0x3b3833, metal: 0.6, rough: 0.42, macro: 0.03 });
   L.define('pru_stone', { proc: 'stone', stone: 'neu', scale: 4.8, color: 0xf2efe8, rough: 0.9, grime: 0.14, macro: 0.04, blockVar: 0.035, blockHue: 0.012, flood: { color: 0xfff0dc, intensity: 0.6, y0: 0, y1: 16, top: 0.3 } });
   const stone = 'pru_stone';
@@ -122,11 +130,13 @@ export default function build(b) {
   b.ring(W - 3, W - 3, [[0, 0], [0.55, 0.4], [0.55, 1.3], [0, 1.6]], 'pru_alu', { y: yC });
   // mechanical crown: recessed penthouse behind a screen of aluminium louvre fins
   const CW = W - 8, yM = yC + 1.6, CH = 7.2;
-  b.box(CW - 1.2, CH, CW - 1.2, 'steelDark', { y0: yM });
+  // light hierarchy at the top: bright aluminium crown and louvres over a mid-grey plant room, so
+  // the skywalk is the one dark band
+  b.box(CW - 1.2, CH, CW - 1.2, 'pru_plant', { y0: yM });
   b.inTier('mid', () => {
     for (let k = 0; k < 4; k++) {
       b.at({ ry: (k * Math.PI) / 2 }, () => {
-        for (let i = 0; i <= 26; i++) b.box(0.22, CH - 0.4, 0.7, 'pru_alu', { x: -CW / 2 + (CW * i) / 26, y0: yM + 0.2, z: CW / 2 - 0.35 });
+        for (let i = 0; i <= 40; i++) b.box(0.24, CH - 0.4, 0.8, 'pru_aluLight', { x: -CW / 2 + (CW * i) / 40, y0: yM + 0.2, z: CW / 2 - 0.4 });
       });
     }
   });
@@ -136,13 +146,13 @@ export default function build(b) {
   b.at({ y: yM + CH - 0.1 }, () => {
     // main lattice mast
     const legs = [[-1, -1], [1, -1], [1, 1], [-1, 1]];
-    for (const [lx, lz] of legs) b.strut(new THREE.Vector3(lx * 1.8 + 6, 0, lz * 1.8), new THREE.Vector3(lx * 0.35 + 6, 30, lz * 0.35), 0.22, 'red');
+    for (const [lx, lz] of legs) b.strut(new THREE.Vector3(lx * 1.8 + 6, 0, lz * 1.8), new THREE.Vector3(lx * 0.35 + 6, 30, lz * 0.35), 0.32, 'red');
     b.inTier('mid', () => {
       for (let y = 0; y < 28; y += 2.8) {
         const k = 1.8 - (y / 30) * 1.45, k2 = 1.8 - ((y + 2.8) / 30) * 1.45;
         for (let i = 0; i < 4; i++) {
           const [ax, az] = legs[i], [bx, bz] = legs[(i + 1) % 4];
-          b.strut(new THREE.Vector3(ax * k + 6, y, az * k), new THREE.Vector3(bx * k2 + 6, y + 2.8, bz * k2), 0.07, 'white');
+          b.strut(new THREE.Vector3(ax * k + 6, y, az * k), new THREE.Vector3(bx * k2 + 6, y + 2.8, bz * k2), 0.1, 'white');
         }
       }
     });

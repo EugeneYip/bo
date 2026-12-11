@@ -374,7 +374,13 @@ function patch(m, d) {
             float soil = 1.0 - smoothstep(uLmSoil.x, uLmSoil.x + uLmSoil.y, vLmW.y);
             // large soft stains (damp patches, soot shadows) so a long wall never reads as one clean tile
             float bl = smoothstep(0.55, 0.9, lmNoise(vec2(hz * 0.13 + 7.0, vLmW.y * 0.19 + 3.0)) * 0.7 + n2 * 0.3);
-            diffuseColor.rgb *= 1.0 - uLmGrime * (0.75 * streak + 0.55 * soil * (0.6 + 0.4 * n2) + 0.32 * bl);
+            // weathering gradient: splash-back and soot darken the lower storey, fading upward
+            float rise = 1.0 - smoothstep(uLmSoil.x, uLmSoil.x + 3.0 * uLmSoil.y + 5.0, vLmW.y);
+            diffuseColor.rgb *= 1.0 - uLmGrime * (0.75 * streak + 0.55 * soil * (0.6 + 0.4 * n2) + 0.32 * bl + 0.38 * rise * (0.7 + 0.3 * n1));
+            #ifdef LM_STONE
+            // stone: warm-grey soiling in the joints' lee, a little hue so it is dirt, not shadow
+            diffuseColor.rgb *= mix(vec3(1.0), vec3(1.0, 0.97, 0.9), uLmGrime * (0.6 * rise + 0.5 * streak));
+            #endif
           }
           #ifndef FLAT_SHADED
           if (uLmPatina.a > 0.0) {
