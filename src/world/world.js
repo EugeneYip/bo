@@ -4,7 +4,7 @@ import { ROADS, ROAD_TYPES, DISTRICTS, PARKS, WATER, LANDMARKS, LANDMARK_SITES, 
 import { pointInPoly, polyBounds, closestOnPolylineInto } from './geom.js';
 import { addStaticBox, addStaticTrimesh } from '../core/physics.js';
 import { buildRoadGraph, computeJunctions, assignSignals, buildLanes, signalState } from './roads.js';
-import { buildBlocks, districtOf } from './blocks.js';
+import { buildBlocks, districtOf, footprintRect } from './blocks.js';
 import { createMaterials } from './roadsMaterials.js';
 import { Batcher, buildStreets, planCrosswalks, CURB, TRAM_BED_Y } from './roadsMesh.js';
 import { buildGround, WATER_Y, BED_Y, INNER, POND_Y, POND_BED_Y } from './ground.js';
@@ -113,7 +113,7 @@ export async function buildWorld(ctx, onProgress = () => {}) {
   await tick();
 
   // --- classification raster (0.5 m) for groundHeight / isWalkable / surfaceAt ---
-  const raster = buildRaster(g, bat, lots);
+  const raster = buildRaster(g, bat, lots, [...LANDMARKS, ...sites].map(footprintRect));
   for (const R of groundInfo.ramps) {
     const P = (o, u) => ({ x: R.bank.x + R.d.x * u + R.nrm.x * o, z: R.bank.z + R.d.z * u + R.nrm.z * o });
     raster.orPoly([P(-R.w / 2, 0), P(R.w / 2, 0), P(R.w / 2, R.len), P(-R.w / 2, R.len)], F_BRIDGE);

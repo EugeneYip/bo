@@ -7,8 +7,10 @@ import { WORLD_BOUNDS, DISTRICTS } from './mapdata.js';
 
 // Low-rise residential districts: the ground round the houses (front yards, side gaps, back yards) is
 // lawn, not paving; from the air these neighborhoods then read green between the roofs, as they do
-// (campus halls, georgian_hall: the Yard, the river houses and HBS stand in lawns too)
-const LAWN_STYLES = new Set(['triple_decker', 'georgian_hall']);
+// (campus halls, georgian_hall: the Yard, the river houses and HBS stand in lawns too). BU as well: its
+// courts beside Marsh Chapel and behind the Bay State Road rows were wide slab fields that read, in
+// the shade of the halls, as a strip of water
+const LAWN_STYLES = new Set(['triple_decker', 'georgian_hall', 'bu_brownstone']);
 const LAWN_DISTRICTS = new Set(DISTRICTS.filter((d) => LAWN_STYLES.has(d.style)).map((d) => d.id));
 
 // Ground below and around the street network: base terrain with the water cut out, rolling

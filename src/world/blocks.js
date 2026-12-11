@@ -160,7 +160,8 @@ function rayToPoly(ox, oz, dx, dz, poly) {
   return best;
 }
 
-function footprintRect(def) {
+/** A landmark's footprint rectangle (pos, rot, footprint {w, d}) as four corners. */
+export function footprintRect(def) {
   const fp = def.footprint || { w: 50, d: 50 };
   const r = def.rot || 0;
   const ux = { x: Math.cos(r), z: -Math.sin(r) }, uz = { x: Math.sin(r), z: Math.cos(r) };
