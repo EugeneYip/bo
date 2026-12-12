@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { releaseAfterUpload } from '../../core/perf/texrelease.js';
 import { RNG } from '../../core/rng.js';
 
 // Canvas-generated signage atlas: shop fascia signs, blade (projecting) signs, awning fabrics and
@@ -459,6 +460,7 @@ export function createSignAtlas(size = 2048, anisotropy = 8) {
   tex.anisotropy = anisotropy;
   tex.generateMipmaps = true;
   tex.minFilter = THREE.LinearMipmapLinearFilter;
+  releaseAfterUpload(tex); // [perf] drawn once: the 22 MB canvas is shrunk after the upload
   const rect = (x, y, w, h, pad = 6) => [(x + pad) / 2048, 1 - (y + h - pad) / AH, (x + w - pad) / 2048, 1 - (y + pad) / AH];
   return {
     texture: tex,
