@@ -478,38 +478,42 @@ const hist = (a) => {
 };
 const stats = (a) => ({ n: a.length, p50: r1(pct(a, 50)), p95: r1(pct(a, 95)), p99: r1(pct(a, 99)), max: r1(a.length ? Math.max(...a) : 0), over33: a.filter((v) => v > 33).length, over50: a.filter((v) => v > 50).length, over100: a.filter((v) => v > 100).length });
 
+// A long frame interval dt_i = ts_i - ts_(i-1) is the work of the frame BEFORE it: callback i-1 started
+// late_(i-1) after its vsync, ran tick_(i-1), then the main thread was idle or busy elsewhere (gap) until
+// callback i. So each worst interval is attributed to frame i-1's phases, plus the gap.
 const worst = rows
   .map((r, i) => [r, i])
-  .slice(1)
+  .slice(2)
   .sort((a, b) => b[0][fi.dt] - a[0][fi.dt])
   .slice(0, 10)
   .map(([r, i]) => {
-    const prev = rows[i - 1];
+    const p = rows[i - 1], pp = rows[i - 2];
     const t = r[fi.t];
-    const winA = prev[fi.t] + prev[fi.tick]; // end of the previous frame's tick
-    const winB = t + r[fi.tick];
-    const sl = slow.find((s) => Math.abs(s.t - t) < 0.01);
+    const winA = p[fi.t] - p[fi.late]; // vsync of the frame that ran long
+    const winB = t; // this callback
+    const sl = slow.find((s) => Math.abs(s.t - p[fi.t]) < 0.01);
     const lts = longtasks.filter((l) => l[0] < winB && l[0] + l[1] > winA - 1).map((l) => `${r1(l[0] - winA)}+${r1(l[1])}`);
     const gl = glEv.filter((g) => g[0] >= winA - 1 && g[0] <= winB + 1);
-    const w = where.reduce((b, p) => (Math.abs(p.t - t) < Math.abs((b?.t ?? Infinity) - t) ? p : b), null);
+    const w = where.reduce((b, q) => (Math.abs(q.t - t) < Math.abs((b?.t ?? Infinity) - t) ? q : b), null);
     const near = marks.filter((m) => Math.abs(m[0] - t) < 3000).map((m) => `${m[1]}@${r1((m[0] - t) / 1000)}s`);
     return {
       at: r1((t - (rows[0]?.[fi.t] || 0)) / 1000),
       dt: r[fi.dt],
-      late: r[fi.late],
-      gapBefore: r1(t - winA), // main thread between the previous frame's end and this callback (idle + other tasks + descheduling)
-      tick: r[fi.tick],
-      steps: r[fi.steps],
-      phases: Object.fromEntries(['physics', 'input', 'traffic', 'peds', 'stream', 'env', 'other', 'shadow', 'render'].map((k) => [k, r[fi[k]]])),
-      heapMB: r[fi.heapMB],
-      heapDeltaMB: r1(r[fi.heapMB] - prev[fi.heapMB]), // negative: a GC ran between the frames' ends
+      late: p[fi.late],
+      tick: p[fi.tick],
+      gap: r1(t - (p[fi.t] + p[fi.tick])), // after the long frame's tick: idle until vsync, other tasks, descheduling
+      steps: p[fi.steps],
+      phases: Object.fromEntries(['physics', 'input', 'traffic', 'peds', 'stream', 'env', 'other', 'shadow', 'render'].map((k) => [k, p[fi[k]]])),
+      heapMB: p[fi.heapMB],
+      heapDeltaMB: r1(p[fi.heapMB] - pp[fi.heapMB]), // over the long frame (negative: a GC ran)
+      heapAfterMB: r1(r[fi.heapMB] - p[fi.heapMB]),
       uploads: gl.length ? { texMB: r1(gl.reduce((s, g) => s + g[1], 0)), bufMB: r1(gl.reduce((s, g) => s + g[2], 0)), links: gl.reduce((s, g) => s + g[3], 0), glMs: r1(gl.reduce((s, g) => s + g[4], 0)) } : null,
-      added: { geo: r[fi.geo], tex: r[fi.tex], prog: r[fi.prog] },
-      calls: r[fi.calls],
-      tris: r[fi.tris],
+      added: { geo: p[fi.geo], tex: p[fi.tex], prog: p[fi.prog] },
+      calls: p[fi.calls],
+      tris: p[fi.tris],
       longtasks: lts,
       parts: sl ? sl.parts : null,
-      // outside the page over [previous frame end, this frame end]
+      // outside the page over [vsync of the long frame, next callback]
       window: r1(winB - winA),
       rendererRun: delta(S.rRun, winA, winB),
       rendererRunQueueWait: delta(S.rWait, winA, winB),
@@ -526,9 +530,11 @@ const worst = rows
 // the same outside-the-page decomposition for all steady frames over 50 ms, and a baseline over all frames
 const over50 = steadyRows.filter((r) => r[fi.dt] > 50).map((r) => {
   const i = rows.indexOf(r);
-  const prev = rows[i - 1];
-  const a = prev[fi.t] + prev[fi.tick], b = r[fi.t] + r[fi.tick];
-  return { dt: r[fi.dt], tick: r[fi.tick], run: delta(S.rRun, a, b), wait: delta(S.rWait, a, b), heap: r1(r[fi.heapMB] - prev[fi.heapMB]) };
+  const p = rows[i - 1];
+  const a = p[fi.t] - p[fi.late], b = r[fi.t];
+  const ph = ['physics', 'input', 'traffic', 'peds', 'stream', 'env', 'other', 'shadow', 'render'].map((k) => [k, p[fi[k]]]).sort((x, y) => y[1] - x[1])[0];
+  const sl = slow.find((s) => Math.abs(s.t - p[fi.t]) < 0.01);
+  return { at: r1((r[fi.t] - rows[0][fi.t]) / 1000), dt: r[fi.dt], late: p[fi.late], tick: p[fi.tick], gap: r1(r[fi.t] - p[fi.t] - p[fi.tick]), top: ph[0] + ' ' + ph[1], part: sl?.parts?.[0]?.join(' ') || null, run: delta(S.rRun, a, b), wait: delta(S.rWait, a, b), heap: r1(p[fi.heapMB] - (rows[i - 2]?.[fi.heapMB] ?? p[fi.heapMB])) };
 });
 const totalWall = rows.length > 1 ? rows[rows.length - 1][fi.t] - rows[0][fi.t] : 0;
 const machine = {
@@ -573,13 +579,15 @@ L.push(`phase means (steady, ms): ${Object.entries(phaseMeans).map(([k, v]) => `
 L.push(`machine: renderer main thread on CPU ${machine.rendererCpuShare}% of wall, waiting on the run queue ${machine.rendererRunQueueShare}%; PSI cpu some ${machine.psiCpuSomeShare}%, memory some ${machine.psiMemSomeShare}%; sampler max gap ${machine.sampleGapMaxMs} ms`);
 L.push(`triangles per frame (all passes) median ${(medTris / 1e6).toFixed(2)} M, draw calls ${medCalls}; frames over 1.6x the median: ${gpuHeavyCount}${gpuHeavy.length ? ' (top: ' + gpuHeavy.slice(0, 5).map((g) => `${g.at}s ${(g.tris / 1e6).toFixed(2)}M/${g.calls}`).join(', ') + ')' : ''}`);
 L.push(`long tasks: ${report.longtasks.n} (>100 ms: ${report.longtasks.over100}); errors: page ${pageErrors.length}, game ${gameErrors.length}`);
-L.push('10 worst frames (interval ms; tick and phases ms; outside the page over [previous frame end, this frame end]):');
+L.push('10 worst frame intervals, each with the frame that ran before it (phases ms) and the main thread / machine over the interval:');
 for (const w of worst) {
-  L.push(`  ${String(w.at).padStart(6)}s dt ${w.dt} late ${w.late} gap ${w.gapBefore} tick ${w.tick} steps ${w.steps} ${w.steady ? '' : '[transition] '}@(${w.where?.x},${w.where?.z}) ${w.where?.speed} m/s`);
-  L.push(`          phases ${Object.entries(w.phases).filter(([, v]) => v >= 0.5).map(([k, v]) => `${k} ${v}`).join(' ')}  heap ${w.heapMB} MB (${w.heapDeltaMB >= 0 ? '+' : ''}${w.heapDeltaMB})  calls ${w.calls} tris ${(w.tris / 1e6).toFixed(2)}M  added ${JSON.stringify(w.added)}${w.uploads ? '  gl ' + JSON.stringify(w.uploads) : ''}`);
+  L.push(`  ${String(w.at).padStart(6)}s interval ${w.dt}: frame before it late ${w.late} tick ${w.tick} steps ${w.steps}, then gap ${w.gap} ${w.steady ? '' : '[transition] '}@(${w.where?.x},${w.where?.z}) ${w.where?.speed} m/s`);
+  L.push(`          phases ${Object.entries(w.phases).filter(([, v]) => v >= 0.5).map(([k, v]) => `${k} ${v}`).join(' ')}  heap ${w.heapMB} MB (${w.heapDeltaMB >= 0 ? '+' : ''}${w.heapDeltaMB}, then ${w.heapAfterMB >= 0 ? '+' : ''}${w.heapAfterMB})  calls ${w.calls} tris ${(w.tris / 1e6).toFixed(2)}M  added ${JSON.stringify(w.added)}${w.uploads ? '  gl ' + JSON.stringify(w.uploads) : ''}`);
   L.push(`          renderer main thread: run ${w.rendererRun} ms, run-queue wait ${w.rendererRunQueueWait} ms, major faults ${w.rendererMajFaults}; gpu run ${w.gpuRun}; PSI cpu ${w.psiCpuSome} mem ${w.psiMemSome} (window ${w.window} ms)${w.longtasks.length ? '  longtasks ' + w.longtasks.join(' ') : ''}${w.near.length ? '  near ' + w.near.join(' ') : ''}`);
   if (w.parts) L.push(`          parts ${w.parts.map(([k, v]) => `${k} ${v}`).join(', ')}`);
 }
+L.push(`steady intervals over 50 ms (${over50.length}): at s / interval / frame-before tick / its top part / gap / renderer run-queue wait:`);
+for (const o of over50.slice(0, 40)) L.push(`  ${String(o.at).padStart(6)}s ${o.dt} tick ${o.tick} [${o.part || o.top}] gap ${o.gap} wait ${o.wait}${o.heap < -2 ? ` heap ${o.heap}` : ''}`);
 const txt = L.join('\n');
 fs.writeFileSync(path.join(out, 'freeze.txt'), txt + '\n');
 console.log(txt);
