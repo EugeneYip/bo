@@ -100,6 +100,14 @@ export function buildPedGraph(g, streetInfo, bridgeInfo, groundInfo) {
   };
   // bridge walkways
   for (const d of bridgeInfo.decks) {
+    if (d.foot) {
+      // footbridge: walkers use the whole deck (no curbs); one link down its centre
+      const pts = d.pts.map((p, i) => ({ x: p.x, y: d.ys[i], z: p.z }));
+      const a = near(pts[0].x, pts[0].z, 30) || addNode(pts[0].x, pts[0].z, pts[0].y);
+      const b = near(pts[pts.length - 1].x, pts[pts.length - 1].z, 30) || addNode(pts[pts.length - 1].x, pts[pts.length - 1].z, pts[pts.length - 1].y);
+      link(a, b, [{ x: a.x, y: a.y, z: a.z }, ...pts, { x: b.x, y: b.y, z: b.z }], d.hw * 2, 'walkway', { edge: d.edge, road: d.name });
+      continue;
+    }
     for (const side of [-1, 1]) {
       const sw = side > 0 ? d.swR : d.swL;
       if (sw < 1) continue;
