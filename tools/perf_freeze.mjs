@@ -49,7 +49,7 @@ if (!args.url && !args.analyze) {
   console.error('usage: node tools/perf_freeze.mjs --url http://127.0.0.1:PORT/ [--route city|west] [--secs 600] [--out dir]');
   process.exit(2);
 }
-const ROUTE = args.route === 'west' ? 'west' : 'city';
+let ROUTE = args.route === 'west' ? 'west' : 'city';
 const SECS = +(args.secs || 600);
 const W = +(args.w || 1280), H = +(args.h || 720);
 const NODRAW = !args.draw;
@@ -525,7 +525,10 @@ async function writeAlloc({ profile, secs }, base) {
 const D = args.analyze
   ? { pageErrors: [], consoleErrors: [], gameErrors: [], url: '(saved run)', routeM: 0, loadMs: 0, resets: 0, leg: 0, ...JSON.parse(fs.readFileSync(path.join(path.resolve(args.analyze), 'frames.json'), 'utf8')) }
   : await session();
-if (args.analyze) D.S = D.sampler;
+if (args.analyze) {
+  D.S = D.sampler;
+  ROUTE = D.route || (D.where?.some?.((w) => w.x < -1900) ? 'west' : ROUTE);
+}
 const { fields, rows, slow, longtasks, marks, glEv, where, S, pageOrigin, url, routeM, loadMs, resets, leg, pageErrors, consoleErrors, gameErrors, adaptiveLog = [] } = D;
 const outDir = args.analyze ? path.resolve(args.analyze) : out;
 
@@ -675,7 +678,7 @@ const report = {
   pageErrors, consoleErrors: consoleErrors.slice(0, 20), gameErrors,
 };
 fs.writeFileSync(path.join(outDir, 'freeze.json'), JSON.stringify(report, null, 1));
-if (!args.analyze) fs.writeFileSync(path.join(out, 'frames.json'), JSON.stringify({ fields, rows, slow, longtasks, marks, glEv, where, sampler: S, pageOrigin, url, routeM, loadMs, resets, leg, adaptiveLog }));
+if (!args.analyze) fs.writeFileSync(path.join(out, 'frames.json'), JSON.stringify({ route: ROUTE, secs: SECS, fields, rows, slow, longtasks, marks, glEv, where, sampler: S, pageOrigin, url, routeM, loadMs, resets, leg, adaptiveLog }));
 
 const L = [];
 L.push(`freeze soak ${new Date().toISOString()}  ${url}  route ${ROUTE} (${report.routeM} m, ${report.legs} legs, ${resets} unsticks)  ${SECS} s  ${NODRAW ? 'nodraw' : 'draw'}`);
