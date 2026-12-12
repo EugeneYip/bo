@@ -5,6 +5,7 @@ import { installTwoPassTwins } from './perf/twopass.js';
 import { installViewCull } from './perf/viewcull.js';
 import { installBatchedGridCull } from './perf/batchcull.js';
 import { installAOTransparencyPass } from './perf/aotransp.js';
+import { installSlimShadowMaps } from './perf/slimshadow.js';
 
 // Engine: owns the renderer, scene, main camera and the frame loop.
 //
@@ -59,6 +60,8 @@ export class Engine {
     this.renderer.toneMappingExposure = 1.0;
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFShadowMap; // r18x: PCF is soft-filtered; PCFSoft was removed
+    // PCF maps get a one-byte color buffer instead of an unread RGBA8 one (see perf/slimshadow.js)
+    installSlimShadowMaps(this.renderer);
     this.renderer.info.autoReset = false;
     // instanced / batched draws with nothing to draw skip the program and binding setup (installed
     // first: the two-pass twins below wrap it)

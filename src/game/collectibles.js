@@ -5,7 +5,7 @@ import * as THREE from 'three';
 import { ROADS, ROAD_TYPES, PARKS, LANDMARKS } from '../world/mapdata.js';
 import { pointInPoly } from '../world/geom.js';
 import { RNG } from '../core/rng.js';
-import { alongPolyline, polylineLength, roadClearance, inWater } from './geo.js';
+import { alongPolyline, polylineLength, roadClearanceBelow, inWater } from './geo.js';
 
 export const MEDALLION_COUNT = 50;
 
@@ -41,7 +41,7 @@ export function placeMedallions() {
     for (let s = 6; s < L - 6; s += 8) {
       for (const side of [-1, 1]) {
         const p = alongPolyline(r.pts, s / L, side * off);
-        if (roadClearance(p.x, p.z) < 0.35 || inWater(p.x, p.z) || inLandmark(p.x, p.z)) continue;
+        if (roadClearanceBelow(p.x, p.z, 0.35) || inWater(p.x, p.z) || inLandmark(p.x, p.z)) continue;
         cands.push({ x: p.x, z: p.z, road: r.name, lane: r.type === 'lane', yaw: p.heading });
       }
     }
@@ -69,7 +69,7 @@ export function placeMedallions() {
     }
     for (let k = 0; k < 200; k++) {
       const x = rng.float(minX, maxX), z = rng.float(minZ, maxZ);
-      if (!pointInPoly(x, z, p.poly) || inWater(x, z) || roadClearance(x, z) < 4 || inLandmark(x, z) || taken(x, z)) continue;
+      if (!pointInPoly(x, z, p.poly) || inWater(x, z) || roadClearanceBelow(x, z, 4) || inLandmark(x, z) || taken(x, z)) continue;
       out.push({ x, z, hint: `Somewhere in ${p.name}`, area: p.id, sw: false });
       break;
     }
