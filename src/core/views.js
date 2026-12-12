@@ -53,6 +53,18 @@ export const VIEWS = {
   commave_bu: { camera: { pos: [-1628, 5, -71], target: [-1790, 1, -104], fov: 60 }, time: 16.4 },
   packards_corner: { camera: { pos: [-2392, 7, -464], target: [-2512, 1.5, -490], fov: 62 }, time: 16.0 },
   layout_west_aerial: { camera: { pos: [-1500, 520, 350], target: [-2050, 0, -380], fov: 55 }, time: 15.5 },
+  // phase 2: Harvard Square (kiosk island), inside Harvard Yard (Widener steps), Baker Library across
+  // Baker Lawn, the Anderson Memorial Bridge from the river downstream, and an overview of Cambridge
+  harvard_square: { camera: { pos: [-1792, 5.5, -1590], target: [-1870, 3, -1662], fov: 60 }, time: 16.2 },
+  harvard_yard: { camera: { pos: [-1785, 3, -1700], target: [-1745, 6, -1625], fov: 60 }, time: 16.0 },
+  hbs_baker: { camera: { pos: [-2088, 3.5, -1185], target: [-2121, 8, -1262], fov: 58 }, time: 16.4 },
+  anderson_bridge: { camera: { pos: [-2020, 5, -1408], target: [-2105, 3, -1438], fov: 58 }, time: 16.6 },
+  layout_harvard_aerial: { camera: { pos: [-1550, 520, -800], target: [-2050, 0, -1450], fov: 55 }, time: 15.5 },
+  // the river houses from the Weeks Footbridge, Cambridgeport along Magazine Street, and Western Avenue
+  // running down to the Western Avenue Bridge
+  layout_river_houses: { camera: { pos: [-1866, 6, -1316], target: [-1880, 10, -1440], fov: 60 }, time: 16.5 },
+  layout_cambridgeport: { camera: { pos: [-1604, 2.4, -814], target: [-1510, 3, -905], fov: 60 }, time: 16.2 },
+  layout_western_ave: { camera: { pos: [-1640, 4, -1061], target: [-1800, 3, -1040], fov: 60 }, time: 16.6 },
   // [/layout]
   // [buildings] views
   // level, street-height cameras with a natural focal length

@@ -33,7 +33,7 @@ export function buildBridges(g, bat) {
     const swL = e.swL ?? 3, swR = e.swR ?? 3;
     const mid = c[Math.floor(c.length / 2)];
     const outerL = hw + swL + PARAPET_W, outerR = hw + swR + PARAPET_W;
-    decks.push({ edge: e.id, name: e.name, pts: c, s0, ys, hw, swL, swR, surface: 'asphalt' });
+    decks.push({ edge: e.id, name: e.name, pts: c, s0, ys, hw, swL, swR, surface: e.foot ? 'cobble' : 'asphalt', foot: !!e.foot });
     // expansion joints across the deck every ~45 m (steel, flush)
     if ((e.bridge.deck || 0) > 0) {
       const jb = bat.get('steel', mid.x, mid.z);
@@ -144,7 +144,8 @@ export function buildBridges(g, bat) {
     }
     // piers under raised spans
     const D = e.bridge.deck || 0;
-    if (D >= 3) {
+    // (a footbridge's low deck still stands on piers in the river)
+    if (D >= 3 || (e.foot && D >= 2)) {
       const span = e.length > 300 ? 42 : 34;
       const total = cc[cc.length - 1];
       const pierAt = (s) => {
@@ -167,7 +168,7 @@ export function buildBridges(g, bat) {
           pier = f;
           break;
         }
-        if (!pier || pier.y < 2.6) continue;
+        if (!pier || pier.y < (e.foot ? 1.6 : 2.6)) continue;
         const { y, px, pz, tx, tz, nx, nz } = pier;
         const top = y - DECK_T;
         // cap beam across the deck

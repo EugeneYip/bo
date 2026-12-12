@@ -6,7 +6,7 @@
 //   graph = buildRoadGraph(ROADS, ROAD_TYPES)
 //     nodes: [{ id, x, z, edges:[edgeId], inc:[...sorted incident info], corners:[...], signal?, crosswalk }]
 //     edges: [{ id, a, b, pts, cum, length, type, width, lanes, oneway, name, median, parking,
-//               swL, swR, verge, curb, surface, bridge?:{deck, ramp}, setA, setB, lanesFwd, lanesBack, laneW }]
+//               swL, swR, verge, curb, surface, bridge?:{deck, ramp}, foot, setA, setB, lanesFwd, lanesBack, laneW }]
 //   computeJunctions(graph)   corner fillets, setbacks, junction polygons (mutates nodes/edges)
 //   buildLanes(graph)         graph.lanes (+ connectors through intersections)
 //   assignSignals(graph)      node.signal = { phases, cycle, offset, allRed }
@@ -41,6 +41,10 @@ export function edgeProps(road, types) {
     // right in / right out where it meets a road with a median: no left turns across that median, no crosswalk over it
     rightInOut: !!road.rightInOut,
     bridge: isBridge ? { deck: road.bridge.deck ?? 6, structure: road.bridge.structure || null, mainSpan: road.bridge.mainSpan || null } : null,
+    // footbridge: walkers only (a 'lane' road: no traffic spawns there and it joins no street)
+    foot: !!road.foot,
+    // a back street with no lots of its own (the backs of the next street's lots face it)
+    noLots: !!road.noLots,
   };
 }
 
@@ -875,6 +879,8 @@ export function buildLanes(g) {
         if (!og.ids.length) continue;
         const uturn = og.it.edge === inc.it.edge && og.it.out === inc.it.out;
         if (uturn && n.inc.length > 1) continue;
+        // a footbridge's landings: no turning round on the narrow deck (its railings stand in the way)
+        if (uturn && g.edges[inc.it.edge].foot) continue;
         // turn angle: arriving direction is -inc.d, leaving is og.d
         const ax = -inc.it.d.x, az = -inc.it.d.z;
         const cross = ax * og.it.d.z - az * og.it.d.x; // >0: turning right (x east, z south)
