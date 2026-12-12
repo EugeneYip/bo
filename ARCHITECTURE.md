@@ -93,7 +93,7 @@ water surface y = -1.2 with stone embankments. Bridges carry their deck height i
 | Owner (agent) | Owns | Notes |
 | --- | --- | --- |
 | core (orchestrator) | `src/core/*`, `src/main.js` skeleton, `tools/*`, `index.html` | Agents edit only their bracketed section in `main.js` |
-| layout | `src/world/mapdata.js` (ROADS/DISTRICTS/PARKS/WATER/WORLD_BOUNDS), `src/world/mapdataWest.js` (westward extension: Fenway/Longwood, Northeastern, BU/Allston/Brighton, HBS, Harvard Square; tramways B/E), `world/world.js`, `world/roads*.js`, `world/blocks.js`, `world/ground.js`, `world/geom.js` | Landmarks agent owns the LANDMARKS array; gameplay owns POIS/SPAWN |
+| layout | `src/world/mapdata.js` (ROADS/DISTRICTS/PARKS/WATER/WORLD_BOUNDS), `src/world/mapdataWest.js` (westward extension: Fenway/Longwood, Northeastern, BU/Allston/Brighton, HBS and the athletics fields, Harvard Square and Yard, the river houses, Cambridgeport, Western Ave; tramways B/E), `world/world.js`, `world/roads*.js`, `world/blocks.js`, `world/ground.js`, `world/geom.js`, `world/outskirts.js` (world-edge band: low-detail street ribbons, placeholder masses and tree masses on the land round the built map, outside the road graph, with no traffic and no colliders; publishes `world.outskirts.lots` for building impostors) | Landmarks agent owns the LANDMARKS array; gameplay owns POIS/SPAWN |
 | buildings | `src/world/buildings/**` | consumes `world.lots` |
 | landmarks | `src/world/landmarks/**`, LANDMARKS array | one file per landmark id |
 | atmosphere | `src/render/**`, `src/world/water.js`, `src/world/vegetation.js`, `src/world/weather.js` | sky, light, shadows, post, water, trees, weather |
