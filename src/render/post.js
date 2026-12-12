@@ -23,7 +23,7 @@ import { N8AOPostPass } from 'n8ao';
 //   ctx.post.setEnabled(name, bool) name in 'ao' | 'bloom' | 'vignette' | 'smaa' | 'grade' | 'sharpen'
 //   ctx.post.grade                  grade uniforms (exposure, saturation, contrast, warmth, ...)
 //   ctx.post.addPass(pass, slot)    slot 'afterAO' (default) — passes that need scene colour/depth
-//   ctx.post.ao / bloom             the underlying effect objects (tuning)
+//   ctx.post.ao / bloom / sharpen   the underlying effect objects (tuning)
 // Emissive materials bloom when their (pre-exposed) radiance exceeds ~1.0: use emissiveIntensity
 // 2-8 for lamps, neon and car lights.
 
@@ -344,17 +344,23 @@ void mainImage(const in vec4 inputColor, const in vec2 uv, const in float depth,
 // Sharpening (after AA), on display (sRGB) values so shade is sharpened as the eye sees it.
 // - Sky pixels (from the depth buffer, with a soft roll-off over the last 5% before the far plane)
 //   are left exactly as rendered: no rings around globes, lamp posts or crowns, no mottled sky.
-// - Everything else gets full contrast-adaptive gain plus a small-radius (2 px), luminance-only,
-//   edge-aware clarity, so asphalt, gravel, brick, slate and bark keep their grain. Only areas of
+// - Everything else gets a mild contrast-adaptive sharpen (uSharp scales the CAS weight, 1 = the
+//   full 0.2) plus a small-radius (2 px), luminance-only, edge-aware clarity (uClarity). Areas of
 //   near-zero local variance (car paint, skin, flat paint) are pulled back.
-// - The dark side is clamped hard: at most 4% of the local range below the local minimum, at most
-//   ~11/255 below the unsharpened value, and nothing at all toward black, so no dark rings, no
-//   inked outlines, no black stair-steps on curb lines and no crushed blacks. The bright side may
-//   overshoot the local maximum by up to 45% of the local range (capped at ~20/255).
+// - Overshoot is held to a few levels (uLim: x, y = share of the local range and the cap the CAS
+//   may pass the local maximum by; z, w = how far the result may rise above / sink below the
+//   unsharpened value), and nothing is pushed toward black, so no white halos on edges, no dark
+//   rings or inked outlines and no crushed blacks.
+// - It used to run at full CAS weight, 2.6x clarity and up to 20/255 of overshoot: more than twice
+//   the pixel-scale energy of the unsharpened image and bright halos on one pixel in seven, read as
+//   over-sharpened, noisy textures, white edge halos and crawling speckle on brick and leaves.
+//   Now it adds about 40% to the pixel-scale energy and 11% to the 2-5 px detail, and one pixel in
+//   ninety passes the local maximum by more than 6 levels.
 // It is the last colour pass, so it also adds the final-output dither.
 const SHARPEN_FRAG = /* glsl */ `
 uniform float uSharp;
 uniform float uClarity;
+uniform vec4 uLim;
 uniform vec2 uCamNF;
 ${DISPLAY_GLSL}
 const vec3 LUMW = vec3(0.2126, 0.7152, 0.0722);
@@ -383,10 +389,10 @@ void mainImage(const in vec4 inputColor, const in vec2 uv, const in float depth,
 		vec3 mn = min(min(min(a, b), min(d, e)), c);
 		vec3 mx = max(max(max(a, b), max(d, e)), c);
 		vec3 amp = sqrt(clamp(min(mn, 1.0 - mx) / max(mx, 1e-4), 0.0, 1.0));
-		vec3 w = -amp * mix(0.125, 0.2, uSharp) * gain;
+		vec3 w = -amp * 0.2 * uSharp * gain;
 		s = (c + (a + b + d + e) * w) / (1.0 + 4.0 * w);
 		vec3 r = mx - mn;
-		s = clamp(s, mn - r * 0.04, mx + min(r * 0.45, vec3(0.08)));
+		s = clamp(s, mn - r * 0.04, mx + min(r * uLim.x, vec3(uLim.y)));
 		// edge-aware clarity (2 px, luminance only)
 		float acc = l0, ws = 1.0;
 		for (int i = 0; i < 8; i++) {
@@ -401,8 +407,8 @@ void mainImage(const in vec4 inputColor, const in vec2 uv, const in float depth,
 		float ls = dot(s, LUMW);
 		s *= (ls + dl) / max(ls, 1e-3);
 		// dark side: never far below the unsharpened value, and nothing toward black; bright side capped
-		s = max(s, c - 0.045 * smoothstep(0.09, 0.3, c));
-		s = min(s, c + 0.09);
+		s = max(s, c - uLim.w * smoothstep(0.09, 0.3, c));
+		s = min(s, c + uLim.z);
 		// and never sharpened up into clipping: the grade's white point peaks at 253/255
 		s = min(s, max(c, vec3(0.992)));
 	}
@@ -416,8 +422,9 @@ class SharpenEffect extends Effect {
       blendFunction: BlendFunction.SRC,
       attributes: EffectAttribute.CONVOLUTION | EffectAttribute.DEPTH,
       uniforms: new Map([
-        ['uSharp', new THREE.Uniform(0.9)],
-        ['uClarity', new THREE.Uniform(2.6)],
+        ['uSharp', new THREE.Uniform(0.45)],
+        ['uClarity', new THREE.Uniform(0.7)],
+        ['uLim', new THREE.Uniform(new THREE.Vector4(0.1, 0.02, 0.035, 0.03))],
         ['uCamNF', new THREE.Uniform(new THREE.Vector2(0.1, 4000))],
       ]),
     });
@@ -528,8 +535,8 @@ export function createPost(ctx) {
     // the last colour pass dithers the final output (the grade only when nothing follows it)
     grade.uniforms.get('uDither').value = sharpOn ? 0 : 1;
     if (sharpOn) {
-      sharpen.uniforms.get('uSharp').value = s.name === 'medium' ? 0.65 : 0.9;
-      sharpen.uniforms.get('uClarity').value = s.name === 'medium' ? 1.8 : 2.6;
+      sharpen.uniforms.get('uSharp').value = s.name === 'medium' ? 0.4 : 0.45;
+      sharpen.uniforms.get('uClarity').value = s.name === 'medium' ? 0.5 : 0.7;
       sharpPass = new EffectPass(camera, sharpen);
       composer.addPass(sharpPass);
     }
@@ -566,6 +573,7 @@ export function createPost(ctx) {
     composer,
     ao,
     bloom,
+    sharpen,
     vignette,
     gradeEffect: grade,
     grade: {
@@ -620,8 +628,9 @@ export function createPost(ctx) {
       // the sun in frame: its glare blooms into a soft blaze (not a small hard disc)
       if (shaftsOn) {
         const sk = shaftU.get('uStrength').value;
-        bloom.intensity += 0.75 * sk;
-        bloom.luminanceMaterial.threshold *= 1 - 0.4 * sk;
+        // (a stronger, lower-threshold blaze lifted the sky around the sun by 20-30 levels: a veil)
+        bloom.intensity += 0.5 * sk;
+        bloom.luminanceMaterial.threshold *= 1 - 0.28 * sk;
       }
       // metering: looking into a low sun, expose for the bright sky so the skyline reads as a
       // contrasty silhouette and the sunset keeps its colour (instead of a washed haze)
