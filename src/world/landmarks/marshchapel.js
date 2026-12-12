@@ -14,7 +14,7 @@ import { mulberry32 } from '../../core/rng.js';
 const PY = 0.16; // plaza paving top (sidewalk height)
 const DY = PY + 0.51; // chapel floor, three steps up
 // crocket: a hard-edged, upturned leaf hook (four-sided spike), tilted out from the arris
-const CROCKET = new THREE.ConeGeometry(0.16, 0.5, 4);
+const CROCKET = new THREE.ConeGeometry(0.15, 0.36, 4);
 // the great west window (sill just above the portal's gabled hood) and its tracery foils
 const GW = { x: 0, y: 8.4, w: 5.8, h: 10.4, arch: 'pointed' };
 const GW_LW = (GW.w - 0.4 - 3 * 0.22) / 4; // width of each of the four lights
@@ -247,7 +247,7 @@ function chapel(b, lime) {
         const a = (i / 8) * Math.PI * 2 + Math.PI / 8;
         for (let k = 1; k <= 3; k++) {
           const t = k / 4.2, rr = sr + (0.06 - sr) * t + 0.1;
-          b.add(CROCKET, lime, { x: x + Math.sin(a) * (rr + 0.12), y: sp0 + sh * t + 0.1, z: z + Math.cos(a) * (rr + 0.12), ry: a, rx: 0.95, s: 0.9 });
+          b.add(CROCKET, lime, { x: x + Math.sin(a) * (rr + 0.07), y: sp0 + sh * t + 0.1, z: z + Math.cos(a) * (rr + 0.07), ry: a, rx: 0.68, s: 0.78 });
         }
       }
       // finial: a cross of four upturned leaves round a pointed bud
@@ -255,7 +255,7 @@ function chapel(b, lime) {
       b.box(0.3, 0.12, 0.3, lime, { x, y0: fy - 0.08, z, ry: Math.PI / 4 });
       for (let i = 0; i < 4; i++) {
         const a = (i / 4) * Math.PI * 2;
-        b.add(CROCKET, lime, { x: x + Math.sin(a) * 0.2, y: fy + 0.14, z: z + Math.cos(a) * 0.2, ry: a, rx: 0.75, s: 0.85 });
+        b.add(CROCKET, lime, { x: x + Math.sin(a) * 0.18, y: fy + 0.14, z: z + Math.cos(a) * 0.18, ry: a, rx: 0.6, s: 0.8 });
       }
       b.add(new THREE.ConeGeometry(0.11, 0.7, 4), lime, { x, y: fy + 0.38, z, ry: Math.PI / 4 });
     });
@@ -315,11 +315,13 @@ function cloisterWing(b, lime, s) {
   const w = x1 - x0, cx = s * (x0 + w / 2);
   b.box(w, H, ZF - 3.0 - ZB, lime, { x: cx, y0: 0, z: (ZF - 3.0 + ZB) / 2 }); // core behind the cloister walk
   b.solid(w, H + 1, ZF - ZB, { x: cx, y0: 0, z: (ZF + ZB) / 2 });
-  // hipped slate roof behind the battlements (ridge running back from the plaza) with a lead ridge
-  const rd = ZF - 0.7 - (ZB + 0.2), rz = (ZF - 0.7 + ZB + 0.2) / 2, RH = 4.6;
-  b.box(w, 0.3, rd, 'slate', { x: cx, y0: H - 0.1, z: rz, tint: 0x8a9096 }); // gutter flat
-  b.hip(w + 0.2, rd, RH, 'slate', { x: cx, y0: H + 0.15, z: rz });
-  b.box(0.22, 0.2, rd - w - 0.2, 'lm_lampIron', { x: cx, y0: H + 0.15 + RH - 0.06, z: rz, tier: 'mid', tint: 0x9a9a9a });
+  // a low hipped slate roof over the front range, its lead-capped ridge parallel to the plaza so
+  // only a band of slope shows over the battlements; a flat lead roof behind it
+  const rd = ZF - 0.7 - (ZB + 0.2), rz = (ZF - 0.7 + ZB + 0.2) / 2;
+  const FR = 8.0, fz = ZF - 0.7 - FR / 2, RH = 3.0, ridge = w - 3.0;
+  b.box(w, 0.3, rd, 'slate', { x: cx, y0: H - 0.1, z: rz, tint: 0x7d838a }); // flat behind and gutter
+  b.hip(w + 0.2, FR, RH, 'slate', { x: cx, y0: H + 0.15, z: fz, ridge });
+  b.box(ridge + 0.2, 0.16, 0.26, 'lm_lampIron', { x: cx, y0: H + 0.15 + RH - 0.07, z: fz, tier: 'mid', tint: 0x9a9a9a });
   const bays = [-3.9, 0, 3.9].map((x) => x + s * 0.6);
   b.at({ x: cx, z: ZF }, () => {
     const holes = [];
@@ -422,7 +424,7 @@ function pinnacle(b, mat, x, y, z, w0, h) {
       const a = (i / 4) * Math.PI * 2 + Math.PI / 4;
       for (const t of [0.3, 0.62]) {
         const rr = w * 0.72 * (1 - t) + w * 0.12;
-        b.add(CROCKET, mat, { x: x + Math.sin(a) * rr, y: y + h * (0.47 + 0.53 * t), z: z + Math.cos(a) * rr, ry: a, rx: 0.95, s: w * 1.3 });
+        b.add(CROCKET, mat, { x: x + Math.sin(a) * rr, y: y + h * (0.47 + 0.53 * t), z: z + Math.cos(a) * rr, ry: a, rx: 0.68, s: w * 1.05 });
       }
     }
     b.add(new THREE.ConeGeometry(w * 0.16, w * 0.9, 4), mat, { x, y: y + h + w * 0.4, z, ry: Math.PI / 4 });

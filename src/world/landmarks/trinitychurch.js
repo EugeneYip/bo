@@ -137,7 +137,7 @@ export default function build(b) {
               for (let y = hl.y + 0.25; y < hl.y + hl.h - hl.w / 2; y += 0.36) b.box(hl.w, 0.05, 0.42, 'tc_louvre', { x: hl.x, y, z: -0.42, rx: 0.72 });
             }
           });
-          if (k === 0) b.pane(archShape(1.4, 4.2), 'tc_void', { x: 0, y: 11.6, z: 0.01, tier: 'mid' });
+          if (k === 0) b.pane(archShape(1.4, 4.2), 'tc_glass', { x: 0, y: 11.6, z: 0.01, tier: 'mid', uvRect: variantRect(Math.floor(b.rand() * 4), 4) });
           if (k === 0) pair.push({ x: 0, y: 11.6, w: 1.4, h: 4.2 });
           for (const hl of pair) {
             voussoirs(b, hl.x, hl.y + hl.h - hl.w / 2, hl.w / 2, 0.36, trim, stone, 0.06);
@@ -246,6 +246,11 @@ function tower(b, stone, trim, roof, WH) {
       b.at({ z: TS / 2 - 0.2, y: TB + 0.1 }, () => {
         b.box(4.2, 3.0, 2.6, stone, { y0: 0, z: -1.0 });
         b.pane(archShape(1.6, 2.4), 'tc_void', { y: 0.3, z: 0.31, tier: 'mid' });
+        b.inTier('mid', () => {
+          // louvres in the dormer light, between stone jambs that give the opening a reveal
+          for (let y = 0.5; y < 1.9; y += 0.26) b.box(1.5, 0.05, 0.22, 'tc_louvre', { y, z: 0.38, rx: 0.72 });
+          for (const sx of [-1, 1]) b.box(0.14, 1.6, 0.26, stone, { x: sx * 0.87, y0: 0.3, z: 0.42 });
+        });
         voussoirs(b, 0, 2.7 - 0.8 + 0.3 - 0.3, 0.8, 0.32, trim, stone, 0.25);
         b.at({ y: 3.0, z: 0.3 }, () => {
           b.extrude(tri(4.4, 2.2), 2.9, stone);
@@ -272,6 +277,15 @@ function tower(b, stone, trim, roof, WH) {
     for (const y of [y0 + 2.2, y0 + 15.3]) b.cyl(2.12, 0.55, trim, { ...poly, y0: y, tier: 'mid' });
     b.cyl(2.25, 0.6, trim, { ...poly, y0: yL - 0.6 });
     b.cyl(1.35, 3.0, 'tc_void', { x, z, y0: yL, seg: 12, tier: 'mid' });
+    // louvre boards closing each arch of the open lantern (not a black void between the shafts)
+    b.inTier('mid', () => {
+      for (let i = 0; i < 8; i++) {
+        const ac = (i / 8) * Math.PI * 2 + Math.PI / 8;
+        b.at({ x: x + Math.sin(ac) * 1.52, z: z + Math.cos(ac) * 1.52, ry: ac }, () => {
+          for (let y = yL + 0.25; y < yL + 2.15; y += 0.3) b.box(1.08, 0.05, 0.3, 'tc_louvre', { y, rx: 0.72 });
+        });
+      }
+    });
     b.inTier('mid', () => {
       for (let i = 0; i < 8; i++) {
         const a = (i / 8) * Math.PI * 2;

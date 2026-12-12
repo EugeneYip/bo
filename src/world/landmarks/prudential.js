@@ -10,7 +10,6 @@ import * as THREE from 'three';
 
 const PRU_HEAD = /* glsl */ `
 uniform vec4 uPru;
-uniform vec2 uPru2;
 uniform vec3 uPruO;
 uniform samplerCube uPruRefl;
 float pruI(float u, float w) { return floor(u) * w + min(fract(u), w); }
@@ -30,13 +29,6 @@ const PRU_FRAG = /* glsl */ `
     vec2 pc = vec2(dot(vLmW.xz - uPruO.xz, Th.xz) / uPru.x + uPru.z * 0.5, (vLmW.y - uPruO.y) / uPru.y);
     vec2 fw = max(fwidth(pc), vec2(1e-4));
     float pier = pruBand(pc.x, uPru.z, fw.x);
-    float pierAvg = uPru.z;
-    if (uPru2.x > 0.0) {
-      // the column lines: every few bays a broad pier stands among the slim mullions
-      float x2 = (pc.x - uPru.z * 0.5) / uPru2.x + uPru2.y * 0.5;
-      pier = max(pier, pruBand(x2, uPru2.y, fw.x / uPru2.x));
-      pierAvg = (uPru2.y * uPru2.x + (uPru2.x - 1.0) * uPru.z) / uPru2.x;
-    }
     float span = pruBand(pc.y, uPru.w, fw.y);
     float alu = 1.0 - (1.0 - pier) * (1.0 - span);
     vec2 cell = floor(pc);
@@ -54,7 +46,7 @@ const PRU_FRAG = /* glsl */ `
     float bW = step(0.8, r2) * (0.45 + 0.55 * lmHash(cell + 4.1));
     float blind = mix(0.2, mix(bG, max(bG * 0.75, bW), nearK), gK);
     float gTone = mix(1.0, 0.78 + 0.44 * g1, gK);
-    float aluAvg = 1.0 - (1.0 - pierAvg) * (1.0 - uPru.w);
+    float aluAvg = 1.0 - (1.0 - uPru.z) * (1.0 - uPru.w);
     alu = mix(alu, aluAvg, smoothstep(0.3, 0.9, fwm));
     vec3 R = reflect(-Vw, Ng);
     vec3 sky = textureCube(uPruRefl, normalize(vec3(R.x, max(R.y, 0.02), R.z))).rgb;
@@ -76,7 +68,7 @@ export default function build(b) {
   const ctx = b.ctx;
   const O = new THREE.Vector3(b.def.pos.x, b.def.y ?? 0, b.def.pos.z);
   const refl = { get value() { return ctx.sky?.reflCube ?? ctx.sky?.envCube ?? null; } };
-  const facade = (name, bay, floor, pier, span, col = 0, colW = 0) =>
+  const facade = (name, bay, floor, pier, span) =>
     L.define(name, {
       color: 0xb3b1ab,
       rough: 0.46,
@@ -84,7 +76,7 @@ export default function build(b) {
       macro: 0.03,
       shaderKey: 'pru',
       fragHead: PRU_HEAD,
-      uniforms: { uPru: { value: new THREE.Vector4(bay, floor, pier / bay, span / floor) }, uPru2: { value: new THREE.Vector2(col, col ? colW / (col * bay) : 0) }, uPruO: { value: O }, uPruRefl: refl },
+      uniforms: { uPru: { value: new THREE.Vector4(bay, floor, pier / bay, span / floor) }, uPruO: { value: O }, uPruRefl: refl },
       onShader: (shader) => {
         shader.fragmentShader = shader.fragmentShader.replace('#include <opaque_fragment>', `${PRU_FRAG}\n#include <opaque_fragment>`);
       },
@@ -92,7 +84,7 @@ export default function build(b) {
         m.envMapIntensity = 0.6;
       },
     });
-  facade('pru_facade', 1.5, 3.96, 0.42, 1.05, 4, 0.85); // broad piers on the 6 m column lines
+  facade('pru_facade', 1.5, 3.96, 0.42, 1.05);
   facade('pru_skywalk', 3.0, 9.0, 0.32, 0.9);
   L.define('pru_alu', { color: 0xc4c2bb, metal: 0.55, rough: 0.38, macro: 0.03 });
   L.define('pru_aluLight', { color: 0xdedcd6, metal: 0.45, rough: 0.34, macro: 0.03 });
@@ -133,15 +125,12 @@ export default function build(b) {
   b.inTier('near', () => {
     for (let k = 0; k < 4; k++) {
       b.at({ ry: (k * Math.PI) / 2 }, () => {
-        for (let i = 1; i < 32; i++) {
-          const col = i % 4 === 0;
-          b.box(col ? 0.85 : 0.3, yS - 13 - 0.4, col ? 0.6 : 0.4, 'pru_alu', { x: -W / 2 + i * 1.5, y0: 13.2, z: W / 2 + (col ? 0.3 : 0.2) });
-        }
+        for (let i = 1; i < 32; i++) b.box(0.3, yS - 13 - 0.4, 0.4, 'pru_alu', { x: -W / 2 + i * 1.5, y0: 13.2, z: W / 2 + 0.2 });
       });
     }
   });
   // skywalk (the observation level): tall dark glazing set back between bright aluminium fascias,
-  // a shadow gap under each, so it reads as one articulated band below the crown
+  // a dark shadow gap under each, so it reads as one articulated band below the crown
   b.ring(W, W, [[0, 0], [0.1, 0.05], [0.1, 0.3]], 'pru_bronze', { y: yS - 1.6, caps: 'none' });
   b.ring(W, W, [[0.1, 0], [0.6, 0.1], [0.6, 1.0], [0, 1.3]], 'pru_aluLight', { y: yS - 1.3 });
   b.prism(sq(W - 1), yS, yS + 9, 'pru_skywalk', { caps: 'none' });
