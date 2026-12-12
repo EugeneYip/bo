@@ -38,49 +38,64 @@ export function chunkCaster(o, layers) {
   const nTri = (idx ? idx.count : pos.count) / 3;
   o.updateWorldMatrix(true, false);
   const e = o.matrixWorld.elements;
-  const vi = (t, k) => (idx ? idx.getX(t * 3 + k) : t * 3 + k);
-  // bucket triangles by the cell of their world-space centroid
+  // [perf] flat array reads when the attribute is a plain xyz array (load time: this ran 0.4-0.7 s
+  // over the landmarks with getX() and string cell keys); same values, same order either way
+  const flat = !pos.isInterleavedBufferAttribute && pos.itemSize === 3 && !pos.normalized ? pos.array : null;
+  const ia = idx && !idx.isInterleavedBufferAttribute ? idx.array : null;
+  const vi = (t, k) => (idx ? (ia ? ia[t * 3 + k] : idx.getX(t * 3 + k)) : t * 3 + k);
+  const px = flat ? (v) => flat[v * 3] : (v) => pos.getX(v);
+  const py = flat ? (v) => flat[v * 3 + 1] : (v) => pos.getY(v);
+  const pz = flat ? (v) => flat[v * 3 + 2] : (v) => pos.getZ(v);
+  // bucket triangles by the cell of their world-space centroid (numeric keys within +-512 cells,
+  // the string key beyond; cells keep their first-seen order)
   const cells = new Map();
   for (let t = 0; t < nTri; t++) {
     let x = 0, y = 0, z = 0;
     for (let k = 0; k < 3; k++) {
       const v = vi(t, k);
-      const px = pos.getX(v), py = pos.getY(v), pz = pos.getZ(v);
-      x += e[0] * px + e[4] * py + e[8] * pz + e[12];
-      y += e[1] * px + e[5] * py + e[9] * pz + e[13];
-      z += e[2] * px + e[6] * py + e[10] * pz + e[14];
+      const vx = px(v), vy = py(v), vz = pz(v);
+      x += e[0] * vx + e[4] * vy + e[8] * vz + e[12];
+      y += e[1] * vx + e[5] * vy + e[9] * vz + e[13];
+      z += e[2] * vx + e[6] * vy + e[10] * vz + e[14];
     }
-    const key = `${Math.floor(x / 3 / CELL)},${Math.floor(y / 3 / CELL)},${Math.floor(z / 3 / CELL)}`;
+    const cx = Math.floor(x / 3 / CELL), cy = Math.floor(y / 3 / CELL), cz = Math.floor(z / 3 / CELL);
+    const key = cx >= -512 && cx < 512 && cy >= -512 && cy < 512 && cz >= -512 && cz < 512 ? ((cx + 512) * 1024 + cy + 512) * 1024 + cz + 512 : `${cx},${cy},${cz}`;
     let c = cells.get(key);
     if (!c) cells.set(key, (c = []));
     c.push(t);
   }
   if (cells.size < 2) return null;
-  // one position-only geometry per cell (vertices remapped, triangle order kept)
+  // one position-only geometry per cell (vertices remapped in first-use order, triangle order kept)
   const geos = [];
   let nv = 0, ni = 0;
+  const stamp = new Int32Array(pos.count), slot = new Int32Array(pos.count);
+  let ci = 0;
   for (const tris of cells.values()) {
-    const remap = new Map();
-    const p = [];
+    ci++;
+    const p = new Float32Array(tris.length * 9);
     const index = new Uint32Array(tris.length * 3);
-    let w = 0;
+    let w = 0, nr = 0;
     for (const t of tris) {
       for (let k = 0; k < 3; k++) {
         const v = vi(t, k);
-        let r = remap.get(v);
-        if (r === undefined) {
-          r = remap.size;
-          remap.set(v, r);
-          p.push(pos.getX(v), pos.getY(v), pos.getZ(v));
+        let r;
+        if (stamp[v] === ci) r = slot[v];
+        else {
+          r = nr++;
+          stamp[v] = ci;
+          slot[v] = r;
+          p[r * 3] = px(v);
+          p[r * 3 + 1] = py(v);
+          p[r * 3 + 2] = pz(v);
         }
         index[w++] = r;
       }
     }
     const cg = new THREE.BufferGeometry();
-    cg.setAttribute('position', new THREE.BufferAttribute(new Float32Array(p), 3));
+    cg.setAttribute('position', new THREE.BufferAttribute(p.slice(0, nr * 3), 3));
     cg.setIndex(new THREE.BufferAttribute(index, 1));
     geos.push(cg);
-    nv += remap.size;
+    nv += nr;
     ni += index.length;
   }
   const twin = new THREE.BatchedMesh(geos.length, nv, ni, o.material);

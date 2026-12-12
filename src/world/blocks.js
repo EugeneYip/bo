@@ -11,7 +11,7 @@
 //     district, style, floors, street, block, corner:boolean, edge, styleId }
 //   style = a style the building generator implements (buildings/lots.js WIDTHS); styleId = the district's
 //   own style id, which differs while the generator lacks it (STYLE_FALLBACK picks the stand-in).
-import { pointInPoly, polyArea, polyBounds, offsetPolylineMiter, slicePolyline, convexOverlap, polyAreaCentroid, dedupe, distToSegment, segIntersect, cumLengths, closestOnPolyline } from './geom.js';
+import { pointInPoly, polyEdgeIndex, pointInPolyIndexed, polyArea, polyBounds, offsetPolylineMiter, slicePolyline, convexOverlap, polyAreaCentroid, dedupe, distToSegment, segIntersect, cumLengths, closestOnPolyline } from './geom.js';
 import { curbHalf, sideWalkWidth } from './roads.js';
 import { RNG } from '../core/rng.js';
 import { WIDTHS as BUILT_STYLES } from './buildings/lots.js';
@@ -248,8 +248,9 @@ export function buildBlocks(g0, { districts, parks, water, landmarks }) {
   const lots = [];
   const fps = landmarks.map((l) => ({ id: l.id, rect: footprintRect(l) }));
   // bounding boxes first: with a doubled map most lots are far from any given water or park polygon
-  const wbb = water.map((w) => ({ poly: w.poly, bb: polyBounds(w.poly) }));
-  const inWater = (x, z) => wbb.some(({ poly, bb }) => x >= bb.minX && x <= bb.maxX && z >= bb.minZ && z <= bb.maxZ && pointInPoly(x, z, poly));
+  // [perf] and the edges of each polygon bucketed by z (pointInPolyIndexed: the same answer)
+  const wbb = water.map((w) => ({ ix: polyEdgeIndex(w.poly), bb: polyBounds(w.poly) }));
+  const inWater = (x, z) => wbb.some(({ ix, bb }) => x >= bb.minX && x <= bb.maxX && z >= bb.minZ && z <= bb.maxZ && pointInPolyIndexed(x, z, ix));
   const pbb = parks.map((p) => ({ p, bb: polyBounds(p.poly) }));
   const inParkBB = (x, z) => pbb.filter(({ bb }) => x >= bb.minX && x <= bb.maxX && z >= bb.minZ && z <= bb.maxZ).map(({ p }) => p);
   const keep = campusKeepouts(districts, parks);
