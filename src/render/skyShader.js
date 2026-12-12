@@ -413,7 +413,18 @@ vec4 photoClouds(vec3 dir, float cosSun) {
 	vec2 gu = dot(g1, g1) < dot(g2, g2) ? g1 : g2;
 	float v = asin(clamp(dir.y, 0.0, 1.0)) * 0.63661977;
 	vec2 gv = vec2(dFdx(v), dFdy(v));
-	vec4 t = textureGrad(tClouds, vec2(u1 + uCloudRot + uTime * 0.00012, v), vec2(gu.x, gv.x), vec2(gu.y, gv.y));
+	vec2 uv = vec2(u1 + uCloudRot + uTime * 0.00012, v);
+	vec2 gx = vec2(gu.x, gv.x), gy = vec2(gu.y, gv.y);
+	vec4 t = textureGrad(tClouds, uv, gx, gy);
+	// the coverage separated from the photo keeps a per-texel grain in thin cloud (about one texel
+	// per pixel on screen: stippled, dithered-looking undersides): four bilinear taps half a texel
+	// off make a 3x3 tent, and the difference to it is cored, so grain below ~10 levels goes and
+	// cloud edges keep their own step
+	vec2 ho = vec2(0.5 / 4096.0, 0.5 / 1024.0);
+	float tb = 0.25 * (textureGrad(tClouds, uv + ho, gx, gy).a + textureGrad(tClouds, uv - ho, gx, gy).a
+		+ textureGrad(tClouds, uv + vec2(ho.x, -ho.y), gx, gy).a + textureGrad(tClouds, uv - vec2(ho.x, -ho.y), gx, gy).a);
+	float td = t.a - tb;
+	t.a = tb + td * smoothstep(0.04, 0.12, abs(td));
 	float a = t.a * smoothstep(0.005, 0.07, dir.y) * uCloudTex;
 	if (a <= 0.002) return vec4(0.0);
 	float L = t.r * t.r;

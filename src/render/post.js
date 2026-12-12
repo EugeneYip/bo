@@ -361,7 +361,12 @@ const SHARPEN_FRAG = /* glsl */ `
 uniform float uSharp;
 uniform float uClarity;
 uniform vec4 uLim;
+uniform vec4 uNear;
+uniform vec4 uNearLim;
+uniform float uNearK;
 uniform vec2 uCamNF;
+uniform vec4 uRowY;
+uniform vec3 uTanW;
 ${DISPLAY_GLSL}
 const vec3 LUMW = vec3(0.2126, 0.7152, 0.0722);
 vec3 tapD(vec2 uv, vec2 o) { return toDisplay(texture2D(inputBuffer, uv + o * texelSize).rgb); }
@@ -370,6 +375,10 @@ void mainImage(const in vec4 inputColor, const in vec2 uv, const in float depth,
 	// sky: linear view distance from the perspective depth, rolled off over the last 5%
 	float viewZ = uCamNF.x * uCamNF.y / max(uCamNF.y - depth * (uCamNF.y - uCamNF.x), 1e-4);
 	float ground = 1.0 - smoothstep(0.95, 0.995, viewZ / uCamNF.y);
+	// near field: the first uNear.z-uNear.w metres, not water (the water pass writes no depth, so a
+	// pixel whose depth lies below the pond surface is seen through water)
+	float worldY = dot(uRowY.xyz, vec3((uv * 2.0 - 1.0) * uTanW.xy * viewZ, -viewZ)) + uRowY.w;
+	float nf = (1.0 - smoothstep(uNear.z, uNear.w, viewZ)) * smoothstep(uTanW.z - 0.12, uTanW.z + 0.03, worldY) * ground;
 	vec3 c = toDisplay(c0);
 	vec3 s = c;
 	if (ground > 0.0) {
@@ -403,12 +412,27 @@ void mainImage(const in vec4 inputColor, const in vec2 uv, const in float depth,
 			acc += wi * li;
 			ws += wi;
 		}
-		float dl = clamp(l0 - acc / ws, -0.05, 0.05) * uClarity * gain;
+		float dl = clamp(l0 - acc / ws, -0.05, 0.05) * (uClarity + uNear.y * nf) * gain;
 		float ls = dot(s, LUMW);
 		s *= (ls + dl) / max(ls, 1e-3);
+		// near-field crispness: a mild luminance-only unsharp mask (3x3), cored below about a level
+		// so no grain or dither is lifted, kept out of deep shade, clamped to a few levels and held
+		// inside the local luminance range
+		if (nf > 0.0) {
+			float bl = (4.0 * l0 + 2.0 * (la + lb + ld + le) + (lf + lg + lh + lk)) * 0.0625;
+			float hp = l0 - bl;
+			hp *= smoothstep(uNearLim.z, 2.5 * uNearLim.z, abs(hp));
+			float lmn = min(min(min(la, lb), min(ld, le)), l0);
+			float lmx = max(max(max(la, lb), max(ld, le)), l0);
+			float ln = dot(s, LUMW);
+			float lt = ln + clamp(hp * uNear.x, -uNearLim.x, uNearLim.x) * nf * gain * smoothstep(uNearLim.w, 3.0 * uNearLim.w, l0);
+			lt = clamp(lt, min(ln, lmn - (lmx - lmn) * 0.04), max(ln, lmx + min((lmx - lmn) * uLim.x, uNearLim.y)));
+			s *= lt / max(ln, 1e-3);
+		}
 		// dark side: never far below the unsharpened value, and nothing toward black; bright side capped
-		s = max(s, c - uLim.w * smoothstep(0.09, 0.3, c));
-		s = min(s, c + uLim.z);
+		float limK = 1.0 + uNearK * nf;
+		s = max(s, c - uLim.w * limK * smoothstep(0.09, 0.3, c));
+		s = min(s, c + uLim.z * limK);
 		// and never sharpened up into clipping: the grade's white point peaks at 253/255
 		s = min(s, max(c, vec3(0.992)));
 	}
@@ -425,7 +449,15 @@ class SharpenEffect extends Effect {
         ['uSharp', new THREE.Uniform(0.45)],
         ['uClarity', new THREE.Uniform(0.7)],
         ['uLim', new THREE.Uniform(new THREE.Vector4(0.1, 0.02, 0.035, 0.03))],
+        // near field: x unsharp amount, y extra clarity, z/w fade start/end (m)
+        ['uNear', new THREE.Uniform(new THREE.Vector4(0.52, 0.87, 40, 80))],
+        // x clamp of the near term, y its cap over the local maximum, z coring level, w shade level
+        ['uNearLim', new THREE.Uniform(new THREE.Vector4(0.03, 0.025, 0.0025, 0.04))],
+        ['uNearK', new THREE.Uniform(0.5)],
         ['uCamNF', new THREE.Uniform(new THREE.Vector2(0.1, 4000))],
+        // camera-to-world row for y, 1 / projection scale (x, y), water level
+        ['uRowY', new THREE.Uniform(new THREE.Vector4(0, 1, 0, 0))],
+        ['uTanW', new THREE.Uniform(new THREE.Vector3(1, 1, -0.3))],
       ]),
     });
   }
@@ -604,6 +636,10 @@ export function createPost(ctx) {
     update() {
       // the sharpen pass reads linear view distance from depth (sky is left untouched)
       sharpen.uniforms.get('uCamNF').value.set(camera.near, camera.far);
+      // (and rebuilds world height from it, to leave water out of the near-field sharpen)
+      const me = camera.matrixWorld.elements, pe = camera.projectionMatrix.elements;
+      sharpen.uniforms.get('uRowY').value.set(me[1], me[5], me[9], me[13]);
+      sharpen.uniforms.get('uTanW').value.set(1 / pe[0], 1 / pe[5], Math.max(ctx.water?.level ?? -1.2, ctx.water?.pondLevel ?? -0.3));
       if (meterProfile) ctx.engine.stats.meterLog2 = +grade.meter.read(renderer).toFixed(3);
       // time-of-day grade: warm golden afternoon, neutral-cool night
       const n = ctx.sky?.nightFactor ?? 0;
