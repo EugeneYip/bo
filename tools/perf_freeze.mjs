@@ -39,7 +39,7 @@ const args = Object.fromEntries(
     return acc;
   }, []),
 );
-if (!args.url) {
+if (!args.url && !args.analyze) {
   console.error('usage: node tools/perf_freeze.mjs --url http://127.0.0.1:PORT/ [--route city|west] [--secs 600] [--out dir]');
   process.exit(2);
 }
@@ -48,7 +48,7 @@ const SECS = +(args.secs || 600);
 const W = +(args.w || 1280), H = +(args.h || 720);
 const NODRAW = !args.draw;
 const out = path.resolve(root, args.out || `.shots/freeze-${ROUTE}`);
-fs.mkdirSync(out, { recursive: true });
+if (!args.analyze) fs.mkdirSync(out, { recursive: true });
 const T0 = Date.now();
 const log = (...a) => console.log(`[freeze ${((Date.now() - T0) / 1000).toFixed(0).padStart(4)}s]`, ...a);
 const sleep = (s) => new Promise((r) => setTimeout(r, s * 1000));
@@ -112,332 +112,344 @@ const tids = (pid) => {
   }
 };
 
-// ------------------------------------------------------------------ browser
-const release = await acquireBrowserSlot({ label: `freeze ${ROUTE} ${path.basename(out)}` });
-const browser = await chromium.launch({
-  args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist', '--disable-gpu-sandbox', '--enable-precise-memory-info'],
-});
-const page = await browser.newPage({ viewport: { width: W, height: H }, deviceScaleFactor: 1 });
-const pageErrors = [];
-const consoleErrors = [];
-page.on('pageerror', (e) => pageErrors.push(String(e.stack || e).slice(0, 1500)));
-page.on('crash', () => pageErrors.push('PAGE CRASHED'));
-page.on('console', (m) => {
-  if (m.type() === 'error') consoleErrors.push(m.text().slice(0, 400));
-});
+async function session() {
+  // ------------------------------------------------------------------ browser
+  const release = await acquireBrowserSlot({ label: `freeze ${ROUTE} ${path.basename(out)}` });
+  const browser = await chromium.launch({
+    args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist', '--disable-gpu-sandbox', '--enable-precise-memory-info'],
+  });
+  const page = await browser.newPage({ viewport: { width: W, height: H }, deviceScaleFactor: 1 });
+  const pageErrors = [];
+  const consoleErrors = [];
+  page.on('pageerror', (e) => pageErrors.push(String(e.stack || e).slice(0, 1500)));
+  page.on('crash', () => pageErrors.push('PAGE CRASHED'));
+  page.on('console', (m) => {
+    if (m.type() === 'error') consoleErrors.push(m.text().slice(0, 400));
+  });
 
-await page.addInitScript((NODRAW) => {
-  // WebGL uploads and compiles by time (sparse: only frames that upload): [t, texMB, bufMB, links, ms]
-  const G = (window.__freezeGL = { ev: [], tex: 0, buf: 0, link: 0, ms: 0 });
-  const timed = (proto, name, acc) => {
-    const o = proto[name];
-    if (!o) return;
-    proto[name] = function (...a) {
-      const t = performance.now();
-      try {
-        return o.apply(this, a);
-      } finally {
-        acc(a, performance.now() - t);
-      }
-    };
-  };
-  const srcBytes = (s) => (s && typeof s === 'object' ? (s.width || s.videoWidth || 0) * (s.height || s.videoHeight || 0) * 4 || s.byteLength || 0 : 0);
-  for (const proto of [WebGL2RenderingContext.prototype, WebGLRenderingContext.prototype]) {
-    timed(proto, 'linkProgram', (a, ms) => { G.link++; G.ms += ms; });
-    timed(proto, 'compileShader', (a, ms) => { G.ms += ms; });
-    for (const n of ['getProgramParameter', 'getShaderParameter']) timed(proto, n, (a, ms) => { G.ms += ms; });
-    for (const n of ['texImage2D', 'texImage3D', 'texSubImage2D', 'texSubImage3D']) timed(proto, n, (a, ms) => { const last = a[a.length - 1]; G.tex += last && typeof last === 'object' ? srcBytes(last) : 0; G.ms += ms; });
-    timed(proto, 'bufferData', (a, ms) => { G.buf += typeof a[1] === 'number' ? 0 : a[1]?.byteLength || 0; G.ms += ms; });
-    timed(proto, 'bufferSubData', (a, ms) => { G.buf += a[2]?.byteLength || 0; G.ms += ms; });
-    if (NODRAW) for (const n of ['drawElements', 'drawArrays', 'drawElementsInstanced', 'drawArraysInstanced', 'drawRangeElements', 'blitFramebuffer']) if (proto[n]) proto[n] = function () {};
-  }
-  if (NODRAW) {
-    for (const proto of [WebGL2RenderingContext.prototype, WebGLRenderingContext.prototype]) {
-      const ge = proto.getExtension;
-      proto.getExtension = function (name) {
-        const ext = ge.call(this, name);
-        if (ext && /multi_draw/i.test(name) && !ext.__freezePatched) {
-          ext.__freezePatched = true;
-          for (const k of ['multiDrawElementsWEBGL', 'multiDrawArraysWEBGL', 'multiDrawElementsInstancedWEBGL', 'multiDrawArraysInstancedWEBGL', 'multiDrawElementsInstancedBaseVertexBaseInstanceWEBGL']) if (ext[k]) ext[k] = function () {};
+  await page.addInitScript((NODRAW) => {
+    // WebGL uploads and compiles by time (sparse: only frames that upload): [t, texMB, bufMB, links, ms]
+    const G = (window.__freezeGL = { ev: [], tex: 0, buf: 0, link: 0, ms: 0 });
+    const timed = (proto, name, acc) => {
+      const o = proto[name];
+      if (!o) return;
+      proto[name] = function (...a) {
+        const t = performance.now();
+        try {
+          return o.apply(this, a);
+        } finally {
+          acc(a, performance.now() - t);
         }
-        return ext;
       };
-    }
-  }
-  let last = [0, 0, 0, 0];
-  const flush = () => {
-    if (G.tex !== last[0] || G.buf !== last[1] || G.link !== last[2]) {
-      G.ev.push([performance.now(), +((G.tex - last[0]) / 1048576).toFixed(2), +((G.buf - last[1]) / 1048576).toFixed(2), G.link - last[2], +(G.ms - last[3]).toFixed(1)]);
-      last = [G.tex, G.buf, G.link, G.ms];
-    } else last[3] = G.ms;
-    requestAnimationFrame(flush);
-  };
-  requestAnimationFrame(flush);
-}, NODRAW);
-
-const q = new URLSearchParams({ autostart: '1' });
-if (args.quality) q.set('quality', args.quality);
-const url = `${args.url}${args.url.includes('?') ? '&' : '?'}${q}`;
-log('loading', url, NODRAW ? '(draw calls are no-ops)' : '(real draws)');
-const tLoad = Date.now();
-await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 180000 });
-await page.waitForFunction(() => window.__game && (window.__game.ready || window.__game.errors.length), null, { timeout: 400000, polling: 500 }).catch(() => {});
-const ready = await page.evaluate(() => ({ ready: !!window.__game?.ready, errors: window.__game?.errors || [] }));
-const loadMs = Date.now() - tLoad;
-log(`ready=${ready.ready} in ${loadMs} ms`);
-if (!ready.ready) {
-  fs.writeFileSync(path.join(out, 'freeze.json'), JSON.stringify({ url, loadMs, ready, pageErrors }, null, 1));
-  await browser.close();
-  release();
-  process.exit(1);
-}
-
-const procs = findProcs(process.pid); // the browser is a child of this process
-const rssKB = (pid) => +(/VmRSS:\s+(\d+)/.exec(readNum(`/proc/${pid}/status`) || '') || [0, 0])[1];
-const rpid = procs.renderers.sort((a, b) => rssKB(b) - rssKB(a))[0]; // the game's renderer is the big one
-log(`renderer pid ${procs.renderers.join(',')} gpu pid ${procs.gpu}`);
-
-// ------------------------------------------------------------------ ring + driver
-await page.evaluate(() => {
-  const G = window.__game, ctx = G.ctx, eng = ctx.engine;
-  const ring = eng.enableRing();
-  const D = (window.__freeze = { mode: 'idle', path: null, idx: 0, stuck: 0, resets: 0, done: false, ring });
-  const keys = ctx.input.keys;
-  const setKey = (code, on) => (on ? keys.add(code) : keys.delete(code));
-  const releaseAll = () => ['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ShiftLeft', 'Space'].forEach((k) => keys.delete(k));
-  const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
-  function look(x, z, dist) {
-    const p = D.path;
-    while (D.idx < p.length - 1) {
-      const a = p[D.idx], b = p[D.idx + 1];
-      const abx = b.x - a.x, abz = b.z - a.z, L2 = abx * abx + abz * abz || 1;
-      const t = ((x - a.x) * abx + (z - a.z) * abz) / L2;
-      if (t > 1 || Math.hypot(b.x - x, b.z - z) < 4) D.idx++;
-      else break;
-    }
-    let rem = dist, px = x, pz = z;
-    for (let i = D.idx + 1; i < p.length; i++) {
-      const d = Math.hypot(p[i].x - px, p[i].z - pz);
-      if (d >= rem) return { x: px + ((p[i].x - px) * rem) / d, z: pz + ((p[i].z - pz) * rem) / d, end: false };
-      rem -= d;
-      px = p[i].x;
-      pz = p[i].z;
-    }
-    return { x: p[p.length - 1].x, z: p[p.length - 1].z, end: true };
-  }
-  eng.add({
-    name: 'freezeDriver',
-    fixedUpdate(dt) {
-      if (D.mode !== 'drive' || !D.path) return;
-      const car = ctx.vehicles?.current;
-      if (!car) return;
-      const x = car.x, z = car.z, sp = car.speed || 0;
-      const lp = look(x, z, Math.max(9, Math.abs(sp) * 1.1));
-      if (lp.end && Math.hypot(lp.x - x, lp.z - z) < 6) {
-        releaseAll();
-        setKey('KeyS', Math.abs(sp) > 1);
-        D.done = true;
-        return;
-      }
-      const want = Math.atan2(-(lp.x - x), -(lp.z - z));
-      const err = wrap(want - car.yaw);
-      const far = look(x, z, 32);
-      const turn = Math.abs(wrap(Math.atan2(-(far.x - x), -(far.z - z)) - car.yaw));
-      const target = turn > 0.9 ? 6 : turn > 0.45 ? 9 : turn > 0.2 ? 13 : 19;
-      setKey('KeyA', err > 0.05);
-      setKey('KeyD', err < -0.05);
-      setKey('KeyW', sp < target);
-      setKey('KeyS', sp > target + 2.5 && sp > 3);
-      if (!D.anchor || Math.hypot(x - D.anchor.x, z - D.anchor.z) > 2) {
-        D.anchor = { x, z };
-        D.stuck = 0;
-      } else D.stuck += dt;
-      if (D.stuck > 5) {
-        // wedged on traffic or a wall: respawn the car further along the route (a transition, marked)
-        D.stuck = 0;
-        D.resets++;
-        const j = Math.min(D.path.length - 1, D.idx + 1);
-        const a = D.path[j], b = D.path[Math.min(D.path.length - 1, j + 1)];
-        const h = Math.atan2(-(b.x - a.x), -(b.z - a.z));
-        ring.mark('unstick');
-        ctx.vehicles.spawnPlayerVehicle({ x: a.x, z: a.z, heading: isFinite(h) ? h : car.yaw, model: car.type });
-        D.idx = j;
-        D.anchor = null;
-      }
-    },
-  }, 29);
-  // road-graph A* through the given waypoints
-  D.route = (pts) => {
-    const rg = ctx.world.roadGraph;
-    const byId = new Map(rg.nodes.map((n) => [n.id, { n, adj: [] }]));
-    for (const e of rg.edges) {
-      const A = byId.get(e.a), B = byId.get(e.b);
-      if (!A || !B || !e.pts?.length) continue;
-      const len = e.length || 1;
-      A.adj.push({ to: e.b, len, e, rev: false });
-      if (!e.oneway) B.adj.push({ to: e.a, len, e, rev: true });
-    }
-    const nearest = (x, z) => {
-      let best = null, bd = Infinity;
-      for (const n of rg.nodes) {
-        const d = (n.x - x) ** 2 + (n.z - z) ** 2;
-        if (d < bd && byId.get(n.id).adj.length) {
-          bd = d;
-          best = n;
-        }
-      }
-      return best;
     };
-    const outPts = [];
-    for (let k = 0; k < pts.length - 1; k++) {
-      const s = nearest(pts[k].x, pts[k].z), t = nearest(pts[k + 1].x, pts[k + 1].z);
-      const g = new Map([[s.id, 0]]), came = new Map(), open = [[Math.hypot(s.x - t.x, s.z - t.z), s.id]];
-      const closed = new Set();
-      while (open.length) {
-        open.sort((a, b) => a[0] - b[0]);
-        const [, cid] = open.shift();
-        if (cid === t.id) break;
-        if (closed.has(cid)) continue;
-        closed.add(cid);
-        for (const a of byId.get(cid).adj) {
-          const ng = g.get(cid) + a.len * (a.e.type === 'lane' ? 3 : 1);
-          if (ng < (g.get(a.to) ?? Infinity)) {
-            g.set(a.to, ng);
-            came.set(a.to, { from: cid, a });
-            const tn = byId.get(a.to).n;
-            open.push([ng + Math.hypot(tn.x - t.x, tn.z - t.z), a.to]);
+    const srcBytes = (s) => (s && typeof s === 'object' ? (s.width || s.videoWidth || 0) * (s.height || s.videoHeight || 0) * 4 || s.byteLength || 0 : 0);
+    for (const proto of [WebGL2RenderingContext.prototype, WebGLRenderingContext.prototype]) {
+      timed(proto, 'linkProgram', (a, ms) => { G.link++; G.ms += ms; });
+      timed(proto, 'compileShader', (a, ms) => { G.ms += ms; });
+      for (const n of ['getProgramParameter', 'getShaderParameter']) timed(proto, n, (a, ms) => { G.ms += ms; });
+      for (const n of ['texImage2D', 'texImage3D', 'texSubImage2D', 'texSubImage3D']) timed(proto, n, (a, ms) => { const last = a[a.length - 1]; G.tex += last && typeof last === 'object' ? srcBytes(last) : 0; G.ms += ms; });
+      timed(proto, 'bufferData', (a, ms) => { G.buf += typeof a[1] === 'number' ? 0 : a[1]?.byteLength || 0; G.ms += ms; });
+      timed(proto, 'bufferSubData', (a, ms) => { G.buf += a[2]?.byteLength || 0; G.ms += ms; });
+      if (NODRAW) for (const n of ['drawElements', 'drawArrays', 'drawElementsInstanced', 'drawArraysInstanced', 'drawRangeElements', 'blitFramebuffer']) if (proto[n]) proto[n] = function () {};
+    }
+    if (NODRAW) {
+      for (const proto of [WebGL2RenderingContext.prototype, WebGLRenderingContext.prototype]) {
+        const ge = proto.getExtension;
+        proto.getExtension = function (name) {
+          const ext = ge.call(this, name);
+          if (ext && /multi_draw/i.test(name) && !ext.__freezePatched) {
+            ext.__freezePatched = true;
+            for (const k of ['multiDrawElementsWEBGL', 'multiDrawArraysWEBGL', 'multiDrawElementsInstancedWEBGL', 'multiDrawArraysInstancedWEBGL', 'multiDrawElementsInstancedBaseVertexBaseInstanceWEBGL']) if (ext[k]) ext[k] = function () {};
+          }
+          return ext;
+        };
+      }
+    }
+    let last = [0, 0, 0, 0];
+    const flush = () => {
+      if (G.tex !== last[0] || G.buf !== last[1] || G.link !== last[2]) {
+        G.ev.push([performance.now(), +((G.tex - last[0]) / 1048576).toFixed(2), +((G.buf - last[1]) / 1048576).toFixed(2), G.link - last[2], +(G.ms - last[3]).toFixed(1)]);
+        last = [G.tex, G.buf, G.link, G.ms];
+      } else last[3] = G.ms;
+      requestAnimationFrame(flush);
+    };
+    requestAnimationFrame(flush);
+  }, NODRAW);
+
+  const q = new URLSearchParams({ autostart: '1' });
+  if (args.quality) q.set('quality', args.quality);
+  const url = `${args.url}${args.url.includes('?') ? '&' : '?'}${q}`;
+  log('loading', url, NODRAW ? '(draw calls are no-ops)' : '(real draws)');
+  const tLoad = Date.now();
+  await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 180000 });
+  await page.waitForFunction(() => window.__game && (window.__game.ready || window.__game.errors.length), null, { timeout: 400000, polling: 500 }).catch(() => {});
+  const ready = await page.evaluate(() => ({ ready: !!window.__game?.ready, errors: window.__game?.errors || [] }));
+  const loadMs = Date.now() - tLoad;
+  log(`ready=${ready.ready} in ${loadMs} ms`);
+  if (!ready.ready) {
+    fs.writeFileSync(path.join(out, 'freeze.json'), JSON.stringify({ url, loadMs, ready, pageErrors }, null, 1));
+    await browser.close();
+    release();
+    process.exit(1);
+  }
+
+  const procs = findProcs(process.pid); // the browser is a child of this process
+  const rssKB = (pid) => +(/VmRSS:\s+(\d+)/.exec(readNum(`/proc/${pid}/status`) || '') || [0, 0])[1];
+  const rpid = procs.renderers.sort((a, b) => rssKB(b) - rssKB(a))[0]; // the game's renderer is the big one
+  log(`renderer pid ${procs.renderers.join(',')} gpu pid ${procs.gpu}`);
+
+  // ------------------------------------------------------------------ ring + driver
+  await page.evaluate(() => {
+    const G = window.__game, ctx = G.ctx, eng = ctx.engine;
+    const ring = eng.enableRing();
+    const D = (window.__freeze = { mode: 'idle', path: null, idx: 0, stuck: 0, resets: 0, done: false, ring });
+    const keys = ctx.input.keys;
+    const setKey = (code, on) => (on ? keys.add(code) : keys.delete(code));
+    const releaseAll = () => ['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ShiftLeft', 'Space'].forEach((k) => keys.delete(k));
+    const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
+    function look(x, z, dist) {
+      const p = D.path;
+      while (D.idx < p.length - 1) {
+        const a = p[D.idx], b = p[D.idx + 1];
+        const abx = b.x - a.x, abz = b.z - a.z, L2 = abx * abx + abz * abz || 1;
+        const t = ((x - a.x) * abx + (z - a.z) * abz) / L2;
+        if (t > 1 || Math.hypot(b.x - x, b.z - z) < 4) D.idx++;
+        else break;
+      }
+      let rem = dist, px = x, pz = z;
+      for (let i = D.idx + 1; i < p.length; i++) {
+        const d = Math.hypot(p[i].x - px, p[i].z - pz);
+        if (d >= rem) return { x: px + ((p[i].x - px) * rem) / d, z: pz + ((p[i].z - pz) * rem) / d, end: false };
+        rem -= d;
+        px = p[i].x;
+        pz = p[i].z;
+      }
+      return { x: p[p.length - 1].x, z: p[p.length - 1].z, end: true };
+    }
+    eng.add({
+      name: 'freezeDriver',
+      fixedUpdate(dt) {
+        if (D.mode !== 'drive' || !D.path) return;
+        const car = ctx.vehicles?.current;
+        if (!car) return;
+        const x = car.x, z = car.z, sp = car.speed || 0;
+        const lp = look(x, z, Math.max(9, Math.abs(sp) * 1.1));
+        if (lp.end && Math.hypot(lp.x - x, lp.z - z) < 6) {
+          releaseAll();
+          setKey('KeyS', Math.abs(sp) > 1);
+          D.done = true;
+          return;
+        }
+        const want = Math.atan2(-(lp.x - x), -(lp.z - z));
+        const err = wrap(want - car.yaw);
+        const far = look(x, z, 32);
+        const turn = Math.abs(wrap(Math.atan2(-(far.x - x), -(far.z - z)) - car.yaw));
+        const target = turn > 0.9 ? 6 : turn > 0.45 ? 9 : turn > 0.2 ? 13 : 19;
+        setKey('KeyA', err > 0.05);
+        setKey('KeyD', err < -0.05);
+        setKey('KeyW', sp < target);
+        setKey('KeyS', sp > target + 2.5 && sp > 3);
+        if (!D.anchor || Math.hypot(x - D.anchor.x, z - D.anchor.z) > 2) {
+          D.anchor = { x, z };
+          D.stuck = 0;
+        } else D.stuck += dt;
+        if (D.stuck > 5) {
+          // wedged on traffic or a wall: respawn the car further along the route (a transition, marked)
+          D.stuck = 0;
+          D.resets++;
+          const j = Math.min(D.path.length - 1, D.idx + 1);
+          const a = D.path[j], b = D.path[Math.min(D.path.length - 1, j + 1)];
+          const h = Math.atan2(-(b.x - a.x), -(b.z - a.z));
+          ring.mark('unstick');
+          ctx.vehicles.spawnPlayerVehicle({ x: a.x, z: a.z, heading: isFinite(h) ? h : car.yaw, model: car.type });
+          D.idx = j;
+          D.anchor = null;
+        }
+      },
+    }, 29);
+    // road-graph A* through the given waypoints
+    D.route = (pts) => {
+      const rg = ctx.world.roadGraph;
+      const byId = new Map(rg.nodes.map((n) => [n.id, { n, adj: [] }]));
+      for (const e of rg.edges) {
+        const A = byId.get(e.a), B = byId.get(e.b);
+        if (!A || !B || !e.pts?.length) continue;
+        const len = e.length || 1;
+        A.adj.push({ to: e.b, len, e, rev: false });
+        if (!e.oneway) B.adj.push({ to: e.a, len, e, rev: true });
+      }
+      const nearest = (x, z) => {
+        let best = null, bd = Infinity;
+        for (const n of rg.nodes) {
+          const d = (n.x - x) ** 2 + (n.z - z) ** 2;
+          if (d < bd && byId.get(n.id).adj.length) {
+            bd = d;
+            best = n;
           }
         }
+        return best;
+      };
+      const outPts = [];
+      for (let k = 0; k < pts.length - 1; k++) {
+        const s = nearest(pts[k].x, pts[k].z), t = nearest(pts[k + 1].x, pts[k + 1].z);
+        const g = new Map([[s.id, 0]]), came = new Map(), open = [[Math.hypot(s.x - t.x, s.z - t.z), s.id]];
+        const closed = new Set();
+        while (open.length) {
+          open.sort((a, b) => a[0] - b[0]);
+          const [, cid] = open.shift();
+          if (cid === t.id) break;
+          if (closed.has(cid)) continue;
+          closed.add(cid);
+          for (const a of byId.get(cid).adj) {
+            const ng = g.get(cid) + a.len * (a.e.type === 'lane' ? 3 : 1);
+            if (ng < (g.get(a.to) ?? Infinity)) {
+              g.set(a.to, ng);
+              came.set(a.to, { from: cid, a });
+              const tn = byId.get(a.to).n;
+              open.push([ng + Math.hypot(tn.x - t.x, tn.z - t.z), a.to]);
+            }
+          }
+        }
+        const seg = [];
+        let c = t.id;
+        while (came.has(c)) {
+          const { from, a } = came.get(c);
+          const ep = a.rev ? [...a.e.pts].reverse() : a.e.pts;
+          seg.unshift(...ep.slice(1));
+          c = from;
+        }
+        seg.unshift({ x: s.x, z: s.z });
+        for (const p of seg) {
+          const l = outPts[outPts.length - 1];
+          if (!l || Math.hypot(l.x - p.x, l.z - p.z) > 0.5) outPts.push({ x: p.x, z: p.z });
+        }
       }
-      const seg = [];
-      let c = t.id;
-      while (came.has(c)) {
-        const { from, a } = came.get(c);
-        const ep = a.rev ? [...a.e.pts].reverse() : a.e.pts;
-        seg.unshift(...ep.slice(1));
-        c = from;
-      }
-      seg.unshift({ x: s.x, z: s.z });
-      for (const p of seg) {
-        const l = outPts[outPts.length - 1];
-        if (!l || Math.hypot(l.x - p.x, l.z - p.z) > 0.5) outPts.push({ x: p.x, z: p.z });
-      }
-    }
-    return outPts;
-  };
-  D.drive = (pts) => Object.assign(D, { path: pts, idx: 0, done: false, stuck: 0, anchor: null, mode: 'drive' });
-  D.stop = () => {
-    D.mode = 'idle';
-    releaseAll();
-  };
-  D.where = () => {
-    const v = ctx.vehicles?.current, p = ctx.player?.position;
-    return { x: Math.round(v ? v.x : p.x), z: Math.round(v ? v.z : p.z), speed: v ? +Math.abs(v.speed || 0).toFixed(1) : 0 };
-  };
-});
-
-const WAYPOINTS = {
-  city: [
-    { x: -720, z: 40 }, { x: -1200, z: 40 }, { x: -1200, z: -560 }, { x: -600, z: -600 },
-    { x: -215, z: -362 }, { x: 100, z: -336 }, { x: 300, z: -335 }, { x: 472, z: -411 }, { x: 640, z: -360 },
-  ],
-  west: [
-    { x: -2953, z: -706 }, { x: -2700, z: -900 }, { x: -2350, z: -1150 }, { x: -2050, z: -1350 }, { x: -1870, z: -1560 }, { x: -1810, z: -1620 },
-  ],
-};
-const route = await page.evaluate((pts) => window.__freeze.route(pts), WAYPOINTS[ROUTE]);
-const routeM = route.reduce((s, p, i) => s + (i ? Math.hypot(p.x - route[i - 1].x, p.z - route[i - 1].z) : 0), 0);
-log(`route ${ROUTE}: ${route.length} pts, ${routeM.toFixed(0)} m`);
-
-// ------------------------------------------------------------------ sampling loop
-const S = { t: [], rRun: [], rWait: [], rMaj: [], gRun: [], gWait: [], cpu: [], mem: [] };
-let gTids = tids(procs.gpu), gTidsAt = Date.now();
-const sampleOnce = () => {
-  const r = schedstat(rpid, rpid);
-  if (Date.now() - gTidsAt > 5000) {
-    gTids = tids(procs.gpu);
-    gTidsAt = Date.now();
-  }
-  let gr = 0, gw = 0;
-  for (const t of gTids) {
-    const s = schedstat(procs.gpu, t);
-    if (s) {
-      gr += s[0];
-      gw += s[1];
-    }
-  }
-  S.t.push(epoch());
-  S.rRun.push(r ? r[0] : NaN);
-  S.rWait.push(r ? r[1] : NaN);
-  S.rMaj.push(majflt(rpid));
-  S.gRun.push(gr);
-  S.gWait.push(gw);
-  S.cpu.push(psi('cpu'));
-  S.mem.push(psi('memory'));
-};
-const sampler = setInterval(sampleOnce, 10);
-
-const pageOrigin = await page.evaluate(() => performance.timeOrigin);
-const rows = [], slow = [], longtasks = [], marks = [], glEv = [], where = [];
-let fields = null;
-async function drain() {
-  const d = await page.evaluate(() => {
-    const D = window.__freeze, G = window.__freezeGL;
-    const r = D.ring.drain();
-    return { ...r, gl: G.ev.splice(0), where: { t: performance.now(), ...D.where() }, done: D.done, resets: D.resets };
+      return outPts;
+    };
+    D.drive = (pts) => Object.assign(D, { path: pts, idx: 0, done: false, stuck: 0, anchor: null, mode: 'drive' });
+    D.stop = () => {
+      D.mode = 'idle';
+      releaseAll();
+    };
+    D.where = () => {
+      const v = ctx.vehicles?.current, p = ctx.player?.position;
+      return { x: Math.round(v ? v.x : p.x), z: Math.round(v ? v.z : p.z), speed: v ? +Math.abs(v.speed || 0).toFixed(1) : 0 };
+    };
   });
-  fields = d.fields;
-  rows.push(...d.rows);
-  slow.push(...d.slow);
-  longtasks.push(...d.longtasks);
-  marks.push(...d.marks);
-  glEv.push(...d.gl);
-  where.push(d.where);
-  return d;
+
+  const WAYPOINTS = {
+    city: [
+      { x: -720, z: 40 }, { x: -1200, z: 40 }, { x: -1200, z: -560 }, { x: -600, z: -600 },
+      { x: -215, z: -362 }, { x: 100, z: -336 }, { x: 300, z: -335 }, { x: 472, z: -411 }, { x: 640, z: -360 },
+    ],
+    west: [
+      { x: -2953, z: -706 }, { x: -2700, z: -900 }, { x: -2350, z: -1150 }, { x: -2050, z: -1350 }, { x: -1870, z: -1560 }, { x: -1810, z: -1620 },
+    ],
+  };
+  const route = await page.evaluate((pts) => window.__freeze.route(pts), WAYPOINTS[ROUTE]);
+  const routeM = route.reduce((s, p, i) => s + (i ? Math.hypot(p.x - route[i - 1].x, p.z - route[i - 1].z) : 0), 0);
+  log(`route ${ROUTE}: ${route.length} pts, ${routeM.toFixed(0)} m`);
+
+  // ------------------------------------------------------------------ sampling loop
+  const S = { t: [], rRun: [], rWait: [], rMaj: [], gRun: [], gWait: [], cpu: [], mem: [] };
+  let gTids = tids(procs.gpu), gTidsAt = Date.now();
+  const sampleOnce = () => {
+    const r = schedstat(rpid, rpid);
+    if (Date.now() - gTidsAt > 5000) {
+      gTids = tids(procs.gpu);
+      gTidsAt = Date.now();
+    }
+    let gr = 0, gw = 0;
+    for (const t of gTids) {
+      const s = schedstat(procs.gpu, t);
+      if (s) {
+        gr += s[0];
+        gw += s[1];
+      }
+    }
+    S.t.push(epoch());
+    S.rRun.push(r ? r[0] : NaN);
+    S.rWait.push(r ? r[1] : NaN);
+    S.rMaj.push(majflt(rpid));
+    S.gRun.push(gr);
+    S.gWait.push(gw);
+    S.cpu.push(psi('cpu'));
+    S.mem.push(psi('memory'));
+  };
+  const sampler = setInterval(sampleOnce, 10);
+
+  const pageOrigin = await page.evaluate(() => performance.timeOrigin);
+  const rows = [], slow = [], longtasks = [], marks = [], glEv = [], where = [];
+  let fields = null;
+  async function drain() {
+    const d = await page.evaluate(() => {
+      const D = window.__freeze, G = window.__freezeGL;
+      const r = D.ring.drain();
+      return { ...r, gl: G.ev.splice(0), where: { t: performance.now(), ...D.where() }, done: D.done, resets: D.resets };
+    });
+    fields = d.fields;
+    rows.push(...d.rows);
+    slow.push(...d.slow);
+    longtasks.push(...d.longtasks);
+    marks.push(...d.marks);
+    glEv.push(...d.gl);
+    where.push(d.where);
+    return d;
+  }
+
+  await sleep(3);
+  await drain(); // discard boot frames
+  rows.length = slow.length = longtasks.length = marks.length = glEv.length = 0;
+  // stand next to a parked car at the start and enter it the normal way
+  await page.evaluate((pts) => {
+    const G = window.__game, ctx = G.ctx, D = window.__freeze;
+    const a = pts[0], b = pts[Math.min(3, pts.length - 1)];
+    const h = Math.atan2(-(b.x - a.x), -(b.z - a.z));
+    D.ring.mark('teleport');
+    G.teleport(a.x + 3, a.z, h);
+    ctx.vehicles.spawnParked({ x: a.x, z: a.z, heading: h, model: 'sedan' });
+    ctx.vehicles.enterNearest();
+    D.ring.mark('enter');
+  }, route);
+  for (let i = 0; i < 20; i++) {
+    await sleep(0.5);
+    if (await page.evaluate(() => !!window.__game.ctx.vehicles.current)) break;
+  }
+  await page.evaluate((p) => {
+    window.__freeze.ring.mark('drive');
+    window.__freeze.drive(p);
+  }, route);
+  const tDrive = Date.now();
+  let leg = 0, resets = 0;
+  while ((Date.now() - tDrive) / 1000 < SECS) {
+    await sleep(5);
+    const d = await drain();
+    resets = d.resets;
+    if (d.done) {
+      leg++;
+      await page.evaluate((p) => {
+        window.__freeze.ring.mark('turnaround');
+        window.__freeze.drive(p);
+      }, leg % 2 ? route.slice().reverse() : route);
+    }
+  }
+  await page.evaluate(() => window.__freeze.stop());
+  await drain();
+  clearInterval(sampler);
+  const gameErrors = await page.evaluate(() => (window.__game.errors || []).slice(0, 20));
+  await browser.close();
+  release();
+
+  return { fields, rows, slow, longtasks, marks, glEv, where, S, pageOrigin, url, routeM, loadMs, resets, leg, pageErrors, consoleErrors, gameErrors };
 }
 
-await sleep(3);
-await drain(); // discard boot frames
-rows.length = slow.length = longtasks.length = marks.length = glEv.length = 0;
-// stand next to a parked car at the start and enter it the normal way
-await page.evaluate((pts) => {
-  const G = window.__game, ctx = G.ctx, D = window.__freeze;
-  const a = pts[0], b = pts[Math.min(3, pts.length - 1)];
-  const h = Math.atan2(-(b.x - a.x), -(b.z - a.z));
-  D.ring.mark('teleport');
-  G.teleport(a.x + 3, a.z, h);
-  ctx.vehicles.spawnParked({ x: a.x, z: a.z, heading: h, model: 'sedan' });
-  ctx.vehicles.enterNearest();
-  D.ring.mark('enter');
-}, route);
-for (let i = 0; i < 20; i++) {
-  await sleep(0.5);
-  if (await page.evaluate(() => !!window.__game.ctx.vehicles.current)) break;
-}
-await page.evaluate((p) => {
-  window.__freeze.ring.mark('drive');
-  window.__freeze.drive(p);
-}, route);
-const tDrive = Date.now();
-let leg = 0, resets = 0;
-while ((Date.now() - tDrive) / 1000 < SECS) {
-  await sleep(5);
-  const d = await drain();
-  resets = d.resets;
-  if (d.done) {
-    leg++;
-    await page.evaluate((p) => {
-      window.__freeze.ring.mark('turnaround');
-      window.__freeze.drive(p);
-    }, leg % 2 ? route.slice().reverse() : route);
-  }
-}
-await page.evaluate(() => window.__freeze.stop());
-await drain();
-clearInterval(sampler);
-const gameErrors = await page.evaluate(() => (window.__game.errors || []).slice(0, 20));
-await browser.close();
-release();
+// --analyze <dir>: redo the analysis of a saved run (frames.json) with this version of the tool
+const D = args.analyze
+  ? { pageErrors: [], consoleErrors: [], gameErrors: [], url: '(saved run)', routeM: 0, loadMs: 0, resets: 0, leg: 0, ...JSON.parse(fs.readFileSync(path.join(path.resolve(args.analyze), 'frames.json'), 'utf8')) }
+  : await session();
+if (args.analyze) D.S = D.sampler;
+const { fields, rows, slow, longtasks, marks, glEv, where, S, pageOrigin, url, routeM, loadMs, resets, leg, pageErrors, consoleErrors, gameErrors } = D;
+const outDir = args.analyze ? path.resolve(args.analyze) : out;
 
 // ------------------------------------------------------------------ analysis
 const fi = Object.fromEntries(fields.map((f, i) => [f, i]));
@@ -564,8 +576,8 @@ const report = {
   longtasks: { n: longtasks.length, over100: longtasks.filter((l) => l[1] > 100).length },
   pageErrors, consoleErrors: consoleErrors.slice(0, 20), gameErrors,
 };
-fs.writeFileSync(path.join(out, 'freeze.json'), JSON.stringify(report, null, 1));
-fs.writeFileSync(path.join(out, 'frames.json'), JSON.stringify({ fields, rows, slow, longtasks, marks, glEv, where, sampler: S, pageOrigin }));
+fs.writeFileSync(path.join(outDir, 'freeze.json'), JSON.stringify(report, null, 1));
+if (!args.analyze) fs.writeFileSync(path.join(out, 'frames.json'), JSON.stringify({ fields, rows, slow, longtasks, marks, glEv, where, sampler: S, pageOrigin, url, routeM, loadMs, resets, leg }));
 
 const L = [];
 L.push(`freeze soak ${new Date().toISOString()}  ${url}  route ${ROUTE} (${report.routeM} m, ${report.legs} legs, ${resets} unsticks)  ${SECS} s  ${NODRAW ? 'nodraw' : 'draw'}`);
@@ -589,6 +601,6 @@ for (const w of worst) {
 L.push(`steady intervals over 50 ms (${over50.length}): at s / interval / frame-before tick / its top part / gap / renderer run-queue wait:`);
 for (const o of over50.slice(0, 40)) L.push(`  ${String(o.at).padStart(6)}s ${o.dt} tick ${o.tick} [${o.part || o.top}] gap ${o.gap} wait ${o.wait}${o.heap < -2 ? ` heap ${o.heap}` : ''}`);
 const txt = L.join('\n');
-fs.writeFileSync(path.join(out, 'freeze.txt'), txt + '\n');
+fs.writeFileSync(path.join(outDir, 'freeze.txt'), txt + '\n');
 console.log(txt);
 process.exit(0);
