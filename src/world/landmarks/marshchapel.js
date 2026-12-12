@@ -3,7 +3,6 @@ import { openingPath } from './kit.js';
 import { lampPost, lampMaterials } from './lamps.js';
 import { stainedMaterial, variantRect } from './glass.js';
 import { hedge, bench } from './furniture.js';
-import { mulberry32 } from '../../core/rng.js';
 
 // Marsh Chapel and Marsh Plaza (Boston University, Commonwealth Ave). Collegiate Gothic in pale
 // limestone: a steep slate-roofed chapel whose gabled front (great pointed window over a deep
@@ -15,14 +14,15 @@ const PY = 0.16; // plaza paving top (sidewalk height)
 const DY = PY + 0.51; // chapel floor, three steps up
 // crocket: a hard-edged, upturned leaf hook (four-sided spike), tilted out from the arris
 const CROCKET = new THREE.ConeGeometry(0.15, 0.36, 4);
-// the great west window (sill just above the portal's gabled hood) and its tracery foils
-const GW = { x: 0, y: 8.4, w: 5.8, h: 10.4, arch: 'pointed' };
+// the great west window (its sill course clear above the portal's gabled hood) and its tracery foils
+const GW = { x: 0, y: 9.3, w: 5.8, h: 9.5, arch: 'pointed' };
+const GW_LT = 4.85; // top of the lights' straight jambs above the sill (their heads then rise into the tracery)
 const GW_LW = (GW.w - 0.4 - 3 * 0.22) / 4; // width of each of the four lights
 const GW_XS = [0, 1, 2, 3].map((i) => -GW.w / 2 + 0.2 + GW_LW / 2 + i * (GW_LW + 0.22));
 const GW_MID = (GW_XS[0] + GW_XS[1]) / 2;
 // [x, y (above the sill), radius, lobes, rotation]: trefoils over the pairs, the cusped quatrefoil
 // roundel in the head, two small trefoils beside it
-const GW_FOILS = [[-GW_MID, 7.35, 0.42, 3, Math.PI / 2], [GW_MID, 7.35, 0.42, 3, Math.PI / 2], [0, 9.1, 1.2, 4, 0], [-2.0, 8.1, 0.3, 3, Math.PI / 2], [2.0, 8.1, 0.3, 3, Math.PI / 2]];
+const GW_FOILS = [[-GW_MID, 6.45, 0.42, 3, Math.PI / 2], [GW_MID, 6.45, 0.42, 3, Math.PI / 2], [0, 8.2, 1.2, 4, 0], [-2.0, 7.2, 0.3, 3, Math.PI / 2], [2.0, 7.2, 0.3, 3, Math.PI / 2]];
 
 export default function build(b) {
   const L = b.lib;
@@ -31,19 +31,29 @@ export default function build(b) {
   L.variant('mc_lime', 'mc_walk', { emissive: 0x6e675c, emIntensity: 0.1, emDay: 1, grime: 0.5 }); // the cloister walk: a little plaza light bounced in, still a deep shaded recess
   // the foils glazed with jewel rosettes centred behind each cusped opening
   const roundels = GW_FOILS.map(([x, y, r, lobes, rot]) => ({ u: (x + GW.w / 2) / GW.w, v: y / GW.h, ru: r / GW.w, rv: r / GW.h, lobes, rot }));
-  stainedMaterial(L, 'mc_glassGreat', 'mc_great', { lights: [0.137, 0.379, 0.621, 0.863], lightW: 0.204, seed: 41, roundels });
-  stainedMaterial(L, 'mc_glassSide', 'mc_side', { lights: [0.27, 0.73], lightW: 0.44, seed: 57, variants: 4 });
-  stainedMaterial(L, 'mc_glassLancet', 'mc_lancet', { lights: [0.5], lightW: 0.86, seed: 63, variants: 4 });
+  // one scheme across each window: the great window four canopied saints on one line with ruby-
+  // bordered gold inscription bands; the side windows paired medallion lights; the lancets single
+  // saints. Sharp lead cames, streaky antique glass, a little daylight glowing through
+  const glassOpts = { res: 2, antique: true, label: '#a88a3c', emDay: 0.07 };
+  const gwLights = [0.25 / GW.h, (0.25 + GW_LT + GW_LW * 0.62) / GW.h];
+  stainedMaterial(L, 'mc_glassGreat', 'mc_great', { lights: [0.137, 0.379, 0.621, 0.863], lightW: 0.204, seed: 41, roundels, kinds: [0], lightV: gwLights, ...glassOpts });
+  stainedMaterial(L, 'mc_glassSide', 'mc_side', { lights: [0.27, 0.73], lightW: 0.44, seed: 57, variants: 4, kinds: [1], lightV: [0.02, 0.8], ...glassOpts });
+  stainedMaterial(L, 'mc_glassLancet', 'mc_lancet', { lights: [0.5], lightW: 0.86, seed: 63, variants: 4, kinds: [0], lightV: [0.02, 0.82], ...glassOpts });
   L.define('mc_pave', { pbr: 'granite_tile_04', scale: 3.2, color: 0xd9d4cb, rough: 0.82, macro: 0.16, grime: 0.15 });
   L.define('mc_bronze', { color: 0x3c3428, metal: 0.8, rough: 0.38, noise: 1.0, macro: 0.12, envBoost: 1.3, patina: { color: 0x5f8f7c, amount: 0.35 } });
   L.define('mc_hedge', { pbr: 'leafy_grass', scale: 1.4, color: 0x6f8a5c, rough: 0.95, macro: 0.3 });
   L.define('mc_lampLit', { color: 0x3a3428, emissive: 0xffd08a, emIntensity: 1.6, emDay: 0.5, rough: 0.3, macro: 0 });
   L.define('mc_soil', { color: 0x3a2e24, rough: 1, macro: 0.2 });
   L.define('mc_void', { color: 0x15120f, rough: 1, macro: 0 });
-  // fountain water: dark, sky-reflecting; the spill sheet and foam translucent
-  L.define('mc_water', { color: 0x1d2a27, rough: 0.05, metal: 0.1, envBoost: 1.2, macro: 0, skyGlass: true, skyF0: 0.02 });
-  L.define('mc_spill', { mapTex: spillTex(), scale: 1.11, uv: 'keep', side: 'double', color: 0xeef4f5, transparent: true, opacity: 0.85, rough: 0.12, macro: 0, ao: false, vertexColors: false, castShadow: false });
-  L.define('mc_foam', { color: 0xf2f5f4, transparent: true, opacity: 0.6, rough: 1, macro: 0, ao: false, castShadow: false });
+  L.define('mc_lead', { color: 0x8b9094, rough: 0.55, metal: 0.3, macro: 0.1 }); // weathered lead rolls, flashings, gutters
+  // the drained fountain: weathered basin stone below the old waterline, its tide line, the drain
+  // grate, and fallen maple and elm leaves
+  L.variant('granite', 'mc_basin', { rgb: [1.55, 1.52, 1.45], grime: 0.45, macro: 0.3 });
+  L.define('mc_tide', { color: 0x4a4740, rough: 0.9, macro: 0.3 });
+  L.define('mc_grate', { color: 0x1e1c19, metal: 0.5, rough: 0.6 });
+  L.define('mc_leafA', { color: 0x8c3a1e, rough: 0.9, macro: 0.2 });
+  L.define('mc_leafB', { color: 0xb87a2c, rough: 0.9, macro: 0.2 });
+  L.define('mc_leafC', { color: 0x6a4a2c, rough: 0.92, macro: 0.2 });
   L.define('mc_oak', { pbr: 'wood_planks', scale: 2.4, color: 0x7a5638, rough: 0.72, macro: 0.1 });
   lampMaterials(L);
 
@@ -86,51 +96,43 @@ function plaza(b, lime) {
   }
 }
 
-/** Falling water: fine vertical strands of varying density, white where the sheet leaves the lip
- * and where it breaks on the basin, nearly clear between (alpha only, wraps round a cylinder). */
-function spillTex() {
-  const c = document.createElement('canvas');
-  c.width = 128;
-  c.height = 64;
-  const g = c.getContext('2d');
-  const rnd = mulberry32(907);
-  for (let x = 0; x < 128; x++) {
-    const a = 0.04 + 0.42 * rnd() ** 2.2;
-    const grd = g.createLinearGradient(0, 0, 0, 64);
-    grd.addColorStop(0, `rgba(255,255,255,${Math.min(0.95, a + 0.5).toFixed(3)})`);
-    grd.addColorStop(0.18, `rgba(255,255,255,${a.toFixed(3)})`);
-    grd.addColorStop(0.8, `rgba(255,255,255,${(a * 0.85).toFixed(3)})`);
-    grd.addColorStop(1, `rgba(255,255,255,${Math.min(0.95, a + 0.55).toFixed(3)})`);
-    g.fillStyle = grd;
-    g.fillRect(x, 0, 1, 64);
-  }
-  const t = new THREE.CanvasTexture(c);
-  t.wrapS = t.wrapT = THREE.RepeatWrapping;
-  t.colorSpace = THREE.SRGBColorSpace;
-  return t;
-}
-
-/** Fountain at the centre of the compass: a moulded granite basin with a broad coping, still water,
- * a baluster pedestal carrying a shallow tazza whose rim spills a thin sheet into the basin, and a
- * low jet in the bowl. */
+/** Fountain at the centre of the compass, shut down for the season (the plaza's autumn): a moulded
+ * granite basin with a broad coping, drained, its floor weathered dark with a tide line under the
+ * coping and a drain grate, fallen leaves blown into it; a baluster pedestal carrying a shallow
+ * dry tazza with a bronze nozzle. */
 function fountain(b, x, z) {
-  const R = 2.9;
-  // basin: plinth, die, projecting coping, inner face down to the water
-  b.lathe([[R + 0.08, PY], [R + 0.08, PY + 0.12], [R, PY + 0.18], [R, PY + 0.44], [R + 0.12, PY + 0.5], [R + 0.12, PY + 0.62], [R - 0.05, PY + 0.66], [R - 0.3, PY + 0.66], [R - 0.3, PY + 0.34]], 'granite', { x, z, seg: 48 });
-  b.cyl(R - 0.29, 0.02, 'mc_water', { x, y0: PY + 0.4, z, seg: 40 });
+  const R = 2.9, FL = PY + 0.14;
+  // basin: plinth, die, projecting coping, the inner face down to a dished floor
+  b.lathe([[R + 0.08, PY], [R + 0.08, PY + 0.12], [R, PY + 0.18], [R, PY + 0.44], [R + 0.12, PY + 0.5], [R + 0.12, PY + 0.62], [R - 0.05, PY + 0.66], [R - 0.3, PY + 0.66], [R - 0.3, PY + 0.46]], 'granite', { x, z, seg: 48 });
+  // below the old waterline the stone is darker and mottled; a dark tide line just under it
+  b.lathe([[R - 0.3, PY + 0.46], [R - 0.31, PY + 0.4], [R - 0.3, FL + 0.02], [R - 0.5, FL], [0.7, FL - 0.02]], 'mc_basin', { x, z, seg: 48 });
+  b.lathe([[R - 0.295, PY + 0.47], [R - 0.295, PY + 0.41]], 'mc_tide', { x, z, seg: 48, tier: 'mid' });
   b.aoShape('blob', 2 * R + 1.6, 2 * R + 1.6, { x, y: PY + 0.012, z, rx: -Math.PI / 2, k: 0.45 });
-  // pedestal and tazza
-  b.lathe([[0.62, PY + 0.38], [0.62, PY + 0.5], [0.42, PY + 0.62], [0.3, PY + 0.8], [0.24, PY + 1.02], [0.3, PY + 1.12], [0.36, PY + 1.16], [0.22, PY + 1.2]], 'granite', { x, z, seg: 24 });
+  b.aoShape('blob', 2 * R - 0.4, 2 * R - 0.4, { x, y: FL + 0.004, z, rx: -Math.PI / 2, k: 0.35 }); // shade of the coping on the floor
+  // pedestal and tazza (a dished bowl, dry, darker inside)
+  b.lathe([[0.62, FL - 0.02], [0.62, PY + 0.5], [0.42, PY + 0.62], [0.3, PY + 0.8], [0.24, PY + 1.02], [0.3, PY + 1.12], [0.36, PY + 1.16], [0.22, PY + 1.2]], 'granite', { x, z, seg: 24 });
   b.lathe([[0.2, PY + 1.18], [0.6, PY + 1.24], [0.98, PY + 1.38], [1.12, PY + 1.48], [1.12, PY + 1.56], [1.0, PY + 1.56], [0.96, PY + 1.5]], 'granite', { x, z, seg: 36 });
-  b.cyl(0.97, 0.02, 'mc_water', { x, y0: PY + 1.5, z, seg: 28, tier: 'mid' });
+  b.lathe([[0.96, PY + 1.5], [0.7, PY + 1.42], [0.3, PY + 1.36], [0.01, PY + 1.35]], 'mc_basin', { x, z, seg: 28, tier: 'mid' });
   b.inTier('mid', () => {
-    // the spill: a thin translucent sheet from the tazza lip, flaring as it falls, a foam ring below
-    b.cyl(1.32, PY + 1.53 - (PY + 0.42), 'mc_spill', { x, y0: PY + 0.42, z, r2: 1.13, seg: 36, open: true });
-    b.add(new THREE.RingGeometry(1.15, 1.6, 36, 1), 'mc_foam', { x, y: PY + 0.425, z, rx: -Math.PI / 2 });
-    // central jet: a low column of water capped by a falling crown
-    b.cyl(0.05, 0.7, 'mc_spill', { x, y0: PY + 1.52, z, r2: 0.03, seg: 8 });
-    b.sphere(0.2, 'mc_spill', { x, y: PY + 2.2, z, seg: 12, rings: 6, sy: 0.55, thetaLength: Math.PI / 2 });
-    b.add(new THREE.RingGeometry(0.1, 0.42, 20, 1), 'mc_foam', { x, y: PY + 1.525, z, rx: -Math.PI / 2 });
+    // drain grate on the basin floor round the pedestal foot, bronze nozzle in the tazza
+    b.cyl(0.95, 0.02, 'mc_grate', { x, y0: FL - 0.01, z, seg: 24 });
+    b.cyl(0.05, 0.16, 'mc_bronze', { x, y0: PY + 1.35, z, seg: 8, r2: 0.035 });
+    b.cyl(0.09, 0.04, 'mc_bronze', { x, y0: PY + 1.35, z, seg: 10 });
+  });
+  // fallen leaves: blown against the basin's inner face and drifted round the pedestal, a few in
+  // the tazza
+  b.inTier('near', () => {
+    const mats = ['mc_leafA', 'mc_leafB', 'mc_leafC'];
+    for (let i = 0; i < 70; i++) {
+      const u = b.rand(), a = b.rand() * Math.PI * 2;
+      const rr = u < 0.55 ? R - 0.45 - b.rand() * 0.5 : 0.75 + b.rand() * (R - 1.6);
+      const m = mats[Math.floor(b.rand() * 3)];
+      b.box(0.11 + b.rand() * 0.06, 0.012, 0.07 + b.rand() * 0.04, m, { x: x + Math.cos(a) * rr, y0: FL + 0.005 + b.rand() * 0.02, z: z + Math.sin(a) * rr, ry: b.rand() * Math.PI, rx: (b.rand() - 0.5) * 0.4 });
+    }
+    for (let i = 0; i < 9; i++) {
+      const a = b.rand() * Math.PI * 2, rr = 0.3 + b.rand() * 0.5;
+      b.box(0.11, 0.012, 0.07, mats[i % 3], { x: x + Math.cos(a) * rr, y0: PY + 1.37 + rr * 0.08, z: z + Math.sin(a) * rr, ry: b.rand() * Math.PI });
+    }
   });
   b.solid(2 * R + 0.3, 1.2, 2 * R + 0.3, { x, y0: 0, z });
 }
@@ -190,10 +192,15 @@ function chapel(b, lime) {
     // portal: three orders with shafts, oak doors under a carved tympanum, gabled hood
     orders(b, DOOR, lime, [[0.3, 0.12], [0.28, 0.27], [0.26, 0.42]], true);
     portalDoors(b, DOOR, lime, -FD + 0.25);
+    // the portal's gabled hood stops below the great window's sill course (never into the glass)
     const hood = new THREE.Shape();
-    hood.moveTo(-3.3, 0).lineTo(3.3, 0).lineTo(0, 2.5).lineTo(-3.3, 0);
+    hood.moveTo(-3.3, 0).lineTo(3.3, 0).lineTo(0, 2.05).lineTo(-3.3, 0);
     b.extrude(hood, 0.55, lime, { y: DY + 5.85, z: 0.62, tier: 'mid' });
-    for (const s of [-1, 1]) pinnacle(b, lime, s * 3.45, DY + 5.85, 0.4, 0.34, 2.2);
+    for (const s of [-1, 1]) pinnacle(b, lime, s * 3.45, DY + 5.85, 0.4, 0.34, 1.7);
+    // the great window's sill: a weathered course under the lights with a drip, shade beneath it
+    b.box(GW.w + 1.6, 0.32, 0.5, lime, { y0: GW.y - 0.32, z: 0.2, tint: 0xf3eee4 });
+    b.box(GW.w + 1.4, 0.1, 0.3, lime, { y0: GW.y - 0.42, z: 0.3, tier: 'mid' });
+    b.aoStrip(GW.w + 1.4, 0.6, { y: GW.y - 0.42, z: 0.02, k: 0.45 });
     // wash-down on the solid wall only (a decal across an opening would float in front of it):
     // either side of the great window from the eaves, and under the string course between the
     // portal and the lancets and outside them
@@ -315,13 +322,29 @@ function cloisterWing(b, lime, s) {
   const w = x1 - x0, cx = s * (x0 + w / 2);
   b.box(w, H, ZF - 3.0 - ZB, lime, { x: cx, y0: 0, z: (ZF - 3.0 + ZB) / 2 }); // core behind the cloister walk
   b.solid(w, H + 1, ZF - ZB, { x: cx, y0: 0, z: (ZF + ZB) / 2 });
-  // a low hipped slate roof over the front range, its lead-capped ridge parallel to the plaza so
-  // only a band of slope shows over the battlements; a flat lead roof behind it
+  // a slate roof over the front range behind the battlements: its ridge parallel to the plaza with a
+  // lead roll, hipped (with lead hip rolls) at the outer end and dying into the chapel's side wall at
+  // the inner end (its hip buried in the chapel, a stepped lead flashing up the wall); a lead gutter
+  // behind the parapet and a flat lead roof behind the ridge
   const rd = ZF - 0.7 - (ZB + 0.2), rz = (ZF - 0.7 + ZB + 0.2) / 2;
-  const FR = 8.0, fz = ZF - 0.7 - FR / 2, RH = 3.0, ridge = w - 3.0;
-  b.box(w, 0.3, rd, 'slate', { x: cx, y0: H - 0.1, z: rz, tint: 0x7d838a }); // flat behind and gutter
-  b.hip(w + 0.2, FR, RH, 'slate', { x: cx, y0: H + 0.15, z: fz, ridge });
-  b.box(ridge + 0.2, 0.16, 0.26, 'lm_lampIron', { x: cx, y0: H + 0.15 + RH - 0.07, z: fz, tier: 'mid', tint: 0x9a9a9a });
+  const FR = 7.2, fz = ZF - 0.7 - FR / 2, RH = 3.5, y0r = H + 0.15;
+  const xin = 9.0 - FR / 2 - 0.2, xout = x1 + 0.1; // inner end buried in the chapel wall (x = 9)
+  const rw = xout - xin, rcx = s * (xin + rw / 2), ridge = rw - FR;
+  b.box(w, 0.3, rd, 'slate', { x: cx, y0: H - 0.1, z: rz, tint: 0x7d838a }); // flat behind
+  b.hip(rw, FR, RH, 'slate', { x: rcx, y0: y0r, z: fz, ridge });
+  b.box(w, 0.14, 0.7, 'mc_lead', { x: cx, y0: y0r - 0.1, z: ZF - 0.7 - 0.2 }); // gutter behind the parapet
+  b.inTier('mid', () => {
+    const xr1 = xout - FR / 2; // outer ridge end
+    b.cyl(0.11, xr1 - 9.0 + 0.1, 'mc_lead', { x: s * ((9.0 + xr1) / 2), y: y0r + RH + 0.04, z: fz, rz: Math.PI / 2, seg: 8 });
+    for (const sz of [-1, 1]) {
+      b.strut(new THREE.Vector3(s * xr1, y0r + RH + 0.02, fz), new THREE.Vector3(s * xout, y0r + 0.04, fz + (sz * FR) / 2), 0.17, 'mc_lead');
+    }
+    // stepped lead flashing where the slopes meet the chapel's side wall
+    const th = Math.atan2(RH, FR / 2), L = Math.hypot(FR / 2, RH);
+    for (const sz of [-1, 1]) {
+      b.box(0.08, 0.32, L, 'mc_lead', { x: s * 9.04, y: y0r + RH / 2 + 0.1, z: fz + (sz * FR) / 4, rx: sz * th });
+    }
+  });
   const bays = [-3.9, 0, 3.9].map((x) => x + s * 0.6);
   b.at({ x: cx, z: ZF }, () => {
     const holes = [];
@@ -456,7 +479,7 @@ function orders(b, hl, mat, list, shafts = false) {
 function tracery(b, hl, mat, z) {
   const sh = openingPath({ ...hl, x: 0, y: 0 }, true);
   const lw = GW_LW, xs = GW_XS;
-  for (const x of xs) sh.holes.push(openingPath({ x, y: 0.25, w: lw, h: 6.0 - 0.25 + lw * 0.62, arch: 'pointed' }));
+  for (const x of xs) sh.holes.push(openingPath({ x, y: 0.25, w: lw, h: GW_LT + lw * 0.62, arch: 'pointed' }));
   const foil = (cx, cy, R, lobes, rot) => {
     const p = new THREE.Path();
     const n = 54;
@@ -475,7 +498,7 @@ function tracery(b, hl, mat, z) {
   // mullion fronts: a roll moulding down each mullion catches the light
   for (let i = 0; i < 3; i++) {
     const x = (xs[i] + xs[i + 1]) / 2;
-    b.cyl(0.075, 5.8, mat, { x: hl.x + x, y0: hl.y + 0.25, z: z + 0.02, seg: 6, tier: 'mid' });
+    b.cyl(0.075, GW_LT - 0.2, mat, { x: hl.x + x, y0: hl.y + 0.25, z: z + 0.02, seg: 6, tier: 'mid' });
   }
   // a chamfered roll round each foil's eye so the cusping catches light and shade
   b.inTier('mid', () => {
