@@ -4,6 +4,7 @@ import { carvedTextMaps } from './textures.js';
 import { lampPost } from './lamps.js';
 import { hedge, bench } from './furniture.js';
 import { sashWindow, windowMaterials } from './glass.js';
+import { vestibuleMaterial, glazedDoor } from './doors.js';
 
 // Museum of Fine Arts (Huntington Ave). Beaux-Arts in pale grey granite, two tall storeys: long
 // wings with a giant pilaster order over a rusticated ground floor (deep-set sash windows in
@@ -36,9 +37,7 @@ export default function build(b) {
   L.define('mfa_drumGlass', { color: 0x1b1d1f, rough: 0.28, metal: 0.25, envBoost: 0.45, macro: 0 });
   L.define('mfa_sky', { color: 0x2b3236, rough: 0.32, metal: 0.35, envBoost: 0.4, macro: 0.05 }); // wired skylight glass, dulled
   L.define('mfa_lead', { color: 0x74787b, rough: 0.6, metal: 0.3, macro: 0.08 });
-  // the vestibule seen through the glazed bronze doors: warm, lit by day as well
-  const vest = vestibuleTex();
-  L.define('mfa_vest', { mapTex: vest, emissiveMap: vest, emissive: 0xffffff, emIntensity: 1.0, emDay: 0.55, color: 0xffffff, rough: 0.12, metal: 0.1, envBoost: 0.7, uv: 'keep', vertexColors: false, macro: 0, skyGlass: true, skyF0: 0.05 });
+  vestibuleMaterial(L, 'mfa_vest'); // the lit vestibule seen through the glazed bronze doors
   L.define('mfa_rib', { color: 0xffffff, map: 'patina', rough: 0.55, metal: 0.2, scale: 3, macro: 0.1 });
   const ink = { base: '#cfccc6', ink: '#7f7a72', fill: 0.86 };
   for (const [nm, list] of [['mfa_namesW', NAMES_W], ['mfa_namesE', NAMES_E]]) {
@@ -565,88 +564,5 @@ function upperSurround(b, gran, hl) {
 
 /** Panelled double door with a bronze-barred transom over a lit vestibule, set back z in its opening. */
 function museumDoor(b, hl, z) {
-  // glazed bronze doors (kick panel, stiles, rails) and a bronze-barred transom, the lit vestibule
-  // and its inner doors seen through the glass
-  const tH = 1.6, lH = hl.h - tH - 0.16;
-  b.quad(hl.w, hl.h, 'mfa_vest', { x: hl.x, y: hl.y + hl.h / 2, z: z - 0.1, uvRect: [0, 0, 1, 1] });
-  b.box(hl.w, 0.16, 0.14, 'mfa_bronze', { x: hl.x, y0: hl.y + lH, z });
-  b.inTier('mid', () => {
-    for (let i = 1; i < 4; i++) b.box(0.06, tH, 0.07, 'mfa_bronze', { x: hl.x - hl.w / 2 + (hl.w * i) / 4, y0: hl.y + lH + 0.16, z: z - 0.03 });
-    b.box(hl.w, 0.06, 0.07, 'mfa_bronze', { x: hl.x, y0: hl.y + lH + 0.16 + tH * 0.5, z: z - 0.03 });
-  });
-  for (const s of [-1, 1]) {
-    const lw = hl.w / 2 - 0.03, lx = hl.x + (s * hl.w) / 4;
-    b.box(lw, 0.95, 0.09, 'mfa_bronze', { x: lx, y0: hl.y, z: z - 0.02 }); // kick panel
-    for (const sx of [-1, 1]) b.box(0.13, lH, 0.09, 'mfa_bronze', { x: lx + sx * (lw / 2 - 0.065), y0: hl.y, z: z - 0.02 });
-    b.box(lw, 0.13, 0.09, 'mfa_bronze', { x: lx, y0: hl.y + lH - 0.13, z: z - 0.02 });
-    b.inTier('mid', () => {
-      b.box(lw, 0.08, 0.09, 'mfa_bronze', { x: lx, y0: hl.y + 2.35, z: z - 0.02 }); // lock rail
-      b.box(lw - 0.3, 0.6, 0.03, 'mfa_bronze', { x: lx, y0: hl.y + 0.18, z: z + 0.04, tint: 0xb0a080 }); // raised panel
-      b.box(0.05, 0.9, 0.06, 'mfa_bronze', { x: hl.x + s * 0.12, y0: hl.y + 1.4, z: z + 0.06 }); // pull
-    });
-  }
-  // the reveal: a soffit and jambs in shade
-  b.aoStrip(hl.w, 1.4, { x: hl.x, y: hl.y + hl.h, z: z + 0.1, k: 0.45 });
-}
-
-/** The vestibule behind the doors: warm plaster walls lit from a lantern, a coffered ceiling, the
- * inner glazed doors and a stone floor, as one canvas (opening-sized). */
-function vestibuleTex() {
-  const c = document.createElement('canvas');
-  c.width = 128;
-  c.height = 320;
-  const g = c.getContext('2d');
-  const W = c.width, H = c.height;
-  const wall = g.createLinearGradient(0, 0, 0, H);
-  wall.addColorStop(0, '#6e5a40');
-  wall.addColorStop(0.35, '#b89a6c');
-  wall.addColorStop(0.7, '#8a7252');
-  wall.addColorStop(1, '#3a3026');
-  g.fillStyle = wall;
-  g.fillRect(0, 0, W, H);
-  // the lantern's pool of light and the darker side walls
-  const glow = g.createRadialGradient(W / 2, H * 0.2, 4, W / 2, H * 0.3, W * 0.9);
-  glow.addColorStop(0, 'rgba(255,236,196,0.9)');
-  glow.addColorStop(0.4, 'rgba(240,206,150,0.35)');
-  glow.addColorStop(1, 'rgba(0,0,0,0)');
-  g.fillStyle = glow;
-  g.fillRect(0, 0, W, H);
-  for (const [x0, x1] of [[0, W * 0.14], [W, W * 0.86]]) {
-    const sh = g.createLinearGradient(x0, 0, x1, 0);
-    sh.addColorStop(0, 'rgba(20,14,8,0.65)');
-    sh.addColorStop(1, 'rgba(20,14,8,0)');
-    g.fillStyle = sh;
-    g.fillRect(Math.min(x0, x1), 0, W * 0.14, H);
-  }
-  // coffered ceiling band
-  g.fillStyle = 'rgba(60,46,30,0.6)';
-  g.fillRect(0, 0, W, H * 0.08);
-  g.fillStyle = 'rgba(255,230,180,0.35)';
-  for (let x = 6; x < W; x += 20) g.fillRect(x, H * 0.02, 12, H * 0.04);
-  // the lantern
-  g.fillStyle = 'rgba(255,244,214,1)';
-  g.beginPath();
-  g.ellipse(W / 2, H * 0.14, 7, 10, 0, 0, Math.PI * 2);
-  g.fill();
-  // inner doors: dark bronze frames round pale glazing, a transom over
-  const dx0 = W * 0.2, dx1 = W * 0.8, dy0 = H * 0.36, dy1 = H * 0.93;
-  g.fillStyle = '#2c241a';
-  g.fillRect(dx0 - 4, dy0 - 4, dx1 - dx0 + 8, dy1 - dy0 + 4);
-  g.fillStyle = 'rgba(214,196,160,0.9)';
-  const lw = (dx1 - dx0) / 2;
-  for (const x of [dx0, dx0 + lw]) {
-    g.fillRect(x + 5, dy0 + 4, lw - 10, (dy1 - dy0) * 0.62);
-  }
-  g.fillStyle = '#2c241a';
-  g.fillRect(dx0, dy0 + (dy1 - dy0) * 0.66, dx1 - dx0, 3);
-  // stone floor: darker, with a pale reflection of the lantern
-  const fl = g.createLinearGradient(0, H * 0.93, 0, H);
-  fl.addColorStop(0, '#5a4a36');
-  fl.addColorStop(1, '#2a2218');
-  g.fillStyle = fl;
-  g.fillRect(0, H * 0.93, W, H * 0.07);
-  const t = new THREE.CanvasTexture(c);
-  t.colorSpace = THREE.SRGBColorSpace;
-  t.anisotropy = 4;
-  return t;
+  glazedDoor(b, hl, z, { frame: 'mfa_bronze', vest: 'mfa_vest', transom: 1.6 });
 }

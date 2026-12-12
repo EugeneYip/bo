@@ -54,12 +54,20 @@ export default function build(b) {
   b.cyl(0.34, 49, 'tc_ridge', { y: WH + 10.55, rz: Math.PI / 2, seg: 8, tier: 'mid' });
   // tile courses: a shadowed butt edge every 0.75 m up each slope (stopping at the valleys and the
   // tower), boxed eaves with a soffit and gutter, and the eave shadow on the walls below
-  gableCourses(b, roof, 9.5, 11, WH, (y, x) => [Math.abs(x) < 7.6 ? 7.5 : 8.3 * (1 - (y - WH) / 10.5), 19.4]);
+  // (courses stop short of the open gable ends, under the verge rolls, so no row of course ends
+  // shows along a rake)
+  gableCourses(b, roof, 9.5, 11, WH, (y, x) => [Math.abs(x) < 7.6 ? 7.5 : 8.3 * (1 - (y - WH) / 10.5), 18.95]);
   gableCourses(b, roof, 9.5, 11, WH, (y, x) => [-14.5, -(Math.abs(x) < 7.6 ? 7.5 : 8.3 * (1 - (y - WH) / 10.5))], 0);
   b.at({ ry: Math.PI / 2 }, () => {
     // transept slopes (ridge along x): in this frame the ridge runs along z (world -x .. +x)
-    gableCourses(b, roof, 8.3, 10.5, WH, (y, x) => [Math.abs(x) < 7.6 ? 7.5 : 9.5 * (1 - (y - WH) / 11), 24.3], 0);
-    gableCourses(b, roof, 8.3, 10.5, WH, (y, x) => [-24.3, -(Math.abs(x) < 7.6 ? 7.5 : 9.5 * (1 - (y - WH) / 11))], 0);
+    gableCourses(b, roof, 8.3, 10.5, WH, (y, x) => [Math.abs(x) < 7.6 ? 7.5 : 9.5 * (1 - (y - WH) / 11), 23.85], 0);
+    gableCourses(b, roof, 8.3, 10.5, WH, (y, x) => [-23.85, -(Math.abs(x) < 7.6 ? 7.5 : 9.5 * (1 - (y - WH) / 11))], 0);
+  });
+  // tile verge rolls up every open rake (over the course ends and the roof's cut edge)
+  b.inTier('mid', () => {
+    const V = (a, c, t, t2) => b.strut(new THREE.Vector3(...a), new THREE.Vector3(...c), t, 'tc_ridge', { t2 });
+    for (const sx of [-1, 1]) for (const sz of [-1, 1]) V([sx * 24.22, WH + 0.12, sz * 8.45], [sx * 24.22, WH + 10.62, 0], 0.5, 0.24);
+    for (const sx of [-1, 1]) V([sx * 9.65, WH + 0.12, 19.22], [0, WH + 11.12, 19.22], 0.24, 0.5);
   });
   for (const s of [-1, 1]) {
     for (const [z0, z1] of [[8.3, 19.4], [-14.5, -8.3]]) eave(b, s * 9.5, WH, (z0 + z1) / 2, z1 - z0, 0.9, 0);
@@ -104,7 +112,9 @@ export default function build(b) {
   b.solid(17, 13, 9, { z: -16 });
 
   // ---------------------------------------------------------------- central tower
-  tower(b, stone, trim, roof, WH);
+  // the crossing tower's walling in a smaller course scale than the nave's (the masses do not
+  // repeat one stone pattern), the west towers between the two
+  tower(b, L.variant('tc_stone', 'tc_stoneT', { scale: 2.9, blockVar: 0.08 }), trim, roof, WH);
 
   // ---------------------------------------------------------------- west front: porch + flanking towers
   for (const s of [-1, 1]) {
@@ -315,11 +325,23 @@ function tower(b, stone, trim, roof, WH) {
 /** Rolled hip caps from the four corners of a pyramid (base width w at y0, rise h) to its apex. */
 function hipRolls(b, x, y0, z, w, h) {
   b.inTier('mid', () => {
+    const top = new THREE.Vector3(x, y0 + h, z), L = Math.hypot(w / Math.SQRT2, h);
     for (const [sx, sz] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) {
-      b.strut(new THREE.Vector3(x + (sx * w) / 2, y0, z + (sz * w) / 2), new THREE.Vector3(x, y0 + h, z), 0.42, 'tc_ridge');
+      const foot = new THREE.Vector3(x + (sx * w) / 2, y0, z + (sz * w) / 2);
+      b.strut(foot, top, 0.42, 'tc_ridge');
+      // terracotta cresting: a knob every metre up each hip, a hip-end knob at the eave
+      const n = Math.floor(L / 1.0);
+      for (let i = 1; i < n - 1; i++) {
+        const p = foot.clone().lerp(top, i / n);
+        b.add(CREST, 'tc_ridge', { x: p.x, y: p.y + 0.3, z: p.z, ry: Math.PI / 4 });
+      }
+      b.sphere(0.32, 'tc_ridge', { x: foot.x, y: foot.y + 0.25, z: foot.z, seg: 8, rings: 5 });
     }
+    // apex finial: a moulded terracotta knop under the iron
+    b.lathe([[0.55, 0], [0.62, 0.25], [0.4, 0.5], [0.48, 0.8], [0.2, 1.1]], 'tc_ridge', { x, y: y0 + h - 0.5, z, seg: 10 });
   });
 }
+const CREST = new THREE.ConeGeometry(0.13, 0.5, 4);
 
 /** Tile courses on a gable roof whose ridge runs along z (eaves at x = +-half, base y0, rise h):
  * every `step` up each slope a thin shadowed butt edge, running z0..z1 from span(y, x). zc shifts z. */
