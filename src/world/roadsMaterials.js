@@ -616,10 +616,11 @@ function makeDecalAtlas(aniso) {
       });
     });
   };
-  // fresh mixes only a shade darker than the street around them (the old ones a shade paler)
-  patch(DECAL.patch, 78, 1700);
+  // fresh mixes only a shade darker than the street around them (the old ones a shade paler); a
+  // darker fresh slab reads as a missing tile from across the street
+  patch(DECAL.patch, 92, 1700);
   patch(DECAL.patch2, 120, 1100);
-  patch(DECAL.patch3, 84, 1500, true);
+  patch(DECAL.patch3, 96, 1500, true);
   // routed-and-sealed crack: a meandering tar band along the cell's length (canvas y), with a short
   // branch; across (canvas x) the cell spans about half a metre, so 1 px is ~2 mm there
   const seal = (k) => {
@@ -1675,11 +1676,12 @@ function injectGround(mat, opts) {
             }
             vec4 ck2 = texture2D(uCrack, mat2(0.8, -0.6, 0.6, 0.8) * wp / 41.0 + vec2(0.5, 0.2));
             float crackM = max(ck.r, ck2.r * 0.55) * smoothstep(0.36, 0.66, w1.b) * ${crackAmt.toFixed(2)};
-            diffuseColor.rgb *= 1.0 - crackM * 0.55;
+            diffuseColor.rgb *= 1.0 - crackM * 0.42;
             float seal = ck.g * smoothstep(0.56, 0.8, w2.b * 0.7 + w1.b * 0.4) * smoothstep(0.32, 0.55, texture2D(uWear, wp / 1.9 + vec2(0.27, 0.6)).r) * ${crackAmt.toFixed(2)};
             wfbSeal = seal;
             wfbRelief = seal * 0.004 - crackM * 0.006;
-            diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * 0.62 + 0.01, seal * 0.35);
+            // tar-sealed crack runs: kept faint, as at a distance a dark band reads as a hole in the road
+            diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * 0.7 + 0.01, seal * 0.2);
             diffuseColor.rgb *= 1.0 - ck.b * 0.08;
           #endif
           #ifdef PAVER_SHUFFLE
@@ -1698,24 +1700,25 @@ function injectGround(mat, opts) {
               float tyre = exp(-pow((d - 0.9) / 0.36, 2.0));
               // oil drips centred in the lane (blotchy along the lane), polished tyre tracks
               float drip = smoothstep(0.58, 0.82, texture2D(uWear, wp / 2.1 + vec2(0.4, 0.1)).b) * smoothstep(0.35, 0.65, texture2D(uWear, wp / 9.0 + vec2(0.7, 0.3)).r);
-              diffuseColor.rgb *= 1.0 - oil * (0.06 + 0.5 * drip) * (0.7 + w2.b * 0.5);
-              // the wheel paths are polished pale, strongest where the traffic bunches (metre-scale runs)
+              diffuseColor.rgb *= 1.0 - oil * (0.04 + 0.12 * drip) * (0.7 + w2.b * 0.5);
+              // the wheel paths are worn a little paler, strongest where the traffic bunches (metre-scale
+              // runs). Matte, not glossy: a sheen on them reads as a damp smear in dry weather
               float tRun = 0.75 + 0.5 * texture2D(uWear, wp / 7.0 + vec2(0.13, 0.66)).r;
-              diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * 1.5 + 0.035, clamp(tyre * tRun, 0.0, 1.0));
-              wfbSeal = max(wfbSeal, tyre * tRun * 0.3);
+              diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * 1.2 + 0.012, clamp(tyre * tRun, 0.0, 1.0));
               // the paving-pass joint a hand's width off each lane line has opened into a crack,
               // sealed in runs: a wandering dark line that comes and goes
               float dl = vLane.y * 0.5 - d;
               float jwob = (texture2D(uWear, wp / 6.0 + vec2(0.2, 0.5)).r - 0.5) * 0.3 + (texture2D(uWear, wp / 1.3 + vec2(0.7, 0.4)).b - 0.5) * 0.05;
               float jcd = abs(dl - 0.22 + jwob);
-              float jon = smoothstep(0.5, 0.64, texture2D(uWear, wp / 9.0 + vec2(0.5, 0.1)).b);
+              float jon = smoothstep(0.6, 0.72, texture2D(uWear, wp / 9.0 + vec2(0.5, 0.1)).b);
               float jpx = length(fwidth(wp));
               float jw = mix(0.015, 0.035, texture2D(uWear, wp / 2.2 + vec2(0.3, 0.3)).r);
               float jm = (1.0 - smoothstep(jw, jw + jpx * 1.2, jcd)) * jon;
               // tar overband squeegeed a few centimetres either side of the open crack
               float jb = (1.0 - smoothstep(jw * 2.4 + 0.03, jw * 2.4 + 0.03 + jpx * 1.5, jcd)) * jon;
-              diffuseColor.rgb *= (1.0 - jb * 0.2) * (1.0 - jm * 0.5);
-              wfbSeal = max(wfbSeal, max(jm, jb * 0.7) * 0.7);
+              // (faint: seen down the street the runs blur into dark smears along the lanes)
+              diffuseColor.rgb *= (1.0 - jb * 0.07) * (1.0 - jm * 0.3);
+              wfbSeal = max(wfbSeal, max(jm, jb * 0.7) * 0.4);
             }
           #endif
           #if defined(NEAR_ALBEDO) && defined(USE_MAP)
@@ -1907,14 +1910,18 @@ function injectGround(mat, opts) {
           // turf scatters light: no dusty-concrete sheen when looking toward the sun
           roughnessFactor = max(roughnessFactor, 0.93);
         #endif
+        #ifdef USE_LANE
+          // dry asphalt is matte: below this the low sun off the sky reads as a wet film
+          roughnessFactor = max(roughnessFactor, 0.9);
+        #endif
         roughnessFactor = mix(roughnessFactor, roughnessFactor * 0.45, uWet);
         roughnessFactor = mix(roughnessFactor, 0.04, wfbPuddle);
         roughnessFactor = mix(roughnessFactor, 0.78, wfbLeaf);
-        roughnessFactor = mix(roughnessFactor, 0.52, wfbSeal * 0.7);
+        roughnessFactor = mix(roughnessFactor, 0.52, wfbSeal * 0.45);
         #ifdef USE_LANE
           if (vLane.y > 0.5 && vLane.x > 0.0 && vLane.x < vLane.z) {
             float f2 = abs(fract(vLane.x / vLane.y) - 0.5) * vLane.y;
-            roughnessFactor *= 1.0 - 0.18 * exp(-pow((f2 - 0.9) / 0.32, 2.0));
+            roughnessFactor *= 1.0 - 0.05 * exp(-pow((f2 - 0.9) / 0.32, 2.0));
           }
         #endif`,
       )
@@ -1997,7 +2004,7 @@ export function createMaterials(ctx) {
     });
 
   const asphalt = std(asphaltSet, { color: new THREE.Color(0.78, 0.78, 0.8), normalScale: new THREE.Vector2(0.9, 0.9) });
-  injectGround(asphalt, { wear, crack, lane: true, wetUniform, macroTint: [0.66, 1.2], midVar: 0.2, dual: true, aggregate: true, litter: [0.0, 0.05, 0], detail: asphaltSet.normalMap, nearAlbedo: true });
+  injectGround(asphalt, { wear, crack, lane: true, wetUniform, macroTint: [0.78, 1.12], midVar: 0.13, dual: true, aggregate: true, litter: [0.0, 0.05, 0], detail: asphaltSet.normalMap, nearAlbedo: true });
   // pea gravel over stone dust (CC0 photo set, full anisotropy: it is walked on and seen close)
   const gravelSet = loadPBR('gravel_floor');
   for (const k of ['map', 'normalMap', 'aoMap', 'roughnessMap']) if (gravelSet[k]) gravelSet[k].anisotropy = anisoHi;

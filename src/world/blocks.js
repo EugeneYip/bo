@@ -359,7 +359,7 @@ function segPolyDist(k, poly) {
 /**
  * Wall runs along a block's property line: the stretches fronting the district's walled streets
  * (all of them when spec.streets is absent), cut open at the gates and where a footpath leaves the
- * block. -> [{ pts:[{x,z}], h, inward }] (inward: offset sign that points into the block)
+ * block. -> [{ pts:[{x,z}], h, inward, fence }] (inward: offset sign that points into the block)
  */
 function wallRuns(g, blk, spec, keep) {
   const ring = [...blk.prop, blk.prop[0]];
@@ -398,7 +398,7 @@ function wallRuns(g, blk, spec, keep) {
   const runs = [];
   let start = S.findIndex((q) => !q.on);
   if (start < 0) {
-    runs.push({ pts: [...S, S[0]], h: spec.h ?? 2.2, inward, closed: true });
+    runs.push({ pts: [...S, S[0]], h: spec.h ?? 2.2, inward, closed: true, fence: !!spec.fence });
     return runs;
   }
   let cur = null;
@@ -408,11 +408,11 @@ function wallRuns(g, blk, spec, keep) {
       if (!cur) cur = [];
       cur.push(q);
     } else if (cur) {
-      if (cur.length >= 3) runs.push({ pts: cur, h: spec.h ?? 2.2, inward });
+      if (cur.length >= 3) runs.push({ pts: cur, h: spec.h ?? 2.2, inward, fence: !!spec.fence });
       cur = null;
     }
   }
-  if (cur && cur.length >= 3) runs.push({ pts: cur, h: spec.h ?? 2.2, inward });
+  if (cur && cur.length >= 3) runs.push({ pts: cur, h: spec.h ?? 2.2, inward, fence: !!spec.fence });
   return runs;
 }
 

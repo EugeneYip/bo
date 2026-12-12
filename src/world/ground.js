@@ -433,12 +433,17 @@ export function buildGround({ bat, blocks, parks, water, raisedAt, quality, ramp
   // --- campus walls (Harvard Yard, HBS): brick on the property line with a cast-stone coping and a
   // capped pier either side of every gate (blocks.js wallRuns); 'campusWall' is collided (world.js)
   info.campusWalls = [];
+  const fenceCol = { pos: [], idx: [] };
+  info.colliders.fence = fenceCol;
   for (const blk of blocks) {
     if (!blk.walls) continue;
     for (const run of blk.walls) {
       const P = straightRun(run.pts);
       if (P.length < 2) continue;
-      const inw = run.inward, top = CURB + run.h, y0 = CURB - 0.05;
+      const inw = run.inward, y0 = CURB - 0.05;
+      // a fenced run is a low brick base under an iron railing between brick piers, so the halls
+      // behind it show from the street; a plain run is a full-height brick wall
+      const top = run.fence ? CURB + 0.62 : CURB + run.h;
       const c = P[Math.floor(P.length / 2)];
       const wb = bat.get('campusWall', c.x, c.z), cb = bat.get('bridgeConcrete', c.x, c.z);
       const off = (d) => offsetPolylineMiter(P, inw * d, 2);
@@ -449,6 +454,11 @@ export function buildGround({ bat, blocks, parks, water, raisedAt, quality, ramp
       addRows(cb, [co.map((q, i) => ({ x: q.x, y: top + 0.1, z: q.z, u: cc[i] / 2, v: 0 })), ci.map((q, i) => ({ x: q.x, y: top + 0.1, z: q.z, u: cc[i] / 2, v: 0.26 }))]);
       addWall(cb, co, top + 0.1, top, -inw, 0.5, 0.5);
       addWall(cb, ci, top + 0.1, top, inw, 0.5, 0.5);
+      if (run.fence) {
+        campusFence(bat, P, cc, inw, top + 0.1, CURB + run.h, y0, !!run.closed, fenceCol);
+        info.campusWalls.push({ pts: P, inward: inw, h: run.h, closed: !!run.closed, fence: true });
+        continue;
+      }
       if (!run.closed) {
         for (const [k, k2] of [[0, 1], [P.length - 1, P.length - 2]]) {
           const a = P[k], b = P[k2];
@@ -882,6 +892,59 @@ function face(b, P, out, c) {
   for (let i = 1; i + 1 < ids.length; i++) {
     if (flip) b.idx.push(ids[0], ids[i + 1], ids[i]);
     else b.idx.push(ids[0], ids[i], ids[i + 1]);
+  }
+}
+
+/**
+ * Brick piers (cast-stone caps) every ~7 m along a fenced campus run and an iron picket railing
+ * between them, from the base coping (yb) up to yt. The railing is collided as one flat panel per
+ * bay (pushed to col), not bar by bar.
+ */
+function campusFence(bat, P, cc, inw, yb, yt, y0, closed, col) {
+  const L = cc[cc.length - 1];
+  const nb = Math.max(1, Math.round(L / 7));
+  const at = (s) => {
+    let i = 1;
+    while (i < P.length - 1 && cc[i] < s) i++;
+    const a = P[i - 1], b = P[i], l = cc[i] - cc[i - 1] || 1, f = Math.min(1, Math.max(0, (s - cc[i - 1]) / l));
+    const tx = (b.x - a.x) / l, tz = (b.z - a.z) / l;
+    // centerline of the base (offset 0.32 m inward from the property line)
+    return { x: a.x + (b.x - a.x) * f - tz * inw * 0.32, z: a.z + (b.z - a.z) * f + tx * inw * 0.32, tx, tz };
+  };
+  const c0 = at(L / 2);
+  const wb = bat.get('campusWall', c0.x, c0.z), cb = bat.get('bridgeConcrete', c0.x, c0.z), sb = bat.get('steel', c0.x, c0.z);
+  const W = [1, 1, 1, 1];
+  const ps = [];
+  for (let k = 0; k <= nb; k++) if (!(closed && k === nb)) ps.push((L * k) / nb);
+  for (const s of ps) {
+    // end piers sit just inside the run so they cap the base instead of overhanging the gate
+    const q = at(Math.min(L - 0.3, Math.max(0.3, s)));
+    prism(wb, q.x, q.z, q.tx, q.tz, 0.3, 0.3, y0, yt + 0.3, W);
+    prism(cb, q.x, q.z, q.tx, q.tz, 0.37, 0.37, yt + 0.3, yt + 0.42, W);
+    prism(cb, q.x, q.z, q.tx, q.tz, 0.16, 0.16, yt + 0.42, yt + 0.58, W);
+  }
+  const bays = ps.map((s, k) => [s, k + 1 < ps.length ? ps[k + 1] : closed ? L : null]).filter((b) => b[1] !== null);
+  for (const [sa, sb2] of bays) {
+    const a0 = Math.max(0.6, sa + 0.3), a1 = Math.min(L - 0.6, sb2 - 0.3);
+    if (a1 - a0 < 0.4) continue;
+    // pickets with spear points a hand above the top rail, and two rails
+    const n = Math.max(2, Math.round((a1 - a0) / 0.13));
+    for (let j = 0; j <= n; j++) {
+      const q = at(a0 + ((a1 - a0) * j) / n);
+      prism(sb, q.x, q.z, q.tx, q.tz, 0.012, 0.012, yb, yt + 0.12, W);
+    }
+    const steps = [];
+    for (let s = a0; s < a1; s += 2) steps.push(s);
+    steps.push(a1);
+    for (let j = 1; j < steps.length; j++) {
+      const qa = at(steps[j - 1]), qb = at(steps[j]);
+      const mx = (qa.x + qb.x) / 2, mz = (qa.z + qb.z) / 2, hl = Math.hypot(qb.x - qa.x, qb.z - qa.z) / 2;
+      for (const y of [yb + 0.14, yt - 0.1]) prism(sb, mx, mz, qa.tx, qa.tz, hl + 0.01, 0.022, y, y + 0.05, W);
+      // collider panel for the bay
+      const v = col.pos.length / 3;
+      col.pos.push(qa.x, yb, qa.z, qb.x, yb, qb.z, qb.x, yt + 0.12, qb.z, qa.x, yt + 0.12, qa.z);
+      col.idx.push(v, v + 1, v + 2, v, v + 2, v + 3);
+    }
   }
 }
 

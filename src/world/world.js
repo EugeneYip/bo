@@ -138,10 +138,13 @@ export async function buildWorld(ctx, onProgress = () => {}) {
   }
   if (ci.length) bodies.push(addStaticTrimesh(ctx.physics, new Float32Array(cp), new Uint32Array(ci)));
   if (bridgeInfo.collider.idx.length) bodies.push(addStaticTrimesh(ctx.physics, bridgeInfo.collider.pos, bridgeInfo.collider.idx));
+  // campus railings: one flat panel per bay between the piers (ground.js campusFence)
+  const fence = groundInfo.colliders.fence;
+  if (fence && fence.idx.length) bodies.push(addStaticTrimesh(ctx.physics, new Float32Array(fence.pos), new Uint32Array(fence.idx)));
   bodies.push(addStaticBox(ctx.physics, { x: (INNER.minX + INNER.maxX) / 2, y: BED_Y - 0.5, z: (INNER.minZ + INNER.maxZ) / 2 }, { x: (INNER.maxX - INNER.minX) / 2, y: 0.5, z: (INNER.maxZ - INNER.minZ) / 2 }));
   // shallow pond basins: a floor at the visible bed (the box sits under the surrounding ground)
   for (const pb of groundInfo.pondBeds) bodies.push(addStaticBox(ctx.physics, { x: pb.x, y: POND_BED_Y - 0.5, z: pb.z }, { x: pb.hx, y: 0.5, z: pb.hz }));
-  const colliderTris = ci.length / 3 + base.idx.length / 3 + bridgeInfo.collider.idx.length / 3;
+  const colliderTris = ci.length / 3 + base.idx.length / 3 + bridgeInfo.collider.idx.length / 3 + (fence ? fence.idx.length / 3 : 0);
   onProgress(0.8);
   await tick();
 
