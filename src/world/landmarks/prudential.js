@@ -129,12 +129,15 @@ export default function build(b) {
       });
     }
   });
-  // skywalk: tall glazing under a dark cornice
-  b.ring(W, W, [[0, 0], [0.45, 0.25], [0.45, 1.0], [0, 1.3]], 'pru_bronze', { y: yS - 1.3 });
+  // skywalk (the observation level): tall dark glazing set back between bright aluminium fascias,
+  // a dark shadow gap under each, so it reads as one articulated band below the crown
+  b.ring(W, W, [[0, 0], [0.1, 0.05], [0.1, 0.3]], 'pru_bronze', { y: yS - 1.6, caps: 'none' });
+  b.ring(W, W, [[0.1, 0], [0.6, 0.1], [0.6, 1.0], [0, 1.3]], 'pru_aluLight', { y: yS - 1.3 });
   b.prism(sq(W - 1), yS, yS + 9, 'pru_skywalk', { caps: 'none' });
-  b.ring(W, W, [[0, 0], [0.6, 0.3], [0.6, 1.1], [0.1, 1.3]], 'pru_bronze', { y: yS + 9 });
+  b.ring(W, W, [[0, 0], [0.15, 0.08], [0.15, 0.3]], 'pru_bronze', { y: yS + 9, caps: 'none' });
+  b.ring(W, W, [[0.15, 0], [0.7, 0.1], [0.7, 1.1], [0.1, 1.3]], 'pru_aluLight', { y: yS + 9.3 });
   // top floors (restaurant) and the crown
-  const yT = yS + 10.3, yC = 221;
+  const yT = yS + 10.6, yC = 221;
   b.prism(sq(W - 3), yT, yC, 'pru_facade', { caps: 'none' });
   b.ring(W - 3, W - 3, [[0, 0], [0.55, 0.4], [0.55, 1.3], [0, 1.6]], 'pru_alu', { y: yC });
   // mechanical crown: recessed penthouse behind a screen of aluminium louvre fins
