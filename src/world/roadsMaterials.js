@@ -2015,9 +2015,10 @@ export function createMaterials(ctx) {
   injectGround(parking, { wear, crack, wetUniform, macroTint: [0.75, 1.12], patchAmt: 1.4, dual: true, aggregate: true, litter: [0.01, 0.12, 0.02] });
   const brick = new THREE.MeshStandardMaterial({ map: pavers.map, normalMap: pavers.normal, normalScale: new THREE.Vector2(1, 1), roughness: 0.84, metalness: 0, color: new THREE.Color(1.02, 0.99, 0.98) });
   injectGround(brick, { wear, crack, wetUniform, macroTint: [0.86, 1.1], crackAmt: 0, patchAmt: 0, puddles: 0.6, midVar: 0.12, brick: true, bias: -0.25, detail: asphaltSet.normalMap, shuffle: true, litter: [0.05, 0.55, 0.04] });
-  // campus paving (BU courts and the lanes round Marsh Chapel): the brick pavers toned down to a warm
-  // brown-grey, laid as a block apron (it yields to the plazas, parks and lawns drawn over it)
-  const pave = new THREE.MeshStandardMaterial({ map: pavers.map, normalMap: pavers.normal, normalScale: new THREE.Vector2(1, 1), roughness: 0.86, metalness: 0, color: new THREE.Color(1.0, 0.88, 0.74) });
+  // campus paving (BU courts and the lanes round Marsh Chapel): the brick pavers lifted to the warm
+  // buff-brown of the chapel plaza (shaded, the plain clay tone went blue-grey under the sky), laid
+  // as a block apron (it yields to the plazas, parks and lawns drawn over it)
+  const pave = new THREE.MeshStandardMaterial({ map: pavers.map, normalMap: pavers.normal, normalScale: new THREE.Vector2(1, 1), roughness: 0.9, metalness: 0, color: new THREE.Color(1.5, 1.32, 0.92) });
   injectGround(pave, { wear, crack, wetUniform, macroTint: [0.84, 1.1], crackAmt: 0, patchAmt: 0, puddles: 0.6, midVar: 0.14, brick: true, bias: -0.25, detail: asphaltSet.normalMap, shuffle: true, litter: [0.05, 0.5, 0.04] });
   const plaza = new THREE.MeshStandardMaterial({ map: basket.map, normalMap: basket.normal, roughness: 0.84, metalness: 0, color: new THREE.Color(1.02, 0.98, 0.96) });
   injectGround(plaza, { wear, crack, wetUniform, macroTint: [0.85, 1.1], crackAmt: 0, patchAmt: 0, puddles: 0.6, midVar: 0.12, brick: true, bias: -0.25, detail: asphaltSet.normalMap, shuffle: 'basket', litter: [0.04, 0.4, 0.05] });

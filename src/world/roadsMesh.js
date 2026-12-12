@@ -221,8 +221,11 @@ export function buildStreets(g, blocksData, bat, { districtAt, mats, quality }) 
     const b = bat.get(cobble ? 'cobble' : 'asphalt', mid.x, mid.z, 'lane');
     const per = lay.fwd.length;
     const M = e.median || 0;
+    // a stub of road between two junction boxes (staggered T pairs) shades like the boxes: its few metres
+    // of tyre polish and oil read as a pale band laid across the carriageway
+    const stub = s1 - s0 < 6;
     const laneVal = (across) => {
-      if (cobble) return [0, 0, 0];
+      if (cobble || stub) return [0, 0, 0];
       if (e.oneway) return [across + (per * lay.laneW) / 2, lay.laneW, per * lay.laneW];
       return [Math.abs(across) - M / 2, lay.laneW, per * lay.laneW];
     };
