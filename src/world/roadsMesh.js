@@ -712,7 +712,11 @@ export function buildStreets(g, blocksData, bat, { districtAt, mats, quality }) 
       // unsignalized junctions without a crosswalk: stop line on the minor approaches (all-way among streets)
       const rank = (t) => ({ lane: 0, street: 1, avenue: 2, boulevard: 3, bridge: 3, ramp: 3, highway: 4 })[t] ?? 1;
       const minorApproach = !cw && !node.signal && node.inc.length >= 3 && (node.inc.some((it) => rank(g.edges[it.edge].type) > rank(e.type)) || node.inc.every((it) => g.edges[it.edge].type === 'street'));
-      if (e.markings !== 'none' && (cw || node.signal || minorApproach)) {
+      // a short link between two junction boxes (the staggered T pairs of the Cambridgeport grid) has no
+      // room for a car to stop: its two half-width bars would sit offset in what reads as one wide
+      // junction, so it carries none (the crosswalk lines, where there are any, still mark the edge)
+      const shortLink = s1 - s0 < 9;
+      if (e.markings !== 'none' && !shortLink && (cw || node.signal || minorApproach)) {
         const zs = sNear + dirIn * ((cw || 0) + 1.1);
         if (zs > s0 && zs < s1) {
           const f = edgeFrame(e, zs);
@@ -838,7 +842,7 @@ export function buildStreets(g, blocksData, bat, { districtAt, mats, quality }) 
         // fresh (a shade darker than the street) or sun-bleached old (a shade lighter); flipped and
         // mirrored at random so the few cut shapes never repeat side by side
         const fresh = rng.bool(0.5);
-        const t = fresh ? rng.float(0.86, 0.96) : rng.float(1.04, 1.14);
+        const t = fresh ? rng.float(0.9, 1.0) : rng.float(1.02, 1.1);
         const cellP = fresh ? (rng.bool() ? DECAL.patch : DECAL.patch3) : DECAL.patch2;
         decalRect(bat.get('decal:under', f.x, f.z, 'decal'), f, off, 0, w * (rng.bool() ? 1 : -1), l, cellP, [t, t, t * 0.98, rng.float(0.85, 1)], rng.bool() ? 1 : -1, rng.float(-0.03, 0.03));
       }
@@ -864,7 +868,7 @@ export function buildStreets(g, blocksData, bat, { districtAt, mats, quality }) 
             const f = edgeFrame(e, s);
             const w = sr.float(0.9, 1.6), l = sr.float(1.3, 3.2);
             const fresh = sr.bool(0.55);
-            const t = fresh ? sr.float(0.86, 0.94) : sr.float(1.04, 1.12);
+            const t = fresh ? sr.float(0.9, 0.98) : sr.float(1.02, 1.1);
             decalRect(bat.get('decal:under', f.x, f.z, 'decal'), f, side * (hwE - GUTTER_W - 0.12 - w / 2), 0, w * (sr.bool() ? 1 : -1), l, fresh ? DECAL.patch3 : DECAL.patch2, [t, t, t * 0.98, sr.float(0.8, 0.95)], sr.bool() ? 1 : -1, sr.float(-0.04, 0.04));
           }
         }
@@ -902,11 +906,15 @@ export function buildStreets(g, blocksData, bat, { districtAt, mats, quality }) 
       const fo = { x: n.x + it.d.x * Math.min(rad * 0.55, 6), z: n.z + it.d.z * Math.min(rad * 0.55, 6), y: 0, tx: it.d.x, tz: it.d.z, nx: -it.d.z, nz: it.d.x };
       decalRect(bat.get('decal:under', fo.x, fo.z, 'decal'), fo, nr.float(-1.5, 1.5), 0, e.width * 0.55, nr.float(3, 5), DECAL.stain, [1, 1, 1, 0.3], 1, nr.float(-0.25, 0.25));
     }
+    // utility cuts in the box: mostly small (a valve or a service lateral), now and then a longer
+    // trench; most of them old and sun-bleached, the fresh ones only a shade darker and part-faded
     const np = rad > 9 ? nr.int(1, 3) : nr.int(0, 1);
     for (let i = 0; i < np; i++) {
-      const fresh = nr.bool();
-      const t = fresh ? nr.float(0.86, 0.96) : nr.float(1.04, 1.14);
-      decalRect(bat.get('decal:under', n.x, n.z, 'decal'), f0, nr.float(-rad, rad) * 0.45, nr.float(-rad, rad) * 0.45, nr.float(1.2, 3.2) * (nr.bool() ? 1 : -1), nr.float(2.5, 6), fresh ? (nr.bool() ? DECAL.patch : DECAL.patch3) : DECAL.patch2, [t, t, t * 0.98, 0.95], 1, nr.float(0, 3.14));
+      const fresh = nr.bool(0.35);
+      const t = fresh ? nr.float(0.92, 1.0) : nr.float(1.02, 1.1);
+      const big = nr.bool(0.3);
+      const w = big ? nr.float(1.4, 2.6) : nr.float(0.7, 1.5), l = big ? nr.float(3, 5) : nr.float(1, 2.4);
+      decalRect(bat.get('decal:under', n.x, n.z, 'decal'), f0, nr.float(-rad, rad) * 0.45, nr.float(-rad, rad) * 0.45, w * (nr.bool() ? 1 : -1), l, fresh ? (nr.bool() ? DECAL.patch : DECAL.patch3) : DECAL.patch2, [t, t, t * 0.98, nr.float(0.7, 0.9)], 1, nr.float(0, 3.14));
     }
   }
   info.tramways = buildTramways(g);

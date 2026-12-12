@@ -1,17 +1,21 @@
-import { offsetPolylineMiter, cumLengths, pointInPoly, polyArea, polyBounds, closestOnPolyline } from './geom.js';
+import { offsetPolylineMiter, cumLengths, pointInPoly, polyArea, polyBounds, closestOnPolyline, distToPolyEdge } from './geom.js';
 import { addPoly, addWall, addRows, edging, bleedStrip, wornLine, leafScatter, gravelSpill, CURB, BRICK_DISTRICTS } from './roadsMesh.js';
 import { TILE } from './roadsConst.js';
-import { APRON_KEY, LAWN_APRON_KEY, PONDS } from './roadsRaster.js';
+import { APRON_KEY, LAWN_APRON_KEY, PAVE_APRON_KEY, PONDS } from './roadsRaster.js';
 import { fbm2, RNG } from '../core/rng.js';
 import { WORLD_BOUNDS, DISTRICTS } from './mapdata.js';
 
 // Low-rise residential districts: the ground round the houses (front yards, side gaps, back yards) is
 // lawn, not paving; from the air these neighborhoods then read green between the roofs, as they do
-// (campus halls, georgian_hall: the Yard, the river houses and HBS stand in lawns too). BU as well: its
-// courts beside Marsh Chapel and behind the Bay State Road rows were wide slab fields that read, in
-// the shade of the halls, as a strip of water
-const LAWN_STYLES = new Set(['triple_decker', 'georgian_hall', 'bu_brownstone']);
+// (campus halls, georgian_hall: the Yard, the river houses and HBS stand in lawns too)
+const LAWN_STYLES = new Set(['triple_decker', 'georgian_hall']);
 const LAWN_DISTRICTS = new Set(DISTRICTS.filter((d) => LAWN_STYLES.has(d.style)).map((d) => d.id));
+// BU: warm brick paving to every building line (stoops, side passages, the lanes round Marsh Chapel's
+// plaza), with granite-edged lawn courts laid in only where a court opens up well clear of the
+// buildings, the landmark sites and the street (concrete slabs there read, in the halls' shade, as a
+// strip of water; a lawn running up to the facades and the plaza read as a vacant lot)
+const COURT_STYLES = new Set(['bu_brownstone']);
+const COURT_DISTRICTS = new Set(DISTRICTS.filter((d) => COURT_STYLES.has(d.style)).map((d) => d.id));
 
 // Ground below and around the street network: base terrain with the water cut out, rolling
 // skirt hills beyond the city, riverbed, granite embankments, block fills, parks and paths.
@@ -73,7 +77,7 @@ export function waterLoops(water) {
  * Build all ground geometry into the batcher.
  * raisedAt(x, z) -> true when the point lies inside a raised (curb height) block fill.
  */
-export function buildGround({ bat, blocks, parks, water, raisedAt, quality, ramps = [], decks = [] }) {
+export function buildGround({ bat, blocks, parks, water, raisedAt, quality, ramps = [], decks = [], sites = [] }) {
   const loops = waterLoops(water);
   const info = { loops, colliders: { base: null }, walls: [], pondBeds: [] };
 
@@ -207,6 +211,8 @@ export function buildGround({ bat, blocks, parks, water, raisedAt, quality, ramp
   const harborPolys = water.filter((w) => w.id === 'harbor' || w.id === 'fortpoint').map((w) => w.poly);
   const riverPolys = water.filter((w) => w.id === 'charles').map((w) => w.poly);
   const shoreRng = new RNG('shore-edge');
+  const seamFrom = new Map();
+  for (const b of bat.buckets.values()) seamFrom.set(b, b.pos.length / 3);
   for (const loop of loops) {
     const small = isPond(loop);
     const fen = !small && Math.abs(polyArea(loop)) < SMALL_LOOP;
@@ -239,6 +245,12 @@ export function buildGround({ bat, blocks, parks, water, raisedAt, quality, ramp
       }
       info.walls.push({ a, c, top, bed, f });
     }
+  }
+  // the bank polygons bend in 5-10 m chords: shade the wall and coping faces smooth across each bend
+  // (normals averaged where two faces meet at under ~50 degrees) so a curved quay reads as a curve
+  for (const b of bat.buckets.values()) {
+    const mk = b.matKey.split(':')[0];
+    if (mk === 'wall' || mk === 'curb') smoothSeams(b, seamFrom.get(b) ?? 0);
   }
   // [u0, u1, deckY|null] runs along segment A-C: deckY is the lowest deck height over that stretch
   function deckRuns(A, C) {
@@ -398,14 +410,16 @@ export function buildGround({ bat, blocks, parks, water, raisedAt, quality, ramp
     else if (blk.kind === 'island') mat = Math.abs(blk.area) < 400 ? 'concrete' : 'grass';
     // building aprons (forecourts, arcades, gaps between buildings): brick continuing the walk in the
     // brick districts, edge-aligned concrete slabs elsewhere (granite setts read as a dark flat slab in shade)
-    if (mat === 'yard') mat = BRICK_DISTRICTS.has(blk.district) ? 'brick' : LAWN_DISTRICTS.has(blk.district) ? 'lawn' : 'yard';
+    if (mat === 'yard') mat = BRICK_DISTRICTS.has(blk.district) ? 'brick' : COURT_DISTRICTS.has(blk.district) ? 'pave' : LAWN_DISTRICTS.has(blk.district) ? 'lawn' : 'yard';
     if (blk.park) parkBlock.add(blk.park);
     const c = blk.center || blk.prop[0];
-    const tile = TILE[mat === 'yard' ? 'concrete' : mat === 'lawn' ? 'grass' : mat] || 4;
+    const tile = TILE[mat === 'yard' ? 'concrete' : mat === 'lawn' ? 'grass' : mat === 'pave' ? 'brick' : mat] || 4;
     // apron slabs keep the bucket tag 'yard:apron' (yard lawns 'grass:apron'): drawn as yard / grass, but
     // (as the old sett fill) neither collided nor raised in the raster (world.js / roadsRaster.js skip the tag)
-    const key = mat === 'yard' ? APRON_KEY : mat === 'lawn' ? LAWN_APRON_KEY : mat;
-    addPoly(bat.get(key, c.x, c.z), blk.prop, blk.holes, CURB, mat === 'grass' || mat === 'lawn' ? (x, z) => [x / tile, z / tile] : edgeAlignedUv(blk.prop, tile));
+    const key = mat === 'yard' ? APRON_KEY : mat === 'lawn' ? LAWN_APRON_KEY : mat === 'pave' ? PAVE_APRON_KEY : mat;
+    // BU courts: lawns cut out of the paving
+    const courts = COURT_DISTRICTS.has(blk.district) && blk.kind === 'urban' && blk.lots?.length ? courtLawns(bat, blk, sites) : [];
+    addPoly(bat.get(key, c.x, c.z), blk.prop, courts.length ? [...(blk.holes || []), ...courts] : blk.holes, CURB, mat === 'grass' || mat === 'lawn' ? (x, z) => [x / tile, z / tile] : edgeAlignedUv(blk.prop, tile));
     if (blk.kind === 'park' || blk.kind === 'garden') {
       // granite border where the walk meets the lawn, with worn soil just inside it
       const ring = [...blk.prop, blk.prop[0]];
@@ -602,14 +616,37 @@ export function buildGround({ bat, blocks, parks, water, raisedAt, quality, ramp
               run(L).map((q, n) => ({ x: q.x, y: ys[idx[n]] + lift, z: q.z, u: cum[idx[n]] / TILE.path, v: 4 - hw / TILE.path })),
               run(R).map((q, n) => ({ x: q.x, y: ys[idx[n]] + lift, z: q.z, u: cum[idx[n]] / TILE.path, v: 4 + hw / TILE.path })),
             ]);
-            const eb = bat.get('curb', mid.x, mid.z);
-            edging(eb, run(L), idx.map((k) => ys[k]), -1);
-            edging(eb, run(R), idx.map((k) => ys[k]), 1);
-            gravelSpill(bat, run(L), idx.map((k) => ys[k]), -1, hw, 0.5);
-            gravelSpill(bat, run(R), idx.map((k) => ys[k]), 1, hw, 0.5);
-            // trodden, soil-showing turf along the edging: a soft blend from the path into the lawn
-            bleedStrip(bat, offsetPolylineMiter(run(L), -0.18, 2), idx.map((k) => ys[k]), -1, 0.85, 0.5);
-            bleedStrip(bat, offsetPolylineMiter(run(R), 0.18, 2), idx.map((k) => ys[k]), 1, 0.85, 0.5);
+            if (p.softEdge) {
+              // campus lawns (the Yard): no granite edging; the turf grows a ragged lip over the path
+              // edge, the path's dust spills out unevenly, and the trodden band blends it into the lawn
+              const dp = densify(run(pts), 0.8);
+              const dy = dp.map((q) => yAt(q) + lift + 0.004);
+              const nrm = offsetPolylineMiter(dp, 1, 2).map((q, k) => ({ x: q.x - dp[k].x, z: q.z - dp[k].z }));
+              const lr = new RNG(`lip-${p.id}-${i0}-${path.w}`);
+              const tile = TILE.grass || 4;
+              for (const side of [-1, 1]) {
+                let j = lr.float(0, 0.2);
+                const lip = dp.map((q, k) => {
+                  j = Math.max(0, Math.min(0.32, j + lr.float(-0.09, 0.09)));
+                  const o = side * (hw - j), o2 = side * (hw + 0.1);
+                  return [{ x: q.x + nrm[k].x * o, y: dy[k], z: q.z + nrm[k].z * o }, { x: q.x + nrm[k].x * o2, y: dy[k], z: q.z + nrm[k].z * o2 }];
+                });
+                addRows(bat.get('grass', mid.x, mid.z), [lip.map(([a]) => ({ ...a, u: a.x / tile, v: a.z / tile })), lip.map(([, b]) => ({ ...b, u: b.x / tile, v: b.z / tile }))]);
+              }
+              gravelSpill(bat, run(L), idx.map((k) => ys[k]), -1, hw, 0.7);
+              gravelSpill(bat, run(R), idx.map((k) => ys[k]), 1, hw, 0.7);
+              bleedStrip(bat, offsetPolylineMiter(run(L), -0.05, 2), idx.map((k) => ys[k]), -1, 1.1, 0.42);
+              bleedStrip(bat, offsetPolylineMiter(run(R), 0.05, 2), idx.map((k) => ys[k]), 1, 1.1, 0.42);
+            } else {
+              const eb = bat.get('curb', mid.x, mid.z);
+              edging(eb, run(L), idx.map((k) => ys[k]), -1);
+              edging(eb, run(R), idx.map((k) => ys[k]), 1);
+              gravelSpill(bat, run(L), idx.map((k) => ys[k]), -1, hw, 0.5);
+              gravelSpill(bat, run(R), idx.map((k) => ys[k]), 1, hw, 0.5);
+              // trodden, soil-showing turf along the edging: a soft blend from the path into the lawn
+              bleedStrip(bat, offsetPolylineMiter(run(L), -0.18, 2), idx.map((k) => ys[k]), -1, 0.85, 0.5);
+              bleedStrip(bat, offsetPolylineMiter(run(R), 0.18, 2), idx.map((k) => ys[k]), 1, 0.85, 0.5);
+            }
             leafScatter(bat, run(L), idx.map((k) => ys[k]), -1, `pp-l-${p.id}-${i0}`, { every: [4, 11], off: 0.45, w: 0.55, l: 1.0, p: 0.55 });
             leafScatter(bat, run(R), idx.map((k) => ys[k]), 1, `pp-r-${p.id}-${i0}`, { every: [4, 11], off: 0.45, w: 0.55, l: 1.0, p: 0.55 });
           }
@@ -646,6 +683,130 @@ export function buildGround({ bat, blocks, parks, water, raisedAt, quality, ramp
 }
 
 /** Drop the 1 m wall samples that lie on a straight stretch (keeps bends > ~1.5 deg and every 24 m). */
+/**
+ * Lawn courts in a paved block: rounded lawns, granite-edged and a few cm proud of the paving, placed
+ * greedily where the most room is left (>= 5 m clear of every lot, 8 m of every landmark site and
+ * 6 m of the property line), stretched along the block's long axis while they still fit.
+ */
+function courtLawns(bat, blk, sites) {
+  const prop = blk.prop;
+  const b = polyBounds(prop);
+  const lots = blk.lots.map((l) => ({ poly: l.poly, bb: polyBounds(l.poly) }));
+  const near = sites.filter((q) => q.some((p) => p.x > b.minX - 60 && p.x < b.maxX + 60 && p.z > b.minZ - 60 && p.z < b.maxZ + 60));
+  const placed = [];
+  // room at a point: distance to the nearest obstacle less its margin (negative = not allowed)
+  const room = (x, z) => {
+    if (!pointInPoly(x, z, prop)) return -1;
+    let r = distToPolyEdge(x, z, prop) - 6;
+    for (const l of lots) {
+      if (x < l.bb.minX - r - 5 || x > l.bb.maxX + r + 5 || z < l.bb.minZ - r - 5 || z > l.bb.maxZ + r + 5) continue;
+      if (pointInPoly(x, z, l.poly)) return -1;
+      r = Math.min(r, distToPolyEdge(x, z, l.poly) - 5);
+    }
+    for (const q of near) {
+      if (pointInPoly(x, z, q)) return -1;
+      r = Math.min(r, distToPolyEdge(x, z, q) - 8);
+    }
+    for (const q of placed) {
+      if (pointInPoly(x, z, q)) return -1;
+      r = Math.min(r, distToPolyEdge(x, z, q) - 4);
+    }
+    return r;
+  };
+  // the block's long axis (its longest property-line edge)
+  let ax = 1, az = 0, best = 0;
+  for (let i = 0; i < prop.length; i++) {
+    const p = prop[i], q = prop[(i + 1) % prop.length];
+    const L = Math.hypot(q.x - p.x, q.z - p.z);
+    if (L > best) {
+      best = L;
+      ax = (q.x - p.x) / L;
+      az = (q.z - p.z) / L;
+    }
+  }
+  const shape = (cx, cz, hu, hv) => {
+    // rounded rectangle, corner radius a third of the short half-side
+    const rc = Math.min(hu, hv) * 0.34, out = [];
+    for (const [sx, sy, a0] of [[1, 1, 0], [-1, 1, Math.PI / 2], [-1, -1, Math.PI], [1, -1, Math.PI * 1.5]]) {
+      const ox = sx * (hu - rc), oy = sy * (hv - rc);
+      for (let k = 0; k <= 4; k++) {
+        const a = a0 + (k / 4) * (Math.PI / 2);
+        const u = ox + Math.cos(a) * rc, v = oy + Math.sin(a) * rc;
+        out.push({ x: cx + ax * u - az * v, z: cz + az * u + ax * v });
+      }
+    }
+    return polyArea(out) < 0 ? out.reverse() : out;
+  };
+  const fits = (poly) => poly.every((p) => room(p.x, p.z) >= 0);
+  for (let n = 0; n < 4; n++) {
+    let bx = 0, bz = 0, br = 0;
+    for (let x = b.minX + 2; x < b.maxX; x += 3) for (let z = b.minZ + 2; z < b.maxZ; z += 3) {
+      const r = room(x, z);
+      if (r > br) {
+        br = r;
+        bx = x;
+        bz = z;
+      }
+    }
+    if (br < 5) break;
+    let poly = null;
+    for (const k of [2.6, 2, 1.5, 1.15, 1]) {
+      for (const sh of [0.92, 0.8, 0.68]) {
+        const hv = Math.min(br * sh, 14), hu = Math.min(hv * k, 30);
+        const q = shape(bx, bz, hu, hv);
+        if (fits(q)) {
+          poly = q;
+          break;
+        }
+      }
+      if (poly) break;
+    }
+    if (!poly) break;
+    placed.push(poly);
+    const tile = TILE.grass || 4;
+    addPoly(bat.get('grass', bx, bz), poly, null, CURB + 0.03, (x, z) => [x / tile, z / tile]);
+    const ring = [...poly, poly[0]];
+    const inw = polyArea(poly) < 0 ? 1 : -1;
+    edging(bat.get('curb', bx, bz), ring, ring.map(() => CURB), inw);
+    bleedStrip(bat, offsetPolylineMiter(ring, inw * 0.18, 2), ring.map(() => CURB + 0.03), inw, 0.45, 0.5);
+  }
+  return placed;
+}
+
+/** Average the horizontal normals of coincident vertices (from vertex v0 on) that differ by < ~50 deg. */
+function smoothSeams(b, v0) {
+  const n = b.pos.length / 3;
+  if (n <= v0) return;
+  const P = b.pos, N = b.nor;
+  const groups = new Map(), T = [];
+  for (let v = v0; v < n; v++) {
+    if (Math.abs(N[v * 3 + 1]) > 0.2) continue;
+    const k = `${Math.round(P[v * 3] * 8)},${Math.round(P[v * 3 + 1] * 50)},${Math.round(P[v * 3 + 2] * 8)}`;
+    let gq = groups.get(k);
+    if (!gq) groups.set(k, (gq = []));
+    gq.push(v);
+  }
+  for (const gq of groups.values()) {
+    if (gq.length < 2) continue;
+    for (const v of gq) {
+      let sx = 0, sz = 0;
+      for (const u of gq) {
+        const d = N[v * 3] * N[u * 3] + N[v * 3 + 2] * N[u * 3 + 2];
+        if (d > 0.64) {
+          sx += N[u * 3];
+          sz += N[u * 3 + 2];
+        }
+      }
+      const l = Math.hypot(sx, sz);
+      if (l > 1e-6) T.push(v, sx / l, sz / l);
+    }
+  }
+  for (let i = 0; i < T.length; i += 3) {
+    N[T[i] * 3] = T[i + 1];
+    N[T[i] * 3 + 2] = T[i + 2];
+  }
+}
+
 function straightRun(pts) {
   if (pts.length < 3) return pts.slice();
   const out = [pts[0]];

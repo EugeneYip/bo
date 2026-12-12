@@ -98,8 +98,9 @@ export async function buildWorld(ctx, onProgress = () => {}) {
   const streetInfo = buildStreets(g, { blocks }, bat, { districtAt, mats, quality: q });
   onProgress(0.35);
   await tick();
-  const bridgeInfo = buildBridges(g, bat);
-  const groundInfo = buildGround({ bat, blocks, parks: PARKS, water: WATER, raisedAt, quality: q, ramps: RAMPS, decks: bridgeInfo.decks });
+  const bridgeInfo = buildBridges(g, bat, { isWater });
+  const siteRects = [...LANDMARKS, ...sites].map(footprintRect);
+  const groundInfo = buildGround({ bat, blocks, parks: PARKS, water: WATER, raisedAt, quality: q, ramps: RAMPS, decks: bridgeInfo.decks, sites: siteRects });
   // band streets in large chunks of their own (seen from far off: always drawn, frustum-culled); its tree
   // masses in chunks drawn out to TREE_MASS_RANGE from the camera (past that the haze has them)
   const obat = new Batcher(3000), tbat = new Batcher(TREE_MASS_CHUNK);
@@ -114,7 +115,7 @@ export async function buildWorld(ctx, onProgress = () => {}) {
   await tick();
 
   // --- classification raster (0.5 m) for groundHeight / isWalkable / surfaceAt ---
-  const raster = buildRaster(g, bat, lots, [...LANDMARKS, ...sites].map(footprintRect));
+  const raster = buildRaster(g, bat, lots, siteRects);
   for (const R of groundInfo.ramps) {
     const P = (o, u) => ({ x: R.bank.x + R.d.x * u + R.nrm.x * o, z: R.bank.z + R.d.z * u + R.nrm.z * o });
     raster.orPoly([P(-R.w / 2, 0), P(R.w / 2, 0), P(R.w / 2, R.len), P(-R.w / 2, R.len)], F_BRIDGE);
