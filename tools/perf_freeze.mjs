@@ -192,8 +192,9 @@ if (!ready.ready) {
   process.exit(1);
 }
 
-const procs = findProcs(browser.process().pid);
-const rpid = procs.renderers[0];
+const procs = findProcs(process.pid); // the browser is a child of this process
+const rssKB = (pid) => +(/VmRSS:\s+(\d+)/.exec(readNum(`/proc/${pid}/status`) || '') || [0, 0])[1];
+const rpid = procs.renderers.sort((a, b) => rssKB(b) - rssKB(a))[0]; // the game's renderer is the big one
 log(`renderer pid ${procs.renderers.join(',')} gpu pid ${procs.gpu}`);
 
 // ------------------------------------------------------------------ ring + driver
@@ -504,6 +505,8 @@ const worst = rows
       heapDeltaMB: r1(r[fi.heapMB] - prev[fi.heapMB]), // negative: a GC ran between the frames' ends
       uploads: gl.length ? { texMB: r1(gl.reduce((s, g) => s + g[1], 0)), bufMB: r1(gl.reduce((s, g) => s + g[2], 0)), links: gl.reduce((s, g) => s + g[3], 0), glMs: r1(gl.reduce((s, g) => s + g[4], 0)) } : null,
       added: { geo: r[fi.geo], tex: r[fi.tex], prog: r[fi.prog] },
+      calls: r[fi.calls],
+      tris: r[fi.tris],
       longtasks: lts,
       parts: sl ? sl.parts : null,
       // outside the page over [previous frame end, this frame end]
@@ -536,13 +539,22 @@ const machine = {
   samples: S.t.length,
   sampleGapMaxMs: r1(S.t.slice(1).reduce((m, t, i) => Math.max(m, t - S.t[i]), 0)),
 };
+// GPU-heavy frames: draw calls are stubbed here (no GPU time in the interval), so frames whose
+// triangle count spikes far over the median are listed: on a real GPU these are the stall candidates
+const medTris = pct(steadyRows.map((r) => r[fi.tris]), 50), medCalls = pct(steadyRows.map((r) => r[fi.calls]), 50);
+const gpuHeavy = steadyRows
+  .filter((r) => r[fi.tris] > medTris * 1.6)
+  .sort((a, b) => b[fi.tris] - a[fi.tris])
+  .slice(0, 10)
+  .map((r) => ({ at: r1((r[fi.t] - (rows[0]?.[fi.t] || 0)) / 1000), tris: r[fi.tris], calls: r[fi.calls], shadow: r[fi.shadow], render: r[fi.render], tick: r[fi.tick], dt: r[fi.dt] }));
+const gpuHeavyCount = steadyRows.filter((r) => r[fi.tris] > medTris * 1.6).length;
 const phaseMeans = Object.fromEntries(['tick', 'physics', 'input', 'traffic', 'peds', 'stream', 'env', 'other', 'shadow', 'render', 'steps'].map((k) => [k, r1((steadyRows.reduce((s, r) => s + r[fi[k]], 0) / (steadyRows.length || 1)) * 100) / 100]));
 const report = {
   url, route: ROUTE, routeM: Math.round(routeM), secs: SECS, nodraw: NODRAW, loadMs, resets, legs: leg + 1,
   frames: { all: stats(dts), steady: stats(sdts) },
   tick: { all: stats(rows.map((r) => r[fi.tick])), steady: stats(steadyRows.map((r) => r[fi.tick])) },
   hist: { all: hist(dts), steady: hist(sdts) },
-  phaseMeans, machine, worst, over50, marks: marks.map((m) => [r1((m[0] - (rows[0]?.[fi.t] || 0)) / 1000), m[1]]),
+  phaseMeans, machine, worst, gpu: { medTris, medCalls, heavyCount: gpuHeavyCount, heavy: gpuHeavy }, over50, marks: marks.map((m) => [r1((m[0] - (rows[0]?.[fi.t] || 0)) / 1000), m[1]]),
   longtasks: { n: longtasks.length, over100: longtasks.filter((l) => l[1] > 100).length },
   pageErrors, consoleErrors: consoleErrors.slice(0, 20), gameErrors,
 };
@@ -559,11 +571,12 @@ L.push(`tick ms  steady  p50 ${report.tick.steady.p50}  p99 ${report.tick.steady
 L.push(`histogram (steady): ${Object.entries(report.hist.steady).map(([k, v]) => `${k} ${v}`).join('  ')}`);
 L.push(`phase means (steady, ms): ${Object.entries(phaseMeans).map(([k, v]) => `${k} ${v}`).join('  ')}`);
 L.push(`machine: renderer main thread on CPU ${machine.rendererCpuShare}% of wall, waiting on the run queue ${machine.rendererRunQueueShare}%; PSI cpu some ${machine.psiCpuSomeShare}%, memory some ${machine.psiMemSomeShare}%; sampler max gap ${machine.sampleGapMaxMs} ms`);
+L.push(`triangles per frame (all passes) median ${(medTris / 1e6).toFixed(2)} M, draw calls ${medCalls}; frames over 1.6x the median: ${gpuHeavyCount}${gpuHeavy.length ? ' (top: ' + gpuHeavy.slice(0, 5).map((g) => `${g.at}s ${(g.tris / 1e6).toFixed(2)}M/${g.calls}`).join(', ') + ')' : ''}`);
 L.push(`long tasks: ${report.longtasks.n} (>100 ms: ${report.longtasks.over100}); errors: page ${pageErrors.length}, game ${gameErrors.length}`);
 L.push('10 worst frames (interval ms; tick and phases ms; outside the page over [previous frame end, this frame end]):');
 for (const w of worst) {
   L.push(`  ${String(w.at).padStart(6)}s dt ${w.dt} late ${w.late} gap ${w.gapBefore} tick ${w.tick} steps ${w.steps} ${w.steady ? '' : '[transition] '}@(${w.where?.x},${w.where?.z}) ${w.where?.speed} m/s`);
-  L.push(`          phases ${Object.entries(w.phases).filter(([, v]) => v >= 0.5).map(([k, v]) => `${k} ${v}`).join(' ')}  heap ${w.heapMB} MB (${w.heapDeltaMB >= 0 ? '+' : ''}${w.heapDeltaMB})  added ${JSON.stringify(w.added)}${w.uploads ? '  gl ' + JSON.stringify(w.uploads) : ''}`);
+  L.push(`          phases ${Object.entries(w.phases).filter(([, v]) => v >= 0.5).map(([k, v]) => `${k} ${v}`).join(' ')}  heap ${w.heapMB} MB (${w.heapDeltaMB >= 0 ? '+' : ''}${w.heapDeltaMB})  calls ${w.calls} tris ${(w.tris / 1e6).toFixed(2)}M  added ${JSON.stringify(w.added)}${w.uploads ? '  gl ' + JSON.stringify(w.uploads) : ''}`);
   L.push(`          renderer main thread: run ${w.rendererRun} ms, run-queue wait ${w.rendererRunQueueWait} ms, major faults ${w.rendererMajFaults}; gpu run ${w.gpuRun}; PSI cpu ${w.psiCpuSome} mem ${w.psiMemSome} (window ${w.window} ms)${w.longtasks.length ? '  longtasks ' + w.longtasks.join(' ') : ''}${w.near.length ? '  near ' + w.near.join(' ') : ''}`);
   if (w.parts) L.push(`          parts ${w.parts.map(([k, v]) => `${k} ${v}`).join(', ')}`);
 }

@@ -13,7 +13,8 @@
 //   shadow   shadow-map renders (inside render)        render renderFn minus shadow (scene + post)
 //   heapMB   JS heap used after the frame (a drop between frames = a GC ran: the GC hint)
 //   geo/tex/prog   renderer.info geometries / textures / programs added this frame (uploads, compiles)
-//   calls    draw calls
+//   calls, tris   draw calls and triangles (all passes: a spike is GPU work the frame interval cannot show
+//                 when draw calls are stubbed, e.g. a far-shadow refresh)
 // Frames over SLOW_MS (tick or interval) also keep their top per-system parts (name.phase -> ms).
 // PerformanceObserver long tasks (>= 50 ms main-thread tasks, ours or not) are kept alongside.
 //
@@ -21,7 +22,7 @@
 //   engine.ring.worst(10)   the 10 worst frames by interval, with phase breakdown (console.table-able)
 //   engine.ring.mark(label) a labelled moment (teleport, vehicle enter): kept out of steady-state stats
 
-export const RING_FIELDS = ['t', 'dt', 'late', 'tick', 'steps', 'physics', 'input', 'traffic', 'peds', 'stream', 'env', 'other', 'shadow', 'render', 'heapMB', 'geo', 'tex', 'prog', 'calls'];
+export const RING_FIELDS = ['t', 'dt', 'late', 'tick', 'steps', 'physics', 'input', 'traffic', 'peds', 'stream', 'env', 'other', 'shadow', 'render', 'heapMB', 'geo', 'tex', 'prog', 'calls', 'tris'];
 const F = RING_FIELDS.length;
 const N = 8192; // rows (2-4 minutes); tools drain every few seconds, the console API reads what is left
 const SLOW_MS = 40;
@@ -115,6 +116,7 @@ export class FrameRing {
     this._prevInfo[1] = nt;
     this._prevInfo[2] = np;
     r[o + 18] = info.render.calls;
+    r[o + 19] = info.render.triangles;
     if (r[o + 3] > SLOW_MS || r[o + 1] > SLOW_MS + 10) {
       const top = [];
       for (const key in parts) if (parts[key] > 0.5) top.push([key, Math.round(parts[key] * 10) / 10]);
