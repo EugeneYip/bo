@@ -192,5 +192,5 @@ function pavilion(b, brick, white, s) {
   });
   b.ring(w, d, [[0, 0], [0.25, 0.15], [0.55, 0.55], [0.55, 0.8], [0, 0.85]], white, { x: cx, y: PH - 0.85, z: zc });
   b.ring(w, d, [[0.1, 0], [0.1, 0.9], [0, 1.0]], 'granite', { x: cx, y: 0, z: zc });
-  b.hip(w + 1.0, d + 1.0, 3.6, 'slate', { x: cx, y0: PH - 0.05, z: zc });
+  b.hip(w + 1.0, d + 1.0, 1.7, 'slate', { x: cx, y0: PH - 0.05, z: zc });
 }
