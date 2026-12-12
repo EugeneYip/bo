@@ -13,7 +13,7 @@ import { stainedMaterial, variantRect } from './glass.js';
 export default function build(b) {
   const L = b.lib;
   const flood = { color: 0xffd9b0, intensity: 0.9, y0: 0, y1: 66, top: 0.35 };
-  const stone = L.define('tc_stone', { proc: 'stone', stone: 'trinity', scale: 3.0, color: 0xffffff, rough: 0.95, grime: 0.3, soilH: 2.5, macro: 0.12, blockVar: 0.05, blockHue: 0.02, flood });
+  const stone = L.define('tc_stone', { proc: 'stone', stone: 'trinity', scale: 3.6, color: 0xffffff, rough: 0.95, grime: 0.42, soilH: 2.5, macro: 0.22, blockVar: 0.07, blockHue: 0.025, flood });
   const trim = L.define('tc_trim', { proc: 'stone', stone: 'brownstone', scale: 3.2, color: 0xffffff, rough: 0.9, grime: 0.22, macro: 0.12, blockVar: 0.05, blockHue: 0.02, flood });
   L.define('tc_void', { color: 0x0e0c0b, rough: 1, macro: 0 });
   L.define('tc_ridge', { color: 0x8a412e, rough: 0.7, macro: 0.1 });

@@ -843,14 +843,16 @@ export function buildStreets(g, blocksData, bat, { districtAt, mats, quality }) 
         decalRect(bat.get('decal:under', f.x, f.z, 'decal'), f, off, 0, w * (rng.bool() ? 1 : -1), l, cellP, [t, t, t * 0.98, rng.float(0.85, 1)], rng.bool() ? 1 : -1, rng.float(-0.03, 0.03));
       }
       // routed-and-sealed cracks: short transverse runs across part of a lane, or along a paving
-      // joint; thin and broken (the cell itself has gaps), never a continuous band across a lane
-      for (let s = s0 + rng.float(1, 6); s < s1; s += (narrow ? rng.float(4, 8) : city ? rng.float(7, 15) : rng.float(12, 26)) / dens) {
+      // joint beside a lane line (never down the middle of a lane); thin, faint and broken (the cell
+      // itself has gaps), sparse on the arterials, never a continuous band across a lane
+      const laneW = lay.laneW || 3.2;
+      for (let s = s0 + rng.float(1, 6); s < s1; s += (narrow ? rng.float(6, 11) : city ? rng.float(16, 32) : rng.float(22, 44)) / dens) {
         const f = edgeFrame(e, s);
         const trans = rng.bool(0.5);
-        const L = trans ? rng.float(1.1, 2.6) : rng.float(2, 4.5);
-        const off = trans ? onRoad(rng.float(-hwE, hwE), L / 2) : onRoad(rng.float(-hwE + 0.9, hwE - 0.9), 0.2);
-        const rot = trans ? Math.PI / 2 + rng.float(-0.3, 0.3) : rng.float(-0.05, 0.05);
-        decalRect(bat.get('decal:under', f.x, f.z, 'decal'), f, off, 0, 0.36 * (rng.bool() ? 1 : -1), L, rng.bool() ? DECAL.seal : DECAL.seal2, [1, 1, 1, rng.float(0.6, 0.85)], rng.bool() ? 1 : -1, rot);
+        const L = trans ? rng.float(1.1, 2.4) : rng.float(1.8, 3.6);
+        const off = trans ? onRoad(rng.float(-hwE, hwE), L / 2) : onRoad(rng.pick(lanesOff) + (rng.bool() ? 1 : -1) * (laneW / 2 - rng.float(0.15, 0.35)), 0.2);
+        const rot = trans ? Math.PI / 2 + rng.float(-0.3, 0.3) : rng.float(-0.04, 0.04);
+        decalRect(bat.get('decal:under', f.x, f.z, 'decal'), f, off, 0, rng.float(0.2, 0.26) * (rng.bool() ? 1 : -1), L, rng.bool() ? DECAL.seal : DECAL.seal2, [1, 1, 1, rng.float(0.3, 0.48)], rng.bool() ? 1 : -1, rot);
       }
       // service-connection cuts (water / gas laterals) in the last lane before each curb, clear of the
       // gutter pan; own stream, so adding them leaves every other decal where it was
@@ -1470,4 +1472,124 @@ export function decalQuadPts(b, pts, cellId, col, tiling) {
 export { addRows, vtx, triUp, curbProfile, gutterStrip, addProfileFace };
 export function inAnyPoly(polys, x, z) {
   return polys.some((p) => pointInPoly(x, z, p));
+}
+
+// ---------------------------------------------------------------------------------------------
+// Openings cut out of the built street meshes (a tram portal: the trough between the ramp walls)
+
+/**
+ * Cuts oriented rectangles out of built meshes, e.g. a tram portal opening over its trough.
+ * rect: { cx, cz, dx, dz, halfAlong, halfAcross } (centre, unit direction along, half sizes; the
+ * shape of transit/track.js `portal`). Only triangles with every corner in [yMin, yMax] are touched:
+ * those wholly inside go, those across an edge are split on it (every attribute interpolated), so
+ * the surface ends exactly on the rectangle; vertical faces go when their centre is inside.
+ * Each mesh that changes gets a new geometry (the old one is disposed). Returns triangles removed.
+ */
+export function cutRects(meshes, rects, yMin = -1, yMax = 1.2) {
+  let removed = 0;
+  for (const r of rects) {
+    if (!r || !(r.halfAlong > 0) || !(r.halfAcross > 0)) continue;
+    const l = Math.hypot(r.dx, r.dz) || 1;
+    const R = { cx: r.cx, cz: r.cz, ux: r.dx / l, uz: r.dz / l, ha: r.halfAlong, hb: r.halfAcross };
+    const ext = Math.abs(R.ux) * R.ha + Math.abs(R.uz) * R.hb, ezt = Math.abs(R.uz) * R.ha + Math.abs(R.ux) * R.hb;
+    for (const m of meshes) {
+      const g = m.geometry;
+      if (!g || !g.index) continue;
+      if (!g.boundingBox) g.computeBoundingBox();
+      const bb = g.boundingBox;
+      if (bb.max.x < R.cx - ext || bb.min.x > R.cx + ext || bb.max.z < R.cz - ezt || bb.min.z > R.cz + ezt) continue;
+      if (bb.min.y > yMax || bb.max.y < yMin) continue;
+      const res = cutGeometry(g, R, yMin, yMax);
+      if (!res) continue;
+      removed += res.removed;
+      m.geometry = res.geometry;
+      g.dispose();
+    }
+  }
+  return removed;
+}
+
+function cutGeometry(g, R, yMin, yMax) {
+  const pos = g.attributes.position.array, idx = g.index.array;
+  const A = (i) => (pos[i * 3] - R.cx) * R.ux + (pos[i * 3 + 2] - R.cz) * R.uz;
+  const B = (i) => -(pos[i * 3] - R.cx) * R.uz + (pos[i * 3 + 2] - R.cz) * R.ux;
+  const keep = [], verts = [], tris = [];
+  let removed = 0;
+  // half-planes of the rectangle's outside: s > 0 beyond that edge
+  const S = [(p) => p.a - R.ha, (p) => -p.a - R.ha, (p) => p.b - R.hb, (p) => -p.b - R.hb];
+  const clip = (poly, f, sign) => {
+    const out = [];
+    for (let k = 0; k < poly.length; k++) {
+      const p = poly[k], q = poly[(k + 1) % poly.length];
+      const fp = sign * f(p), fq = sign * f(q);
+      if (fp >= 0) out.push(p);
+      if (fp >= 0 !== fq >= 0) {
+        const t = fp / (fp - fq);
+        out.push({ a: p.a + (q.a - p.a) * t, b: p.b + (q.b - p.b) * t, w: [p.w[0] + (q.w[0] - p.w[0]) * t, p.w[1] + (q.w[1] - p.w[1]) * t, p.w[2] + (q.w[2] - p.w[2]) * t] });
+      }
+    }
+    return out;
+  };
+  for (let t = 0; t < idx.length; t += 3) {
+    const i0 = idx[t], i1 = idx[t + 1], i2 = idx[t + 2];
+    const y0 = pos[i0 * 3 + 1], y1 = pos[i1 * 3 + 1], y2 = pos[i2 * 3 + 1];
+    if (Math.min(y0, y1, y2) < yMin || Math.max(y0, y1, y2) > yMax) {
+      keep.push(i0, i1, i2);
+      continue;
+    }
+    const P = [{ a: A(i0), b: B(i0), w: [1, 0, 0] }, { a: A(i1), b: B(i1), w: [0, 1, 0] }, { a: A(i2), b: B(i2), w: [0, 0, 1] }];
+    if (S.some((f) => P.every((p) => f(p) >= 0))) {
+      keep.push(i0, i1, i2);
+      continue;
+    }
+    removed++;
+    if (P.every((p) => S.every((f) => f(p) < 0))) continue;
+    const area = (P[1].a - P[0].a) * (P[2].b - P[0].b) - (P[2].a - P[0].a) * (P[1].b - P[0].b);
+    if (Math.abs(area) < 1e-6) {
+      // vertical face (a curb or wall strip): it goes if its centre is inside, else it stays
+      const c = { a: (P[0].a + P[1].a + P[2].a) / 3, b: (P[0].b + P[1].b + P[2].b) / 3 };
+      if (!S.every((f) => f(c) < 0)) {
+        keep.push(i0, i1, i2);
+        removed--;
+      }
+      continue;
+    }
+    // triangle minus rectangle: the part beyond edge k that is inside edges 0..k-1
+    let rest = P;
+    for (const f of S) {
+      if (rest.length < 3) break;
+      const piece = clip(rest, f, 1);
+      rest = clip(rest, f, -1);
+      if (piece.length < 3) continue;
+      const base = verts.length;
+      for (const p of piece) verts.push({ i: [i0, i1, i2], w: p.w });
+      for (let k = 1; k + 1 < piece.length; k++) tris.push(base, base + k, base + k + 1);
+    }
+  }
+  if (!removed) return null;
+  const n0 = g.attributes.position.count, n = n0 + verts.length;
+  const ng = new THREE.BufferGeometry();
+  for (const [name, attr] of Object.entries(g.attributes)) {
+    const k = attr.itemSize, src = attr.array;
+    const arr = new Float32Array(n * k);
+    arr.set(src.subarray(0, n0 * k));
+    for (let j = 0; j < verts.length; j++) {
+      const { i, w } = verts[j];
+      for (let c = 0; c < k; c++) arr[(n0 + j) * k + c] = w[0] * src[i[0] * k + c] + w[1] * src[i[1] * k + c] + w[2] * src[i[2] * k + c];
+      if (name === 'normal') {
+        const o = (n0 + j) * 3, l = Math.hypot(arr[o], arr[o + 1], arr[o + 2]) || 1;
+        arr[o] /= l;
+        arr[o + 1] /= l;
+        arr[o + 2] /= l;
+      }
+    }
+    ng.setAttribute(name, new THREE.BufferAttribute(arr, k, attr.normalized));
+  }
+  const ix = new (n > 65535 ? Uint32Array : Uint16Array)(keep.length + tris.length);
+  ix.set(keep);
+  for (let j = 0; j < tris.length; j++) ix[keep.length + j] = n0 + tris[j];
+  ng.setIndex(new THREE.BufferAttribute(ix, 1));
+  ng.computeBoundingSphere();
+  ng.computeBoundingBox();
+  return { geometry: ng, removed };
 }
