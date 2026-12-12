@@ -13,10 +13,12 @@ import { stainedMaterial, variantRect } from './glass.js';
 export default function build(b) {
   const L = b.lib;
   const flood = { color: 0xffd9b0, intensity: 0.9, y0: 0, y1: 66, top: 0.35 };
-  const stone = L.define('tc_stone', { proc: 'stone', stone: 'trinity', scale: 3.6, color: 0xffffff, rough: 0.95, grime: 0.42, soilH: 2.5, macro: 0.22, blockVar: 0.07, blockHue: 0.025, flood });
+  const stone = L.define('tc_stone', { proc: 'stone', stone: 'trinity', scale: 3.6, color: 0xffffff, rough: 0.95, grime: 0.42, soilH: 2.5, splash: 0.6, splashH: 1.0, macro: 0.22, blockVar: 0.07, blockHue: 0.025, flood });
   const trim = L.define('tc_trim', { proc: 'stone', stone: 'brownstone', scale: 3.2, color: 0xffffff, rough: 0.9, grime: 0.22, macro: 0.12, blockVar: 0.05, blockHue: 0.02, flood });
   L.define('tc_void', { color: 0x0e0c0b, rough: 1, macro: 0 });
   L.define('tc_ridge', { color: 0x8a412e, rough: 0.7, macro: 0.1 });
+  L.define('tc_louvre', { color: 0x4b4038, rough: 0.8, macro: 0.12 }); // weathered oak louvre boards
+  L.define('tc_eave', { color: 0x3a2f28, rough: 0.75, macro: 0.08 }); // painted soffit boards and gutters
   L.define('tc_pave', { pbr: 'granite_tile_04', scale: 2.8, color: 0xcfc6ba, rough: 0.86, macro: 0.15, grime: 0.12 });
   stainedMaterial(L, 'tc_glass', 'tc_lancet', { lights: [0.5], lightW: 0.8, seed: 77, palette: 'roman', variants: 4 });
   stainedMaterial(L, 'tc_rose', 'tc_rose', { lights: [0.25, 0.5, 0.75], lightW: 0.22, seed: 83, palette: 'roman' });
@@ -48,8 +50,24 @@ export default function build(b) {
   // nave and transept roofs (steep red tile) with rolled ridges
   b.gable(34, 19, 11, roof, { y0: WH, z: 2.5, ry: Math.PI / 2 });
   b.gable(49, 16.6, 10.5, roof, { y0: WH, z: 0 });
-  b.cyl(0.24, 34, 'tc_ridge', { y: WH + 11.05, z: 2.5, rx: Math.PI / 2, seg: 8, tier: 'mid' });
-  b.cyl(0.24, 49, 'tc_ridge', { y: WH + 10.55, rz: Math.PI / 2, seg: 8, tier: 'mid' });
+  b.cyl(0.34, 34, 'tc_ridge', { y: WH + 11.05, z: 2.5, rx: Math.PI / 2, seg: 8, tier: 'mid' });
+  b.cyl(0.34, 49, 'tc_ridge', { y: WH + 10.55, rz: Math.PI / 2, seg: 8, tier: 'mid' });
+  // tile courses: a shadowed butt edge every 0.75 m up each slope (stopping at the valleys and the
+  // tower), boxed eaves with a soffit and gutter, and the eave shadow on the walls below
+  gableCourses(b, roof, 9.5, 11, WH, (y, x) => [Math.abs(x) < 7.6 ? 7.5 : 8.3 * (1 - (y - WH) / 10.5), 19.4]);
+  gableCourses(b, roof, 9.5, 11, WH, (y, x) => [-14.5, -(Math.abs(x) < 7.6 ? 7.5 : 8.3 * (1 - (y - WH) / 10.5))], 0);
+  b.at({ ry: Math.PI / 2 }, () => {
+    // transept slopes (ridge along x): in this frame the ridge runs along z (world -x .. +x)
+    gableCourses(b, roof, 8.3, 10.5, WH, (y, x) => [Math.abs(x) < 7.6 ? 7.5 : 9.5 * (1 - (y - WH) / 11), 24.3], 0);
+    gableCourses(b, roof, 8.3, 10.5, WH, (y, x) => [-24.3, -(Math.abs(x) < 7.6 ? 7.5 : 9.5 * (1 - (y - WH) / 11))], 0);
+  });
+  for (const s of [-1, 1]) {
+    for (const [z0, z1] of [[8.3, 19.4], [-14.5, -8.3]]) eave(b, s * 9.5, WH, (z0 + z1) / 2, z1 - z0, 0.9, 0);
+    for (const [x0, x1] of [[8.6, 24.3], [-24.3, -8.6]]) eave(b, (x0 + x1) / 2, WH, s * 8.3, x1 - x0, 0.7, Math.PI / 2);
+  }
+  b.at({ x: -9, z: 13.5, ry: -Math.PI / 2 }, () => b.aoStrip(10, 1.4, { y: WH, z: 0.02, k: 0.45 }));
+  b.at({ x: 9, z: 13.5, ry: Math.PI / 2 }, () => b.aoStrip(10, 1.4, { y: WH, z: 0.02, k: 0.45 }));
+  for (const s of [-1, 1]) b.at({ z: s * 7.6, ry: s > 0 ? 0 : Math.PI }, () => b.aoStrip(47, 1.3, { y: WH, z: 0.02, k: 0.45 }));
   // terracotta cresting along the ridges and stone crosses on the gable apexes
   b.inTier('mid', () => {
     for (let z = -13.5; z <= 18.5; z += 1.25) if (Math.abs(z) > 8.2) b.add(new THREE.ConeGeometry(0.16, 0.5, 4), 'tc_ridge', { y: WH + 11.5, z: 2.5 + z - 2.5, ry: Math.PI / 4 });
@@ -91,22 +109,37 @@ export default function build(b) {
   // ---------------------------------------------------------------- west front: porch + flanking towers
   for (const s of [-1, 1]) {
     const x = s * 11.6;
-    b.box(6.4, 28, 6.4, stone, { x, y0: 0, z: 21.6 });
+    // solid below and above the belfry; the belfry stage is four walls round a dark core so its
+    // paired openings have real reveals, with louvre boards set in them
+    b.box(6.4, 20.0, 6.4, stone, { x, y0: 0, z: 21.6 });
+    b.box(6.4, 1.1, 6.4, stone, { x, y0: 26.9, z: 21.6 });
+    b.box(4.7, 6.9, 4.7, 'tc_void', { x, y0: 20.0, z: 21.6 });
     b.solid(6.4, 28, 6.4, { x, z: 21.6 });
     for (const y of [7.9, 13.6, 19.4]) b.box(6.6, 0.45, 6.6, trim, { x, y0: y, z: 21.6, tier: 'mid' });
     b.box(6.6, 1.1, 6.6, trim, { x, y0: 0, z: 21.6 });
     b.box(6.9, 0.7, 6.9, trim, { x, y0: 27.4, z: 21.6 });
     b.hip(7.0, 7.0, 8.5, roof, { x, y0: 28.1, z: 21.6 });
+    b.box(7.0, 0.08, 7.0, 'tc_eave', { x, y0: 28.04, z: 21.6 }); // soffit under the eaves
+    b.at({ x, y: 28.1, z: 21.6 }, () => pyramidCourses(b, roof, 7.0, 8.5, 0.7));
     hipRolls(b, x, 28.1, 21.6, 7.0, 8.5);
     b.cyl(0.07, 1.6, 'iron', { x, y0: 36.5, z: 21.6, seg: 6, tier: 'mid' });
     // belfry stage: paired arched openings on every face, colonnette between, a lower slit on the front
     for (let k = 0; k < 4; k++) {
       b.at({ x, z: 21.6, ry: (k * Math.PI) / 2 }, () => {
         b.at({ z: 3.22 }, () => {
-          const pair = [-1.25, 1.25].map((dx) => ({ x: dx, y: 20.4, w: 1.6, h: 5.2 }));
+          const pair = [-1.25, 1.25].map((dx) => ({ x: dx, y: 20.4, w: 1.6, h: 5.2, arch: true }));
+          b.at({ y: 20.0 }, () => {
+            const ww = k % 2 ? 4.8 : 6.4; // side walls stand between the front and back ones
+            b.wall(ww, 6.9, 0.8, pair.map((hl) => ({ ...hl, y: hl.y - 20.0 })), stone);
+          });
+          b.inTier('mid', () => {
+            for (const hl of pair) {
+              for (let y = hl.y + 0.25; y < hl.y + hl.h - hl.w / 2; y += 0.36) b.box(hl.w, 0.05, 0.42, 'tc_louvre', { x: hl.x, y, z: -0.42, rx: 0.72 });
+            }
+          });
+          if (k === 0) b.pane(archShape(1.4, 4.2), 'tc_void', { x: 0, y: 11.6, z: 0.01, tier: 'mid' });
           if (k === 0) pair.push({ x: 0, y: 11.6, w: 1.4, h: 4.2 });
           for (const hl of pair) {
-            b.pane(archShape(hl.w, hl.h), 'tc_void', { x: hl.x, y: hl.y, z: 0.01, tier: 'mid' });
             voussoirs(b, hl.x, hl.y + hl.h - hl.w / 2, hl.w / 2, 0.36, trim, stone, 0.06);
             b.box(hl.w + 0.3, 0.2, 0.26, trim, { x: hl.x, y0: hl.y - 0.2, z: 0.1, tier: 'mid' });
           }
@@ -192,6 +225,10 @@ function tower(b, stone, trim, roof, WH) {
           for (const sx of [-1, 1]) scr.holes.push(archPath(hl.x * 0 + sx * 0.66, 0.5, 0.98, 6.3));
           scr.holes.push(circlePath(0, 7.4, 0.42));
           b.extrude(scr, 0.25, stone, { x: hl.x, y: hl.y, z: -0.45, tier: 'mid', curveSegments: 10 });
+          b.inTier('mid', () => {
+            // louvre boards behind the twin lights (the bells hang behind them, not a black void)
+            for (const sx of [-1, 1]) for (let y = 0.75; y < 6.25; y += 0.4) b.box(0.98, 0.05, 0.34, 'tc_louvre', { x: hl.x + sx * 0.66, y: hl.y + y, z: -0.86, rx: 0.72 });
+          });
           b.cyl(0.15, 5.3, 'graniteWarm', { x: hl.x, y0: hl.y + 0.5, z: -0.12, seg: 8, tier: 'mid' });
           b.box(0.5, 0.35, 0.5, trim, { x: hl.x, y0: hl.y + 5.8, z: -0.12, tier: 'mid' });
           voussoirs(b, hl.x, hl.y + hl.h - hl.w / 2, hl.w / 2, 0.5, trim, stone);
@@ -219,8 +256,10 @@ function tower(b, stone, trim, roof, WH) {
     });
   }
   // pyramid roof with hip rolls and an iron cross
-  const RW = TS + 1.4, RH = 18.6;
+  const RW = TS + 1.4, RH = 20.2;
   b.hip(RW, RW, RH, roof, { y0: TB + 0.4 });
+  b.box(RW, 0.1, RW, 'tc_eave', { y0: TB + 0.32 }); // soffit
+  b.at({ y: TB + 0.4 }, () => pyramidCourses(b, roof, RW, RH, 0.8));
   hipRolls(b, 0, TB + 0.4, 0, RW, RH);
   b.cyl(0.25, 2.5, 'iron', { y0: TB + RH + 0.2, seg: 6 });
   b.box(0.14, 2.0, 0.14, 'iron', { y0: TB + RH + 2.4, tier: 'mid' });
@@ -263,8 +302,49 @@ function tower(b, stone, trim, roof, WH) {
 function hipRolls(b, x, y0, z, w, h) {
   b.inTier('mid', () => {
     for (const [sx, sz] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) {
-      b.strut(new THREE.Vector3(x + (sx * w) / 2, y0, z + (sz * w) / 2), new THREE.Vector3(x, y0 + h, z), 0.32, 'tc_ridge');
+      b.strut(new THREE.Vector3(x + (sx * w) / 2, y0, z + (sz * w) / 2), new THREE.Vector3(x, y0 + h, z), 0.42, 'tc_ridge');
     }
+  });
+}
+
+/** Tile courses on a gable roof whose ridge runs along z (eaves at x = +-half, base y0, rise h):
+ * every `step` up each slope a thin shadowed butt edge, running z0..z1 from span(y, x). zc shifts z. */
+function gableCourses(b, roof, half, h, y0, span, zc = 0, step = 0.75) {
+  const th = Math.atan2(h, half), L = Math.hypot(half, h);
+  b.inTier('mid', () => {
+    for (const s of [-1, 1]) {
+      for (let d = step; d < L - step * 0.6; d += step) {
+        const t = d / L, x = s * half * (1 - t), y = y0 + h * t;
+        const [z0, z1] = span(y, x);
+        if (z1 - z0 < 0.4) continue;
+        b.box(0.14, 0.07, z1 - z0, roof, { x: x + s * Math.sin(th) * 0.035, y: y + Math.cos(th) * 0.035, z: zc + (z0 + z1) / 2, rz: -s * th, tint: 0x8c8c8c });
+      }
+    }
+  });
+}
+
+/** Tile courses round a pyramid roof (base w at the local origin, rise h). */
+function pyramidCourses(b, roof, w, h, step) {
+  const th = Math.atan2(h, w / 2), L = Math.hypot(w / 2, h);
+  b.inTier('mid', () => {
+    for (let k = 0; k < 4; k++) {
+      b.at({ ry: (k * Math.PI) / 2 }, () => {
+        for (let d = step; d < L - step * 1.5; d += step) {
+          const t = d / L, hw = (w / 2) * (1 - t);
+          b.box(2 * hw, 0.07, 0.14, roof, { y: h * t + Math.cos(th) * 0.035, z: hw + Math.sin(th) * 0.035, rx: th, tint: 0x8c8c8c });
+        }
+      });
+    }
+  });
+}
+
+/** Boxed eave along a roof edge at (x, y, z) running `len` (along z, or along x with ry), overhang
+ * `over`: a dark soffit closing the underside of the roof plane and a half-round gutter. */
+function eave(b, x, y, z, len, over, ry) {
+  b.at({ x, y, z, ry }, () => {
+    const s = Math.sign(x * Math.cos(ry) - z * Math.sin(ry)) || 1;
+    b.box(over, 0.08, len, 'tc_eave', { x: -s * over / 2, y0: -0.1 });
+    b.cyl(0.13, len, 'tc_eave', { x: s * 0.06, y: -0.02, rx: Math.PI / 2, seg: 6, tier: 'mid' });
   });
 }
 

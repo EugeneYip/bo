@@ -38,9 +38,10 @@ export const variantRect = (i, n) => [(i % n) / n, 0, ((i % n) + 1) / n, 1];
 
 /**
  * lights: centres of the lights as fractions of the window width; lightW: width of a light (fraction);
- * seed; palette 'gothic' | 'roman'; variants: designs side by side in one canvas.
+ * seed; palette 'gothic' | 'roman'; variants: designs side by side in one canvas; roundels: rosettes
+ * behind tracery foils [{u, v, ru, rv, lobes, rot}] (centre and radii as fractions of the window).
  */
-export function stainedGlass(key, { lights = [0.5], lightW = 0.2, seed = 11, palette = 'gothic', variants = 1, W = 256, H = 512 } = {}) {
+export function stainedGlass(key, { lights = [0.5], lightW = 0.2, seed = 11, palette = 'gothic', variants = 1, W = 256, H = 512, roundels = [] } = {}) {
   if (cache.has(key)) return cache.get(key);
   const rnd = mulberry32(seed);
   const P = PALETTES[palette] || PALETTES.gothic;
@@ -163,6 +164,34 @@ export function stainedGlass(key, { lights = [0.5], lightW = 0.2, seed = 11, pal
     top.addColorStop(1, 'rgba(0,0,0,0)');
     g.fillStyle = top;
     g.fillRect(X, 0, W, H * 0.3);
+    // tracery-head roundels (foils): a jewel rosette centred on each so the cusped openings read as
+    // glazed tracery, not more diaper: a ruby ground, a blue petal in every lobe with a gold boss,
+    // a pale centre, all leaded
+    for (const r of roundels) {
+      const cx = X + r.u * W, cy = (1 - r.v) * H, rx = r.ru * W, ry = r.rv * H;
+      const el = (x, y, ax, ay, fill, lw = 1.6) => {
+        g.beginPath();
+        g.ellipse(x, y, ax, ay, 0, 0, Math.PI * 2);
+        g.fillStyle = fill;
+        g.fill();
+        g.strokeStyle = LEAD;
+        g.lineWidth = lw;
+        g.stroke();
+      };
+      el(cx, cy, rx * 1.15, ry * 1.15, vary(r.ground || '#6a1e22', 0.08));
+      const n = r.lobes || 4, rot = r.rot ?? 0;
+      for (let k = 0; k < n; k++) {
+        const a = rot + (k / n) * Math.PI * 2;
+        const px = cx + Math.cos(a) * rx * 0.56, py = cy - Math.sin(a) * ry * 0.56;
+        el(px, py, rx * 0.34, ry * 0.34, vary(k % 2 && n === 4 ? '#2a4c3a' : '#24407a', 0.1));
+        el(px, py, rx * 0.14, ry * 0.14, vary(P.gold, 0.08), 1.1);
+        // a small ruby or gold cusp piece between lobes
+        const b2 = a + Math.PI / n;
+        el(cx + Math.cos(b2) * rx * 0.62, cy - Math.sin(b2) * ry * 0.62, rx * 0.12, ry * 0.12, vary(P.gold, 0.1), 1.1);
+      }
+      el(cx, cy, rx * 0.26, ry * 0.26, vary(P.white, 0.06));
+      el(cx, cy, rx * 0.12, ry * 0.12, vary('#7a2a24', 0.06), 1.1);
+    }
     g.restore();
   }
   const t = new THREE.CanvasTexture(c);

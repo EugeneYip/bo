@@ -234,7 +234,7 @@ export const STONES = {
   // Marsh Chapel: pale buff limestone, random-coursed ashlar (high and low courses), tooled face
   marsh: { seed: 311, tile: 4.8, courses: 11, heights: [1, 0.62, 1, 0.8, 0.62, 1.15, 0.7], len: [1.4, 3.0], joint: 0.009, chamfer: 0.012, depth: 0.014, face: 'tooled', tool: 0.0016, tone: [220, 212, 196], toneVar: 0.05, warm: 0.03, mottle: 0.07, speckle: 0.03, bedding: 0.012, mortar: 0.9 },
   // MFA: pale grey granite in long, tall courses, fine joints, salt-and-pepper speckle
-  mfa: { seed: 523, tile: 6.0, courses: 8, heights: [1, 1, 0.7], len: [1.6, 3.4], joint: 0.006, chamfer: 0.01, depth: 0.012, face: 'smooth', tool: 0.0012, tone: [206, 204, 199], toneVar: 0.05, warm: 0.025, mottle: 0.06, speckle: 0.12, bedding: 0.01, mortar: 0.9 },
+  mfa: { seed: 523, tile: 6.0, courses: 8, heights: [1, 1, 0.7], len: [1.6, 3.4], joint: 0.006, chamfer: 0.01, depth: 0.012, face: 'smooth', tool: 0.0012, tone: [206, 204, 199], toneVar: 0.075, warm: 0.03, mottle: 0.09, speckle: 0.065, bedding: 0.01, mortar: 0.9 },
   // Trinity: rock-faced pinkish-buff granite, broken coursing, deep wide joints
   trinity: { seed: 877, tile: 3.6, courses: 9, heights: [1, 0.55, 0.8, 1.1, 0.6, 0.9], hJit: 0.25, len: [1.1, 2.6], joint: 0.022, chamfer: 0.02, depth: 0.03, face: 'rock', rock: 0.055, tone: [188, 156, 128], toneVar: 0.11, warm: 0.07, mottle: 0.09, speckle: 0.09, bedding: 0.0, mortar: 0.8 },
   // brownstone trim (Longmeadow sandstone): dressed, soft, warm

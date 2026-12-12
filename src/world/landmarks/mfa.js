@@ -3,7 +3,6 @@ import { openingPath } from './kit.js';
 import { carvedTextMaps } from './textures.js';
 import { lampPost } from './lamps.js';
 import { hedge, bench } from './furniture.js';
-import { pedestal } from './statues.js';
 import { sashWindow, windowMaterials } from './glass.js';
 
 // Museum of Fine Arts (Huntington Ave). Beaux-Arts in pale grey granite, two tall storeys: long
@@ -24,7 +23,7 @@ export default function build(b) {
   const L = b.lib;
   const flood = { color: 0xffe6c4, intensity: 1.0, y0: 0, y1: 24, top: 0.3 };
   // own granite walling: long tall courses, fine joints, speckle, per-block tone
-  const gran = L.define('mfa_granite', { proc: 'stone', stone: 'mfa', scale: 6.0, color: 0xffffff, rough: 0.9, grime: 0.34, soilY: 0, soilH: 3, macro: 0.16, blockVar: 0.05, blockHue: 0.012, sat: 0.8, flood });
+  const gran = L.define('mfa_granite', { proc: 'stone', stone: 'mfa', scale: 6.0, color: 0xffffff, rough: 0.9, grime: 0.34, soilY: PY, soilH: 3, splash: 0.75, splashH: 1.1, macro: 0.24, blockVar: 0.075, blockHue: 0.014, sat: 0.8, flood });
   L.define('mfa_bronze', { color: 0x352d22, metal: 0.8, rough: 0.4, noise: 1.0, macro: 0.12, envBoost: 1.3, patina: { color: 0x5b927d, amount: 0.65 } });
   L.define('mfa_pave', { pbr: 'granite_tile_04', scale: 3.0, color: 0xd5d0c7, rough: 0.85, macro: 0.15, grime: 0.12 });
   L.define('mfa_lawn', { pbr: 'leafy_grass', scale: 3.5, color: 0xa7b88f, rough: 0.95, macro: 0.3 });
@@ -41,6 +40,9 @@ export default function build(b) {
     const t = carvedTextMaps(list, { w: 4096, h: 100, ...ink });
     L.define(nm, { mapTex: t.map, normalTex: t.normalMap, normalScale: 2.2, uv: 'keep', color: 0xffffff, rough: 0.85, macro: 0.1, grime: 0.3, flood });
   }
+  // the memorial die's bronze tablets: raised letters on a dark bronze ground
+  const plaque = carvedTextMaps(['MCMIX'], { w: 512, h: 200, base: '#4a3d2c', ink: '#8a7448', fill: 0.72 });
+  L.define('mfa_plaque', { mapTex: plaque.map, normalTex: plaque.normalMap, normalScale: -1.6, uv: 'keep', color: 0xffffff, metal: 0.65, rough: 0.42, envBoost: 1.3, macro: 0.06 });
   const title = carvedTextMaps(['MVSEVM OF FINE ARTS'], { w: 2048, h: 120, ...ink, fill: 0.9 });
   L.define('mfa_title', { mapTex: title.map, normalTex: title.normalMap, normalScale: 2.4, uv: 'keep', color: 0xffffff, rough: 0.85, macro: 0.1, grime: 0.25, flood });
   windowMaterials(L);
@@ -232,7 +234,10 @@ function pavilion(b, gran) {
     b.box(1.3, 0.5, 1.3, gran, { x: s * 11.8, y0: POD + 0.66, z: ze - 0.4 });
     b.lathe([[0, 0], [0.34, 0], [0.34, 0.12], [0.22, 0.2], [0.17, 0.34], [0.3, 0.52], [0.44, 0.8], [0.46, 0.92], [0.38, 1.02], [0.42, 1.08], [0.42, 1.14], [0, 1.16]], gran, { x: s * 11.8, y: POD + 1.16, z: ze - 0.4, seg: 20 });
     lampPost(b, s * 11.8, PY, ze + 1.0);
+    b.aoGround(nSteps * run + 0.6, 0.8, { x: s * 12.6, y: PY, z: zc, ry: (s * Math.PI) / 2, k: 0.45 });
+    b.aoGround(1.6, 0.8, { x: s * 11.8, y: PY, z: ze + 0.3, k: 0.45 });
   }
+  b.aoGround(22, 0.6, { y: PY, z: ZF + 5.1 + nSteps * run, k: 0.35 });
   // portico: entrance wall with three doors (windows over), six Ionic columns, entablature, pediment
   b.at({ z: ZW }, () => {
     const doors = [-4.2, 0, 4.2].map((x) => ({ x, y: POD, w: 2.5, h: 6.2, door: true }));
@@ -303,13 +308,16 @@ function pavilion(b, gran) {
       b.lathe([[0, 0], [0.3, 0], [0.3, 0.1], [0.18, 0.18], [0.15, 0.3], [0.28, 0.5], [0.38, 0.76], [0.32, 0.88], [0.36, 0.94], [0, 0.96]], gran, { x: s * ux, y: H + 1.25, z: uz, seg: 16, tier: 'mid' });
     }
   }
-  b.lathe([[10.7, H], [10.7, H + 0.35], [10.35, H + 0.45], [9.5, H + 0.45]], gran, { z: -2.5, seg: 48 });
-  dome(b, gran, H, -2.5);
+  b.lathe([[10.7, H], [10.7, H + 0.35], [10.35, H + 0.45], [9.5, H + 0.45]], gran, { z: -4.5, seg: 48 });
+  b.cyl(9.6, 3.2, gran, { y0: H - 3.1, z: -4.5, seg: 32 }); // the rotunda wall carried down to the main roof behind the pavilion
+  dome(b, gran, H, -4.5);
 }
 
-/** Rotunda: windowed drum with pilasters and a dentilled cornice, a ribbed copper dome, open lantern. */
+/** Rotunda: a low windowed drum with pilasters and a dentilled cornice, a shallow ribbed copper
+ * saucer dome and a small open lantern, set back behind the portico (from the avenue it shows over
+ * the attic, it does not crown the pediment). */
 function dome(b, gran, dy, dz) {
-  const R = 9.2, DH = 5.6;
+  const R = 9.2, DH = 3.4;
   b.lathe([[9.55, dy], [9.55, dy + 0.5], [9.3, dy + 0.62]], gran, { z: dz, seg: 48 });
   b.cyl(R, DH, gran, { y0: dy, z: dz, seg: 48 });
   b.inTier('mid', () => {
@@ -321,7 +329,7 @@ function dome(b, gran, dy, dz) {
         // a tall round-arched light in every bay between the pilasters, set back in a deep reveal
         const am = a + Math.PI / 16;
         b.at({ x: Math.sin(am) * (R - 0.04), z: dz + Math.cos(am) * (R - 0.04), ry: am }, () => {
-          const w = { x: 0, y: dy + 0.85, w: 1.9, h: 3.75, arch: true }, r = w.w / 2;
+          const w = { x: 0, y: dy + 0.7, w: 1.5, h: 2.0, arch: true }, r = w.w / 2;
           b.pane(openingPath(w, true), 'lm_winGlass', { z: 0.06, uvRect: [0, 0, 1, 1] });
           const ring = new THREE.Shape();
           const cy = w.y + w.h - r;
@@ -331,7 +339,7 @@ function dome(b, gran, dy, dz) {
           ring.lineTo(r + 0.2, cy);
           b.extrude(ring, 0.34, gran, { z: 0.4 });
           for (const sd of [-1, 1]) b.box(0.2, w.h - r, 0.34, gran, { x: sd * (r + 0.1), y0: w.y, z: 0.23 });
-          b.box(2.5, 0.16, 0.5, gran, { y0: w.y - 0.16, z: 0.27 });
+          b.box(2.0, 0.16, 0.5, gran, { y0: w.y - 0.16, z: 0.27 });
           b.box(0.34, 0.5, 0.2, gran, { y0: w.y + w.h - 0.05, z: 0.36 }); // keystone
         });
       }
@@ -345,7 +353,7 @@ function dome(b, gran, dy, dz) {
     }
   });
   // copper shell with standing ribs
-  const y0 = dy + DH + 1.05, RS = 9.0, RH = 5.8, R1 = 1.9;
+  const y0 = dy + DH + 1.05, RS = 9.0, RH = 3.0, R1 = 1.5;
   const prof = [];
   for (let i = 0; i <= 14; i++) {
     const t = (i / 14) * (Math.PI / 2);
@@ -359,37 +367,24 @@ function dome(b, gran, dy, dz) {
       b.tube(pts, 0.19, 'mfa_rib', { segments: 18, radial: 6 });
     }
   });
-  // stepped stone rings at the springing (the shell rises out of them), a seam band higher up and
-  // eight lucarnes (round dormer lights in stone frames) between the ribs
+  // stepped stone rings at the springing (the shell rises out of them) and a seam band higher up
   b.lathe([[RS + 0.55, y0 - 0.02], [RS + 0.55, y0 + 0.4], [RS + 0.3, y0 + 0.42], [RS + 0.3, y0 + 0.8], [RS + 0.05, y0 + 0.82], [RS + 0.02, y0 + 1.15]], gran, { z: dz, seg: 48 });
   b.inTier('mid', () => {
     const tb = 0.62, rb = RS * Math.cos(tb), yb = y0 + RH * Math.sin(tb);
     b.add(new THREE.TorusGeometry(rb + 0.04, 0.09, 6, 48), 'mfa_rib', { y: yb, z: dz, rx: Math.PI / 2 });
-    for (let k = 0; k < 8; k++) {
-      const a = ((k + 0.5) / 8) * Math.PI * 2;
-      const t = 0.3, r = RS * Math.cos(t) + 0.1, y = y0 + RH * Math.sin(t);
-      const tilt = Math.atan2(RS * Math.sin(t), RH * Math.cos(t)) * 0.6;
-      b.at({ x: Math.sin(a) * r, y, z: dz + Math.cos(a) * r, ry: a }, () => {
-        b.at({ rx: -tilt }, () => {
-          b.add(new THREE.TorusGeometry(0.62, 0.17, 8, 20), gran, {});
-          b.cyl(0.5, 0.12, 'glassDark', { y: 0, z: -0.04, rx: Math.PI / 2, seg: 16 });
-          b.box(0.5, 0.36, 0.3, gran, { y: 0.78, z: 0.02 });
-        });
-      });
-    }
   });
   // lantern: balustraded base, eight paired columns before arched lights, entablature, ribbed
   // cupola, ball and finial (sized to the dome: it reads from the avenue)
-  const ly = y0 + RH - 0.05, LR = 2.3, LH = 3.4;
+  const ly = y0 + RH - 0.05, LR = 1.5, LH = 1.9;
   b.cyl(LR + 0.35, 1.1, gran, { y0: ly - 0.5, z: dz, seg: 24 });
   b.lathe([[LR + 0.45, ly + 0.6], [LR + 0.45, ly + 0.72], [LR + 0.3, ly + 0.8]], gran, { z: dz, seg: 24 });
   b.cyl(LR - 0.35, LH, gran, { y0: ly + 0.8, z: dz, seg: 16 });
   b.inTier('mid', () => {
     for (let i = 0; i < 8; i++) {
       const a = (i / 8) * Math.PI * 2, am = a + Math.PI / 8;
-      for (const d of [-0.2, 0.2]) b.cyl(0.13, LH, gran, { x: Math.sin(a + d / LR) * LR, y0: ly + 0.8, z: dz + Math.cos(a + d / LR) * LR, seg: 8 });
+      for (const d of [-0.14, 0.14]) b.cyl(0.1, LH, gran, { x: Math.sin(a + d / LR) * LR, y0: ly + 0.8, z: dz + Math.cos(a + d / LR) * LR, seg: 8 });
       b.at({ x: Math.sin(am) * (LR - 0.33), z: dz + Math.cos(am) * (LR - 0.33), ry: am }, () => {
-        b.pane(openingPath({ x: 0, y: ly + 1.05, w: 0.9, h: 2.5, arch: true }, true), 'glassDark', { z: 0.02 });
+        b.pane(openingPath({ x: 0, y: ly + 0.98, w: 0.6, h: 1.45, arch: true }, true), 'glassDark', { z: 0.02 });
       });
     }
   });
@@ -398,7 +393,7 @@ function dome(b, gran, dy, dz) {
   const cup = [];
   for (let i = 0; i <= 8; i++) {
     const t = (i / 8) * (Math.PI / 2);
-    cup.push([Math.max(0.22, (LR - 0.1) * Math.cos(t)), cy0 + 1.9 * Math.sin(t)]);
+    cup.push([Math.max(0.2, (LR - 0.1) * Math.cos(t)), cy0 + 1.15 * Math.sin(t)]);
   }
   b.lathe(cup, 'copper', { z: dz, seg: 24 });
   b.inTier('mid', () => {
@@ -407,9 +402,9 @@ function dome(b, gran, dy, dz) {
       const pts = cup.filter(([r]) => r > 0.3).map(([r, y]) => new THREE.Vector3(Math.sin(a) * (r + 0.04), y + 0.04, dz + Math.cos(a) * (r + 0.04)));
       b.tube(pts, 0.07, 'mfa_rib', { segments: 8, radial: 4 });
     }
-    b.lathe([[0.3, cy0 + 1.85], [0.36, cy0 + 2.1], [0.2, cy0 + 2.3]], 'mfa_rib', { z: dz, seg: 10 });
-    b.sphere(0.42, 'mfa_rib', { y: cy0 + 2.7, z: dz, seg: 12, rings: 8 });
-    b.cyl(0.07, 1.6, 'mfa_rib', { y0: cy0 + 3.05, z: dz, seg: 6, r2: 0.012 });
+    b.lathe([[0.26, cy0 + 1.1], [0.3, cy0 + 1.3], [0.16, cy0 + 1.45]], 'mfa_rib', { z: dz, seg: 10 });
+    b.sphere(0.3, 'mfa_rib', { y: cy0 + 1.72, z: dz, seg: 12, rings: 8 });
+    b.cyl(0.06, 1.0, 'mfa_rib', { y0: cy0 + 1.98, z: dz, seg: 6, r2: 0.012 });
   });
 }
 
@@ -462,11 +457,50 @@ function forecourt(b, gran) {
       b.sphere(0.32, i % 3 ? 'mfa_bloomA' : 'mfa_bloomB', { x: Math.sin(a) * rr, y: PY + 0.22, z: SZ + Math.cos(a) * rr, seg: 8, rings: 5, sy: 0.6, uv: 'box' });
     }
   });
-  b.at({ z: SZ }, () => {
-    const top = pedestal(b, 2.2, 1.4, 1.15, gran, 'mfa_bronze', { y0: PY + 0.1, back: true });
-    b.hip(2.5, 1.7, 0.32, gran, { y0: top, tint: 0xe4e1da });
-  });
+  b.at({ z: SZ }, () => memorialDie(b, gran, PY + 0.1));
+  b.aoShape('blob', 3.4, 2.8, { y: PY + 0.125, z: SZ, rx: -Math.PI / 2, k: 0.5 });
   b.solid(8.8, 1.2, 8.8, { y0: 0, z: SZ });
+}
+
+/** Granite memorial die on the forecourt axis (base at y0): a plinth and a moulded base, the die
+ * with a sunk, stone-framed panel on each long face holding a bronze tablet in a raised bronze
+ * frame, carved wreaths on the ends, a crown-moulded cornice and a low pyramidal cap. */
+function memorialDie(b, gran, y0) {
+  const W = 2.0, D = 1.3, H = 1.3;
+  let y = y0;
+  b.box(W + 1.0, 0.34, D + 1.0, gran, { y0: y, tint: 0xd4d1ca });
+  y += 0.34;
+  b.ring(W + 0.24, D + 0.24, [[0.18, 0], [0.18, 0.08], [0.1, 0.12], [0.12, 0.2], [0.04, 0.28], [0, 0.34]], gran, { y });
+  y += 0.34;
+  b.box(W, H, D, gran, { y0: y });
+  for (const s of [-1, 1]) {
+    b.at({ z: (s * D) / 2, ry: s > 0 ? 0 : Math.PI, y: y + H * 0.5 }, () => {
+      // bolection frame in stone round a sunk field, then the bronze tablet in its own rim
+      const fw = 1.56, fh = 0.86, t = 0.1;
+      for (const sy of [-1, 1]) b.box(fw, t, 0.07, gran, { y: (sy * (fh - t)) / 2, z: 0.035, tint: 0xf2f0ea });
+      for (const sx of [-1, 1]) b.box(t, fh - 2 * t, 0.07, gran, { x: (sx * (fw - t)) / 2, z: 0.035, tint: 0xf2f0ea });
+      b.aoStrip(fw - 2 * t, 0.18, { y: fh / 2 - t, z: 0.004, k: 0.45 });
+      b.box(1.16, 0.54, 0.035, 'mfa_bronze', { z: 0.018 });
+      for (const sy of [-1, 1]) b.box(1.2, 0.05, 0.055, 'mfa_bronze', { y: sy * 0.27, z: 0.028 });
+      for (const sx of [-1, 1]) b.box(0.05, 0.5, 0.055, 'mfa_bronze', { x: sx * 0.58, z: 0.028 });
+      b.quad(1.08, 0.46, 'mfa_plaque', { z: 0.037, tier: 'mid' });
+    });
+  }
+  // the ends: a plain sunk panel in a raised stone frame
+  for (const s of [-1, 1]) {
+    b.at({ x: (s * W) / 2, ry: (s * Math.PI) / 2, y: y + H * 0.5 }, () => {
+      const fw = 0.86, fh = 0.86, t = 0.09;
+      for (const sy of [-1, 1]) b.box(fw, t, 0.06, gran, { y: (sy * (fh - t)) / 2, z: 0.03, tint: 0xf2f0ea, tier: 'mid' });
+      for (const sx of [-1, 1]) b.box(t, fh - 2 * t, 0.06, gran, { x: (sx * (fw - t)) / 2, z: 0.03, tint: 0xf2f0ea, tier: 'mid' });
+      b.aoStrip(fw - 2 * t, 0.16, { y: fh / 2 - t, z: 0.004, k: 0.4 });
+    });
+  }
+  y += H;
+  b.ring(W, D, [[0, 0], [0.05, 0.06], [0.05, 0.12], [0.16, 0.24], [0.22, 0.3], [0.22, 0.4], [0.16, 0.44]], gran, { y, tint: 0xeceae4 });
+  b.aoStrip(W, 0.4, { y, z: D / 2 + 0.002, k: 0.5 });
+  y += 0.44;
+  b.hip(W + 0.32, D + 0.32, 0.34, gran, { y0: y, tint: 0xe4e1da });
+  b.box(0.36, 0.16, 0.36, gran, { y0: y + 0.28, tint: 0xe4e1da });
 }
 
 /** Moulded architrave round a round-headed upper window, a cornice on consoles over it and a

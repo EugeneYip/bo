@@ -292,6 +292,7 @@ uniform float uLmEmDay;
 uniform float uLmSat;
 uniform vec2 uLmCourse;
 uniform vec2 uLmSoil;
+uniform vec2 uLmSplash;
 uniform vec4 uLmPatina;
 float lmHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 float lmNoise(vec2 p) {
@@ -315,6 +316,7 @@ function patch(m, d, ctx) {
     uLmEmDay: { value: d.emDay ?? (d.win ? 0 : 1) },
     uLmSat: { value: d.sat ?? 1 },
     uLmSoil: { value: new THREE.Vector2(d.soilY ?? 0, d.soilH ?? 3.5) },
+    uLmSplash: { value: new THREE.Vector2(d.splash ?? 0, d.splashH ?? 0.6) },
     uLmPatina: { value: new THREE.Vector4(...new THREE.Color(d.patina?.color ?? 0x4f8a73).toArray(), d.patina?.amount ?? 0) },
     uLmCourse: { value: new THREE.Vector2(d.courses ?? (d.proc === 'ashlar' ? 16 : 0), d.courseVar ?? (d.proc === 'ashlar' ? 0.07 : 0)) },
     uLmMinW: { value: new THREE.Vector2(d.minPx ?? 0, d.baseR ?? 0) },
@@ -422,6 +424,16 @@ function patch(m, d, ctx) {
             // weathering gradient: splash-back and soot darken the lower storey, fading upward
             float rise = 1.0 - smoothstep(uLmSoil.x, uLmSoil.x + 3.0 * uLmSoil.y + 5.0, vLmW.y);
             diffuseColor.rgb *= 1.0 - uLmGrime * (0.75 * streak + 0.55 * soil * (0.6 + 0.4 * n2) + 0.32 * bl + 0.38 * rise * (0.7 + 0.3 * n1));
+            if (uLmSplash.x > 0.0) {
+              // splash-back: rain throws grit up the foot of the wall, a flecked band with a ragged top
+              // edge, darkest in a thin contact line where the stone meets the paving
+              float sy = vLmW.y - uLmSoil.x;
+              float fl = lmNoise(vec2(hz * 6.0, vLmW.y * 9.0)) * 0.6 + lmNoise(vec2(hz * 19.0 + 4.0, vLmW.y * 27.0)) * 0.4;
+              float band = 1.0 - smoothstep(0.0, uLmSplash.y * (0.7 + 0.6 * lmNoise(vec2(hz * 0.9, 1.7))), sy);
+              float edge = 1.0 - smoothstep(0.0, 0.09, sy);
+              float sk = uLmSplash.x * (0.62 * band * (0.45 + 0.55 * fl) + 0.3 * edge);
+              diffuseColor.rgb *= (1.0 - sk) * mix(vec3(1.0), vec3(1.0, 0.95, 0.86), min(1.0, sk * 1.5));
+            }
             #ifdef LM_STONE
             // stone: warm-grey soiling in the joints' lee, a little hue so it is dirt, not shadow
             diffuseColor.rgb *= mix(vec3(1.0), vec3(1.0, 0.97, 0.9), uLmGrime * (0.6 * rise + 0.5 * streak));
