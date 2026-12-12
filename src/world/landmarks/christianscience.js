@@ -9,7 +9,7 @@ import { stainedMaterial, windowMaterials } from './glass.js';
 export default function build(b) {
   const L = b.lib;
   // the extension's walling: the shared smooth Indiana-limestone ashlar (fine joints, long blocks)
-  const lime = L.define('cs_lime', { proc: 'stone', stone: 'neu', scale: 4.8, color: 0xf2ede3, rough: 0.86, grime: 0.36, soilH: 3, macro: 0.14, blockVar: 0.05, blockHue: 0.012, flood: { color: 0xfff2dc, intensity: 0.9, y0: 0, y1: 36, top: 0.4 } });
+  const lime = L.define('cs_lime', { proc: 'stone', stone: 'neu', scale: 4.8, color: 0xf2ede3, rough: 0.86, grime: 0.36, soilH: 3, splash: 0.55, splashH: 1.0, macro: 0.14, blockVar: 0.05, blockHue: 0.012, flood: { color: 0xfff2dc, intensity: 0.9, y0: 0, y1: 36, top: 0.4 } });
   // the dome is coursed Indiana limestone (the shared smooth-ashlar walling: long blocks, fine
   // joints, per-block tone), streaked under the lantern; no soiling band at its foot, so it runs
   // clean into the drum cornice
@@ -74,7 +74,17 @@ export default function build(b) {
   b.cyl(14.2, 1.2, lime, { x: EX, y0: 39, z: EZ, seg: 40 });
   // blocking course and a sloped wash carry the drum cornice up into the dome's springing
   b.lathe([[14.2, 40.2], [14.32, 40.3], [14.32, 40.5], [13.95, 40.62], [13.62, 40.75]], lime, { x: EX, z: EZ, seg: 48 });
-  b.lathe(domeProfile(13.6, 15.5, 16, 2.2), domeM, { x: EX, y: 40.7, z: EZ, seg: 48 });
+  // the shell: courses diminish toward the crown (each about 0.55 of the springing course's height
+  // at the top) and sixteen low stone ribs rise over the drum's columns to the lantern
+  const prof = domeProfile(13.6, 15.5, 24, 2.2);
+  taperCourses(b.lathe(prof, domeM, { x: EX, y: 40.7, z: EZ, seg: 48 }), 0.45);
+  b.inTier('mid', () => {
+    for (let k = 0; k < 16; k++) {
+      const a = (k / 16) * Math.PI * 2;
+      const pts = prof.filter(([r]) => r > 2.5).map(([r, y]) => new THREE.Vector3(EX + Math.sin(a) * (r + 0.02), 40.7 + y + 0.02, EZ + Math.cos(a) * (r + 0.02)));
+      b.tube(pts, 0.2, domeM, { segments: 24, radial: 5, tint: 0xf7f4ee });
+    }
+  });
   // lantern: a colonnaded drum of arched lights, cornice, small dome, gilded ball and finial
   const ly = 40.7 + 15.2;
   b.cyl(3.4, 1.0, lime, { x: EX, y0: ly - 0.4, z: EZ, seg: 24 });
@@ -191,6 +201,22 @@ export default function build(b) {
   b.box(96.4, 0.06, 13.4, 'water', { y0: 0.42, z: 22 });
   b.solid(98, 0.5, 15, { z: 22 });
   return { lod: { near: 130, mid: 900, cull: 3500 } };
+}
+
+/** Remap a lathe's v (arc length up the profile) so its courses shrink toward the top: course height
+ * falls linearly from 1 at the springing to 1 - k at the crown. */
+function taperCourses(g, k) {
+  const uv = g.attributes.uv;
+  let v0 = Infinity, v1 = -Infinity;
+  for (let i = 0; i < uv.count; i++) {
+    v0 = Math.min(v0, uv.getY(i));
+    v1 = Math.max(v1, uv.getY(i));
+  }
+  const span = v1 - v0 || 1;
+  for (let i = 0; i < uv.count; i++) {
+    const t = (uv.getY(i) - v0) / span;
+    uv.setY(i, v0 + (span * -Math.log(1 - k * t)) / k);
+  }
 }
 
 function roseShape(r) {

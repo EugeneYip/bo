@@ -10,6 +10,48 @@ export function pointInPoly(x, z, poly) {
   return inside;
 }
 
+/**
+ * [perf] pointInPoly() for a large static polygon (the Charles is 377 points, tested ~10^6 times at
+ * load): its edges are bucketed by z once, and a query runs the same crossing test on the edges whose
+ * z-span can hold it. An edge only counts when min(zi, zj) <= z < max(zi, zj), and every such edge
+ * is in z's bucket, so the answer is the same as pointInPoly(). The polygon must not change after.
+ */
+export function polyEdgeIndex(poly, nb = Math.max(1, Math.min(256, poly.length >> 2))) {
+  const n = poly.length;
+  let z0 = Infinity, z1 = -Infinity;
+  for (const p of poly) {
+    if (p.z < z0) z0 = p.z;
+    if (p.z > z1) z1 = p.z;
+  }
+  const inv = nb / (z1 - z0 || 1);
+  const bin = (z) => Math.min(nb - 1, Math.max(0, Math.floor((z - z0) * inv)));
+  const start = new Int32Array(nb + 1);
+  for (let i = 0, j = n - 1; i < n; j = i++) {
+    const zi = poly[i].z, zj = poly[j].z;
+    for (let k = bin(Math.min(zi, zj)), k1 = bin(Math.max(zi, zj)); k <= k1; k++) start[k + 1]++;
+  }
+  for (let k = 0; k < nb; k++) start[k + 1] += start[k];
+  const edges = new Int32Array(start[nb]), fill = start.slice(0, nb);
+  for (let i = 0, j = n - 1; i < n; j = i++) {
+    const zi = poly[i].z, zj = poly[j].z;
+    for (let k = bin(Math.min(zi, zj)), k1 = bin(Math.max(zi, zj)); k <= k1; k++) edges[fill[k]++] = i;
+  }
+  return { poly, z0, z1, bin, start, edges };
+}
+
+/** pointInPoly(x, z, ix.poly) through a polyEdgeIndex(). */
+export function pointInPolyIndexed(x, z, ix) {
+  if (!(z >= ix.z0 && z < ix.z1)) return false; // no edge spans z
+  const poly = ix.poly, n = poly.length, edges = ix.edges, k = ix.bin(z);
+  let inside = false;
+  for (let e = ix.start[k], e1 = ix.start[k + 1]; e < e1; e++) {
+    const i = edges[e], j = i === 0 ? n - 1 : i - 1;
+    const xi = poly[i].x, zi = poly[i].z, xj = poly[j].x, zj = poly[j].z;
+    if (zi > z !== zj > z && x < ((xj - xi) * (z - zi)) / (zj - zi) + xi) inside = !inside;
+  }
+  return inside;
+}
+
 /** Signed area (shoelace) in x/z. Negative = clockwise when viewed from above with north up (face-right traversal of roads.js). */
 export function polyArea(poly) {
   let a = 0;
