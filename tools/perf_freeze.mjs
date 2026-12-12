@@ -1,9 +1,9 @@
 #!/usr/bin/env node
 // Freeze hunt: a profiler-free real-time drive with a per-frame phase ring (src/core/perf/framering.js).
-// No CPU profiler, no allocation sampler, no tracing: nothing that perturbs the frame it is measuring.
+// No CPU profiler, no allocation sampler, no tracing by default: nothing that perturbs the frame it measures.
 //
 //   node tools/perf_freeze.mjs --url http://127.0.0.1:5871/ [--route city|west] [--secs 600]
-//                              [--out .shots/freeze] [--draw] [--quality high]
+//                              [--out .shots/freeze] [--draw] [--quality high] [--alloc]
 //
 //   city  Back Bay -> Mass Ave -> Harvard Bridge -> Cambridge -> Longfellow -> Government Center -> North End
 //   west  Allston (Union Square) -> Cambridge St -> North Harvard St -> Anderson Bridge -> Harvard Square
@@ -23,6 +23,12 @@
 // their phase breakdown and the outside-the-page evidence for each.
 // By default draw calls are no-ops (as tools/perf_play.mjs): SwiftShader rasterisation on this
 // shared CPU-only machine would bury the main-thread work. --draw renders for real.
+//
+// --alloc (a separate diagnostic run: the sampler perturbs the timings it would measure): V8's
+// sampling heap profiler over the drive, counting short-lived objects too (collected by scavenges
+// and major GCs), so the bytes are the allocation churn that drives GC pauses. Writes alloc.txt:
+// MB allocated per second of driving by function (source-mapped through the served .map files),
+// with the two callers above each site.
 import { createRequire } from 'node:module';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -419,6 +425,12 @@ async function session() {
     window.__freeze.ring.mark('drive');
     window.__freeze.drive(p);
   }, route);
+  let cdp = null;
+  if (args.alloc) {
+    cdp = await page.context().newCDPSession(page);
+    await cdp.send('HeapProfiler.enable');
+    await cdp.send('HeapProfiler.startSampling', { samplingInterval: 16384, includeObjectsCollectedByMajorGC: true, includeObjectsCollectedByMinorGC: true });
+  }
   const tDrive = Date.now();
   let leg = 0, resets = 0;
   while ((Date.now() - tDrive) / 1000 < SECS) {
@@ -433,6 +445,12 @@ async function session() {
       }, leg % 2 ? route.slice().reverse() : route);
     }
   }
+  let alloc = null;
+  if (cdp) {
+    const { profile } = await cdp.send('HeapProfiler.getSamplingProfile');
+    await cdp.send('HeapProfiler.stopSampling');
+    alloc = { profile, secs: (Date.now() - tDrive) / 1000 };
+  }
   await page.evaluate(() => window.__freeze.stop());
   await drain();
   clearInterval(sampler);
@@ -440,7 +458,66 @@ async function session() {
   await browser.close();
   release();
 
+  if (alloc) await writeAlloc(alloc, url);
   return { fields, rows, slow, longtasks, marks, glEv, where, S, pageOrigin, url, routeM, loadMs, resets, leg, pageErrors, consoleErrors, gameErrors };
+}
+
+/** --alloc: allocation churn by source function (self bytes, MB per second of driving). */
+async function writeAlloc({ profile, secs }, base) {
+  const { SourceMapConsumer } = require('source-map-js');
+  const maps = new Map();
+  const mapFor = async (u) => {
+    if (!u || !u.startsWith('http')) return null;
+    if (!maps.has(u)) {
+      maps.set(u, null);
+      try {
+        const r = await fetch(u + '.map');
+        if (r.ok) maps.set(u, new SourceMapConsumer(await r.json()));
+      } catch {
+        /* no map: minified names */
+      }
+    }
+    return maps.get(u);
+  };
+  const names = new Map();
+  const name = async (cf) => {
+    const k = `${cf.functionName}|${cf.url}|${cf.lineNumber}|${cf.columnNumber}`;
+    if (names.has(k)) return names.get(k);
+    let fn = cf.functionName || '(anon)', where = cf.url ? cf.url.split('/').pop() + ':' + (cf.lineNumber + 1) : '(native)';
+    const c = await mapFor(cf.url);
+    if (c) {
+      const o = c.originalPositionFor({ line: cf.lineNumber + 1, column: Math.max(0, cf.columnNumber) });
+      if (o && o.source) {
+        where = o.source.replace(/^.*?(node_modules\/|src\/)/, '$1') + ':' + o.line;
+        if (o.name && fn.length <= 2) fn = o.name;
+      }
+    }
+    const v = `${fn} ${where}`;
+    names.set(k, v);
+    return v;
+  };
+  const self = new Map();
+  const walk = async (n, chain) => {
+    const me = await name(n.callFrame);
+    const ch = [me, ...chain].slice(0, 3);
+    if (n.selfSize) {
+      const e = self.get(me) || { bytes: 0, callers: new Map() };
+      e.bytes += n.selfSize;
+      const ck = ch.slice(1).join(' < ');
+      e.callers.set(ck, (e.callers.get(ck) || 0) + n.selfSize);
+      self.set(me, e);
+    }
+    for (const c of n.children || []) await walk(c, ch);
+  };
+  await walk(profile.head, []);
+  const total = [...self.values()].reduce((a, e) => a + e.bytes, 0);
+  const lines = [`allocation churn while driving (${secs.toFixed(0)} s, ${base}): ${(total / 1048576 / secs).toFixed(2)} MB/s sampled (short-lived objects included)`];
+  for (const [k, e] of [...self].sort((a, b) => b[1].bytes - a[1].bytes).slice(0, 45)) {
+    const top = [...e.callers].sort((a, b) => b[1] - a[1])[0];
+    lines.push(`  ${(e.bytes / 1048576 / secs).toFixed(3).padStart(7)} MB/s ${((e.bytes / total) * 100).toFixed(1).padStart(5)}%  ${k}${top && top[0] ? `   < ${top[0]}` : ''}`);
+  }
+  fs.writeFileSync(path.join(out, 'alloc.txt'), lines.join('\n') + '\n');
+  console.log(lines.slice(0, 25).join('\n'));
 }
 
 // --analyze <dir>: redo the analysis of a saved run (frames.json) with this version of the tool
