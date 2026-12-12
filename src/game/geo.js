@@ -1,7 +1,7 @@
 // Gameplay geometry helpers built on the static map data (world/mapdata.js). Pure functions,
 // cheap enough to call a few times per second (brute force over ~250 road segments).
 import { ROADS, ROAD_TYPES, PARKS, WATER, DISTRICTS, LANDMARKS, POIS } from '../world/mapdata.js';
-import { pointInPoly, distToSegment } from '../world/geom.js';
+import { pointInPoly, distToSegment, polyEdgeIndex, pointInPolyIndexed } from '../world/geom.js';
 
 const SEGS = [];
 for (const r of ROADS) {
@@ -36,8 +36,10 @@ export function inPlaza(x, z) {
   for (const p of PARKS) if (p.kind === 'plaza' && pointInPoly(x, z, p.poly)) return p;
   return null;
 }
+let waterIx = null; // [perf] edges bucketed by z (pointInPolyIndexed: the same answer as pointInPoly)
 export function inWater(x, z) {
-  for (const w of WATER) if (pointInPoly(x, z, w.poly)) return w;
+  waterIx ||= WATER.map((w) => polyEdgeIndex(w.poly));
+  for (let i = 0; i < WATER.length; i++) if (pointInPolyIndexed(x, z, waterIx[i])) return WATER[i];
   return null;
 }
 export function districtAt(x, z) {
@@ -148,6 +150,36 @@ export function polylineLength(pts) {
   let L = 0;
   for (let i = 1; i < pts.length; i++) L += Math.hypot(pts[i].x - pts[i - 1].x, pts[i].z - pts[i - 1].z);
   return L;
+}
+
+/** roadClearance(x, z) < T, without the full scan: a segment can only come closer than T when the
+ *  point is inside its box (grown by 40 m, and T + half <= 40 here), so only the segments whose box
+ *  covers the point's 64 m grid cell are tested. The same answer as roadClearance(x, z) < T. */
+let segGrid = null;
+const GRID = 64;
+function buildSegGrid() {
+  const cells = new Map();
+  let maxHalf = 0;
+  for (const s of SEGS) {
+    if (s.bridge) continue;
+    maxHalf = Math.max(maxHalf, s.half);
+    for (let i = Math.floor(s.minX / GRID), i1 = Math.floor(s.maxX / GRID); i <= i1; i++) {
+      for (let k = Math.floor(s.minZ / GRID), k1 = Math.floor(s.maxZ / GRID); k <= k1; k++) {
+        const key = i * 65536 + k;
+        let c = cells.get(key);
+        if (!c) cells.set(key, (c = []));
+        c.push(s);
+      }
+    }
+  }
+  return { cells, maxHalf };
+}
+export function roadClearanceBelow(x, z, T) {
+  segGrid ||= buildSegGrid();
+  if (!(T + segGrid.maxHalf <= 40)) return roadClearance(x, z) < T;
+  const c = segGrid.cells.get(Math.floor(x / GRID) * 65536 + Math.floor(z / GRID));
+  if (c) for (const s of c) if (!(x < s.minX || x > s.maxX || z < s.minZ || z > s.maxZ) && distToSegment(x, z, s.ax, s.az, s.bx, s.bz).d - s.half < T) return true;
+  return false;
 }
 
 /** Clearance (m) from (x,z) to the nearest carriageway edge (negative = inside a road). */

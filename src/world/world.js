@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { ROADS, ROAD_TYPES, DISTRICTS, PARKS, WATER, LANDMARKS, LANDMARK_SITES, FREEDOM_TRAIL, RAMPS, WORLD_BOUNDS } from './mapdata.js';
-import { pointInPoly, polyBounds, closestOnPolylineInto } from './geom.js';
+import { pointInPoly, polyBounds, closestOnPolylineInto, polyEdgeIndex, pointInPolyIndexed } from './geom.js';
 import { addStaticBox, addStaticTrimesh } from '../core/physics.js';
 import { buildRoadGraph, computeJunctions, assignSignals, buildLanes, signalState } from './roads.js';
 import { buildBlocks, districtOf, footprintRect } from './blocks.js';
@@ -53,7 +53,8 @@ export async function buildWorld(ctx, onProgress = () => {}) {
   const t0 = performance.now();
   const { scene } = ctx.engine;
   const q = ctx.quality.settings;
-  const isWater = (x, z) => WATER.some((w) => pointInPoly(x, z, w.poly));
+  const waterIx = WATER.map((w) => polyEdgeIndex(w.poly)); // [perf] same answers as pointInPoly, edges bucketed by z
+  const isWater = (x, z) => waterIx.some((ix) => pointInPolyIndexed(x, z, ix));
 
   // --- graph + blocks ---
   const g = buildRoadGraph(ROADS, ROAD_TYPES);

@@ -47,7 +47,7 @@ export default function build(b) {
   };
   const brick = L.define('neu_brick', { pbr: 'brick_4', arm: true, scale: 1.12, rgb: [1.0, 1.0, 1.0], normalScale: 1.1, grime: 0.22, macro: 0.2, far: { px: [18, 56], flat: 0.65 }, ...brickGrade });
   L.define('neu_brickDark', { pbr: 'brick_4', arm: true, scale: 1.12, rgb: [0.72, 0.7, 0.7], normalScale: 1.1, grime: 0.2, macro: 0.16, far: { px: [18, 56], flat: 0.65 }, ...brickGrade });
-  const lime = L.define('neu_lime', { proc: 'stone', stone: 'neu', scale: 4.8, color: 0xffffff, rough: 0.9, grime: 0.14, soilY: 0, soilH: 2.5, macro: 0.04, blockVar: 0.035, blockHue: 0.012, flood });
+  const lime = L.define('neu_lime', { proc: 'stone', stone: 'neu', scale: 4.8, color: 0xffffff, rough: 0.9, grime: 0.14, soilY: 0, soilH: 2.5, splash: 0.5, splashH: 0.9, macro: 0.04, blockVar: 0.035, blockHue: 0.012, flood });
   // brick pavers: a fine pattern, so the few degrees between the facade and the avenue never read as skewed seams
   L.define('neu_pave', { pbr: 'short_bricks_floor', scale: 2.2, color: 0xc9a48c, rough: 0.9, macro: 0.18, grime: 0.1 });
   L.define('neu_hedge', { pbr: 'leafy_grass', scale: 1.4, color: 0x6f8a5c, rough: 0.95, macro: 0.3 });
