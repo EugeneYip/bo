@@ -3,7 +3,7 @@
 // Every capture, test and profiling tool launches its own headless Chromium, which needs about
 // 2.3 GB with SwiftShader. Many agents share one 16 GB machine with no swap, so unbounded launches
 // crash it ("Target crashed" / OOM). acquireBrowserSlot() blocks until one of WFB_MAX_BROWSERS
-// slots (default 3) is free AND MemAvailable is above WFB_MIN_FREE_MB (default 2600). A slot is
+// slots (default 3) is free AND MemAvailable is above WFB_MIN_FREE_MB (default 3300; phase 2 made each browser heavier). A slot is
 // an atomic mkdir under the OS temp dir, shared by every worktree. Slots held by dead processes
 // are reclaimed automatically, and a slot is released on exit, SIGINT and SIGTERM.
 //
@@ -96,7 +96,7 @@ function tryTake(i, label) {
 
 export async function acquireBrowserSlot({ label = path.basename(process.argv[1] || 'tool'), max, minFreeMB, timeoutMs = 45 * 60000 } = {}) {
   max = max ?? (+process.env.WFB_MAX_BROWSERS || 3);
-  minFreeMB = minFreeMB ?? (+process.env.WFB_MIN_FREE_MB || 2600);
+  minFreeMB = minFreeMB ?? (+process.env.WFB_MIN_FREE_MB || 3300);
   if (process.env.WFB_NO_SLOTS) return () => {};
   fs.mkdirSync(QDIR, { recursive: true });
   const t0 = Date.now();
