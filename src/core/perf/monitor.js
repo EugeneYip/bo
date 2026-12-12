@@ -56,6 +56,18 @@ export class FrameMonitor {
     return { n, mean: sum / n, trimmed: tsum / keep, p50: at(0.5), p90: at(0.9), p99: at(0.99), max: s[n - 1] };
   }
 
+  /** Fraction of the last `count` samples above `ms` (no sort, no allocation). */
+  over(count, src, ms) {
+    const buf = src === 'cpu' ? this.cpuMs : this.dt;
+    const filled = src === 'cpu' ? this.cn : this.n;
+    const head = src === 'cpu' ? this.ci : this.i;
+    const n = Math.min(count, filled);
+    if (!n) return 0;
+    let k = 0;
+    for (let j = 0; j < n; j++) if (buf[(head - 1 - j + N * 2) % N] > ms) k++;
+    return k / n;
+  }
+
   reset() {
     this.n = 0;
     this.cn = 0;
