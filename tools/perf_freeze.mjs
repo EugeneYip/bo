@@ -455,11 +455,12 @@ async function session() {
   await drain();
   clearInterval(sampler);
   const gameErrors = await page.evaluate(() => (window.__game.errors || []).slice(0, 20));
+  const adaptiveLog = await page.evaluate(() => window.__game.ctx.perf?.adaptive?.stats?.log || []).catch(() => []);
   await browser.close();
   release();
 
   if (alloc) await writeAlloc(alloc, url);
-  return { fields, rows, slow, longtasks, marks, glEv, where, S, pageOrigin, url, routeM, loadMs, resets, leg, pageErrors, consoleErrors, gameErrors };
+  return { fields, rows, slow, longtasks, marks, glEv, where, S, pageOrigin, url, routeM, loadMs, resets, leg, pageErrors, consoleErrors, gameErrors, adaptiveLog };
 }
 
 /** --alloc: allocation churn by source function (self bytes, MB per second of driving). */
@@ -525,7 +526,7 @@ const D = args.analyze
   ? { pageErrors: [], consoleErrors: [], gameErrors: [], url: '(saved run)', routeM: 0, loadMs: 0, resets: 0, leg: 0, ...JSON.parse(fs.readFileSync(path.join(path.resolve(args.analyze), 'frames.json'), 'utf8')) }
   : await session();
 if (args.analyze) D.S = D.sampler;
-const { fields, rows, slow, longtasks, marks, glEv, where, S, pageOrigin, url, routeM, loadMs, resets, leg, pageErrors, consoleErrors, gameErrors } = D;
+const { fields, rows, slow, longtasks, marks, glEv, where, S, pageOrigin, url, routeM, loadMs, resets, leg, pageErrors, consoleErrors, gameErrors, adaptiveLog = [] } = D;
 const outDir = args.analyze ? path.resolve(args.analyze) : out;
 
 // ------------------------------------------------------------------ analysis
@@ -644,6 +645,25 @@ const gpuHeavy = steadyRows
   .map((r) => ({ at: r1((r[fi.t] - (rows[0]?.[fi.t] || 0)) / 1000), tris: r[fi.tris], calls: r[fi.calls], shadow: r[fi.shadow], render: r[fi.render], tick: r[fi.tick], dt: r[fi.dt] }));
 const gpuHeavyCount = steadyRows.filter((r) => r[fi.tris] > medTris * 1.6).length;
 const phaseMeans = Object.fromEntries(['tick', 'physics', 'input', 'traffic', 'peds', 'stream', 'env', 'other', 'shadow', 'render', 'steps'].map((k) => [k, r1((steadyRows.reduce((s, r) => s + r[fi[k]], 0) / (steadyRows.length || 1)) * 100) / 100]));
+// GC hints from the JS heap series while driving: growth between drops is allocation; a drop of
+// 5-60 MB is a scavenge (the young generation grows to ~2 x 32 MB), a bigger one a major GC (with
+// the tick of the frame it landed in)
+const gc = (() => {
+  const tDrive = marks.find((m) => m[1] === 'drive')?.[0] ?? rows[0]?.[fi.t] ?? 0;
+  let grow = 0, scav = 0, t1 = tDrive;
+  const majors = [];
+  for (let i = 1; i < rows.length; i++) {
+    if (rows[i][fi.t] < tDrive) continue;
+    t1 = rows[i][fi.t];
+    const dh = rows[i][fi.heapMB] - rows[i - 1][fi.heapMB];
+    if (dh > 0) grow += dh;
+    else if (dh < -60) majors.push({ at: r1((rows[i][fi.t] - (rows[0]?.[fi.t] || 0)) / 1000), MB: r1(-dh), tick: rows[i][fi.tick], next: rows[i + 1]?.[fi.dt] ?? 0 });
+    else if (dh < -5) scav++;
+  }
+  const secs = Math.max(1, (t1 - tDrive) / 1000);
+  const heaps = rows.filter((r) => r[fi.t] >= tDrive).map((r) => r[fi.heapMB]);
+  return { allocMBs: r1(grow / secs), scavenges: scav, majors, heapMin: Math.round(Math.min(...heaps)), heapMax: Math.round(Math.max(...heaps)) };
+})();
 const report = {
   url, route: ROUTE, routeM: Math.round(routeM), secs: SECS, nodraw: NODRAW, loadMs, resets, legs: leg + 1,
   frames: { all: stats(dts), steady: stats(sdts) },
@@ -651,10 +671,11 @@ const report = {
   hist: { all: hist(dts), steady: hist(sdts) },
   phaseMeans, machine, worst, gpu: { medTris, medCalls, heavyCount: gpuHeavyCount, heavy: gpuHeavy }, over50, marks: marks.map((m) => [r1((m[0] - (rows[0]?.[fi.t] || 0)) / 1000), m[1]]),
   longtasks: { n: longtasks.length, over100: longtasks.filter((l) => l[1] > 100).length },
+  gc, adaptiveLog,
   pageErrors, consoleErrors: consoleErrors.slice(0, 20), gameErrors,
 };
 fs.writeFileSync(path.join(outDir, 'freeze.json'), JSON.stringify(report, null, 1));
-if (!args.analyze) fs.writeFileSync(path.join(out, 'frames.json'), JSON.stringify({ fields, rows, slow, longtasks, marks, glEv, where, sampler: S, pageOrigin, url, routeM, loadMs, resets, leg }));
+if (!args.analyze) fs.writeFileSync(path.join(out, 'frames.json'), JSON.stringify({ fields, rows, slow, longtasks, marks, glEv, where, sampler: S, pageOrigin, url, routeM, loadMs, resets, leg, adaptiveLog }));
 
 const L = [];
 L.push(`freeze soak ${new Date().toISOString()}  ${url}  route ${ROUTE} (${report.routeM} m, ${report.legs} legs, ${resets} unsticks)  ${SECS} s  ${NODRAW ? 'nodraw' : 'draw'}`);
@@ -668,6 +689,8 @@ L.push(`phase means (steady, ms): ${Object.entries(phaseMeans).map(([k, v]) => `
 L.push(`machine: renderer main thread on CPU ${machine.rendererCpuShare}% of wall, waiting on the run queue ${machine.rendererRunQueueShare}%; PSI cpu some ${machine.psiCpuSomeShare}%, memory some ${machine.psiMemSomeShare}%; sampler max gap ${machine.sampleGapMaxMs} ms`);
 L.push(`triangles per frame (all passes) median ${(medTris / 1e6).toFixed(2)} M, draw calls ${medCalls}; frames over 1.6x the median: ${gpuHeavyCount}${gpuHeavy.length ? ' (top: ' + gpuHeavy.slice(0, 5).map((g) => `${g.at}s ${(g.tris / 1e6).toFixed(2)}M/${g.calls}`).join(', ') + ')' : ''}`);
 L.push(`long tasks: ${report.longtasks.n} (>100 ms: ${report.longtasks.over100}); errors: page ${pageErrors.length}, game ${gameErrors.length}`);
+L.push(`GC (JS heap while driving): ~${gc.allocMBs} MB/s allocated, heap ${gc.heapMin}-${gc.heapMax} MB, ${gc.scavenges} scavenge-size drops, ${gc.majors.length} major (>60 MB)${gc.majors.length ? ': ' + gc.majors.map((m) => `${m.at}s -${m.MB} MB tick ${m.tick}`).join(', ') : ''}`);
+L.push(`adaptive resolution changes: ${adaptiveLog.length ? adaptiveLog.map((e) => JSON.stringify(e)).join(' ') : 'none'}`);
 L.push('10 worst frame intervals, each with the frame that ran before it (phases ms) and the main thread / machine over the interval:');
 for (const w of worst) {
   L.push(`  ${String(w.at).padStart(6)}s interval ${w.dt}: frame before it late ${w.late} tick ${w.tick} steps ${w.steps}, then gap ${w.gap} ${w.steady ? '' : '[transition] '}@(${w.where?.x},${w.where?.z}) ${w.where?.speed} m/s`);
