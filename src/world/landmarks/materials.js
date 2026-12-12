@@ -329,7 +329,7 @@ function patch(m, d, ctx) {
     // far field: once a texel run shrinks below a pixel the map's mip average takes over (mortar and
     // brick blend to tan); steer the albedo to the material's true far-off tone instead and relax
     // the normal map so the wall stops speckling
-    uniforms.uLmFarCol = { value: new THREE.Color(d.far.color) };
+    uniforms.uLmFarCol = { value: new THREE.Color(d.far.color ?? 0xffffff) };
     uniforms.uLmFarPx = { value: new THREE.Vector3(d.far.px?.[0] ?? 20, d.far.px?.[1] ?? 64, d.far.flat ?? 0.6) };
     uniforms.uLmFarTex = { get value() { return m.map?.image?.width ?? 1024; } };
   }
@@ -363,7 +363,7 @@ function patch(m, d, ctx) {
     );
     const stoneHead = m.userData.lmStone ? '#define LM_STONE\nuniform sampler2D uLmIdMap;\nuniform vec3 uLmBlock;\n' : '';
     const skyHead = d.skyGlass ? 'uniform samplerCube uLmSkyRefl;\nuniform float uLmSkyF0;\n' : '';
-    const farHead = d.far ? '#define LM_FAR\nuniform vec3 uLmFarCol;\nuniform vec3 uLmFarPx;\nuniform float uLmFarTex;\n' : '';
+    const farHead = d.far ? (d.far.color != null ? '#define LM_FAR_COL\n' : '') + '#define LM_FAR\nuniform vec3 uLmFarCol;\nuniform vec3 uLmFarPx;\nuniform float uLmFarTex;\n' : '';
     shader.fragmentShader = stoneHead + skyHead + farHead + (d.fragHead || '') + FRAG_HEAD + shader.fragmentShader
       .replace(
         '#include <color_fragment>',
@@ -403,8 +403,10 @@ function patch(m, d, ctx) {
           {
             vec2 fdd = max(abs(dFdx(vMapUv)), abs(dFdy(vMapUv))) * uLmFarTex;
             lmFarK = smoothstep(uLmFarPx.x, uLmFarPx.y, max(fdd.x, fdd.y));
+            #ifdef LM_FAR_COL
             vec3 avg = textureLod(map, vMapUv, 16.0).rgb * diffuse;
             diffuseColor.rgb *= mix(vec3(1.0), uLmFarCol / max(avg, vec3(0.004)), lmFarK);
+            #endif
           }
           #endif
           diffuseColor.rgb = mix(vec3(dot(diffuseColor.rgb, vec3(0.299, 0.587, 0.114))), diffuseColor.rgb, uLmSat);
@@ -465,5 +467,5 @@ function patch(m, d, ctx) {
     if (d.onShader) d.onShader(shader);
     if (d.skyGlass) shader.fragmentShader = shader.fragmentShader.replace('#include <opaque_fragment>', `${SKY_GLASS_FRAG}\n#include <opaque_fragment>`);
   };
-  m.customProgramCacheKey = () => (d.minPx ? 'lm-v2-cable' : 'lm-v2') + (m.userData.lmStone ? '-stone' : '') + (d.shaderKey ? `-${d.shaderKey}` : '') + (d.skyGlass ? '-sky' : '') + (d.far ? '-far' : '');
+  m.customProgramCacheKey = () => (d.minPx ? 'lm-v2-cable' : 'lm-v2') + (m.userData.lmStone ? '-stone' : '') + (d.shaderKey ? `-${d.shaderKey}` : '') + (d.skyGlass ? '-sky' : '') + (d.far ? (d.far.color != null ? '-farc' : '-far') : '');
 }

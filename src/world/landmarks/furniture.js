@@ -36,22 +36,17 @@ export function hedge(b, x, y0, z, w, h, d, o = {}) {
   sh.quadraticCurveTo(-hw * 1.02, h * 0.4, -hw * 0.92, 0);
   const frame = alongX ? { x: x + len / 2, y: y0, z, ry: Math.PI / 2 } : { x, y: y0, z: z + len / 2 };
   b.at(frame, () => b.extrude(sh, len, 'lm_shrub', { tier, curveSegments: 4, tint: 0xc4c4c4 }));
-  // leaf clumps: small, squat and mostly sunk, so they only break the sheared surface
+  // leaf clumps on the top only: small, squat and sunk so no more than ~4 cm ever stands proud of
+  // the sheared surface (kept off the rounded shoulders), shaded a shade darker than the body and
+  // smooth enough that no facet or outline reads; the sides keep the clipped leaf texture alone
   const P = (l, c, y) => (alongX ? { x: x + l, y, z: z + c } : { x: x + c, y, z: z + l });
+  const flat = hw - rc;
   const nTop = Math.round(len * wid * 0.9);
   for (let i = 0; i < nTop; i++) {
-    const r = 0.2 + b.rand() * 0.16;
-    const l = (b.rand() - 0.5) * (len - 0.4), c = (b.rand() - 0.5) * (wid - 0.5);
-    b.sphere(r, 'lm_shrub', { ...P(l, c, y0 + h - r * 0.42), sy: 0.55, seg: 8, rings: 5, uv: 'box', tier });
-  }
-  const nSide = Math.round(len * 1.1);
-  for (const sd of [-1, 1]) {
-    for (let i = 0; i < nSide; i++) {
-      const r = 0.18 + b.rand() * 0.14;
-      const l = (b.rand() - 0.5) * (len - 0.4);
-      const yy = y0 + h * (0.3 + b.rand() * 0.5);
-      b.sphere(r, 'lm_shrub', { ...P(l, sd * (hw - r * 0.45), yy), [alongX ? 'sz' : 'sx']: 0.5, seg: 8, rings: 5, uv: 'box', tier, tint: 0xd8d8d8 });
-    }
+    const r = Math.min(0.12 + b.rand() * 0.1, Math.max(0.08, flat));
+    const l = (b.rand() - 0.5) * (len - 2 * r - 0.3), c = (b.rand() - 0.5) * 2 * Math.max(0, flat - r);
+    const sy = 0.55;
+    b.sphere(r, 'lm_shrub', { ...P(l, c, y0 + h + 0.035 - r * sy), sy, seg: 12, rings: 7, uv: 'box', tier, tint: 0xbababa });
   }
 }
 

@@ -227,10 +227,11 @@ function pavilion(b, gran) {
     const zc = ZF + 5.1 + (nSteps * run) / 2, ze = ZF + 5.1 + nSteps * run;
     b.box(1.6, POD + 0.5, nSteps * run + 0.6, gran, { x: s * 11.8, y0: 0, z: zc }); // cheek walls
     b.box(1.8, 0.16, nSteps * run + 0.8, gran, { x: s * 11.8, y0: POD + 0.5, z: zc, tint: 0xf2f0eb, tier: 'mid' }); // coping
-    // a stone urn on a die at the foot of each cheek wall; a lantern stands clear in front of it
+    // a stone urn on a die at the foot of each cheek wall; a lantern stands on the cheek's line just
+    // clear of its end, flanking the foot of the steps
     b.box(1.3, 0.5, 1.3, gran, { x: s * 11.8, y0: POD + 0.66, z: ze - 0.4 });
     b.lathe([[0, 0], [0.34, 0], [0.34, 0.12], [0.22, 0.2], [0.17, 0.34], [0.3, 0.52], [0.44, 0.8], [0.46, 0.92], [0.38, 1.02], [0.42, 1.08], [0.42, 1.14], [0, 1.16]], gran, { x: s * 11.8, y: POD + 1.16, z: ze - 0.4, seg: 20 });
-    lampPost(b, s * 13.7, PY, ze + 1.5);
+    lampPost(b, s * 11.8, PY, ze + 1.0);
   }
   // portico: entrance wall with three doors (windows over), six Ionic columns, entablature, pediment
   b.at({ z: ZW }, () => {

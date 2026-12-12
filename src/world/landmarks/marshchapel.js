@@ -53,9 +53,10 @@ function plaza(b, lime) {
   b.cyl(4.9, 0.02, 'mc_bronze', { y0: PY, z: MZ, seg: 48, tier: 'mid' });
   b.cyl(4.6, 0.028, 'mc_pave', { y0: PY, z: MZ, seg: 48, tier: 'mid' });
   drum(b, 0, MZ);
-  // slatted benches on cast-iron standards: four on the diagonals round the compass, facing the
-  // sculpture, and a pair on each side backed against the hedged beds along the cross paths
-  for (const a of [Math.PI / 4, (3 * Math.PI) / 4, (5 * Math.PI) / 4, (7 * Math.PI) / 4]) {
+  // slatted benches on cast-iron standards: four round the compass facing the sculpture, at its
+  // sides and rear quarters so the approach from the avenue stays open, and a pair on each side
+  // backed against the hedged beds along the cross paths
+  for (const a of [Math.PI / 2, (3 * Math.PI) / 4, (5 * Math.PI) / 4, (3 * Math.PI) / 2]) {
     bench(b, Math.sin(a) * 7.2, PY, MZ + Math.cos(a) * 7.2, a + Math.PI);
   }
   // hedged beds along the sides

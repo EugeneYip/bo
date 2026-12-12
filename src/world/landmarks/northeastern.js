@@ -25,10 +25,28 @@ export default function build(b) {
   const L = b.lib;
   const flood = { color: 0xffe6c4, intensity: 0.8, y0: 0, y1: 23, top: 0.3 };
   // red face brick (photographed) with broad world-space variation so the repeat does not show
-  // (far off, the mip average of brick and pale mortar drifts to tan: the far field is steered to
-  // the red-brown a Boston brick wall keeps across the street)
-  const brick = L.define('neu_brick', { pbr: 'brick_4', arm: true, scale: 1.12, rgb: [1.08, 0.98, 0.92], normalScale: 1.1, grime: 0.22, macro: 0.2, far: { color: 0x94523d, px: [18, 56], flat: 0.65 } });
-  L.define('neu_brickDark', { pbr: 'brick_4', arm: true, scale: 1.12, rgb: [0.78, 0.66, 0.58], normalScale: 1.1, grime: 0.2, macro: 0.16, far: { color: 0x6a3a2d, px: [18, 56], flat: 0.65 } });
+  // the photographed brick is an orange-tan with wide yellow mortar: each texel is regraded by its
+  // own saturation, bricks to a deep red and mortar to a darker grey, so the wall averages the same
+  // red-brown (~#94523d) up close as across the avenue, where its mip average carries the same
+  // grade (the far field only relaxes the normal so it stops speckling)
+  const brickGrade = {
+    uniforms: { uNeuBrick: { value: new THREE.Vector3(1.04, 0.46, 0.354) }, uNeuMortar: { value: new THREE.Vector3(0.49, 0.52, 0.72) } },
+    fragHead: 'uniform vec3 uNeuBrick;\nuniform vec3 uNeuMortar;\n',
+    shaderKey: 'neubrick',
+    onShader: (sh) => {
+      sh.fragmentShader = sh.fragmentShader.replace('#include <map_fragment>', `#include <map_fragment>
+      #ifdef USE_MAP
+      {
+        vec3 tx = sampledDiffuseColor.rgb;
+        float mxv = max(tx.r, max(tx.g, tx.b)), mnv = min(tx.r, min(tx.g, tx.b));
+        float mort = 1.0 - smoothstep(0.45, 0.62, (mxv - mnv) / max(mxv, 1e-4));
+        diffuseColor.rgb *= mix(uNeuBrick, uNeuMortar, mort);
+      }
+      #endif`);
+    },
+  };
+  const brick = L.define('neu_brick', { pbr: 'brick_4', arm: true, scale: 1.12, rgb: [1.0, 1.0, 1.0], normalScale: 1.1, grime: 0.22, macro: 0.2, far: { px: [18, 56], flat: 0.65 }, ...brickGrade });
+  L.define('neu_brickDark', { pbr: 'brick_4', arm: true, scale: 1.12, rgb: [0.72, 0.7, 0.7], normalScale: 1.1, grime: 0.2, macro: 0.16, far: { px: [18, 56], flat: 0.65 }, ...brickGrade });
   const lime = L.define('neu_lime', { proc: 'stone', stone: 'neu', scale: 4.8, color: 0xffffff, rough: 0.9, grime: 0.14, soilY: 0, soilH: 2.5, macro: 0.04, blockVar: 0.035, blockHue: 0.012, flood });
   // brick pavers: a fine pattern, so the few degrees between the facade and the avenue never read as skewed seams
   L.define('neu_pave', { pbr: 'short_bricks_floor', scale: 2.2, color: 0xc9a48c, rough: 0.9, macro: 0.18, grime: 0.1 });
