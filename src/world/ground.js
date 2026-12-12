@@ -7,7 +7,10 @@ import { WORLD_BOUNDS, DISTRICTS } from './mapdata.js';
 
 // Low-rise residential districts: the ground round the houses (front yards, side gaps, back yards) is
 // lawn, not paving; from the air these neighborhoods then read green between the roofs, as they do
-const LAWN_STYLES = new Set(['triple_decker']);
+// (campus halls, georgian_hall: the Yard, the river houses and HBS stand in lawns too). BU as well: its
+// courts beside Marsh Chapel and behind the Bay State Road rows were wide slab fields that read, in
+// the shade of the halls, as a strip of water
+const LAWN_STYLES = new Set(['triple_decker', 'georgian_hall', 'bu_brownstone']);
 const LAWN_DISTRICTS = new Set(DISTRICTS.filter((d) => LAWN_STYLES.has(d.style)).map((d) => d.id));
 
 // Ground below and around the street network: base terrain with the water cut out, rolling
@@ -413,6 +416,39 @@ export function buildGround({ bat, blocks, parks, water, raisedAt, quality, ramp
       bleedStrip(bat, ring, ring.map(() => CURB), -inw, 0.5, 0.45, true);
     }
   }
+  // --- campus walls (Harvard Yard, HBS): brick on the property line with a cast-stone coping and a
+  // capped pier either side of every gate (blocks.js wallRuns); 'campusWall' is collided (world.js)
+  info.campusWalls = [];
+  for (const blk of blocks) {
+    if (!blk.walls) continue;
+    for (const run of blk.walls) {
+      const P = straightRun(run.pts);
+      if (P.length < 2) continue;
+      const inw = run.inward, top = CURB + run.h, y0 = CURB - 0.05;
+      const c = P[Math.floor(P.length / 2)];
+      const wb = bat.get('campusWall', c.x, c.z), cb = bat.get('bridgeConcrete', c.x, c.z);
+      const off = (d) => offsetPolylineMiter(P, inw * d, 2);
+      const outer = off(0.12), inner = off(0.52), co = off(0.06), ci = off(0.58);
+      addWall(wb, outer, top, y0, -inw, 1 / TILE.brick, 1 / TILE.brick);
+      addWall(wb, inner, top, y0, inw, 1 / TILE.brick, 1 / TILE.brick);
+      const cc = cumLengths(P);
+      addRows(cb, [co.map((q, i) => ({ x: q.x, y: top + 0.1, z: q.z, u: cc[i] / 2, v: 0 })), ci.map((q, i) => ({ x: q.x, y: top + 0.1, z: q.z, u: cc[i] / 2, v: 0.26 }))]);
+      addWall(cb, co, top + 0.1, top, -inw, 0.5, 0.5);
+      addWall(cb, ci, top + 0.1, top, inw, 0.5, 0.5);
+      if (!run.closed) {
+        for (const [k, k2] of [[0, 1], [P.length - 1, P.length - 2]]) {
+          const a = P[k], b = P[k2];
+          const l = Math.hypot(b.x - a.x, b.z - a.z) || 1;
+          const tx = (b.x - a.x) / l, tz = (b.z - a.z) / l, nx = -tz * inw, nz = tx * inw;
+          const px = a.x + nx * 0.32 + tx * 0.3, pz = a.z + nz * 0.32 + tz * 0.3;
+          prism(wb, px, pz, tx, tz, 0.45, 0.45, y0, top + 0.45, [1, 1, 1, 1]);
+          prism(cb, px, pz, tx, tz, 0.56, 0.56, top + 0.45, top + 0.62, [1, 1, 1, 1]);
+        }
+      }
+      info.campusWalls.push({ pts: P, inward: inw, h: run.h, closed: !!run.closed });
+    }
+  }
+
   // parks that are not a whole block: inside a raised block (Killian Court, City Hall Plaza) they sit
   // on the block top over the yard fill; elsewhere (the Esplanade) at street level
   for (const p of parks) {
@@ -607,6 +643,26 @@ export function buildGround({ bat, blocks, parks, water, raisedAt, quality, ramp
     }
   }
   return info;
+}
+
+/** Drop the 1 m wall samples that lie on a straight stretch (keeps bends > ~1.5 deg and every 24 m). */
+function straightRun(pts) {
+  if (pts.length < 3) return pts.slice();
+  const out = [pts[0]];
+  let acc = 0;
+  for (let i = 1; i < pts.length - 1; i++) {
+    const a = out[out.length - 1], b = pts[i], c = pts[i + 1];
+    const ux = b.x - a.x, uz = b.z - a.z, vx = c.x - b.x, vz = c.z - b.z;
+    const lu = Math.hypot(ux, uz) || 1, lv = Math.hypot(vx, vz) || 1;
+    acc += Math.hypot(b.x - pts[i - 1].x, b.z - pts[i - 1].z);
+    const cos = (ux * vx + uz * vz) / (lu * lv);
+    if (cos < 0.99966 || acc > 24) {
+      out.push(b);
+      acc = 0;
+    }
+  }
+  out.push(pts[pts.length - 1]);
+  return out;
 }
 
 /** Insert points so no segment is longer than `step`. */
