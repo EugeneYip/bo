@@ -608,6 +608,9 @@ async function profStart() {
 }
 async function profStop(label, markerStart) {
   if (!PROFILE) return;
+  // the profile is serialized on the page's main thread (a few hundred ms long task): a tool stall,
+  // marked as a transition so it is kept out of the steady-state figures
+  await page.evaluate(() => window.__perf.mark('tool:profstop'));
   const t1 = await page.evaluate(() => window.__perfMarker(8));
   await new Promise((r) => setTimeout(r, 300)); // let the profiler's sample processor catch up (end marker)
   const { profile } = await cdp.send('Profiler.stop');
@@ -760,7 +763,10 @@ if (PHASES.includes('drive') || PHASES.includes('tab')) {
       await page.evaluate((p) => window.__perf.drive(p), leg % 2 ? route.slice().reverse() : route);
     }
   }
-  await page.evaluate(() => window.__perf.stop());
+  await page.evaluate(() => {
+    window.__perf.mark('tool:stop');
+    window.__perf.stop();
+  });
   await profStop('drive', mk);
 }
 await setPhase('end');
@@ -811,8 +817,9 @@ const phaseAt = (t) => {
   for (const m of phaseMarks) if (m.t <= t) n = m.name;
   return n;
 };
-// transitions (teleport, vehicle enter/respawn, phase start, tab return): exclude 2.5 s from "steady"
-const transT = data.events.filter((e) => /teleport|enter|unstick|phase:/.test(e.ev)).map((e) => e.t);
+// transitions (teleport, vehicle enter/respawn, phase start, tab return, the tool's own profiler
+// stops): exclude 2.5 s from "steady"
+const transT = data.events.filter((e) => /teleport|enter|unstick|phase:|tool:/.test(e.ev)).map((e) => e.t);
 const isTransition = (t) => transT.some((tt) => t >= tt - 50 && t <= tt + 2500);
 
 const raf = data.raf;
