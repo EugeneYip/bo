@@ -10,6 +10,7 @@ import { SPAWN } from './world/mapdata.js';
 import { createWarmer } from './core/perf/warmup.js';
 import { createAdaptive } from './core/perf/adaptive.js';
 import { releaseStaticTextures } from './core/perf/texrelease.js';
+import { releaseBandGeometry } from './core/perf/georelease.js';
 // --- [atmosphere] imports ---
 import { createSky } from './render/sky.js';
 import { createPost } from './render/post.js';
@@ -174,6 +175,8 @@ async function boot() {
   // capture/paused mode renders frames on demand (no real-time hitches to avoid): skip the warm-up
   // there (8-18 s on SwiftShader) unless ?warm=1; ?nowarm skips it in play
   ctx.weather?.prepareMaterials?.(); // wet-surface shader patch now, so rain onset never recompiles the city
+  // the outskirts band's vertex / index arrays are freed as they reach the GPU (perf/georelease.js)
+  ctx.perf.bandGeoMB = Math.round(releaseBandGeometry(ctx) / 1048576);
   const warm = params.has('warm') || (!params.has('nowarm') && !params.has('paused'));
   if (warm) ctx.perf.warmStats = await ctx.perf.warmer.run((p) => progress(0.97 + p * 0.03, 'Warming up the city'));
   // static generated textures drop their CPU pixel copies once uploaded (perf/texrelease.js)
