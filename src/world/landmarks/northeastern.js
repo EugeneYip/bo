@@ -12,7 +12,7 @@ import { hedge, bench, bollard, treePit } from './furniture.js';
 // second-floor windows over a brick soldier course, and short attic windows on a limestone sill band,
 // all with real steel sash frames; the end bays step forward with limestone quoins; a full cornice
 // (frieze, modillions, corona) and a coped brick parapet crown it. The pavilion holds a recessed
-// entrance portico behind square piers, three tall window slots with bronze spandrels, and an
+// entrance portico behind square piers, three tall steel-sash window slots, and an
 // attic with the university's name carved on a tablet under a moulded coping. A raised granite
 // terrace with steps, brick planters, hedged beds and lanterns fronts the avenue.
 // Local +z = Huntington (west), +x along it; footprint x +-33, z +-11.
@@ -24,8 +24,29 @@ const FL = [1.35, 5.1, 8.85, 12.6]; // sill heights per storey
 export default function build(b) {
   const L = b.lib;
   const flood = { color: 0xffe6c4, intensity: 0.8, y0: 0, y1: 23, top: 0.3 };
-  const brick = L.variant('brickPale', 'neu_brick', { rgb: [1.62, 1.4, 1.04], grime: 0.18, macro: 0.22, courses: 64, courseVar: 0.045 }); // course-by-course tint drift: no visible tile repeat
-  L.variant('brickPale', 'neu_brickDark', { rgb: [1.25, 1.02, 0.78], grime: 0.2, macro: 0.16 });
+  // red face brick (photographed) with broad world-space variation so the repeat does not show
+  // the photographed brick is an orange-tan with wide yellow mortar: each texel is regraded by its
+  // own saturation, bricks to a deep red and mortar to a darker grey, so the wall averages the same
+  // red-brown (~#94523d) up close as across the avenue, where its mip average carries the same
+  // grade (the far field only relaxes the normal so it stops speckling)
+  const brickGrade = {
+    uniforms: { uNeuBrick: { value: new THREE.Vector3(1.04, 0.46, 0.354) }, uNeuMortar: { value: new THREE.Vector3(0.49, 0.52, 0.72) } },
+    fragHead: 'uniform vec3 uNeuBrick;\nuniform vec3 uNeuMortar;\n',
+    shaderKey: 'neubrick',
+    onShader: (sh) => {
+      sh.fragmentShader = sh.fragmentShader.replace('#include <map_fragment>', `#include <map_fragment>
+      #ifdef USE_MAP
+      {
+        vec3 tx = sampledDiffuseColor.rgb;
+        float mxv = max(tx.r, max(tx.g, tx.b)), mnv = min(tx.r, min(tx.g, tx.b));
+        float mort = 1.0 - smoothstep(0.45, 0.62, (mxv - mnv) / max(mxv, 1e-4));
+        diffuseColor.rgb *= mix(uNeuBrick, uNeuMortar, mort);
+      }
+      #endif`);
+    },
+  };
+  const brick = L.define('neu_brick', { pbr: 'brick_4', arm: true, scale: 1.12, rgb: [1.0, 1.0, 1.0], normalScale: 1.1, grime: 0.22, macro: 0.2, far: { px: [18, 56], flat: 0.65 }, ...brickGrade });
+  L.define('neu_brickDark', { pbr: 'brick_4', arm: true, scale: 1.12, rgb: [0.72, 0.7, 0.7], normalScale: 1.1, grime: 0.2, macro: 0.16, far: { px: [18, 56], flat: 0.65 }, ...brickGrade });
   const lime = L.define('neu_lime', { proc: 'stone', stone: 'neu', scale: 4.8, color: 0xffffff, rough: 0.9, grime: 0.14, soilY: 0, soilH: 2.5, macro: 0.04, blockVar: 0.035, blockHue: 0.012, flood });
   // brick pavers: a fine pattern, so the few degrees between the facade and the avenue never read as skewed seams
   L.define('neu_pave', { pbr: 'short_bricks_floor', scale: 2.2, color: 0xc9a48c, rough: 0.9, macro: 0.18, grime: 0.1 });
@@ -197,16 +218,13 @@ function pavilion(b, lime) {
     });
     b.aoStrip(PX * 2 - 3.2, 1.6, { y: PT - TY, z: 0.02, k: 0.5 });
   });
-  // upper front: three tall window slots with bronze spandrels, fins between
+  // upper front: three tall steel-sash window slots, fins between
   b.at({ z: PF, y: PT }, () => {
     const hU = PH - PT, slots = [-4.2, 0, 4.2];
     const holes = slots.map((x) => ({ x, y: 1.4, w: 2.2, h: hU - 5.6 }));
     b.wall(PX * 2, hU, 0.6, holes, lime);
     for (const hl of holes) sashWindow(b, hl, openingPath, { recess: 0.42, cols: 3, rows: 3, frame: 'neu_frame', fw: 0.07, aoTop: 0.5 });
     b.inTier('mid', () => {
-      for (const x of slots) {
-        for (const y of [1.4 + 2.2, 1.4 + 4.6]) b.box(2.2, 0.75, 0.05, 'neu_bronze', { x, y0: y, z: -0.34 });
-      }
       for (const x of [-6.3, -2.1, 2.1, 6.3]) {
         b.box(0.55, hU - 4.9, 0.3, lime, { x, y0: 0.7, z: 0.15 });
         // moulded base and a block capital with a necking: the fins read as stripped pilasters

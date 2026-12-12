@@ -8,9 +8,14 @@ import { stainedMaterial, windowMaterials } from './glass.js';
 
 export default function build(b) {
   const L = b.lib;
-  const lime = L.variant('limestone', 'cs_lime', { color: 0xece4d4, flood: { color: 0xfff2dc, intensity: 0.9, y0: 0, y1: 36, top: 0.4 } });
-  // the dome is smooth dressed limestone (no coursing pattern: a coursed dome reads as an igloo)
-  const domeM = L.define('cs_dome', { color: 0xe7e2d7, rough: 0.72, macro: 0.07, grime: 0.16, soilY: 40, soilH: 2, flood: { color: 0xf4f6ff, intensity: 1.5, y0: 30, y1: 68, top: 1.0 } });
+  // the extension's walling: the shared smooth Indiana-limestone ashlar (fine joints, long blocks)
+  const lime = L.define('cs_lime', { proc: 'stone', stone: 'neu', scale: 4.8, color: 0xf2ede3, rough: 0.86, grime: 0.36, soilH: 3, macro: 0.14, blockVar: 0.05, blockHue: 0.012, flood: { color: 0xfff2dc, intensity: 0.9, y0: 0, y1: 36, top: 0.4 } });
+  // the dome is coursed Indiana limestone (the shared smooth-ashlar walling: long blocks, fine
+  // joints, per-block tone), streaked under the lantern; no soiling band at its foot, so it runs
+  // clean into the drum cornice
+  const domeM = L.define('cs_dome', { proc: 'stone', stone: 'neu', scale: 4.0, color: 0xf2eee6, rough: 0.82, macro: 0.12, grime: 0.3, soilY: 0, soilH: 0.1, blockVar: 0.06, blockHue: 0.012, flood: { color: 0xf4f6ff, intensity: 1.2, y0: 30, y1: 68, top: 0.8 } });
+  // roofs and the bell-tower spire: grey slate (not walling stretched up a pyramid)
+  const slate = L.variant('slate', 'cs_slate', { color: 0xaeb3b9, macro: 0.16, grime: 0.2, soilY: 0, soilH: 0.1 });
   windowMaterials(L);
   stainedMaterial(L, 'cs_rose', 'cs_rose', { lights: [0.5], lightW: 0.92, seed: 91, palette: 'roman' });
   const granite = L.variant('graniteWarm', 'cs_granite', { flood: { color: 0xffe8c8, intensity: 0.8, y0: 0, y1: 40, top: 0.4 } });
@@ -30,14 +35,18 @@ export default function build(b) {
         }
         b.wall(EW, 26, 0.5, holes, lime, { z: 0.02 });
         b.glaze(holes.filter((h) => h.g), 'winSashDark', { trim: lime, litRatio: 0.4 });
-        b.glaze(holes.filter((h) => !h.g), 'winChurch', { trim: lime, litRatio: 0.7 });
+        b.glaze(holes.filter((h) => !h.g), 'winChurch', { trim: lime, litRatio: 0.7, blinds: false });
         b.inTier('mid', () => {
           for (let i = 0; i <= 5; i++) b.box(1.2, 18, 0.35, lime, { x: -20 + i * 8, y0: 7, z: 0.2 });
         });
+        // wash-down under the cornice, bay by bay between the pilasters, above the arched heads
+        for (let i = 0; i < 5; i++) b.stain(6.4, 5.0, { x: -16 + i * 8, y: 24.9, z: 0.05, k: 0.55 });
       });
     });
   }
   b.ring(EW, EW, [[0, 0], [0.4, 0.4], [0.8, 0.9], [0.2, 1.1]], lime, { x: EX, y: 25, z: EZ });
+  // moulded base course: the walls stand on a projecting plinth that the portico steps run into
+  b.ring(EW, EW, [[0.45, 0], [0.45, 1.05], [0.3, 1.2], [0.3, 1.32], [0.02, 1.5]], lime, { x: EX, y: 0, z: EZ, tint: 0xdcd6cc });
   b.balustrade(EW - 2, 1.2, lime, { x: EX, y0: 26.1, z: EZ + EW / 2 - 0.6 });
   // drum with paired columns, dome, lantern
   b.cyl(14.5, 4, lime, { x: EX, y0: 26, z: EZ, seg: 40 });
@@ -63,9 +72,11 @@ export default function build(b) {
     }
   });
   b.cyl(14.2, 1.2, lime, { x: EX, y0: 39, z: EZ, seg: 40 });
-  b.lathe(domeProfile(13.6, 15.5, 16, 2.2), domeM, { x: EX, y: 40.2, z: EZ, seg: 48 });
+  // blocking course and a sloped wash carry the drum cornice up into the dome's springing
+  b.lathe([[14.2, 40.2], [14.32, 40.3], [14.32, 40.5], [13.95, 40.62], [13.62, 40.75]], lime, { x: EX, z: EZ, seg: 48 });
+  b.lathe(domeProfile(13.6, 15.5, 16, 2.2), domeM, { x: EX, y: 40.7, z: EZ, seg: 48 });
   // lantern: a colonnaded drum of arched lights, cornice, small dome, gilded ball and finial
-  const ly = 40.2 + 15.2;
+  const ly = 40.7 + 15.2;
   b.cyl(3.4, 1.0, lime, { x: EX, y0: ly - 0.4, z: EZ, seg: 24 });
   b.cyl(2.3, 6.2, lime, { x: EX, y0: ly + 0.6, z: EZ, seg: 16 });
   b.inTier('mid', () => {
@@ -82,10 +93,36 @@ export default function build(b) {
 
   // Corinthian portico on the south face of the extension
   b.at({ x: EX, z: EZ + EW / 2 }, () => {
-    for (let i = 0; i < 4; i++) b.box(34 - i * 0.8, 0.45, 9 - i * 0.6, granite, { y0: i * 0.45, z: 4.5 - i * 0.3 });
+    for (let i = 0; i < 4; i++) b.box(34 - i * 0.8, 0.45, 9 - i * 0.6, lime, { y0: i * 0.45, z: 4.5 - i * 0.3, tint: 0xd8d2c7 });
     b.colonnade(6, -13.5, 13.5, 7.6, 1.8, 16.6, 0.9, lime, { order: 'corinthian' });
-    b.box(31, 2.6, 9.4, lime, { y0: 18.4, z: 4.4 });
-    b.gable(9.4, 31.4, 5.0, lime, { y0: 21.0, z: 4.4, ry: Math.PI / 2 });
+    // architrave in three fasciae under a projecting taenia
+    b.box(29.6, 0.42, 8.8, lime, { y0: 18.4, z: 4.1 });
+    b.box(29.72, 0.48, 8.92, lime, { y0: 18.82, z: 4.16 });
+    b.box(29.84, 0.5, 9.04, lime, { y0: 19.3, z: 4.22 });
+    b.box(30.1, 0.16, 9.3, lime, { y0: 19.8, z: 4.35, tint: 0xe8e3da });
+    // frieze set back, with a carved roundel over each column
+    b.box(29.6, 1.45, 8.8, lime, { y0: 19.96, z: 4.1, tint: 0xe9e4da });
+    // cornice: bed moulding, dentils, a deep corona and the crowning cyma
+    b.box(30.0, 0.18, 9.2, lime, { y0: 21.41, z: 4.3 });
+    b.box(29.9, 0.26, 9.25, lime, { y0: 21.59, z: 4.325, tint: 0xcfc9be });
+    b.ring(30.4, 9.4, [[0, 0], [0.42, 0.06], [0.48, 0.5], [0.56, 0.56], [0.72, 0.82], [0.66, 0.92], [0.0, 0.94]], lime, { y: 21.85, z: 4.4 });
+    b.inTier('mid', () => {
+      for (let i = 0; i < 6; i++) {
+        const x = -13.5 + i * 5.4;
+        b.add(new THREE.CylinderGeometry(0.36, 0.36, 0.12, 16), lime, { x, y: 20.68, z: 8.56, rx: Math.PI / 2 });
+        b.add(new THREE.TorusGeometry(0.4, 0.06, 6, 20), lime, { x, y: 20.68, z: 8.54 });
+        // coffer beams from each column back to the wall under the porch ceiling
+        b.box(1.3, 0.62, 7.7, lime, { x, y0: 17.78, z: 3.85 });
+      }
+      for (let x = -14.7; x <= 14.71; x += 0.42) b.box(0.22, 0.26, 0.24, lime, { x, y0: 21.59, z: 9.02 });
+      for (const sx of [-1, 1]) for (let z = -0.1; z <= 8.9; z += 0.42) b.box(0.24, 0.26, 0.22, lime, { x: sx * 14.97, y0: 21.59, z });
+    });
+    // pediment: tympanum set back inside raking cornices
+    b.gable(9.0, 30.4, 4.6, lime, { y0: 22.79, z: 4.2, ry: Math.PI / 2 });
+    for (const sx of [-1, 1]) {
+      const run = 15.7, rise = 4.75, len = Math.hypot(run, rise);
+      b.box(len + 0.3, 0.62, 1.05, lime, { x: sx * (run / 2 - 0.14), y: 22.79 + rise / 2 + 0.16, z: 9.2, rz: sx * -Math.atan2(rise, run) });
+    }
     b.collider(0, 1, 4.5, 17, 1, 4.5);
   });
 
@@ -93,12 +130,12 @@ export default function build(b) {
   const OX = 28, OZ = -16;
   b.box(20.4, 14, 30, granite, { x: OX, y0: 0, z: OZ });
   b.solid(22, 22, 30, { x: OX, z: OZ });
-  b.gable(30.6, 22.8, 8, 'slate', { x: OX, y0: 14, z: OZ, ry: Math.PI / 2 });
+  b.gable(30.6, 22.8, 8, slate, { x: OX, y0: 14, z: OZ, ry: Math.PI / 2 });
   for (const s of [-1, 1]) {
     b.at({ x: OX + (s * 11), z: OZ, ry: (s * Math.PI) / 2 }, () => {
       const holes = [0, 1, 2, 3].map((i) => ({ x: -10.5 + i * 7, y: 4, w: 2.2, h: 6, arch: true }));
       b.wall(30, 14, 0.4, holes, granite, { z: 0.02 });
-      b.glaze(holes, 'winChurch', { trim: granite, litRatio: 0.8 });
+      b.glaze(holes, 'winChurch', { trim: granite, litRatio: 0.8, blinds: false });
     });
   }
   b.at({ x: OX, z: OZ + 15 }, () => {
@@ -137,12 +174,12 @@ export default function build(b) {
       b.at({ z: 3.4, y: 34.2 }, () => {
         b.box(2.2, 2.6, 1.6, granite, { y0: 0, z: -0.2 });
         b.pane(openingPath({ x: 0, y: 0.3, w: 1.0, h: 1.9, arch: true }, true), 'glassDark', { z: 0.61 });
-        b.gable(1.9, 2.5, 1.4, 'slate', { y0: 2.6, z: -0.2, ry: Math.PI / 2 });
+        b.gable(1.9, 2.5, 1.4, slate, { y0: 2.6, z: -0.2, ry: Math.PI / 2 });
       });
     });
   });
-  b.add(new THREE.ConeGeometry(5.6, 16, 4, 1, true), granite, { x: TX, y: 34 + 8, z: TZ, ry: Math.PI / 4 });
-  b.add(new THREE.ConeGeometry(0.5, 1.2, 4), granite, { x: TX, y: 34 + 16.3, z: TZ, ry: Math.PI / 4 });
+  b.add(new THREE.ConeGeometry(5.6, 16, 4, 1, true), slate, { x: TX, y: 34 + 8, z: TZ, ry: Math.PI / 4 });
+  b.add(new THREE.ConeGeometry(0.5, 1.2, 4), 'copper', { x: TX, y: 34 + 16.3, z: TZ, ry: Math.PI / 4 });
   b.cyl(0.07, 2.6, 'iron', { x: TX, y0: 50.8, z: TZ, seg: 6 });
   for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
     b.box(1.1, 2.4, 1.1, granite, { x: TX + sx * 3.9, y0: 34, z: TZ + sz * 3.9 });
