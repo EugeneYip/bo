@@ -233,6 +233,16 @@ export class LandmarkBuilder {
     this.lib.define(name, { mapTex: aoGradient(), color: 0x000000, transparent: true, opacity: q / 20, rough: 1, uv: 'keep', ao: false, vertexColors: false, castShadow: false, receiveShadow: false });
     return this.quad(w, h, name, { ...o, y: (o.y ?? 0) - h / 2, tier: o.tier || 'mid' });
   }
+  /** Contact shadow on the ground along the foot of a +z facing wall: a w x d strip lying at o.y,
+   * from the wall line o.z out to o.z + d, darkest at the wall (o.x, o.ry place it). o.k strength. */
+  aoGround(w, d, o = {}) {
+    const q = Math.round((o.k ?? 0.5) * 20);
+    const name = 'aoStrip_' + q;
+    this.lib.define(name, { mapTex: aoGradient(), color: 0x000000, transparent: true, opacity: q / 20, rough: 1, uv: 'keep', ao: false, vertexColors: false, castShadow: false, receiveShadow: false });
+    this.at({ x: o.x ?? 0, y: o.y ?? 0, z: o.z ?? 0, ry: o.ry ?? 0 }, () => {
+      this.quad(w, d, name, { y: 0.012, z: d / 2, rx: -Math.PI / 2, tier: o.tier || 'mid' });
+    });
+  }
   /** Wash-down staining hanging from o.y (top edge) on a +z facing wall: w x h quad, o.k strength
    * (4 levels). Every call draws its own strength, length, width and streak offset from the
    * builder's seeded generator, so a row of bays never repeats one stain. */
