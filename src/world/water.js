@@ -11,7 +11,8 @@ import { FOG_UNIFORMS } from '../render/chunks.js';
 // Water is drawn by a post pass after AO so it can read the scene colour + depth:
 //   screen-space reflections (High/Ultra; Medium uses fewer steps), sky-cube fallback, Fresnel,
 //   animated multi-scale normals, sun/moon glitter, depth-aware refraction & absorption,
-//   shoreline foam from a precomputed distance-to-shore field, height fog.
+//   a thin broken wet line at the waterline (from the depth below the surface), height fog. The
+//   distance-to-shore field drives the depth estimate (body colour).
 // Surface heights: river/harbor y = world.waterLevel ?? -1.2, ponds y = -0.3
 // (URL ?waterlevel=<y> overrides both for checking water on the placeholder ground).
 // ctx.water = { level, pondLevel, shoreDistance(x,z), boats, isWater(x,z) }
@@ -152,6 +153,7 @@ float linZ(float d) {
 	return (2.0 * uNear * uFar) / (uFar + uNear - z * (uFar - uNear));
 }
 
+vec2 gNLow = vec2(0.0);
 vec3 waveN(vec2 p, float dist, float fp) {
 	// slow large-scale flow warps the coordinates; octaves are rotated against each other and
 	// modulated by a low-frequency "wind patch" mask so the normal map never visibly tiles
@@ -202,7 +204,10 @@ vec3 waveN(vec2 p, float dist, float fp) {
 	// wind slicks and rough cat's-paw patches over the whole swell: the even repeat breaks up into
 	// large calm and ruffled areas, as on a real river basin
 	float slick = smoothstep(0.25, 0.75, texture2D(tNoise, p * 0.0013 + vec2(0.37, 0.11) + uTime * 0.0009).a);
-	n *= uChop * mix(1.0, 0.45, vPond) * mix(0.85, 1.1, patchy) * mix(0.5, 1.25, slick) * mix(1.0, 0.32, smoothstep(25.0, 220.0, dist));
+	float amp = uChop * mix(1.0, 0.45, vPond) * mix(0.85, 1.1, patchy) * mix(0.5, 1.25, slick) * mix(1.0, 0.32, smoothstep(25.0, 220.0, dist));
+	n *= amp;
+	// (the swell alone: smooth over many pixels, it steers the reflection without per-pixel noise)
+	gNLow = (w1 * 0.45 + w2 * 0.4 * k2) * (0.4 + 0.6 * fade) * mix(1.0, 0.8, nearF) * amp;
 	// rain rings: high-frequency jitter
 	n += (texture2D(tNoise, p * 1.7 + uTime * 0.7).ga - 0.5) * uRain * 0.6 * fade;
 	return normalize(vec3(n.x, 1.0, n.y));
@@ -215,6 +220,7 @@ vec4 traceSSR(vec3 wpos, vec3 R) {
 	vec3 dir = normalize((uView * vec4(R, 0.0)).xyz);
 	float stepLen = 1.6 + length(wpos - cameraPosition) * 0.01;
 	vec3 prev = pos;
+	float szPrev = -pos.z, rzPrev = -pos.z;
 	for (int i = 0; i < SSR_STEPS; i++) {
 		prev = pos;
 		pos += dir * stepLen;
@@ -225,7 +231,31 @@ vec4 traceSSR(vec3 wpos, vec3 R) {
 		if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0) break;
 		float sz = linZ(texture2D(tDepth, uv).r);
 		float rz = -pos.z;
-		if (rz > sz && rz - sz < stepLen * 2.0 + 1.5 && sz < uFar * 0.95) {
+		bool hitHere = rz > sz && rz - sz < stepLen * 2.0 + 1.5 && sz < uFar * 0.95;
+		// a long step whose end sees much farther scene than its start (sky, or a far bank behind
+		// a crown) crossed a silhouette on screen and may have skipped the top of a building or
+		// crown: look for it in between, so reflected skylines and crowns end on their own
+		// silhouette instead of in step-sized stairs
+		if (!hitHere && sz - szPrev > 2.0 * (rz - rzPrev) + 4.0) {
+			vec3 a = prev, b = pos;
+			float zMid = 0.5 * (szPrev + min(sz, uFar * 0.95));
+			for (int k = 0; k < 4; k++) {
+				vec3 m = (a + b) * 0.5;
+				vec4 c2 = uProj * vec4(m, 1.0);
+				vec2 u2 = c2.xy / c2.w * 0.5 + 0.5;
+				float mz = linZ(texture2D(tDepth, u2).r);
+				if (mz > zMid) b = m;
+				else if (-m.z > mz && -m.z - mz < stepLen + 1.5) {
+					pos = m;
+					hitHere = true;
+					break;
+				} else a = m;
+			}
+			prev = a;
+		}
+		szPrev = sz;
+		rzPrev = rz;
+		if (hitHere) {
 			// binary refinement
 			vec3 a = prev, b = pos;
 			for (int k = 0; k < 5; k++) {
@@ -264,26 +294,39 @@ void main() {
 	// (close to the camera the ripple facets keep more of their own fresnel: sky glints in the near chop)
 	float NdV = max(dot(normalize(mix(vec3(0.0, 1.0, 0.0), N, mix(0.6, 0.85, 1.0 - smoothstep(15.0, 60.0, dist)))), V), 0.0);
 	float F = 0.02 + 0.98 * pow(1.0 - NdV, 5.0);
-	// distant water reads as a glossy mirror (sub-pixel waves average out toward grazing reflection)
-	F = mix(F, max(F, 0.55), smoothstep(60.0, 400.0, dist));
+	// distant water seen at grazing angles reads as a glossy mirror (sub-pixel waves average out
+	// toward grazing reflection). Seen from above it keeps its own low fresnel: from an aerial view
+	// the river is dark blue-grey water with a sky sheen, not a white mirror of the hazy sky
+	F = mix(F, max(F, 0.55), smoothstep(60.0, 400.0, dist) * (1.0 - smoothstep(0.06, 0.25, V.y)));
 
-	vec3 R = reflect(-V, N);
+	// (the sky reflection follows the fine ripples at half strength: at full strength, grazing
+	// rays flipped between the bright horizon haze and the blue above per pixel, a dithered,
+	// scanline-like glitter over the whole surface)
+	vec2 nr = mix(N.xz, gNLow, 0.5);
+	vec3 R = reflect(-V, normalize(vec3(nr.x, 1.0, nr.y)));
 	R.y = abs(R.y) + 0.002;
 	vec3 refl = textureCube(tEnv, R).rgb;
 	float ssrA = 0.0;
 	#ifdef SSR_STEPS
-	// calmer normal for the trace keeps reflections coherent (stretched, gently broken)
-	vec3 Ns = normalize(mix(vec3(0.0, 1.0, 0.0), N, 0.14));
+	// the trace follows the swell only: neighbouring pixels march alike, so reflected silhouettes
+	// (crowns, rooflines) stay continuous instead of breaking into stair-steps
+	vec3 Ns = normalize(vec3(gNLow.x * 0.16, 1.0, gNLow.y * 0.16));
 	vec3 Rs = reflect(-V, Ns);
 	Rs.y = abs(Rs.y) + 0.002;
 	vec4 ssr = traceSSR(vWorld, normalize(Rs));
 	if (ssr.a > 0.0) {
-		// the coherent trace finds the skyline; the full ripple normal then breaks it up so
-		// the reflection keeps facade detail without reading as a smeared rectangle
-		vec2 jit = (N.xz - Ns.xz) * 0.034 / (1.0 + dist * 0.005);
-		vec2 sm = vec2(0.0, 0.0015 + 0.004 * length(N.xz));
+		// the swell wobbles the reflection smoothly and the fine ripples blur it (stretched along
+		// the vertical, as on real water) instead of jittering it per pixel, which read as a
+		// dithered, scanline-broken reflection
+		vec2 jit = gNLow * 0.03 / (1.0 + dist * 0.005);
+		float rough = min(length(N.xz - gNLow), 0.35);
+		vec2 rb = vec2(0.0006 + 0.004 * rough, 0.0012 + 0.01 * rough) / (1.0 + dist * 0.004);
 		vec2 hu = gSsrHit + jit;
-		ssr.rgb = (texture2D(tScene, clamp(hu, 0.001, 0.999)).rgb * 0.5 + texture2D(tScene, clamp(hu + sm, 0.001, 0.999)).rgb * 0.25 + texture2D(tScene, clamp(hu - sm, 0.001, 0.999)).rgb * 0.25);
+		vec3 acc = texture2D(tScene, clamp(hu, 0.001, 0.999)).rgb * 0.24;
+		acc += (texture2D(tScene, clamp(hu + vec2(0.0, 0.5 * rb.y), 0.001, 0.999)).rgb + texture2D(tScene, clamp(hu - vec2(0.0, 0.5 * rb.y), 0.001, 0.999)).rgb) * 0.17;
+		acc += (texture2D(tScene, clamp(hu + vec2(0.0, rb.y), 0.001, 0.999)).rgb + texture2D(tScene, clamp(hu - vec2(0.0, rb.y), 0.001, 0.999)).rgb) * 0.12;
+		acc += (texture2D(tScene, clamp(hu + vec2(rb.x, 0.0), 0.001, 0.999)).rgb + texture2D(tScene, clamp(hu - vec2(rb.x, 0.0), 0.001, 0.999)).rgb) * 0.09;
+		ssr.rgb = acc;
 	}
 	ssrA = ssr.a;
 	refl = mix(refl, ssr.rgb, ssr.a);
@@ -302,8 +345,11 @@ void main() {
 	vec3 body = mix(uShallow, uDeep, 1.0 - exp(-depthEst * 0.35)) * lightIn;
 	// angle colour: looking down into the water the in-scattered light is a clear blue-green;
 	// toward grazing the body darkens and the reflection takes over (no flat murky brown)
+	// (seen from the air, hundreds of metres off, the river reads darker and greyer than the clear
+	// water under a bank-side camera: dark blue-grey, not a saturated teal)
 	float steep = smoothstep(0.2, 0.85, NdV);
-	body *= mix(vec3(0.85, 0.92, 0.95), vec3(0.95, 1.45, 1.6), steep) * mix(0.85, 1.15, texture2D(tNoise, vWorld.xz * 0.0063 + 0.41).g);
+	vec3 clearTint = mix(vec3(0.95, 1.45, 1.6), vec3(0.8, 1.0, 1.08), smoothstep(120.0, 600.0, dist));
+	body *= mix(vec3(0.85, 0.92, 0.95), clearTint, steep) * mix(0.85, 1.15, texture2D(tNoise, vWorld.xz * 0.0063 + 0.41).g);
 	// refraction of the real bed when it is close below the surface
 	float thick = max(sceneZ - waterZ, 0.0);
 	vec3 refr = texture2D(tScene, clamp(suv + N.xz * 0.025 / (1.0 + dist * 0.02), 0.001, 0.999)).rgb;
@@ -321,24 +367,36 @@ void main() {
 	// (gated by the mirror direction: the footprint-widened lobe lit far water facing away from the
 	// sun as a white band along the horizon)
 	float path = pow(max(dot(Hc, H), 0.0), 90.0 / (1.0 + fp * 2.0)) * smoothstep(-0.1, 0.45, dot(reflect(-V, vec3(0.0, 1.0, 0.0)), uSunDir));
-	// (a smooth path glow under the glints, never noise-masked: masked sparkle blobs read as
-	// stacked blocky rectangles across the path)
-	float spark = path * 0.9;
+	// (a path glow under the glints, never noise-masked: masked sparkle blobs read as stacked
+	// blocky rectangles across the path. It follows the swell and half the ripple, so the path
+	// breaks into bright and darker wave bands instead of one flat sheet)
+	vec3 Nh = normalize(vec3(mix(gNLow, N.xz, 0.5), 1.0).xzy);
+	float band = smoothstep(0.3, 0.95, pow(max(dot(Nh, H), 0.0), 120.0 / (1.0 + fp * 3.0)));
+	float spark = path * (0.25 + 0.4 * band);
 	vec3 glitter = uSunColor * (spec + spark) * (1.0 - ssrA) * step(0.0, uSunDir.y + 0.02);
+	// soft cap: the glare of a low sun stays bright, sun-coloured water instead of clipping to flat
+	// white (the cap scales with the light, so dusk glints stay warm and dim). The wave bands are
+	// applied after the cap, so a capped path still shows the waves instead of one flat sheet
+	float sunL = dot(uSunColor, vec3(0.2126, 0.7152, 0.0722));
+	float glL = dot(glitter, vec3(0.2126, 0.7152, 0.0722));
+	float glCap = 0.3 * sunL + 0.05;
+	glitter *= inversesqrt(1.0 + (glL / glCap) * (glL / glCap)) * (0.5 + 0.5 * smoothstep(0.1, 0.8, pow(max(dot(Nh, H), 0.0), 40.0 / (1.0 + fp * 3.0))));
 
 	vec3 col = mix(under, refl, F) + glitter;
 
-	// shoreline foam lapping against the embankments
-	float fn = texture2D(tNoise, vWorld.xz * 0.06 + uTime * 0.01).r;
-	float band = smoothstep(4.5, 0.0, shore + (fn - 0.5) * 2.4) * 0.55 + smoothstep(1.4, 0.1, shore + (fn - 0.5) * 0.5) * 0.85;
-	float lap = 0.5 + 0.5 * sin(shore * 2.6 - uTime * 1.3 + fn * 6.0);
-	float foam = band * mix(0.35, 1.0, lap) * smoothstep(0.3, 0.85, texture2D(tNoise, vWorld.xz * 0.12 + uTime * 0.02).a * 0.7 + texture2D(tNoise, vWorld.xz * 0.04 - uTime * 0.01).r * 0.3 + band * 0.25);
-	// contact foam / wet churn where the surface meets quay walls, piles, rocks and hulls (from the
-	// depth difference, so it follows the real geometry instead of the coarse shore field)
-	float contact = (1.0 - smoothstep(0.04, 1.3 + dist * 0.05, thick)) * step(0.001, thick);
-	foam = max(foam, contact * (0.45 + 0.55 * texture2D(tNoise, vWorld.xz * 0.35 + uTime * 0.05).a));
-	foam *= 1.0 - vPond * 0.6;
-	col = mix(col, uAmbient * 1.7 + uSunColor * sunUp * 0.75, clamp(foam, 0.0, 1.0) * mix(0.65, 0.9, contact));
+	// waterline: a thin, broken, low-contrast wet line where the surface meets quay walls, piles,
+	// rocks, banks and hulls. The view ray, continued below the surface, meets that geometry only a
+	// little under the waterline (the flat bed lies metres down), so the line is where that depth is
+	// under about one and a half pixels: thin at any distance, gone once a pixel spans most of a
+	// metre, and broken by drifting noise. (A foam band as wide as the depth difference up to 1.3 m
+	// plus 5% of the distance read as a plastic hose along the river walls and covered the whole
+	// river in white from the air; foam from the coarse 4 m shore field broke into angular shards.)
+	float pxW = dist * 2.0 / (uProj[1][1] * uRes.y);
+	float tolD = min(0.03 + 1.5 * pxW, mix(1.0, 0.3, vPond));
+	float contact = (1.0 - smoothstep(0.0, tolD, thick * max(V.y, 0.0))) * step(0.001, thick) * (1.0 - smoothstep(0.3, 0.7, pxW));
+	float brk = smoothstep(0.38, 0.72, texture2D(tNoise, vWorld.xz * 0.23 + vec2(uTime * 0.03, -uTime * 0.02)).a);
+	float wet = contact * brk * (1.0 - vPond * 0.5);
+	col = mix(col, col * 1.3 + uAmbient * 0.12, wet * 0.5);
 
 	// height fog (same model as the scene)
 	{
