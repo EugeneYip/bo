@@ -58,19 +58,20 @@ function ledText(g, text, x, y, w, h, { cols = 160, rows = 20, letter = null } =
     q.fillText(text, 0, rows / 2 + 1);
   } else q.fillText(text, x0 + (room - tw) / 2, rows / 2 + 1);
   q.restore();
-  const px = q.getImageData(0, 0, cols, rows).data;
-  const cw = w / cols, ch = h / rows, r = Math.min(cw, ch) * 0.36;
-  g.fillStyle = '#000';
-  g.fillRect(x, y, w, h);
-  for (let j = 0; j < rows; j++) {
-    for (let i = 0; i < cols; i++) {
-      const on = px[(j * cols + i) * 4] > 110;
-      g.fillStyle = on ? '#fff' : '#0b0b0b';
-      g.beginPath();
-      g.arc(x + (i + 0.5) * cw, y + (j + 0.5) * ch, on ? r : r * 0.8, 0, Math.PI * 2);
-      g.fill();
-    }
+  // threshold to lit / dark cells and scale up as solid blocks (no sub-cell detail, so the mip chain
+  // is a clean average); the round lamps are drawn by the display shader (lLed in materials.js)
+  const img = q.getImageData(0, 0, cols, rows);
+  const px = img.data;
+  for (let k = 0; k < px.length; k += 4) {
+    const v = px[k] > 110 ? 255 : 0;
+    px[k] = px[k + 1] = px[k + 2] = v;
+    px[k + 3] = 255;
   }
+  q.putImageData(img, 0, 0);
+  g.save();
+  g.imageSmoothingEnabled = false;
+  g.drawImage(grid, x, y, w, h);
+  g.restore();
 }
 
 /** LRV atlas; destinations = up to 8 strings like 'E  Heath Street' (first char = route letter). */

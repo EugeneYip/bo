@@ -96,6 +96,20 @@ export function sweep(g, frames, prof, { seg = null, uvS = 0.5, uvV = 0.5, yUp =
   }
 }
 
+/**
+ * Oriented box on the ground: centre of its bottom face c, unit axes ax (across), up, al (along),
+ * half sizes hx, h (full height), hz; the bottom face is left out.
+ */
+function obox(g, c, ax, up, al, hx, h, hz) {
+  const P = (i, j, k) => [c[0] + ax[0] * i * hx + up[0] * j * h + al[0] * k * hz, c[1] + ax[1] * i * hx + up[1] * j * h + al[1] * k * hz, c[2] + ax[2] * i * hx + up[2] * j * h + al[2] * k * hz];
+  const neg = (v) => [-v[0], -v[1], -v[2]];
+  g.quadN(P(-1, 1, -1), P(1, 1, -1), P(1, 1, 1), P(-1, 1, 1), up);
+  g.quadN(P(1, 0, -1), P(1, 0, 1), P(1, 1, 1), P(1, 1, -1), ax);
+  g.quadN(P(-1, 0, -1), P(-1, 0, 1), P(-1, 1, 1), P(-1, 1, -1), neg(ax));
+  g.quadN(P(-1, 0, 1), P(1, 0, 1), P(1, 1, 1), P(-1, 1, 1), al);
+  g.quadN(P(-1, 0, -1), P(1, 0, -1), P(1, 1, -1), P(-1, 1, -1), neg(al));
+}
+
 // rail cross-section (relative to the head centre, v = 0 at the head top), clockwise
 // (a flat-bottom rail: the foot's sloping top, the thin web leaning out to the underside of the
 // head, which stays in shadow, then the head and its running band; the head is the only bright
@@ -122,7 +136,7 @@ const RAIL_SEG = [0, 1, 2, 3, 2, 1, 0];
  *     materials (uv as layout lays them)
  */
 export function createBatches() {
-  return { cast: new Geo(['aMat']), flat: new Geo(['aMat']), ballast: new Geo(), concrete: new Geo(), granite: new Geo(), signs: new Geo(), glass: new Geo(), deck: new Geo(), tactile: new Geo() };
+  return { cast: new Geo(['aMat']), flat: new Geo(['aMat']), ballast: new Geo(), concrete: new Geo(), slab: new Geo(), granite: new Geo(), signs: new Geo(), glass: new Geo(), deck: new Geo(), tactile: new Geo() };
 }
 
 /**
@@ -180,7 +194,7 @@ export function buildTrack(ctx, L, M, B) {
 
   // ------------------------------------------------------------------ rails
   // polished running band, worn steel head sides, a dark weathered web and foot (brown-grey, not orange)
-  const steelTop = col(0.66, 0.66, 0.67), steelHead = col(0.38, 0.36, 0.35), steelSide = col(0.16, 0.14, 0.13), steelFlank = col(0.21, 0.18, 0.16);
+  const steelTop = col(0.8, 0.8, 0.81), steelHead = col(0.38, 0.36, 0.35), steelSide = col(0.16, 0.14, 0.13), steelFlank = col(0.21, 0.18, 0.16);
   const tracks = [
     { lat: L.latA, a: L.sStart, b: surf1 - 0.6 },
     { lat: L.latB, a: L.sStart, b: surf1 - 0.6 },
@@ -195,7 +209,8 @@ export function buildTrack(ctx, L, M, B) {
         uvS: 1,
         seg: (k) => {
           const t = RAIL_SEG[k];
-          if (t === 3) props.color(steelTop).set('aMat', [0.2, 0.95, 0, 1]);
+          // (running band: bright, unmottled polished steel, so the head reads as one crisp line)
+          if (t === 3) props.color(steelTop).set('aMat', [0.13, 0.95, 0, 0]);
           else if (t === 2) props.color(steelHead).set('aMat', [0.45, 0.7, 0, 1]);
           else if (t === 1) props.color(steelSide).set('aMat', [0.85, 0.2, 0, 1]);
           else props.color(steelFlank).set('aMat', [0.9, 0.15, 0, 1]);
@@ -208,8 +223,10 @@ export function buildTrack(ctx, L, M, B) {
   const sleeperGeo = (() => {
     const g = new Geo();
     const Lh = 1.2, w0 = 0.13, w1 = 0.1, h = 0.19;
-    // trapezoid concrete monoblock (local: x across the track, z along, y up; top at y = 0)
-    g.color(col(0.78, 0.77, 0.74));
+    // trapezoid concrete monoblock (local: x across the track, z along, y up; top at y = 0): pale
+    // concrete (the texture is a dark warm grey: lifted and cooled to a light grey), well above the
+    // ballast's tone so the sleepers read against it
+    g.color([1.45, 1.55, 1.95]);
     const top = [[-Lh, 0, -w1], [Lh, 0, -w1], [Lh, 0, w1], [-Lh, 0, w1]];
     const bot = [[-Lh, -h, -w0], [Lh, -h, -w0], [Lh, -h, w0], [-Lh, -h, w0]];
     g.quad(top[3], top[2], top[1], top[0], [[0, 0], [2.4, 0], [2.4, 0.2], [0, 0.2]]);
@@ -226,16 +243,22 @@ export function buildTrack(ctx, L, M, B) {
     }
     return g.build();
   })();
+  // the trough's slab track runs up to the street (on layout beds a little past the ramp top, under
+  // the first crib)
+  const slabEnd = hasPortal ? L.sTop + (bedMode ? 0.3 : -0.5) : -Infinity;
+  // slab top (under the baseplates) and trough floor; the floor rises to just under the slab top
+  // over the last metres, where the slab meets the street bed
+  const slabY = (s) => {
+    const yS = rail(s) - RAIL_H - 0.012;
+    return [yS, yS - 0.03 - 0.21 * smoothstep(slabEnd, slabEnd - 6, s)];
+  };
   const sl = [];
   for (const tr of tracks) {
     if (tr.x) continue;
     for (let s = tr.a + 0.4; s < tr.b - 0.2; s += SLEEPER_STEP) {
       if (inCrossing(s, 0.6) && s > L.sTop - 0.5) continue; // paved over: embedded rail, no sleepers
-      if (hasPortal && s < L.sMouth - 45) continue; // deep tunnel: direct-fixation slab track (never seen in daylight)
-      // last metres of the ramp: a sleeper just under the street would be drawn through the portal
-      // cut over the bed / reservation surface in front of it (it reads as raised); the ballast
-      // carries the rails there
-      if (hasPortal && s < L.sTop && s > L.sMouth && rail(s) - RAIL_H > -0.5) continue;
+      // trough and tunnel: direct-fixation slab track (baseplates on the slab, below), no sleepers
+      if (hasPortal && s < slabEnd) continue;
       if (bedMode && s >= L.sTop && !L.beds.some(([a, b]) => s > a + 0.7 && s < b - 0.7)) continue;
       // (layout beds: sleepers ride under the rails; where the rails dip into a junction box the
       // sleepers sink into the paving and are left out once buried)
@@ -277,9 +300,60 @@ export function buildTrack(ctx, L, M, B) {
     group.add(sleepers);
   }
 
+  // ------------------------------------------------------------------ slab track (trough + tunnel)
+  // a cast track slab under each track with chamfered edges (crisp light lines running down into
+  // the portal), a lower floor between and beside them with a drainage channel on the centreline,
+  // steel baseplates on rubber pads carrying the rails every 0.65 m
+  if (hasPortal) {
+    const ss = samples(L, L.sStart, slabEnd, 2);
+    const CH = 0.035;
+    const frames = ss.map((s) => {
+      const f = L.P(s, 0, {});
+      return { x: f.x, y: 0, z: f.z, nx: -f.tz, nz: f.tx, s };
+    });
+    const prof = (i) => {
+      const s = frames[i].s, la = Math.abs(L.latA(s));
+      const [yS, yF] = slabY(s);
+      const SW = Math.min(1.3, la - 0.32), DR = Math.min(0.2, la - SW - 0.08);
+      const o = la + SW, n = la - SW;
+      return [
+        [-WALL_IN, yF], [-o, yF], [-o, yS - CH], [-o + CH, yS], [-n - CH, yS], [-n, yS - CH], [-n, yF],
+        [-DR, yF], [-DR, yF - 0.05], [DR, yF - 0.05], [DR, yF],
+        [n, yF], [n, yS - CH], [n + CH, yS], [o - CH, yS], [o, yS - CH], [o, yF], [WALL_IN, yF],
+      ];
+    };
+    const top = [1.25, 1.3, 1.5], edge = [1.45, 1.5, 1.7], side = [0.8, 0.83, 0.95], floor = [0.55, 0.56, 0.62], drain = [0.22, 0.22, 0.24];
+    const segC = [floor, side, edge, top, edge, side, floor, drain, drain, drain, floor, side, edge, top, edge, side, floor];
+    sweep(B.slab, frames, prof, { uvS: 0.5, uvV: 0.5, seg: (k) => B.slab.color(segC[k]) });
+    // end faces where the slab meets the street bed (bed mode) / the ballast
+    {
+      const i = frames.length - 1, f = frames[i], P = prof(i);
+      const tn = [f.nz, 0, -f.nx]; // along the line (+s)
+      const at = (u, y) => [f.x + f.nx * u, y, f.z + f.nz * u];
+      B.slab.color(side);
+      for (const k of [1, 11]) {
+        const a = P[k], b = P[k + 5];
+        B.slab.quadN(at(a[0], a[1]), at(b[0], b[1]), at(b[0], P[k + 3][1]), at(a[0], P[k + 3][1]), tn);
+      }
+    }
+    // baseplates (local frame of each rail seat: across, up, along; none deep in the dark tunnel)
+    props.color(col(0.16, 0.15, 0.14)).set('aMat', [0.7, 0.4, 0, 0]);
+    for (const tr of tracks) {
+      if (tr.x) continue;
+      for (let s = Math.max(tr.a, L.sMouth - 60) + 0.3; s < slabEnd - 0.2; s += 0.65) {
+        const f = frameAt(L, tr.lat, s);
+        const up = [-f.gy * f.tx, 1, -f.gy * f.tz];
+        for (const r of [-RAIL_C, RAIL_C]) {
+          const c = [f.x + f.nx * r, f.y - RAIL_H - 0.012, f.z + f.nz * r];
+          obox(props, c, [f.nx, 0, f.nz], up, [f.tx, f.gy, f.tz], 0.17, 0.012, 0.09);
+        }
+      }
+    }
+  }
+
   // ------------------------------------------------------------------ ballast bed
-  if (!bedMode || hasPortal) {
-    const ss = samples(L, L.sStart, bedMode ? L.sTop + 0.5 : surf1 + 0.8, 2.5);
+  if (!bedMode) {
+    const ss = samples(L, hasPortal ? slabEnd : L.sStart, surf1 + 0.8, 2.5);
     // lateral breakpoints at the rail seats and sleeper ends of both tracks (same count every row)
     const OFFS = [-1.9, -1.25, -RAIL_C - 0.22, -RAIL_C + 0.2, 0, RAIL_C - 0.2, RAIL_C + 0.22, 1.25, 1.9];
     const across = (hIn, la) => {
@@ -290,10 +364,10 @@ export function buildTrack(ctx, L, M, B) {
     // strip colour by what lies under it (d: from the nearer track centre): rust-brown under the rail
     // seats, darker oily four-foot, clean grey on the shoulders and the six-foot
     const tone = (d) => {
-      if (Math.abs(d - RAIL_C) < 0.22) return col(0.58, 0.5, 0.43);
-      if (d < RAIL_C) return col(0.52, 0.5, 0.47);
-      if (d < 1.25) return col(0.66, 0.64, 0.6);
-      return col(0.72, 0.71, 0.68);
+      if (Math.abs(d - RAIL_C) < 0.22) return col(0.7, 0.62, 0.55);
+      if (d < RAIL_C) return col(0.68, 0.64, 0.6);
+      if (d < 1.25) return col(0.74, 0.72, 0.69);
+      return col(0.77, 0.76, 0.73);
     };
     const rows = ss.map((s) => {
       const la = L.latA(s), rh = rail(s);
@@ -326,7 +400,7 @@ export function buildTrack(ctx, L, M, B) {
   // sleeper ends to the bed by the curbs, a low six-foot between the tracks (sunk to the bed where
   // the rails dip into a junction box)
   if (bedMode) {
-    const cribC = col(0.6, 0.58, 0.55), shC = col(0.69, 0.67, 0.64), sixC = col(0.64, 0.62, 0.59);
+    const cribC = col(0.7, 0.64, 0.58), shC = col(0.74, 0.72, 0.69), sixC = col(0.72, 0.69, 0.65);
     for (const [a0, b0] of L.beds) {
       const a = Math.max(a0 + 0.2, L.sTop + 0.3), b = Math.min(b0 - 0.2, surf1);
       if (b - a < 2) continue;
@@ -507,7 +581,7 @@ export function buildTrack(ctx, L, M, B) {
       const wf = frames.filter((f) => f.s < L.sTop - 4);
       sweep(concrete, wf, (i) => {
         const s = wf[i].s, y = wkY(s);
-        return [[WK, rail(s) - 0.3], [WK, y - 0.025], [WK + 0.025, y], [WALL_IN, y]];
+        return [[WK, rail(s) - 0.45], [WK, y - 0.025], [WK + 0.025, y], [WALL_IN, y]];
       }, { uvS: 0.5, uvV: 0.5, seg: (k) => concrete.color(k === 0 ? col(0.5, 0.5, 0.48) : col(0.66, 0.65, 0.62)) });
       const hS = [];
       for (let s = L.sStart + 3; s < L.sMouth - 1; s += 3) hS.push(s);
@@ -526,12 +600,12 @@ export function buildTrack(ctx, L, M, B) {
       }
     }
     // drainage: a grated channel across the trough floor at the foot of the ramp, just outside the
-    // mouth where the run-off collects (crib level, under the rails)
+    // mouth where the run-off collects (floor level, between and beside the track slabs)
     {
       const sD = L.sMouth + 1.2;
       const fD = L.P(sD, 0, {});
       const mt = new THREE.Matrix4().makeRotationY(Math.atan2(fD.tx, fD.tz));
-      mt.setPosition(fD.x, rail(sD) - RAIL_H - 0.01, fD.z);
+      mt.setPosition(fD.x, slabY(sD)[1] + 0.002, fD.z); // (on the floor between the slabs)
       props.transform(mt);
       props.color(col(0.07, 0.07, 0.07)).set('aMat', [0.9, 0, 0, 2]);
       props.box(-3.2, -0.05, -0.26, 3.2, -0.004, 0.26, { skip: '-y' });

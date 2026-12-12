@@ -309,27 +309,51 @@ function buildShell(g, glass, { lod = 0 } = {}) {
       for (let i = 0; i < P.length - 1; i++) g.quadN([x, P[i][0], zf(P[i][0])], [x, P[i][0], P[i][1]], [x, P[i + 1][0], P[i + 1][1]], [x, P[i + 1][0], zf(P[i + 1][0])], [f, 0, 0]);
     }
   };
+  // body-colour bulge under the headlights with the grille set into it
   g.color(1, 1, 1).set('aMat', LIV);
-  prism(-1.08, 1.08, [[0.5, 0], [0.52, 0.06], [0.63, 0.07], [0.67, 0.03], [0.68, 0]]); // anti-climber
+  prism(-1.02, 1.02, [[0.575, 0], [0.585, 0.05], [0.665, 0.055], [0.685, 0.02], [0.69, 0]]);
   {
     // grille: a dark recess in the bulge's face with three slats across it
-    const zg = (y) => zf(y) - 0.0705;
+    const zg = (y) => zf(y) - 0.0555;
     g.color(col(0.025, 0.025, 0.028)).set('aMat', paintM(0.7, 0.1));
-    g.quadN([-0.42, 0.545, zg(0.545)], [0.42, 0.545, zg(0.545)], [0.42, 0.615, zg(0.615)], [-0.42, 0.615, zg(0.615)], [0, 0, -1]);
+    g.quadN([-0.42, 0.598, zg(0.598)], [0.42, 0.598, zg(0.598)], [0.42, 0.655, zg(0.655)], [-0.42, 0.655, zg(0.655)], [0, 0, -1]);
     g.color(col(0.16, 0.165, 0.17)).set('aMat', paintM(0.45, 0.5));
-    for (const y of [0.56, 0.58, 0.6]) g.box(-0.4, y, zg(y) - 0.006, 0.4, y + 0.007, zg(y) + 0.002, { skip: '+z-y' });
+    for (const y of [0.608, 0.624, 0.64]) g.box(-0.4, y, zg(y) - 0.006, 0.4, y + 0.007, zg(y) + 0.002, { skip: '+z-y' });
+  }
+  // anti-climber: a dark ribbed steel beam standing well proud across the front, its ends faced
+  // with yellow-and-black corner markers (the front reads deep, not flat)
+  const AC0 = 0.4, AC1 = 0.565, ACD = 0.15, ACX = 1.1;
+  g.color(col(0.07, 0.072, 0.078)).set('aMat', paintM(0.5, 0.45));
+  prism(-ACX, ACX, [[AC0, 0], [AC0 + 0.01, ACD - 0.02], [AC0 + 0.03, ACD], [AC1 - 0.03, ACD], [AC1 - 0.01, ACD - 0.02], [AC1, 0]]);
+  {
+    const zr = (y) => zf(y) - ACD;
+    g.color(col(0.12, 0.124, 0.13)).set('aMat', paintM(0.4, 0.6));
+    for (const y of [0.44, 0.475, 0.51]) box2(g, -0.72, y, zr(y) - 0.018, 0.72, y + 0.016, zr(y) + 0.002, { skip: '+z' }); // ribs
+    // corner markers: a yellow panel with three black diagonal stripes leaning toward the centre
+    const ya = AC0 + 0.035, yb = AC1 - 0.035;
+    for (const sx of [-1, 1]) {
+      const xa = sx * 0.76, xb = sx * (ACX - 0.03), z = zr(0.48) - 0.003;
+      g.color(col(0.9, 0.7, 0.06)).set('aMat', paintM(0.35, 0.1));
+      g.quadN([xa, ya, z], [xb, ya, z], [xb, yb, z], [xa, yb, z], [0, 0, -1]);
+      g.color(col(0.03, 0.03, 0.03)).set('aMat', paintM(0.45, 0.1));
+      const w = 0.05, lean = 0.09;
+      for (let k = 0; k < 3; k++) {
+        const x0 = xa + sx * (0.045 + k * 0.105);
+        const zs = z - 0.002;
+        // parallelogram: bottom edge further out than the top (chevron pointing inward and up)
+        g.quadN([x0 + sx * lean, ya, zs], [x0 + sx * (lean + w), ya, zs], [x0 + sx * w, yb, zs], [x0, yb, zs], [0, 0, -1]);
+      }
+    }
   }
   g.color(1, 1, 1).set('aMat', LIV);
-  prism(-0.42, 0.42, [[0.27, 0], [0.28, 0.1], [0.42, 0.11], [0.5, 0.07]]); // coupler cover (faired)
+  prism(-0.42, 0.42, [[0.27, 0], [0.28, 0.1], [0.38, 0.11], [0.4, 0.09]]); // coupler cover (faired)
   g.color(col(0.05, 0.05, 0.055)).set('aMat', paintM(0.6, 0.1));
-  g.box(-0.008, 0.29, zf(0.36) - 0.113, 0.008, 0.42, zf(0.36) - 0.1, { skip: '+z' }); // flap split
+  g.box(-0.008, 0.29, zf(0.36) - 0.113, 0.008, 0.39, zf(0.36) - 0.1, { skip: '+z' }); // flap split
   g.cyl([0, 0.31, zf(0.31) - 0.1], [0, 0.31, zf(0.31) - 0.13], 0.025, 6, 'b'); // towing eye
   g.color(1, 1, 1).set('aMat', LIV);
-  prism(-1.2, 1.2, [[0.2, 0], [0.21, 0.07], [0.3, 0.07], [0.5, 0]]); // chin fairing (body colour)
-  g.color(col(0.85, 0.66, 0.05)).set('aMat', paintM(0.45, 0.2));
-  for (const sx of [-1, 1]) box2(g, sx * 0.62, 0.3, zf(0.3) - 0.075, sx * 1.05, 0.4, zf(0.3) - 0.07, { skip: '+z' }); // reflective chevrons
-  g.color(col(0.05, 0.05, 0.05)).set('aMat', paintM(0.45, 0.2));
-  for (const sx of [-1, 1]) for (const k of [0, 1, 2]) box2(g, sx * (0.68 + k * 0.13), 0.3, zf(0.3) - 0.078, sx * (0.73 + k * 0.13), 0.4, zf(0.3) - 0.074, { skip: '+z' });
+  prism(-1.2, 1.2, [[0.2, 0], [0.21, 0.07], [0.3, 0.07], [0.4, 0]]); // chin fairing (body colour)
+  g.color(col(0.07, 0.072, 0.078)).set('aMat', paintM(0.6, 0.2));
+  box2(g, -1.16, 0.205, zf(0.2) - 0.085, 1.16, 0.235, zf(0.2) - 0.06, { skip: '+z' }); // rubber skirt lip
 }
 
 function buildInterior(g) {
@@ -508,12 +532,14 @@ function buildPassengers(g, rng) {
     { x: 0.85, z: -1.8, seat: true, f: -1 }, { x: -0.85, z: -0.9, seat: true, f: 1 },
     { x: 0.6, z: -8.85 }, { x: -0.5, z: -9.05 }, { x: 0.1, z: -6.5 }, { x: 0.55, z: -3.3 }, { x: -0.6, z: -3.1 }, { x: -0.05, z: -1.4 },
   ];
+  // (toned down: seen through the tinted glass they are dim figures, not lit dolls)
+  const dim = (c) => col(...c).map((v) => v * 0.62);
   slots.forEach((sl, k) => {
     g.set('aAnim', [0, 0, 0, k + 1]);
-    const skin = col(...tones[rng.int(0, tones.length - 1)]);
-    const top = col(...cloth[rng.int(0, cloth.length - 1)]);
-    const legs = col(...cloth[rng.int(0, 3)]);
-    const hair = col(...[[0.05, 0.04, 0.03], [0.25, 0.15, 0.08], [0.55, 0.45, 0.3], [0.12, 0.1, 0.09]][rng.int(0, 3)]);
+    const skin = dim(tones[rng.int(0, tones.length - 1)]);
+    const top = dim(cloth[rng.int(0, cloth.length - 1)]);
+    const legs = dim(cloth[rng.int(0, 3)]);
+    const hair = dim([[0.05, 0.04, 0.03], [0.25, 0.15, 0.08], [0.55, 0.45, 0.3], [0.12, 0.1, 0.09]][rng.int(0, 3)]);
     const h = rng.float(0.92, 1.06);
     g.set('aMat', paintM(0.85, 0, 5));
     // upper body shared by seated and standing figures: torso with rounded shoulders, arms, neck,
@@ -595,6 +621,25 @@ function buildDoors(g, glass, lod) {
   g.set('aAnim', NOANIM);
 }
 
+/**
+ * Bogie side frame between x = xi (inner) and xo (outer), along stations [z, yBottom, yTop] (z
+ * ascending): outer and inner faces, top and bottom; end caps at both ends (or the first only).
+ */
+function sideFrame(g, xi, xo, ST, capEnd) {
+  const sx = Math.sign(xo);
+  for (let i = 0; i < ST.length - 1; i++) {
+    const [za, ba, ta] = ST[i], [zb, bb, tb] = ST[i + 1];
+    g.quadN([xo, ba, za], [xo, bb, zb], [xo, tb, zb], [xo, ta, za], [sx, 0, 0]);
+    g.quadN([xi, ba, za], [xi, bb, zb], [xi, tb, zb], [xi, ta, za], [-sx, 0, 0]);
+    const lt = Math.hypot(zb - za, tb - ta) || 1, lb = Math.hypot(zb - za, bb - ba) || 1;
+    g.quadN([xi, ta, za], [xo, ta, za], [xo, tb, zb], [xi, tb, zb], [0, (zb - za) / lt, -(tb - ta) / lt]);
+    g.quadN([xi, ba, za], [xo, ba, za], [xo, bb, zb], [xi, bb, zb], [0, -(zb - za) / lb, (bb - ba) / lb]);
+  }
+  const cap = ([z, b, t], dir) => g.quadN([xi, b, z], [xo, b, z], [xo, t, z], [xi, t, z], [0, 0, dir]);
+  cap(ST[0], -1);
+  if (capEnd) cap(ST[ST.length - 1], 1);
+}
+
 /** Axis-aligned box from two corners in any order. */
 const box2 = (g, x0, y0, z0, x1, y1, z1, o) => g.box(Math.min(x0, x1), Math.min(y0, y1), Math.min(z0, z1), Math.max(x0, x1), Math.max(y0, y1), Math.max(z0, z1), o);
 
@@ -650,10 +695,13 @@ function buildRunningGear(g, lod) {
       g.cyl([-WX, R, z], [WX, R, z], 0.065, 6, false); // axle
     }
     for (const sx of [-1, 1]) {
-      // side frame: deep centre with the ends swept up over the axle boxes
+      // side frame: a fabricated beam, deep in the middle with sloping flanks up to the ends over the
+      // axle boxes, which taper (stations along z: bottom, top)
       g.color(frameC).set('aMat', paintM(0.5, 0.55));
-      box2(g, sx * 0.9, 0.48, zc - 1.22, sx * 1.06, 0.64, zEnd(1.22), { skip: hs });
-      box2(g, sx * 0.91, 0.3, zc - 0.52, sx * 1.05, 0.48, zEnd(0.52), { skip: '+y' + hs });
+      const ST = [[-1.22, 0.53, 0.6], [-1.02, 0.48, 0.645], [-0.66, 0.48, 0.645], [-0.44, 0.3, 0.645], [0.44, 0.3, 0.645], [0.66, 0.48, 0.645], [1.02, 0.48, 0.645], [1.22, 0.53, 0.6]]
+        .filter(([d]) => !half || d <= 0).map(([d, b, t]) => [zc + d, b, t]);
+      if (half) ST.push([zc, 0.3, 0.645]);
+      sideFrame(g, sx * 0.9, sx * 1.06, ST, !half);
       // magnetic track brake shoe just above the rail head, on its hangers
       g.color(dark).set('aMat', paintM(0.7, 0.3));
       box2(g, sx * (WX - 0.06), 0.07, zc - 0.58, sx * (WX + 0.07), 0.17, zEnd(0.58), { skip: hs });
@@ -802,19 +850,26 @@ function buildRoof(g, lod) {
   g.set('aAnim', NOANIM);
 }
 
+/**
+ * Rubber concertina bellows over the articulation: four folds per half, each fold face its own flat
+ * band (a smooth sweep over the folds shaded them all alike, one black slab), the outer ridges a
+ * shade lighter than the valleys, and a dark frame ring where it meets the body end.
+ */
 function buildBellows(g) {
   g.set('aAnim', NOANIM);
-  g.color(col(0.06, 0.06, 0.065)).set('aMat', paintM(0.85, 0));
-  const rings = [];
-  const n = 6;
-  for (let k = 0; k <= n; k++) {
-    const z = END + (-END * k) / n;
-    const inset = k % 2 ? 0.05 : 0.0;
-    const ring = [];
-    for (const [x, y] of [[-1.22 + inset, 0.42], [-1.24 + inset, 2.7], [-1.0 + inset, 3.12 - inset], [1.0 - inset, 3.12 - inset], [1.24 - inset, 2.7], [1.22 - inset, 0.42]]) ring.push([x, y, z]);
-    rings.push(ring);
+  const n = 8, D = 0.06;
+  const ring = (k) => {
+    const z = END + (-END * k) / n, e = k % 2 ? D : 0;
+    return [[-1.22 + e, 0.42], [-1.24 + e, 2.7], [-1.0 + e, 3.12 - e], [1.0 - e, 3.12 - e], [1.24 - e, 2.7], [1.22 - e, 0.42]].map(([x, y]) => [x, y, z]);
+  };
+  for (let k = 0; k < n; k++) {
+    const z = END + (-END * (k + 0.5)) / n;
+    g.color(k % 2 ? col(0.15, 0.15, 0.155) : col(0.2, 0.2, 0.205)).set('aMat', paintM(0.8, 0));
+    g.grid([ring(k), ring(k + 1)], [0, 1.7, z]);
   }
-  g.grid(rings, [0, 1.7, -0.16]);
+  // frame ring at the body end (the bellows' clamp)
+  g.color(col(0.07, 0.07, 0.075)).set('aMat', paintM(0.6, 0.3));
+  g.grid([ring(0).map(([x, y, z]) => [x * 1.025, y + (y > 3 ? 0.03 : 0), z]), ring(0).map(([x, y, z]) => [x * 1.025, y + (y > 3 ? 0.03 : 0), z + 0.035])], [0, 1.7, END]);
 }
 
 /** Build the section geometries: { lod0: { body, glass }, lod1: { body } }. */

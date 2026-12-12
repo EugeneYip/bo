@@ -145,7 +145,7 @@ export function createTransit(ctx) {
   // bounding sphere (MAX_DIST); whole-line meshes by the camera's distance to the nearest point of
   // the line (LINE_FAR), so a line across town costs no draw calls for its signs, glass and wires
   // (the wire shader has faded them out by then)
-  const MAX_DIST = { detail: 450, ballast: 450, concrete: 520, granite: 450, signs: 350, glass: 350, deck: 450, tactile: 300 };
+  const MAX_DIST = { detail: 450, ballast: 450, concrete: 520, slab: 450, granite: 450, signs: 350, glass: 350, deck: 450, tactile: 300 };
   // the boarding decks wear layout's platform materials (slabs, tactile strip), so they match the
   // platform they stand on (transit's own stand-ins where the world has none)
   const deckMat = world.materials?.concrete || M.granite, tactMat = world.materials?.tactile || M.granite;
@@ -196,6 +196,7 @@ export function createTransit(ctx) {
     mk(B.flat, M.props, 'detail', false);
     mk(B.ballast, M.ballast, 'ballast', false);
     mk(B.concrete, M.concrete, 'concrete', true);
+    mk(B.slab, M.slab, 'slab', false);
     mk(B.granite, M.granite, 'granite', false);
     mk(B.signs, M.signs, 'signs', false);
     mk(B.glass, M.glass, 'glass', false);
