@@ -191,7 +191,8 @@ async function session() {
   await page.waitForFunction(() => window.__game && (window.__game.ready || window.__game.errors.length), null, { timeout: 400000, polling: 500 }).catch(() => {});
   const ready = await page.evaluate(() => ({ ready: !!window.__game?.ready, errors: window.__game?.errors || [] }));
   const loadMs = Date.now() - tLoad;
-  log(`ready=${ready.ready} in ${loadMs} ms`);
+  const heapSettle = await page.evaluate(() => window.__game?.ctx?.perf?.heapSettle ?? null).catch(() => null);
+  log(`ready=${ready.ready} in ${loadMs} ms; heap settle ${JSON.stringify(heapSettle)}`);
   if (!ready.ready) {
     fs.writeFileSync(path.join(out, 'freeze.json'), JSON.stringify({ url, loadMs, ready, pageErrors }, null, 1));
     await browser.close();
@@ -460,7 +461,7 @@ async function session() {
   release();
 
   if (alloc) await writeAlloc(alloc, url);
-  return { fields, rows, slow, longtasks, marks, glEv, where, S, pageOrigin, url, routeM, loadMs, resets, leg, pageErrors, consoleErrors, gameErrors, adaptiveLog };
+  return { fields, rows, slow, longtasks, marks, glEv, where, S, pageOrigin, url, routeM, loadMs, heapSettle, resets, leg, pageErrors, consoleErrors, gameErrors, adaptiveLog };
 }
 
 /** --alloc: allocation churn by source function (self bytes, MB per second of driving). */
@@ -529,7 +530,7 @@ if (args.analyze) {
   D.S = D.sampler;
   ROUTE = D.route || (D.where?.some?.((w) => w.x < -1900) ? 'west' : ROUTE);
 }
-const { fields, rows, slow, longtasks, marks, glEv, where, S, pageOrigin, url, routeM, loadMs, resets, leg, pageErrors, consoleErrors, gameErrors, adaptiveLog = [] } = D;
+const { fields, rows, slow, longtasks, marks, glEv, where, S, pageOrigin, url, routeM, loadMs, heapSettle = null, resets, leg, pageErrors, consoleErrors, gameErrors, adaptiveLog = [] } = D;
 const outDir = args.analyze ? path.resolve(args.analyze) : out;
 
 // ------------------------------------------------------------------ analysis
@@ -668,7 +669,7 @@ const gc = (() => {
   return { allocMBs: r1(grow / secs), scavenges: scav, majors, heapMin: Math.round(Math.min(...heaps)), heapMax: Math.round(Math.max(...heaps)) };
 })();
 const report = {
-  url, route: ROUTE, routeM: Math.round(routeM), secs: SECS, nodraw: NODRAW, loadMs, resets, legs: leg + 1,
+  url, route: ROUTE, routeM: Math.round(routeM), secs: SECS, nodraw: NODRAW, loadMs, heapSettle, resets, legs: leg + 1,
   frames: { all: stats(dts), steady: stats(sdts) },
   tick: { all: stats(rows.map((r) => r[fi.tick])), steady: stats(steadyRows.map((r) => r[fi.tick])) },
   hist: { all: hist(dts), steady: hist(sdts) },
@@ -678,7 +679,7 @@ const report = {
   pageErrors, consoleErrors: consoleErrors.slice(0, 20), gameErrors,
 };
 fs.writeFileSync(path.join(outDir, 'freeze.json'), JSON.stringify(report, null, 1));
-if (!args.analyze) fs.writeFileSync(path.join(out, 'frames.json'), JSON.stringify({ route: ROUTE, secs: SECS, fields, rows, slow, longtasks, marks, glEv, where, sampler: S, pageOrigin, url, routeM, loadMs, resets, leg, adaptiveLog }));
+if (!args.analyze) fs.writeFileSync(path.join(out, 'frames.json'), JSON.stringify({ route: ROUTE, secs: SECS, fields, rows, slow, longtasks, marks, glEv, where, sampler: S, pageOrigin, url, routeM, loadMs, heapSettle, resets, leg, adaptiveLog }));
 
 const L = [];
 L.push(`freeze soak ${new Date().toISOString()}  ${url}  route ${ROUTE} (${report.routeM} m, ${report.legs} legs, ${resets} unsticks)  ${SECS} s  ${NODRAW ? 'nodraw' : 'draw'}`);
@@ -693,6 +694,7 @@ L.push(`machine: renderer main thread on CPU ${machine.rendererCpuShare}% of wal
 L.push(`triangles per frame (all passes) median ${(medTris / 1e6).toFixed(2)} M, draw calls ${medCalls}; frames over 1.6x the median: ${gpuHeavyCount}${gpuHeavy.length ? ' (top: ' + gpuHeavy.slice(0, 5).map((g) => `${g.at}s ${(g.tris / 1e6).toFixed(2)}M/${g.calls}`).join(', ') + ')' : ''}`);
 L.push(`long tasks: ${report.longtasks.n} (>100 ms: ${report.longtasks.over100}); errors: page ${pageErrors.length}, game ${gameErrors.length}`);
 L.push(`GC (JS heap while driving): ~${gc.allocMBs} MB/s allocated, heap ${gc.heapMin}-${gc.heapMax} MB, ${gc.scavenges} scavenge-size drops, ${gc.majors.length} major (>60 MB)${gc.majors.length ? ': ' + gc.majors.map((m) => `${m.at}s -${m.MB} MB tick ${m.tick}`).join(', ') : ''}`);
+L.push(`load ${loadMs} ms; heap settle at load end (perf/heapsettle.js): ${heapSettle ? JSON.stringify(heapSettle) : 'none'}`);
 L.push(`adaptive resolution changes: ${adaptiveLog.length ? adaptiveLog.map((e) => JSON.stringify(e)).join(' ') : 'none'}`);
 L.push('10 worst frame intervals, each with the frame that ran before it (phases ms) and the main thread / machine over the interval:');
 for (const w of worst) {

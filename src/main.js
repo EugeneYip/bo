@@ -11,6 +11,7 @@ import { createWarmer } from './core/perf/warmup.js';
 import { createAdaptive } from './core/perf/adaptive.js';
 import { releaseStaticTextures } from './core/perf/texrelease.js';
 import { releaseBandGeometry } from './core/perf/georelease.js';
+import { armHeapProbe, settleHeap } from './core/perf/heapsettle.js';
 // --- [atmosphere] imports ---
 import { createSky } from './render/sky.js';
 import { createPost } from './render/post.js';
@@ -66,6 +67,7 @@ import { createTransit } from './transit/index.js';
 const params = new URLSearchParams(location.search);
 
 async function boot() {
+  const heapProbe = armHeapProbe(); // [perf] see settleHeap below
   const ctx = { events: new Events(), params };
   const canvas = document.getElementById('game-canvas');
   ctx.engine = new Engine(canvas, ctx);
@@ -178,7 +180,10 @@ async function boot() {
   // the outskirts band's vertex / index arrays are freed as they reach the GPU (perf/georelease.js)
   ctx.perf.bandGeoMB = Math.round(releaseBandGeometry(ctx) / 1048576);
   const warm = params.has('warm') || (!params.has('nowarm') && !params.has('paused'));
+  // the loading's garbage is collected now, alongside the warm-up, not 40-90 s into play (perf/heapsettle.js)
+  const settle = params.has('paused') ? null : settleHeap(heapProbe);
   if (warm) ctx.perf.warmStats = await ctx.perf.warmer.run((p) => progress(0.97 + p * 0.03, 'Warming up the city'));
+  ctx.perf.heapSettle = await settle;
   // static generated textures drop their CPU pixel copies once uploaded (perf/texrelease.js)
   ctx.perf.texFreedMB = Math.round(releaseStaticTextures(ctx) / 1048576);
   // --- [/perf] ---
