@@ -10,7 +10,7 @@ export function furnitureMaterials(L) {
   L.define('lm_shrub', { pbr: 'leafy_grass', arm: true, scale: 0.9, rgb: [0.42, 0.58, 0.3], macro: 0.35, normalScale: 2.0 });
   L.define('lm_castIron', { color: 0x1c211d, metal: 0.55, rough: 0.5, macro: 0.05 });
   L.define('lm_slat', { pbr: 'wood_planks', scale: 1.2, color: 0x8a6a48, rough: 0.7, macro: 0.08 });
-  L.define('lm_soil', { pbr: 'gravel_floor', scale: 1.5, color: 0x4a3c30, rough: 1, macro: 0.2, ao: false });
+  L.define('lm_soil', { pbr: 'gravel_floor', aniso: 'ground', scale: 1.5, color: 0x4a3c30, rough: 1, macro: 0.2, ao: false });
   L.define('lm_planter', { pbr: 'concrete_wall_008', arm: true, scale: 3, rgb: [1.3, 1.28, 1.22], macro: 0.06, grime: 0.12 });
 }
 

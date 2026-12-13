@@ -193,6 +193,13 @@ export function createMaterialLibrary(ctx) {
       }
       // sharp at grazing angles (procedural canvases too, not just the PBR set)
       for (const k of ['map', 'normalMap', 'aoMap', 'roughnessMap', 'emissiveMap']) if (p[k] && p[k].anisotropy < 8) p[k].anisotropy = 8;
+      // aniso 'ground': a photo set the layout also lays as walkable paving takes the layout's
+      // anisotropy (roadsMaterials anisoHi), so three keys both to one GPU upload, not two
+      if (d.aniso === 'ground') {
+        const qa = ctx.quality.settings.anisotropy || 4, maxA = ctx.engine.renderer.capabilities.getMaxAnisotropy?.() || 8;
+        const a = qa >= 8 ? maxA : Math.max(1, Math.min(qa, maxA));
+        for (const k of ['map', 'normalMap', 'aoMap', 'roughnessMap']) if (p[k]) p[k].anisotropy = a;
+      }
       if (d.alphaTest) {
         p.alphaTest = d.alphaTest;
         p.side = THREE.DoubleSide;

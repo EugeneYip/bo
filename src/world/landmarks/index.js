@@ -46,6 +46,7 @@ import memorialchurch from './memorialchurch.js';
 import masshall from './masshall.js';
 import bakerlibrary from './bakerlibrary.js';
 import harvardstadium from './harvardstadium.js';
+import hsqkiosk from './hsqkiosk.js';
 
 // Builds every landmark in mapdata LANDMARKS and runs their LOD / night / animation system.
 // Contract: ctx.landmarks = Map(id -> { object, def, height, radius }).
@@ -56,7 +57,7 @@ const BUILDERS = {
   faneuilhall, quincymarket, longfellow, bunkerhill, ussconstitution, mitdome, parkstreetchurch, soldiersmonument,
   swanboats, washingtonstatue, christianscience, oldstatehouse, cityhall, tdgarden, chinatowngate, southstation,
   longwharf, aquarium, ica, acornstreet, parkmanbandstand, marshchapel, mfa, northeastern,
-  widener, memorialchurch, masshall, bakerlibrary, harvardstadium,
+  widener, memorialchurch, masshall, bakerlibrary, harvardstadium, hsqkiosk,
 };
 
 const LOD_SCALE = { low: 0.55, medium: 0.8, high: 1, ultra: 1.3 };
