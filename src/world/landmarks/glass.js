@@ -31,6 +31,18 @@ const PALETTES = {
     flesh: '#8e7662',
     gris: ['#6e6a58', '#74705c', '#66644f'],
   },
+  jewel: {
+    // pot-metal glass at its deepest: cobalt and ruby grounds, emerald, violet, a dark amber canopy
+    // (no pale glass to blow out against the sky)
+    field: ['#121d48', '#16245a', '#0f183c', '#1a1d4a'],
+    alt: ['#58121a', '#64181a'],
+    robe: ['#6c141c', '#182a68', '#1a4a2a', '#3c1e58', '#7a5812'],
+    gold: '#86661e',
+    white: '#5c5a4c',
+    canopy: '#5a4420',
+    flesh: '#86664e',
+    gris: ['#4e5a4c', '#4a5444', '#56584a'],
+  },
 };
 
 /** Sub-rectangle of the canvas for variant i of n (pass as a pane's uvRect). */
@@ -41,12 +53,13 @@ export const variantRect = (i, n) => [(i % n) / n, 0, ((i % n) + 1) / n, 1];
  * seed; palette 'gothic' | 'roman'; variants: designs side by side in one canvas; roundels: rosettes
  * behind tracery foils [{u, v, ru, rv, lobes, rot}] (centre and radii as fractions of the window).
  */
-export function stainedGlass(key, { lights = [0.5], lightW = 0.2, seed = 11, palette = 'gothic', variants = 1, W = 256, H = 512, roundels = [], kinds = null, lightV = null, res = 1, label = null, antique = false } = {}) {
+export function stainedGlass(key, { lights = [0.5], lightW = 0.2, seed = 11, palette = 'gothic', variants = 1, W = 256, H = 512, roundels = [], kinds = null, lightV = null, res = 1, label = null, antique = false, glow = true, came = 1 } = {}) {
   // kinds: design per light (0 canopied figure, 1 medallions, 2 grisaille), cycled; default random.
   // lightV: [bottom, top] of the lights as fractions of the window height (the rest is tracery
   // head): figures and medallions are laid out inside it, all lights on the same lines.
   // res: canvas resolution multiple (sharper cames); label: inscription band colour;
-  // antique: streaky hand-made glass and a light that varies across the window
+  // antique: streaky hand-made glass and a light that varies across the window (glow: false keeps
+  // the streaks without the daylight blooms); came: lead width multiple
   if (cache.has(key)) return cache.get(key);
   const rnd = mulberry32(seed);
   const P = PALETTES[palette] || PALETTES.gothic;
@@ -67,7 +80,7 @@ export function stainedGlass(key, { lights = [0.5], lightW = 0.2, seed = 11, pal
     g.fillStyle = fill;
     g.fill();
     g.strokeStyle = LEAD;
-    g.lineWidth = lw;
+    g.lineWidth = lw * came;
     g.stroke();
   };
   const disc = (x, y, r, fill, lw = 1.6) => {
@@ -76,7 +89,7 @@ export function stainedGlass(key, { lights = [0.5], lightW = 0.2, seed = 11, pal
     g.fillStyle = fill;
     g.fill();
     g.strokeStyle = LEAD;
-    g.lineWidth = lw;
+    g.lineWidth = lw * came;
     g.stroke();
   };
   // slight per-piece tone variation (hand-made glass)
@@ -122,7 +135,7 @@ export function stainedGlass(key, { lights = [0.5], lightW = 0.2, seed = 11, pal
           // a standing figure under a canopy, on a pedestal with an inscription band
           const top = lightV ? figTop : H * (0.14 + rnd() * 0.05), bot = lightV ? figBot : H * (0.8 + rnd() * 0.06), fh = bot - top;
           const can = top + fh * 0.2;
-          poly([[x0 + 3, can], [cx, top - fh * 0.05], [x1 - 3, can]], vary(P.white, 0.08));
+          poly([[x0 + 3, can], [cx, top - fh * 0.05], [x1 - 3, can]], vary(P.canopy || P.white, 0.08));
           for (const s of [-1, 1]) poly([[cx + s * hw * 0.62, can], [cx + s * hw * 0.5, top], [cx + s * hw * 0.38, can]], vary(P.gold, 0.08), 1.2);
           const robe = pick(P.robe), mantle = pick(P.robe);
           poly([[cx - hw * 0.5, bot], [cx + hw * 0.5, bot], [cx + hw * 0.2, can + fh * 0.2], [cx - hw * 0.2, can + fh * 0.2]], vary(robe));
@@ -186,7 +199,7 @@ export function stainedGlass(key, { lights = [0.5], lightW = 0.2, seed = 11, pal
         g.lineTo(x + (rnd() - 0.5) * 2, y + len);
         g.stroke();
       }
-      for (let i = 0; i < 4; i++) {
+      for (let i = 0; i < (glow ? 4 : 0); i++) {
         const gx = X + (0.15 + 0.7 * rnd()) * W, gy = (0.2 + 0.6 * rnd()) * H;
         const rg = g.createRadialGradient(gx, gy, 2, gx, gy, W * (0.35 + rnd() * 0.25));
         rg.addColorStop(0, 'rgba(255,240,200,0.16)');
@@ -211,7 +224,7 @@ export function stainedGlass(key, { lights = [0.5], lightW = 0.2, seed = 11, pal
         g.fillStyle = fill;
         g.fill();
         g.strokeStyle = LEAD;
-        g.lineWidth = lw;
+        g.lineWidth = lw * came;
         g.stroke();
       };
       el(cx, cy, rx * 1.15, ry * 1.15, vary(r.ground || '#6a1e22', 0.08));
@@ -240,7 +253,10 @@ export function stainedGlass(key, { lights = [0.5], lightW = 0.2, seed = 11, pal
 /** Register a stained-glass window material on lib L (name), from a stainedGlass() layout. */
 export function stainedMaterial(L, name, key, opts) {
   const tex = stainedGlass(key, opts);
-  return L.define(name, { mapTex: tex, emissiveMap: tex, emissive: 0xffffff, emIntensity: 2.6, emDay: opts.emDay ?? 0.035, color: 0xc8c8c8, rough: 0.2, metal: 0.25, envBoost: 1.1, uv: 'keep', vertexColors: false, macro: 0 });
+  // tone: albedo scale (darker reads as glass seen from the lit side); skyF0: reflect the sky as
+  // glass does, Fresnel rising toward grazing
+  const sky = opts.skyF0 != null ? { skyGlass: true, skyF0: opts.skyF0 } : {};
+  return L.define(name, { mapTex: tex, emissiveMap: tex, emissive: 0xffffff, emIntensity: 2.6, emDay: opts.emDay ?? 0.035, color: opts.tone ?? 0xc8c8c8, rough: 0.2, metal: 0.25, envBoost: 1.1, uv: 'keep', vertexColors: false, macro: 0, ...sky });
 }
 
 /** Clear window glass (dark interior, sky reflection rising toward grazing) and dark sash paint. */

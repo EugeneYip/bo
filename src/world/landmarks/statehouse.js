@@ -18,11 +18,11 @@ export default function build(b) {
   // 1798 brick: soot and damp staining, per-course drift, soiling above the terrace; trim and marble weathered to match
   // (a deeper, more saturated red and a warmer, slightly darker marble than the defaults: across the
   // Common the haze otherwise flattens the brick to pink and the marble wings to a blank pale block)
-  const brick = L.variant('brick', 'sh_brick', { rgb: [1.17, 0.98, 0.9], grime: 0.55, soilY: 3, soilH: 3, macro: 0.3, courses: 64, courseVar: 0.05, sat: 1.04, flood: { color: 0xffd8a8, intensity: 1.1, y0: 0, y1: 24, top: 0.25 } });
+  const brick = L.variant('brick', 'sh_brick', { rgb: [1.08, 0.84, 0.74], grime: 0.55, soilY: 3, soilH: 3, macro: 0.3, courses: 64, courseVar: 0.06, sat: 1.16, flood: { color: 0xffd8a8, intensity: 1.1, y0: 0, y1: 24, top: 0.25 } });
   const white = L.variant('whitePaint', 'sh_white', { grime: 0.2, soilY: 3, macro: 0.05, flood: { color: 0xffe6c0, intensity: 1.2, y0: 0, y1: 26, top: 0.3 } });
   const marble = L.variant('marble', 'sh_marble', { color: 0xebe5d9, grime: 0.42, macro: 0.18, soilY: 3, flood: { color: 0xffe2b8, intensity: 1.0, y0: 0, y1: 22, top: 0.2 } });
   const gold = L.variant('goldSmooth', 'sh_gold', { flood: { color: 0xffd78f, intensity: 1.5, y0: 26, y1: 56, top: 0.7 } });
-  const gild = L.define('sh_gild', { proc: 'gild', color: 0xf9c55c, metal: 1, rough: 0.6, envBoost: 2.1, macro: 0.05, normalScale: 0.55, physical: { clearcoat: 0.6, clearcoatRoughness: 0.1 }, flood: { color: 0xffd78f, intensity: 1.5, y0: 26, y1: 56, top: 0.7 } });
+  const gild = L.define('sh_gild', { proc: 'gild', color: 0xe9ac3e, metal: 1, rough: 0.52, envBoost: 1.75, macro: 0.05, normalScale: 0.55, physical: { clearcoat: 0.6, clearcoatRoughness: 0.1 }, flood: { color: 0xffd78f, intensity: 1.5, y0: 26, y1: 56, top: 0.7 } });
   L.define('sh_bronze', { color: 0x4a3f30, metal: 0.75, rough: 0.38, noise: 1.0, macro: 0.12, envBoost: 1.3, patina: { color: 0x5d9a83, amount: 0.75 } });
   L.define('sh_pedestal', { color: 0xc9c4b9, rough: 0.62, noise: 0.6, macro: 0.1, grime: 0.3 });
   // loggia interior: warm bounce light off the granite floor (constant faint emissive)
