@@ -483,8 +483,14 @@ function patch(m, d, ctx) {
           totalEmissiveRadiance += diffuseColor.rgb * uLmFlood * uLmNight * fall * facing;
         }`,
       );
+    if (d.decalAlpha) {
+      // the decal's strength rides in the vertex colour: alpha, not tint
+      shader.fragmentShader = shader.fragmentShader
+        .replace('#include <color_fragment>', 'float lmDecalA = 1.0;\n#ifdef USE_COLOR\nlmDecalA = vColor.r;\n#endif')
+        .replace('#include <alphamap_fragment>', '#include <alphamap_fragment>\ndiffuseColor.a *= lmDecalA;');
+    }
     if (d.onShader) d.onShader(shader);
     if (d.skyGlass) shader.fragmentShader = shader.fragmentShader.replace('#include <opaque_fragment>', `${SKY_GLASS_FRAG}\n#include <opaque_fragment>`);
   };
-  m.customProgramCacheKey = () => (d.minPx ? 'lm-v2-cable' : 'lm-v2') + (m.userData.lmStone ? '-stone' : '') + (d.shaderKey ? `-${d.shaderKey}` : '') + (d.skyGlass ? '-sky' : '') + (d.far ? (d.far.color != null ? '-farc' : '-far') : '');
+  m.customProgramCacheKey = () => (d.minPx ? 'lm-v2-cable' : 'lm-v2') + (d.decalAlpha ? '-decal' : '') + (m.userData.lmStone ? '-stone' : '') + (d.shaderKey ? `-${d.shaderKey}` : '') + (d.skyGlass ? '-sky' : '') + (d.far ? (d.far.color != null ? '-farc' : '-far') : '');
 }

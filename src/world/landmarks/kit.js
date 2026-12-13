@@ -230,18 +230,15 @@ export class LandmarkBuilder {
    * top fading out downward (under cornices, entablatures, soffits). o.k = strength 0..1. */
   aoStrip(w, h, o = {}) {
     const q = Math.round((o.k ?? 0.55) * 20);
-    const name = 'aoStrip_' + q;
-    this.lib.define(name, { mapTex: aoGradient(), color: 0x000000, transparent: true, opacity: q / 20, rough: 1, uv: 'keep', ao: false, vertexColors: false, castShadow: false, receiveShadow: false });
-    return this.quad(w, h, name, { ...o, y: (o.y ?? 0) - h / 2, tier: o.tier || 'mid' });
+    return this.quad(w, h, decal(this.lib, 'aoStrip', aoGradient), { ...o, y: (o.y ?? 0) - h / 2, tier: o.tier || 'mid', tint: decalTint(q / 20) });
   }
   /** Contact shadow on the ground along the foot of a +z facing wall: a w x d strip lying at o.y,
    * from the wall line o.z out to o.z + d, darkest at the wall (o.x, o.ry place it). o.k strength. */
   aoGround(w, d, o = {}) {
     const q = Math.round((o.k ?? 0.5) * 20);
-    const name = 'aoStrip_' + q;
-    this.lib.define(name, { mapTex: aoGradient(), color: 0x000000, transparent: true, opacity: q / 20, rough: 1, uv: 'keep', ao: false, vertexColors: false, castShadow: false, receiveShadow: false });
+    const name = decal(this.lib, 'aoStrip', aoGradient);
     this.at({ x: o.x ?? 0, y: o.y ?? 0, z: o.z ?? 0, ry: o.ry ?? 0 }, () => {
-      this.quad(w, d, name, { y: 0.012, z: d / 2, rx: -Math.PI / 2, tier: o.tier || 'mid' });
+      this.quad(w, d, name, { y: 0.012, z: d / 2, rx: -Math.PI / 2, tier: o.tier || 'mid', tint: decalTint(q / 20) });
     });
   }
   /** Wash-down staining hanging from o.y (top edge) on a +z facing wall: w x h quad, o.k strength
@@ -250,23 +247,20 @@ export class LandmarkBuilder {
   stain(w, h, o = {}) {
     const k = (o.k ?? 0.5) * (0.7 + 0.55 * this.rand());
     const q = Math.max(1, Math.min(4, Math.round(k * 4)));
-    const name = 'stain_' + q;
     // light: a wash reads 10-15 luma darker than the wall, its drips a little more
-    this.lib.define(name, { mapTex: streakTex(), color: 0x1a130c, transparent: true, opacity: q * 0.11, rough: 1, uv: 'keep', ao: false, vertexColors: false, castShadow: false, receiveShadow: false });
+    const name = decal(this.lib, 'stain', streakTex, 0x1a130c);
     const hh = h * (0.65 + 0.5 * this.rand());
     const ww = w * (0.82 + 0.18 * this.rand());
     const tile = 3.2 + 1.8 * this.rand();
     const u0 = o.seed != null ? (o.seed * 0.618034) % 1 : this.rand();
     const x = (o.x ?? 0) + (w - ww) * (this.rand() - 0.5);
-    return this.quad(ww, hh, name, { ...o, x, y: (o.y ?? 0) - hh / 2, uvRect: [u0, 0, u0 + ww / tile, 1], tier: o.tier || 'mid' });
+    return this.quad(ww, hh, name, { ...o, x, y: (o.y ?? 0) - hh / 2, uvRect: [u0, 0, u0 + ww / tile, 1], tier: o.tier || 'mid', tint: decalTint(q * 0.11) });
   }
   /** Soft contact occlusion, centred at (o.x, o.y, o.z), facing +z: kind 'band' (vertical, on the wall
    * behind a column) or 'blob' (radial; pass rx: -PI / 2 to lay it on a floor). o.k strength. */
   aoShape(kind, w, h, o = {}) {
     const q = Math.max(1, Math.min(5, Math.round((o.k ?? 0.5) * 5)));
-    const name = `ao_${kind}_${q}`;
-    this.lib.define(name, { mapTex: aoShapeTex(kind), color: 0x000000, transparent: true, opacity: q / 5, rough: 1, uv: 'keep', ao: false, vertexColors: false, castShadow: false, receiveShadow: false });
-    return this.quad(w, h, name, { ...o, tier: o.tier || 'mid' });
+    return this.quad(w, h, decal(this.lib, `ao_${kind}`, () => aoShapeTex(kind)), { ...o, tier: o.tier || 'mid', tint: decalTint(q / 5) });
   }
   /** Gable roof: ridge along x, width w (x), depth d (z), rise h, base at y0. */
   gable(w, d, h, mat, o = {}) {
@@ -648,6 +642,17 @@ function fixWinding(g) {
 }
 
 /** Lathe with metre-scaled UVs (u around, v along profile). profile [[r,y],...]. */
+/**
+ * Decals (occlusion creases, contact shadows, wash-down stains): one material per kind whatever the
+ * strength; each quad carries its opacity in its vertex colour (red channel), which the shader reads
+ * as alpha (materials.js decalAlpha), so a landmark's decals of a kind are one mesh and one draw.
+ */
+function decal(lib, name, tex, color = 0x000000) {
+  if (!lib.defs[name]) lib.define(name, { mapTex: tex(), color, transparent: true, opacity: 1, rough: 1, uv: 'keep', ao: false, vertexColors: true, decalAlpha: true, castShadow: false, receiveShadow: false });
+  return name;
+}
+const decalTint = (a) => new THREE.Color().setRGB(a, a, a, THREE.LinearSRGBColorSpace);
+
 export function lathe(profile, seg = 24, scale = 2, phiStart = 0, phiLength = Math.PI * 2) {
   const pts = profile.map(([r, y]) => new THREE.Vector2(Math.max(r, 0.0001), y));
   const g = new THREE.LatheGeometry(pts, seg, phiStart, phiLength);
