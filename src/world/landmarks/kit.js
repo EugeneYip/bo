@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { RNG } from '../../core/rng.js';
 import { fluteMaps, aoGradient, streakTex, aoShapeTex } from './textures.js';
+import { RANGE_ORDER, rangeable, rangedMesh, ShadowProxies } from './batch.js';
 
 // Landmark construction kit.
 //
@@ -449,7 +450,12 @@ export class LandmarkBuilder {
     this.collider(o.x || 0, (o.y0 || 0) + h / 2, o.z || 0, w / 2, h / 2, d / 2, o.ry || 0);
   }
 
-  /** Merge buckets into meshes; returns { group, tiers: {base, mid, near, far} }. */
+  /**
+   * Merge buckets into meshes; returns { group, tiers: {base, mid, near, far}, ranged, bounds, tris }.
+   * Each material is ONE mesh across its tiers (batch.js: a draw range per tier state, set by
+   * index.js), and the casting triangles of each tier go to a few shadow-only proxies. Materials
+   * whose depth pass reads more than positions (alpha-tested cut-outs) keep a mesh per tier.
+   */
   finish(name) {
     const group = new THREE.Group();
     group.name = `landmark:${name}`;
@@ -459,27 +465,67 @@ export class LandmarkBuilder {
       tiers[t].name = t;
       group.add(tiers[t]);
     }
-    let tris = 0;
+    const lod = new THREE.Group();
+    lod.name = 'lod';
+    group.add(lod);
+    const byMat = new Map();
     for (const { matName, tier, geos } of this.buckets.values()) {
-      const merged = geos.length === 1 ? geos[0] : mergeGeometries(geos, false);
-      for (const g of geos) if (g !== merged) g.dispose();
-      if (!merged) continue;
-      merged.computeBoundingSphere();
-      const mat = this.lib.get(matName);
-      const mesh = new THREE.Mesh(merged, mat);
-      const mdef = this.lib.def(matName);
-      // near-tier detail (balusters, muntins, spears, blinds) is sub-texel in the shadow map: skip it
-      mesh.castShadow = mdef.castShadow !== false && tier !== 'near';
-      mesh.receiveShadow = mdef.receiveShadow !== false;
-      mesh.name = `${name}:${matName}:${tier}`;
-      mesh.matrixAutoUpdate = false;
-      mesh.updateMatrix();
-      tiers[tier].add(mesh);
-      tris += (merged.index ? merged.index.count : merged.attributes.position.count) / 3;
+      if (!byMat.has(matName)) byMat.set(matName, {});
+      byMat.get(matName)[tier] = geos;
     }
+    const ranged = [];
+    const bounds = new THREE.Box3();
+    const proxies = { far: new ShadowProxies(), base: new ShadowProxies(), mid: new ShadowProxies() };
+    let tris = 0;
+    for (const [matName, byTier] of byMat) {
+      const mat = this.lib.get(matName);
+      const mdef = this.lib.def(matName);
+      const parts = {};
+      for (const t of RANGE_ORDER) {
+        const geos = byTier[t];
+        if (!geos) continue;
+        const g = geos.length === 1 ? geos[0] : mergeGeometries(geos, false);
+        for (const x of geos) if (x !== g) x.dispose();
+        if (!g) continue;
+        parts[t] = g;
+        tris += (g.index ? g.index.count : g.attributes.position.count) / 3;
+      }
+      if (parts.base) {
+        parts.base.computeBoundingBox();
+        bounds.union(parts.base.boundingBox);
+      }
+      const casts = mdef.castShadow !== false;
+      const mesh = rangeable(mat) ? rangedMesh(parts, mat) : null;
+      if (mesh) {
+        mesh.geometry.computeBoundingSphere();
+        mesh.castShadow = false;
+        mesh.receiveShadow = mdef.receiveShadow !== false;
+        mesh.name = `${name}:${matName}:lod`;
+        mesh.matrixAutoUpdate = false;
+        mesh.updateMatrix();
+        lod.add(mesh);
+        ranged.push(mesh);
+        // near-tier detail (balusters, muntins, spears, blinds) is sub-texel in the shadow map: skip it
+        if (casts) for (const t of ['far', 'base', 'mid']) if (parts[t]) proxies[t].add(parts[t], mat);
+        for (const t of RANGE_ORDER) if (parts[t] && parts[t] !== mesh.geometry) parts[t].dispose();
+        continue;
+      }
+      for (const t of RANGE_ORDER) {
+        if (!parts[t]) continue;
+        parts[t].computeBoundingSphere();
+        const m = new THREE.Mesh(parts[t], mat);
+        m.castShadow = casts && t !== 'near';
+        m.receiveShadow = mdef.receiveShadow !== false;
+        m.name = `${name}:${matName}:${t}`;
+        m.matrixAutoUpdate = false;
+        m.updateMatrix();
+        tiers[t].add(m);
+      }
+    }
+    for (const t of ['far', 'base', 'mid']) for (const p of proxies[t].build(`${name}:${t}`)) tiers[t].add(p);
     for (const { object, tier } of this.extra) tiers[tier || 'base'].add(object);
     this.buckets.clear();
-    return { group, tiers, tris };
+    return { group, tiers, tris, ranged, bounds };
   }
 }
 
