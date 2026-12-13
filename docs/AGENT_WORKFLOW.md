@@ -22,6 +22,10 @@ Never copy their content, branding, text or layout literally — we beat them wi
    `node tools/shot.mjs --views <views> --quality high --out .shots/<you>-<iter>`.
    Check `report.json`: zero game errors, zero console errors/warnings from your code, draw calls
    and triangles within budget. Look at every PNG yourself (Read tool) before involving a critic.
+   Before/after and pixel-identity comparisons are valid only when both sides shoot the **same
+   `--views` list in the same order**: traffic, trams, pedestrians, auto-exposure and the camera rig
+   carry state from one view to the next within a run, so a different list or order changes later
+   views (load and CPU speed do not).
 3. **Blind pair**: for each view pick the closest reference image and run
    `node tools/compare.mjs .shots/<you>-<iter>/<view>.png <reference.png> .shots/<you>-<iter>/pair_<view>.png`.
    The answer key is written to `pair_<view>.png.key.json` — never show it to the critic.
