@@ -37,8 +37,9 @@ export default function build(b) {
   const glassOpts = { res: 2, antique: true, label: '#a88a3c', emDay: 0.07 };
   const gwLights = [0.25 / GW.h, (0.25 + GW_LT + GW_LW * 0.62) / GW.h];
   stainedMaterial(L, 'mc_glassGreat', 'mc_great', { lights: [0.137, 0.379, 0.621, 0.863], lightW: 0.204, seed: 41, roundels, kinds: [0], lightV: gwLights, ...glassOpts });
-  stainedMaterial(L, 'mc_glassSide', 'mc_side', { lights: [0.27, 0.73], lightW: 0.44, seed: 57, variants: 4, kinds: [1], lightV: [0.02, 0.8], ...glassOpts });
-  stainedMaterial(L, 'mc_glassLancet', 'mc_lancet', { lights: [0.5], lightW: 0.86, seed: 63, variants: 4, kinds: [0], lightV: [0.02, 0.82], ...glassOpts });
+  // the side windows and lancets are only seen from 10 m and more, above the sills: res 1 (16 MB less)
+  stainedMaterial(L, 'mc_glassSide', 'mc_side', { lights: [0.27, 0.73], lightW: 0.44, seed: 57, variants: 4, kinds: [1], lightV: [0.02, 0.8], ...glassOpts, res: 1 });
+  stainedMaterial(L, 'mc_glassLancet', 'mc_lancet', { lights: [0.5], lightW: 0.86, seed: 63, variants: 4, kinds: [0], lightV: [0.02, 0.82], ...glassOpts, res: 1 });
   L.define('mc_pave', { pbr: 'granite_tile_04', scale: 3.2, color: 0xd9d4cb, rough: 0.82, macro: 0.16, grime: 0.15 });
   L.define('mc_bronze', { color: 0x3c3428, metal: 0.8, rough: 0.38, noise: 1.0, macro: 0.12, envBoost: 1.3, patina: { color: 0x5f8f7c, amount: 0.35 } });
   L.define('mc_hedge', { pbr: 'leafy_grass', scale: 1.4, color: 0x6f8a5c, rough: 0.95, macro: 0.3 });
