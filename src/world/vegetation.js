@@ -551,6 +551,21 @@ function patchWind(material, uniforms, isLeaf, extra) {
 
 // the key light for the crown's diffused glow (unshadowed, set each frame from the sky)
 const LEAF_SUN = { dir: { value: new THREE.Vector3(0, 1, 0) }, col: { value: new THREE.Color(0, 0, 0) } };
+// bark: where a limb or the bole turns away from the eye (tube silhouettes, limbs passing in front
+// of the bole) the interpolated and the normal-mapped normals face away from it, and the bark there
+// was lit near black in thin lines along every limb. Those pixels are lit as if they faced the eye
+const BARK_FRAGMENT = (shader) => {
+  shader.fragmentShader = shader.fragmentShader.replace(
+    '#include <normal_fragment_maps>',
+    `#include <normal_fragment_maps>
+	{
+		vec3 bkV = normalize(-vViewPosition);
+		float bkW = 1.0 - smoothstep(0.05, 0.4, min(dot(nonPerturbedNormal, bkV), dot(normal, bkV)));
+		normal = normalize(mix(normal, bkV, bkW));
+	}`,
+  );
+};
+
 const LEAF_FRAGMENT = (shader) => {
 	shader.uniforms.uLeafSunDir = LEAF_SUN.dir;
 	shader.uniforms.uLeafSunCol = LEAF_SUN.col;
@@ -941,7 +956,7 @@ export function createVegetation(ctx) {
     barkMat.roughnessMap = load('arm', false);
     barkMat.normalScale.set(1.7, 1.7);
   }
-  patchWind(barkMat, uniforms, false);
+  patchWind(barkMat, uniforms, false, BARK_FRAGMENT);
   const leafTex = makeLeafAtlas();
   const leafMat = new THREE.MeshStandardMaterial({
     map: leafTex,
