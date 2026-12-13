@@ -22,7 +22,7 @@ export default function build(b) {
   L.define('hk_stand', { mapTex: st, emissiveMap: st, emissive: 0xffffff, emIntensity: 0.8, emDay: 0.18, color: 0x8a8a8a, rough: 0.7, metal: 0, uv: 'keep', vertexColors: false, macro: 0 });
   L.define('hk_ceil', { color: 0xf4efe2, emissive: 0xffe2b0, emIntensity: 0.9, emDay: 0.55, rough: 0.8, macro: 0, castShadow: false });
   L.define('hk_counter', { pbr: 'wood_planks', scale: 2, color: 0x6a4a30, rough: 0.6, macro: 0.1 });
-  L.define('hk_glass', {
+  L.define('kq_glass', {
     color: 0x0b0e10, rough: 0.05, metal: 0, macro: 0, ao: false, uv: 'keep', vertexColors: false, transparent: true, opacity: 0.2, castShadow: false, skyGlass: true, skyF0: 0.06, shaderKey: 'hkglass',
     onShader: (sh) => {
       sh.fragmentShader = sh.fragmentShader.replace('#include <opaque_fragment>', `{
@@ -50,7 +50,7 @@ export default function build(b) {
     b.at({ x, z, ry }, () => {
       const gh = GT - DADO - 0.1, gy = Y0 + DADO + 0.1;
       b.quad(len - 1.2, gh, 'hk_stand', { y: gy + gh / 2, z: -0.6, uvRect: [0, 0, (len - 1.2) / 3.8, 1] });
-      b.quad(len - 0.2, gh, 'hk_glass', { y: gy + gh / 2, z: -0.1 });
+      b.quad(len - 0.2, gh, 'kq_glass', { y: gy + gh / 2, z: -0.1 });
       const cl = len > 5 ? len - 0.2 : len - 1.2; // the long fronts' pieces run into the corners
       b.box(cl, 0.1, 0.5, 'hk_counter', { y0: gy - 0.08, z: -0.35 }); // counter inside the glass
       b.box(cl, 0.06, 0.52, 'hk_ceil', { y0: gy + gh - 0.02, z: -0.36 }); // lit ceiling
