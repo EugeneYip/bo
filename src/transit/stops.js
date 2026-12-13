@@ -202,7 +202,8 @@ export function buildStops(ctx, L, M, B, signAtlas, lineIndex, nameIndex) {
         for (let k = 0; k < pts.length - 1; k++) {
           const q0 = pts[k], q1 = pts[k + 1];
           B.flat.cyl(at(q0.s, q0.lat, q0.y + 1.0), at(q1.s, q1.lat, q1.y + 1.0), 0.026, 6, false);
-          B.flat.cyl(at(q0.s, q0.lat, q0.y + 0.5), at(q1.s, q1.lat, q1.y + 0.5), 0.012, 5, false);
+          // (mid rail at 18 mm: a thinner bar breaks into a stair-stepped dotted line at range)
+          B.flat.cyl(at(q0.s, q0.lat, q0.y + 0.5), at(q1.s, q1.lat, q1.y + 0.5), 0.018, 5, false);
         }
         const m = pts[Math.floor(pts.length / 2)];
         const f = L.P((a + b) / 2, 0, {});
@@ -230,6 +231,10 @@ export function buildStops(ctx, L, M, B, signAtlas, lineIndex, nameIndex) {
 
     // ---------------------------------------------------------------- shelter
     const isl = st.kind === 'island';
+    // boarding end of the shelter (layout stops: toward the front door of a train at its stop mark,
+    // where the stop totem stands; the backlit poster case goes to the other end, clear of it)
+    const be = lay ? Math.sign(st.at - st.dir * 2.45 - st.c) || st.dir : -1;
+    const adEnd = -be;
     const side = isl ? [0] : lay ? [st.sideLat] : st.terminal ? [-1] : [1, -1];
     for (const sg of side) {
       // shelter frame in local coordinates: u lateral (outward for side platforms), s along
@@ -332,11 +337,11 @@ export function buildStops(ctx, L, M, B, signAtlas, lineIndex, nameIndex) {
         const p = at(s, spine, PY);
         B.flat.box(p[0] - 0.13, PY, p[2] - 0.13, p[0] + 0.13, PY + 0.02, p[2] + 0.13, { skip: '-y' });
       }
-      // ends of the shelter: a glass end screen at the start, a backlit poster case at the far end
+      // ends of the shelter: a glass end screen at the boarding end, a backlit poster case at the other
       const depth = isl ? [-0.9, 0.9] : [U(0.05), U(1.2)];
       const latDir = (f) => [-f.tz, 0, f.tx];
       {
-        const s = posts[0] + 0.06;
+        const s = be < 0 ? posts[0] + 0.06 : posts[3] - 0.06;
         const f = L.P(s, 0, {});
         const n = [f.tx, 0, f.tz];
         B.glass.quadN(at(s, depth[0], PY + 0.12), at(s, depth[1], PY + 0.12), at(s, depth[1], ROOF - 0.08), at(s, depth[0], ROOF - 0.08), n);
@@ -348,7 +353,7 @@ export function buildStops(ctx, L, M, B, signAtlas, lineIndex, nameIndex) {
         if (outer != null) B.cast.cyl(at(s, outer, PY), at(s, outer, ROOF), 0.04, 8); // front post
       }
       {
-        const sP = posts[3] - 0.08;
+        const sP = adEnd > 0 ? posts[3] - 0.08 : posts[0] + 0.08;
         const f = L.P(sP, 0, {});
         const mt = new THREE.Matrix4().makeRotationY(Math.atan2(f.tx, f.tz));
         const o = at(sP, 0, 0);
@@ -439,10 +444,15 @@ export function buildStops(ctx, L, M, B, signAtlas, lineIndex, nameIndex) {
       return [q[0] + (20 / 1024) * (q[2] - q[0]), q[1] + vh * (18 / 128), q[0] + (112 / 1024) * (q[2] - q[0]), q[1] + vh * (110 / 128)];
     })();
     const inset = lay ? RAMP_L + 0.9 : 1.3; // (layout: at the top of the end ramps)
-    const totemAt = [st.s0 + inset];
-    if (!st.terminal || lay) totemAt.push(st.s1 - inset);
+    // layout stops: one totem just past the boarding end of the shelter (clear of the canopy, on the
+    // side of the front door, the poster case at the far end); others: one at either end
+    const totemAt = lay ? [Math.min(st.s1 - inset, Math.max(st.s0 + inset, st.c + be * (SHELTER_L / 2 + 1.6)))] : [st.s0 + inset];
+    if (!st.terminal && !lay) totemAt.push(st.s1 - inset);
     for (const s of totemAt) {
-      const lat = st.kind === 'island' ? 0 : (lay ? st.sideLat : st.terminal ? -1 : 1) * (st.edge + st.w - 0.75); // (panels clear of the back railing)
+      // (panels clear of the back railing; layout stops: on the track side of the shelter's line, so
+      // seen along the platform the totem stands in front of the canopy edge, not the poster case,
+      // its boards above head height)
+      const lat = st.kind === 'island' ? 0 : lay ? st.sideLat * (st.edge + Math.min(1.3, st.w - 0.75)) : (st.terminal ? -1 : 1) * (st.edge + st.w - 0.75);
       const f = L.P(s, 0, {});
       // pylon: a slim post on a base plate with a cap; a roundel panel and a name board on it,
       // each a framed box (the face sits in a raised rim) at a size that suits the post
