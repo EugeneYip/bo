@@ -287,7 +287,7 @@ const UP = new THREE.Vector3(0, 1, 0);
 
 /** Tapered tube along a polyline of {p: Vector3, r} with parallel-transport frames. */
 function tube(path, radial, out, vScale = 1.2) {
-  const { pos, nor, uv, idx } = out;
+  const { pos, nor, uv, idx, tan } = out;
   const base = pos.length / 3;
   let n0 = new THREE.Vector3(1, 0, 0);
   let lenAcc = 0;
@@ -316,6 +316,11 @@ function tube(path, radial, out, vScale = 1.2) {
       const r = path[i].r * (1 + lobe * Math.pow(0.5 + 0.5 * Math.cos(nL * a + ph), 3));
       pos.push(p.x + nx * r, p.y + ny * r, p.z + nz * r);
       nor.push(nx, ny, nz);
+      // tangent along +u (around the ring); +v runs along the path, cross(normal, tangent)
+      // (the normal map's frame from screen-space derivatives breaks down where a tube is seen
+      // edge-on or meets another: there the bark normals swung down into the ground bounce and
+      // drew black, scribbled lines along the trunks and limbs)
+      tan.push(-n0.x * Math.sin(a) + b0.x * Math.cos(a), -n0.y * Math.sin(a) + b0.y * Math.cos(a), -n0.z * Math.sin(a) + b0.z * Math.cos(a), 1);
       // bark keeps its aspect: v advances at the same metres per tile as u
       uv.push((k / radial) * uTiles, lenAcc / Math.max(0.2, tileW * vScale * 0.9));
     }
@@ -329,7 +334,7 @@ function tube(path, radial, out, vScale = 1.2) {
 }
 
 function buildTrunk(sp, rng, lod) {
-  const out = { pos: [], nor: [], uv: [], idx: [] };
+  const out = { pos: [], nor: [], uv: [], idx: [], tan: [] };
   const radial = lod ? 6 : 12;
   const lean = new THREE.Vector3(rng.float(-0.25, 0.25), 0, rng.float(-0.25, 0.25));
   const top = sp.shape === 'cone' ? sp.cy + sp.ry * 0.8 : sp.cy + sp.ry * 0.25;
@@ -400,6 +405,7 @@ function buildTrunk(sp, rng, lod) {
   g.setAttribute('position', new THREE.Float32BufferAttribute(out.pos, 3));
   g.setAttribute('normal', new THREE.Float32BufferAttribute(out.nor, 3));
   g.setAttribute('uv', new THREE.Float32BufferAttribute(out.uv, 2));
+  g.setAttribute('tangent', new THREE.Float32BufferAttribute(out.tan, 4));
   g.setIndex(out.idx);
   return g;
 }
