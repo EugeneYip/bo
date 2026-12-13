@@ -12,7 +12,7 @@ import { col, frameAt, WALL_IN, WALL_OUT, TUNNEL_CEIL } from './track.js';
 // Wires are screen-space ribbons (materials.wire): never thinner than a pixel, alpha = coverage.
 
 const STAGGER = 0.2;
-const SPAN = 28;
+const SPAN = 22; // (urban street spans: a support is seldom far out of a street-level frame)
 const SYS_H = 1.1; // messenger above the contact wire at a support
 const R_CONTACT = 0.0062, R_MESS = 0.0055, R_DROP = 0.0022;
 const PRESAG = 1 / 900; // contact wire midspan sag per metre of span (street spans)

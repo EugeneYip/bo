@@ -200,6 +200,18 @@ function buildShell(g, glass, { lod = 0 } = {}) {
   const wsA = yIdx(1.18), wsB = yIdx(2.7);
   const wF = NOSE_RINGS[NOSE_RINGS.length - 1][1];
   const fp = (i, sx) => [sx * PROF0[i][0] * wF, PROF0[i][1], zf(PROF0[i][1])];
+  // the face is flat, but it is shaded as a screen wrapped round the corners in plan: its normals turn
+  // outward toward the sides (up to ~30 deg at the corners), so the light and the reflected street
+  // sweep across it instead of lying on it as one flat panel (lamps, grille and frames stay on the plane)
+  const NCOL = lod === 0 ? 8 : 4, BEND = 0.72;
+  const bentN = (n, u) => {
+    const a = BEND * u, c = Math.cos(a), s = Math.sin(a);
+    // rotate the face normal about the vertical by a (u = -1 left corner .. +1 right corner)
+    const m = [n[0] * c - n[2] * s, n[1], n[0] * s + n[2] * c];
+    const l = Math.hypot(...m) || 1;
+    return m.map((v) => v / l);
+  };
+  const lerp3 = (p, q, t) => [p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t, p[2] + (q[2] - p[2]) * t];
   for (let i = 0; i < PROF0.length - 1; i++) {
     const A = fp(i, -1), B = fp(i, 1), C = fp(i + 1, 1), D = fp(i + 1, -1);
     // normal = (B - A) x (D - A), pointing forward (-z)
@@ -208,18 +220,17 @@ function buildShell(g, glass, { lod = 0 } = {}) {
     const nl = Math.hypot(...n) || 1;
     n = n.map((v) => v / nl);
     if (n[2] > 0) n = n.map((v) => -v);
-    if (i >= wsA && i < wsB) {
-      if (lod === 0) {
-        glass.set('aAnim', NOANIM);
-        glass.quadN(A, B, C, D, n);
-        continue;
-      }
-      g.color(col(0.03, 0.04, 0.045)).set('aMat', paintM(0.08, 0.3));
-      g.quadN(A, B, C, D, n);
-      g.color(1, 1, 1).set('aMat', LIV);
-      continue;
+    const isGlass = i >= wsA && i < wsB;
+    const tgt = isGlass && lod === 0 ? glass : g;
+    if (isGlass && lod === 0) glass.set('aAnim', NOANIM);
+    else if (isGlass) g.color(col(0.03, 0.04, 0.045)).set('aMat', paintM(0.08, 0.3));
+    for (let k = 0; k < NCOL; k++) {
+      const t0 = k / NCOL, t1 = (k + 1) / NCOL;
+      // (bend on the face's own x: the outward turn grows toward each corner, sign = side)
+      const n0 = bentN(n, t0 * 2 - 1), n1 = bentN(n, t1 * 2 - 1);
+      tgt.quadN(lerp3(A, B, t0), lerp3(A, B, t1), lerp3(D, C, t1), lerp3(D, C, t0), n0, n1, n1, n0);
     }
-    g.quadN(A, B, C, D, n);
+    if (isGlass && lod !== 0) g.color(1, 1, 1).set('aMat', LIV);
   }
   // windscreen: black glazing frame (rubber gasket + bonded frit band), two-piece screen with a
   // centre pillar, two pantograph wipers parked at the bottom (LOD0)
@@ -440,8 +451,10 @@ function buildInterior(g) {
   // the operator (drawn in the leading cab only: aAnim.z = 4)
   {
     g.set('aAnim', [0, 0, 4, 0]);
-    // (a dark uniform jacket: a light shirt glows ghost-white behind the windscreen)
-    const x = -0.05, skin = col(0.7, 0.52, 0.4), shirt = col(0.13, 0.16, 0.22), trousers = col(0.1, 0.11, 0.15), hair = col(0.12, 0.09, 0.07);
+    // (a dark uniform jacket: a light shirt glows ghost-white behind the windscreen; toned down like
+    // the passengers, so behind the screen's reflection the driver is a dim figure, not a lit doll)
+    const dimD = (c) => c.map((v) => v * 0.42);
+    const x = -0.05, skin = dimD(col(0.7, 0.52, 0.4)), shirt = dimD(col(0.13, 0.16, 0.22)), trousers = dimD(col(0.1, 0.11, 0.15)), hair = dimD(col(0.12, 0.09, 0.07));
     g.set('aMat', paintM(0.85, 0, 5));
     g.color(trousers);
     for (const sx of [-1, 1]) {
@@ -748,9 +761,31 @@ function buildRoof(g, lod) {
   // condenser fans on top; seen from the street the louvres give it the horizontal ribbing of the
   // real thing, from above the fan grilles
   const HX = 0.88, HY0 = 3.2, HY1 = 3.62, HZ0 = -3.2, HZ1 = -0.75;
-  const caseW = col(0.74, 0.75, 0.73), slat = col(0.6, 0.61, 0.6), recess = col(0.06, 0.065, 0.07);
+  // (a light warm grey, not the roof's white: the unit reads as equipment standing on the roof)
+  const caseW = col(0.6, 0.61, 0.6), slat = col(0.5, 0.51, 0.5), recess = col(0.06, 0.065, 0.07);
   g.color(caseW).set('aMat', paintM(0.42, 0.15));
   caseBox(g, HX, HY0, HY1, HZ0, HZ1, 0.09);
+  // end faces (what a street-level or head-on view sees of it): a louvred return-air grille in a dark
+  // recess, and the top's access-hatch seams and lifting eyes
+  for (const [z, f] of [[HZ0, -1], [HZ1, 1]]) {
+    const zo = z + f * 0.003;
+    g.color(recess).set('aMat', paintM(0.8, 0.2));
+    g.quadN([f > 0 ? -0.62 : 0.62, 3.27, zo], [f > 0 ? 0.62 : -0.62, 3.27, zo], [f > 0 ? 0.62 : -0.62, 3.52, zo], [f > 0 ? -0.62 : 0.62, 3.52, zo], [0, 0, f]);
+    if (lod === 0) {
+      g.color(slat).set('aMat', paintM(0.45, 0.3));
+      for (let k = 0; k < 5; k++) {
+        const y = 3.283 + k * 0.046;
+        box2(g, -0.6, y, Math.min(z, z + f * 0.022), 0.6, y + 0.017, Math.max(z, z + f * 0.022), { skip: f > 0 ? '-z' : '+z' });
+      }
+    }
+  }
+  if (lod === 0) {
+    g.color(col(0.33, 0.34, 0.34)).set('aMat', paintM(0.6, 0.2));
+    for (const z of [-3.0, -1.98, -0.95]) box2(g, -HX + 0.1, HY1, z - 0.008, HX - 0.1, HY1 + 0.004, z + 0.008, { skip: '-y' }); // hatch seams
+    for (const x of [-0.62, 0.62]) box2(g, x - 0.008, HY1, HZ0 + 0.12, x + 0.008, HY1 + 0.004, HZ1 - 0.12, { skip: '-y' });
+    g.color(col(0.25, 0.26, 0.27)).set('aMat', paintM(0.4, 0.6));
+    for (const [x, z] of [[-0.7, -3.08], [0.7, -3.08], [-0.7, -0.87], [0.7, -0.87]]) g.cyl([x, HY1, z], [x, HY1 + 0.05, z], 0.025, 6); // lifting eyes
+  }
   const louvres = [[-3.02, -2.12], [-1.86, -0.93]];
   for (const sx of [1, -1]) {
     for (const [za, zb] of louvres) {
