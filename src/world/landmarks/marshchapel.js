@@ -140,11 +140,11 @@ function fountainMaterials(b) {
           float r = max(length(q), 1e-3), tz = step(uMcC.z, vLmW.y);
           float r0 = tz > 0.5 ? 0.0 : 1.36;
           float dd = abs(r - r0);
-          float amp = exp(-dd * (tz > 0.5 ? 2.4 : 0.85)) * (tz > 0.5 ? 0.22 : 0.3);
+          float amp = exp(-dd * (tz > 0.5 ? 2.4 : 1.1)) * (tz > 0.5 ? 0.18 : 0.2);
           float sl = cos(dd * 11.0 - uMcT * 6.0) * amp + cos(dd * 23.0 - uMcT * 9.5 + 1.3) * amp * 0.35;
           vec2 g = (q / r) * sign(r - r0) * sl;
           vec2 p = vLmW.xz;
-          g += 0.05 * vec2(sin(p.x * 5.3 + p.y * 2.1 + uMcT * 1.9), sin(p.y * 4.7 - p.x * 1.7 - uMcT * 1.6));
+          g += 0.035 * vec2(sin(p.x * 5.3 + p.y * 2.1 + uMcT * 1.9), sin(p.y * 4.7 - p.x * 1.7 - uMcT * 1.6));
           g += 0.03 * vec2(sin(p.y * 11.0 + uMcT * 3.3), sin(p.x * 12.0 - uMcT * 2.9));
           normal = normalize((viewMatrix * vec4(normalize(vec3(-g.x, 1.0, -g.y)), 0.0)).xyz);
         }`)

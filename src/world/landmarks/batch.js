@@ -118,11 +118,13 @@ export class ShadowProxies {
   }
 }
 
-// 3. Site batches. A material that several landmarks of one site (a grid cell) all use draws as ONE
-//    BatchedMesh: each landmark's ranged mesh becomes one instance of its own geometry in the batch,
-//    and the landmark's tier state moves that geometry's draw range inside the batch (the same
+// 3. Site batches. A material that several landmarks of one site all use draws as ONE BatchedMesh:
+//    each landmark's ranged mesh becomes one instance of its own geometry in the batch, and the
+//    landmark's tier state moves that geometry's draw range inside the batch (the same
 //    far | base | mid | near ranges as applyRange) or hides the instance when the landmark is culled.
-//    One draw per material per site, each landmark still frustum-culled on its own.
+//    One draw per material per site, each landmark still frustum-culled on its own. The site is a
+//    grid cell (cell metres) or, with cell 0 (the landmarks' default), the whole city: a view over
+//    the skyline draws each shared material once however many landmarks show it.
 
 const _sph = new THREE.Sphere();
 
@@ -132,12 +134,12 @@ const _sph = new THREE.Sphere();
  * entries' ranged lists (and are disposed) and each entry gets slots[] for applySlot. Returns the
  * batches.
  */
-export function siteBatches(entries, root, { cell = 700 } = {}) {
+export function siteBatches(entries, root, { cell = 0 } = {}) {
   const groups = new Map();
   for (const e of entries) {
     e.slots = [];
     if (e.moves) continue;
-    const site = `${Math.floor(e.center.x / cell)},${Math.floor(e.center.z / cell)}`;
+    const site = cell > 0 ? `${Math.floor(e.center.x / cell)},${Math.floor(e.center.z / cell)}` : 'city';
     for (const m of e.ranged) {
       if (m.material.userData.lmNoBatch) continue;
       const k = `${site}|${m.material.uuid}`;
