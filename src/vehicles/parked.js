@@ -19,6 +19,7 @@ export function createParked(ctx, vs) {
   const R = Math.min(170, (S.drawDistance ?? 750) * 0.16 + 40);
   const R_PHYS = 55;
   const rng = new RNG('parked-v1');
+  const CAPTURE = typeof location !== 'undefined' && new URLSearchParams(location.search).has('capture'); // [perf]
   const slots = [];
   const grid = new Map();
 
@@ -324,6 +325,7 @@ export function createParked(ctx, vs) {
     car.yaw = slot.yaw;
     car.groundY = car.y;
     car.light[3] = 16; // engine off
+    if (CAPTURE) car.misc[3] = Math.abs(Math.round(slot.x0 * 7 + slot.z0 * 13)) % 1000; // (not the pooled record's)
     car.updateMatrixFromPose();
     slot.car = car;
     live.add(car);
@@ -481,5 +483,14 @@ export function createParked(ctx, vs) {
       for (const car of [...live]) despawn(car);
     },
   };
+  // [perf] capture (?capture=1): a view starts with empty kerbs, every slot free again and fresh car
+  // records; the next update fills around the view, so the kerbs do not depend on earlier views
+  if (CAPTURE) ctx.events?.on?.('view:applied', () => {
+    api.clear();
+    pool.clear();
+    for (const s of slots) s.gone = false;
+    lastF = null;
+    timer = 0;
+  });
   return api;
 }

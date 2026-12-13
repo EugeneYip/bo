@@ -1,6 +1,7 @@
 import * as THREE from 'three';
-import { RNG } from '../core/rng.js';
+import { RNG, hashString, mulberry32 } from '../core/rng.js';
 import { TYPES, TRAFFIC_MIX, pickPaint } from './specs.js';
+import { plateCode } from './textures.js';
 import { signalState } from './lanes.js';
 import { clamp, lerp, wrapAngle } from './curves.js';
 import { VehicleBody } from './dynamics.js';
@@ -34,6 +35,9 @@ export function createTraffic(ctx, vs) {
   let lastFocus = null;
   let time = 0;
   let uid = 1;
+  // [perf] capture mode (?capture=1): every view starts its street from a seed of its own (see the
+  // view:applied handler below) instead of from whatever the views shot before it left behind
+  const CAPTURE = typeof location !== 'undefined' && new URLSearchParams(location.search).has('capture');
 
   const usable = new Set(net.lanes.filter((l) => l.parking !== 'dedicated' && l.junction == null && l.len > 25 && l.type !== 'lane'));
 
@@ -264,7 +268,8 @@ export function createTraffic(ctx, vs) {
     recentPaint.push(pk.key);
     if (recentPaint.length > 3) recentPaint.shift();
     r.int(0, 7); // (keeps the paint / dirt sequence of earlier builds)
-    const plate = vs.nextPlate(), dirt = r.float(0, 0.35);
+    // (capture: plates by the view's own spawn count, not the session-wide counter)
+    const plate = CAPTURE ? plateCode(70001 + uid) : vs.nextPlate(), dirt = r.float(0, 0.35);
     let car = pool.get(type)?.pop();
     if (car) {
       vs.cars.add(car);
@@ -277,6 +282,7 @@ export function createTraffic(ctx, vs) {
       car.wheelSpin = 0;
     } else car = vs.makeCar(type, { paint: pk.paint, plate, dirt });
     car.role = 'traffic';
+    if (CAPTURE) car.misc[3] = hashString(`tcar-${uid}`) % 1000; // (not the pooled record's build counter)
     car.uid = uid++;
     car.rng = r;
     car.seg = makeSeg(lane);
@@ -1146,5 +1152,20 @@ export function createTraffic(ctx, vs) {
       api.clear();
     },
   };
+  // [perf] capture: a view is self-contained. Clear the street, drop the pooled records, and restart
+  // the RNG, spawn counter (per-car RNG, plates, shader seed) and lamp clock from the view's own seed;
+  // the next update repopulates around the view in the fixed steps of advance(). So a capture depends
+  // on the view (and the shared engine clock: signal phases), not on the views shot before it.
+  if (CAPTURE) ctx.events?.on?.('view:applied', (v) => {
+    api.clear();
+    pool.clear();
+    queueTail.clear();
+    recentPaint.length = 0;
+    rng.next = mulberry32(hashString(`traffic:${JSON.stringify(v.camera?.pos || v.player || v.vehicle || 'none')}`));
+    uid = 1;
+    time = 0;
+    farTimer = 0;
+    lastFocus = null;
+  });
   return api;
 }
