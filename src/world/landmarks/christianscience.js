@@ -17,6 +17,8 @@ export default function build(b) {
   // roofs and the bell-tower spire: grey slate (not walling stretched up a pyramid)
   const slate = L.variant('slate', 'cs_slate', { color: 0xaeb3b9, macro: 0.16, grime: 0.2, soilY: 0, soilH: 0.1 });
   windowMaterials(L);
+  // drum and lantern lights: dark leaded glass (the dome is dim inside) with a little sky in it
+  L.define('cs_drumGlass', { color: 0x1c1f22, rough: 0.14, metal: 0.3, envBoost: 0.9, macro: 0, uv: 'keep', skyGlass: true, skyF0: 0.08 });
   stainedMaterial(L, 'cs_rose', 'cs_rose', { lights: [0.5], lightW: 0.92, seed: 91, palette: 'roman' });
   const granite = L.variant('graniteWarm', 'cs_granite', { flood: { color: 0xffe8c8, intensity: 0.8, y0: 0, y1: 40, top: 0.4 } });
 
@@ -57,17 +59,23 @@ export default function build(b) {
       b.cyl(0.42, 8.2, lime, { x: EX + Math.sin(a) * 13.7, y0: 30.3, z: EZ + Math.cos(a) * 13.7, seg: 8 });
       const a2 = a + Math.PI / 16;
       b.at({ x: EX + Math.sin(a2) * 13.22, z: EZ + Math.cos(a2) * 13.22, ry: a2 }, () => {
-        const w = { x: 0, y: 31.8, w: 1.7, h: 5.2, arch: true };
-        b.pane(openingPath(w, true), 'lm_winGlass', { z: 0.0 });
+        // set back in a deep reveal: dark leaded glass with a mullion and transoms, the arch soffit
+        // and jambs standing 0.5 m proud of it, shade under the head
+        const w = { x: 0, y: 31.8, w: 1.7, h: 5.2, arch: true }, r = w.w / 2;
+        b.pane(openingPath(w, true), 'cs_drumGlass', { z: 0.0, uvRect: [0, 0, 1, 1] });
+        b.box(0.07, w.h - 0.1, 0.06, 'lm_sash', { y0: w.y, z: 0.04 });
+        for (const fy of [0.3, 0.58]) b.box(w.w, 0.07, 0.06, 'lm_sash', { y0: w.y + w.h * fy, z: 0.04 });
+        b.aoStrip(w.w, 1.8, { y: w.y + w.h, z: 0.06, k: 0.55 });
         const ring = new THREE.Shape();
-        const cy = w.y + w.h - 0.85;
-        ring.absarc(0, cy, 1.1, 0, Math.PI, false);
-        ring.lineTo(-0.85, cy);
-        ring.absarc(0, cy, 0.85, Math.PI, 0, true);
-        ring.lineTo(1.1, cy);
-        b.extrude(ring, 0.14, lime, { z: 0.14 });
-        for (const sd of [-1, 1]) b.box(0.25, w.h - 0.85, 0.14, lime, { x: sd * 0.975, y0: w.y, z: 0.07 });
-        b.box(2.1, 0.16, 0.3, lime, { y0: w.y - 0.16, z: 0.15 });
+        const cy = w.y + w.h - r;
+        ring.absarc(0, cy, r + 0.25, 0, Math.PI, false);
+        ring.lineTo(-r, cy);
+        ring.absarc(0, cy, r, Math.PI, 0, true);
+        ring.lineTo(r + 0.25, cy);
+        b.extrude(ring, 0.5, lime, { z: 0.5 });
+        for (const sd of [-1, 1]) b.box(0.25, w.h - r, 0.5, lime, { x: sd * (r + 0.125), y0: w.y, z: 0.25 });
+        b.box(2.2, 0.18, 0.62, lime, { y0: w.y - 0.18, z: 0.31 }); // sill
+        b.box(0.36, 0.5, 0.3, lime, { y0: w.y + w.h - 0.05, z: 0.4 }); // keystone
       });
     }
   });
@@ -93,7 +101,21 @@ export default function build(b) {
     for (let i = 0; i < 8; i++) {
       const a = (i / 8) * Math.PI * 2, am = a + Math.PI / 8;
       b.cyl(0.2, 5.6, lime, { x: EX + Math.sin(a) * 2.75, y0: ly + 0.6, z: EZ + Math.cos(a) * 2.75, seg: 8 });
-      b.at({ x: EX + Math.sin(am) * 2.31, z: EZ + Math.cos(am) * 2.31, ry: am }, () => b.pane(openingPath({ x: 0, y: ly + 1.2, w: 1.0, h: 4.0, arch: true }, true), 'glassDark', { z: 0.01 }));
+      b.at({ x: EX + Math.sin(am) * 2.31, z: EZ + Math.cos(am) * 2.31, ry: am }, () => {
+        // lantern lights in shallow reveals with glazing bars
+        const w = { x: 0, y: ly + 1.2, w: 1.0, h: 4.0, arch: true };
+        b.pane(openingPath(w, true), 'cs_drumGlass', { z: 0.01, uvRect: [0, 0, 1, 1] });
+        b.box(0.05, w.h - 0.1, 0.05, 'lm_sash', { y0: w.y, z: 0.04 });
+        for (const fy of [0.33, 0.62]) b.box(w.w, 0.05, 0.05, 'lm_sash', { y0: w.y + w.h * fy, z: 0.04 });
+        for (const sd of [-1, 1]) b.box(0.14, w.h - 0.5, 0.3, lime, { x: sd * 0.57, y0: w.y, z: 0.15 });
+        const ring = new THREE.Shape();
+        ring.absarc(0, w.y + w.h - 0.5, 0.64, 0, Math.PI, false);
+        ring.lineTo(-0.5, w.y + w.h - 0.5);
+        ring.absarc(0, w.y + w.h - 0.5, 0.5, Math.PI, 0, true);
+        ring.lineTo(0.64, w.y + w.h - 0.5);
+        b.extrude(ring, 0.3, lime, { z: 0.3 });
+        b.aoStrip(w.w, 1.2, { y: w.y + w.h, z: 0.06, k: 0.5 });
+      });
     }
   });
   b.lathe([[3.0, ly + 6.2], [3.25, ly + 6.5], [3.25, ly + 6.85], [2.6, ly + 7.0]], lime, { x: EX, z: EZ, seg: 24 });

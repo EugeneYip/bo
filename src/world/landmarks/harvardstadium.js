@@ -3,17 +3,14 @@ import * as THREE from 'three';
 // Harvard Stadium (Allston, 1903): a horseshoe of reinforced concrete. Stepped concrete stands
 // round a grass field, open at one end; outside, two storeys of round-arched arcades, and along
 // the top rim a continuous open colonnade of Doric columns under a plain entablature. Field
-// markings are plain white lines (no lettering or emblems). Phase 2 (athletics, west of
-// N Harvard St): nominal footprint w 108 x d 124, local +z = the open end, +x across the field.
-// Not placed until layout publishes the site. Test-rendered (uncommitted) at the brief anchor as
-// { id: 'harvardstadium', name: 'Harvard Stadium', pos: { x: -2302.9, z: -1345.9 }, rot: 2.4, footprint: { w: 108, d: 124 } };
-// re-fit pos / rot to the published lot and its front street before committing the entry.
+// markings are plain white lines (no lettering or emblems). Fitted to the layout's site (68 x 86,
+// the horseshoe at about half the real size): local +z = the open end, +x across the field.
 
-const RI = 27; // field edge (inner face of the stands)
-const DEPTH = 24.5; // stands depth
-const ZC = -9.4; // centre of the curved end
-const ZE = 61.5; // open end of the arms
-const ROWS = 26, RUN = DEPTH / ROWS, RISE = 0.52, Y0 = 1.4; // seating steps
+const RI = 18.5; // field edge (inner face of the stands)
+const DEPTH = 11.4; // stands depth
+const ZC = -8.8; // centre of the curved end
+const ZE = 42.6; // open end of the arms
+const ROWS = 19, RUN = DEPTH / ROWS, RISE = 0.52, Y0 = 1.4; // seating steps
 const TOP = Y0 + ROWS * RISE; // rim of the stands
 
 export default function build(b) {
@@ -23,11 +20,20 @@ export default function build(b) {
   L.define('hs_turf', { pbr: 'leafy_grass', scale: 4, color: 0x8fae70, rough: 0.95, macro: 0.25 });
   L.define('hs_line', { color: 0xf2f2ee, rough: 0.8 });
 
+  L.define('hs_riser', { pbr: 'concrete_wall_008', arm: true, scale: 3, rgb: [0.86, 0.84, 0.8], macro: 0.12, grime: 0.35 });
+  L.define('hs_rail', { color: 0x2e3133, metal: 0.6, rough: 0.45 });
   const path = uPath(0);
-  // seating: stepped section swept round the horseshoe
-  const prof = [[0, 0], [0, Y0]];
-  for (let i = 0; i < ROWS; i++) prof.push([(i + 1) * RUN, Y0 + i * RISE], [(i + 1) * RUN, Y0 + (i + 1) * RISE]);
-  b.add(sweep(path, prof, true), 'hs_seat', { uv: 'box' });
+  // seating: stepped section swept round the horseshoe; the treads (the seats) pale and worn, the
+  // risers in their own shade so the rows read as rows from across the field
+  const tread = [], riser = [[0, 0], [0, Y0]];
+  b.add(sweep(path, riser, true), 'hs_riser', { uv: 'box' });
+  for (let i = 0; i < ROWS; i++) {
+    const o0 = i * RUN, o1 = (i + 1) * RUN, y = Y0 + i * RISE;
+    tread.push([[o0, y], [o1, y]]);
+    b.add(sweep(path, [[o1, y], [o1, y + RISE]], true), 'hs_riser', { uv: 'box', tier: i % 2 ? 'mid' : undefined });
+  }
+  b.add(mergeSweeps(path, tread), 'hs_seat', { uv: 'box' });
+  aisles(b, path);
   // the rim walkway behind the top row
   b.add(sweep(path, [[DEPTH, TOP], [DEPTH + 3.2, TOP]], true), 'hs_conc', { uv: 'box' });
   // ends of the two arms: the stepped section, one block per row (a triangulated outline of the
@@ -78,6 +84,52 @@ function sweep(path, prof, flip = false) {
   return g;
 }
 
+/** Several swept profiles in one geometry (one draw for all the treads). */
+function mergeSweeps(path, profs) {
+  const parts = profs.map((pr) => sweep(path, pr, true));
+  const n = parts.reduce((a, g) => a + g.attributes.position.count, 0);
+  const pos = new Float32Array(n * 3), nor = new Float32Array(n * 3);
+  let k = 0;
+  for (const g of parts) {
+    pos.set(g.attributes.position.array, k * 3);
+    nor.set(g.attributes.normal.array, k * 3);
+    k += g.attributes.position.count;
+    g.dispose();
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  g.setAttribute('normal', new THREE.BufferAttribute(nor, 3));
+  return g;
+}
+
+/** Aisle stairs down the stands every ~11 m: half-height steps in the darker concrete, a steel
+ * handrail down the middle on short posts. */
+function aisles(b, path) {
+  const len = [];
+  let tot = 0;
+  for (let i = 0; i < path.length - 1; i++) {
+    const l = Math.hypot(path[i + 1].x - path[i].x, path[i + 1].z - path[i].z);
+    len.push(l);
+    tot += l;
+  }
+  const n = Math.round(tot / 11);
+  b.inTier('mid', () => {
+    for (let k = 1; k < n; k++) {
+      let d = (tot * k) / n, i = 0;
+      while (d > len[i]) d -= len[i++];
+      const a = path[i], c = path[i + 1], t = d / len[i];
+      const x = a.x + (c.x - a.x) * t, z = a.z + (c.z - a.z) * t, nx = a.nx + (c.nx - a.nx) * t, nz = a.nz + (c.nz - a.nz) * t;
+      const ry = Math.atan2(nx, nz);
+      b.at({ x, z, ry }, () => {
+        for (let r = 0; r < ROWS; r++) b.box(1.3, RISE * 0.5, RUN * 0.5, 'hs_riser', { y0: Y0 + r * RISE, z: (r + 0.75) * RUN, tint: 0xd8d8d8 });
+        const p0 = new THREE.Vector3(0, Y0 + 1.0, 0.3), p1 = new THREE.Vector3(0, TOP + 0.95, DEPTH - 0.2);
+        b.strut(p0, p1, 0.06, 'hs_rail');
+        for (let r = 1; r < ROWS; r += 4) b.box(0.05, 0.95, 0.05, 'hs_rail', { y0: Y0 + r * RISE, z: (r + 0.5) * RUN });
+      });
+    }
+  });
+}
+
 /** Outer wall: two storeys of round arches, on each straight run and on the facets of the curve. */
 function outerArcade(b) {
   const R = RI + DEPTH + 3.2, H = TOP, T = 0.9;
@@ -85,11 +137,20 @@ function outerArcade(b) {
     const bay = w / nArch, holes = [];
     for (let i = 0; i < nArch; i++) {
       const x = -w / 2 + bay * (i + 0.5);
-      holes.push({ x, y: 0, w: bay * 0.58, h: 6.2, arch: true, open: true }, { x, y: 8.2, w: bay * 0.5, h: 4.0, arch: true, open: true });
+      holes.push({ x, y: 0, w: bay * 0.58, h: 5.4, arch: true, open: true }, { x, y: 7.0, w: bay * 0.5, h: 3.4, arch: true, open: true });
     }
     b.wall(w, H, T, holes, 'hs_conc');
-    b.box(w, 0.5, 0.3, 'hs_conc', { y0: 7.3, z: 0.1, tier: 'mid' });
-    b.aoStrip(w, 1.0, { y: H, z: 0.02, k: 0.3 });
+    b.box(w, 0.5, 0.3, 'hs_conc', { y0: 6.1, z: 0.1, tier: 'mid' });
+    b.box(w, 0.6, 0.4, 'hs_conc', { y0: H - 0.6, z: 0.15, tier: 'mid' }); // cornice under the colonnade
+    b.inTier('mid', () => {
+      // flat pilasters between the arches, archivolt keystones
+      for (let i = 0; i <= nArch; i++) {
+        const x = -w / 2 + bay * i;
+        b.box(Math.min(0.7, bay * 0.18), H - 0.6, 0.22, 'hs_conc', { x, y0: 0, z: 0.11, tint: 0xf2efe8 });
+      }
+      for (const hl of holes) b.box(0.32, 0.5, 0.18, 'hs_conc', { x: hl.x, y0: hl.y + hl.h - 0.06, z: 0.09 });
+    });
+    b.aoStrip(w, 1.0, { y: H - 0.6, z: 0.02, k: 0.35 });
   };
   // straight runs (arms): wall faces outward
   for (const s of [-1, 1]) b.at({ x: s * R, z: (ZE + ZC) / 2, ry: (s * Math.PI) / 2 }, () => face(ZE - ZC, 14));
@@ -106,21 +167,21 @@ function outerArcade(b) {
 
 /** Open Doric colonnade along the rim with a plain entablature. */
 function colonnade(b) {
-  const h = 5.2, y0 = TOP;
+  const h = 4.4, y0 = TOP;
   const path = uPath(DEPTH + 1.6);
-  // columns every ~4.2 m along the path
+  // columns every ~3.4 m along the path
   let acc = 0;
   for (let i = 0; i < path.length - 1; i++) {
     const a = path[i], c = path[i + 1];
     const len = Math.hypot(c.x - a.x, c.z - a.z);
     while (acc < len) {
       const t = acc / len;
-      b.colonnade(1, a.x + (c.x - a.x) * t, 0, a.z + (c.z - a.z) * t, y0, h, 0.55, 'hs_conc', { order: 'doric', fluted: false });
-      acc += 4.2;
+      b.colonnade(1, a.x + (c.x - a.x) * t, 0, a.z + (c.z - a.z) * t, y0, h, 0.46, 'hs_conc', { order: 'doric', fluted: false });
+      acc += 3.4;
     }
     acc -= len;
   }
-  b.add(sweep(path, [[-0.75, y0 + h], [0.75, y0 + h], [0.75, y0 + h + 1.1], [-0.75, y0 + h + 1.1], [-0.75, y0 + h]]), 'hs_conc', { uv: 'box' });
+  b.add(sweep(path, [[-0.7, y0 + h], [0.7, y0 + h], [0.7, y0 + h + 1.0], [-0.7, y0 + h + 1.0], [-0.7, y0 + h]]), 'hs_conc', { uv: 'box' });
 }
 
 /** Turf with plain white yard lines and side lines. */
@@ -132,10 +193,10 @@ function field(b) {
   sh.lineTo(-RI, ZE).lineTo(RI, ZE);
   // shape is in (x, z) -> lay it flat: shape y = world -z after rx -PI/2, so mirror z
   const flat = new THREE.Shape(sh.getPoints(32).map((p) => new THREE.Vector2(p.x, -p.y)));
-  b.pane(flat, 'hs_turf', { y: 0.05, rx: -Math.PI / 2, uvRect: [0, 0, 18, 30] });
+  b.pane(flat, 'hs_turf', { y: 0.24, rx: -Math.PI / 2, uvRect: [0, 0, 12, 20] }); // over the site's paving (0.16)
   b.inTier('mid', () => {
-    for (let k = 0; k <= 10; k++) b.box(44, 0.02, 0.18, 'hs_line', { y0: 0.06, z: -30 + k * 8.2 });
-    for (const s of [-1, 1]) b.box(0.18, 0.02, 82, 'hs_line', { x: s * 22, y0: 0.06, z: 11 });
+    for (let k = 0; k <= 10; k++) b.box(30, 0.02, 0.16, 'hs_line', { y0: 0.25, z: -22 + k * 6.1 });
+    for (const s of [-1, 1]) b.box(0.16, 0.02, 61, 'hs_line', { x: s * 15, y0: 0.25, z: 8.5 });
   });
 }
 
