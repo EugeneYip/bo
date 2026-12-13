@@ -583,7 +583,28 @@ export function createPost(ctx) {
       sharpPass = new EffectPass(camera, sharpen);
       composer.addPass(sharpPass);
     }
+    fitPingPong(composer.multisampling);
     composer.setSize(undefined, undefined, false);
+  }
+
+  // Only targets that geometry is rasterized into need MSAA. The composer gives its ping-pong
+  // buffer the beauty buffer's samples (at 720p two more 4x colour and depth buffers, about 42 MB;
+  // 95 MB at 1080p), but fullscreen passes write every sample of a pixel alike, so they resolve to
+  // the same pixels without it. The buffers alternate per swapping pass: the ping-pong buffer keeps
+  // MSAA only when an extra pass that draws meshes (the water surface) lands on it.
+  function fitPingPong(ms) {
+    let inBeauty = true, geoOnPingPong = false;
+    for (const p of composer.passes) {
+      if (!p.enabled) continue;
+      if (inBeauty && extra.afterAO.includes(p)) geoOnPingPong = true;
+      if (p.needsSwap) inBeauty = !inBeauty;
+    }
+    const ob = composer.outputBuffer;
+    const want = geoOnPingPong ? ms : 0;
+    if (ob.samples !== want) {
+      ob.samples = want;
+      ob.dispose();
+    }
   }
 
   const gradeU = grade.uniforms;

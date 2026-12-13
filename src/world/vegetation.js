@@ -1281,9 +1281,10 @@ void main() {`)
 	float lmean = 0.139 + 0.9 * lo + 3.0 * lo * lo;
 	float lleaf = mix(lfine, lmean, smoothstep(0.08, 0.3, lfp)) * (0.62 + 0.38 * cano.a);
 	float lage = texture2D(tLawnNoise, lw * 0.53 + 0.71).g;
-	// out in the open the litter is the mixed colour of the park (rust, orange, oak brown, gold)
-	vec3 openC = mix(vec3(0.3, 0.1, 0.025), vec3(0.4, 0.24, 0.05), texture2D(tLawnNoise, lw * 0.41 + 0.37).r);
-	vec3 leafC = mix(mix(openC, cano.rgb * 0.62, smoothstep(0.05, 0.4, cano.a)), vec3(0.2, 0.11, 0.045), 0.1 + 0.45 * lage) * (0.8 + 0.4 * ln3);
+	// out in the open the litter is the mixed colour of the park (rust, orange, oak brown, gold). Dry
+	// leaves are lighter than the turf they lie on: at the turf's own lightness they read as dirt
+	vec3 openC = mix(vec3(0.42, 0.13, 0.03), vec3(0.55, 0.33, 0.06), texture2D(tLawnNoise, lw * 0.41 + 0.37).r);
+	vec3 leafC = mix(mix(openC, cano.rgb * 0.78, smoothstep(0.05, 0.4, cano.a)), vec3(0.26, 0.15, 0.06), 0.1 + 0.4 * lage) * (0.8 + 0.4 * ln3);
 	lleaf *= 0.78;
 	lawn = mix(lawn, leafC, lleaf);
 	// under the crowns the turf is shaded from the open sky: darker and cooler
