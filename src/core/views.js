@@ -120,6 +120,11 @@ export const VIEWS = {
   lm_mfa_street: { camera: { pos: [-1382.3, 1.7, 758.8], target: [-1382.3, 12.2, 729.3], fov: 64 }, time: 11.0 }, // forecourt from the sidewalk, dome in frame
   lm_neu: { camera: { pos: [-1272.3, 3.2, 651.8], target: [-1231.0, 10, 687.1], fov: 46 }, time: 16.8 }, // across Huntington
   lm_neu_street: { camera: { pos: [-1236.9, 1.7, 660.6], target: [-1237.4, 7, 684.3], fov: 62 }, time: 16.8 }, // along the terrace from the sidewalk
+  lm_widener: { camera: { pos: [-1784, 4.5, -1661], target: [-1733, 18.5, -1652], fov: 62 }, time: 15.6 }, // across Tercentenary Theatre from the west: Widener's portico right, Memorial Church and its steeple left
+  lm_masshall: { camera: { pos: [-1792, 1.8, -1686], target: [-1822.5, 7, -1699.8], fov: 60 }, time: 15.6 }, // Old Yard side, three-quarter from the south
+  lm_hsqkiosk: { camera: { pos: [-1870.7, 1.7, -1645.8], target: [-1864.2, 2.9, -1657.1], fov: 60 }, time: 16.2 }, // the kiosk on its island
+  lm_baker: { camera: { pos: [-2128.7, 1.8, -1239.6], target: [-2119.9, 11, -1265.3], fov: 62 }, time: 16.4 }, // across the lawn: portico and cupola
+  lm_stadium: { camera: { pos: [-2334.8, 14, -1405.9], target: [-2301.9, 5, -1344.2], fov: 62 }, time: 16.6 }, // raised over the open end of the U
   // [/landmarks]
   // [atmosphere] views
   // sunset up the Charles basin, facing the sun (proposed main-menu backdrop)
