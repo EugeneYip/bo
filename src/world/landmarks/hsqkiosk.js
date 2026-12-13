@@ -19,7 +19,7 @@ export default function build(b) {
   // the stand is a real space behind the glass: racks of papers on the back wall 0.6 m in, a lit
   // ceiling and a counter, the glass in front reflecting the street (clear face-on, mirror-like at
   // grazing), so frames, glass and racks part as you walk past instead of reading as one picture
-  L.define('hk_stand', { mapTex: st, emissiveMap: st, emissive: 0xffffff, emIntensity: 0.8, emDay: 0.3, color: 0x9a9a9a, rough: 0.7, metal: 0, uv: 'keep', vertexColors: false, macro: 0 });
+  L.define('hk_stand', { mapTex: st, emissiveMap: st, emissive: 0xffffff, emIntensity: 0.8, emDay: 0.18, color: 0x8a8a8a, rough: 0.7, metal: 0, uv: 'keep', vertexColors: false, macro: 0 });
   L.define('hk_ceil', { color: 0xf4efe2, emissive: 0xffe2b0, emIntensity: 0.9, emDay: 0.55, rough: 0.8, macro: 0, castShadow: false });
   L.define('hk_counter', { pbr: 'wood_planks', scale: 2, color: 0x6a4a30, rough: 0.6, macro: 0.1 });
   L.define('hk_glass', {

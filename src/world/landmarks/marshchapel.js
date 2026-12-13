@@ -126,7 +126,7 @@ function fountainMaterials(b) {
           vec2 q = vLmW.xz - uMcC.xy;
           float r = length(q), tz = step(uMcC.z, vLmW.y);
           float a = atan(q.y, q.x);
-          float band = tz > 0.5 ? 1.0 - smoothstep(0.06, 0.32, r) : exp(-pow((r - 1.36) / 0.14, 2.0));
+          float band = tz > 0.5 ? 1.0 - smoothstep(0.06, 0.32, r) : exp(-((r - 1.36) * (r - 1.36)) / 0.0196);
           float churn = 0.5 + 0.5 * sin(a * 23.0 + uMcT * 3.1) * sin(a * 9.0 - uMcT * 2.3 + r * 13.0);
           mcFoam = band * (0.45 + 0.55 * churn);
           diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.86, 0.9, 0.9), mcFoam * 0.75);
