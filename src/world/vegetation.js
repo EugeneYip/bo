@@ -959,7 +959,10 @@ export function createVegetation(ctx) {
     lib[id] = [];
     for (let v = 0; v < VARIANTS; v++) {
       const vr = new RNG(`${id}-${v}`);
-      const entry = { trunk: [buildTrunk(SPECIES[id], vr, 0), buildTrunk(SPECIES[id], new RNG(`${id}-${v}-l`), 1)], crown: [buildCrown(SPECIES[id], vr, 0), buildCrown(SPECIES[id], new RNG(`${id}-${v}-c`), 1), buildCrown(SPECIES[id], new RNG(`${id}-${v}-f`), 2)] };
+      // the coarse trunk (mid-distance LOD and every tree's shadow caster) starts from the same
+      // seed, so its lean, wander and buttress lobes are those of the full trunk: with a seed of its
+      // own it leaned another way, cut through the visible bole and shadowed it in black seams
+      const entry = { trunk: [buildTrunk(SPECIES[id], vr, 0), buildTrunk(SPECIES[id], new RNG(`${id}-${v}`), 1)], crown: [buildCrown(SPECIES[id], vr, 0), buildCrown(SPECIES[id], new RNG(`${id}-${v}-c`), 1), buildCrown(SPECIES[id], new RNG(`${id}-${v}-f`), 2)] };
       for (const g of entry.trunk) {
         barkVerts += g.attributes.position.count;
         barkIdx += g.index.count;
@@ -990,6 +993,7 @@ export function createVegetation(ctx) {
     gid[id] = lib[id].map((e) => ({ trunk: e.trunk.map((g) => barkMesh.addGeometry(g)), crown: e.crown.map((g) => leafMesh.addGeometry(g)) }));
   }
   const col = new THREE.Color();
+  const LAG_GREEN = new THREE.Color('#6f8a34'), PAST_BROWN = new THREE.Color('#6b4424');
   for (const t of trees) {
     const sp = SPECIES[t.species];
     const variant = t.seed % VARIANTS;
@@ -1015,9 +1019,17 @@ export function createVegetation(ctx) {
     col.getHSL(hsl);
     col.setHSL(hsl.h + tr.float(-0.05, 0.05), Math.min(1, hsl.s * tr.float(0.8, 1.12)), hsl.l * tr.float(0.82, 1.16));
     t.color = col.clone();
+    const bt = tr.float(0.8, 1.06), btG = tr.float(0.95, 1.0), btB = tr.float(0.9, 0.98);
+    // and the trees of a kind do not all turn together: in a row or a stand some lag, still half
+    // green, and a few are past their peak and browning (the same few autumn colours down a row
+    // read as one tree cloned). The litter keeps the turned colour
+    if (t.species !== 'green' && t.species !== 'pine' && t.species !== 'willow') {
+      const stage = tr.float(0, 1);
+      if (stage < 0.2) col.lerp(LAG_GREEN, tr.float(0.3, 0.6));
+      else if (stage > 0.9) col.lerp(PAST_BROWN, tr.float(0.25, 0.45));
+    }
     leafMesh.setColorAt(t.li, col);
-    const bt = tr.float(0.8, 1.06);
-    barkMesh.setColorAt(t.bi, col.setRGB(bt, bt * tr.float(0.95, 1.0), bt * tr.float(0.9, 0.98)));
+    barkMesh.setColorAt(t.bi, col.setRGB(bt, bt * btG, bt * btB));
     t.crownR = Math.max(sp.rx, sp.ry * 0.6) * sc;
   }
   scene.add(barkMesh, leafMesh);
@@ -1247,18 +1259,33 @@ void main() {`)
 	float lawnG = 1.0 - abs(normalize(cameraPosition - vLawnW).y);
 	lawn = mix(lawn, lawn * vec3(1.2, 1.22, 1.15) + vec3(0.012, 0.016, 0.01), lawnG * lawnG * lawnG * 0.6);
 	// fallen leaves: gathered under the crowns, in the crown's own colour (red under the red maples,
-	// gold under the elms), browning with age; only a sparse scatter out in the open
+	// gold under the elms), browning with age
 	#ifdef LAWN_CANOPY
 	vec4 cano = texture2D(tCanopy, (lw - uCanopyRect.xy) / uCanopyRect.zw);
 	cano.rgb *= cano.rgb;
 	#else
 	vec4 cano = vec4(0.4, 0.15, 0.03, 0.0);
 	#endif
-	float leafN = texture2D(tLawnNoise, lw * 0.85 + 0.13).b * (0.6 + ln1 * 0.8) * (0.55 + 0.9 * texture2D(tLawnNoise, mat2(0.6, -0.8, 0.8, 0.6) * lw * 0.137 + 0.41).r);
-	float lleaf = smoothstep(0.7 - 0.2 * cano.a, 0.8 - 0.14 * cano.a, leafN) * (0.3 + 0.7 * cano.a);
+	// October: leaf-sized flecks (clumps of 10-25 cm), thick under the crowns, and over the open lawn a
+	// thinner scatter that gathers in wind drifts. Where a pixel spans more than a few centimetres
+	// the flecks would average away under their threshold (the litter vanished past ten metres and
+	// the lawn read as one flat green), so there they fade into their mean cover instead
+	float leafN = texture2D(tLawnNoise, lw * 0.6 + 0.13).b * (0.6 + ln1 * 0.8) * (0.55 + 0.9 * texture2D(tLawnNoise, mat2(0.6, -0.8, 0.8, 0.6) * lw * 0.137 + 0.41).r);
+	float lfp = max(fwidth(lw.x), fwidth(lw.y));
+	float ldrift = smoothstep(0.4, 0.75, texture2D(tLawnNoise, lw * 0.019 + 0.57).g);
+	float lthr = 0.68 - 0.1 * ldrift - 0.18 * cano.a;
+	float law = 2.5 * lfp;
+	float lfine = smoothstep(lthr - law, lthr + 0.1 + law, leafN);
+	// (the share of the flecks' noise above the threshold, fitted to the noise texture)
+	float lo = 0.7 - lthr;
+	float lmean = 0.139 + 0.9 * lo + 3.0 * lo * lo;
+	float lleaf = mix(lfine, lmean, smoothstep(0.08, 0.3, lfp)) * (0.62 + 0.38 * cano.a);
 	float lage = texture2D(tLawnNoise, lw * 0.53 + 0.71).g;
-	vec3 leafC = mix(cano.rgb * 0.62, vec3(0.2, 0.11, 0.045), 0.2 + 0.45 * lage) * (0.8 + 0.4 * ln3);
-	lawn = mix(lawn, leafC, lleaf * 0.6);
+	// out in the open the litter is the mixed colour of the park (rust, orange, oak brown, gold)
+	vec3 openC = mix(vec3(0.3, 0.1, 0.025), vec3(0.4, 0.24, 0.05), texture2D(tLawnNoise, lw * 0.41 + 0.37).r);
+	vec3 leafC = mix(mix(openC, cano.rgb * 0.62, smoothstep(0.05, 0.4, cano.a)), vec3(0.2, 0.11, 0.045), 0.1 + 0.45 * lage) * (0.8 + 0.4 * ln3);
+	lleaf *= 0.78;
+	lawn = mix(lawn, leafC, lleaf);
 	// under the crowns the turf is shaded from the open sky: darker and cooler
 	lawn *= mix(vec3(1.0), vec3(0.8, 0.84, 0.9), cano.a * 0.85);
 	// gravel paths
@@ -1275,7 +1302,8 @@ void main() {`)
 	// translucent tint over layout's grass texture: its detail shows through, the colour reads lush
 	// coverage varies at a scale far above the texture repeat, so the tiling of the base turf breaks up
 	float lcov = mix(0.62, 0.92, smoothstep(0.3, 0.75, ln1 * 0.6 + ln2 * 0.4));
-	diffuseColor.a = texture2D(tLawnMask, (lw - uMaskRect.xy) / uMaskRect.zw).r * lcov * mix(1.05, 0.9, ln3) * (1.0 - lpath);
+	// (fallen leaves lie on top of the grass: they are not thinned by the translucent tint)
+	diffuseColor.a = texture2D(tLawnMask, (lw - uMaskRect.xy) / uMaskRect.zw).r * mix(lcov * mix(1.05, 0.9, ln3), 1.0, lleaf) * (1.0 - lpath);
 	#endif`)
       .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n\troughnessFactor = mix(0.97, 0.85, lpath) - stripe * 0.04;');
   };

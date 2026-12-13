@@ -356,6 +356,11 @@ void mainImage(const in vec4 inputColor, const in vec2 uv, const in float depth,
 //   over-sharpened, noisy textures, white edge halos and crawling speckle on brick and leaves.
 //   Now it adds about 40% to the pixel-scale energy and 11% to the 2-5 px detail, and one pixel in
 //   ninety passes the local maximum by more than 6 levels.
+// - The near field (the first 40 m, fading out by 80 m; not water, not sky) gets more: a cored,
+//   clamped, luminance-only unsharp mask on top (uNear, uNearLim), held within 4 levels of the
+//   unsharpened 3x3 range. There it adds about 63% to the pixel-scale energy and 17% to the 2-5 px
+//   detail (the old full-strength pass: 114% and 29%), so close brick, bark, paint and knit read
+//   crisp again, and one pixel in five hundred passes the local maximum by more than 6 levels.
 // It is the last colour pass, so it also adds the final-output dither.
 const SHARPEN_FRAG = /* glsl */ `
 uniform float uSharp;
@@ -416,17 +421,18 @@ void mainImage(const in vec4 inputColor, const in vec2 uv, const in float depth,
 		float ls = dot(s, LUMW);
 		s *= (ls + dl) / max(ls, 1e-3);
 		// near-field crispness: a mild luminance-only unsharp mask (3x3), cored below about a level
-		// so no grain or dither is lifted, kept out of deep shade, clamped to a few levels and held
-		// inside the local luminance range
+		// so no grain or dither is lifted and kept out of deep shade; the whole near-field result is
+		// then held within a few levels of the unsharpened 3x3 luminance range, so textures gain
+		// contrast without edge halos or dark rings
 		if (nf > 0.0) {
 			float bl = (4.0 * l0 + 2.0 * (la + lb + ld + le) + (lf + lg + lh + lk)) * 0.0625;
 			float hp = l0 - bl;
 			hp *= smoothstep(uNearLim.z, 2.5 * uNearLim.z, abs(hp));
-			float lmn = min(min(min(la, lb), min(ld, le)), l0);
-			float lmx = max(max(max(la, lb), max(ld, le)), l0);
+			float lmn = min(min(min(min(la, lb), min(ld, le)), min(min(lf, lg), min(lh, lk))), l0);
+			float lmx = max(max(max(max(la, lb), max(ld, le)), max(max(lf, lg), max(lh, lk))), l0);
 			float ln = dot(s, LUMW);
 			float lt = ln + clamp(hp * uNear.x, -uNearLim.x, uNearLim.x) * nf * gain * smoothstep(uNearLim.w, 3.0 * uNearLim.w, l0);
-			lt = clamp(lt, min(ln, lmn - (lmx - lmn) * 0.04), max(ln, lmx + min((lmx - lmn) * uLim.x, uNearLim.y)));
+			lt = mix(lt, clamp(lt, lmn - uNearLim.y, lmx + uNearLim.y), nf);
 			s *= lt / max(ln, 1e-3);
 		}
 		// dark side: never far below the unsharpened value, and nothing toward black; bright side capped
@@ -451,8 +457,8 @@ class SharpenEffect extends Effect {
         ['uLim', new THREE.Uniform(new THREE.Vector4(0.1, 0.02, 0.035, 0.03))],
         // near field: x unsharp amount, y extra clarity, z/w fade start/end (m)
         ['uNear', new THREE.Uniform(new THREE.Vector4(0.52, 0.87, 40, 80))],
-        // x clamp of the near term, y its cap over the local maximum, z coring level, w shade level
-        ['uNearLim', new THREE.Uniform(new THREE.Vector4(0.03, 0.025, 0.0025, 0.04))],
+        // x clamp of the near term, y margin around the unsharpened 3x3 range, z coring level, w shade level
+        ['uNearLim', new THREE.Uniform(new THREE.Vector4(0.03, 0.016, 0.0025, 0.04))],
         ['uNearK', new THREE.Uniform(0.5)],
         ['uCamNF', new THREE.Uniform(new THREE.Vector2(0.1, 4000))],
         // camera-to-world row for y, 1 / projection scale (x, y), water level
@@ -569,6 +575,11 @@ export function createPost(ctx) {
     if (sharpOn) {
       sharpen.uniforms.get('uSharp').value = s.name === 'medium' ? 0.4 : 0.45;
       sharpen.uniforms.get('uClarity').value = s.name === 'medium' ? 0.5 : 0.7;
+      // (medium has no MSAA: its near-field boost stays at about 70%, so stair-stepped edges are not
+      // drawn out)
+      const nu = sharpen.uniforms.get('uNear').value;
+      nu.x = s.name === 'medium' ? 0.36 : 0.52;
+      nu.y = s.name === 'medium' ? 0.6 : 0.87;
       sharpPass = new EffectPass(camera, sharpen);
       composer.addPass(sharpPass);
     }
