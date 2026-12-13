@@ -117,3 +117,88 @@ export class ShadowProxies {
     return out;
   }
 }
+
+// 3. Site batches. A material that several landmarks of one site (a grid cell) all use draws as ONE
+//    BatchedMesh: each landmark's ranged mesh becomes one instance of its own geometry in the batch,
+//    and the landmark's tier state moves that geometry's draw range inside the batch (the same
+//    far | base | mid | near ranges as applyRange) or hides the instance when the landmark is culled.
+//    One draw per material per site, each landmark still frustum-culled on its own.
+
+const _sph = new THREE.Sphere();
+
+/**
+ * entries: [{ center (world Vector3), ranged (meshes from rangedMesh), moves }]. Materials shared by
+ * at least two landmarks of a cell move into BatchedMeshes added to root; their meshes leave the
+ * entries' ranged lists (and are disposed) and each entry gets slots[] for applySlot. Returns the
+ * batches.
+ */
+export function siteBatches(entries, root, { cell = 700 } = {}) {
+  const groups = new Map();
+  for (const e of entries) {
+    e.slots = [];
+    if (e.moves) continue;
+    const site = `${Math.floor(e.center.x / cell)},${Math.floor(e.center.z / cell)}`;
+    for (const m of e.ranged) {
+      if (m.material.userData.lmNoBatch) continue;
+      const k = `${site}|${m.material.uuid}`;
+      let g = groups.get(k);
+      if (!g) groups.set(k, (g = { site, list: [] }));
+      g.list.push({ e, m });
+    }
+  }
+  const out = [];
+  for (const { site, list } of groups.values()) {
+    if (new Set(list.map((x) => x.e)).size < 2) continue;
+    let nv = 0, ni = 0;
+    for (const { m } of list) {
+      nv += m.geometry.attributes.position.count;
+      ni += m.geometry.index.count;
+    }
+    const mat = list[0].m.material;
+    const bm = new THREE.BatchedMesh(list.length, nv, ni, mat);
+    bm.name = `site ${site}:${mat.name.replace(/^lm:/, '')}:batch`;
+    bm.castShadow = false; // the landmarks' shadow proxies cast
+    bm.receiveShadow = list[0].m.receiveShadow;
+    bm.perObjectFrustumCulled = true;
+    bm.sortObjects = mat.transparent;
+    for (const { e, m } of list) {
+      m.updateWorldMatrix(true, false);
+      let gid;
+      try {
+        gid = bm.addGeometry(m.geometry);
+      } catch (err) {
+        continue; // attribute layout differs: it stays a mesh of its own
+      }
+      const iid = bm.addInstance(gid);
+      bm.setMatrixAt(iid, m.matrixWorld);
+      // bounds over the whole geometry, before any draw range narrows it
+      bm.getBoundingSphereAt(gid, _sph);
+      const info = bm._geometryInfo[gid];
+      e.slots.push({ bm, iid, info, base: info.start, counts: m.userData.lmCounts, state: -1, shown: true });
+      e.ranged.splice(e.ranged.indexOf(m), 1);
+      m.removeFromParent();
+      m.geometry.dispose();
+    }
+    bm.computeBoundingBox();
+    bm.computeBoundingSphere();
+    bm.matrixAutoUpdate = false;
+    root.add(bm);
+    out.push(bm);
+  }
+  return out;
+}
+
+/** A landmark's instance in a site batch: shown or not, and its draw range for the tier state. */
+export function applySlot(slot, state, shown) {
+  if (shown && slot.state !== state) {
+    slot.state = state;
+    const [f, b, m, n] = slot.counts;
+    slot.info.start = slot.base + (state === FAR ? 0 : f);
+    slot.info.count = state === FAR ? f + b : state === MID ? b + m : b + m + n;
+  }
+  const vis = shown && slot.info.count > 0;
+  if (vis !== slot.shown) {
+    slot.shown = vis;
+    slot.bm.setVisibleAt(slot.iid, vis);
+  }
+}

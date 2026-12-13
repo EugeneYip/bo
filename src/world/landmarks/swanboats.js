@@ -23,6 +23,7 @@ export default function build(b, def, ctx) {
   let root = null;
   return {
     lod: { near: 90, mid: 500, cull: 1200 },
+    moves: true,
     update(t, night, entry) {
       if (!root) root = entry.object;
       root.position.y = (entry.baseY ?? (entry.baseY = root.position.y)) + Math.sin(t * 0.9) * 0.03;

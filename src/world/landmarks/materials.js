@@ -354,7 +354,11 @@ function patch(m, d, ctx) {
         '#include <begin_vertex>',
         `#include <begin_vertex>
         {
+          #ifdef USE_BATCHING
+          vec3 wpC = (modelMatrix * batchingMatrix * vec4(transformed, 1.0)).xyz;
+          #else
           vec3 wpC = (modelMatrix * vec4(transformed, 1.0)).xyz;
+          #endif
           float need = length(wpC - cameraPosition) * uLmMinW.x;
           transformed += objectNormal * max(0.0, need - uLmMinW.y);
           vLmCov = uLmMinW.y / max(need, uLmMinW.y);
@@ -368,7 +372,8 @@ function patch(m, d, ctx) {
     }
     shader.vertexShader = 'uniform vec2 uLmMinW;\nvarying float vLmCov;\n' + VERT_HEAD + vs.replace(
       '#include <project_vertex>',
-      '#include <project_vertex>\n vLmW = (modelMatrix * vec4(transformed, 1.0)).xyz;',
+      // (in a site batch the instance's own matrix comes first: batch.js)
+      '#include <project_vertex>\n#ifdef USE_BATCHING\n vLmW = (modelMatrix * batchingMatrix * vec4(transformed, 1.0)).xyz;\n#else\n vLmW = (modelMatrix * vec4(transformed, 1.0)).xyz;\n#endif',
     );
     const stoneHead = m.userData.lmStone ? '#define LM_STONE\nuniform sampler2D uLmIdMap;\nuniform vec3 uLmBlock;\n' : '';
     const skyHead = d.skyGlass ? 'uniform samplerCube uLmSkyRefl;\nuniform float uLmSkyF0;\n' : '';
