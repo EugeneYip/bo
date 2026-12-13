@@ -154,8 +154,14 @@ const REFL_MAIN = (f0n, kn, skyN = 1) => {
   float up = Rw.y, az = atan( Rw.x, Rw.z );
   float sl = 0.03 + 0.2 * gN( vec2( az * 6.0, 1.7 ) ) * gN( vec2( az * 2.0, 4.1 ) );
   vec3 sky = mix( vec3( 1.25, 1.3, 1.36 ), vec3( 0.42, 0.62, 0.98 ), smoothstep( 0.04, 0.75, up ) );
-  vec3 bld = vec3( 0.2, 0.21, 0.22 ) * ( 0.7 + 0.6 * gN( vec2( az * 45.0, up * 26.0 ) ) );
-  sky = mix( bld, sky, smoothstep( sl - 0.012, sl + 0.012, up ) );
+  // band-limited: where the reflected direction sweeps faster than the detail per pixel (glass seen
+  // edge-on, or from high above) the window grain averages out and the skyline edge widens, instead
+  // of breaking into a salt-and-pepper speckle
+  float fU = fwidth( up ), fA = min( fwidth( az ), 0.5 );
+  float grain = mix( gN( vec2( az * 45.0, up * 26.0 ) ), 0.5, smoothstep( 0.2, 0.5, max( fA * 45.0, fU * 26.0 ) ) );
+  vec3 bld = vec3( 0.2, 0.21, 0.22 ) * ( 0.7 + 0.6 * grain );
+  float se = 0.012 + fU + 0.6 * fA;
+  sky = mix( bld, sky, smoothstep( sl - se, sl + se, up ) );
   sky = mix( vec3( 0.08, 0.08, 0.085 ), sky, smoothstep( -0.1, 0.0, up ) );
   float F = ${f0} + ( 1.0 - ${f0} ) * pow( 1.0 - clamp( dot( normal, V ), 0.0, 1.0 ), 4.0 );
   outgoingLight = mix( outgoingLight, sky * ${skyK} * ( 1.0 - 0.88 * uNight ), F * ${k} );
@@ -288,7 +294,7 @@ float tV( vec2 p ) {
   // fresher and older stone; the vertex colour darkens the cribs (fines, rust) a little
   //   It is broken up at every scale so it never reads as one repeating texture: a second sample of
   // the stone, turned and rescaled, blended in by a slow noise (no visible tile); fresher grey and
-  // older brown stretches tens of metres long; metre-scale mottling; sparse weed tufts
+  // older, warmer stretches tens of metres long; metre-scale mottling; sparse weed tufts
   patch(ballast, 'tballast', (sh) => {
     sh.fragmentShader = sh.fragmentShader
       .replace('#include <common>', `#include <common>\n${HASH}`)
@@ -304,10 +310,12 @@ float tV( vec2 p ) {
     c = mix( c, vec3( 1.0 ), far );
     float n = tV( vTWorld.xz * 0.35 ) * 0.6 + tV( vTWorld.xz * 1.7 ) * 0.4 * ( 1.0 - far );
     float m1 = tV( vTWorld.xz * 0.07 + 1.3 ), m2 = tV( vTWorld.xz * 0.21 + 7.3 );
-    vec3 base = mix( vec3( 0.45, 0.39, 0.325 ), vec3( 0.54, 0.53, 0.51 ), smoothstep( 0.2, 0.8, m1 ) );
-    diffuseColor.rgb = c * base * ( 0.88 + 0.24 * n ) * ( 0.78 + 0.44 * m2 );
-    // weed tufts: a few, in patches, fading out with distance
-    float wd = smoothstep( 0.76, 0.82, tV( vTWorld.xz * 2.3 + 11.0 ) ) * smoothstep( 0.55, 0.8, tV( vTWorld.xz * 0.09 + 5.0 ) ) * ( 1.0 - 0.7 * far );
+    // (older stone only a shade warmer than fresh: a browner one read as rust-red blotches)
+    vec3 base = mix( vec3( 0.48, 0.455, 0.42 ), vec3( 0.54, 0.53, 0.51 ), smoothstep( 0.2, 0.8, m1 ) );
+    diffuseColor.rgb = c * base * ( 0.88 + 0.24 * n ) * ( 0.88 + 0.24 * m2 );
+    // weed tufts: a few, in patches, gone before they are under a few pixels (at range they read as
+    // a dark speckle)
+    float wd = smoothstep( 0.76, 0.82, tV( vTWorld.xz * 2.3 + 11.0 ) ) * smoothstep( 0.55, 0.8, tV( vTWorld.xz * 0.09 + 5.0 ) ) * ( 1.0 - smoothstep( 0.0, 0.5, far ) );
     diffuseColor.rgb = mix( diffuseColor.rgb, vec3( 0.13, 0.17, 0.065 ) * ( 0.8 + 0.4 * tV( vTWorld.xz * 9.0 ) ), 0.8 * wd );
   }`);
   });
@@ -323,7 +331,7 @@ float tV( vec2 p ) {
     float us = min( abs( vMapUv.x - 0.48 ), abs( vMapUv.x - 1.92 ) );
     float rust = ( 1.0 - smoothstep( 0.08, 0.3, us ) ) * ( 0.45 + 0.55 * tV( vTWorld.xz * 11.0 ) );
     vec3 cs = diffuseColor.rgb * ( 0.88 + 0.2 * tV( vTWorld.xz * 4.0 + 1.7 ) );
-    cs = mix( cs, cs * vec3( 0.8, 0.62, 0.47 ), 0.6 * rust );
+    cs = mix( cs, cs * vec3( 0.84, 0.7, 0.58 ), 0.45 * rust );
     diffuseColor.rgb = mix( diffuseColor.rgb, cs, conc * ( 1.0 - 0.6 * smoothstep( 0.03, 0.12, mpp ) ) );
     diffuseColor.rgb = mix( diffuseColor.rgb, vec3( 0.27, 0.25, 0.22 ), smoothstep( 0.3, 0.9, mpp ) * step( 0.25, diffuseColor.g ) );
   }`);
@@ -401,7 +409,7 @@ float tV( vec2 p ) {
   patch(wire, 'twire', (sh) => {
     Object.assign(sh.uniforms, { uRes: U.uRes, uMinPx: U.uMinPx });
     sh.vertexShader = sh.vertexShader
-      .replace('#include <common>', '#include <common>\nattribute vec3 aOther;\nattribute vec2 aWire;\nuniform vec2 uRes;\nuniform float uMinPx;\nvarying float vCov;\nvarying float vSide;\nvarying float vHw;\nvarying float vFar;\nvarying float vFloor;\n' + CUT_PARS_V)
+      .replace('#include <common>', '#include <common>\nattribute vec3 aOther;\nattribute vec2 aWire;\nuniform vec2 uRes;\nuniform float uMinPx;\nvarying float vCov;\nvarying float vSide;\nvarying float vHw;\nvarying float vFar;\nvarying float vFloor;\nvarying vec3 vEyeP;\n' + CUT_PARS_V)
       .replace(
         '#include <project_vertex>',
         `vec4 mvPosition = modelViewMatrix * vec4( transformed, 1.0 );
@@ -420,15 +428,13 @@ float tV( vec2 p ) {
   vFloor = aWire.y > 0.006 ? 0.45 + 0.45 * mid : aWire.y > 0.004 ? 0.45 + 0.2 * mid : 0.25;
   float minPx = uMinPx * ( aWire.y > 0.006 ? 1.0 + 0.6 * mid : aWire.y > 0.004 ? 1.0 + 0.15 * mid : 1.0 );
   if ( aWire.y < 0.004 ) vFar *= 1.0 - smoothstep( 90.0, 140.0, dEye );
-  // the last metres before the eye fade out: a wire passing just over (or under) the camera would
-  // streak across the whole frame at a steep angle, unrelated to the track it hangs over
-  vFar *= smoothstep( 3.0, 12.0, dEye );
   // clip the segment against a plane just in front of the camera before expanding it in screen
   // space (an end behind the eye would project mirrored and blow the ribbon up to the whole view)
   const float T_NEAR = -0.15;
   bool pBack = mvPosition.z > T_NEAR, qBack = mvQ.z > T_NEAR;
   if ( pBack && !qBack ) mvPosition = mix( mvPosition, mvQ, ( mvPosition.z - T_NEAR ) / ( mvPosition.z - mvQ.z ) );
   else if ( qBack && !pBack ) mvQ = mix( mvPosition, mvQ, ( mvPosition.z - T_NEAR ) / ( mvPosition.z - mvQ.z ) );
+  vEyeP = mvPosition.xyz;
   vec4 cp = projectionMatrix * mvPosition;
   vec4 cq = projectionMatrix * mvQ;
   vec2 sp = cp.xy / cp.w * uRes, sq = cq.xy / cq.w * uRes;
@@ -450,9 +456,12 @@ float tV( vec2 p ) {
   ${CUT_V}`,
       );
     sh.fragmentShader = sh.fragmentShader
-      .replace('#include <common>', '#include <common>\nvarying float vCov;\nvarying float vSide;\nvarying float vHw;\nvarying float vFar;\nvarying float vFloor;\n' + CUT_PARS_F)
+      .replace('#include <common>', '#include <common>\nvarying float vCov;\nvarying float vSide;\nvarying float vHw;\nvarying float vFar;\nvarying float vFloor;\nvarying vec3 vEyeP;\n' + CUT_PARS_F)
       .replace('#include <clipping_planes_fragment>', '#include <clipping_planes_fragment>\n tPortalDepth();')
-      .replace('#include <opaque_fragment>', 'outgoingLight *= 0.6 + 0.4 * tTunnelLight( vTWorld );\n diffuseColor.a *= max( vCov, vFloor ) * clamp( vHw + 0.5 - abs( vSide ), 0.0, 1.0 ) * vFar;\n#include <opaque_fragment>');
+      // (only the last couple of metres before the lens fade out, per fragment: a wire passing right
+      // by the camera would streak across the whole frame. Faded per vertex, a whole 4.5 m segment
+      // near the eye went with it, and the wire over a pantograph in view was missing)
+      .replace('#include <opaque_fragment>', 'outgoingLight *= 0.6 + 0.4 * tTunnelLight( vTWorld );\n diffuseColor.a *= max( vCov, vFloor ) * clamp( vHw + 0.5 - abs( vSide ), 0.0, 1.0 ) * vFar * smoothstep( 1.2, 2.8, length( vEyeP ) );\n#include <opaque_fragment>');
   });
 
   // ------------------------------------------------------------------ light-rail vehicle
@@ -593,18 +602,17 @@ vec3 lGlow() {
       if (glass) {
         sh.fragmentShader = sh.fragmentShader
           .replace('#include <common>', `#include <common>\n${REFL_HEAD}`)
-          // side windows and door glass (everything behind the cab end): a shade more tint and a faint
-          // sky reflection even head-on, so they read as glazing over a dimmer interior rather than
-          // open holes. The windscreen: a firm sky reflection over its upper half, thinning toward the
-          // dash so the cab shows through low down (as in a photograph of one by day), its normals
-          // turned toward the corners (transit/lrv.js), so the sky and the street sweep across it
-          // and it reads as curved glass over the cab, not a flat dark panel
-          .replace('#include <opaque_fragment>', `float sideG = step( -10.35, vLocal.z );
-  // (their own lit colour, env sheen included, cut to a dark tint: a mid-grey veil over the interior
-  // read as no glass at all; transmission ~50 %)
-  outgoingLight *= 1.0 - 0.7 * sideG;
-  diffuseColor.a = mix( diffuseColor.a, 0.5, sideG );
-  ${REFL_MAIN('0.24 - 0.08 * sideG', 'mix( 0.4 + 0.6 * smoothstep( 1.3, 2.65, vLocal.y ), 0.9, sideG )', '0.8 + 0.2 * sideG')}\n#include <opaque_fragment>`);
+          // all glazing as one clear, dark-tinted glass with a weak reflection head-on that rises toward
+          // grazing angles: the interior (poles, seats, passengers, the driver at the desk) reads
+          // through it, and the sky and the street only gather across panes seen obliquely (a firmer
+          // reflection, or a darker veil, laid a smeared skyline band over the side windows). A pane
+          // seen from inside the car (the far side, through the near windows) is a deeper tint with
+          // little reflection: the street beyond reads through two layers of tinted glass and a dim
+          // saloon, rather than straight through an empty frame
+          .replace('#include <opaque_fragment>', `float bf = gl_FrontFacing ? 0.0 : 1.0;
+  outgoingLight *= 1.0 - 0.55 * bf;
+  diffuseColor.a = mix( diffuseColor.a, 0.6, bf );
+  ${REFL_MAIN(0.04, '0.6 - 0.45 * bf')}\n#include <opaque_fragment>`);
       }
       if (!glass) {
         sh.fragmentShader = sh.fragmentShader
@@ -614,9 +622,9 @@ vec3 lGlow() {
   else if ( vMat.z > 3.5 && vMat.z < 4.5 ) diffuseColor.rgb *= texture2D( uAtlas, vec2( ${ATLAS.numU0.toFixed(3)} + vAUv.x * ${ATLAS.numUW.toFixed(3)}, ${ATLAS.numV0.toFixed(4)} + ( 7.0 - vI1.w + vAUv.y ) * ${ATLAS.numVH.toFixed(5)} ) ).rgb;`)
           .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = vMat.x;')
           .replace('#include <metalnessmap_fragment>', 'float metalnessFactor = vMat.y;')
-          // (the saloon and cab by day get far less sky than the outside: their light is cut, so through
-          // the glass they read as an interior, the passengers as dim figures)
-          .replace('#include <opaque_fragment>', `if ( vMat.z > 4.5 && vMat.z < 5.5 ) outgoingLight = ( outgoingLight - totalEmissiveRadiance ) * 0.6 + totalEmissiveRadiance;\n#include <opaque_fragment>`)
+          // (the saloon and cab by day get a little less sky than the outside; cut much further, the
+          // interior went murky behind the glass, the driver a ghost)
+          .replace('#include <opaque_fragment>', `if ( vMat.z > 4.5 && vMat.z < 5.5 ) outgoingLight = ( outgoingLight - totalEmissiveRadiance ) * 0.88 + totalEmissiveRadiance;\n#include <opaque_fragment>`)
           .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
   totalEmissiveRadiance += lGlow();
   if ( vMat.z > 4.5 && vMat.z < 5.5 ) totalEmissiveRadiance += diffuseColor.rgb * vec3( 1.0, 0.85, 0.62 ) * ( 0.1 + 0.55 * uNight );`);

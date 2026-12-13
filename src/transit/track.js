@@ -228,11 +228,14 @@ export function buildTrack(ctx, L, M, B) {
     const Lh = 1.2, w0 = 0.13, w1 = 0.1, h = 0.19;
     // trapezoid concrete monoblock (local: x across the track, z along, y up; top at y = 0): pale
     // concrete (the texture is a dark warm grey: lifted and cooled to a light grey), well above the
-    // ballast's tone so the sleepers read against it
-    g.color([1.45, 1.55, 1.95]);
+    // ballast's tone so the sleepers read against it (the top a step less bright than it was: a
+    // near-white top read as a flat card lying on the stone); the faces down into the ballast darker,
+    // dust and shade, so the sleeper reads as a block with a thickness
+    g.color([1.22, 1.28, 1.56]);
     const top = [[-Lh, 0, -w1], [Lh, 0, -w1], [Lh, 0, w1], [-Lh, 0, w1]];
     const bot = [[-Lh, -h, -w0], [Lh, -h, -w0], [Lh, -h, w0], [-Lh, -h, w0]];
     g.quad(top[3], top[2], top[1], top[0], [[0, 0], [2.4, 0], [2.4, 0.2], [0, 0.2]]);
+    g.color([0.74, 0.76, 0.9]);
     g.quad(bot[0], bot[1], top[1], top[0], [[0, 0], [2.4, 0], [2.4, 0.2], [0, 0.2]]);
     g.quad(bot[2], bot[3], top[3], top[2], [[0, 0], [2.4, 0], [2.4, 0.2], [0, 0.2]]);
     g.quad(bot[3], bot[0], top[0], top[3], [[0, 0], [0.26, 0], [0.26, 0.2], [0, 0.2]]);
@@ -417,24 +420,33 @@ export function buildTrack(ctx, L, M, B) {
   if (bedMode) {
     // each crib in three tones: cleaner stone outside the rails, rust-brown under the rail seats
     // (brake and wheel dust), a darker oily four-foot between the rails
-    const cribO = col(0.74, 0.7, 0.64), rustC = col(0.62, 0.49, 0.38), oilC = col(0.54, 0.51, 0.47);
-    const shC = col(0.74, 0.72, 0.69), sixC = col(0.72, 0.69, 0.65);
+    // (toned close to the stone's own grey: stronger tints read as rust-red blotches and a pale
+    // beige strip down the six-foot)
+    const cribO = col(0.72, 0.7, 0.66), rustC = col(0.65, 0.6, 0.54), oilC = col(0.6, 0.58, 0.55);
+    const shC = col(0.74, 0.73, 0.71), sixC = col(0.66, 0.65, 0.62);
     const RS0 = RAIL_C - 0.2, RS1 = RAIL_C + 0.2;
-    const QC = [shC, shC, cribO, rustC, oilC, rustC, cribO, shC, sixC, shC, cribO, rustC, oilC, rustC, cribO, shC, shC];
+    // the sleepers sit in the stone: cribs 5 cm under their tops (their dark sides show), the ballast
+    // heaped over their ends (no bare end faces) and falling to a toe that dips under layout's bed (a
+    // toe lying a few mm over the bed fought it in the depth buffer at range: a dark speckled fringe)
+    const QC = [shC, shC, shC, cribO, cribO, rustC, oilC, rustC, cribO, cribO, sixC, sixC];
+    const QCa = [...QC, ...QC.slice(0, -1).reverse()];
     for (const [a0, b0] of L.beds) {
       const a = Math.max(a0 + 0.2, L.sTop + 0.3), b = Math.min(b0 - 0.2, surf1);
       if (b - a < 2) continue;
       const rows = samples(L, a, b, 5).map((s) => {
         const la = Math.abs(L.latA(s)), f = L.P(s, 0, {});
-        const yB = L.bedY + 0.004;
-        const yC = Math.max(yB + 0.003, rail(s) - RAIL_H - TIE - 0.03), yS = Math.min(yC, yB + 0.02);
-        const lats = [-(la + 2.0), -(la + 1.65), -(la + 1.25), -(la + RS1), -(la + RS0), -(la - RS0), -(la - RS1), -(la - 1.25), -0.22, 0.22, la - 1.25, la - RS1, la - RS0, la + RS0, la + RS1, la + 1.25, la + 1.65, la + 2.0];
-        const ys = [yB, yB + 0.008, yC, yC, yC, yC, yC, yC, yS, yS, yC, yC, yC, yC, yC, yC, yB + 0.008, yB];
-        return lats.map((lat, j) => [f.x - f.tz * lat, ys[j], f.z + f.tx * lat]);
+        const yB = L.bedY + 0.004, yT = rail(s) - RAIL_H - TIE;
+        const yC = Math.max(yB + 0.003, yT - 0.05), yCr = Math.max(yB + 0.01, yT + 0.004);
+        const y6 = Math.max(yB + 0.01, yT - 0.06), yToe = Math.min(yCr, yB + 0.02);
+        const yMid = yToe + 0.6 * (yCr - yToe);
+        // one side, outer toe to the six-foot (lateral from the track centre, height)
+        const half = [[la + 2.1, yB - 0.03], [la + 2.0, yToe], [la + 1.62, yMid], [la + 1.24, yCr], [la + 1.05, yC], [la + RS1, yC], [la + RS0, yC], [la - RS0, yC], [la - RS1, yC], [la - 1.05, yC], [la - 1.24, yCr], [Math.min(0.22, la - 1.3), y6]];
+        const prof = [...half.map(([l, y]) => [-l, y]), ...half.slice().reverse().map(([l, y]) => [l, y])];
+        return prof.map(([lat, y]) => [f.x - f.tz * lat, y, f.z + f.tx * lat]);
       });
       for (let i = 0; i < rows.length - 1; i++) {
         for (let j = 0; j < rows[i].length - 1; j++) {
-          ballast.color(QC[j]);
+          ballast.color(QCa[j]);
           const A = rows[i][j], Bq = rows[i][j + 1], C = rows[i + 1][j + 1], D = rows[i + 1][j];
           const uv = [A, Bq, C, D].map((p) => [p[0] / 2.2, p[2] / 2.2]);
           ballast.quadN(A, Bq, C, D, [0, 1, 0], [0, 1, 0], [0, 1, 0], [0, 1, 0], uv);

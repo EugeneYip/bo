@@ -232,7 +232,7 @@ export function buildStops(ctx, L, M, B, signAtlas, lineIndex, nameIndex) {
     // ---------------------------------------------------------------- shelter
     const isl = st.kind === 'island';
     // boarding end of the shelter (layout stops: toward the front door of a train at its stop mark,
-    // where the stop totem stands; the backlit poster case goes to the other end, clear of it)
+    // with the glass end screen; the backlit poster case goes to the other end)
     const be = lay ? Math.sign(st.at - st.dir * 2.45 - st.c) || st.dir : -1;
     const adEnd = -be;
     const side = isl ? [0] : lay ? [st.sideLat] : st.terminal ? [-1] : [1, -1];
@@ -444,28 +444,30 @@ export function buildStops(ctx, L, M, B, signAtlas, lineIndex, nameIndex) {
       return [q[0] + (20 / 1024) * (q[2] - q[0]), q[1] + vh * (18 / 128), q[0] + (112 / 1024) * (q[2] - q[0]), q[1] + vh * (110 / 128)];
     })();
     const inset = lay ? RAMP_L + 0.9 : 1.3; // (layout: at the top of the end ramps)
-    // layout stops: one totem just past the boarding end of the shelter (clear of the canopy, on the
-    // side of the front door, the poster case at the far end); others: one at either end
-    const totemAt = lay ? [Math.min(st.s1 - inset, Math.max(st.s0 + inset, st.c + be * (SHELTER_L / 2 + 1.6)))] : [st.s0 + inset];
-    if (!st.terminal && !lay) totemAt.push(st.s1 - inset);
+    // a station sign at each end of the platform, at the top of the ramp, facing the people (and the
+    // trams) coming along it, so the name reads from the street well before the shelter does
+    // (terminals: at the open end only, unless the stop is on a layout corridor)
+    const totemAt = [st.s0 + inset];
+    if (!st.terminal || lay) totemAt.push(st.s1 - inset);
+    // board size: as large as the platform allows (1.6 m x 0.4 m name board on a usual platform),
+    // its inner edge clear of the tactile strip, its outer edge clear of the back railing
+    const W2 = st.kind === 'island' ? 0.7 : Math.max(0.56, Math.min(0.8, st.w - 1.75));
     for (const s of totemAt) {
-      // (panels clear of the back railing; layout stops: on the track side of the shelter's line, so
-      // seen along the platform the totem stands in front of the canopy edge, not the poster case,
-      // its boards above head height)
-      const lat = st.kind === 'island' ? 0 : lay ? st.sideLat * (st.edge + Math.min(1.3, st.w - 0.75)) : (st.terminal ? -1 : 1) * (st.edge + st.w - 0.75);
+      const lat = st.kind === 'island' ? 0 : (lay ? st.sideLat : st.terminal ? -1 : 1) * (st.edge + Math.max(W2 + 0.8, st.w - W2 - 0.15));
       const f = L.P(s, 0, {});
       // pylon: a slim post on a base plate with a cap; a roundel panel and a name board on it,
       // each a framed box (the face sits in a raised rim) at a size that suits the post
       B.cast.color(col(0.14, 0.16, 0.16)).set('aMat', [0.45, 0.7, 0, 2]);
-      B.cast.cyl(at(s, lat, PY), at(s, lat, PY + 2.78), 0.06, 8);
+      const R = 0.33, H2 = W2 / 4, yN = PY + 2.0; // roundel half size / name board half height, bottom
+      const yR = yN + 2 * H2 + 0.12 + R; // roundel centre, over the board
+      const top = yR + R + 0.08;
+      B.cast.cyl(at(s, lat, PY), at(s, lat, top), 0.07, 8);
       B.flat.color(col(0.14, 0.16, 0.16)).set('aMat', [0.45, 0.7, 0, 2]);
-      B.flat.cyl(at(s, lat, PY + 2.78), at(s, lat, PY + 2.82), 0.075, 8);
+      B.flat.cyl(at(s, lat, top), at(s, lat, top + 0.04), 0.085, 8);
       {
         const p = at(s, lat, PY);
         B.flat.box(p[0] - 0.16, PY, p[2] - 0.16, p[0] + 0.16, PY + 0.025, p[2] + 0.16, { skip: '-y' });
       }
-      const R = 0.26, yR = PY + 2.42; // roundel half size / centre
-      const W2 = 0.56, H2 = 0.14, yN = PY + 1.86; // name board half width / height / bottom
       const D = 0.045; // half depth of the panel boxes
       for (const dir of [-1, 1]) {
         const n = [f.tx * dir, 0, f.tz * dir];
@@ -500,7 +502,7 @@ export function buildStops(ctx, L, M, B, signAtlas, lineIndex, nameIndex) {
           for (const [ua, ub, ya, yb] of [[-h, h, y0, y0 + t], [-h, h, y1 - t, y1], [-h, -h + t, y0 + t, y1 - t], [h - t, h, y0 + t, y1 - t]]) B.flat.quadN(Q(sF, ua, ya), Q(sF, ub, ya), Q(sF, ub, yb), Q(sF, ua, yb), n);
         }
       }
-      colliders.push({ c: { x: at(s, lat, 0)[0], y: PY + 1.5, z: at(s, lat, 0)[2] }, h: { x: 0.08, y: 1.5, z: 0.08 }, yaw: 0, thin: true });
+      colliders.push({ c: { x: at(s, lat, 0)[0], y: PY + 1.6, z: at(s, lat, 0)[2] }, h: { x: 0.09, y: 1.6, z: 0.09 }, yaw: 0, thin: true });
     }
     // validator at the entrance end
     {
