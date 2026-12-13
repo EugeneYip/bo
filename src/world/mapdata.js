@@ -520,6 +520,14 @@ export const LANDMARKS = [
   { id: 'marshchapel', name: 'Marsh Chapel', pos: { x: -1712.8, z: -141.2 }, rot: -0.18, district: 'bu', footprint: { w: 44, d: 60 }, plant: { y: 0.16, trees: [[-18.6, 11.5, 'redMaple'], [18.6, 11.5, 'redMaple'], [-18.6, 25.5, 'elm'], [18.6, 25.5, 'elm']] } },
   { id: 'mfa', name: 'Museum of Fine Arts', pos: { x: -1387, z: 720.5 }, rot: 0.493, district: 'northeastern', footprint: { w: 120, d: 60 }, plant: { y: 0.16, trees: [[-50, 12, 'oak'], [50, 12, 'oak'], [-50, 25.5, 'green'], [50, 25.5, 'green']] } }, // forecourt on Huntington, colonnade on the Fenway
   { id: 'northeastern', name: 'Northeastern University', pos: { x: -1232, z: 684.5 }, rot: -1.98, district: 'northeastern', footprint: { w: 66, d: 22 }, plant: { y: 0.16, trees: [[-31, 8.6, 'redMaple'], [31, 8.6, 'redMaple']] } }, // Huntington frontage between Forsyth St and the avenue
+  // phase 2 (Harvard Yard, Harvard Square, HBS, athletics) on the layout's reserved sites (LANDMARK_SITES):
+  // same pos and world rectangle; rot turned by PI or PI/2 (w/d swapped) where the builder's front (+z) needs it
+  { id: 'widener', name: 'Widener Library', pos: P(-1752.4, 1619.1), rot: -0.257 + Math.PI, footprint: { w: 48, d: 38 } }, // portico north onto Tercentenary Theatre
+  { id: 'memorialchurch', name: 'Memorial Church (Harvard Yard)', pos: P(-1717.8, 1700.8), rot: -0.257, footprint: { w: 26, d: 48 } }, // portico and steeple south, facing Widener
+  { id: 'masshall', name: 'Massachusetts Hall', pos: P(-1822.5, 1699.8), rot: 0.035 + Math.PI / 2, footprint: { w: 30, d: 14 } }, // doors east into the Old Yard
+  { id: 'hsqkiosk', name: 'Harvard Square kiosk', pos: P(-1864.2, 1657.1), rot: -0.914, footprint: { w: 10, d: 5.5 } },
+  { id: 'bakerlibrary', name: 'Baker Library (HBS)', pos: P(-2118.6, 1268.1), rot: -0.44, footprint: { w: 43, d: 32 } }, // portico onto the lawn
+  { id: 'harvardstadium', name: 'Harvard Stadium', pos: P(-2306.6, 1353), rot: 0.49 + Math.PI, footprint: { w: 68, d: 86 } }, // open end of the U to the north
 ];
 for (const l of LANDMARKS) {
   const c = Math.cos(l.rot || 0), s = Math.sin(l.rot || 0);

@@ -4,6 +4,7 @@ import { carvedTextMaps } from './textures.js';
 import { lampPost } from './lamps.js';
 import { hedge, bench } from './furniture.js';
 import { sashWindow, windowMaterials } from './glass.js';
+import { vestibuleMaterial, glazedDoor } from './doors.js';
 
 // Museum of Fine Arts (Huntington Ave). Beaux-Arts in pale grey granite, two tall storeys: long
 // wings with a giant pilaster order over a rusticated ground floor (deep-set sash windows in
@@ -31,10 +32,12 @@ export default function build(b) {
   L.define('mfa_soil', { color: 0x3b2f25, rough: 1, macro: 0.25 });
   L.define('mfa_niche', { color: 0x8a8781, rough: 0.95, macro: 0.1 });
   L.define('mfa_door', { pbr: 'wood_planks', scale: 2.2, color: 0x5e4630, rough: 0.6, macro: 0.08 });
-  L.define('mfa_lobby', { color: 0x3a3226, emissive: 0xffd7a0, emIntensity: 1.4, emDay: 0.45, rough: 0.3, metal: 0.2, macro: 0 });
   L.define('mfa_bloomA', { color: 0xb8364a, rough: 0.85, macro: 0.25 });
   L.define('mfa_bloomB', { color: 0xe0b23c, rough: 0.85, macro: 0.25 });
   L.define('mfa_drumGlass', { color: 0x1b1d1f, rough: 0.28, metal: 0.25, envBoost: 0.45, macro: 0 });
+  L.define('mfa_sky', { color: 0x2b3236, rough: 0.32, metal: 0.35, envBoost: 0.4, macro: 0.05 }); // wired skylight glass, dulled
+  L.define('mfa_lead', { color: 0x74787b, rough: 0.6, metal: 0.3, macro: 0.08 });
+  vestibuleMaterial(L, 'mfa_vest'); // the lit vestibule seen through the glazed bronze doors
   L.define('mfa_rib', { color: 0xffffff, map: 'patina', rough: 0.55, metal: 0.2, scale: 3, macro: 0.1 });
   const ink = { base: '#cfccc6', ink: '#7f7a72', fill: 0.86 };
   for (const [nm, list] of [['mfa_namesW', NAMES_W], ['mfa_namesE', NAMES_E]]) {
@@ -61,11 +64,21 @@ function wings(b, gran) {
   b.box(X * 2 - 1.8, H, ZF - ZB - 1.8, gran, { y0: 0, z: (ZF + ZB) / 2 });
   b.solid(X * 2, H + 2, ZF - ZB, { y0: 0, z: (ZF + ZB) / 2 });
   b.box(X * 2 - 2, 0.4, ZF - ZB - 2, 'concrete', { y0: H, z: (ZF + ZB) / 2, tint: 0x9a9a98 });
-  // gallery monitors: glazed hipped lanterns along both wings
+  // gallery skylights: low hipped lanterns of dark wired glass in lead-grey glazing bars on a short
+  // granite upstand, set back behind the attic so from the avenue at most a dark roof edge shows
+  // over the coping (never a sky-coloured slab)
+  const SH = 1.5, SD = 7.4, th = Math.atan2(SH, SD / 2), sl = Math.hypot(SD / 2, SH);
   for (const s of [-1, 1]) {
     for (const z of [-15, -3]) {
-      b.box(30, 1.2, 7, gran, { x: s * 35, y0: H + 0.4, z });
-      b.hip(30.4, 7.4, 2.2, 'glassBlue', { x: s * 35, y0: H + 1.6, z, tier: 'mid' });
+      b.box(30, 0.6, 7, gran, { x: s * 35, y0: H + 0.4, z });
+      b.box(30.5, 0.1, 7.5, 'mfa_lead', { x: s * 35, y0: H + 0.98, z });
+      b.hip(30.4, SD, SH, 'mfa_sky', { x: s * 35, y0: H + 1.05, z, tier: 'mid' });
+      b.inTier('mid', () => {
+        b.cyl(0.09, 30.4 - SD + 0.2, 'mfa_lead', { x: s * 35, y: H + 1.05 + SH, z, rz: Math.PI / 2, seg: 6 });
+        for (let x = -13.5; x <= 13.51; x += 1.5) {
+          for (const sz of [-1, 1]) b.box(0.07, 0.06, sl, 'mfa_lead', { x: s * 35 + x, y: H + 1.05 + SH / 2 + 0.03, z: z + (sz * SD) / 4, rx: sz * th });
+        }
+      });
     }
   }
   // front wings (either side of the pavilion): rusticated ground floor with tall windows, a giant
@@ -375,15 +388,19 @@ function dome(b, gran, dy, dz) {
   b.inTier('mid', () => {
     const tb = 0.62, rb = RS * Math.cos(tb), yb = y0 + RH * Math.sin(tb);
     b.add(new THREE.TorusGeometry(rb + 0.04, 0.09, 6, 48), 'mfa_rib', { y: yb, z: dz, rx: Math.PI / 2 });
+    // each lucarne lies on the shell's surface (tilted to its normal, half the frame sunk in the
+    // copper) so it never stands off the curve; four, symmetric about the entrance axis
     for (let k = 0; k < 4; k++) {
       const a = ((k + 0.5) / 4) * Math.PI * 2;
-      const t = 0.22, r = RS * Math.cos(t) + 0.1, y = y0 + RH * Math.sin(t);
-      const tilt = Math.atan2(RS * Math.sin(t), RH * Math.cos(t)) * 0.6;
+      const t = 0.33, r = RS * Math.cos(t), y = y0 + RH * Math.sin(t);
+      const tilt = Math.atan2(RS * Math.sin(t), RH * Math.cos(t));
       b.at({ x: Math.sin(a) * r, y, z: dz + Math.cos(a) * r, ry: a }, () => {
         b.at({ rx: -tilt }, () => {
-          b.add(new THREE.TorusGeometry(0.54, 0.15, 8, 20), gran, {});
-          b.cyl(0.44, 0.12, 'glassDark', { y: 0, z: -0.04, rx: Math.PI / 2, seg: 16 });
-          b.box(0.44, 0.32, 0.28, gran, { y: 0.68, z: 0.02 });
+          b.add(new THREE.TorusGeometry(0.5, 0.12, 8, 20), gran, { z: 0.02 });
+          b.cyl(0.42, 0.1, 'mfa_drumGlass', { y: 0, z: 0.0, rx: Math.PI / 2, seg: 16 });
+          b.box(0.05, 0.8, 0.05, 'lm_sash', { z: 0.06 });
+          b.box(0.8, 0.05, 0.05, 'lm_sash', { z: 0.06 });
+          b.box(0.26, 0.3, 0.16, gran, { y: 0.6, z: 0.04 }); // keystone
         });
       });
     }
@@ -547,19 +564,5 @@ function upperSurround(b, gran, hl) {
 
 /** Panelled double door with a bronze-barred transom over a lit vestibule, set back z in its opening. */
 function museumDoor(b, hl, z) {
-  const tH = 1.6, lH = hl.h - tH - 0.16;
-  b.box(hl.w, tH, 0.05, 'mfa_lobby', { x: hl.x, y0: hl.y + lH + 0.16, z: z - 0.08 });
-  b.inTier('mid', () => {
-    b.box(hl.w, 0.16, 0.14, 'mfa_bronze', { x: hl.x, y0: hl.y + lH, z });
-    for (let i = 1; i < 4; i++) b.box(0.05, tH, 0.06, 'mfa_bronze', { x: hl.x - hl.w / 2 + (hl.w * i) / 4, y0: hl.y + lH + 0.16, z: z - 0.03 });
-  });
-  for (const s of [-1, 1]) {
-    const lw = hl.w / 2 - 0.03, lx = hl.x + (s * hl.w) / 4;
-    b.box(lw, lH, 0.09, 'mfa_door', { x: lx, y0: hl.y, z: z - 0.02 });
-    b.inTier('mid', () => {
-      for (const [py, ph] of [[0.35, 1.25], [1.9, 2.2]]) b.box(lw - 0.34, ph, 0.05, 'mfa_door', { x: lx, y0: hl.y + py, z: z + 0.04, tint: 0xcfc6b8 });
-      b.box(0.05, 0.4, 0.06, 'mfa_bronze', { x: hl.x + s * 0.1, y0: hl.y + 1.6, z: z + 0.06 });
-    });
-  }
-  b.aoStrip(hl.w, 1.4, { x: hl.x, y: hl.y + hl.h, z: z + 0.1, k: 0.5 });
+  glazedDoor(b, hl, z, { frame: 'mfa_bronze', vest: 'mfa_vest', transom: 1.6 });
 }

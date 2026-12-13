@@ -518,7 +518,9 @@ export function brickMaps() {
  * Recessed mortar joints with arris highlights, per-block tone, soft weathering blotches. {map, normalMap} */
 export function ashlarMap() {
   return cached('ashlar', () => {
-    const S = 2048, N = 1024, rnd = mulberry32(5501);
+    // drawn in 2048 space into a 1024 canvas (the same as the normal map): 9.4 mm a texel on the
+    // 9.6 m tile, about one texel a pixel from 6 m, and 16 MB less than a 2048 canvas
+    const S = 2048, T = 1024, N = 1024, rnd = mulberry32(5501);
     const courses = 16, ch = S / courses, J = 5;
     const blocks = [];
     for (let r = 0; r < courses; r++) {
@@ -534,7 +536,8 @@ export function ashlarMap() {
       if (x < 0) fn(x + S);
       if (x + w > S) fn(x - S);
     };
-    const map = canvasTex(S, S, (g) => {
+    const map = canvasTex(T, T, (g) => {
+      g.scale(T / S, T / S);
       g.fillStyle = '#9d968b';
       g.fillRect(0, 0, S, S);
       for (const b of blocks) {
