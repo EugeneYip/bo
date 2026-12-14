@@ -543,7 +543,9 @@ function buildCrown(sp, rng, lod) {
           if (dd > bd) { bd = dd; best = L; }
         }
         d.lerp(best.dir, 0.35 * best.pull).normalize();
-        if (d.dot(gap) > 0.82 && rng.next() < 0.85) { i--; guard++; if (guard < n * 3) continue; }
+        // (a narrower, thinner gap: wide and nearly empty, it left a sparse crown hollow, a ring of
+        // leaves around open sky)
+        if (d.dot(gap) > 0.88 && rng.next() < 0.7) { i--; guard++; if (guard < n * 3) continue; }
       }
       if (sp.shape === 'vase' && d.y < -0.2) d.y *= 0.5;
       // (all on the outer shell, a sparse crown read as a hollow ring of leaves around open sky:
