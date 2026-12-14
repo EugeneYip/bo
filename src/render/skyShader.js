@@ -406,15 +406,21 @@ uniform float uCloudTex;
 uniform float uCloudRot;
 // The photo's own sun sector (u ~ 0.44-0.75: its cleared sun, then a sparse stretch) is near
 // empty: looking that way, one lone puff hung in a blank sky. It is filled with the clouds of the
-// opposite side of the panorama (half a turn away, so never in view at the same time), laid over
-// what is there (coverage union, lightness weighted by coverage)
-float gFillK = 1.0, gFillCrisp = 0.0;
+// crisp stretch before it (0.36 of a turn back, so never in view at the same time), laid over
+// what is there (coverage union, lightness weighted by coverage). (Borrowed from half a turn away
+// they were the photo's flat, front-lit side: soft-edged grey blobs that read as a lower
+// resolution than the crisp clouds and lay over them.) They only fill open sky (none near a cloud
+// already there), their coverage is firmed to the crisp clouds' edge, and lightness eased up a little
+const vec2 FILL_OFF = vec2(-0.36, 0.0);
+const float FILL_LIFT = 0.2;
+float gFillK = 1.0, gFillCrisp = 1.0;
 vec4 cloudTap(vec2 uv, vec2 gx, vec2 gy) {
 	vec4 t = textureGrad(tClouds, uv, gx, gy);
 	float u = fract(uv.x);
 	float fw = smoothstep(0.4, 0.47, u) * (1.0 - smoothstep(0.73, 0.8, u)) * gFillK;
 	if (fw > 0.0) {
-		vec4 t2 = textureGrad(tClouds, uv + vec2(0.5, 0.0), gx, gy);
+		vec4 t2 = textureGrad(tClouds, uv + FILL_OFF, gx, gy);
+		t2.rgb = 1.0 - (1.0 - t2.rgb) * (1.0 - FILL_LIFT);
 		float a2 = mix(t2.a, smoothstep(0.1, 0.7, t2.a), gFillCrisp) * fw;
 		float au = 1.0 - (1.0 - t.a) * (1.0 - a2);
 		t.rgb = (t.rgb * t.a + t2.rgb * a2) / max(t.a + a2, 1e-4);
@@ -426,7 +432,7 @@ float cloudCovLod(vec2 uv, float lod) {
 	float a = textureLod(tClouds, uv, lod).a;
 	float u = fract(uv.x);
 	float fw = smoothstep(0.4, 0.47, u) * (1.0 - smoothstep(0.73, 0.8, u)) * gFillK;
-	if (fw > 0.0) a = 1.0 - (1.0 - a) * (1.0 - textureLod(tClouds, uv + vec2(0.5, 0.0), lod).a * fw);
+	if (fw > 0.0) a = 1.0 - (1.0 - a) * (1.0 - textureLod(tClouds, uv + FILL_OFF, lod).a * fw);
 	return a;
 }
 vec4 photoClouds(vec3 dir, float cosSun, vec3 skyC) {
@@ -440,8 +446,7 @@ vec4 photoClouds(vec3 dir, float cosSun, vec3 skyC) {
 	vec2 gv = vec2(dFdx(v), dFdy(v));
 	vec2 uv = vec2(u1 + uCloudRot + uTime * 0.00012, v);
 	vec2 gx = vec2(gu.x, gv.x), gy = vec2(gu.y, gv.y);
-	float fillSup = 0.0;
-	gFillK = 1.0 - fillSup * smoothstep(0.04, 0.2, textureLod(tClouds, uv, 4.5).a);
+	gFillK = 1.0 - smoothstep(0.04, 0.2, textureLod(tClouds, uv, 4.5).a);
 	vec4 t = cloudTap(uv, gx, gy);
 	// the coverage separated from the photo keeps a per-texel grain in thin cloud (about one texel
 	// per pixel on screen: stippled, dithered-looking undersides): four bilinear taps half a texel
@@ -616,12 +621,16 @@ void main() {
 	#endif
 	float disc = smoothstep(sunR * 1.2, sunR * 0.6, sd) * discK;
 	float limb = sqrt(max(0.0, 1.0 - (sd / sunR) * (sd / sunR)));
-	col += uSunDisc * disc * (0.45 + 0.55 * limb) * (1.0 - uOvercast);
-	col += uSunDisc * 0.006 * exp(-sd * 90.0) * (1.0 - uOvercast) * discK;
+	// (the disc is the bloom's source: in its full transmitted colour the bloom spread a salmon-pink
+	// ring around a disc that the tone curve itself turns white-yellow. The disc and its tight
+	// aureole keep part of their colour; the glare and the halo below keep all of it)
+	vec3 sunW = mix(vec3(dot(uSunDisc, vec3(0.2126, 0.7152, 0.0722))), uSunDisc, 0.2);
+	col += sunW * disc * (0.45 + 0.55 * limb) * (1.0 - uOvercast);
+	col += sunW * 0.006 * exp(-sd * 90.0) * (1.0 - uOvercast) * discK;
 	// glare around the disc: a bright core that blooms and a wide glow (a low sun in haze is a
 	// blazing patch of sky, not a small hard disc)
 	float lowG = 1.0 - smoothstep(0.05, 0.35, uSunDir.y);
-	col += uSunDisc * (0.0012 + 0.0042 * lowG) * exp(-sd * 34.0) * (1.0 - uOvercast) * discK;
+	col += mix(sunW, uSunDisc, 0.5) * (0.0012 + 0.0042 * lowG) * exp(-sd * 34.0) * (1.0 - uOvercast) * discK;
 	// soft halo: the sky brightens broadly around the sun (forward scattering by haze)
 	col += uSunDisc * ((0.0012 + 0.0016 * lowG) * exp(-sd * 13.0) + 0.00012 * exp(-sd * 4.5)) * (1.0 - uOvercast * 0.7);
 	// stars
