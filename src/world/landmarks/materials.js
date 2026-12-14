@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { loadPBR } from '../../core/assets.js';
 import { windowAtlas, noiseNormal, patinaMap, fallbackSkyEquirect, louverTexture, brickMaps, ashlarMap, goldLeafMaps, formConcreteMaps, gildMaps } from './textures.js';
+import { stoneMaps, STONES } from './stone.js';
 
 // Landmark material library. One shared instance per material name; builders refer to materials by
 // name and may register landmark-specific variants with lib.define(name, def).
@@ -22,9 +23,9 @@ const DEFS = {
   brick: { proc: 'brick', scale: 4.2, rgb: [1.3, 1.12, 1.06], rough: 0.88, macro: 0.2, normalScale: 1.1, grime: 0.22 },
   brickOld: { proc: 'brick', scale: 4.2, rgb: [1.08, 0.94, 0.88], rough: 0.9, macro: 0.24, normalScale: 1.0, grime: 0.2 },
   brickPale: { proc: 'brick', scale: 4.2, rgb: [1.55, 1.38, 1.26], rough: 0.88, macro: 0.12, normalScale: 0.8, grime: 0.1 },
-  granite: { pbr: 'medieval_blocks_03', arm: true, scale: 3.4, rgb: [2.4, 2.35, 2.25], macro: 0.1 },
-  graniteDark: { pbr: 'medieval_blocks_03', arm: true, scale: 3.4, rgb: [1.6, 1.58, 1.55], macro: 0.12 },
-  graniteWarm: { pbr: 'medieval_blocks_03', arm: true, scale: 3.4, rgb: [2.6, 2.2, 1.95], macro: 0.1 },
+  granite: { pbr: 'medieval_blocks_03', arm: true, scale: 3.4, rgb: [2.4, 2.35, 2.25], macro: 0.1, grime: 0.14, soilH: 1.6, splash: 0.45, splashH: 0.7 },
+  graniteDark: { pbr: 'medieval_blocks_03', arm: true, scale: 3.4, rgb: [1.6, 1.58, 1.55], macro: 0.12, grime: 0.1, soilH: 1.6 },
+  graniteWarm: { pbr: 'medieval_blocks_03', arm: true, scale: 3.4, rgb: [2.6, 2.2, 1.95], macro: 0.1, grime: 0.14, soilH: 1.6, splash: 0.45, splashH: 0.7 },
   limestone: { pbr: 'beige_wall_001', noDiff: true, proc: 'ashlar', scale: 9.6, color: 0xf1ebdf, rough: 0.82, macro: 0.12, grime: 0.2 },
   marble: { pbr: 'beige_wall_001', noDiff: true, proc: 'ashlar', scale: 9.6, color: 0xfaf8f4, rough: 0.5, macro: 0.12, grime: 0.12 },
   formConcrete: { proc: 'formconc', scale: 6, color: 0xdfe2e5, rough: 1, macro: 0.07, grime: 0.12 },
@@ -50,7 +51,7 @@ const DEFS = {
   monsterGreen: { color: 0x2a5e3c, rough: 0.72, macro: 0.05 },
   cable: { color: 0xf7f7f4, metal: 0.3, rough: 0.28, emissive: 0xcfe2ff, emDay: 0, emIntensity: 1.6, minPx: 0.0007, baseR: 0.16 },
   glassBlue: { color: 0x6f8aa3, metal: 0.9, rough: 0.08, envBoost: 1.2 },
-  glassDark: { color: 0x2a3540, metal: 0.6, rough: 0.12 },
+  glassDark: { color: 0x2a3540, metal: 0.6, rough: 0.12, skyGlass: true },
   black: { color: 0x141414, rough: 0.6 },
   hullBlack: { color: 0x121314, rough: 0.55, metal: 0.05 },
   white: { color: 0xf3f2ee, rough: 0.5 },
@@ -105,6 +106,7 @@ export function createMaterialLibrary(ctx) {
     const d = defs[name];
     if (!d) throw new Error(`[landmarks] unknown material ${name}`);
     let m;
+    let stoneSet = null;
     if (d.custom) {
       m = d.custom();
     } else {
@@ -130,6 +132,20 @@ export function createMaterialLibrary(ctx) {
         p.map = am.map;
         p.normalMap = am.normalMap;
         p.normalScale = new THREE.Vector2(d.normalScale ?? 0.8, d.normalScale ?? 0.8);
+      } else if (d.proc === 'stone' && d.mapTex) {
+        // a variant that brings its own map (column flutes, carved panels): keep the stone's tone
+        const preset = typeof d.stone === 'string' ? STONES[d.stone] : d.stone;
+        const t = preset.tone || [205, 198, 186];
+        p.color = new THREE.Color().setRGB(t[0] / 255, t[1] / 255, t[2] / 255, THREE.SRGBColorSpace).multiply(new THREE.Color(d.color ?? 0xffffff));
+      } else if (d.proc === 'stone') {
+        // per-building walling (see stone.js): own coursing, metric normal map, per-block tint
+        const preset = typeof d.stone === 'string' ? STONES[d.stone] : d.stone;
+        const sm = stoneMaps(d.stoneKey || (typeof d.stone === 'string' ? d.stone : name), { ...preset, tile: d.scale ?? preset.tile });
+        p.map = sm.map;
+        p.normalMap = sm.normalMap;
+        p.roughnessMap = sm.roughnessMap;
+        p.normalScale = new THREE.Vector2(d.normalScale ?? 1, d.normalScale ?? 1);
+        stoneSet = sm;
       } else if (d.proc === 'gold') {
         const gm = goldLeafMaps();
         p.map = gm.map;
@@ -171,9 +187,19 @@ export function createMaterialLibrary(ctx) {
       if (d.emissiveMap) p.emissiveMap = d.emissiveMap;
       if (d.mapTex) p.map = d.mapTex;
       if (d.roughMap) p.roughnessMap = d.roughMap;
-      if (d.normalTex) p.normalMap = d.normalTex;
+      if (d.normalTex) {
+        p.normalMap = d.normalTex;
+        if (d.normalScale != null) p.normalScale = new THREE.Vector2(d.normalScale, d.normalScale);
+      }
       // sharp at grazing angles (procedural canvases too, not just the PBR set)
       for (const k of ['map', 'normalMap', 'aoMap', 'roughnessMap', 'emissiveMap']) if (p[k] && p[k].anisotropy < 8) p[k].anisotropy = 8;
+      // aniso 'ground': a photo set the layout also lays as walkable paving takes the layout's
+      // anisotropy (roadsMaterials anisoHi), so three keys both to one GPU upload, not two
+      if (d.aniso === 'ground') {
+        const qa = ctx.quality.settings.anisotropy || 4, maxA = ctx.engine.renderer.capabilities.getMaxAnisotropy?.() || 8;
+        const a = qa >= 8 ? maxA : Math.max(1, Math.min(qa, maxA));
+        for (const k of ['map', 'normalMap', 'aoMap', 'roughnessMap']) if (p[k]) p[k].anisotropy = a;
+      }
       if (d.alphaTest) {
         p.alphaTest = d.alphaTest;
         p.side = THREE.DoubleSide;
@@ -195,7 +221,9 @@ export function createMaterialLibrary(ctx) {
       glossy.push(m);
     }
     if (d.toneMapped === false) m.toneMapped = false;
-    patch(m, d);
+    if (stoneSet) m.userData.lmStone = stoneSet;
+    if (d.prepare) d.prepare(m, ctx);
+    patch(m, d, ctx);
     return m;
   }
 
@@ -239,6 +267,26 @@ export function createMaterialLibrary(ctx) {
 const VERT_HEAD = /* glsl */ `
 varying vec3 vLmW;
 `;
+// skyGlass: window glass reflects the live sky as the eye sees it (Fresnel, a floor of ~12% so a
+// window seen square-on still carries a sheen), the street below the horizon, and a per-pane tone
+// from the vertex tint; the reflection gives way to lit interiors after dark
+const SKY_GLASS_FRAG = /* glsl */ `
+#ifndef FLAT_SHADED
+{
+  vec3 Ng = normalize(inverseTransformDirection(normalize(vNormal) * faceDirection, viewMatrix));
+  vec3 Vw = normalize(cameraPosition - vLmW);
+  vec3 R = reflect(-Vw, Ng);
+  vec3 sky = textureCube(uLmSkyRefl, normalize(vec3(R.x, max(R.y, 0.02), R.z))).rgb;
+  sky = mix(sky, vec3(0.045) + sky * 0.22, smoothstep(0.03, -0.25, R.y));
+  float F = uLmSkyF0 + (1.0 - uLmSkyF0) * pow(1.0 - clamp(dot(Ng, Vw), 0.0, 1.0), 5.0);
+  #ifdef USE_COLOR
+  F *= clamp(vColor.g, 0.6, 1.4);
+  #endif
+  outgoingLight = mix(outgoingLight, sky, clamp(F, 0.0, 1.0) * (1.0 - 0.6 * uLmNight));
+}
+#endif
+`;
+
 const FRAG_HEAD = /* glsl */ `
 varying vec3 vLmW;
 uniform float uLmNight;
@@ -251,6 +299,7 @@ uniform float uLmEmDay;
 uniform float uLmSat;
 uniform vec2 uLmCourse;
 uniform vec2 uLmSoil;
+uniform vec2 uLmSplash;
 uniform vec4 uLmPatina;
 float lmHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 float lmNoise(vec2 p) {
@@ -260,7 +309,7 @@ float lmNoise(vec2 p) {
 }
 `;
 
-function patch(m, d) {
+function patch(m, d, ctx) {
   const macro = d.macro ?? 0;
   const fl = d.flood;
   const floodColor = new THREE.Color(fl ? fl.color ?? 0xffe2b0 : 0x000000).multiplyScalar(fl ? fl.intensity ?? 1 : 0);
@@ -274,10 +323,26 @@ function patch(m, d) {
     uLmEmDay: { value: d.emDay ?? (d.win ? 0 : 1) },
     uLmSat: { value: d.sat ?? 1 },
     uLmSoil: { value: new THREE.Vector2(d.soilY ?? 0, d.soilH ?? 3.5) },
+    uLmSplash: { value: new THREE.Vector2(d.splash ?? 0, d.splashH ?? 0.6) },
     uLmPatina: { value: new THREE.Vector4(...new THREE.Color(d.patina?.color ?? 0x4f8a73).toArray(), d.patina?.amount ?? 0) },
     uLmCourse: { value: new THREE.Vector2(d.courses ?? (d.proc === 'ashlar' ? 16 : 0), d.courseVar ?? (d.proc === 'ashlar' ? 0.07 : 0)) },
     uLmMinW: { value: new THREE.Vector2(d.minPx ?? 0, d.baseR ?? 0) },
+    uLmIdMap: { value: m.userData.lmStone?.idMap ?? null },
+    uLmBlock: { value: new THREE.Vector3(d.blockVar ?? 0.07, d.blockHue ?? 0.025, m.userData.lmStone?.texels ?? 1024) },
   };
+  if (d.skyGlass) {
+    uniforms.uLmSkyRefl = { get value() { return ctx?.sky?.reflCube ?? ctx?.sky?.envCube ?? null; } };
+    uniforms.uLmSkyF0 = { value: d.skyF0 ?? 0.12 };
+  }
+  if (d.far) {
+    // far field: once a texel run shrinks below a pixel the map's mip average takes over (mortar and
+    // brick blend to tan); steer the albedo to the material's true far-off tone instead and relax
+    // the normal map so the wall stops speckling
+    uniforms.uLmFarCol = { value: new THREE.Color(d.far.color ?? 0xffffff) };
+    uniforms.uLmFarPx = { value: new THREE.Vector3(d.far.px?.[0] ?? 20, d.far.px?.[1] ?? 64, d.far.flat ?? 0.6) };
+    uniforms.uLmFarTex = { get value() { return m.map?.image?.width ?? 1024; } };
+  }
+  for (const [k, v] of Object.entries(d.uniforms || {})) uniforms[k] = v;
   m.userData.lmUniforms = uniforms;
   m.userData.envBase = d.envBoost ?? 1;
   m.onBeforeCompile = (shader) => {
@@ -289,7 +354,11 @@ function patch(m, d) {
         '#include <begin_vertex>',
         `#include <begin_vertex>
         {
+          #ifdef USE_BATCHING
+          vec3 wpC = (modelMatrix * batchingMatrix * vec4(transformed, 1.0)).xyz;
+          #else
           vec3 wpC = (modelMatrix * vec4(transformed, 1.0)).xyz;
+          #endif
           float need = length(wpC - cameraPosition) * uLmMinW.x;
           transformed += objectNormal * max(0.0, need - uLmMinW.y);
           vLmCov = uLmMinW.y / max(need, uLmMinW.y);
@@ -303,12 +372,17 @@ function patch(m, d) {
     }
     shader.vertexShader = 'uniform vec2 uLmMinW;\nvarying float vLmCov;\n' + VERT_HEAD + vs.replace(
       '#include <project_vertex>',
-      '#include <project_vertex>\n vLmW = (modelMatrix * vec4(transformed, 1.0)).xyz;',
+      // (in a site batch the instance's own matrix comes first: batch.js)
+      '#include <project_vertex>\n#ifdef USE_BATCHING\n vLmW = (modelMatrix * batchingMatrix * vec4(transformed, 1.0)).xyz;\n#else\n vLmW = (modelMatrix * vec4(transformed, 1.0)).xyz;\n#endif',
     );
-    shader.fragmentShader = FRAG_HEAD + shader.fragmentShader
+    const stoneHead = m.userData.lmStone ? '#define LM_STONE\nuniform sampler2D uLmIdMap;\nuniform vec3 uLmBlock;\n' : '';
+    const skyHead = d.skyGlass ? 'uniform samplerCube uLmSkyRefl;\nuniform float uLmSkyF0;\n' : '';
+    const farHead = d.far ? (d.far.color != null ? '#define LM_FAR_COL\n' : '') + '#define LM_FAR\nuniform vec3 uLmFarCol;\nuniform vec3 uLmFarPx;\nuniform float uLmFarTex;\n' : '';
+    shader.fragmentShader = stoneHead + skyHead + farHead + (d.fragHead || '') + FRAG_HEAD + shader.fragmentShader
       .replace(
         '#include <color_fragment>',
         `float lmPat = 0.0;
+        float lmFarK = 0.0;
         #include <color_fragment>
         {
           float n1 = lmNoise(vLmW.xz * 0.045 + vLmW.y * 0.06);
@@ -322,6 +396,33 @@ function patch(m, d) {
             diffuseColor.rgb *= 1.0 + uLmCourse.y * (rn - 0.5) * 1.6;
           }
           #endif
+          #if defined(LM_STONE) && defined(USE_MAP)
+          {
+            // every block of every tile gets its own tone (ids from a nearest-filtered map; the tile
+            // index comes from the block's own start so a block straddling the seam stays one block)
+            vec4 bid = texture2D(uLmIdMap, vMapUv);
+            float fu = fract(vMapUv.x);
+            float tx = floor(vMapUv.x) - (bid.g > fu + 0.004 ? 1.0 : 0.0);
+            float ty = floor(vMapUv.y);
+            float h1 = lmHash(vec2(bid.r * 255.0 + tx * 17.0, ty * 31.0 - bid.r * 41.0));
+            float h2 = lmHash(vec2(h1 * 91.7 + ty, tx * 3.1 + bid.r * 13.0));
+            vec2 dd = max(abs(dFdx(vMapUv)), abs(dFdy(vMapUv))) * uLmBlock.z;
+            float fade = 1.0 - smoothstep(24.0, 96.0, max(dd.x, dd.y));
+            diffuseColor.rgb *= 1.0 + uLmBlock.x * (h1 - 0.5) * 2.0 * fade;
+            float hw = uLmBlock.y * (h2 - 0.5) * 2.0 * fade;
+            diffuseColor.rgb *= vec3(1.0 + hw, 1.0 + hw * 0.2, 1.0 - hw);
+          }
+          #endif
+          #if defined(LM_FAR) && defined(USE_MAP)
+          {
+            vec2 fdd = max(abs(dFdx(vMapUv)), abs(dFdy(vMapUv))) * uLmFarTex;
+            lmFarK = smoothstep(uLmFarPx.x, uLmFarPx.y, max(fdd.x, fdd.y));
+            #ifdef LM_FAR_COL
+            vec3 avg = textureLod(map, vMapUv, 16.0).rgb * diffuse;
+            diffuseColor.rgb *= mix(vec3(1.0), uLmFarCol / max(avg, vec3(0.004)), lmFarK);
+            #endif
+          }
+          #endif
           diffuseColor.rgb = mix(vec3(dot(diffuseColor.rgb, vec3(0.299, 0.587, 0.114))), diffuseColor.rgb, uLmSat);
           if (uLmGrime > 0.0) {
             // weathering: rain streaks (narrow across, long down the wall) + soiling near the ground
@@ -332,7 +433,23 @@ function patch(m, d) {
             float soil = 1.0 - smoothstep(uLmSoil.x, uLmSoil.x + uLmSoil.y, vLmW.y);
             // large soft stains (damp patches, soot shadows) so a long wall never reads as one clean tile
             float bl = smoothstep(0.55, 0.9, lmNoise(vec2(hz * 0.13 + 7.0, vLmW.y * 0.19 + 3.0)) * 0.7 + n2 * 0.3);
-            diffuseColor.rgb *= 1.0 - uLmGrime * (0.75 * streak + 0.55 * soil * (0.6 + 0.4 * n2) + 0.32 * bl);
+            // weathering gradient: splash-back and soot darken the lower storey, fading upward
+            float rise = 1.0 - smoothstep(uLmSoil.x, uLmSoil.x + 3.0 * uLmSoil.y + 5.0, vLmW.y);
+            diffuseColor.rgb *= 1.0 - uLmGrime * (0.75 * streak + 0.55 * soil * (0.6 + 0.4 * n2) + 0.32 * bl + 0.38 * rise * (0.7 + 0.3 * n1));
+            if (uLmSplash.x > 0.0) {
+              // splash-back: rain throws grit up the foot of the wall, a flecked band with a ragged top
+              // edge, darkest in a thin contact line where the stone meets the paving
+              float sy = vLmW.y - uLmSoil.x;
+              float fl = lmNoise(vec2(hz * 6.0, vLmW.y * 9.0)) * 0.6 + lmNoise(vec2(hz * 19.0 + 4.0, vLmW.y * 27.0)) * 0.4;
+              float band = 1.0 - smoothstep(0.0, uLmSplash.y * (0.7 + 0.6 * lmNoise(vec2(hz * 0.9, 1.7))), sy);
+              float edge = 1.0 - smoothstep(0.0, 0.09, sy);
+              float sk = uLmSplash.x * (0.62 * band * (0.45 + 0.55 * fl) + 0.3 * edge);
+              diffuseColor.rgb *= (1.0 - sk) * mix(vec3(1.0), vec3(1.0, 0.95, 0.86), min(1.0, sk * 1.5));
+            }
+            #ifdef LM_STONE
+            // stone: warm-grey soiling in the joints' lee, a little hue so it is dirt, not shadow
+            diffuseColor.rgb *= mix(vec3(1.0), vec3(1.0, 0.97, 0.9), uLmGrime * (0.6 * rise + 0.5 * streak));
+            #endif
           }
           #ifndef FLAT_SHADED
           if (uLmPatina.a > 0.0) {
@@ -345,6 +462,13 @@ function patch(m, d) {
           }
           #endif
         }`,
+      )
+      .replace(
+        '#include <normal_fragment_maps>',
+        `#include <normal_fragment_maps>
+        #ifdef LM_FAR
+        normal = normalize(mix(normal, nonPerturbedNormal, lmFarK * uLmFarPx.z));
+        #endif`,
       )
       .replace(
         '#include <metalnessmap_fragment>',
@@ -364,6 +488,14 @@ function patch(m, d) {
           totalEmissiveRadiance += diffuseColor.rgb * uLmFlood * uLmNight * fall * facing;
         }`,
       );
+    if (d.decalAlpha) {
+      // the decal's strength rides in the vertex colour: alpha, not tint
+      shader.fragmentShader = shader.fragmentShader
+        .replace('#include <color_fragment>', 'float lmDecalA = 1.0;\n#ifdef USE_COLOR\nlmDecalA = vColor.r;\n#endif')
+        .replace('#include <alphamap_fragment>', '#include <alphamap_fragment>\ndiffuseColor.a *= lmDecalA;');
+    }
+    if (d.onShader) d.onShader(shader);
+    if (d.skyGlass) shader.fragmentShader = shader.fragmentShader.replace('#include <opaque_fragment>', `${SKY_GLASS_FRAG}\n#include <opaque_fragment>`);
   };
-  m.customProgramCacheKey = () => (d.minPx ? 'lm-v2-cable' : 'lm-v2');
+  m.customProgramCacheKey = () => (d.minPx ? 'lm-v2-cable' : 'lm-v2') + (d.decalAlpha ? '-decal' : '') + (m.userData.lmStone ? '-stone' : '') + (d.shaderKey ? `-${d.shaderKey}` : '') + (d.skyGlass ? '-sky' : '') + (d.far ? (d.far.color != null ? '-farc' : '-far') : '');
 }

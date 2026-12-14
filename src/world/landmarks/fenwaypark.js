@@ -9,6 +9,8 @@ import { mulberry32 } from '../../core/rng.js';
 
 const HX = -40, HZ = 24.5;
 const FW = 172, FD = 137; // footprint
+const FIELD = { x0: -FW / 2, z0: -FD / 2, w: FW, d: FD }; // the field texture's extent
+const INFIELD = { x0: HX - 12, z0: HZ - 52, w: 64, d: 64 }; // the sharper infield canvas round home plate
 const WALL_Z = HZ - 92; // face of the left-field wall
 const WALL_H = 11.3;
 const ROWS = 24, ROW_D = 0.88, ROW_H = 0.43;
@@ -18,9 +20,12 @@ const polar = (phi, d) => [HX + d * Math.sin(phi), HZ - d * Math.cos(phi)];
 
 export default function build(b) {
   const L = b.lib;
-  const lowQ = b.low;
-  const fieldTex = fieldTexture(lowQ ? 1024 : 2048);
-  L.define('fp_field', { mapTex: fieldTex, rough: 0.92, uv: 'keep', ao: false, vertexColors: false, flood: { color: 0xeef4ff, intensity: 1.15, y0: -1, y1: 2, top: 1 } });
+  // the whole field at 1024 (17 cm a texel: the outfield is seen from the stands and the air), and
+  // the infield round home plate, which the stands look down on from 15 m, on its own 768 canvas
+  // (8.3 cm a texel, as sharp as the old 2048 field): 8.3 MB in all, where one 2048 canvas was 21.3
+  const fieldOpts = { rough: 0.92, uv: 'keep', ao: false, vertexColors: false, flood: { color: 0xeef4ff, intensity: 1.15, y0: -1, y1: 2, top: 1 } };
+  L.define('fp_field', { mapTex: fieldTexture(1024, FIELD), ...fieldOpts });
+  L.define('fp_infield', { mapTex: fieldTexture(768, INFIELD), ...fieldOpts, prepare: (m) => Object.assign(m, { polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2 }) });
   const seats = seatTexture();
   L.define('fp_seats', { mapTex: seats, rough: 0.8, uv: 'keep', flood: { color: 0xeef4ff, intensity: 0.7, y0: 0, y1: 20, top: 0.8 } });
   L.define('fp_board', { mapTex: scoreboardTexture(), rough: 0.7, uv: 'keep', flood: { color: 0xffffff, intensity: 0.9, y0: 0, y1: 12, top: 1 } });
@@ -33,6 +38,8 @@ export default function build(b) {
   // ---------------------------------------------------------------- field
   const fg = new THREE.PlaneGeometry(FW, FD, 1, 1).rotateX(-Math.PI / 2);
   b.add(fg, 'fp_field', { y: 0.12, uv: 'keep', ao: false });
+  const ig = new THREE.PlaneGeometry(INFIELD.w, INFIELD.d, 1, 1).rotateX(-Math.PI / 2);
+  b.add(ig, 'fp_infield', { x: INFIELD.x0 + INFIELD.w / 2, y: 0.12, z: INFIELD.z0 + INFIELD.d / 2, uv: 'keep', ao: false });
 
   // ---------------------------------------------------------------- grandstand (3B side, home, 1B side)
   const rel = (pts) => pts.map(([x, z]) => [HX + x, HZ + z]);
@@ -342,17 +349,17 @@ function lightTower(b, x, z, h, center) {
 }
 
 // ------------------------------------------------------------------ textures
-function fieldTexture(S) {
+/** The field drawn over the local rectangle r {x0, z0, w, d} (metres) into an S x S canvas. */
+function fieldTexture(S, r) {
   const W = S, H = S;
-  const toPx = (x, z) => [((x + FW / 2) / FW) * W, ((z + FD / 2) / FD) * H];
-  const sx = W / FW, sz = H / FD;
+  const sx = W / r.w, sz = H / r.d;
   return canvasTex(W, H, (g) => {
     // grass with diamond mowing pattern
     g.fillStyle = '#3f7a2f';
     g.fillRect(0, 0, W, H);
     g.save();
     g.scale(sx, sz);
-    g.translate(FW / 2 + HX, FD / 2 + HZ);
+    g.translate(HX - r.x0, HZ - r.z0);
     g.rotate(Math.PI / 4);
     for (let k = -40; k < 40; k++) {
       g.fillStyle = k % 2 ? 'rgba(255,255,230,0.07)' : 'rgba(0,30,0,0.06)';
@@ -360,15 +367,15 @@ function fieldTexture(S) {
       g.fillRect(-300, k * 5, 600, 5);
     }
     g.restore();
-    // subtle noise
+    // subtle noise: 25 cm flecks, the same density on either canvas
     const rnd = mulberry32(5);
-    for (let i = 0; i < 9000; i++) {
-      g.fillStyle = rnd() < 0.5 ? 'rgba(20,50,10,0.12)' : 'rgba(150,190,90,0.08)';
-      g.fillRect(rnd() * W, rnd() * H, 2, 2);
-    }
     g.save();
     g.scale(sx, sz);
-    g.translate(FW / 2, FD / 2);
+    for (let i = 0, n = Math.round(r.w * r.d * 0.38); i < n; i++) {
+      g.fillStyle = rnd() < 0.5 ? 'rgba(20,50,10,0.12)' : 'rgba(150,190,90,0.08)';
+      g.fillRect(rnd() * r.w, rnd() * r.d, 0.25, 0.25);
+    }
+    g.translate(-r.x0, -r.z0);
     const P = (phi, d) => polar(phi, d);
     // warning track along the outfield wall
     const fence = [];

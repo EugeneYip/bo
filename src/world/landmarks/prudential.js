@@ -1,27 +1,116 @@
 import * as THREE from 'three';
-import { canvasTex } from './textures.js';
-import { mulberry32 } from '../../core/rng.js';
 
-// Prudential Tower: 228 m gridded slab (aluminium piers, dark glass), skywalk setback, crown,
-// rooftop antenna masts, on a low shopping-centre podium.
+// Prudential Tower: 228 m slab on a 13 m shopping-centre podium. The shaft is a tight grid of
+// projecting aluminium piers (every 1.5 m) and spandrels (every 4 m floor) round dark glass; the
+// facade pattern is shaded per pixel and box-filtered (crisp close up, an honest average from across
+// the city, no shimmer), the windows reflect the sky with Fresnel, and close up real pier fins stand
+// proud of it. The 50th-floor skywalk is a band of tall glazing under a bronze-dark cornice; above
+// the top floors a recessed mechanical crown behind aluminium louvre fins carries the lattice mast
+// and antennas. The podium has stone piers, a glazed arcade and a cornice.
+
+const PRU_HEAD = /* glsl */ `
+uniform vec4 uPru;
+uniform vec3 uPruO;
+uniform samplerCube uPruRefl;
+float pruI(float u, float w) { return floor(u) * w + min(fract(u), w); }
+float pruBand(float x, float w, float fw) {
+  float a = x - fw * 0.5;
+  return (pruI(a + fw, w) - pruI(a, w)) / fw;
+}
+`;
+
+const PRU_FRAG = /* glsl */ `
+#ifndef FLAT_SHADED
+{
+  vec3 Ng = normalize(inverseTransformDirection(normalize(vNormal) * faceDirection, viewMatrix));
+  if (abs(Ng.y) < 0.5) {
+    vec3 Vw = normalize(cameraPosition - vLmW);
+    vec3 Th = normalize(vec3(-Ng.z, 0.0, Ng.x) + vec3(1e-5, 0.0, 0.0));
+    vec2 pc = vec2(dot(vLmW.xz - uPruO.xz, Th.xz) / uPru.x + uPru.z * 0.5, (vLmW.y - uPruO.y) / uPru.y);
+    vec2 fw = max(fwidth(pc), vec2(1e-4));
+    // box-filtered, and each axis settles to its average before a filter about one period wide can
+    // beat against the grid (moire)
+    float pier = mix(pruBand(pc.x, uPru.z, fw.x), uPru.z, smoothstep(0.25, 0.6, fw.x));
+    float span = mix(pruBand(pc.y, uPru.w, fw.y), uPru.w, smoothstep(0.25, 0.6, fw.y));
+    float alu = 1.0 - (1.0 - pier) * (1.0 - span);
+    vec2 cell = floor(pc);
+    // per-window variation only while a window spans a few pixels; beyond that it would alias
+    // into moire, so it fades out and the grid itself settles to its average
+    float fwm = max(fw.x, fw.y);
+    float nearK = 1.0 - smoothstep(0.08, 0.3, fwm);
+    float r1 = mix(0.5, lmHash(cell + 0.5), nearK), r2 = lmHash(cell.yx * 1.7 + 3.3);
+    // occupancy in runs of three windows on a floor: still several pixels across from the plaza,
+    // so blinds and glass tone vary without aliasing; per-window detail joins in close up
+    float gK = 1.0 - smoothstep(0.08, 0.3, max(fw.x / 3.0, fw.y));
+    vec2 gc = vec2(floor(pc.x / 3.0), cell.y);
+    float g1 = lmHash(gc * 1.13 + 9.7), g2 = lmHash(gc.yx * 0.77 + vec2(2.1, floor(gc.x / 4.0) * 0.37));
+    float bG = step(0.64, g2) * (0.55 + 0.45 * g1);
+    float bW = step(0.8, r2) * (0.45 + 0.55 * lmHash(cell + 4.1));
+    float blind = mix(0.2, mix(bG, max(bG * 0.75, bW), nearK), gK);
+    float gTone = mix(1.0, 0.78 + 0.44 * g1, gK);
+    float aluAvg = 1.0 - (1.0 - uPru.z) * (1.0 - uPru.w);
+    alu = mix(alu, aluAvg, smoothstep(0.3, 0.9, fwm));
+    vec3 R = reflect(-Vw, Ng);
+    vec3 sky = textureCube(uPruRefl, normalize(vec3(R.x, max(R.y, 0.02), R.z))).rgb;
+    sky = mix(sky, vec3(0.05, 0.06, 0.07) + sky * 0.2, smoothstep(0.02, -0.3, R.y));
+    float F = 0.07 + 0.93 * pow(1.0 - clamp(dot(Ng, Vw), 0.0, 1.0), 5.0);
+    vec3 win = outgoingLight * 0.07 * vec3(0.75, 0.85, 0.95) + sky * F * (0.8 + 0.4 * r1) * gTone;
+    // interior: blinds drawn in runs by day (pale, a little warm), offices lit by night
+    win = mix(win, outgoingLight * (0.38 + 0.2 * g1) * vec3(1.0, 0.98, 0.94), blind * (1.0 - uLmNight));
+    float lit = step(0.66, lmHash(vec2(cell.y * 2.3, floor(cell.x / 3.0) + 0.5))) * step(0.2, r1);
+    win += vec3(1.0, 0.9, 0.74) * 0.75 * lit * uLmNight;
+    outgoingLight = mix(win, outgoingLight, alu);
+  }
+}
+#endif
+`;
 
 export default function build(b) {
   const L = b.lib;
-  const t = gridTextures();
-  L.define('pru_facade', { mapTex: t.map, emissiveMap: t.emissive, emissive: 0xffffff, emIntensity: 1.25, emDay: 0, roughMap: t.rough, rough: 1, metal: 0.25, scale: 24, envBoost: 0.8, macro: 0.04 });
-  const stone = L.variant('limestone', 'pru_stone', { flood: { color: 0xfff0dc, intensity: 0.6, y0: 0, y1: 16, top: 0.3 } });
+  const ctx = b.ctx;
+  const O = new THREE.Vector3(b.def.pos.x, b.def.y ?? 0, b.def.pos.z);
+  const refl = { get value() { return ctx.sky?.reflCube ?? ctx.sky?.envCube ?? null; } };
+  const facade = (name, bay, floor, pier, span) =>
+    L.define(name, {
+      color: 0xb3b1ab,
+      rough: 0.46,
+      metal: 0.35,
+      macro: 0.03,
+      shaderKey: 'pru',
+      fragHead: PRU_HEAD,
+      uniforms: { uPru: { value: new THREE.Vector4(bay, floor, pier / bay, span / floor) }, uPruO: { value: O }, uPruRefl: refl },
+      onShader: (shader) => {
+        shader.fragmentShader = shader.fragmentShader.replace('#include <opaque_fragment>', `${PRU_FRAG}\n#include <opaque_fragment>`);
+      },
+      prepare: (m) => {
+        m.envMapIntensity = 0.6;
+      },
+    });
+  facade('pru_facade', 1.5, 3.96, 0.42, 1.05);
+  facade('pru_skywalk', 3.0, 9.0, 0.32, 0.9);
+  L.define('pru_alu', { color: 0xc4c2bb, metal: 0.55, rough: 0.38, macro: 0.03 });
+  L.define('pru_aluLight', { color: 0xdedcd6, metal: 0.45, rough: 0.34, macro: 0.03 });
+  L.define('pru_plant', { color: 0x8e8d89, metal: 0.2, rough: 0.6, macro: 0.05 });
+  L.define('pru_bronze', { color: 0x3b3833, metal: 0.6, rough: 0.42, macro: 0.03 });
+  L.define('pru_stone', { proc: 'stone', stone: 'neu', scale: 4.8, color: 0xf2efe8, rough: 0.9, grime: 0.14, macro: 0.04, blockVar: 0.035, blockHue: 0.012, flood: { color: 0xfff0dc, intensity: 0.6, y0: 0, y1: 16, top: 0.3 } });
+  const stone = 'pru_stone';
   const W = 48;
   // ---------------------------------------------------------------- podium (shopping centre)
-  b.box(118, 13, 82, stone, { y0: 0 });
+  b.box(117, 13, 81, stone, { y0: 0 });
   b.solid(118, 13, 82);
-  // shopfront glazing + ledge on all four podium faces (rotate first, then step out to the face)
+  // all four faces: stone piers every ~6 m, a glazed arcade at street level, glazing above, cornice
   for (let k = 0; k < 4; k++) {
     const w = k % 2 === 0 ? 118 : 82, off = k % 2 === 0 ? 41 : 59;
     b.at({ ry: (k * Math.PI) / 2 }, () => {
-      b.at({ z: off + 0.02 }, () => {
-        b.box(w - 4, 3.6, 0.3, 'glassDark', { y0: 1.0, z: 0.05 });
-        b.box(w - 4, 2.6, 0.3, 'glassDark', { y0: 7.2, z: 0.05 });
-        b.box(w, 0.6, 1.2, stone, { y0: 12.6, z: 0.3, tier: 'mid' });
+      b.at({ z: off - 0.5 }, () => {
+        b.box(w - 2, 4.4, 0.3, 'glassDark', { y0: 0.6, z: 0.15 });
+        b.box(w - 2, 3.4, 0.3, 'glassDark', { y0: 6.8, z: 0.15 });
+        b.box(w - 2, 0.5, 0.5, 'pru_bronze', { y0: 5.0, z: 0.3, tier: 'mid' });
+        const n = Math.round(w / 6);
+        for (let i = 0; i <= n; i++) b.box(1.0, 12.2, 0.9, stone, { x: -w / 2 + (w * i) / n, y0: 0, z: 0.45 });
+        b.box(w + 0.6, 0.8, 1.5, stone, { y0: 12.2, z: 0.5 });
+        b.box(w + 0.9, 0.22, 1.7, stone, { y0: 13.0, z: 0.55, tint: 0xeeeae2 });
+        b.aoStrip(w, 1.2, { y: 12.2, z: 0.31, k: 0.45 });
       });
     });
   }
@@ -33,25 +122,52 @@ export default function build(b) {
   b.prism(sq(W), 13, yS, 'pru_facade', { caps: 'none' });
   b.solid(W, 215, W, { y0: 13 });
   // corner piers (solid, slightly proud) give the slab its crisp edges
-  for (const sx of [-1, 1]) for (const sz of [-1, 1]) b.box(1.6, yS - 13, 1.6, 'steel', { x: sx * (W / 2 - 0.6), y0: 13, z: sz * (W / 2 - 0.6) });
-  // skywalk setback (dark glazed band)
-  b.prism(sq(W - 3), yS, yS + 9, 'glassDark', { caps: 'none' });
-  b.ring(W, W, [[0, 0], [0.4, 0.3], [0.4, 0.9], [0, 1.2]], 'steel', { y: yS - 1.2 });
-  // upper section + crown
-  b.prism(sq(W - 2), yS + 9, 220, 'pru_facade', { caps: 'none' });
-  b.ring(W - 2, W - 2, [[0, 0], [0.5, 0.6], [0.5, 2.2], [0, 2.6]], 'steel', { y: 220 });
-  b.box(W - 3, 6, W - 3, 'steelDark', { y0: 222.6 });
+  for (const sx of [-1, 1]) for (const sz of [-1, 1]) b.box(1.3, yS - 13, 1.3, 'pru_alu', { x: sx * (W / 2 - 0.45), y0: 13, z: sz * (W / 2 - 0.45) });
+  // pier fins standing proud of the facade (close range only: further off, a fin a pixel or two wide
+  // every few pixels beats into moire across the foreshortened faces)
+  b.inTier('near', () => {
+    for (let k = 0; k < 4; k++) {
+      b.at({ ry: (k * Math.PI) / 2 }, () => {
+        for (let i = 1; i < 32; i++) b.box(0.3, yS - 13 - 0.4, 0.4, 'pru_alu', { x: -W / 2 + i * 1.5, y0: 13.2, z: W / 2 + 0.2 });
+      });
+    }
+  });
+  // skywalk (the observation level): tall dark glazing set back between bright aluminium fascias,
+  // a dark shadow gap under each, so it reads as one articulated band below the crown
+  b.ring(W, W, [[0, 0], [0.1, 0.05], [0.1, 0.3]], 'pru_bronze', { y: yS - 1.6, caps: 'none' });
+  b.ring(W, W, [[0.1, 0], [0.6, 0.1], [0.6, 1.0], [0, 1.3]], 'pru_aluLight', { y: yS - 1.3 });
+  b.prism(sq(W - 1), yS, yS + 9, 'pru_skywalk', { caps: 'none' });
+  b.ring(W, W, [[0, 0], [0.15, 0.08], [0.15, 0.3]], 'pru_bronze', { y: yS + 9, caps: 'none' });
+  b.ring(W, W, [[0.15, 0], [0.7, 0.1], [0.7, 1.1], [0.1, 1.3]], 'pru_aluLight', { y: yS + 9.3 });
+  // top floors (restaurant) and the crown
+  const yT = yS + 10.6, yC = 221;
+  b.prism(sq(W - 3), yT, yC, 'pru_facade', { caps: 'none' });
+  b.ring(W - 3, W - 3, [[0, 0], [0.55, 0.4], [0.55, 1.3], [0, 1.6]], 'pru_alu', { y: yC });
+  // mechanical crown: recessed penthouse behind a screen of aluminium louvre fins
+  const CW = W - 8, yM = yC + 1.6, CH = 7.2;
+  // light hierarchy at the top: bright aluminium crown and louvres over a mid-grey plant room, so
+  // the skywalk is the one dark band
+  b.box(CW - 1.2, CH, CW - 1.2, 'pru_plant', { y0: yM });
+  b.inTier('mid', () => {
+    for (let k = 0; k < 4; k++) {
+      b.at({ ry: (k * Math.PI) / 2 }, () => {
+        for (let i = 0; i <= 40; i++) b.box(0.24, CH - 0.4, 0.8, 'pru_aluLight', { x: -CW / 2 + (CW * i) / 40, y0: yM + 0.2, z: CW / 2 - 0.4 });
+      });
+    }
+  });
+  b.ring(CW, CW, [[0, 0], [0.35, 0.2], [0.35, 0.7], [0, 0.8]], 'pru_alu', { y: yM + CH - 0.6 });
+  b.box(CW - 1.6, 0.3, CW - 1.6, 'concrete', { y0: yM + CH - 0.3, tint: 0x8c8c8a });
   // ---------------------------------------------------------------- antennas
-  b.at({ y: 228.6 }, () => {
+  b.at({ y: yM + CH - 0.1 }, () => {
     // main lattice mast
     const legs = [[-1, -1], [1, -1], [1, 1], [-1, 1]];
-    for (const [lx, lz] of legs) b.strut(new THREE.Vector3(lx * 1.8 + 6, 0, lz * 1.8), new THREE.Vector3(lx * 0.35 + 6, 30, lz * 0.35), 0.22, 'red');
+    for (const [lx, lz] of legs) b.strut(new THREE.Vector3(lx * 1.8 + 6, 0, lz * 1.8), new THREE.Vector3(lx * 0.35 + 6, 30, lz * 0.35), 0.32, 'red');
     b.inTier('mid', () => {
       for (let y = 0; y < 28; y += 2.8) {
         const k = 1.8 - (y / 30) * 1.45, k2 = 1.8 - ((y + 2.8) / 30) * 1.45;
         for (let i = 0; i < 4; i++) {
           const [ax, az] = legs[i], [bx, bz] = legs[(i + 1) % 4];
-          b.strut(new THREE.Vector3(ax * k + 6, y, az * k), new THREE.Vector3(bx * k2 + 6, y + 2.8, bz * k2), 0.07, 'white');
+          b.strut(new THREE.Vector3(ax * k + 6, y, az * k), new THREE.Vector3(bx * k2 + 6, y + 2.8, bz * k2), 0.1, 'white');
         }
       }
     });
@@ -62,41 +178,7 @@ export default function build(b) {
     b.box(4, 3, 4, 'steelDark', { x: -6, y0: 0, z: -8 });
     b.sphere(0.3, 'lampRed', { x: -12, y: 18.3, z: 8 });
   });
-  return { lod: { near: 120, mid: 900, cull: 6000 } };
+  return { lod: { near: 110, mid: 1200, cull: 6000 } };
 }
 
 const sq = (w) => [[-w / 2, w / 2], [w / 2, w / 2], [w / 2, -w / 2], [-w / 2, -w / 2]];
-
-function gridTextures() {
-  const S = 1024, bays = 16, floors = 6; // 24 m tile: 1.5 m bays, 4 m floors
-  const bw = S / bays, fh = S / floors;
-  const rnd = mulberry32(228);
-  const lit = [];
-  for (let i = 0; i < 64 * 24; i++) lit.push(rnd());
-  const draw = (layer) => (g) => {
-    g.fillStyle = layer === 'map' ? '#b9b7b0' : layer === 'rough' ? '#8a8a8a' : '#000';
-    g.fillRect(0, 0, S, S);
-    for (let f = 0; f < floors; f++) {
-      for (let c = 0; c < bays; c++) {
-        const x = c * bw + bw * 0.16, y = f * fh + fh * 0.12, w = bw * 0.68, h = fh * 0.62;
-        if (layer === 'map') {
-          const gr = g.createLinearGradient(x, y, x, y + h);
-          gr.addColorStop(0, '#3e4c5a');
-          gr.addColorStop(1, '#202830');
-          g.fillStyle = gr;
-        } else if (layer === 'rough') g.fillStyle = '#1e1e1e';
-        else g.fillStyle = lit[f * bays + c] < 0.4 ? (lit[f * bays + c] < 0.3 ? '#ffe4b8' : '#dfe8ff') : '#050505';
-        g.fillRect(x, y, w, h);
-      }
-      if (layer === 'map') {
-        g.fillStyle = '#d6d3cb';
-        g.fillRect(0, f * fh + fh * 0.8, S, fh * 0.06);
-      }
-    }
-    if (layer === 'map') {
-      g.fillStyle = '#d0cdc5';
-      for (let c = 0; c <= bays; c++) g.fillRect(c * bw - bw * 0.07, 0, bw * 0.14, S);
-    }
-  };
-  return { map: canvasTex(S, S, draw('map')), rough: canvasTex(S, S, draw('rough'), { srgb: false }), emissive: canvasTex(S, S, draw('em')) };
-}

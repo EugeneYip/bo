@@ -36,23 +36,91 @@ export function sampleAt(pts, c, s, out = {}) {
   return out;
 }
 
+// [perf] project() runs per tram per obstacle per step and per traffic / kerb spawn test on lines of
+// thousands of points: segments are visited in runs of PB with a bounding box per run (cached per
+// polyline), and a run whose box is farther than the best hit so far is skipped. A segment inside the
+// box is never closer than the box, so the skip cannot change the result (same first-closest
+// segment, same numbers); the best is kept in scalars and one result object is made per call.
+const PB = 16;
+const _runs = new WeakMap();
+function runBoxes(pts) {
+  const n = pts.length;
+  let r = _runs.get(pts);
+  if (r && r.n === n && r.x0 === pts[0].x && r.z0 === pts[0].z && r.x1 === pts[n - 1].x && r.z1 === pts[n - 1].z) return r.box;
+  const box = new Float64Array(Math.ceil((n - 1) / PB) * 4);
+  for (let k = 0, i0 = 0; i0 < n - 1; k++, i0 += PB) {
+    let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
+    for (let i = i0, e = Math.min(n - 1, i0 + PB); i <= e; i++) {
+      const p = pts[i];
+      if (p.x < x0) x0 = p.x;
+      if (p.x > x1) x1 = p.x;
+      if (p.z < z0) z0 = p.z;
+      if (p.z > z1) z1 = p.z;
+    }
+    box[k * 4] = x0;
+    box[k * 4 + 1] = x1;
+    box[k * 4 + 2] = z0;
+    box[k * 4 + 3] = z1;
+  }
+  _runs.set(pts, { n, x0: pts[0].x, z0: pts[0].z, x1: pts[n - 1].x, z1: pts[n - 1].z, box });
+  return box;
+}
+
+const segD = (pts, i, x, z) => {
+  const a = pts[i], b = pts[i + 1];
+  const dx = b.x - a.x, dz = b.z - a.z, L2 = dx * dx + dz * dz || 1;
+  const u = Math.max(0, Math.min(1, ((x - a.x) * dx + (z - a.z) * dz) / L2));
+  return Math.hypot(x - (a.x + dx * u), z - (a.z + dz * u));
+};
+const boxD2 = (box, k, x, z) => {
+  const ex = Math.max(box[k * 4] - x, x - box[k * 4 + 1], 0), ez = Math.max(box[k * 4 + 2] - z, z - box[k * 4 + 3], 0);
+  return ex * ex + ez * ez;
+};
+
 /** Closest point on polyline: { s, d (signed, + = right of travel), x, z }. */
 export function project(pts, c, x, z) {
-  let best = { s: 0, d: Infinity, x: pts[0].x, z: pts[0].z, ad: Infinity };
-  for (let i = 0; i < pts.length - 1; i++) {
-    const a = pts[i], b = pts[i + 1];
-    const dx = b.x - a.x, dz = b.z - a.z, L2 = dx * dx + dz * dz || 1;
-    const u = Math.max(0, Math.min(1, ((x - a.x) * dx + (z - a.z) * dz) / L2));
-    const px = a.x + dx * u, pz = a.z + dz * u;
-    const ad = Math.hypot(x - px, z - pz);
-    if (ad < best.ad) {
-      const L = Math.sqrt(L2);
-      // right normal of (tx, tz) is (-tz, tx)
-      const side = (x - px) * (-dz / L) + (z - pz) * (dx / L);
-      best = { s: c[i] + u * L, d: side >= 0 ? ad : -ad, ad, x: px, z: pz };
+  const n = pts.length;
+  let bs = 0, bd = Infinity, bad = Infinity, bx = pts[0].x, bz = pts[0].z;
+  const box = n > PB * 2 ? runBoxes(pts) : null;
+  // an upper bound on the closest distance first (the run whose box is nearest), so the ordered pass
+  // below skips nearly every run; the ordered pass alone decides the result, as before
+  let cap = Infinity;
+  if (box) {
+    let kb = 0, db = Infinity;
+    for (let k = 0, nk = box.length / 4; k < nk; k++) {
+      const d2 = boxD2(box, k, x, z);
+      if (d2 < db) {
+        db = d2;
+        kb = k;
+      }
+    }
+    for (let i = kb * PB, e = Math.min(n - 1, kb * PB + PB); i < e; i++) cap = Math.min(cap, segD(pts, i, x, z));
+  }
+  for (let i0 = 0, k = 0; i0 < n - 1; i0 += PB, k++) {
+    if (box) {
+      // (margin: the segment points are rounded inside the box by at most an ulp or so)
+      const lim = Math.min(cap, bad) + 1e-6;
+      if (boxD2(box, k, x, z) > lim * lim) continue;
+    }
+    for (let i = i0, e = Math.min(n - 1, i0 + PB); i < e; i++) {
+      const a = pts[i], b = pts[i + 1];
+      const dx = b.x - a.x, dz = b.z - a.z, L2 = dx * dx + dz * dz || 1;
+      const u = Math.max(0, Math.min(1, ((x - a.x) * dx + (z - a.z) * dz) / L2));
+      const px = a.x + dx * u, pz = a.z + dz * u;
+      const ad = Math.hypot(x - px, z - pz);
+      if (ad < bad) {
+        const L = Math.sqrt(L2);
+        // right normal of (tx, tz) is (-tz, tx)
+        const side = (x - px) * (-dz / L) + (z - pz) * (dx / L);
+        bs = c[i] + u * L;
+        bd = side >= 0 ? ad : -ad;
+        bad = ad;
+        bx = px;
+        bz = pz;
+      }
     }
   }
-  return best;
+  return { s: bs, d: bd, x: bx, z: bz, ad: bad };
 }
 
 /**

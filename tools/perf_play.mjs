@@ -6,7 +6,11 @@
 //                            [--w 1280] [--h 720] [--scale 1] [--nobuild] [--noprofile]
 //                            [--phases foot,drive,tab] [--url http://...] [--extra k=v&k2=v2] [--draw]
 //                            [--noalloc] [--dist .shots/perf-dist]   (--nobuild --dist <old build>: A/B)
+//                            [--allocmode old]  allocation sampling without objects that die young
 //                            [--drive <sec>]  drive phase length (route re-driven back and forth)
+//                            [--route west]  drive Kenmore -> BU -> Packard's Corner -> Allston instead
+//                            [--tracegc]  V8 trace: every full GC (pause, phases, heap, reason) and the
+//                                         CPU share of long main-thread tasks (the CPU profile is unreliable then)
 // Takes a machine-wide headless-browser slot (tools/slots.mjs) for the whole session.
 // By default draw calls are no-ops (see NODRAW below): this machine's GPU is CPU SwiftShader shared
 // with other agents, so real rasterisation makes frames take seconds and buries the main-thread work.
@@ -189,7 +193,7 @@ try {
   loadOk = false;
 }
 const loadMs = Date.now() - tLoad;
-const boot = await page.evaluate(() => ({ ready: !!window.__game?.ready, errors: window.__game?.errors || [], stats: window.__game?.stats?.() }));
+const boot = await page.evaluate(() => ({ ready: !!window.__game?.ready, errors: window.__game?.errors || [], stats: window.__game?.stats?.(), warm: window.__game?.ctx?.perf?.warmStats || null, texFreedMB: window.__game?.ctx?.perf?.texFreedMB ?? null }));
 log(`ready=${boot.ready} in ${loadMs} ms`, JSON.stringify(boot.stats));
 if (!loadOk || !boot.ready) {
   fs.writeFileSync(path.join(out, 'perf_report.json'), JSON.stringify({ url, loadMs, boot, pageErrors, consoleErrors }, null, 2));
@@ -378,7 +382,7 @@ await page.evaluate(() => {
         progSeen = new Set(r.info.programs.map((p) => p.id));
       }
       medianEst += (ms > medianEst ? 0.02 : -0.02) * medianEst; // running median-ish
-      if (ms > Math.max(40, medianEst * 2) || np > 0 || nt > 0 || gl.link > 0 || gl.texMB > 0.5 || gl.bufMB > 1) {
+      if (ms > 30 || np > 0 || nt > 0 || gl.link > 0 || gl.texMB > 0.5 || gl.bufMB > 1) {
         const arr = Object.entries(parts).filter(([, v]) => v > 0.5).sort((a, b) => b[1] - a[1]).slice(0, 10).map(([k, v]) => [k, +v.toFixed(1)]);
         P.slow.push({ i, start: s, ms: +ms.toFixed(1), np, nt, ng, gl, phase: P.phase, parts: arr });
       }
@@ -604,6 +608,9 @@ async function profStart() {
 }
 async function profStop(label, markerStart) {
   if (!PROFILE) return;
+  // the profile is serialized on the page's main thread (a few hundred ms long task): a tool stall,
+  // marked as a transition so it is kept out of the steady-state figures
+  await page.evaluate(() => window.__perf.mark('tool:profstop'));
   const t1 = await page.evaluate(() => window.__perfMarker(8));
   await new Promise((r) => setTimeout(r, 300)); // let the profiler's sample processor catch up (end marker)
   const { profile } = await cdp.send('Profiler.stop');
@@ -639,7 +646,9 @@ const ALLOC = !args.noalloc;
 async function allocStart() {
   if (!ALLOC) return;
   await cdp.send('HeapProfiler.enable');
-  await cdp.send('HeapProfiler.startSampling', { samplingInterval: 16384, includeObjectsCollectedByMajorGC: true, includeObjectsCollectedByMinorGC: true });
+  // --allocmode old: leave out objects that die young (scavenged), so the list shows what reaches the
+  // old generation (promoted garbage drives the major GCs, and their pauses)
+  await cdp.send('HeapProfiler.startSampling', { samplingInterval: 16384, includeObjectsCollectedByMajorGC: true, includeObjectsCollectedByMinorGC: args.allocmode !== 'old' });
 }
 async function allocStop() {
   if (!ALLOC) return;
@@ -647,8 +656,40 @@ async function allocStop() {
   allocProfile = profile;
 }
 
+// ------------------------------------------------------------------ GC trace (--tracegc)
+// V8's per-collection record (pause, reason, phase times, heap sizes) from the trace category
+// disabled-by-default-v8.gc; a user-timing mark maps trace time to performance.now()
+// Long main-thread tasks (toplevel RunTask >= 40 ms) are kept with their wall and thread-CPU time:
+// a task whose CPU time is far below its wall time was descheduled (machine contention), not busy.
+const gcRecs = [], gcCal = [], longRuns = [];
+async function gcTraceStart() {
+  if (!args.tracegc) return;
+  cdp.on('Tracing.dataCollected', (e) => {
+    for (const ev of e.value) {
+      if (ev.ph === 'X' && ev.dur >= 40000 && ev.cat === 'toplevel' && /RunTask/.test(ev.name)) longRuns.push({ ts: ev.ts, pid: ev.pid, tid: ev.tid, dur: ev.dur / 1000, tdur: ev.tdur != null ? ev.tdur / 1000 : null });
+      else if (ev.name === 'V8.GCTraceGCNVP') {
+        try {
+          gcRecs.push({ ts: ev.ts, ...JSON.parse(ev.args.value) });
+        } catch {
+          /* malformed record */
+        }
+      } else if (ev.name === 'wfb-gc-cal' && ev.args?.data?.startTime != null) gcCal.push({ ts: ev.ts, t: ev.args.data.startTime, pid: ev.pid, tid: ev.tid });
+    }
+  });
+  await cdp.send('Tracing.start', { traceConfig: { includedCategories: ['disabled-by-default-v8.gc', 'blink.user_timing', 'toplevel'], excludedCategories: ['*'] }, transferMode: 'ReportEvents' });
+  await page.evaluate(() => performance.mark('wfb-gc-cal'));
+}
+async function gcTraceStop() {
+  if (!args.tracegc) return;
+  await page.evaluate(() => performance.mark('wfb-gc-cal'));
+  const done = new Promise((r) => cdp.once('Tracing.tracingComplete', r));
+  await cdp.send('Tracing.end');
+  await Promise.race([done, sleep(30)]);
+}
+
 // ------------------------------------------------------------------ the session
 await sleep(3); // let the first frames settle after ready
+await gcTraceStart();
 await allocStart();
 const allocT0 = Date.now();
 let mk = await profStart();
@@ -670,10 +711,14 @@ if (PHASES.includes('foot')) {
 if (PHASES.includes('drive') || PHASES.includes('tab')) {
   mk = await profStart();
   await setPhase('drive-enter');
-  const route = await page.evaluate(() => {
+  const route = await page.evaluate((west) => {
     const G = window.__game, ctx = G.ctx, P = window.__perf;
     // Back Bay -> Mass Ave -> Harvard Bridge -> Cambridge -> Longfellow -> Cambridge St -> Gov Center -> North End
-    const pts = P.route([
+    // (--route west: Kenmore -> Comm Ave past BU -> Packard's Corner -> Brighton Ave -> Union Sq, Allston)
+    const pts = P.route(west ? [
+      { x: -1450, z: -70 }, { x: -1603, z: -70 }, { x: -1775, z: -99 }, { x: -2050, z: -270 }, { x: -2445, z: -478 },
+      { x: -2860, z: -672 }, { x: -2953, z: -706 },
+    ] : [
       { x: -720, z: 40 }, { x: -1200, z: 40 }, { x: -1200, z: -560 }, { x: -600, z: -600 },
       { x: -215, z: -362 }, { x: 100, z: -336 }, { x: 300, z: -335 }, { x: 472, z: -411 }, { x: 640, z: -360 },
     ]);
@@ -685,8 +730,8 @@ if (PHASES.includes('drive') || PHASES.includes('tab')) {
     ctx.vehicles.enterNearest();
     P.mark('enter');
     return pts;
-  });
-  log(`route: ${route.length} pts, ${route.reduce((s, p, i) => s + (i ? Math.hypot(p.x - route[i - 1].x, p.z - route[i - 1].z) : 0), 0).toFixed(0)} m`);
+  }, args.route === 'west');
+  log(`route${args.route === 'west' ? ' (west)' : ''}: ${route.length} pts, ${route.reduce((s, p, i) => s + (i ? Math.hypot(p.x - route[i - 1].x, p.z - route[i - 1].z) : 0), 0).toFixed(0)} m`);
   // wait for the enter animation
   for (let i = 0; i < 20; i++) {
     await sleep(0.5);
@@ -718,12 +763,16 @@ if (PHASES.includes('drive') || PHASES.includes('tab')) {
       await page.evaluate((p) => window.__perf.drive(p), leg % 2 ? route.slice().reverse() : route);
     }
   }
-  await page.evaluate(() => window.__perf.stop());
+  await page.evaluate(() => {
+    window.__perf.mark('tool:stop');
+    window.__perf.stop();
+  });
   await profStop('drive', mk);
 }
 await setPhase('end');
 await sleep(1);
 await allocStop();
+await gcTraceStop();
 const allocSeconds = (Date.now() - allocT0) / 1000;
 
 // ------------------------------------------------------------------ collect
@@ -768,8 +817,9 @@ const phaseAt = (t) => {
   for (const m of phaseMarks) if (m.t <= t) n = m.name;
   return n;
 };
-// transitions (teleport, vehicle enter/respawn, phase start, tab return): exclude 2.5 s from "steady"
-const transT = data.events.filter((e) => /teleport|enter|unstick|phase:/.test(e.ev)).map((e) => e.t);
+// transitions (teleport, vehicle enter/respawn, phase start, tab return, the tool's own profiler
+// stops): exclude 2.5 s from "steady"
+const transT = data.events.filter((e) => /teleport|enter|unstick|phase:|tool:/.test(e.ev)).map((e) => e.t);
 const isTransition = (t) => transT.some((tt) => t >= tt - 50 && t <= tt + 2500);
 
 const raf = data.raf;
@@ -974,6 +1024,51 @@ for (const f of ticks) {
     parts: sl ? sl.parts.slice(0, 6) : [], cpu: { sampledMs: att.sampledMs, gapMs: att.gapMs, self: att.self, app: att.app }, _att: att,
   });
 }
+// every frame over 33 ms (tab phase excluded) with its dominant cause: GC (CPU profile), shader /
+// program compile (link + status sync), GPU uploads (texture / buffer), the game systems of that
+// tick (physics, traffic, crowd, streaming/build, env/reflection, render, other), time outside the
+// tick (waiting on the GPU / compositor) and sampler gaps (renderer process not scheduled)
+const SLOW_MS = 33;
+const sysClass = (k) => (k === 'physics.step' ? 'physics' : /^(vehicles|vehicleRender|traffic)/.test(k) ? 'traffic AI' : /^(peds|crowd|characters)/.test(k) ? 'crowd AI' : /^(buildings|props|vegetation|landmarks|world|layout)/.test(k) ? 'streaming/build' : /^(sky|weather|env|water|probe)/.test(k) ? 'env/reflection' : k === 'render' ? 'render' : 'other systems');
+const slowFrames = [];
+for (const f of rafFrames) {
+  if (inTab(f.t1) || f.dt <= SLOW_MS) continue;
+  const tk = ticks.filter((t) => t[0] >= f.t0 - 1 && t[0] < f.t1);
+  const att = attribute(f.t0, f.t1);
+  let gc = 0;
+  for (const [k, v] of att._self) if (k.startsWith('(garbage collector)')) gc += v;
+  const c = { GC: gc, 'shader compile': 0, 'GPU upload': 0 };
+  let tickMs = 0;
+  for (const t of tk) {
+    tickMs += t[1];
+    c['shader compile'] += t[9];
+    c['GPU upload'] += t[11] + t[13];
+    const sl = data.slow.find((x) => Math.abs(x.start - t[0]) < 0.01);
+    for (const [k, v] of sl ? sl.parts : []) {
+      const cl = sysClass(k);
+      // uploads and program syncs happen inside render: only the rest is render's own
+      c[cl] = (c[cl] || 0) + (cl === 'render' ? Math.max(0, v - t[9] - t[11] - t[13]) : v);
+    }
+  }
+  // GC pauses run inside some system's time: taken out of the largest system bucket once
+  if (gc > 0) {
+    let big = null;
+    for (const k in c) if (!['GC', 'shader compile', 'GPU upload'].includes(k) && (!big || c[k] > c[big])) big = k;
+    if (big) c[big] = Math.max(0, c[big] - gc);
+  }
+  c['outside tick (GPU wait)'] = Math.max(0, f.dt - tickMs);
+  if (att.gapMs > f.dt * 0.6) c['not scheduled (sampler gap)'] = att.gapMs;
+  const [cause, ms] = Object.entries(c).sort((a, b) => b[1] - a[1])[0];
+  slowFrames.push({ at: r1((f.t0 - tStart) / 1000), phase: phaseAt(f.t0), transition: isTransition(f.t1), dt: r1(f.dt), tick: r1(tickMs), cause, causeMs: r1(ms), parts: Object.fromEntries(Object.entries(c).filter(([, v]) => v >= 1).map(([k, v]) => [k, r1(v)])) });
+}
+const slowCauses = {};
+for (const sf of slowFrames) {
+  const e = (slowCauses[sf.cause] ||= { frames: 0, steady: 0, ms: 0, causeMs: 0 });
+  e.frames++;
+  if (!sf.transition) e.steady++;
+  e.ms = r1(e.ms + sf.dt);
+  e.causeMs = r1(e.causeMs + sf.causeMs);
+}
 const aggTickApp = new Map();
 for (const h of tickHitches) if (!h.transition) for (const [k, v] of h._att._app) aggTickApp.set(k, (aggTickApp.get(k) || 0) + v);
 for (const h of tickHitches) delete h._att;
@@ -1074,10 +1169,12 @@ const bigUploadSites = (() => {
   return [...g.values()].sort((a, b) => b.MB - a.MB).slice(0, 20);
 })();
 const report = {
+  slowFrames33: { count: slowFrames.length, byCause: Object.entries(slowCauses).sort((a, b) => b[1].ms - a[1].ms), frames: slowFrames },
   url,
   viewport: [W, H],
   loadMs,
   bootStats: boot.stats,
+  loadEnd: { warm: boot.warm, texFreedMB: boot.texFreedMB },
   medianFrameMs: r1(medDt),
   medianTickMs: r1(medTick),
   frameTime: {
@@ -1114,6 +1211,21 @@ const report = {
   bigUploadSites,
   materialVariants: data.variants,
   heap: { minMB: Math.min(...heap), maxMB: Math.max(...heap), gcDropsOver8MB: gcDrops },
+  gcTrace: args.tracegc ? gcRecs.filter((g) => g.gc !== 's' || g.pause >= 10).map((g) => {
+    const t = gcCal.length ? gcCal[0].t + (g.ts - gcCal[0].ts) / 1000 : 0;
+    const k = (x) => r1(x || 0);
+    return {
+      at: r1((t - tStart) / 1000), phase: phaseAt(t), gc: g.gc, pauseMs: k(g.pause), reason: g.reason, collector: g.collector_reason, incremental: !!g.is_incremental, reduceMemory: !!g.reduce_memory,
+      heapMB: [k(g.start_object_size / 1048576), k(g.end_object_size / 1048576)], limitMB: k(g.old_gen_allocation_limit / 1048576), promotedMB: k(g.promoted / 1048576),
+      nvp: g.gc === 's' ? undefined : Object.fromEntries(Object.entries(g).filter(([kk, v]) => typeof v === 'number' && v >= 0.5 && /^(mark|clear|evacuate|finish|sweep|incremental|heap\.|epilogue|prologue|complete)/.test(kk)).map(([kk, v]) => [kk, k(v)])),
+      parts: g.gc === 's' ? { scavenge: k(g.scavenge) } : { mark: k(g.mark), markFinishIncr: k(g['mark.finish_incremental']), ephemeron: k(g['mark.ephemeron.marking']), embedder: k(g['mark.embedder_tracing']), clear: k(g.clear), evacuate: k(g.evacuate), evacCopy: k(g['evacuate.copy']), updPtrs: k(g['evacuate.update_pointers']), sweep: k(g.sweep), finish: k(g.finish), incrementalSteps: k(g['incremental.steps_took'] ?? g.incremental) },
+    };
+  }) : undefined,
+  // main-thread tasks >= 40 ms during play with their CPU share (--tracegc)
+  longRunTasks: args.tracegc && gcCal.length ? longRuns.filter((r) => r.pid === gcCal[0].pid && r.tid === gcCal[0].tid).map((r) => {
+    const t = gcCal[0].t + (r.ts - gcCal[0].ts) / 1000;
+    return { at: r1((t - tStart) / 1000), phase: phaseAt(t), wallMs: r1(r.dur), cpuMs: r.tdur == null ? null : r1(r.tdur), cpuShare: r.tdur == null ? null : +(r.tdur / r.dur).toFixed(2) };
+  }) : undefined,
   longTasks: { count: data.longtasks.length, over100: data.longtasks.filter((l) => l[1] > 100).length, over250: data.longtasks.filter((l) => l[1] > 250).length },
   driverResets: data.resets,
   profiles: profIndex.map((p) => ({ label: p.label, gc: p.gc, samples: p.p.samples.length, calibrated: p.calibrated, calibSpreadMs: p.calibSpread && r1(p.calibSpread) })),
@@ -1138,6 +1250,7 @@ const L = [];
 const ft = report.frameTime, tt = report.tickTime;
 L.push(`Wicked Fast perf soak  ${new Date().toISOString()}  ${url}`);
 L.push(`viewport ${W}x${H}  load ${loadMs} ms  quality ${boot.stats?.quality}  boot programs=${boot.stats?.programs} textures=${boot.stats?.textures}`);
+if (boot.warm) L.push(`load-end: warm-up ${boot.warm.ms} ms (compile ${boot.warm.compileMs}, upload ${boot.warm.uploadMs}, render ${boot.warm.renderMs}); texture CPU copies freed at ready ${boot.texFreedMB ?? '-'} MB`);
 L.push(`rAF frame ms   all:    p50 ${ft.all.p50}  p95 ${ft.all.p95}  p99 ${ft.all.p99}  max ${ft.all.max}  (n=${ft.all.frames})`);
 L.push(`               steady: p50 ${ft.steady.p50}  p95 ${ft.steady.p95}  p99 ${ft.steady.p99}  max ${ft.steady.max}  (n=${ft.steady.frames})`);
 L.push(`  frames >50/100/250 ms (abs, all):        ${ft.all.over50} / ${ft.all.over100} / ${ft.all.over250}`);
@@ -1149,6 +1262,14 @@ if (tabReturn) L.push(`tab return: max dt ${tabReturn.maxDt} ms, max tick ${tabR
 L.push(`pending after load: ${data.pending.materialsWithoutProgram}/${data.pending.materials} materials without a program, ${data.pending.texturesNotUploaded}/${data.pending.textures} textures not uploaded (${data.pending.notUploadedMB} MB), ${data.pending.pointLights} point/spot lights`);
 L.push(`scene: ${data.pending.objects} objects, ${data.pending.meshes} meshes; physics: ${JSON.stringify(data.pending.physics)}`);
 L.push(`programs compiled during play: ${report.newProgramsAfterStart.map((p) => `${p.at}s ${p.name}`).join(', ')}`);
+if (report.gcTrace) {
+  const major = report.gcTrace.filter((g) => g.gc !== 's');
+  L.push(`full GCs during the session (V8 trace): ${major.length}, pauses ${major.map((g) => g.pauseMs).join(', ') || '-'} ms; scavenges >= 10 ms: ${report.gcTrace.length - major.length}`);
+  const lr = report.longRunTasks || [];
+  const starved = lr.filter((r) => r.cpuShare != null && r.cpuShare < 0.7);
+  L.push(`main-thread tasks >= 40 ms (trace): ${lr.length}, ${starved.length} of them with under 70% CPU time (descheduled: machine contention); >= 100 ms: ${lr.filter((r) => r.wallMs >= 100).map((r) => `${r.at}s ${r.wallMs}/${r.cpuMs} ms`).join(', ') || '-'}`);
+  for (const g of report.gcTrace) L.push(`  ${String(g.at).padStart(6)}s ${String(g.phase).padEnd(12)} ${g.gc} pause ${g.pauseMs} ms  ${g.reason}${g.collector ? ' / ' + g.collector : ''}${g.incremental ? ' (incremental)' : ' (atomic)'}  heap ${g.heapMB[0]} -> ${g.heapMB[1]} MB (limit ${g.limitMB})  ${Object.entries(g.parts).filter(([, v]) => v >= 0.5).map(([k, v]) => k + ' ' + v).join(' ')}`);
+}
 L.push(`GC on the main thread (CPU profile): ${report.profiles.map((p) => `${p.label} ${p.gc.ms} ms (${p.gc.msPerSec} ms/s, longest ${p.gc.maxRunMs} ms)`).join('; ')}`);
 L.push(`adaptive resolution changes: ${(report.adaptiveLog || []).map((e) => JSON.stringify(e)).join(' ') || 'none'}`);
 for (const p of report.newProgramsAfterStart) L.push(`  ${p.at}s ${p.name || '(unnamed)'} vs ${p.vs || '-'}: ${(p.diff || []).join(' ')}  used by ${(p.users || []).join(', ') || '?'}`);
@@ -1172,6 +1293,8 @@ if (report.rapier) {
 }
 if (report.physicsSamples) L.push(`physics bodies ${report.physicsSamples.bodies.join('-')}, colliders ${report.physicsSamples.colliders.join('-')}, active (awake non-fixed) ${report.physicsSamples.active.join('-')}`);
 L.push('');
+L.push(`frames over ${SLOW_MS} ms by dominant cause: ${report.slowFrames33.count} frames (cause: frames, steady, frame ms, cause ms)`);
+for (const [k, v] of report.slowFrames33.byCause) L.push(`  ${k}: ${v.frames}, ${v.steady} steady, ${v.ms} ms, ${v.causeMs} ms`);
 L.push(`hitches (rAF dt >= ${r1(hitchThresh)} ms; median ${r1(medDt)}): ${hitches.length} total, ${report.hitchCount.steady} steady-state`);
 L.push('top steady-state causes (deepest game function on stack, ms sampled):');
 for (const [k, v] of report.topCausesApp.slice(0, 12)) L.push(`  ${String(v).padStart(7)}  ${k}`);

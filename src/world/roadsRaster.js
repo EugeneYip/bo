@@ -21,7 +21,7 @@ export const LAWN_APRON_KEY = 'grass:apron';
 export const isApron = (matKey) => matKey === APRON_KEY || matKey === LAWN_APRON_KEY;
 
 /** 0.5 m classification raster over the street network (water tested analytically outside). */
-export function buildRaster(g, bat, lots) {
+export function buildRaster(g, bat, lots, sites = []) {
   const RES = 0.5;
   let minX = Infinity, minZ = Infinity, maxX = -Infinity, maxZ = -Infinity;
   for (const n of g.nodes) {
@@ -101,9 +101,19 @@ export function buildRaster(g, bat, lots) {
   pass((mk) => RAISED_MATS.has(mk), (mk, y) => (y > 0.08 && y < 0.4 ? { v: C_RAISED | (MAT_OF[mk] << 5), or: false } : null));
   // ground-level parks / plazas outside blocks: material only, never over streets
   pass((mk) => LOW_MATS.has(mk), (mk, y) => (y < 0.08 ? { v: MAT_OF[mk] << 5, or: 2 } : null));
+  // landmark sites (footprint rects): their plazas and steps stand on this apron, so where it is yard
+  // lawn the cells under a site read as paving (no grass blades through a plaza, stone footsteps).
+  // Only cells the apron pass itself claims: park lawns inside a footprint stay grass.
+  const free = [];
+  const spanFreeCells = (row, i0, i1) => {
+    for (let i = row + i0; i <= row + i1; i++) if (data[i] === 0) free.push(i);
+  };
+  for (const q of sites) for (let k = 1; k + 1 < q.length; k++) scanTri(q[0].x, q[0].z, q[k].x, q[k].z, q[k + 1].x, q[k + 1].z, spanFreeCells);
   // building aprons (paving or yard lawn between the property line and set-back facades, gaps between
   // buildings): walk height and their surface, but only in cells no street, walk or park surface claimed
   pass((mk) => mk === 'yard' || mk === 'grass', (mk, y) => (y > 0.08 && y < 0.4 ? { v: C_RAISED | (MAT_OF[mk] << 5), or: 2 } : null), true);
+  const LAWN = C_RAISED | (MAT_OF.grass << 5), PAVED = C_RAISED | (MAT_OF.concrete << 5);
+  for (const i of free) if (data[i] === LAWN) data[i] = PAVED;
   // water polygons (scanline, even-odd); do not cover road cells (flat bridges over channels)
   for (const w of WATER) {
     const code = PONDS.has(w.id) ? C_POND : C_WATER;

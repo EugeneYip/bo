@@ -66,6 +66,25 @@ export function createSignalController(plan, headLayer, pedLayer) {
     return best;
   }
   const armForEdge = (it, edgeId) => it.arms.find((a) => a.edge === edgeId) || null;
+  // intersection index by 64 m cell (built on the first query), for query(): small-integer keys for
+  // cells within +-QK of the origin; anything else (or a non-finite position) takes the full scan
+  const QG = 64, QK = 8192;
+  let qGrid = null, qAll = null, qScan = false;
+  const buildQGrid = () => {
+    qGrid = new Map();
+    qAll = inters.map((_, idx) => idx);
+    for (let idx = 0; idx < inters.length; idx++) {
+      const it = inters[idx], gi = Math.floor(it.x / QG), gj = Math.floor(it.z / QG);
+      if (!(gi >= -QK && gi < QK && gj >= -QK && gj < QK)) {
+        qScan = true; // (never in practice: an intersection the cells cannot hold)
+        continue;
+      }
+      const k = (gi + QK) * (2 * QK) + gj + QK;
+      let c = qGrid.get(k);
+      if (!c) qGrid.set(k, (c = []));
+      c.push(idx);
+    }
+  };
   const stateOf = (it, arm, t) => STATE_NAMES[lensState(it.sig, arm ? arm.phase : -1, t)];
 
   const api = {
@@ -83,21 +102,35 @@ export function createSignalController(plan, headLayer, pedLayer) {
      * (behind the crosswalk on layout junctions).
      */
     query(x, z, dirX, dirZ, maxDist = 45) {
-      let best = null, bd = Infinity, bArm = null;
-      for (const it of inters) {
-        const dx = it.x - x, dz = it.z - z;
-        if (Math.abs(dx) > maxDist + 30 || Math.abs(dz) > maxDist + 30) continue;
-        const along = dx * dirX + dz * dirZ;
-        if (along <= 0) continue;
-        const arm = armFor(it, dirX, dirZ);
-        if (!arm) continue;
-        const lateral = Math.abs(dx * -dirZ + dz * dirX);
-        if (lateral > Math.max(14, arm.halfW + 2)) continue;
-        const dist = along - arm.stop;
-        if (dist > maxDist || along >= bd) continue;
-        bd = along;
-        best = it;
-        bArm = arm;
+      // [perf] through a grid of the intersections instead of a scan of all of them (every traffic
+      // car calls this every frame, a populate on every attempt): the same candidates and the same
+      // winner (nearest along the heading, the earliest-listed one on a tie, as the scan picked)
+      if (!qGrid) buildQGrid();
+      const R = maxDist + 30;
+      let i0 = Math.floor((x - R) / QG), i1 = Math.floor((x + R) / QG), j0 = Math.floor((z - R) / QG), j1 = Math.floor((z + R) / QG);
+      const all = qScan || !(i0 >= -QK && i1 < QK && j0 >= -QK && j1 < QK);
+      if (all) i0 = i1 = j0 = j1 = 0; // one pass over every intersection in order: the original scan
+      let best = null, bd = Infinity, bArm = null, bi = -1;
+      for (let gi = i0; gi <= i1; gi++) for (let gj = j0; gj <= j1; gj++) {
+        const cell = all ? qAll : qGrid.get((gi + QK) * (2 * QK) + gj + QK);
+        if (!cell) continue;
+        for (let n = 0; n < cell.length; n++) {
+          const idx = cell[n], it = inters[idx];
+          const dx = it.x - x, dz = it.z - z;
+          if (Math.abs(dx) > R || Math.abs(dz) > R) continue;
+          const along = dx * dirX + dz * dirZ;
+          if (along <= 0) continue;
+          const arm = armFor(it, dirX, dirZ);
+          if (!arm) continue;
+          const lateral = Math.abs(dx * -dirZ + dz * dirX);
+          if (lateral > Math.max(14, arm.halfW + 2)) continue;
+          const dist = along - arm.stop;
+          if (dist > maxDist || along > bd || (along === bd && idx > bi)) continue;
+          bd = along;
+          best = it;
+          bArm = arm;
+          bi = idx;
+        }
       }
       if (!best) return null;
       return {

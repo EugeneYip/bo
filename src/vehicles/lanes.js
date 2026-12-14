@@ -141,21 +141,54 @@ export class LaneNet {
     return out;
   }
 
-  /** Lanes with segments near (x,z): array of [lane, segIndex]. */
-  near(x, z, r) {
-    const out = [];
-    const seen = new Set();
+  /**
+   * Lanes with segments near (x,z): array of [lane, segIndex]. Optional `out` (cleared and filled,
+   * no new array) and `only` (a Set of lanes to keep: same as filtering the result, done in place).
+   */
+  near(x, z, r, out = [], only = null) {
+    // [perf] numeric cell keys and a per-call stamp per lane segment instead of a string per cell
+    // and a Set per call (same entries, same order)
+    if (!this._gridN) {
+      this._gridN = new Map();
+      for (const [key, c] of this.grid) {
+        const [i, j] = key.split(',').map(Number);
+        this._gridN.set(i * 65536 + j, c);
+      }
+      this._stamp = 0;
+    }
+    out.length = 0;
     const c0 = Math.floor((x - r) / CELL), c1 = Math.floor((x + r) / CELL);
     const d0 = Math.floor((z - r) / CELL), d1 = Math.floor((z + r) / CELL);
+    // [perf] the answer depends only on the cell range (the grid never changes): filtered queries (a
+    // populate makes hundreds around one place) are kept per `only` set, a bounded number of ranges
+    let memo = null, mk = 0;
+    if (only !== null && c0 >= -2048 && c1 < 2048 && d0 >= -2048 && d1 < 2048 && c1 - c0 < 8 && d1 - d0 < 8) {
+      const byOnly = this._nearMemo || (this._nearMemo = new WeakMap());
+      memo = byOnly.get(only);
+      if (!memo) byOnly.set(only, (memo = new Map()));
+      mk = ((c0 + 2048) * 4096 + d0 + 2048) * 64 + (c1 - c0) * 8 + (d1 - d0); // (a small integer: no boxing)
+      const hit = memo.get(mk);
+      if (hit) {
+        for (let k = 0; k < hit.length; k++) out.push(hit[k]);
+        return out;
+      }
+    }
+    const stamp = ++this._stamp;
     for (let i = c0; i <= c1; i++) for (let j = d0; j <= d1; j++) {
-      const c = this.grid.get(`${i},${j}`);
+      const c = this._gridN.get(i * 65536 + j);
       if (!c) continue;
       for (const e of c) {
-        const k = e[0].id * 4096 + e[1];
-        if (seen.has(k)) continue;
-        seen.add(k);
+        const l = e[0];
+        if (only !== null && !only.has(l)) continue;
+        const ns = l._nearStamp || (l._nearStamp = new Int32Array(l.pts.length + 1));
+        if (ns[e[1]] === stamp) continue; // the same lane segment listed in another cell
+        ns[e[1]] = stamp;
         out.push(e);
       }
+    }
+    if (memo !== null) {
+      if (memo.size >= 4096) memo.clear();
+      memo.set(mk, out.slice());
     }
     return out;
   }

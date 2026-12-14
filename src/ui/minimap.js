@@ -78,6 +78,18 @@ export function createMinimap(ui, ctx, parent) {
    * straight runs win, with a bonus for names shown last frame so labels do not flicker.
    */
   let extraMarks = [], routePts = null;
+  function streetInfo(st) {
+    const abbr = abbrStreet(st.name);
+    const bare = /^Mass /.test(abbr) ? abbr : abbr.replace(/ (St|Ave|Blvd|Dr|Rd|Sq)$/, '');
+    let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
+    for (const p of st.pts) {
+      x0 = Math.min(x0, p.x);
+      x1 = Math.max(x1, p.x);
+      z0 = Math.min(z0, p.z);
+      z1 = Math.max(z1, p.z);
+    }
+    return { abbr, bare, x0, x1, z0, z1 };
+  }
   function drawStreetNames(data, R, inner) {
     const fs = Math.round(clamp(size * 0.064, 12, 14));
     g.font = `600 ${fs}px Inter, system-ui, sans-serif`;
@@ -88,10 +100,15 @@ export function createMinimap(ui, ctx, parent) {
       if (w == null) widthOf.set(t, (w = g.measureText(t).width + 8));
       return w;
     };
+    // [perf] streets whose bounds miss the disc cannot place a label: skip them before any work
+    // (this loop walked every street in the city each frame, with regex abbreviations per street)
+    const reach = rr / view.scale;
     for (const st of data.streets) {
       if (st.cls === 'lane') continue;
-      const abbr = abbrStreet(st.name);
-      const bare = /^Mass /.test(abbr) ? abbr : abbr.replace(/ (St|Ave|Blvd|Dr|Rd|Sq)$/, '');
+      const mm = st._mm || (st._mm = streetInfo(st));
+      const ox = Math.max(mm.x0 - view.cx, 0, view.cx - mm.x1), oz = Math.max(mm.z0 - view.cz, 0, view.cz - mm.z1);
+      if (ox * ox + oz * oz > reach * reach) continue;
+      const { abbr, bare } = mm;
       for (const run of streetRuns(st)) {
         if (run.len * view.scale < width(bare)) break; // runs are sorted longest first
         toScreen(run.a.x, run.a.z);

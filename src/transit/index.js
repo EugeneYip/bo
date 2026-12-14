@@ -145,8 +145,11 @@ export function createTransit(ctx) {
   // bounding sphere (MAX_DIST); whole-line meshes by the camera's distance to the nearest point of
   // the line (LINE_FAR), so a line across town costs no draw calls for its signs, glass and wires
   // (the wire shader has faded them out by then)
-  const MAX_DIST = { detail: 450, ballast: 450, concrete: 520, granite: 450, signs: 350, glass: 350 };
-  const LINE_FAR = { granite: 450, signs: 350, glass: 350, wires: 460 };
+  const MAX_DIST = { detail: 450, ballast: 450, concrete: 520, slab: 450, granite: 450, signs: 350, glass: 350, deck: 450, tactile: 300 };
+  // the boarding decks wear layout's platform materials (slabs, tactile strip), so they match the
+  // platform they stand on (transit's own stand-ins where the world has none)
+  const deckMat = world.materials?.concrete || M.granite, tactMat = world.materials?.tactile || M.granite;
+  const LINE_FAR = { ballast: 600, granite: 450, signs: 350, glass: 350, wires: 460, over: 450 };
   const lineCulled = [];
   const lineSamples = layouts.map((L) => {
     const out = [];
@@ -169,12 +172,17 @@ export function createTransit(ctx) {
     const wm = ocs.group.getObjectByName(`transit-wires-${L.id}`);
     if (wm) {
       opaqueForAO(wm);
+      // (after the road paint and the junction-box overlay: drawn before them, a wire seen against
+      // a crosswalk or a junction box from above lost those pixels to them)
+      wm.renderOrder = 4;
       lineCulled.push({ o: wm, li, far: LINE_FAR.wires });
     }
     const mk = (geo, mat, name, cast) => {
       if (!geo.count) return;
       // long lines: one mesh per ground cell, so the view and the shadow cascades cull them apart
-      const parts = geo.count > 20000 || name === 'props' || name === 'detail' ? geo.buildChunks(CHUNK) : [{ geo: geo.build() }];
+      // (the ballast stays one mesh, culled by its distance to the line: a call per cell would cost more
+      // than its few thousand triangles)
+      const parts = (geo.count > 20000 && name !== 'ballast') || ['props', 'detail', 'deck', 'tactile'].includes(name) ? geo.buildChunks(CHUNK) : [{ geo: geo.build() }];
       parts.forEach((pt, k) => {
         const mesh = new THREE.Mesh(pt.geo, mat);
         mesh.name = `transit-${name}-${L.id}${parts.length > 1 ? '-' + k : ''}`;
@@ -184,16 +192,21 @@ export function createTransit(ctx) {
         if (parts.length === 1 && LINE_FAR[name]) lineCulled.push({ o: mesh, li, far: LINE_FAR[name] });
         else if (MAX_DIST[name]) mesh.userData.maxDist = MAX_DIST[name];
         if (mat.transparent) opaqueForAO(mesh);
+        if (name === 'over') mesh.renderOrder = 3; // (after layout's paint, 1, and decals, 2)
         root.add(mesh);
       });
     };
     mk(B.cast, M.props, 'props', true);
     mk(B.flat, M.props, 'detail', false);
+    mk(B.over, M.propsOver, 'over', false);
     mk(B.ballast, M.ballast, 'ballast', false);
     mk(B.concrete, M.concrete, 'concrete', true);
+    mk(B.slab, M.slab, 'slab', false);
     mk(B.granite, M.granite, 'granite', false);
     mk(B.signs, M.signs, 'signs', false);
     mk(B.glass, M.glass, 'glass', false);
+    mk(B.deck, deckMat, 'deck', false);
+    mk(B.tactile, tactMat, 'tactile', false);
     if (ctx.physics) {
       // thin furniture (poles, posts, railings, shelter screens, panels) joins GROUP.PROP like the
       // world's fixed street props: still solid to cars, player and peds, but camera / occlusion rays

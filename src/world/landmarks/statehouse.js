@@ -16,11 +16,13 @@ const SW = 17; // main stair width
 export default function build(b) {
   const L = b.lib;
   // 1798 brick: soot and damp staining, per-course drift, soiling above the terrace; trim and marble weathered to match
-  const brick = L.variant('brick', 'sh_brick', { rgb: [1.22, 1.04, 0.98], grime: 0.55, soilY: 3, soilH: 3, macro: 0.3, courses: 64, courseVar: 0.05, sat: 0.92, flood: { color: 0xffd8a8, intensity: 1.1, y0: 0, y1: 24, top: 0.25 } });
+  // (a deeper, more saturated red and a warmer, slightly darker marble than the defaults: across the
+  // Common the haze otherwise flattens the brick to pink and the marble wings to a blank pale block)
+  const brick = L.variant('brick', 'sh_brick', { rgb: [1.08, 0.84, 0.74], grime: 0.55, soilY: 3, soilH: 3, macro: 0.3, courses: 64, courseVar: 0.06, sat: 1.16, flood: { color: 0xffd8a8, intensity: 1.1, y0: 0, y1: 24, top: 0.25 } });
   const white = L.variant('whitePaint', 'sh_white', { grime: 0.2, soilY: 3, macro: 0.05, flood: { color: 0xffe6c0, intensity: 1.2, y0: 0, y1: 26, top: 0.3 } });
-  const marble = L.variant('marble', 'sh_marble', { grime: 0.3, soilY: 3, flood: { color: 0xffe2b8, intensity: 1.0, y0: 0, y1: 22, top: 0.2 } });
+  const marble = L.variant('marble', 'sh_marble', { color: 0xebe5d9, grime: 0.42, macro: 0.18, soilY: 3, flood: { color: 0xffe2b8, intensity: 1.0, y0: 0, y1: 22, top: 0.2 } });
   const gold = L.variant('goldSmooth', 'sh_gold', { flood: { color: 0xffd78f, intensity: 1.5, y0: 26, y1: 56, top: 0.7 } });
-  const gild = L.define('sh_gild', { proc: 'gild', color: 0xffcf6e, metal: 1, rough: 0.6, envBoost: 2.1, macro: 0.05, normalScale: 0.55, physical: { clearcoat: 0.6, clearcoatRoughness: 0.1 }, flood: { color: 0xffd78f, intensity: 1.5, y0: 26, y1: 56, top: 0.7 } });
+  const gild = L.define('sh_gild', { proc: 'gild', color: 0xe9ac3e, metal: 1, rough: 0.52, envBoost: 1.75, macro: 0.05, normalScale: 0.55, physical: { clearcoat: 0.6, clearcoatRoughness: 0.1 }, flood: { color: 0xffd78f, intensity: 1.5, y0: 26, y1: 56, top: 0.7 } });
   L.define('sh_bronze', { color: 0x4a3f30, metal: 0.75, rough: 0.38, noise: 1.0, macro: 0.12, envBoost: 1.3, patina: { color: 0x5d9a83, amount: 0.75 } });
   L.define('sh_pedestal', { color: 0xc9c4b9, rough: 0.62, noise: 0.6, macro: 0.1, grime: 0.3 });
   // loggia interior: warm bounce light off the granite floor (constant faint emissive)
@@ -456,6 +458,20 @@ export default function build(b) {
       b.wall(wd, H - 0.5, 0.9, holes, marble);
       b.glaze(holes, win, { trim: marble, recess: 0.62, aoTop: 0.6 });
       for (const hl of holes) if (hl.y > 4) b.stain(hl.w + 0.4, 1.8, { x: hl.x, y: hl.y - 0.08, z: 0.012, k: 0.25 });
+      // the long side reads at a distance as well as the front: a rusticated base with shadow
+      // joints, pilaster strips between the bays, the cornice's shade and soot under it
+      b.box(wd + 0.2, 4.6, 0.12, marble, { y0: 0, z: 0.06, tint: 0x9c9c9c, tier: 'mid' });
+      b.inTier('mid', () => {
+        for (let k = 0; k < 5; k++) b.box(wd + 0.3, 0.8, 0.26, marble, { y0: k * 0.92 + 0.06, z: 0.13 });
+        b.box(wd + 0.4, 0.35, 0.45, marble, { y0: 4.6, z: 0.18 });
+        for (const px of [-15.9, -8.75, -4.25, 0.25, 4.75, 9.25, 15.9]) {
+          b.box(1.1, H - 0.5 - 4.95 - 1.3, 0.24, marble, { x: px, y0: 4.95, z: 0.12 });
+          b.box(1.3, 0.4, 0.36, marble, { x: px, y0: H - 0.5 - 1.7, z: 0.16 });
+        }
+      });
+      b.aoStrip(wd + 0.3, 0.35, { y: 4.6, z: 0.27, k: 0.5 });
+      b.aoStrip(wd, 2.4, { y: H - 0.5, z: 0.03, k: 0.5 });
+      b.stain(wd - 1, 2.0, { y: H - 0.6, z: 0.02, k: 0.35 }); // stops above the upper windows
     });
     b.ring(22, wd, [[0, 0], [0.3, 0.3], [0.55, 0.6], [0.15, 0.75]], marble, { x: cx, y: T + H - 0.5, z: wz });
     b.aoStrip(22, 2.4, { x: cx, y: T + H - 0.5, z: front + 0.03, k: 0.5 });
@@ -520,8 +536,10 @@ export default function build(b) {
   }
   return {
     lod: { near: 140, mid: 900, cull: 5000 },
-    update(t) {
-      ripple(t);
+    update(t, night, e) {
+      // [perf] the flags are mid-tier meshes: no cloth (and normals) to rebuild while they are not
+      // drawn; the wave is a function of t alone, so the first frame they show is the same
+      if (!e?.tiers?.mid || e.tiers.mid.visible) ripple(t);
     },
   };
 }

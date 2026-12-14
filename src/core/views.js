@@ -53,6 +53,18 @@ export const VIEWS = {
   commave_bu: { camera: { pos: [-1628, 5, -71], target: [-1790, 1, -104], fov: 60 }, time: 16.4 },
   packards_corner: { camera: { pos: [-2392, 7, -464], target: [-2512, 1.5, -490], fov: 62 }, time: 16.0 },
   layout_west_aerial: { camera: { pos: [-1500, 520, 350], target: [-2050, 0, -380], fov: 55 }, time: 15.5 },
+  // phase 2: Harvard Square (kiosk island), inside Harvard Yard (Widener steps), Baker Library across
+  // Baker Lawn, the Anderson Memorial Bridge from the river downstream, and an overview of Cambridge
+  harvard_square: { camera: { pos: [-1792, 5.5, -1590], target: [-1870, 3, -1662], fov: 60 }, time: 16.2 },
+  harvard_yard: { camera: { pos: [-1785, 3, -1700], target: [-1745, 6, -1625], fov: 60 }, time: 16.0 },
+  hbs_baker: { camera: { pos: [-2088, 3.5, -1185], target: [-2121, 8, -1262], fov: 58 }, time: 16.4 },
+  anderson_bridge: { camera: { pos: [-2020, 5, -1408], target: [-2105, 3, -1438], fov: 58 }, time: 16.6 },
+  layout_harvard_aerial: { camera: { pos: [-1550, 520, -800], target: [-2050, 0, -1450], fov: 55 }, time: 15.5 },
+  // the river houses from the Weeks Footbridge, Cambridgeport along Magazine Street, and Western Avenue
+  // running down to the Western Avenue Bridge
+  layout_river_houses: { camera: { pos: [-1866, 6, -1316], target: [-1880, 10, -1440], fov: 60 }, time: 16.5 },
+  layout_cambridgeport: { camera: { pos: [-1604, 2.4, -814], target: [-1510, 3, -905], fov: 60 }, time: 16.2 },
+  layout_western_ave: { camera: { pos: [-1640, 4, -1061], target: [-1800, 3, -1040], fov: 60 }, time: 16.6 },
   // [/layout]
   // [buildings] views
   // level, street-height cameras with a natural focal length
@@ -85,7 +97,8 @@ export const VIEWS = {
   lm_customhouse: { camera: { pos: [678, 3, -152], target: [735, 85, -212], fov: 62 }, time: 16.8 },
   lm_oldnorth: { camera: { pos: [691.3, 2.2, -583], target: [737.2, 21, -630.4], fov: 55 }, time: 16.5 }, // from Fleet St across the Paul Revere Mall: statue, sunlit nave, steeple
   lm_hancock: { camera: { pos: [-612, 2, 232], target: [-550, 140, 292], fov: 62 }, time: 16.0 },
-  lm_pru: { camera: { pos: [-850, 4, 112], target: [-930, 120, 197], fov: 60 }, time: 16.4 },
+  lm_hancock_copley: { camera: { pos: [-715, 20, 188], target: [-621.2, 66.5, 222.6], fov: 64 }, time: 16.0 }, // over Copley Square from the west: Trinity's west front, the glass tower's notched end and acute corner behind
+  lm_pru: { camera: { pos: [-1110, 38, 330], target: [-983.7, 93, 216.3], fov: 54 }, time: 16.4 }, // raised over Huntington Ave, near level: the Mother Church dome and bell tower before the whole tower
   lm_bpl: { camera: { pos: [-668, 3, 168], target: [-750, 13, 196], fov: 58 }, time: 16.2 },
   lm_faneuil: { camera: { pos: [478, 4, -322], target: [560, 14, -293], fov: 62 }, time: 16.6 },
   lm_trinity: { camera: { pos: [-700, 3, 160], target: [-634, 24, 200], fov: 60 }, time: 16.3 },
@@ -101,6 +114,17 @@ export const VIEWS = {
   lm_ica: { camera: { pos: [1112, 4, -2], target: [1080, 13, 58], fov: 62 }, time: 16.6 },
   lm_csplaza: { camera: { pos: [-999, 26, 322.2], target: [-1044.1, 24, 261.5], fov: 62 }, time: 16.2 },
   lm_cityhall: { camera: { pos: [378, 3, -345], target: [390, 20, -418], fov: 62 }, time: 16.4 },
+  lm_marshchapel: { camera: { pos: [-1732.8, 10.5, -85.7], target: [-1712.1, 12.5, -145.1], fov: 48 }, time: 13.0 }, // across Comm Ave from above the catenary, so no pole or wire crosses the front
+  lm_marshchapel_street: { camera: { pos: [-1708.0, 1.7, -106.3], target: [-1715.7, 8, -136.6], fov: 62 }, time: 13.0 }, // plaza edge, chapel portal
+  lm_mfa: { camera: { pos: [-1384.4, 3.2, 801.4], target: [-1383.5, 11, 718.6], fov: 48 }, time: 11.0 }, // across Huntington
+  lm_mfa_street: { camera: { pos: [-1382.3, 1.7, 758.8], target: [-1382.3, 12.2, 729.3], fov: 64 }, time: 11.0 }, // forecourt from the sidewalk, dome in frame
+  lm_neu: { camera: { pos: [-1272.3, 3.2, 651.8], target: [-1231.0, 10, 687.1], fov: 46 }, time: 16.8 }, // across Huntington
+  lm_neu_street: { camera: { pos: [-1236.9, 1.7, 660.6], target: [-1237.4, 7, 684.3], fov: 62 }, time: 16.8 }, // along the terrace from the sidewalk
+  lm_widener: { camera: { pos: [-1784, 4.5, -1661], target: [-1733, 18.5, -1652], fov: 62 }, time: 15.6 }, // across Tercentenary Theatre from the west: Widener's portico right, Memorial Church and its steeple left
+  lm_masshall: { camera: { pos: [-1792, 1.8, -1686], target: [-1822.5, 7, -1699.8], fov: 60 }, time: 15.6 }, // Old Yard side, three-quarter from the south
+  lm_hsqkiosk: { camera: { pos: [-1870.7, 1.7, -1645.8], target: [-1864.2, 2.9, -1657.1], fov: 60 }, time: 16.2 }, // the kiosk on its island
+  lm_baker: { camera: { pos: [-2128.7, 1.8, -1239.6], target: [-2119.9, 11, -1265.3], fov: 62 }, time: 16.4 }, // across the lawn: portico and cupola
+  lm_stadium: { camera: { pos: [-2334.8, 14, -1405.9], target: [-2301.9, 5, -1344.2], fov: 62 }, time: 16.6 }, // raised over the open end of the U
   // [/landmarks]
   // [atmosphere] views
   // sunset up the Charles basin, facing the sun (proposed main-menu backdrop)
@@ -199,11 +223,11 @@ export const VIEWS = {
   // line is laid, the fixed camera is the fallback; transit.layout { cam, trains } replaces both on
   // the layout alignment, which runs south-west from the Columbus Ave portal: its shots look back
   // north-east, sun behind)
-  transit_huntington: { camera: { pos: [-999.1, 1.7, 314.5], target: [-1030, 1.8, 312.7], fov: 60 }, time: 16.2, transit: { cam: { line: 'E', route: 'in', stop: 'Northeastern', eye: [7.96, 11.9, 1.62], look: [-22.06, 1.2, 1.7], fov: 60 }, trains: [{ line: 'E', route: 'in', stop: 'Northeastern', state: 'dwell', t: 7 }], layout: { cam: { line: 'E', route: 'out', stop: 'Northeastern', eye: [9, 3.9, 1.65], look: [-22, 1.5, 2.3], fov: 62 }, trains: [{ line: 'E', route: 'out', stop: 'Northeastern', state: 'dwell', t: 7 }, { line: 'E', route: 'in', stop: 'Northeastern', state: 'dwell', t: 4 }] } } },
-  transit_closeup: { camera: { pos: [-997.5, 1.6, 310.2], target: [-1006.2, 1.9, 309.7], fov: 50 }, time: 17.4, transit: { cam: { line: 'E', route: 'in', stop: 'Northeastern', eye: [7.2, 3.4, 1.62], look: [-0.6, 1.35, 1.95], fov: 50 }, trains: [{ line: 'E', route: 'in', stop: 'Northeastern', state: 'dwell', t: 2 }], layout: { cam: { line: 'E', route: 'out', stop: 'Northeastern', eye: [-0.5, 5.0, 1.62], look: [-18, 2.0, 1.95], fov: 50 }, trains: [{ line: 'E', route: 'out', stop: 'Northeastern', before: 13, v: 3 }] } } },
+  transit_huntington: { camera: { pos: [-999.1, 1.7, 314.5], target: [-1030, 1.8, 312.7], fov: 60 }, time: 16.2, transit: { cam: { line: 'E', route: 'in', stop: 'Northeastern', eye: [7.96, 11.9, 1.62], look: [-22.06, 1.2, 1.7], fov: 60 }, trains: [{ line: 'E', route: 'in', stop: 'Northeastern', state: 'dwell', t: 7 }], layout: { cam: { line: 'E', route: 'out', stop: 'Northeastern', eye: [9, 3.9, 1.95], look: [-22, 1.5, 2.3], fov: 62 }, trains: [{ line: 'E', route: 'out', stop: 'Northeastern', state: 'dwell', t: 7 }, { line: 'E', route: 'in', stop: 'Northeastern', state: 'dwell', t: 4 }] } } },
+  transit_closeup: { camera: { pos: [-997.5, 1.6, 310.2], target: [-1006.2, 1.9, 309.7], fov: 50 }, time: 17.4, transit: { cam: { line: 'E', route: 'in', stop: 'Northeastern', eye: [7.2, 3.4, 1.62], look: [-0.6, 1.35, 1.95], fov: 50 }, trains: [{ line: 'E', route: 'in', stop: 'Northeastern', state: 'dwell', t: 2 }], layout: { cam: { line: 'E', route: 'out', stop: 'Northeastern', eye: [-0.5, 5.0, 1.92], look: [-18, 2.0, 1.95], fov: 50 }, trains: [{ line: 'E', route: 'out', stop: 'Northeastern', before: 13, v: 3 }] } } },
   transit_wire: { camera: { pos: [-1014.4, 1.6, 299.0], target: [-957.4, 5.5, 298.9], fov: 60 }, time: 16.2, transit: { cam: { line: 'E', route: 'in', stop: 'Northeastern', eye: [-4.18, -10.55, 1.4], look: [51.84, 0, 5.5], fov: 60 }, trains: [{ line: 'E', route: 'in', stop: 'Northeastern', before: -31.9, v: 7 }], layout: { cam: { line: 'E', route: 'in', stop: 'Northeastern', eye: [-4.18, -7.2, 1.4], look: [51.84, 0, 5.5], fov: 60 } } } },
   transit_portal: { camera: { pos: [-974.0, 4.6, 308.3], target: [-908.6, -3.2, 289.2], fov: 56 }, time: 16.2, transit: { cam: { line: 'E', route: 'out', mouth: 0, eye: [91.78, -6.13, 4.4], look: [23.97, 0.43, -3.2], fov: 56 }, trains: [{ line: 'E', route: 'out', mouth: 47.7, v: 5 }], layout: { cam: { line: 'E', route: 'out', mouth: 0, eye: [40, 9.5, 6.0], look: [0, 0, -3], fov: 56 }, trains: [{ line: 'E', route: 'out', mouth: 24, v: 5 }] } } },
-  transit_stop: { camera: { pos: [-1007.7, 2.12, 307.4], target: [-1037.3, 2.0, 314.0], fov: 60 }, time: 16.6, transit: { cam: { line: 'E', route: 'out', stop: 'Northeastern', eye: [-50.83, 1.04, 1.92], look: [-20.52, 0.09, 1.8], fov: 60 }, trains: [{ line: 'E', route: 'out', stop: 'Northeastern', state: 'dwell', t: 6 }], layout: { cam: { line: 'E', route: 'out', stop: 'Northeastern', eye: [0.5, 5.6, 1.65], look: [-36, 3.0, 1.4], fov: 58 }, trains: [{ line: 'E', route: 'out', stop: 'Northeastern', state: 'dwell', t: 6 }] } } },
+  transit_stop: { camera: { pos: [-1007.7, 2.12, 307.4], target: [-1037.3, 2.0, 314.0], fov: 60 }, time: 16.6, transit: { cam: { line: 'E', route: 'out', stop: 'Northeastern', eye: [-50.83, 1.04, 1.92], look: [-20.52, 0.09, 1.8], fov: 60 }, trains: [{ line: 'E', route: 'out', stop: 'Northeastern', state: 'dwell', t: 6 }], layout: { cam: { line: 'E', route: 'out', stop: 'Northeastern', eye: [0.5, 5.6, 1.8], look: [-36, 3.0, 1.5], fov: 58 }, trains: [{ line: 'E', route: 'out', stop: 'Northeastern', state: 'dwell', t: 6 }] } } },
   transit_aerial: { camera: { pos: [-930, 48, 352], target: [-1015, 0, 303], fov: 55 }, time: 15.5, transit: { cam: { line: 'E', route: 'out', stop: 'Northeastern', eye: [-118.84, -57.28, 48], look: [-44.48, 6.73, -0.2], fov: 55 }, layout: { cam: { line: 'E', route: 'out', stop: 'Northeastern', eye: [60, 30, 26], look: [-5, -2, 0], fov: 55 }, trains: [{ line: 'E', route: 'out', stop: 'Northeastern', state: 'dwell', t: 7 }, { line: 'E', route: 'in', stop: 'Northeastern', state: 'dwell', t: 7 }] } } },
   // [/transit]
 };

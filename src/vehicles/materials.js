@@ -558,7 +558,16 @@ export function createVehicleEnv(ctx, materials) {
     if (++loc.face === 6) {
       loc.face = -1;
       locPM = pmrem.fromCubemap(locRT.texture, locPM);
+      loc.ok = true;
     }
+  };
+  const locStart = (p) => {
+    loc.x = p.x;
+    loc.z = p.z;
+    loc.h = ctx.sky?.hours ?? 16;
+    loc.face = 0;
+    locCam.position.set(p.x, p.y, p.z);
+    locCam.updateMatrixWorld();
   };
 
   const extra = new Set();
@@ -567,15 +576,25 @@ export function createVehicleEnv(ctx, materials) {
     /** Keep the local probe on the subject: p = {x, y, z}; cut = a view change or teleport. */
     local(p, dt, cut, hide) {
       if (!locOn || !p) return;
-      if (cut || !loc.ok) {
-        locFull(p, hide);
+      if (ctx.engine.paused) {
+        // capture mode: whole captures in the step, as captures and tests have always seen them
+        if (cut || !loc.ok) {
+          locFull(p, hide);
+          loc.again = 0.6;
+          return;
+        }
+        if (loc.again > 0 && (loc.again -= dt) <= 0) {
+          locFull(p, hide);
+          return;
+        }
+      } else if (cut || (!loc.ok && loc.face < 0)) {
+        // [perf] in play a cut (and the re-capture once the new place has streamed in) captures one
+        // face per frame like the drive-along refresh, not all six in one frame (a 6-view scene
+        // render on the teleport frame); until the six are in, the clear coat reflects the sky probe
+        loc.ok = false;
+        locStart(p);
         loc.again = 0.6;
-        return;
-      }
-      if (loc.again > 0 && (loc.again -= dt) <= 0) {
-        locFull(p, hide);
-        return;
-      }
+      } else if (loc.again > 0 && (loc.again -= dt) <= 0) locStart(p);
       if (loc.face < 0) {
         const h = ctx.sky?.hours ?? 16;
         if (Math.hypot(p.x - loc.x, p.z - loc.z) < loc.step && Math.abs(h - loc.h) < 0.2) return;

@@ -285,18 +285,21 @@ function lensDisc(lights, det, cx, cy, R, zb, nz, uvRect, bulge, rimUV, polar = 
 function addDriver(det, dx, sy, dz, handY, handZ, shirt, k = 1) {
   const D = (uv) => [uv[0], uv[1] + 2];
   const sh = D(shirt), skin = D(DSW.tan), hair = D(DSW.blackMatte), legs = D(DSW.fabric);
-  addBox(det, 0.36 * k, 0.44 * k, 0.22 * k, 0.08 * k, [dx, sy + 0.22 * k, dz + 0.17 * k], sh, new THREE.Euler(0.2, 0, 0));
-  addBox(det, 0.34 * k, 0.13 * k, 0.44 * k, 0.05 * k, [dx, sy + 0.07 * k, dz - 0.12 * k], legs);
-  addCyl(det, 0.045 * k, 0.05 * k, 0.1 * k, [dx, sy + 0.47 * k, dz + 0.2 * k], null, skin, 8);
+  // adult proportions: shoulders about 0.47 m and the crown about 0.78 m above the seat, so from a chase
+  // camera the head and hair read above the headrest (a child-sized figure hid behind the seat back and
+  // the player's car read as driverless)
+  addBox(det, 0.42 * k, 0.5 * k, 0.24 * k, 0.09 * k, [dx, sy + 0.27 * k, dz + 0.17 * k], sh, new THREE.Euler(0.2, 0, 0));
+  addBox(det, 0.36 * k, 0.13 * k, 0.44 * k, 0.05 * k, [dx, sy + 0.07 * k, dz - 0.12 * k], legs);
+  addCyl(det, 0.05 * k, 0.055 * k, 0.1 * k, [dx, sy + 0.55 * k, dz + 0.21 * k], null, skin, 8);
   const head = new THREE.SphereGeometry(0.1 * k, 12, 9);
-  _m.makeScale(0.88, 1.08, 1).setPosition(dx, sy + 0.6 * k, dz + 0.19 * k);
+  _m.makeScale(0.88, 1.08, 1).setPosition(dx, sy + 0.66 * k, dz + 0.2 * k);
   det.add(head, { matrix: _m, uv: skin, color: [0.92, 0.92, 0.92] });
-  _m.makeScale(0.93, 0.8, 1.04).setPosition(dx, sy + 0.635 * k, dz + 0.215 * k);
+  _m.makeScale(0.94, 0.82, 1.05).setPosition(dx, sy + 0.695 * k, dz + 0.225 * k);
   det.add(head, { matrix: _m, uv: hair });
   head.dispose();
   for (const s of [-1, 1]) {
-    const sx = dx + s * 0.18 * k, hx = dx + s * 0.15 * k;
-    const shY = sy + 0.38 * k, shZ = dz + 0.17 * k;
+    const sx = dx + s * 0.2 * k, hx = dx + s * 0.15 * k;
+    const shY = sy + 0.47 * k, shZ = dz + 0.18 * k;
     const ex = (sx + hx) / 2 + s * 0.05 * k, ey = (shY + handY) / 2 - 0.1 * k, ez = (shZ + handZ) / 2;
     addTube(det, [[sx, shY, shZ], [ex, ey, ez], [hx, handY, handZ]], 0.042 * k, sh, 6);
   }
@@ -457,14 +460,16 @@ export function buildModel(id, spec, detail = 1, liveryK = 1, lod0Only = false) 
     const frontD = w0 ? (w0.d1[0] - 0.22) : cab.cowl + 0.9;
     const seat = (x, d, wid) => {
       addBox(det, wid, 0.14, 0.5, 0.05, [x, floorY + 0.24, d - hz], [DETAIL.seat[0] + 0.06, DETAIL.seat[1] + 0.12]);
-      addBox(det, wid - 0.02, 0.62, 0.13, 0.05, [x, floorY + 0.6, d - hz + 0.3], [DETAIL.seat[0] + 0.06, DETAIL.seat[1] + 0.12], new THREE.Euler(0.22, 0, 0));
-      addBox(det, Math.min(0.26, wid * 0.5), 0.17, 0.1, 0.04, [x, floorY + 1.0, d - hz + 0.38], DSW.fabric, new THREE.Euler(0.1, 0, 0));
+      // back to shoulder height and a headrest behind the neck and lower head (a back up to the crown and a
+      // tall headrest hid the driver completely from behind)
+      addBox(det, wid - 0.02, 0.54, 0.13, 0.05, [x, floorY + 0.56, d - hz + 0.3], [DETAIL.seat[0] + 0.06, DETAIL.seat[1] + 0.12], new THREE.Euler(0.22, 0, 0));
+      addBox(det, Math.min(0.22, wid * 0.44), 0.13, 0.09, 0.04, [x, floorY + 0.88, d - hz + 0.37], DSW.fabric, new THREE.Euler(0.1, 0, 0));
     };
     seat(-0.37, frontD, 0.5);
     seat(0.37, frontD, 0.5);
     {
       const shirt = spec.livery === 'police' ? DSW.blue : spec.livery === 'taxi' ? DSW.interiorGray : isTruck ? DSW.steel : DSW.fabric;
-      addDriver(det, -0.37, floorY + 0.31, frontD - hz, belt - 0.0, cab.cowl - hz + 0.66, shirt, isTruck ? 1.05 : 1);
+      addDriver(det, -0.37, floorY + 0.25, frontD - hz, belt - 0.0, cab.cowl - hz + 0.66, shirt, isTruck ? 1.05 : 1);
     }
     addBox(det, 0.18, 0.2, 0.6, 0.04, [0, floorY + 0.18, frontD - hz - 0.05], DSW.blackMatte);
     if (spec.kind === 'car' && wins.length > 1 && !spec.bed) {

@@ -23,7 +23,7 @@ import { N8AOPostPass } from 'n8ao';
 //   ctx.post.setEnabled(name, bool) name in 'ao' | 'bloom' | 'vignette' | 'smaa' | 'grade' | 'sharpen'
 //   ctx.post.grade                  grade uniforms (exposure, saturation, contrast, warmth, ...)
 //   ctx.post.addPass(pass, slot)    slot 'afterAO' (default) — passes that need scene colour/depth
-//   ctx.post.ao / bloom             the underlying effect objects (tuning)
+//   ctx.post.ao / bloom / sharpen   the underlying effect objects (tuning)
 // Emissive materials bloom when their (pre-exposed) radiance exceeds ~1.0: use emissiveIntensity
 // 2-8 for lamps, neon and car lights.
 
@@ -57,6 +57,9 @@ uniform vec3 uHighTint;
 uniform float uWarmth;
 uniform float uBlackLift;
 uniform float uToe;
+uniform float uEase;
+uniform float uVeil;
+uniform float uWhite;
 uniform float uCurve;
 uniform float uVibrance;
 uniform sampler2D tMeter;
@@ -137,12 +140,38 @@ void mainImage(const in vec4 inputColor, const in vec2 uv, out vec4 outputColor)
 	// stays near 1 above about 8/255, so tyre sidewalls and dark window detail keep their steps
 	c += uBlackLift * (1.0 - c) * vec3(0.97, 0.99, 1.03);
 	l = dot(c, vec3(0.2126, 0.7152, 0.0722));
-	c *= l / max(l + uToe, 1e-6);
+	{
+		float lt = l * l / max(l + uToe, 1e-6);
+		// the toe eased where it bit hardest: the deepest shade (2-6/255) comes up about 3 codes, so
+		// a bumper underside or the foot of a tyre does not sink into the contact shadow beneath it;
+		// faded out by about 15/255, so the depth of ordinary shade is kept
+		float y = toDisplay(vec3(lt)).x * 255.0;
+		lt = toLinear(vec3((y + uEase * y * exp(-y / 3.2)) / 255.0)).x;
+		// colour: the shade keeps the softer, slightly cool chromaticity the old veil gave it (only its
+		// luminance is gone), so taking the veil away does not drift warm shade toward orange
+		vec3 cv = c + uVeil * (1.0 - smoothstep(40.0, 150.0, y)) * (1.0 - c) * vec3(0.97, 0.99, 1.03);
+		c = cv * (lt / max(dot(cv, vec3(0.2126, 0.7152, 0.0722)), 1e-6));
+	}
 	// vibrance: lift muted colours more than already-saturated ones (controlled saturation)
 	float mx = max(c.r, max(c.g, c.b)), mn = min(c.r, min(c.g, c.b));
 	l = dot(c, vec3(0.2126, 0.7152, 0.0722));
 	c = l + (c - l) * (1.0 + uVibrance * (1.0 - clamp((mx - mn) / max(mx, 1e-3), 0.0, 1.0)));
 	c = clamp(c, 0.0, 1.0);
+	// white point: AgX's long shoulder left the brightest sunlit whites (paint, signs, a lamp globe,
+	// cloud tops) near 220/255. Above 168/255 luminance is opened toward white (a smooth S: slope 1 at
+	// the knee, flat at the top, peaking at 253/255); the pixel is scaled as a whole, so hue is kept,
+	// and the scale stops where its brightest channel would pass 253/255, so saturated colours (sunlit
+	// leaves, a red sign) neither clip nor glow. Midtones are untouched
+	if (uWhite > 0.0) {
+		float lw = dot(c, vec3(0.2126, 0.7152, 0.0722));
+		float d = toDisplay(vec3(lw)).x;
+		if (d > 0.66) {
+			float u = (d - 0.66) / 0.34;
+			float e = mix(d, 0.66 + 0.332 * (1.0 - pow(1.0 - u, 4.5) * (1.0 + 3.5 * u)), uWhite);
+			float pk = max(c.r, max(c.g, c.b));
+			c *= max(min(toLinear(vec3(e)).x / lw, toLinear(vec3(0.992)).x / max(pk, 1e-4)), 1.0);
+		}
+	}
 	// dither against banding in the sky, added in display (sRGB) space at +-0.4/255: added to the
 	// linear value it grew to several steps of noise in dark shade once encoded. Only when this is
 	// the last colour pass; the sharpen pass dithers its own output instead (sharpening a dithered
@@ -165,6 +194,9 @@ class GradeEffect extends Effect {
         ['uWarmth', new THREE.Uniform(0.5)],
         ['uBlackLift', new THREE.Uniform(0)],
         ['uToe', new THREE.Uniform(0.0008)],
+        ['uEase', new THREE.Uniform(2.6)],
+        ['uVeil', new THREE.Uniform(0.005)],
+        ['uWhite', new THREE.Uniform(1)],
         ['uCurve', new THREE.Uniform(0.2)],
         ['uVibrance', new THREE.Uniform(0.12)],
         ['tMeter', new THREE.Uniform(null)],
@@ -312,18 +344,34 @@ void mainImage(const in vec4 inputColor, const in vec2 uv, const in float depth,
 // Sharpening (after AA), on display (sRGB) values so shade is sharpened as the eye sees it.
 // - Sky pixels (from the depth buffer, with a soft roll-off over the last 5% before the far plane)
 //   are left exactly as rendered: no rings around globes, lamp posts or crowns, no mottled sky.
-// - Everything else gets full contrast-adaptive gain plus a small-radius (2 px), luminance-only,
-//   edge-aware clarity, so asphalt, gravel, brick, slate and bark keep their grain. Only areas of
+// - Everything else gets a mild contrast-adaptive sharpen (uSharp scales the CAS weight, 1 = the
+//   full 0.2) plus a small-radius (2 px), luminance-only, edge-aware clarity (uClarity). Areas of
 //   near-zero local variance (car paint, skin, flat paint) are pulled back.
-// - The dark side is clamped hard: at most 4% of the local range below the local minimum, at most
-//   ~11/255 below the unsharpened value, and nothing at all toward black, so no dark rings, no
-//   inked outlines, no black stair-steps on curb lines and no crushed blacks. The bright side may
-//   overshoot the local maximum by up to 45% of the local range (capped at ~20/255).
+// - Overshoot is held to a few levels (uLim: x, y = share of the local range and the cap the CAS
+//   may pass the local maximum by; z, w = how far the result may rise above / sink below the
+//   unsharpened value), and nothing is pushed toward black, so no white halos on edges, no dark
+//   rings or inked outlines and no crushed blacks.
+// - It used to run at full CAS weight, 2.6x clarity and up to 20/255 of overshoot: more than twice
+//   the pixel-scale energy of the unsharpened image and bright halos on one pixel in seven, read as
+//   over-sharpened, noisy textures, white edge halos and crawling speckle on brick and leaves.
+//   Now it adds about 40% to the pixel-scale energy and 11% to the 2-5 px detail, and one pixel in
+//   ninety passes the local maximum by more than 6 levels.
+// - The near field (the first 40 m, fading out by 80 m; not water, not sky) gets more: a cored,
+//   clamped, luminance-only unsharp mask on top (uNear, uNearLim), held within 4 levels of the
+//   unsharpened 3x3 range. There it adds about 63% to the pixel-scale energy and 17% to the 2-5 px
+//   detail (the old full-strength pass: 114% and 29%), so close brick, bark, paint and knit read
+//   crisp again, and one pixel in five hundred passes the local maximum by more than 6 levels.
 // It is the last colour pass, so it also adds the final-output dither.
 const SHARPEN_FRAG = /* glsl */ `
 uniform float uSharp;
 uniform float uClarity;
+uniform vec4 uLim;
+uniform vec4 uNear;
+uniform vec4 uNearLim;
+uniform float uNearK;
 uniform vec2 uCamNF;
+uniform vec4 uRowY;
+uniform vec3 uTanW;
 ${DISPLAY_GLSL}
 const vec3 LUMW = vec3(0.2126, 0.7152, 0.0722);
 vec3 tapD(vec2 uv, vec2 o) { return toDisplay(texture2D(inputBuffer, uv + o * texelSize).rgb); }
@@ -332,6 +380,10 @@ void mainImage(const in vec4 inputColor, const in vec2 uv, const in float depth,
 	// sky: linear view distance from the perspective depth, rolled off over the last 5%
 	float viewZ = uCamNF.x * uCamNF.y / max(uCamNF.y - depth * (uCamNF.y - uCamNF.x), 1e-4);
 	float ground = 1.0 - smoothstep(0.95, 0.995, viewZ / uCamNF.y);
+	// near field: the first uNear.z-uNear.w metres, not water (the water pass writes no depth, so a
+	// pixel whose depth lies below the pond surface is seen through water)
+	float worldY = dot(uRowY.xyz, vec3((uv * 2.0 - 1.0) * uTanW.xy * viewZ, -viewZ)) + uRowY.w;
+	float nf = (1.0 - smoothstep(uNear.z, uNear.w, viewZ)) * smoothstep(uTanW.z - 0.12, uTanW.z + 0.03, worldY) * ground;
 	vec3 c = toDisplay(c0);
 	vec3 s = c;
 	if (ground > 0.0) {
@@ -351,10 +403,10 @@ void mainImage(const in vec4 inputColor, const in vec2 uv, const in float depth,
 		vec3 mn = min(min(min(a, b), min(d, e)), c);
 		vec3 mx = max(max(max(a, b), max(d, e)), c);
 		vec3 amp = sqrt(clamp(min(mn, 1.0 - mx) / max(mx, 1e-4), 0.0, 1.0));
-		vec3 w = -amp * mix(0.125, 0.2, uSharp) * gain;
+		vec3 w = -amp * 0.2 * uSharp * gain;
 		s = (c + (a + b + d + e) * w) / (1.0 + 4.0 * w);
 		vec3 r = mx - mn;
-		s = clamp(s, mn - r * 0.04, mx + min(r * 0.45, vec3(0.08)));
+		s = clamp(s, mn - r * 0.04, mx + min(r * uLim.x, vec3(uLim.y)));
 		// edge-aware clarity (2 px, luminance only)
 		float acc = l0, ws = 1.0;
 		for (int i = 0; i < 8; i++) {
@@ -365,12 +417,30 @@ void mainImage(const in vec4 inputColor, const in vec2 uv, const in float depth,
 			acc += wi * li;
 			ws += wi;
 		}
-		float dl = clamp(l0 - acc / ws, -0.05, 0.05) * uClarity * gain;
+		float dl = clamp(l0 - acc / ws, -0.05, 0.05) * (uClarity + uNear.y * nf) * gain;
 		float ls = dot(s, LUMW);
 		s *= (ls + dl) / max(ls, 1e-3);
+		// near-field crispness: a mild luminance-only unsharp mask (3x3), cored below about a level
+		// so no grain or dither is lifted and kept out of deep shade; the whole near-field result is
+		// then held within a few levels of the unsharpened 3x3 luminance range, so textures gain
+		// contrast without edge halos or dark rings
+		if (nf > 0.0) {
+			float bl = (4.0 * l0 + 2.0 * (la + lb + ld + le) + (lf + lg + lh + lk)) * 0.0625;
+			float hp = l0 - bl;
+			hp *= smoothstep(uNearLim.z, 2.5 * uNearLim.z, abs(hp));
+			float lmn = min(min(min(min(la, lb), min(ld, le)), min(min(lf, lg), min(lh, lk))), l0);
+			float lmx = max(max(max(max(la, lb), max(ld, le)), max(max(lf, lg), max(lh, lk))), l0);
+			float ln = dot(s, LUMW);
+			float lt = ln + clamp(hp * uNear.x, -uNearLim.x, uNearLim.x) * nf * gain * smoothstep(uNearLim.w, 3.0 * uNearLim.w, l0);
+			lt = mix(lt, clamp(lt, lmn - uNearLim.y, lmx + uNearLim.y), nf);
+			s *= lt / max(ln, 1e-3);
+		}
 		// dark side: never far below the unsharpened value, and nothing toward black; bright side capped
-		s = max(s, c - 0.045 * smoothstep(0.09, 0.3, c));
-		s = min(s, c + 0.09);
+		float limK = 1.0 + uNearK * nf;
+		s = max(s, c - uLim.w * limK * smoothstep(0.09, 0.3, c));
+		s = min(s, c + uLim.z * limK);
+		// and never sharpened up into clipping: the grade's white point peaks at 253/255
+		s = min(s, max(c, vec3(0.992)));
 	}
 	s = clamp(s + (gHash(gl_FragCoord.xy) - 0.5) * (0.8 / 255.0), 0.0, 1.0);
 	outputColor = vec4(toLinear(s), inputColor.a);
@@ -382,9 +452,18 @@ class SharpenEffect extends Effect {
       blendFunction: BlendFunction.SRC,
       attributes: EffectAttribute.CONVOLUTION | EffectAttribute.DEPTH,
       uniforms: new Map([
-        ['uSharp', new THREE.Uniform(0.9)],
-        ['uClarity', new THREE.Uniform(2.6)],
+        ['uSharp', new THREE.Uniform(0.45)],
+        ['uClarity', new THREE.Uniform(0.7)],
+        ['uLim', new THREE.Uniform(new THREE.Vector4(0.1, 0.02, 0.035, 0.03))],
+        // near field: x unsharp amount, y extra clarity, z/w fade start/end (m)
+        ['uNear', new THREE.Uniform(new THREE.Vector4(0.52, 0.87, 40, 80))],
+        // x clamp of the near term, y margin around the unsharpened 3x3 range, z coring level, w shade level
+        ['uNearLim', new THREE.Uniform(new THREE.Vector4(0.03, 0.016, 0.0025, 0.04))],
+        ['uNearK', new THREE.Uniform(0.5)],
         ['uCamNF', new THREE.Uniform(new THREE.Vector2(0.1, 4000))],
+        // camera-to-world row for y, 1 / projection scale (x, y), water level
+        ['uRowY', new THREE.Uniform(new THREE.Vector4(0, 1, 0, 0))],
+        ['uTanW', new THREE.Uniform(new THREE.Vector3(1, 1, -0.3))],
       ]),
     });
   }
@@ -494,12 +573,38 @@ export function createPost(ctx) {
     // the last colour pass dithers the final output (the grade only when nothing follows it)
     grade.uniforms.get('uDither').value = sharpOn ? 0 : 1;
     if (sharpOn) {
-      sharpen.uniforms.get('uSharp').value = s.name === 'medium' ? 0.65 : 0.9;
-      sharpen.uniforms.get('uClarity').value = s.name === 'medium' ? 1.8 : 2.6;
+      sharpen.uniforms.get('uSharp').value = s.name === 'medium' ? 0.4 : 0.45;
+      sharpen.uniforms.get('uClarity').value = s.name === 'medium' ? 0.5 : 0.7;
+      // (medium has no MSAA: its near-field boost stays at about 70%, so stair-stepped edges are not
+      // drawn out)
+      const nu = sharpen.uniforms.get('uNear').value;
+      nu.x = s.name === 'medium' ? 0.36 : 0.52;
+      nu.y = s.name === 'medium' ? 0.6 : 0.87;
       sharpPass = new EffectPass(camera, sharpen);
       composer.addPass(sharpPass);
     }
+    fitPingPong(composer.multisampling);
     composer.setSize(undefined, undefined, false);
+  }
+
+  // Only targets that geometry is rasterized into need MSAA. The composer gives its ping-pong
+  // buffer the beauty buffer's samples (at 720p two more 4x colour and depth buffers, about 42 MB;
+  // 95 MB at 1080p), but fullscreen passes write every sample of a pixel alike, so they resolve to
+  // the same pixels without it. The buffers alternate per swapping pass: the ping-pong buffer keeps
+  // MSAA only when an extra pass that draws meshes (the water surface) lands on it.
+  function fitPingPong(ms) {
+    let inBeauty = true, geoOnPingPong = false;
+    for (const p of composer.passes) {
+      if (!p.enabled) continue;
+      if (inBeauty && extra.afterAO.includes(p)) geoOnPingPong = true;
+      if (p.needsSwap) inBeauty = !inBeauty;
+    }
+    const ob = composer.outputBuffer;
+    const want = geoOnPingPong ? ms : 0;
+    if (ob.samples !== want) {
+      ob.samples = want;
+      ob.dispose();
+    }
   }
 
   const gradeU = grade.uniforms;
@@ -532,6 +637,7 @@ export function createPost(ctx) {
     composer,
     ao,
     bloom,
+    sharpen,
     vignette,
     gradeEffect: grade,
     grade: {
@@ -562,6 +668,10 @@ export function createPost(ctx) {
     update() {
       // the sharpen pass reads linear view distance from depth (sky is left untouched)
       sharpen.uniforms.get('uCamNF').value.set(camera.near, camera.far);
+      // (and rebuilds world height from it, to leave water out of the near-field sharpen)
+      const me = camera.matrixWorld.elements, pe = camera.projectionMatrix.elements;
+      sharpen.uniforms.get('uRowY').value.set(me[1], me[5], me[9], me[13]);
+      sharpen.uniforms.get('uTanW').value.set(1 / pe[0], 1 / pe[5], Math.max(ctx.water?.level ?? -1.2, ctx.water?.pondLevel ?? -0.3));
       if (meterProfile) ctx.engine.stats.meterLog2 = +grade.meter.read(renderer).toFixed(3);
       // time-of-day grade: warm golden afternoon, neutral-cool night
       const n = ctx.sky?.nightFactor ?? 0;
@@ -574,6 +684,10 @@ export function createPost(ctx) {
       // black point: a toe toward true black by day, the old shadow lift at night
       gradeU.get('uBlackLift').value = 0.005 * n;
       gradeU.get('uToe').value = 0.0008 * (1 - n);
+      gradeU.get('uEase').value = 2.6 * (1 - n);
+      gradeU.get('uVeil').value = 0.005 * (1 - n);
+      // white point by day (night frames, lamps and neon, keep their grade)
+      gradeU.get('uWhite').value = 1 - n;
       // daytime: only the sun disc and true hot spots bloom (no halos on sunlit clear-coat)
       // low golden sun: higher threshold and less spread, so the disc doesn't wash a third of the frame
       bloom.intensity = (0.28 - golden * 0.04) * (1 - n) + n;
@@ -582,8 +696,9 @@ export function createPost(ctx) {
       // the sun in frame: its glare blooms into a soft blaze (not a small hard disc)
       if (shaftsOn) {
         const sk = shaftU.get('uStrength').value;
-        bloom.intensity += 0.75 * sk;
-        bloom.luminanceMaterial.threshold *= 1 - 0.4 * sk;
+        // (a stronger, lower-threshold blaze lifted the sky around the sun by 20-30 levels: a veil)
+        bloom.intensity += 0.5 * sk;
+        bloom.luminanceMaterial.threshold *= 1 - 0.28 * sk;
       }
       // metering: looking into a low sun, expose for the bright sky so the skyline reads as a
       // contrasty silhouette and the sunset keeps its colour (instead of a washed haze)
