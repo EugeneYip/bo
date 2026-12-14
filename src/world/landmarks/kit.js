@@ -441,7 +441,14 @@ export class LandmarkBuilder {
    * ends: false leaves out the stepped end faces (flights between cheek walls).
    */
   flight(w, n, rise, run, mat, o = {}) {
-    const sc = this.lib.def(mat).scale || 2, NOSE = 0.035, LIP = Math.min(0.04, rise * 0.3);
+    const sc = this.lib.def(mat).scale || 2, NOSE = o.noseD ?? 0.035, LIP = Math.min(o.lip ?? 0.04, rise * 0.3);
+    // o.nose (default on): a projecting nosing with its shadowed soffit; off for flights mostly seen
+    // from afar, where the 4 cm lip is under a pixel and only sparkles. o.riser: the risers' shade.
+    // o.courses: the material's courses per texture tile; each riser and tread then sits inside one
+    // course, so no course joint runs along a step partway up (stripes and noise at a distance).
+    // o.noseD, o.lip: the nosing's projection and depth (deeper reads farther off).
+    const nose = o.nose !== false, rk = o.riser ?? 1, C = o.courses || 0;
+    const lip = nose ? LIP : 0, nz = nose ? NOSE : 0;
     const P = [], N = [], U = [], A = [];
     const _a = new THREE.Vector3(), _b = new THREE.Vector3();
     // quad a b c d (in order round the edge) facing nrm, uv and ao per corner
@@ -460,19 +467,26 @@ export class LandmarkBuilder {
     const x0 = -w / 2, x1 = w / 2, ends = o.ends !== false;
     for (let i = 0; i < n; i++) {
       const yb = i * rise, yt = (i + 1) * rise, zf = -i * run, zb = -(i + 1) * run;
-      const t = 0.93 + 0.1 * this.rand(), du = i * 0.37, dv = i * 0.61;
+      const t = 0.93 + 0.1 * this.rand(), du = i * 0.37;
+      // v at the foot of the riser and at the front of the tread
+      const vr = C ? ((i * 7) % C + 0.18) / C : i * 0.61 + yb / sc;
+      const vt = C ? ((i * 7 + 3) % C + 0.15) / C : i * 0.61 + 0.5;
       const top = i === n - 1 ? 0.94 : 0.8; // the tread darkens toward the riser behind it
       // riser (in the nosing's shade at the top)
-      quad([[x0, yb, zf], [x1, yb, zf], [x1, yt - LIP, zf], [x0, yt - LIP, zf]], [0, 0, 1],
-        [[x0 / sc + du, dv + yb / sc], [x1 / sc + du, dv + yb / sc], [x1 / sc + du, dv + (yt - LIP) / sc], [x0 / sc + du, dv + (yt - LIP) / sc]],
-        [0.78 * t, 0.78 * t, 0.46 * t, 0.46 * t]);
-      // nosing: soffit, lip face, then the tread back to the next riser
-      quad([[x0, yt - LIP, zf], [x1, yt - LIP, zf], [x1, yt - LIP, zf + NOSE], [x0, yt - LIP, zf + NOSE]], [0, -1, 0],
-        [[x0 / sc + du, dv], [x1 / sc + du, dv], [x1 / sc + du, dv + NOSE / sc], [x0 / sc + du, dv + NOSE / sc]], [0.4 * t, 0.4 * t, 0.4 * t, 0.4 * t]);
-      quad([[x0, yt - LIP, zf + NOSE], [x1, yt - LIP, zf + NOSE], [x1, yt, zf + NOSE], [x0, yt, zf + NOSE]], [0, 0, 1],
-        [[x0 / sc + du, dv + 0.3], [x1 / sc + du, dv + 0.3], [x1 / sc + du, dv + 0.3 + LIP / sc], [x0 / sc + du, dv + 0.3 + LIP / sc]], [0.9 * t, 0.9 * t, 1.0 * t, 1.0 * t]);
-      quad([[x0, yt, zf + NOSE], [x1, yt, zf + NOSE], [x1, yt, zb], [x0, yt, zb]], [0, 1, 0],
-        [[x0 / sc + du + 0.5, dv + 0.5], [x1 / sc + du + 0.5, dv + 0.5], [x1 / sc + du + 0.5, dv + 0.5 + (run + NOSE) / sc], [x0 / sc + du + 0.5, dv + 0.5 + (run + NOSE) / sc]],
+      const rh = (yt - lip - yb) / sc;
+      quad([[x0, yb, zf], [x1, yb, zf], [x1, yt - lip, zf], [x0, yt - lip, zf]], [0, 0, 1],
+        [[x0 / sc + du, vr], [x1 / sc + du, vr], [x1 / sc + du, vr + rh], [x0 / sc + du, vr + rh]],
+        [0.78 * t * rk, 0.78 * t * rk, 0.46 * t * rk, 0.46 * t * rk]);
+      if (nose) {
+        // nosing: soffit and lip face
+        quad([[x0, yt - lip, zf], [x1, yt - lip, zf], [x1, yt - lip, zf + nz], [x0, yt - lip, zf + nz]], [0, -1, 0],
+          [[x0 / sc + du, vr + rh], [x1 / sc + du, vr + rh], [x1 / sc + du, vr + rh + nz / sc], [x0 / sc + du, vr + rh + nz / sc]], [0.4 * t * rk, 0.4 * t * rk, 0.4 * t * rk, 0.4 * t * rk]);
+        quad([[x0, yt - lip, zf + nz], [x1, yt - lip, zf + nz], [x1, yt, zf + nz], [x0, yt, zf + nz]], [0, 0, 1],
+          [[x0 / sc + du, vt - lip / sc], [x1 / sc + du, vt - lip / sc], [x1 / sc + du, vt], [x0 / sc + du, vt]], [0.9 * t, 0.9 * t, 1.0 * t, 1.0 * t]);
+      }
+      // the tread back to the next riser
+      quad([[x0, yt, zf + nz], [x1, yt, zf + nz], [x1, yt, zb], [x0, yt, zb]], [0, 1, 0],
+        [[x0 / sc + du + 0.5, vt], [x1 / sc + du + 0.5, vt], [x1 / sc + du + 0.5, vt + (run + nz) / sc], [x0 / sc + du + 0.5, vt + (run + nz) / sc]],
         [1.0 * t, 1.0 * t, top * t, top * t]);
       if (ends) {
         for (const [x, s] of [[x0, -1], [x1, 1]]) {
