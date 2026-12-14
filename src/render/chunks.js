@@ -106,10 +106,11 @@ const FOG_FRAGMENT = /* glsl */ `
 				float fogAf = smoothstep( 1500.0, 6000.0, fogAd );
 				vec3 fogAc = mix( fogCol * mix( vec3( 1.0 ), vec3( 0.8, 0.92, 1.16 ), wfbFogAerial.w ), fogCol * vec3( 1.1, 1.12, 1.12 ), fogAf );
 				// the haze is lit: brighter and warmer on the sun's side, cooler and deeper away from it,
-				// and paler again where the long sight lines graze the horizon
+				// and paler again where the long sight lines graze the horizon (the sky's horizon haze and
+				// the dome below it take the same far limit from altitude, skyShader.js)
 				float fogAs = dot( normalize( fogRd.xz + 1e-5 ), normalize( wfbFogSunDir.xz + 1e-5 ) );
-				fogAc *= 1.0 + 0.14 * fogAs * ( 0.4 + 0.6 * fogAf );
-				fogAc += wfbFogSunColor * ( 0.3 * pow( fogAs * 0.5 + 0.5, 3.0 ) * fogAf );
+				fogAc *= 1.0 + 0.2 * fogAs * ( 0.4 + 0.6 * fogAf );
+				fogAc += wfbFogSunColor * ( 0.45 * pow( fogAs * 0.5 + 0.5, 3.0 ) * fogAf );
 				fogAc *= 1.0 + 0.16 * fogAf * ( 1.0 - smoothstep( 0.03, 0.22, - fogRd.y ) );
 				fogFactor = mix( fogFactor, fogAh, fogAk );
 				fogCol = mix( fogCol, fogAc, fogAk );

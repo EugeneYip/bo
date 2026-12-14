@@ -691,6 +691,20 @@ void main() {
 
 	// horizon haze matches the scene fog so distant geometry dissolves seamlessly
 	vec3 fogC = horizonFog(dir);
+	#if !defined(ENV_MODE) && !defined(REFL_MODE)
+	// seen from altitude the haze at the horizon (and the dome below it, past the world's edge) is
+	// the far limit of the scene fog's aerial perspective (chunks.js): paler, lit toward the sun,
+	// cooler away from it, brightest in a band along the horizon
+	{
+		float akS = smoothstep(60.0, 300.0, cameraPosition.y);
+		if (akS > 0.0) {
+			float asn = dot(normalize(dir.xz + 1e-5), normalize(uSunDir.xz + 1e-5));
+			vec3 fa = fogC * vec3(1.1, 1.12, 1.12) * (1.0 + 0.2 * asn) + uHorizonSun * (0.45 * pow(asn * 0.5 + 0.5, 3.0));
+			fa *= 1.0 + 0.16 * (1.0 - smoothstep(0.03, 0.22, -dir.y));
+			fogC = mix(fogC, fa, akS);
+		}
+	}
+	#endif
 	float haze = exp(-max(dir.y, 0.0) / max(uHazeHeight, 1e-3));
 	col = mix(col, fogC, haze * 0.85);
 

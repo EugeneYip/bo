@@ -522,8 +522,8 @@ void main() {
 			float af = smoothstep(1500.0, 6000.0, dist);
 			vec3 ac = mix(fc * mix(vec3(1.0), vec3(0.8, 0.92, 1.16), wfbFogAerial.w), fc * vec3(1.1, 1.12, 1.12), af);
 			float asn = dot(normalize(rd.xz + 1e-5), normalize(wfbFogSunDir.xz + 1e-5));
-			ac *= 1.0 + 0.14 * asn * (0.4 + 0.6 * af);
-			ac += wfbFogSunColor * (0.3 * pow(asn * 0.5 + 0.5, 3.0) * af);
+			ac *= 1.0 + 0.2 * asn * (0.4 + 0.6 * af);
+			ac += wfbFogSunColor * (0.45 * pow(asn * 0.5 + 0.5, 3.0) * af);
 			ac *= 1.0 + 0.16 * af * (1.0 - smoothstep(0.03, 0.22, -rd.y));
 			ff = mix(ff, ah * (wfbFogParams.w > 0.0 ? wfbFogParams.w : 1.0) * (1.0 - 0.75 * F * ssrA), ak);
 			fc = mix(fc, ac, ak);
