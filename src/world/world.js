@@ -99,8 +99,9 @@ export async function buildWorld(ctx, onProgress = () => {}) {
   const streetInfo = buildStreets(g, { blocks }, bat, { districtAt, mats, quality: q });
   onProgress(0.35);
   await tick();
-  const bridgeInfo = buildBridges(g, bat);
-  const groundInfo = buildGround({ bat, blocks, parks: PARKS, water: WATER, raisedAt, quality: q, ramps: RAMPS, decks: bridgeInfo.decks });
+  const bridgeInfo = buildBridges(g, bat, { isWater });
+  const siteRects = [...LANDMARKS, ...sites].map(footprintRect);
+  const groundInfo = buildGround({ bat, blocks, parks: PARKS, water: WATER, raisedAt, quality: q, ramps: RAMPS, decks: bridgeInfo.decks, sites: siteRects });
   // band streets in large chunks of their own (seen from far off: always drawn, frustum-culled); its tree
   // masses in chunks drawn out to TREE_MASS_RANGE from the camera (past that the haze has them)
   const obat = new Batcher(3000), tbat = new Batcher(TREE_MASS_CHUNK);
@@ -115,7 +116,7 @@ export async function buildWorld(ctx, onProgress = () => {}) {
   await tick();
 
   // --- classification raster (0.5 m) for groundHeight / isWalkable / surfaceAt ---
-  const raster = buildRaster(g, bat, lots, [...LANDMARKS, ...sites].map(footprintRect));
+  const raster = buildRaster(g, bat, lots, siteRects);
   for (const R of groundInfo.ramps) {
     const P = (o, u) => ({ x: R.bank.x + R.d.x * u + R.nrm.x * o, z: R.bank.z + R.d.z * u + R.nrm.z * o });
     raster.orPoly([P(-R.w / 2, 0), P(R.w / 2, 0), P(R.w / 2, R.len), P(-R.w / 2, R.len)], F_BRIDGE);
@@ -137,10 +138,13 @@ export async function buildWorld(ctx, onProgress = () => {}) {
   }
   if (ci.length) bodies.push(addStaticTrimesh(ctx.physics, new Float32Array(cp), new Uint32Array(ci)));
   if (bridgeInfo.collider.idx.length) bodies.push(addStaticTrimesh(ctx.physics, bridgeInfo.collider.pos, bridgeInfo.collider.idx));
+  // campus railings: one flat panel per bay between the piers (ground.js campusFence)
+  const fence = groundInfo.colliders.fence;
+  if (fence && fence.idx.length) bodies.push(addStaticTrimesh(ctx.physics, new Float32Array(fence.pos), new Uint32Array(fence.idx)));
   bodies.push(addStaticBox(ctx.physics, { x: (INNER.minX + INNER.maxX) / 2, y: BED_Y - 0.5, z: (INNER.minZ + INNER.maxZ) / 2 }, { x: (INNER.maxX - INNER.minX) / 2, y: 0.5, z: (INNER.maxZ - INNER.minZ) / 2 }));
   // shallow pond basins: a floor at the visible bed (the box sits under the surrounding ground)
   for (const pb of groundInfo.pondBeds) bodies.push(addStaticBox(ctx.physics, { x: pb.x, y: POND_BED_Y - 0.5, z: pb.z }, { x: pb.hx, y: 0.5, z: pb.hz }));
-  const colliderTris = ci.length / 3 + base.idx.length / 3 + bridgeInfo.collider.idx.length / 3;
+  const colliderTris = ci.length / 3 + base.idx.length / 3 + bridgeInfo.collider.idx.length / 3 + (fence ? fence.idx.length / 3 : 0);
   onProgress(0.8);
   await tick();
 
