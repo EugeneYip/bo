@@ -228,10 +228,9 @@ export function buildTrack(ctx, L, M, B) {
     const Lh = 1.2, w0 = 0.13, w1 = 0.1, h = 0.19;
     // trapezoid concrete monoblock (local: x across the track, z along, y up; top at y = 0): pale
     // concrete (the texture is a dark warm grey: lifted and cooled to a light grey), well above the
-    // ballast's tone so the sleepers read against it (the top a step less bright than it was: a
-    // near-white top read as a flat card lying on the stone); the faces down into the ballast darker,
-    // dust and shade, so the sleeper reads as a block with a thickness
-    g.color([1.22, 1.28, 1.56]);
+    // ballast's tone so the sleepers read against it; the faces down into the ballast darker, dust
+    // and shade, so the sleeper reads as a block with a thickness
+    g.color([1.45, 1.55, 1.95]);
     const top = [[-Lh, 0, -w1], [Lh, 0, -w1], [Lh, 0, w1], [-Lh, 0, w1]];
     const bot = [[-Lh, -h, -w0], [Lh, -h, -w0], [Lh, -h, w0], [-Lh, -h, w0]];
     g.quad(top[3], top[2], top[1], top[0], [[0, 0], [2.4, 0], [2.4, 0.2], [0, 0.2]]);
@@ -420,10 +419,10 @@ export function buildTrack(ctx, L, M, B) {
   if (bedMode) {
     // each crib in three tones: cleaner stone outside the rails, rust-brown under the rail seats
     // (brake and wheel dust), a darker oily four-foot between the rails
-    // (toned close to the stone's own grey: stronger tints read as rust-red blotches and a pale
-    // beige strip down the six-foot)
-    const cribO = col(0.72, 0.7, 0.66), rustC = col(0.65, 0.6, 0.54), oilC = col(0.6, 0.58, 0.55);
-    const shC = col(0.74, 0.73, 0.71), sixC = col(0.66, 0.65, 0.62);
+    // (warm, varied rust staining between the sleepers, so they stand out pale against it; the
+    // six-foot a plain mid grey: a light one read as a pale beige strip between the tracks)
+    const cribO = col(0.74, 0.7, 0.64), rustC = col(0.62, 0.49, 0.38), oilC = col(0.54, 0.51, 0.47);
+    const shC = col(0.74, 0.72, 0.69), sixC = col(0.66, 0.65, 0.62);
     const RS0 = RAIL_C - 0.2, RS1 = RAIL_C + 0.2;
     // the sleepers sit in the stone: cribs 5 cm under their tops (their dark sides show), the ballast
     // heaped over their ends (no bare end faces) and falling to a toe that dips under layout's bed (a

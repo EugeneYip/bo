@@ -294,7 +294,7 @@ float tV( vec2 p ) {
   // fresher and older stone; the vertex colour darkens the cribs (fines, rust) a little
   //   It is broken up at every scale so it never reads as one repeating texture: a second sample of
   // the stone, turned and rescaled, blended in by a slow noise (no visible tile); fresher grey and
-  // older, warmer stretches tens of metres long; metre-scale mottling; sparse weed tufts
+  // older, slightly warmer stretches tens of metres long; metre-scale mottling; sparse weed tufts
   patch(ballast, 'tballast', (sh) => {
     sh.fragmentShader = sh.fragmentShader
       .replace('#include <common>', `#include <common>\n${HASH}`)
@@ -310,9 +310,10 @@ float tV( vec2 p ) {
     c = mix( c, vec3( 1.0 ), far );
     float n = tV( vTWorld.xz * 0.35 ) * 0.6 + tV( vTWorld.xz * 1.7 ) * 0.4 * ( 1.0 - far );
     float m1 = tV( vTWorld.xz * 0.07 + 1.3 ), m2 = tV( vTWorld.xz * 0.21 + 7.3 );
-    // (older stone only a shade warmer than fresh: a browner one read as rust-red blotches)
-    vec3 base = mix( vec3( 0.48, 0.455, 0.42 ), vec3( 0.54, 0.53, 0.51 ), smoothstep( 0.2, 0.8, m1 ) );
-    diffuseColor.rgb = c * base * ( 0.88 + 0.24 * n ) * ( 0.88 + 0.24 * m2 );
+    // (the tens-of-metres stretches only a shade warmer than fresh stone: browner, they read as big
+    // rust-red blotches; the metre-scale mottling keeps its full range)
+    vec3 base = mix( vec3( 0.48, 0.45, 0.41 ), vec3( 0.54, 0.53, 0.51 ), smoothstep( 0.2, 0.8, m1 ) );
+    diffuseColor.rgb = c * base * ( 0.88 + 0.24 * n ) * ( 0.78 + 0.44 * m2 );
     // weed tufts: a few, in patches, gone before they are under a few pixels (at range they read as
     // a dark speckle)
     float wd = smoothstep( 0.76, 0.82, tV( vTWorld.xz * 2.3 + 11.0 ) ) * smoothstep( 0.55, 0.8, tV( vTWorld.xz * 0.09 + 5.0 ) ) * ( 1.0 - smoothstep( 0.0, 0.5, far ) );
@@ -331,7 +332,7 @@ float tV( vec2 p ) {
     float us = min( abs( vMapUv.x - 0.48 ), abs( vMapUv.x - 1.92 ) );
     float rust = ( 1.0 - smoothstep( 0.08, 0.3, us ) ) * ( 0.45 + 0.55 * tV( vTWorld.xz * 11.0 ) );
     vec3 cs = diffuseColor.rgb * ( 0.88 + 0.2 * tV( vTWorld.xz * 4.0 + 1.7 ) );
-    cs = mix( cs, cs * vec3( 0.84, 0.7, 0.58 ), 0.45 * rust );
+    cs = mix( cs, cs * vec3( 0.8, 0.62, 0.47 ), 0.6 * rust );
     diffuseColor.rgb = mix( diffuseColor.rgb, cs, conc * ( 1.0 - 0.6 * smoothstep( 0.03, 0.12, mpp ) ) );
     diffuseColor.rgb = mix( diffuseColor.rgb, vec3( 0.27, 0.25, 0.22 ), smoothstep( 0.3, 0.9, mpp ) * step( 0.25, diffuseColor.g ) );
   }`);
