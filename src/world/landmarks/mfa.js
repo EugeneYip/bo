@@ -314,7 +314,9 @@ function pavilion(b, gran) {
       b.tube(pts, 0.13, gran, { segments: 16, radial: 5 });
     }
   });
-  b.aoStrip(PW - 1.4, 1.6, { y: pY + PH - 0.6, z: ZF + 2.42, k: 0.35 });
+  // shade under each raking cornice, kept inside the tympanum (a level strip would stand out past
+  // the slopes against the sky)
+  for (const s of [-1, 1]) b.aoStrip(rl - 2.4, 1.0, { x: (s * PW) / 4, y: pY + 1.62, z: ZF + 2.42, rz: -s * ang, k: 0.35 });
   // urns on dies over the flanking piers, either side of the pediment
   for (const s of [-1, 1]) {
     const ux = s * (X - 1.6), uz = ZF + 1.0;
