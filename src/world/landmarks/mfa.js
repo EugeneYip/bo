@@ -93,8 +93,10 @@ function wings(b, gran) {
   }
   // continuous cornice (bed mould, corona, cymatium) and attic coping round the whole block
   b.ring(X * 2, ZF - ZB, [[0, 0], [0.2, 0.15], [0.35, 0.3], [0.5, 0.42], [1.0, 0.5], [1.0, 0.92], [1.12, 1.02], [1.12, 1.12], [0.2, 1.2]], gran, { y: H - 1.4, z: (ZF + ZB) / 2 });
-  // attic coping: chamfered lip and a weathered wash falling outward (no knife edge against the sky)
-  b.ring(X * 2, ZF - ZB, [[0, 0], [0, 1.02], [0.1, 1.09], [0.16, 1.15], [0.16, 1.21], [0.08, 1.27], [-0.3, 1.32]], gran, { y: H - 0.25, z: (ZF + ZB) / 2, caps: 'none' });
+  // attic coping: a 45-degree weathered splay (lit by the sky like the wall: an undercut lip read
+  // from the street as a dark band along the skyline), a short face so the edge is never a knife
+  // edge, and the wash falling outward on top (unseen from below)
+  b.ring(X * 2, ZF - ZB, [[0, 0], [0, 1.1], [0.14, 1.24], [0.14, 1.3], [-0.3, 1.34]], gran, { y: H - 0.25, z: (ZF + ZB) / 2, caps: 'none' });
   // dentil course under the corona on the avenue front
   b.inTier('near', () => {
     for (const s of [-1, 1]) {
@@ -214,17 +216,23 @@ function pavilion(b, gran) {
   b.solid(X * 2, H, ZW - ZB, { y0: 0, z: (ZW + ZB) / 2 });
   // the block's cornice where it stands clear of the wings (sides and back)
   b.ring(X * 2 - 0.8, ZW - 0.6 - ZB, [[0, 0], [0.25, 0.2], [0.55, 0.55], [0.55, 0.85], [0.1, 0.95]], gran, { y: HW - 0.95, z: (ZW - 0.6 + ZB) / 2 });
-  // flanking piers of the pavilion front (solid granite, slightly proud) with framed niches
+  // flanking piers of the pavilion front (solid granite, slightly proud): a real niche cut 0.6 m
+  // into each, its vase standing inside, and a sunk panel over it (the old niche was a dark pane
+  // and an occlusion decal on the face itself, which fought it for depth: a dithered ladder)
   for (const s of [-1, 1]) {
-    b.box(3.6, eY, 5.2, gran, { x: s * (X - 1.8), y0: 0, z: ZW - 0.6 + 2.6 });
+    const NT = 0.6;
+    b.box(3.6, eY, 5.2 - NT, gran, { x: s * (X - 1.8), y0: 0, z: ZW - 0.6 + (5.2 - NT) / 2 });
     b.solid(3.6, eY, 5.2, { x: s * (X - 1.8), y0: 0, z: ZW - 0.6 + 2.6 });
     b.at({ x: s * (X - 1.8), z: ZW + 4.6 }, () => {
       const niche = { x: 0, y: 6.0, w: 1.7, h: 4.6, arch: true };
-      b.pane(openingPath(niche, true), 'mfa_niche', { z: -0.01, tier: 'mid' });
-      b.aoShape('band', 1.7, 4.6, { y: 6.0 + 2.3, z: 0.0, k: 0.5 });
-      // a vase on a bracket in the niche (the niche reads as a recess, not a painted arch)
-      b.box(1.1, 0.22, 0.55, gran, { y0: 6.0, z: 0.26 });
-      b.lathe([[0, 0], [0.24, 0], [0.24, 0.1], [0.14, 0.18], [0.12, 0.3], [0.3, 0.6], [0.36, 0.95], [0.3, 1.12], [0.32, 1.2], [0, 1.22]], gran, { y: 6.22, z: 0.28, seg: 16 });
+      const panel = { x: 0, y: 12.2, w: 2.0, h: 4.6 };
+      b.wall(3.6, eY, NT, [niche, panel], gran);
+      b.pane(openingPath(niche, true), 'mfa_niche', { z: -NT + 0.05, tier: 'mid' });
+      b.aoShape('band', 1.7, 4.6, { y: 6.0 + 2.3, z: -NT + 0.07, k: 0.5 });
+      b.aoStrip(1.7, 1.4, { y: 10.6, z: -NT + 0.08, k: 0.5 });
+      // a vase on a low plinth inside the niche
+      b.box(1.0, 0.2, 0.45, gran, { y0: 6.0, z: -0.3 });
+      b.lathe([[0, 0], [0.24, 0], [0.24, 0.1], [0.14, 0.18], [0.12, 0.3], [0.3, 0.6], [0.36, 0.95], [0.3, 1.12], [0.32, 1.2], [0, 1.22]], gran, { y: 6.2, z: -0.26, seg: 16 });
       const ring = new THREE.Shape();
       ring.absarc(0, 6.0 + 4.6 - 0.85, 1.1, 0, Math.PI, false);
       ring.lineTo(-0.85, 6.0 + 4.6 - 0.85);
@@ -233,12 +241,11 @@ function pavilion(b, gran) {
       b.extrude(ring, 0.14, gran, { z: 0.14, tier: 'mid' });
       for (const sd of [-1, 1]) b.box(0.25, 3.75, 0.14, gran, { x: sd * 0.975, y0: 6.0, z: 0.07, tier: 'mid' });
       b.box(2.3, 0.2, 0.3, gran, { y0: 5.8, z: 0.15, tier: 'mid' });
-      b.aoStrip(1.7, 1.4, { y: 10.6, z: 0.01, k: 0.5 });
-      // a sunk panel in a moulded frame over the niche, under the entablature
-      b.box(2.0, 4.6, 0.12, gran, { y0: 12.2, z: -0.06, tint: 0xd8d6d0 });
+      // the panel's field 0.1 m back from the face, in a moulded frame
+      b.box(2.0, 4.6, NT - 0.1, gran, { y0: 12.2, z: -0.1 - (NT - 0.1) / 2, tint: 0xd8d6d0 });
       for (const sd of [-1, 1]) b.box(0.22, 4.8, 0.16, gran, { x: sd * 1.11, y0: 12.1, z: 0.08, tier: 'mid' });
       for (const yy of [12.0, 16.8]) b.box(2.44, 0.22, 0.16, gran, { y0: yy, z: 0.08, tier: 'mid' });
-      b.aoShape('band', 2.0, 4.6, { y: 14.5, z: 0.005, k: 0.35 });
+      b.aoStrip(2.0, 1.0, { y: 16.8, z: -0.08, k: 0.4 });
     });
   }
   // podium and steps

@@ -9,9 +9,7 @@ const V = (x, y, z) => new THREE.Vector3(x, y, z);
 
 export function lampMaterials(L) {
   L.define('lm_lampGlass', { color: 0x7d807c, rough: 0.1, metal: 0.35, envBoost: 1.1, emissive: 0xffcf8a, emIntensity: 2.8, emDay: 0, macro: 0 });
-  // (no cast shadow: a 7 cm shaft is under a shadow-map texel and its shadow lands as a dithered
-  // ladder on the nearest wall)
-  L.define('lm_lampIron', { color: 0x1b1c1d, metal: 0.6, rough: 0.42, macro: 0.05, castShadow: false });
+  L.define('lm_lampIron', { color: 0x1b1c1d, metal: 0.6, rough: 0.42, macro: 0.05 });
 }
 
 /** Lantern post standing at (x, y, z); o.h = post height to the lantern cup (default 3.4). */
