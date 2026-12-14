@@ -225,6 +225,18 @@ function pavilion(b, lime) {
     b.wall(PX * 2, hU, 0.6, holes, lime);
     for (const hl of holes) sashWindow(b, hl, openingPath, { recess: 0.42, cols: 3, rows: 3, frame: 'neu_frame', fw: 0.07, aoTop: 0.5 });
     b.inTier('mid', () => {
+      // cast bronze spandrels at the two floor lines inside each slot: a framed panel with a raised
+      // fielded centre and a sunk lozenge, set just proud of the glazing, a shadow line under it
+      for (const hl of holes) {
+        for (const k of [1, 2]) {
+          const y = hl.y + (hl.h * k) / 3 - 0.45, w = hl.w - 0.08;
+          b.box(w, 0.9, 0.08, 'neu_bronze', { x: hl.x, y0: y, z: -0.34 });
+          b.box(w, 0.07, 0.12, 'neu_frame', { x: hl.x, y0: y, z: -0.32 });
+          b.box(w, 0.07, 0.12, 'neu_frame', { x: hl.x, y0: y + 0.83, z: -0.32 });
+          b.box(w - 0.5, 0.5, 0.06, 'neu_bronze', { x: hl.x, y0: y + 0.2, z: -0.28, tint: 0xb8a890 });
+          b.box(0.32, 0.32, 0.04, 'neu_frame', { x: hl.x, y: y + 0.45, z: -0.24, rz: Math.PI / 4 });
+        }
+      }
       for (const x of [-6.3, -2.1, 2.1, 6.3]) {
         b.box(0.55, hU - 4.9, 0.3, lime, { x, y0: 0.7, z: 0.15 });
         // moulded base and a block capital with a necking: the fins read as stripped pilasters

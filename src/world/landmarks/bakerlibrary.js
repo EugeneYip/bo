@@ -86,18 +86,20 @@ function centre(b, brick, white) {
   b.at({ y: CH, z: zc }, () => tower(b, brick, white));
 }
 
-/** Square white stage (louvred arched openings in reveals, corner pilasters, cornice, balustrade,
- * urns), open octagonal belfry of columns round a louvred core, copper bell dome, ball and vane. */
+/** A tall brick shaft out of the roof, the square white stage (louvred arched openings in reveals,
+ * corner pilasters, cornice, balustrade, urns), the open octagonal belfry of columns round a louvred
+ * core, the copper bell dome, then a small octagonal lantern with its own dome, ball and vane: four
+ * stepped stages, the trim toned (shaded soffits, weathered paint low down). */
 function tower(b, brick, white) {
   const BS = 6.4;
-  b.box(BS + 0.4, 3.4, BS + 0.4, brick, { y0: 0 });
-  b.ring(BS + 0.4, BS + 0.4, [[0, 0], [0.18, 0.12], [0.18, 0.4], [0, 0.5]], white, { y: 3.0 });
-  const BY = 3.5, BH = 5.2;
+  b.box(BS + 0.4, 4.8, BS + 0.4, brick, { y0: 0 });
+  b.ring(BS + 0.4, BS + 0.4, [[0, 0], [0.18, 0.12], [0.18, 0.4], [0, 0.5]], white, { y: 4.4, tint: 0xe9e6de });
+  const BY = 4.9, BH = 6.2;
   b.box(BS - 1.0, BH, BS - 1.0, 'bk_void', { y0: BY });
   for (let k = 0; k < 4; k++) {
     b.at({ ry: (k * Math.PI) / 2 }, () => {
       b.at({ y: BY, z: BS / 2 }, () => {
-        const hl = { x: 0, y: 0.7, w: 2.0, h: 3.8, arch: true };
+        const hl = { x: 0, y: 0.8, w: 2.0, h: 4.5, arch: true };
         b.wall(BS, BH, 0.5, [hl], white);
         b.inTier('mid', () => {
           for (let y = hl.y + 0.3; y < hl.y + hl.h - 1.0; y += 0.34) b.box(hl.w, 0.05, 0.34, 'bk_louvre', { y, z: -0.3, rx: 0.7 });
@@ -109,15 +111,16 @@ function tower(b, brick, white) {
           b.extrude(ring, 0.12, white, { y: hl.y + hl.h - r, z: 0.12 });
           b.box(0.34, 0.5, 0.2, white, { y0: hl.y + hl.h - 0.05, z: 0.1 });
           for (const sx of [-1, 1]) {
-            b.box(0.55, BH - 0.3, 0.24, white, { x: sx * (BS / 2 - 0.28), y0: 0, z: 0.12 });
-            b.box(0.72, 0.28, 0.36, white, { x: sx * (BS / 2 - 0.28), y0: BH - 0.58, z: 0.17 });
+            b.box(0.55, BH - 0.3, 0.24, white, { x: sx * (BS / 2 - 0.28), y0: 0, z: 0.12, tint: 0xf3f1ec });
+            b.box(0.72, 0.28, 0.36, white, { x: sx * (BS / 2 - 0.28), y0: BH - 0.58, z: 0.17, tint: 0xe4e1d9 });
           }
         });
         b.aoStrip(hl.w, 1.3, { y: hl.y + hl.h, z: -0.48, k: 0.6 });
+        b.aoStrip(BS - 0.2, 0.9, { y: BH - 0.3, z: 0.26, k: 0.45 }); // the cornice's shadow on the stage
       });
     });
   }
-  b.ring(BS, BS, [[0, 0], [0.25, 0.2], [0.42, 0.5], [0.42, 0.6], [0, 0.64]], white, { y: BY + BH - 0.3 });
+  b.ring(BS, BS, [[0, 0], [0.25, 0.2], [0.42, 0.5], [0.42, 0.6], [0, 0.64]], white, { y: BY + BH - 0.3, tint: 0xe6e3db });
   const TY = BY + BH + 0.34;
   for (let k = 0; k < 4; k++) b.at({ ry: (k * Math.PI) / 2 }, () => b.balustrade(BS - 1.4, 0.9, white, { y0: TY, z: BS / 2 - 0.35, tier: 'mid' }));
   for (const sx of [-1, 1]) {
@@ -127,7 +130,7 @@ function tower(b, brick, white) {
     }
   }
   // open octagonal belfry
-  const OY = TY + 0.2, OH = 3.8, OR = 2.4;
+  const OY = TY + 0.2, OH = 4.6, OR = 2.4;
   b.cyl(OR + 0.3, 0.3, white, { y0: OY - 0.1, seg: 8 });
   b.cyl(OR - 0.75, OH, 'bk_void', { y0: OY + 0.2, seg: 8 });
   b.inTier('mid', () => {
@@ -140,14 +143,26 @@ function tower(b, brick, white) {
       });
     }
   });
-  b.cyl(OR + 0.35, 0.55, white, { y0: OY + OH - 0.1, seg: 8 });
+  b.cyl(OR + 0.35, 0.55, white, { y0: OY + OH - 0.1, seg: 8, tint: 0xe3e0d8 });
   b.cyl(OR + 0.48, 0.16, white, { y0: OY + OH + 0.45, seg: 8 });
   // copper bell dome, lantern knop, ball and vane
   const DY0 = OY + OH + 0.61;
   b.lathe([[OR + 0.2, DY0], [OR + 0.05, DY0 + 0.5], [OR - 0.4, DY0 + 1.4], [1.0, DY0 + 2.2], [0.4, DY0 + 2.7], [0.16, DY0 + 2.95]], 'copper', { seg: 24 });
-  b.lathe([[0.22, DY0 + 2.9], [0.3, DY0 + 3.1], [0.14, DY0 + 3.4]], white, { seg: 10 });
-  b.sphere(0.28, 'gold', { y: DY0 + 3.6, seg: 10, rings: 6 });
-  vane(b, DY0 + 3.8, 1.1);
+  // the lantern: a ring on the dome's crown, eight slim columns round a dark core, cornice, a small
+  // copper dome
+  const LY = DY0 + 2.75, LH = 1.9, LR = 0.62;
+  b.cyl(LR + 0.2, 0.22, white, { y0: LY, seg: 8 });
+  b.cyl(LR - 0.22, LH, 'bk_void', { y0: LY + 0.2, seg: 8 });
+  b.inTier('mid', () => {
+    for (let i = 0; i < 8; i++) {
+      const a = (i / 8) * Math.PI * 2;
+      b.cyl(0.07, LH - 0.1, white, { x: Math.sin(a) * LR, y0: LY + 0.22, z: Math.cos(a) * LR, seg: 6 });
+    }
+  });
+  b.cyl(LR + 0.22, 0.3, white, { y0: LY + LH + 0.1, seg: 8, tint: 0xe3e0d8 });
+  b.lathe([[LR + 0.1, LY + LH + 0.4], [LR - 0.1, LY + LH + 0.75], [0.25, LY + LH + 1.1], [0.08, LY + LH + 1.3]], 'copper', { seg: 16 });
+  b.sphere(0.2, 'gold', { y: LY + LH + 1.45, seg: 10, rings: 6 });
+  vane(b, LY + LH + 1.6, 1.0);
 }
 
 function wing(b, brick, white, s) {
