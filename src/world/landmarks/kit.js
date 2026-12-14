@@ -340,11 +340,19 @@ export class LandmarkBuilder {
           this.aoStrip(hl.w + 0.1, Math.min(1.4, hl.h * 0.45), { x: hl.x, y: top, z: -recess + 0.03, k: o.aoTop });
         }
         if (!o.xf && o.blinds !== false && winMat !== 'door' && this.rand() < (o.blindRatio ?? 0.55)) {
-          // roller shade drawn part-way down behind the glass: per-window variation
-          const top = hl.arch === true ? hl.y + hl.h - hl.w / 2 : hl.arch === 'seg' ? hl.y + hl.h - hl.w * 0.15 : hl.y + hl.h;
-          const bh = (top - hl.y) * (0.12 + this.rand() * 0.6);
-          const tint = BLIND_TINTS[Math.floor(this.rand() * BLIND_TINTS.length)];
-          this.box(hl.w - 0.08, bh, 0.01, 'blind', { x: hl.x, y0: top - bh, z: -recess + 0.035, tier: 'near', tint, ao: false });
+          // furnishing behind the glass in about 4 windows in 10: a roller shade, a venetian blind or
+          // a Roman shade part-way down, or curtains drawn to the sides (blindAtlas), each in its own
+          // colour (the same two draws as ever, so the lit windows stay where they were)
+          const fa = this.rand(), fb = this.rand();
+          if (fa < 0.73) {
+            const top = hl.arch === true ? hl.y + hl.h - hl.w / 2 : hl.arch === 'seg' ? hl.y + hl.h - hl.w * 0.15 : hl.y + hl.h;
+            const kind = fb < 0.32 ? 0 : fb < 0.58 ? 1 : fb < 0.8 ? 2 : 3;
+            const full = top - hl.y;
+            const bh = kind === 2 ? full : full * (0.15 + (fa / 0.73) * 0.55);
+            const tint = BLIND_TINTS[Math.floor(((fb * 7.31) % 1) * BLIND_TINTS.length)];
+            const u0 = kind / 4 + 0.006, u1 = (kind + 1) / 4 - 0.006;
+            this.quad(hl.w - 0.08, bh, 'blind', { x: hl.x, y: top - bh / 2, z: -recess + 0.03, tier: 'near', tint, ao: false, uvRect: [u0, 0, u1, kind === 2 ? 1 : Math.min(1, bh / 2)] });
+          }
         }
       }
       if (o.trim) {
@@ -855,7 +863,8 @@ export function flatGeo(verts) {
   return g;
 }
 
-const BLIND_TINTS = [0xf4eee0, 0xe6dcc6, 0xffffff, 0xd8ccb6, 0xc8b89c, 0xe9e4da];
+// behind the glass (a little darker than in the open): ivory, cream, linen, sage, dusty blue, taupe, oxblood
+const BLIND_TINTS = [0xdcd6ca, 0xd6c8ac, 0xc9c2b2, 0xa9b29a, 0x9aa6b0, 0xb0a08a, 0x9a6a5c, 0xe2ded6];
 const columnCache = new Map();
 /** Shaft radius at height fraction t: entasis (slight swell low, taper to 0.84 r at the neck). */
 function entasis(r, t) {

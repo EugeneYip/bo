@@ -245,7 +245,7 @@ export default function build(b) {
     // reveal, glazing and muntins (sash bars + inner ring + radial bars)
     b.add(new THREE.CylinderGeometry(1.0, 1.0, 0.55, 32, 1, true).rotateX(Math.PI / 2), white, { y: 1.9, z: -0.27, tint: 0xa8a49c });
     b.add(new THREE.CircleGeometry(1.0, 32), 'glassBlue', { y: 1.9, z: -0.54 });
-    b.add(new THREE.CircleGeometry(0.78, 24), 'blind', { y: 1.9, z: -0.535, tint: 0x6a6660 });
+    b.pane(new THREE.Shape().absarc(0, 0, 0.78, 0, Math.PI * 2, false), 'blind', { y: 1.9, z: -0.535, tint: 0x6a6660, uvRect: [0.05, 0.4, 0.2, 0.6], curveSegments: 24 }); // (a plain patch of the roller-shade cell)
     for (let k = 0; k < 4; k++) b.box(2.0, 0.07, 0.07, white, { y: 1.9, z: -0.5, rz: (k * Math.PI) / 4 });
     b.add(new THREE.TorusGeometry(0.42, 0.04, 4, 24), white, { y: 1.9, z: -0.5 });
     b.add(new THREE.TorusGeometry(0.96, 0.05, 4, 32), white, { y: 1.9, z: -0.5 });
