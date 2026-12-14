@@ -23,7 +23,7 @@ export default function build(b) {
   const marble = L.variant('marble', 'sh_marble', { color: 0xebe5d9, grime: 0.42, macro: 0.18, soilY: 3, flood: { color: 0xffe2b8, intensity: 1.0, y0: 0, y1: 22, top: 0.2 } });
   const gold = L.variant('goldSmooth', 'sh_gold', { flood: { color: 0xffd78f, intensity: 1.5, y0: 26, y1: 56, top: 0.7 } });
   const gild = L.define('sh_gild', { proc: 'gild', color: 0xe9ac3e, metal: 1, rough: 0.52, envBoost: 1.75, macro: 0.05, normalScale: 0.55, physical: { clearcoat: 0.6, clearcoatRoughness: 0.1 }, flood: { color: 0xffd78f, intensity: 1.5, y0: 26, y1: 56, top: 0.7 } });
-  L.define('sh_bronze', { color: 0x4a3f30, metal: 0.75, rough: 0.38, noise: 1.0, macro: 0.12, envBoost: 1.3, patina: { color: 0x5d9a83, amount: 0.75 } });
+  L.define('sh_bronze', { color: 0x4a3f30, metal: 0.75, rough: 0.38, noise: 0.35, macro: 0.12, envBoost: 1.3, patina: { color: 0x5d9a83, amount: 0.75 } });
   L.define('sh_pedestal', { color: 0xc9c4b9, rough: 0.62, noise: 0.6, macro: 0.1, grime: 0.3 });
   // loggia interior: warm bounce light off the granite floor (constant faint emissive)
   L.variant('sh_brick', 'sh_loggia', { emissive: 0x4a2c1c, emIntensity: 1, emDay: 1 });
