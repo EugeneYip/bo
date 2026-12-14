@@ -498,7 +498,9 @@ export default function build(b) {
     fg.setAttribute('color', new THREE.Float32BufferAttribute(new Float32Array(fg.attributes.position.count * 3).fill(1), 3));
     const mesh = new THREE.Mesh(fg, L.get(fm));
     mesh.position.set(fx + 0.07, aY + 10.3, DZ + 11 - SH);
-    mesh.castShadow = true;
+    // no cast shadow: in the afternoon sun the cloth's shadow fell on the white drum as a soft grey
+    // smudge beside the pole's foot (the pole, 7 cm, is under a shadow-map texel either way)
+    mesh.castShadow = false;
     b.extra.push({ object: mesh, tier: 'mid' });
     flags.push({ fg, base: Float32Array.from(fg.attributes.position.array), FW, ph: fx * 0.37 });
   }
