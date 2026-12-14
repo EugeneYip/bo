@@ -601,6 +601,18 @@ vec3 lLivery( vec3 p ) {
     seam *= 1.0 - smoothstep( 0.015, 0.05, max( fw.x, fw.y ) );
     col *= mix( 1.0, tone * ( 1.0 - 0.5 * seam ), roofW );
   }
+  {
+    // side panels below and above the windows: butt joints every 1.9 m, each panel a shade off its
+    // neighbours (one repainted, one older), and a rubbing strip along the skirt line
+    float sideW = step( 1.15, abs( p.x ) ) * ( 1.0 - lStep( p.y, 3.08 ) ) * ( 1.0 - band );
+    float pz = ( p.z + 0.4 ) / 1.9;
+    float fz = max( fwidth( p.z ), 1e-4 ), fy = max( fwidth( p.y ), 1e-4 );
+    float dz = ( 0.5 - abs( fract( pz ) - 0.5 ) ) * 1.9;
+    float seam = ( 1.0 - smoothstep( 0.004, 0.004 + 1.5 * fz, dz ) ) * ( 1.0 - smoothstep( 0.012, 0.04, fz ) );
+    float rub = ( 1.0 - smoothstep( 0.006, 0.006 + 1.5 * fy, abs( p.y - 0.62 ) ) ) * ( 1.0 - smoothstep( 0.012, 0.04, fy ) );
+    float tone = 0.965 + 0.07 * lH( vec2( floor( pz ), step( 0.0, p.x ) + 3.0 ) );
+    col *= mix( 1.0, tone * ( 1.0 - 0.45 * max( seam, rub ) ), sideW );
+  }
   col = mix( ${v3(C.skirt)}, col, lStep( p.y, 0.33 ) );
   // grime: road spray low down, streaks under the windows, dust on the roof
   float n = lN( vec2( p.z * 1.3, p.y * 6.0 ) ) * 0.5 + lN( vec2( p.z * 9.0, p.y * 0.7 ) ) * 0.5;
