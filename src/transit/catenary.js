@@ -30,12 +30,17 @@ export function curvatureAt(L, s) {
   const a = L.P(s - 2.5, 0, {}), b = L.P(s + 2.5, 0, {});
   return (a.tx * b.tz - a.tz * b.tx) / 5;
 }
-// longest span whose straight contact wire stays within ~0.2 m of the track centre either side of
-// its pulled-off registrations (sagitta span^2 / 8R <= 0.4 m), never under 8 m
+// the pantograph's working width: the contact wire may stray this far either side of the track
+// centre (registrations pulled off outward by up to this much, the chord between them bowing
+// inward by as much)
+const PANTO_TOL = 0.38;
+// longest span whose straight contact wire stays within PANTO_TOL of the track centre either side
+// of its pulled-off registrations (sagitta span^2 / 8R <= 2 PANTO_TOL): on a curve the registration
+// does the work, not extra poles (a forest of poles on a tight corner); never under 12 m
 const spanFor = (L, s, end) => {
   let k = 0;
   for (let q = s; q <= Math.min(end, s + SPAN); q += 2) k = Math.max(k, Math.abs(curvatureAt(L, q)));
-  return k > 1e-4 ? Math.max(8, Math.min(SPAN, Math.sqrt(3.2 / k))) : SPAN;
+  return k > 1e-4 ? Math.max(12, Math.min(SPAN, Math.sqrt((16 * PANTO_TOL) / k))) : SPAN;
 };
 
 /** Support stations on the street section (centre poles), avoiding crossover / crossings / shelters;
@@ -136,7 +141,7 @@ export function buildCatenary(ctx, L, M, B) {
       const nb = [stations[i - 1], stations[i + 1]].filter((q) => q && q.kind === 'pole').map((q) => Math.abs(q.s - st.s));
       const span = nb.length ? Math.max(...nb) : SPAN;
       const sag = (span * span * Math.abs(k)) / 8;
-      if (sag > 0.06) pull = -Math.sign(k) * Math.min(0.3, sag / 2);
+      if (sag > 0.06) pull = -Math.sign(k) * Math.min(PANTO_TOL, sag / 2);
     }
     for (const tr of ['A', 'B']) {
       const stg = pull ? pull : (i % 2 ? 1 : -1) * STAGGER * (tr === 'A' ? 1 : -1);
