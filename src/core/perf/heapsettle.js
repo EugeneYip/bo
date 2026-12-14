@@ -29,7 +29,7 @@ export function armHeapProbe() {
 const yieldTask = () => new Promise((r) => setTimeout(r, 0));
 
 /** @returns {Promise<{collected:boolean, ms:number, mb:number, steps:number}|null>} */
-export async function settleHeap(probe, { maxMB = 640, maxMs = 2500 } = {}) {
+export async function settleHeap(probe, { maxMB = 768, maxMs = 3000 } = {}) {
   if (!probe) return null;
   probe.target = null;
   const t0 = performance.now();

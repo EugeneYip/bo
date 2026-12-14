@@ -180,10 +180,9 @@ async function boot() {
   // the outskirts band's vertex / index arrays are freed as they reach the GPU (perf/georelease.js)
   ctx.perf.bandGeoMB = Math.round(releaseBandGeometry(ctx) / 1048576);
   const warm = params.has('warm') || (!params.has('nowarm') && !params.has('paused'));
-  // the loading's garbage is collected now, alongside the warm-up, not 40-90 s into play (perf/heapsettle.js)
-  const settle = params.has('paused') ? null : settleHeap(heapProbe);
   if (warm) ctx.perf.warmStats = await ctx.perf.warmer.run((p) => progress(0.97 + p * 0.03, 'Warming up the city'));
-  ctx.perf.heapSettle = await settle;
+  // the loading's garbage is collected now, not 40-90 s into play (perf/heapsettle.js; play only)
+  if (!params.has('paused')) ctx.perf.heapSettle = await settleHeap(heapProbe);
   // static generated textures drop their CPU pixel copies once uploaded (perf/texrelease.js)
   ctx.perf.texFreedMB = Math.round(releaseStaticTextures(ctx) / 1048576);
   // --- [/perf] ---
