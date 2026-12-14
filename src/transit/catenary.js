@@ -149,7 +149,11 @@ export function buildCatenary(ctx, L, M, B) {
     const f = frameAt(L, () => 0, s);
     const y0 = 0.02 + Math.max(0, L.rail(s) - 0.2);
     const onIsland = L.stops.some((st) => st.kind === 'island' && s > st.r0 && s < st.r1);
-    const base = onIsland ? 0.47 : y0 + 0.05;
+    // the foundation stands flush with the ground it is set in (layout corridors: the six-foot
+    // ballast between the tracks, under the car bodies' skirt line; a collar standing 0.2 m proud
+    // there showed under the nose of a passing car as a grey box between the rails)
+    const yG = L.source === 'layout' ? Math.max(L.bedY + 0.014, L.rail(s) - 0.241) : y0;
+    const base = onIsland ? 0.47 : yG + 0.035;
     const top = contactY(L, s) + SYS_H + 0.75;
     // lean: 1.5-4.5 cm off plumb at the top, its own direction per pole
     const la = rng.float(0, Math.PI * 2), lm = rng.float(0.015, 0.045);
@@ -157,10 +161,10 @@ export function buildCatenary(ctx, L, M, B) {
     const shift = (y) => { const t = Math.max(0, Math.min(1.1, (y - base) / (top - base))); return [lx * t, lz * t]; };
     const P = (y) => { const d = shift(y); return [f.x + d[0], y, f.z + d[1]]; };
     g.color(col(0.55, 0.55, 0.53)).set('aMat', [0.9, 0, 0, 2]);
-    if (!onIsland) g.cyl([f.x, base - 0.3, f.z], [f.x, base + 0.18, f.z], 0.26, 8); // concrete plinth
+    if (!onIsland) g.cyl([f.x, base - 0.3, f.z], [f.x, base, f.z], 0.3, 10); // concrete foundation collar
     g.color(paint).set('aMat', [0.5, 0.55, 0, 2]);
-    g.cyl([f.x, base + 0.18, f.z], [f.x, base + 0.24, f.z], 0.2, 10); // base flange
-    g.cyl(P(base + 0.24), P(top), [0.11, 0.075], 12, false);
+    g.cyl([f.x, base, f.z], [f.x, base + 0.06, f.z], 0.2, 10); // base flange
+    g.cyl(P(base + 0.06), P(top), [0.11, 0.075], 12, false);
     g.cyl(P(top), P(top + 0.12), [0.085, 0.02], 8); // finial
     colliders.push({ c: { x: f.x, y: base + 1.5, z: f.z }, h: { x: 0.14, y: 1.5, z: 0.14 }, yaw: 0, thin: true });
     return { f, top, shift };
