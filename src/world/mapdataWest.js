@@ -216,7 +216,7 @@ export const HARVARD_ROADS = [
   { name: 'Decatur Street', type: 'street', pts: L(-1390.7, -844, -1431, -892.9) }, // cambridge
   { name: 'Divinity Avenue', type: 'street', width: 9, sidewalk: 2.5, parking: false, pts: L(-1598.7, -1783, -1604.1, -1913.9) }, // cambridge
   { name: 'Dodge Street', type: 'street', pts: L(-1631.2, -1059.7, -1627.5, -1077.3, -1616.8, -1101.1) }, // cambridge
-  { name: 'Dunster Street', type: 'street', width: 9, sidewalk: 2.5, parking: false, pts: L(-1843, -1630, -1858.7, -1631.1, -1929.3, -1523.5, -1937, -1511.6, -1966.8, -1480.7, -1976.1, -1442.5) }, // cambridge
+  { name: 'Dunster Street', type: 'street', width: 9, sidewalk: 2.5, parking: false, pts: L(-1843, -1630, -1929.3, -1523.5, -1937, -1511.6, -1966.8, -1480.7, -1976.1, -1442.5) }, // cambridge (meets the square square-on: the old 16 m stub ran in beside JFK Street at 18 degrees and blew the junction box up to a 66 m radius)
   { name: 'Duval Street', type: 'street', pts: L(-2957.2, -1123.2, -2994.7, -1152, -3036.9, -1169.6) }, // allston_n
   { name: 'Easton Street', type: 'street', pts: L(-2508.6, -1035.4, -2635.7, -983.6, -2701.9, -976.6) }, // allston_n
   { name: 'Eliot Street', type: 'street', width: 9, sidewalk: 2.5, parking: false, pts: L(-1982.9, -1550.1, -2003.3, -1596, -2007.7, -1614.8, -1975.3, -1646.7, -1946.4, -1655.9) }, // cambridge

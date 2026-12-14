@@ -359,7 +359,7 @@ function segPolyDist(k, poly) {
 /**
  * Wall runs along a block's property line: the stretches fronting the district's walled streets
  * (all of them when spec.streets is absent), cut open at the gates and where a footpath leaves the
- * block. -> [{ pts:[{x,z}], h, inward }] (inward: offset sign that points into the block)
+ * block. -> [{ pts:[{x,z}], h, inward, fence }] (inward: offset sign that points into the block)
  */
 function wallRuns(g, blk, spec, keep) {
   const ring = [...blk.prop, blk.prop[0]];
@@ -398,7 +398,7 @@ function wallRuns(g, blk, spec, keep) {
   const runs = [];
   let start = S.findIndex((q) => !q.on);
   if (start < 0) {
-    runs.push({ pts: [...S, S[0]], h: spec.h ?? 2.2, inward, closed: true });
+    runs.push({ pts: [...S, S[0]], h: spec.h ?? 2.2, inward, closed: true, fence: !!spec.fence });
     return runs;
   }
   let cur = null;
@@ -408,11 +408,11 @@ function wallRuns(g, blk, spec, keep) {
       if (!cur) cur = [];
       cur.push(q);
     } else if (cur) {
-      if (cur.length >= 3) runs.push({ pts: cur, h: spec.h ?? 2.2, inward });
+      if (cur.length >= 3) runs.push({ pts: cur, h: spec.h ?? 2.2, inward, fence: !!spec.fence });
       cur = null;
     }
   }
-  if (cur && cur.length >= 3) runs.push({ pts: cur, h: spec.h ?? 2.2, inward });
+  if (cur && cur.length >= 3) runs.push({ pts: cur, h: spec.h ?? 2.2, inward, fence: !!spec.fence });
   return runs;
 }
 
@@ -496,19 +496,36 @@ function subdivide(g, blk, f, prop, d0, districts, pbb, fps, bridgeEdges, inWate
       return line[line.length - 1];
     };
     let s = 0.3;
-    let lastLot = null;
+    let lastLot = null, styleGap = false;
     while (s < total - 3) {
       const mid = at(Math.min(total, s + 4));
       const dd = districtOf(districts, mid.x, mid.z) || d0;
+      // where a detached three-decker row meets another style along a frontage (a district line: the
+      // Brighton Avenue shops against the Allston houses) leave a side passage, so the porches and
+      // side bays of the one never run into the party wall of the other
+      if (lastLot && lastLot.styleId !== dd.style && (lastLot.styleId === 'triple_decker' || dd.style === 'triple_decker') && !styleGap) {
+        styleGap = true;
+        s += 2.6;
+        continue;
+      }
+      styleGap = false;
       const P = LOT_PARAMS[dd.style] || LOT_PARAMS.brownstone;
       let w = rng.float(P.w[0], P.w[1]);
       if (total - (s + w) < P.w[0] * 0.7) w = total - s - 0.3; // absorb the remainder
       if (w < 4.5) break;
-      const a = at(s), b = at(s + w);
+      let a = at(s), b = at(s + w);
       const fx = b.x - a.x, fz = b.z - a.z;
       const fl = Math.hypot(fx, fz) || 1;
       const ux = fx / fl, uz = fz / fl;
       const inx = -uz, inz = ux; // right of travel = into the block
+      // walled campus frontage: the halls stand back behind a lawn forecourt, the wall well clear of
+      // their ground-floor windows (the Yard fence along Massachusetts Avenue)
+      const walled = dd.wall && pointInPoly(mid.x, mid.z, dd.poly) && (!dd.wall.streets || dd.wall.streets.includes(e.name));
+      const fc = walled ? rng.float(5, 8) : 0;
+      if (fc) {
+        a = { x: a.x + inx * fc, z: a.z + inz * fc };
+        b = { x: b.x + inx * fc, z: b.z + inz * fc };
+      }
       // available depth: distance to the far side of the block
       const mx = (a.x + b.x) / 2 + inx * 0.2, mz = (a.z + b.z) / 2 + inz * 0.2;
       const far = Math.min(rayToPoly(mx, mz, inx, inz, prop), rayToPoly(a.x + ux * 0.5 + inx * 0.2, a.z + uz * 0.5 + inz * 0.2, inx, inz, prop), rayToPoly(b.x - ux * 0.5 + inx * 0.2, b.z - uz * 0.5 + inz * 0.2, inx, inz, prop));
