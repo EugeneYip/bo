@@ -93,7 +93,8 @@ function wings(b, gran) {
   }
   // continuous cornice (bed mould, corona, cymatium) and attic coping round the whole block
   b.ring(X * 2, ZF - ZB, [[0, 0], [0.2, 0.15], [0.35, 0.3], [0.5, 0.42], [1.0, 0.5], [1.0, 0.92], [1.12, 1.02], [1.12, 1.12], [0.2, 1.2]], gran, { y: H - 1.4, z: (ZF + ZB) / 2 });
-  b.ring(X * 2, ZF - ZB, [[0, 0], [0, 1.1], [0.15, 1.25]], gran, { y: H - 0.25, z: (ZF + ZB) / 2, caps: 'none' });
+  // attic coping: chamfered lip and a weathered wash falling outward (no knife edge against the sky)
+  b.ring(X * 2, ZF - ZB, [[0, 0], [0, 1.02], [0.1, 1.09], [0.16, 1.15], [0.16, 1.21], [0.08, 1.27], [-0.3, 1.32]], gran, { y: H - 0.25, z: (ZF + ZB) / 2, caps: 'none' });
   // dentil course under the corona on the avenue front
   b.inTier('near', () => {
     for (const s of [-1, 1]) {
@@ -201,15 +202,18 @@ function segSurround(b, gran, hl) {
 
 /** Central pavilion: x +-14, to z 8.6, 23 m; six Ionic columns in antis on a podium, dome behind. */
 function pavilion(b, gran) {
-  const X = 14, ZF = 8.6, ZB = -8, H = 23;
+  // the temple front is the top of the pavilion: the flanking piers stop under the portico's
+  // entablature, which runs on across them, and the pediment is the highest thing on the front;
+  // behind it the rotunda rises off a stepped podium (H: the drum's footing, as before)
+  const X = 14, ZF = 8.6, ZB = -8, H = 23, HW = 20;
   const ZW = ZF - 2.4; // portico back wall
-  b.box(X * 2 - 0.8, H, ZW - 0.6 - ZB, gran, { y0: 0, z: (ZW - 0.6 + ZB) / 2 });
+  const eY = POD + 12, pY = eY + 3.73;
+  b.box(X * 2 - 0.8, HW, ZW - 0.6 - ZB, gran, { y0: 0, z: (ZW - 0.6 + ZB) / 2 });
   b.solid(X * 2, H, ZW - ZB, { y0: 0, z: (ZW + ZB) / 2 });
-  b.box(20, H - (POD + 12), ZF - ZW, gran, { y0: POD + 12, z: (ZF + ZW) / 2 }); // mass over the portico
   // flanking piers of the pavilion front (solid granite, slightly proud) with framed niches
   for (const s of [-1, 1]) {
-    b.box(3.6, H, 5.2, gran, { x: s * (X - 1.8), y0: 0, z: ZW - 0.6 + 2.6 });
-    b.solid(3.6, H, 5.2, { x: s * (X - 1.8), y0: 0, z: ZW - 0.6 + 2.6 });
+    b.box(3.6, eY, 5.2, gran, { x: s * (X - 1.8), y0: 0, z: ZW - 0.6 + 2.6 });
+    b.solid(3.6, eY, 5.2, { x: s * (X - 1.8), y0: 0, z: ZW - 0.6 + 2.6 });
     b.at({ x: s * (X - 1.8), z: ZW + 4.6 }, () => {
       const niche = { x: 0, y: 6.0, w: 1.7, h: 4.6, arch: true };
       b.pane(openingPath(niche, true), 'mfa_niche', { z: -0.01, tier: 'mid' });
@@ -232,11 +236,10 @@ function pavilion(b, gran) {
   b.box(X * 2 - 1, POD, ZF + 5.1 - ZW, gran, { y0: 0, z: (ZF + 5.1 + ZW) / 2 });
   b.solid(X * 2 - 1, POD, ZF + 5.1 - ZW, { y0: 0, z: (ZF + 5.1 + ZW) / 2 });
   const nSteps = 8, run = 0.62;
+  b.flight(22, nSteps, (POD - PY) / (nSteps + 1), run, gran, { y0: PY, z: ZF + 5.1 + nSteps * run, tint: 0xf0eee9, ends: false });
   for (let i = 0; i < nSteps; i++) {
     const h = PY + ((POD - PY) * (i + 1)) / (nSteps + 1);
     const z0 = ZF + 5.1 + (nSteps - 1 - i) * run;
-    b.box(22, h, run + 0.02, gran, { y0: 0, z: z0 + run / 2, tint: 0xf0eee9 });
-    b.box(22, 0.05, 0.06, 'graniteDark', { y0: h - 0.05, z: z0 + run + 0.01, tint: 0x9c9a95, tier: 'near' }); // nosing shadow line
     b.solid(22, h, run, { y0: 0, z: z0 + run / 2 });
   }
   for (const s of [-1, 1]) {
@@ -256,7 +259,7 @@ function pavilion(b, gran) {
   b.at({ z: ZW }, () => {
     const doors = [-4.2, 0, 4.2].map((x) => ({ x, y: POD, w: 2.5, h: 6.2, door: true }));
     const wins = [-4.2, 0, 4.2].map((x) => ({ x, y: POD + 7.4, w: 2.4, h: 3.2, arch: true }));
-    b.wall(20, H, 0.8, [...doors, ...wins], gran);
+    b.wall(20, pY, 0.8, [...doors, ...wins], gran);
     for (const hl of doors) museumDoor(b, hl, -0.5);
     for (const hl of wins) sashWindow(b, hl, openingPath, { recess: 0.5, cols: 3, rows: 2 });
     for (const x of [-4.2, 0, 4.2]) {
@@ -268,28 +271,30 @@ function pavilion(b, gran) {
   b.box(20, 0.3, 3.4, gran, { y0: POD + 12.0, z: ZF - 0.7, tint: 0xb8b6b0 }); // portico ceiling
   b.colonnade(6, -7.5, 7.5, ZF + 1.3, POD, 12, 0.72, gran, { order: 'ionic', deep: true });
   for (let i = 0; i < 6; i++) b.aoShape('blob', 2.6, 2.6, { x: -7.5 + i * 3, y: POD + 0.012, z: ZF + 1.3, rx: -Math.PI / 2, k: 0.55 });
-  const eY = POD + 12;
-  // architrave in three fasciae, frieze with the museum's name, cornice with dentils and modillions
-  b.box(21.0, 0.38, 4.5, gran, { y0: eY, z: ZF - 0.15 });
-  b.box(21.1, 0.4, 4.6, gran, { y0: eY + 0.38, z: ZF - 0.1 });
-  b.box(21.2, 0.42, 4.7, gran, { y0: eY + 0.78, z: ZF - 0.05 });
-  b.box(21.3, 0.12, 4.82, gran, { y0: eY + 1.2, z: ZF - 0.04, tint: 0xeceae5 });
-  b.box(21.2, 1.35, 4.5, gran, { y0: eY + 1.32, z: ZF - 0.15 }); // frieze
+  // architrave in three fasciae, frieze with the museum's name, cornice with dentils and modillions,
+  // all running on across the flanking piers (EW wide)
+  const EW = X * 2 + 0.2;
+  b.box(EW, 0.38, 4.5, gran, { y0: eY, z: ZF - 0.15 });
+  b.box(EW + 0.1, 0.4, 4.6, gran, { y0: eY + 0.38, z: ZF - 0.1 });
+  b.box(EW + 0.2, 0.42, 4.7, gran, { y0: eY + 0.78, z: ZF - 0.05 });
+  b.box(EW + 0.3, 0.12, 4.82, gran, { y0: eY + 1.2, z: ZF - 0.04, tint: 0xeceae5 });
+  b.box(EW + 0.2, 1.35, 4.5, gran, { y0: eY + 1.32, z: ZF - 0.15 }); // frieze
   b.quad(16.2, 0.95, 'mfa_title', { y: eY + 2.0, z: ZF + 2.105, tier: 'mid' });
-  b.box(21.6, 0.28, 4.9, gran, { y0: eY + 2.67, z: ZF - 0.05 }); // bed mould
-  b.box(22.6, 0.6, 5.7, gran, { y0: eY + 2.95, z: ZF + 0.2, tint: 0xeceae5 }); // corona
-  b.box(22.8, 0.18, 5.85, gran, { y0: eY + 3.55, z: ZF + 0.22 }); // cymatium
+  b.box(EW + 0.6, 0.28, 4.9, gran, { y0: eY + 2.67, z: ZF - 0.05 }); // bed mould
+  b.box(EW + 1.6, 0.6, 5.7, gran, { y0: eY + 2.95, z: ZF + 0.2, tint: 0xeceae5 }); // corona
+  b.box(EW + 1.8, 0.18, 5.85, gran, { y0: eY + 3.55, z: ZF + 0.22 }); // cymatium
   b.inTier('near', () => {
-    for (let x = -10.6; x <= 10.61; x += 0.45) b.box(0.2, 0.24, 0.22, gran, { x, y0: eY + 2.71, z: ZF + 2.4 });
-    for (let x = -10.5; x <= 10.51; x += 1.5) b.box(0.32, 0.26, 0.7, gran, { x, y0: eY + 2.95 - 0.02, z: ZF + 2.7 });
+    for (let x = -EW / 2 - 0.1; x <= EW / 2 + 0.11; x += 0.45) b.box(0.2, 0.24, 0.22, gran, { x, y0: eY + 2.71, z: ZF + 2.4 });
+    for (let x = -13.5; x <= 13.51; x += 1.5) b.box(0.32, 0.26, 0.7, gran, { x, y0: eY + 2.95 - 0.02, z: ZF + 2.7 });
   });
-  b.aoStrip(21.4, 1.0, { y: eY, z: ZF + 2.11, k: 0.5 });
-  b.aoStrip(21.6, 0.8, { y: eY + 2.95, z: ZF + 2.47, k: 0.45 });
-  // pediment: recessed tympanum with a carved wreath, raking cornices, acroteria
-  const pY = eY + 3.73, PH = 3.9, PW = 22.8;
+  b.aoStrip(EW + 0.4, 1.0, { y: eY, z: ZF + 2.11, k: 0.5 });
+  b.aoStrip(EW + 0.6, 0.8, { y: eY + 2.95, z: ZF + 2.47, k: 0.45 });
+  // pediment: recessed tympanum with a carved wreath, raking cornices, acroteria; the portico's
+  // gabled roof runs back from it to the main block
+  const PH = 3.9, PW = 22.8;
   const tri = new THREE.Shape();
   tri.moveTo(-PW / 2 + 0.6, 0).lineTo(PW / 2 - 0.6, 0).lineTo(0, PH - 0.5).lineTo(-PW / 2 + 0.6, 0);
-  b.extrude(tri, 2.0, gran, { y: pY, z: ZF + 2.4 });
+  b.extrude(tri, ZF + 2.4 - 5.0, gran, { y: pY, z: ZF + 2.4 });
   const ang = Math.atan2(PH, PW / 2), rl = Math.hypot(PW / 2, PH);
   for (const s of [-1, 1]) {
     b.box(rl + 0.4, 0.62, 1.1, gran, { x: (s * PW) / 4, y: pY + PH / 2 + 0.12, z: ZF + 2.4, rz: -s * ang, tint: 0xeceae5 });
@@ -310,21 +315,17 @@ function pavilion(b, gran) {
     }
   });
   b.aoStrip(PW - 1.4, 1.6, { y: pY + PH - 0.6, z: ZF + 2.42, k: 0.35 });
-  b.box(20, H - eY - 3.0, 1.4, gran, { y0: eY + 3.0, z: ZF + 0.9 }); // attic behind the pediment
-  // the pavilion roof reads as an attic round the rotunda's base, not a bare block: cornice and
-  // balustrade on three sides, urns on the front corners, a stepped circular base for the drum
-  b.ring(X * 2 - 0.8, ZW - 0.6 - ZB, [[0, 0], [0.25, 0.2], [0.45, 0.55], [0.45, 0.75], [0, 0.85]], gran, { y: H - 0.85, z: (ZW - 0.6 + ZB) / 2 });
-  b.balustrade(19, 1.05, gran, { y0: H, z: ZF + 1.25 }); // on the attic over the pediment
+  // urns on dies over the flanking piers, either side of the pediment
   for (const s of [-1, 1]) {
-    b.balustrade(ZW - ZB - 1.8, 1.05, gran, { x: s * (X - 0.75), y0: H, z: (ZW - 0.6 + ZB) / 2 - 0.2, ry: Math.PI / 2 });
-    for (const [ux, uz] of [[10.1, ZF + 1.25], [X - 0.75, ZW - 1.0]]) {
-      b.box(1.0, 1.25, 1.0, gran, { x: s * ux, y0: H, z: uz });
-      b.lathe([[0, 0], [0.3, 0], [0.3, 0.1], [0.18, 0.18], [0.15, 0.3], [0.28, 0.5], [0.38, 0.76], [0.32, 0.88], [0.36, 0.94], [0, 0.96]], gran, { x: s * ux, y: H + 1.25, z: uz, seg: 16, tier: 'mid' });
-    }
+    const ux = s * (X - 1.6), uz = ZF + 1.0;
+    b.box(1.1, 0.9, 1.1, gran, { x: ux, y0: pY, z: uz });
+    b.lathe([[0, 0], [0.3, 0], [0.3, 0.1], [0.18, 0.18], [0.15, 0.3], [0.28, 0.5], [0.38, 0.76], [0.32, 0.88], [0.36, 0.94], [0, 0.96]], gran, { x: ux, y: pY + 0.9, z: uz, seg: 16, tier: 'mid' });
   }
-  // the rotunda stands on a raised attic drum (plinth, a die with raised panels, moulded cap)
-  // so the windowed drum and the dome clear the front attic's balustrade and read from the forecourt
+  // the rotunda's podium rises out of the roofs behind the pediment (a plain stepped course with a
+  // moulded cap), then the attic drum (plinth, a die with raised panels, moulded cap) under the
+  // windowed drum, so the drum and the dome clear the pediment and read from the forecourt
   const AD = 2.7;
+  b.lathe([[11.2, pY - 0.6], [11.2, H - 0.45], [11.45, H - 0.3], [11.45, H - 0.1], [10.7, H]], gran, { z: -2.5, seg: 48 });
   b.lathe([[10.7, H], [10.7, H + 0.35], [10.35, H + 0.45], [10.0, H + 0.45], [10.0, H + AD - 0.4], [10.22, H + AD - 0.25], [10.22, H + AD - 0.08], [9.9, H + AD], [9.5, H + AD]], gran, { z: -2.5, seg: 48 });
   b.inTier('mid', () => {
     for (let i = 0; i < 16; i++) {
