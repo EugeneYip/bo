@@ -5,12 +5,15 @@
 // sampling (churn, collected objects included) does not.
 //
 //   node tools/perf_heap.mjs [--out .shots/heap] [--quality high] [--tour 1] [--extra k=v&k2=v2]
-//                            [--url http://127.0.0.1:5871/] [--classes]
+//                            [--url http://127.0.0.1:5871/] [--classes] [--geo]
 //
 // --url: profile an already-served build (a dist with source maps) instead of starting the dev server;
 // frames are named through the served .map files. --classes: also a heap snapshot after the GC,
 // summarised by class (constructor name for objects, node type otherwise: shallow sizes, MB and counts,
-// array buffer backing stores included); the snapshot is streamed and never written to disk.
+// array buffer backing stores included); the snapshot is streamed and never written to disk. --geo:
+// the CPU copies of geometry still held (every vertex / index / instance array reachable from the
+// scene, counted once per ArrayBuffer) by top-level group and by mesh name, the attributes already
+// released, and ctx.perf.geoRelease (perf/georelease.js).
 //
 // Runs the vite dev server (readable function names and paths; no HMR, so edits made while it runs
 // do not reload the page). Takes a headless-browser slot.
@@ -125,6 +128,7 @@ try {
     bySelf: top(self, 30),
     errors,
   };
+  if (args.geo) report.geo = await page.evaluate(geoCensus).catch((e) => ({ error: String(e).slice(0, 300) }));
   writeReport();
   if (args.classes) {
     // after the owners are on disk: the snapshot can double the renderer's memory
@@ -157,9 +161,65 @@ if (report.classes) {
   L.push(`by class (heap snapshot, shallow sizes; ${report.classes.nodes} nodes, ${report.classes.totalMB} MB):`);
   for (const [k, v, n] of report.classes.top) L.push(`  ${String(v).padStart(7)}  ${String(n).padStart(8)}  ${k}`);
 }
+const G = report.geo;
+if (G && G.error) L.push(`geometry census failed: ${G.error}`);
+else if (G) {
+  L.push(`geometry CPU copies reachable from the scene: ${G.totalMB} MB in ${G.buffers} array buffers; attributes released ${G.released}; perf/georelease.js ${JSON.stringify(G.release)}`);
+  L.push('  by top-level group (MB, buffers, objects):');
+  for (const [k, v, n, o] of G.byTop) L.push(`  ${String(v).padStart(7)}  ${String(n).padStart(6)}  ${String(o).padStart(6)}  ${k}`);
+  L.push('  by mesh name (MB, buffers, objects):');
+  for (const [k, v, n, o] of G.byName) L.push(`  ${String(v).padStart(7)}  ${String(n).padStart(6)}  ${String(o).padStart(6)}  ${k}`);
+}
 if (report.errors.length) L.push(`page errors: ${report.errors.length}`, ...report.errors.slice(0, 5));
 fs.writeFileSync(path.join(out, 'heap_summary.txt'), L.join('\n') + '\n');
 console.log(L.join('\n'));
+}
+
+/** In the page: CPU geometry arrays still held, by top-level group and by mesh name (digits folded). */
+function geoCensus() {
+  const sc = window.__game.ctx.engine.scene;
+  const seen = new Set(), byTop = new Map(), byName = new Map();
+  let total = 0, buffers = 0, released = 0;
+  const add = (m, k, b, o) => {
+    let e = m.get(k);
+    if (!e) m.set(k, (e = { b: 0, n: 0, o: new Set() }));
+    e.b += b;
+    e.n++;
+    e.o.add(o);
+  };
+  sc.traverse((o) => {
+    const g = o.geometry;
+    if (!g || !g.attributes) return;
+    let top = o;
+    while (top.parent && top.parent !== sc) top = top.parent;
+    let name = o.name;
+    if (!name) {
+      let p = o.parent;
+      while (p && !p.name) p = p.parent;
+      name = `${p ? p.name : ''}/(${o.type})`;
+    }
+    name = name.replace(/\d+/g, '#').slice(0, 64);
+    const list = [...Object.values(g.attributes), g.index, o.instanceMatrix, o.instanceColor];
+    for (const v of Object.values(g.morphAttributes || {})) list.push(...v);
+    for (const a of list) {
+      if (!a) continue;
+      const arr = a.isInterleavedBufferAttribute ? a.data.array : a.array;
+      if (!arr) {
+        released++;
+        continue;
+      }
+      if (!arr.buffer || seen.has(arr.buffer)) continue;
+      seen.add(arr.buffer);
+      const b = arr.buffer.byteLength;
+      total += b;
+      buffers++;
+      add(byTop, top.name || top.type, b, o);
+      add(byName, name, b, o);
+    }
+  });
+  const mb = (v) => Math.round((v / 1048576) * 10) / 10;
+  const list = (m, n) => [...m].sort((a, b) => b[1].b - a[1].b).slice(0, n).map(([k, e]) => [k, mb(e.b), e.n, e.o.size]);
+  return { totalMB: mb(total), buffers, released, release: window.__game.ctx.perf?.geoRelease || null, byTop: list(byTop, 30), byName: list(byName, 50) };
 }
 
 /** Streams a heap snapshot and sums shallow sizes by class: { nodes, totalMB, top: [[class, MB, count]] }. */
