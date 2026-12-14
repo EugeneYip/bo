@@ -78,8 +78,9 @@ export default function build(b) {
   for (const s of [-1, 1]) b.at({ z: s * 7.6, ry: s > 0 ? 0 : Math.PI }, () => b.aoStrip(47, 1.3, { y: WH, z: 0.02, k: 0.45 }));
   // terracotta cresting along the ridges and stone crosses on the gable apexes
   b.inTier('mid', () => {
-    for (let z = -13.5; z <= 18.5; z += 1.25) if (Math.abs(z) > 8.2) b.add(new THREE.ConeGeometry(0.16, 0.5, 4), 'tc_ridge', { y: WH + 11.5, z: 2.5 + z - 2.5, ry: Math.PI / 4 });
-    for (let x = -23.5; x <= 23.5; x += 1.25) if (Math.abs(x) > 8.2) b.add(new THREE.ConeGeometry(0.16, 0.5, 4), 'tc_ridge', { x, y: WH + 11.0, ry: Math.PI / 4 });
+    // (the cresting knobs only close to: further off they are a pixel or two and crawl along the ridge)
+    for (let z = -13.5; z <= 18.5; z += 1.25) if (Math.abs(z) > 8.2) b.add(new THREE.ConeGeometry(0.16, 0.5, 4), 'tc_ridge', { y: WH + 11.5, z: 2.5 + z - 2.5, ry: Math.PI / 4, tier: 'near' });
+    for (let x = -23.5; x <= 23.5; x += 1.25) if (Math.abs(x) > 8.2) b.add(new THREE.ConeGeometry(0.16, 0.5, 4), 'tc_ridge', { x, y: WH + 11.0, ry: Math.PI / 4, tier: 'near' });
     for (const [x, y, z, ry] of [[0, WH + 11.3, 19.6, 0], [-24.6, WH + 10.8, 0, Math.PI / 2], [24.6, WH + 10.8, 0, Math.PI / 2]]) {
       b.box(0.36, 2.0, 0.36, trim, { x, y0: y, z, ry });
       b.box(1.3, 0.34, 0.36, trim, { x, y0: y + 1.2, z, ry });
@@ -333,7 +334,7 @@ function hipRolls(b, x, y0, z, w, h) {
       const n = Math.floor(L / 1.0);
       for (let i = 1; i < n - 1; i++) {
         const p = foot.clone().lerp(top, i / n);
-        b.add(CREST, 'tc_ridge', { x: p.x, y: p.y + 0.3, z: p.z, ry: Math.PI / 4 });
+        b.add(CREST, 'tc_ridge', { x: p.x, y: p.y + 0.3, z: p.z, ry: Math.PI / 4, tier: 'near' });
       }
       b.sphere(0.32, 'tc_ridge', { x: foot.x, y: foot.y + 0.25, z: foot.z, seg: 8, rings: 5 });
     }

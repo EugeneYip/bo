@@ -346,12 +346,12 @@ function chapel(b, lime) {
     const sp0 = 21.1, sh = 6.4, sr = 1.18;
     b.cyl(sr, sh, lime, { ...oct, y0: sp0, r2: 0.06 });
     b.inTier('mid', () => {
-      // crockets up the eight arrises
+      // crockets up the eight arrises (close to only: further off they crawl)
       for (let i = 0; i < 8; i++) {
         const a = (i / 8) * Math.PI * 2 + Math.PI / 8;
         for (let k = 1; k <= 3; k++) {
           const t = k / 4.2, rr = sr + (0.06 - sr) * t + 0.1;
-          b.add(CROCKET, lime, { x: x + Math.sin(a) * (rr + 0.07), y: sp0 + sh * t + 0.1, z: z + Math.cos(a) * (rr + 0.07), ry: a, rx: 0.68, s: 0.78 });
+          b.add(CROCKET, lime, { x: x + Math.sin(a) * (rr + 0.07), y: sp0 + sh * t + 0.1, z: z + Math.cos(a) * (rr + 0.07), ry: a, rx: 0.68, s: 0.78, tier: 'near' });
         }
       }
       // finial: a cross of four upturned leaves round a pointed bud
@@ -359,7 +359,7 @@ function chapel(b, lime) {
       b.box(0.3, 0.12, 0.3, lime, { x, y0: fy - 0.08, z, ry: Math.PI / 4 });
       for (let i = 0; i < 4; i++) {
         const a = (i / 4) * Math.PI * 2;
-        b.add(CROCKET, lime, { x: x + Math.sin(a) * 0.18, y: fy + 0.14, z: z + Math.cos(a) * 0.18, ry: a, rx: 0.6, s: 0.8 });
+        b.add(CROCKET, lime, { x: x + Math.sin(a) * 0.18, y: fy + 0.14, z: z + Math.cos(a) * 0.18, ry: a, rx: 0.6, s: 0.8, tier: 'near' });
       }
       b.add(new THREE.ConeGeometry(0.11, 0.7, 4), lime, { x, y: fy + 0.38, z, ry: Math.PI / 4 });
     });
@@ -556,12 +556,13 @@ function pinnacle(b, mat, x, y, z, w0, h) {
     b.box(w, h * 0.42, w, mat, { x, y0: y, z });
     b.box(w * 1.25, h * 0.05, w * 1.25, mat, { x, y0: y + h * 0.42, z });
     b.add(new THREE.ConeGeometry(w * 0.72, h * 0.53, 4), mat, { x, y: y + h * 0.47 + h * 0.265, z, ry: Math.PI / 4 });
-    // crisp crockets up the four arrises of the spirelet and a pointed finial
+    // crisp crockets up the four arrises of the spirelet (close to only: further off they are a
+    // pixel or two and crawl) and a pointed finial
     for (let i = 0; i < 4; i++) {
       const a = (i / 4) * Math.PI * 2 + Math.PI / 4;
       for (const t of [0.3, 0.62]) {
         const rr = w * 0.72 * (1 - t) + w * 0.12;
-        b.add(CROCKET, mat, { x: x + Math.sin(a) * rr, y: y + h * (0.47 + 0.53 * t), z: z + Math.cos(a) * rr, ry: a, rx: 0.68, s: w * 1.05 });
+        b.add(CROCKET, mat, { x: x + Math.sin(a) * rr, y: y + h * (0.47 + 0.53 * t), z: z + Math.cos(a) * rr, ry: a, rx: 0.68, s: w * 1.05, tier: 'near' });
       }
     }
     b.add(new THREE.ConeGeometry(w * 0.16, w * 0.9, 4), mat, { x, y: y + h + w * 0.4, z, ry: Math.PI / 4 });
