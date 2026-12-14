@@ -487,6 +487,11 @@ vec4 photoClouds(vec3 dir, float cosSun, vec3 skyC) {
 		t.a = mix(t.a, rmin, pit);
 		t.rgb = mix(t.rgb, (q0.rgb + q1.rgb + q2.rgb + q3.rgb + q4.rgb + q5.rgb) / 6.0, pit);
 	}
+	// dusk: the outline softens (against the dim sky the photo's ragged, sunlit-cloud edge read as a
+	// paper cut-out)
+	float duskK = (1.0 - smoothstep(0.02, 0.14, uSunDir.y)) * (1.0 - uNight);
+	const float DUSK_SOFT = 0.55;
+	if (duskK > 0.0) t.a = mix(t.a, min(t.a, cloudCovLod(uv, 2.6) * 1.15), DUSK_SOFT * duskK);
 	float a = t.a * smoothstep(0.005, 0.07, dir.y) * uCloudTex;
 	if (a <= 0.002) return vec4(0.0);
 	float L = t.r * t.r;
@@ -514,14 +519,21 @@ vec4 photoClouds(vec3 dir, float cosSun, vec3 skyC) {
 	// dusk (the sun a few degrees up or already set): the clouds lose the direct sun but not the
 	// glowing sky. They are lit by the sky around them, so they stay a little darker than it, blue-
 	// grey, instead of black ink blots, and their flanks toward the set sun catch the warm afterglow
-	float duskK = (1.0 - smoothstep(0.02, 0.14, uSunDir.y)) * (1.0 - uNight);
 	if (duskK > 0.0) {
 		vec2 hdc = normalize(dir.xz + vec2(1e-5));
 		float ssc = max(dot(hdc, normalize(uSunDir.xz + vec2(1e-5))), 0.0);
 		float thin = 1.0 - smoothstep(0.3, 0.9, t.a);
 		float skl = dot(skyC, vec3(0.2126, 0.7152, 0.0722));
 		vec3 glowH = uHorizonSun / max(dot(uHorizonSun, vec3(0.2126, 0.7152, 0.0722)), 1e-4);
-		vec3 lift = skyC * (0.62 + 0.25 * thin) * (0.85 + 0.3 * lit) + glowH * skl * (0.2 + 0.8 * ssc * ssc) * (0.25 + 0.75 * lit) * (0.4 + 0.6 * thin);
+		// the sun below the horizon lights the clouds from beneath: bases (cloud above, open sky
+		// below) catch the warm afterglow, the billows keep the photo's own light and relief, so a
+		// cloud has a lit underside and a shaded body instead of one flat mauve fill
+		float dv = cloudCovLod(uv + vec2(0.0, 0.01), 2.5) - cloudCovLod(uv - vec2(0.0, 0.01), 2.5);
+		float base = smoothstep(0.02, 0.3, dv);
+		const float DUSK_REL = 1.0;
+		vec3 lift = skyC * (0.6 + 0.3 * thin) * mix(1.0, (0.7 + 0.6 * lit) * (0.78 + 0.44 * L), DUSK_REL)
+			+ glowH * skl * (0.2 + 0.8 * ssc * ssc) * (0.25 + 0.75 * lit) * (0.4 + 0.6 * thin)
+			+ glowH * skl * (0.15 + 0.5 * ssc) * base * 0.7 * DUSK_REL;
 		col = mix(col, max(col, lift), duskK);
 	}
 	// distant clouds sink into the horizon haze
