@@ -13,6 +13,14 @@
 // arrays allocated while V8 is already marking survive that cycle (black allocation), so some of
 // this garbage can remain for the first full GC of play; it is large-object space, freed without
 // compaction.
+// What the first long GC of play is (V8 GC trace, perf_freeze --jsflags trace-gc,trace-gc-nvp, s9): the
+// memory reducer's watchdog, a reduce-memory full compaction (pause ~105 ms: evacuate 24, finish 24)
+// started 100 s after the last mark-compact, i.e. ~100 s after this settle (or after loading's last
+// collection without it). The load-end collection sees a very high allocation rate, so V8 sets the next
+// limit at 4x the live heap (335 MB live -> 1371 MB); play grows the old generation ~0.8 MB/s and never
+// reaches it, so no ordinary collection resets the watchdog. After that one the limit is 1.1x and the
+// full collections of play are ordinary (14-34 ms). Page script cannot prevent it cheaply: reaching the
+// limit needs ~1 GB of filler, ArrayBuffer pressure ~640 MB, and either burst sets the 4x limit again.
 //
 //   const probe = armHeapProbe()       at boot start (its sentinel must age into the old generation)
 //   await settleHeap(probe)            at the end of loading; resolves { collected, ms, mb, steps, heapMB }
