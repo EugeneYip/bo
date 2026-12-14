@@ -74,32 +74,24 @@ export default function build(b) {
   b.ring(EW, EW, [[0, 0], [0.4, 0.4], [0.8, 0.9], [0.2, 1.1]], lime, { x: EX, y: 25, z: EZ });
   // moulded base course: the walls stand on a projecting plinth that the portico steps run into
   b.ring(EW, EW, [[0.45, 0], [0.45, 1.05], [0.3, 1.2], [0.3, 1.32], [0.02, 1.5]], lime, { x: EX, y: 0, z: EZ, tint: 0xdcd6cc });
-  b.balustrade(EW - 2, 1.2, lime, { x: EX, y0: 26.1, z: EZ + EW / 2 - 0.6 });
-  // the roof deck round the drum (seen from the tower and the avenue's upper floors): a lead-coated
-  // membrane in standing-seam bays, mottled and streaked toward the drains, a gutter inside the
-  // cornice, hatches and vent stacks
-  L.define('cs_roof', { color: 0x7d7f7b, rough: 0.78, metal: 0.15, macro: 0.32, grime: 0.0 });
+  // the roof deck round the drum (seen from the tower and the avenue's upper floors): a smooth
+  // lead-coated deck, mottled toward the drains, behind a balustrade on all four sides with a gutter
+  // inside it; the drum rises off a moulded plinth
+  L.define('cs_roof', { color: 0x948f86, rough: 0.86, metal: 0.04, macro: 0.22, grime: 0.0 });
   L.define('cs_seam', { color: 0x9a9c97, rough: 0.6, metal: 0.3, macro: 0.1 });
   const RD = EW - 2.6;
   b.box(RD, 0.1, RD, 'cs_roof', { x: EX, y0: 26, z: EZ });
-  b.inTier('mid', () => {
-    for (let i = 1; i < 26; i++) {
-      const x = -RD / 2 + (i * RD) / 26;
-      if (Math.abs(x) < 14.3) {
-        // seams stop at the drum
-        const zc = Math.sqrt(14.4 * 14.4 - x * x), half = (RD / 2 - zc) / 2;
-        for (const sz of [-1, 1]) b.box(0.07, 0.07, RD / 2 - zc, 'cs_seam', { x: EX + x, y0: 26.1, z: EZ + sz * (zc + half) });
-      } else b.box(0.07, 0.07, RD, 'cs_seam', { x: EX + x, y0: 26.1, z: EZ });
-    }
-    for (let k = 0; k < 4; k++) {
-      b.at({ x: EX, z: EZ, ry: (k * Math.PI) / 2 }, () => {
-        b.box(RD, 0.16, 0.5, 'iron', { y0: 26.02, z: RD / 2 - 0.25 }); // gutter
-        b.box(1.4, 0.55, 1.1, 'cs_seam', { x: -15.5, y0: 26.1, z: 17.2 }); // roof hatch
-        for (const x of [12.5, 17.2]) b.cyl(0.14, 1.1, 'steelDark', { x, y0: 26.1, z: 16.6, seg: 8 }); // vent stacks
+  for (let k = 0; k < 4; k++) {
+    b.at({ x: EX, z: EZ, ry: (k * Math.PI) / 2 }, () => {
+      b.balustrade(EW - 2, 1.2, lime, { y0: 26.1, z: EW / 2 - 0.6 });
+      b.inTier('mid', () => {
+        b.box(RD - 1.2, 0.12, 0.45, 'iron', { y0: 26.02, z: RD / 2 - 0.85 }); // gutter inside the balustrade
+        if (k === 1) b.box(1.4, 0.55, 1.1, 'cs_seam', { x: -15.5, y0: 26.1, z: 16.6 }); // roof hatch
       });
-      b.aoShape('blob', 9, 9, { x: EX + Math.sin((k + 0.5) * Math.PI / 2) * 19, y: 26.105, z: EZ + Math.cos((k + 0.5) * Math.PI / 2) * 19, rx: -Math.PI / 2, k: 0.25 });
-    }
-  });
+    });
+    b.inTier('mid', () => b.aoShape('blob', 9, 9, { x: EX + Math.sin((k + 0.5) * Math.PI / 2) * 19, y: 26.105, z: EZ + Math.cos((k + 0.5) * Math.PI / 2) * 19, rx: -Math.PI / 2, k: 0.25 }));
+  }
+  b.lathe([[15.3, 26.0], [15.3, 26.55], [15.05, 26.7], [15.05, 26.82], [14.5, 27.05]], lime, { x: EX, z: EZ, seg: 48 });
   // drum with paired columns, dome, lantern
   b.cyl(14.5, 4, lime, { x: EX, y0: 26, z: EZ, seg: 40 });
   b.cyl(13.2, 9, lime, { x: EX, y0: 30, z: EZ, seg: 40 });
