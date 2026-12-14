@@ -8,15 +8,16 @@
 // loading screen is still up, the old generation is filled to its limit with short-lived large arrays
 // (large-object space counts toward it) until a sentinel object made at boot (old by then) is gone:
 // the full collection has then run, the loading garbage with it, before the first frame of play.
-// Bounded in MB and time; off with ?perfdbg=nosettle.
+// Bounded in MB and time; off with ?perfdbg=nosettle. Measured (SwiftShader, s9): the JS heap 0-40 s
+// after ready is 0.90-0.94 GB with it and 1.11-1.17 GB without, for 0.8-1.1 s of load time. Caveat:
+// arrays allocated while V8 is already marking survive that cycle (black allocation), so some of
+// this garbage can remain for the first full GC of play; it is large-object space, freed without
+// compaction.
 //
 //   const probe = armHeapProbe()       at boot start (its sentinel must age into the old generation)
-//   await settleHeap(probe)            at the end of loading; resolves { collected, ms, mb, steps }
+//   await settleHeap(probe)            at the end of loading; resolves { collected, ms, mb, steps, heapMB }
 
-const DBG = typeof location !== 'undefined' ? (new URLSearchParams(location.search).get('perfdbg') || '').split(',') : [];
-const OFF = DBG.includes('nosettle');
-/** ?perfdbg=settlelate (experiment): settle after the first seconds of play, still behind the loading screen */
-export const SETTLE_LATE = DBG.includes('settlelate');
+const OFF = typeof location !== 'undefined' && (new URLSearchParams(location.search).get('perfdbg') || '').split(',').includes('nosettle');
 const CHUNK = 1 << 21; // elements per array: 8 MB with compressed pointers, so large-object space
 const PER_STEP = 4; // arrays per step (then the page yields: concurrent marking runs meanwhile)
 
