@@ -102,7 +102,7 @@ export function standingFigure(b, m, o = {}) {
     }
     // the frock coat, bottom to top (outward faces): skirt, waist, chest, sloping shoulders, collar
     b.lathe([[0.27, 0.6], [0.282, 0.64], [0.27, 0.86], [0.252, 1.1], [0.232, 1.3], [0.226, 1.38], [0.24, 1.55], [0.258, 1.74], [0.255, 1.86], [0.228, 1.95], [0.165, 2.02], [0.09, 2.07]], m, { y: 0, seg: 28, sz: 0.72 });
-    for (const s of [-1, 1]) ell(0.095, 0.075, 0.1, { x: s * 0.2, y: 1.925 }); // shoulders, blended into the coat
+    for (const s of [-1, 1]) ell(0.095, 0.07, 0.1, { x: s * 0.2, y: 1.9 }); // shoulders, under the coat's slope (no knobs)
     b.lathe([[0.1, 2.0], [0.105, 2.08], [0.082, 2.11]], m, { y: 0, seg: 16, sz: 0.9 }); // stand collar
     ell(0.07, 0.055, 0.04, { y: 1.97, z: 0.16 }); // cravat
     for (const s of [-1, 1]) b.box(0.045, 0.46, 0.022, m, { x: s * 0.07, y: 1.73, z: 0.178, rz: s * 0.16, rx: -0.1 }); // lapels
