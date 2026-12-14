@@ -95,7 +95,7 @@ function tryTake(i, label) {
   return slot;
 }
 
-export async function acquireBrowserSlot({ label = path.basename(process.argv[1] || 'tool'), max, minFreeMB, timeoutMs = 45 * 60000 } = {}) {
+export async function acquireBrowserSlot({ label = path.basename(process.argv[1] || 'tool'), max, minFreeMB, timeoutMs = Infinity } = {}) {
   max = max ?? (+process.env.WFB_MAX_BROWSERS || 2);
   minFreeMB = minFreeMB ?? (+process.env.WFB_MIN_FREE_MB || 3300);
   if (process.env.WFB_NO_SLOTS) return () => {};
@@ -135,9 +135,10 @@ export async function acquireBrowserSlot({ label = path.basename(process.argv[1]
       }
     }
     if (Date.now() - t0 > timeoutMs) {
+      // Never fall through and launch anyway: a third phase-2 browser (about 4 GB each) is what
+      // gets chrome processes OOM-killed in this container. Give up loudly instead.
       dropTicket();
-      console.error('[slots] timed out waiting for a browser slot; continuing anyway');
-      return () => {};
+      throw new Error(`[slots] no browser slot after ${((Date.now() - t0) / 60000).toFixed(0)} min; not launching a browser`);
     }
     if (!told) {
       console.error(`[slots] waiting for a free headless-browser slot (max ${max}, need ${minFreeMB} MB available, have ${memAvailableMB().toFixed(0)} MB)`);

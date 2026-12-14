@@ -32,7 +32,9 @@ export default function build(b) {
     tread.push([[o0, y], [o1, y]]);
     b.add(sweep(path, [[o1, y], [o1, y + RISE]], true), 'hs_riser', { uv: 'box', tier: i % 2 ? 'mid' : undefined });
   }
-  b.add(mergeSweeps(path, tread), 'hs_seat', { uv: 'box' });
+  // each row a slightly different tone, darker into the corner under the next riser (dirt and
+  // shade collect there), the front edge worn pale
+  b.add(mergeSweeps(path, tread, (r, k) => (0.93 + 0.09 * fract(Math.sin(r * 12.9898) * 43758.5453)) * (k ? 0.8 : 1.04)), 'hs_seat', { uv: 'box' });
   aisles(b, path);
   // the rim walkway behind the top row
   b.add(sweep(path, [[DEPTH, TOP], [DEPTH + 3.2, TOP]], true), 'hs_conc', { uv: 'box' });
@@ -84,21 +86,28 @@ function sweep(path, prof, flip = false) {
   return g;
 }
 
-/** Several swept profiles in one geometry (one draw for all the treads). */
-function mergeSweeps(path, profs) {
+const fract = (v) => v - Math.floor(v);
+
+/** Several swept two-point profiles in one geometry (one draw for all the treads); aoFn(row, end)
+ * shades each profile's front (0) and back (1) edge. */
+function mergeSweeps(path, profs, aoFn) {
   const parts = profs.map((pr) => sweep(path, pr, true));
   const n = parts.reduce((a, g) => a + g.attributes.position.count, 0);
-  const pos = new Float32Array(n * 3), nor = new Float32Array(n * 3);
+  const pos = new Float32Array(n * 3), nor = new Float32Array(n * 3), ao = new Float32Array(n);
+  const END = [0, 1, 0, 0, 1, 1]; // profile point per vertex of a flipped quad: a0 c1 c0 a0 a1 c1
   let k = 0;
-  for (const g of parts) {
+  parts.forEach((g, r) => {
+    const c = g.attributes.position.count;
     pos.set(g.attributes.position.array, k * 3);
     nor.set(g.attributes.normal.array, k * 3);
-    k += g.attributes.position.count;
+    for (let i = 0; i < c; i++) ao[k + i] = aoFn ? aoFn(r, END[i % 6]) : 1;
+    k += c;
     g.dispose();
-  }
+  });
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
   g.setAttribute('normal', new THREE.BufferAttribute(nor, 3));
+  g.setAttribute('ao', new THREE.BufferAttribute(ao, 1));
   return g;
 }
 
@@ -197,6 +206,19 @@ function field(b) {
   b.inTier('mid', () => {
     for (let k = 0; k <= 10; k++) b.box(30, 0.02, 0.16, 'hs_line', { y0: 0.25, z: -22 + k * 6.1 });
     for (const s of [-1, 1]) b.box(0.16, 0.02, 61, 'hs_line', { x: s * 15, y0: 0.25, z: 8.5 });
+    // short marks every 1.22 m along the sidelines and the two inbound rows
+    for (let z = -22 + 1.22; z < 39 - 0.6; z += 1.22) {
+      for (const x of [-14.6, -3.4, 3.4, 14.6]) b.box(0.6, 0.02, 0.1, 'hs_line', { x, y0: 0.25, z });
+    }
+    // goalposts behind each end line: a padded gooseneck post, the crossbar and two tall uprights
+    for (const [zl, d] of [[-22, -1], [39, 1]]) {
+      const zb = zl + d * 1.1;
+      b.box(0.32, 1.8, 0.32, 'hs_line', { y0: 0.24, z: zb, tint: 0x9a9a96 }); // pad
+      b.cyl(0.09, 2.7, 'hs_line', { y0: 0.24, z: zb, seg: 8 });
+      b.box(0.14, 0.14, 1.2, 'hs_line', { y0: 2.8, z: zb - d * 0.55 });
+      b.box(3.6, 0.14, 0.14, 'hs_line', { y0: 2.8, z: zl });
+      for (const sx of [-1, 1]) b.cyl(0.06, 5.4, 'hs_line', { x: sx * 1.73, y0: 2.85, z: zl, seg: 6 });
+    }
   });
 }
 
