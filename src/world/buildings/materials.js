@@ -431,6 +431,8 @@ float bldSpecMul = 1.0;
 float bldShopFp = 0.0;
 // jewelers and silversmiths: the gallery type with a flag in the fraction of the shop type
 float bldJewel = 0.0;
+// antique dealers: the gallery type with a smaller fraction (salon-hung oils, furniture, a rug)
+float bldAntq = 0.0;
 varying vec2 vGUv;
 flat varying vec4 vGrid;
 flat varying vec4 vWin;
@@ -474,6 +476,10 @@ vec3 wallPalette(float t) {
 }
 // galleries and dealers: a warm white box on some, a deep painted feature wall (charcoal, oxblood,
 // teal, sage) on most, so the window reads as a lit room hung with work rather than a blank sheet
+vec3 antiqueWall(vec2 sd) {
+  float g = wh(sd + 23.0);
+  return g < 0.3 ? vec3(0.3, 0.1, 0.08) : g < 0.55 ? vec3(0.12, 0.2, 0.14) : g < 0.8 ? vec3(0.4, 0.3, 0.15) : vec3(0.15, 0.17, 0.22);
+}
 vec3 galleryWall(vec2 sd) {
   float gw = wh(sd + 19.0);
   return gw < 0.3 ? vec3(0.66, 0.64, 0.6) : gw < 0.52 ? vec3(0.19, 0.2, 0.21) : gw < 0.72 ? vec3(0.34, 0.14, 0.12) : gw < 0.88 ? vec3(0.12, 0.24, 0.25) : vec3(0.36, 0.4, 0.31);
@@ -646,6 +652,46 @@ vec3 shopWallC(vec2 w, float sv, vec3 base, vec2 sd) {
         }
       }
     }
+  } else if (sv < 4.5 && bldAntq > 0.5) {
+    // antique dealer: a paneled wainscot under a dado rail, and above it the wall hung close with
+    // gilt-framed oils (dark varnished landscapes and portraits) and the odd mirror, skied two rows high
+    if (w.y < 0.92) {
+      float px = fract(w.x / 0.7);
+      col = vec3(0.2, 0.12, 0.07) * (px < 0.06 || px > 0.94 || w.y < 0.16 || w.y > 0.84 ? 0.68 : 1.0);
+      if (w.y < 0.1) col = vec3(0.08, 0.05, 0.03);
+    } else if (w.y < 0.98) {
+      col = vec3(0.3, 0.19, 0.1);
+    } else {
+      float row = w.y < 1.86 ? 0.0 : 1.0;
+      float cw = row < 0.5 ? 0.95 : 0.8;
+      float cu = w.x / cw + row * 0.5 + wh(sd + 9.0);
+      float ci = floor(cu), cx = (fract(cu) - 0.5) * cw;
+      float r1 = wh(vec2(ci, 40.0 + row) + sd), r2 = wh(vec2(ci, 42.0 + row) + sd);
+      float pw = cw * (0.28 + 0.15 * r1), ph = row < 0.5 ? 0.28 + 0.12 * r2 : 0.22 + 0.1 * r2;
+      vec2 pc = vec2(cx, w.y - (row < 0.5 ? 1.42 : 2.27));
+      if (r1 < 0.88 && abs(pc.x) < pw && abs(pc.y) < ph) {
+        vec2 u = vec2(pc.x / pw, pc.y / ph) * 0.5 + 0.5;
+        float fr = 0.06;
+        float n = wn(u * vec2(6.0, 4.0) + ci * 2.3);
+        vec3 pcol;
+        if (r2 < 0.45) {
+          // landscape: a pale varnished sky over dark trees and fields
+          float hz = 0.42 + 0.15 * wh(vec2(ci, 44.0) + sd) + 0.08 * (n - 0.5);
+          pcol = u.y > hz ? mix(vec3(0.62, 0.55, 0.38), vec3(0.42, 0.46, 0.42), u.y) : mix(vec3(0.1, 0.12, 0.06), vec3(0.3, 0.25, 0.12), smoothstep(0.0, hz, u.y) * n);
+        } else if (r2 < 0.8) {
+          // portrait: a dark ground, a lit face and a dark coat
+          pcol = vec3(0.09, 0.07, 0.05) * (0.8 + 0.4 * n);
+          if (length((u - vec2(0.5, 0.64)) * vec2(1.0, 0.8)) < 0.15) pcol = vec3(0.62, 0.46, 0.34);
+          else if (u.y < 0.46 && abs(u.x - 0.5) < 0.42 - u.y * 0.3) pcol = vec3(0.05, 0.045, 0.04);
+        } else {
+          // a gilt mirror: the room behind it, dim and warm
+          pcol = vec3(0.34, 0.3, 0.26) * (0.8 + 0.3 * u.y);
+        }
+        bool frm = abs(pc.x) > pw - fr || abs(pc.y) > ph - fr;
+        col = frm ? vec3(0.6, 0.45, 0.2) * (abs(pc.x) > pw - fr * 0.5 || abs(pc.y) > ph - fr * 0.5 ? 1.0 : 0.6) : pcol;
+      }
+    }
+    if (w.y > 2.62 && w.y < 2.72) col = vec3(0.5, 0.45, 0.38);
   } else if (sv < 4.5 && bldJewel > 0.5) {
     // jeweler / silversmith: walnut paneling with lit wall vitrines, each with glass shelves of silver,
     // gold and stones catching the downlights; cabinets below, a dark frieze above
@@ -907,7 +953,8 @@ const WINDOW_FRAG_MAIN = /* glsl */ `
   if (hall) lit = true; // lobbies stay lit around the clock
   // shop type: storefronts pass it in vWin2.w (1 + type, curtains are unused on shop glass)
   float sv = vWin2.w > 0.99 ? floor(vWin2.w + 0.01) - 1.0 : floor(wh(vec2(seed, 17.0)) * 11.0);
-  bldJewel = shop && sv == 4.0 && fract(vWin2.w + 0.01) > 0.3 ? 1.0 : 0.0;
+  bldJewel = shop && sv == 4.0 && fract(vWin2.w + 0.01) > 0.4 ? 1.0 : 0.0;
+  bldAntq = shop && sv == 4.0 && fract(vWin2.w + 0.01) > 0.15 && fract(vWin2.w + 0.01) < 0.4 ? 1.0 : 0.0;
   // lamp color per room: warm incandescent, neutral, or cool LED
   vec3 lampC = q2 < 0.45 ? vec3(1.0, 0.7, 0.42) : (q2 < 0.8 ? vec3(1.0, 0.85, 0.66) : vec3(0.9, 0.95, 1.0));
   if (office) lampC = q2 < 0.7 ? vec3(0.85, 0.93, 1.0) : vec3(1.0, 0.93, 0.82);
@@ -917,6 +964,7 @@ const WINDOW_FRAG_MAIN = /* glsl */ `
   if (shop && sv > 8.5 && sv < 9.5) lampI = 0.0; // empty unit, lights off
   if (shop && sv > 9.5) lampI = max(lampI, 0.6); // opticians keep the shop brightly lit
   if (bldJewel > 0.5) { lampI = max(lampI, 0.55); lampC = vec3(1.0, 0.9, 0.76); }
+  if (bldAntq > 0.5) { lampI = max(lampI, 0.5); lampC = vec3(1.0, 0.76, 0.5); }
   vec3 lampP = vec3(RW * (0.35 + 0.3 * q3), RH - 0.15, D * 0.45);
 
   // ---- surfaces ----
@@ -924,7 +972,7 @@ const WINDOW_FRAG_MAIN = /* glsl */ `
   if (office) wallC = vec3(0.78, 0.78, 0.76);
   // opticians are white boxes, galleries white or a painted feature wall; pharmacies and grocers a
   // duller grey-green behind the fixtures
-  if (shop) wallC = bldJewel > 0.5 ? vec3(0.2, 0.12, 0.07) : sv == 4.0 ? galleryWall(sd) * 1.1 : sv == 10.0 ? vec3(0.82, 0.82, 0.8) :sv == 5.0 || sv > 10.5 ? vec3(0.62, 0.65, 0.62) : wallPalette(fract(seed * 0.37)) * 0.75 + 0.05;
+  if (shop) wallC = bldJewel > 0.5 ? vec3(0.2, 0.12, 0.07) : bldAntq > 0.5 ? antiqueWall(sd) : sv == 4.0 ? galleryWall(sd) * 1.1 : sv == 10.0 ? vec3(0.82, 0.82, 0.8) :sv == 5.0 || sv > 10.5 ? vec3(0.62, 0.65, 0.62) : wallPalette(fract(seed * 0.37)) * 0.75 + 0.05;
   if (hall) wallC = q0 < 0.5 ? vec3(0.56, 0.5, 0.43) : vec3(0.36, 0.33, 0.3);
   vec3 col;
   float isCeil = 0.0;
@@ -985,6 +1033,21 @@ const WINDOW_FRAG_MAIN = /* glsl */ `
     vec2 fl = H.xz;
     if (office) col = vec3(0.28, 0.29, 0.31);
     else if (hall || (shop && (sv == 5.0 || sv == 7.0))) col = vec3(0.52, 0.5, 0.47) * (0.85 + 0.3 * wh(floor(fl * 40.0))) * (fract(fl.x / 1.2) < 0.015 || fract(fl.y / 1.2) < 0.015 ? 0.6 : 1.0);
+    else if (shop && bldAntq > 0.5) {
+      // dark old boards under a worn oriental rug: a border, a field of small motifs, a central medallion
+      col = vec3(0.26, 0.16, 0.09) * (0.75 + 0.4 * wh(vec2(floor(fl.x / 0.13), floor(fl.y / 1.4 + floor(fl.x / 0.13) * 0.37))));
+      vec2 rq = vec2(fl.x - RW * 0.5, fl.y - D * 0.5);
+      vec2 rh = vec2(min(RW * 0.36, 1.6), D * 0.28);
+      if (abs(rq.x) < rh.x && abs(rq.y) < rh.y) {
+        vec2 e = rh - abs(rq);
+        float bd = min(e.x, e.y);
+        vec3 rc = wh(sd + 37.0) < 0.6 ? vec3(0.34, 0.07, 0.06) : vec3(0.1, 0.12, 0.24);
+        vec2 m = fract(rq / 0.22) - 0.5;
+        col = bd < 0.18 ? (bd < 0.04 || abs(bd - 0.12) < 0.02 ? vec3(0.62, 0.5, 0.32) : vec3(0.12, 0.1, 0.16)) : rc * (0.85 + 0.3 * step(abs(m.x) + abs(m.y), 0.22));
+        if (length(rq / rh) < 0.35) col = mix(vec3(0.6, 0.47, 0.28), rc * 0.6, step(0.25, length(rq / rh)));
+        col = mix(col, rc * 0.9 + 0.03, smoothstep(0.03, 0.1, bldShopFp)) * 0.85;
+      }
+    }
     else if (shop) col = bldJewel > 0.5 ? vec3(0.14, 0.09, 0.1) : sv == 4.0 ? vec3(0.3, 0.29, 0.28) * (0.9 + 0.2 * wh(floor(fl * 0.8))) : sv == 9.0 ? vec3(0.46, 0.45, 0.42) : sv == 10.0 ? vec3(0.5, 0.36, 0.24) * (0.8 + 0.3 * wh(vec2(floor(fl.x / 0.12), floor(fl.y / 0.9 + floor(fl.x / 0.12) * 0.37)))) : vec3(0.36, 0.24, 0.14) * (0.75 + 0.4 * wh(vec2(floor(fl.x / 0.16), floor(fl.y / 1.1 + floor(fl.x / 0.16) * 0.37))));
     else {
       float plank = wh(vec2(floor(fl.x / 0.14), floor(fl.y / 1.2 + floor(fl.x / 0.14) * 0.37)));
@@ -1025,6 +1088,38 @@ const WINDOW_FRAG_MAIN = /* glsl */ `
           if (Fp.y > 0.72 && Fp.y < 0.77 && abs(cx) < 0.32) { fc = vec3(0.6, 0.5, 0.4); hitF = true; }
           else if (Fp.y < 0.72 && abs(cx) < 0.03) { fc = vec3(0.1); hitF = true; }
           else if (Fp.y < 0.92 && abs(abs(cx) - 0.42) < 0.05 && (Fp.y > 0.45 || abs(abs(cx) - 0.42) < 0.015)) { fc = vec3(0.12, 0.08, 0.06); hitF = true; }
+        } else if (sv == 4.0 && bldAntq > 0.5) { // dealer's floor: bureaus, chairs, a case clock, a lamp table
+          float uu = u / 1.5 + q1, ui = floor(uu), ux = (fract(uu) - 0.5) * 1.5;
+          float k = wh(vec2(ui, 51.0) + sd);
+          vec3 wood = vec3(0.22, 0.12, 0.06) * (0.85 + 0.3 * wh(vec2(ui, 53.0) + sd));
+          if (k < 0.35) { // bureau: drawers with brass pulls, on bracket feet
+            if (abs(ux) < 0.5 && Fp.y < 1.05) {
+              float dy = fract((Fp.y - 0.12) / 0.24);
+              fc = Fp.y > 0.99 ? wood * 1.25 : (Fp.y > 0.12 && (dy < 0.07 || abs(ux) > 0.46)) ? wood * 0.55 : wood;
+              if (Fp.y > 0.12 && Fp.y < 0.99 && dy > 0.4 && dy < 0.6 && abs(abs(ux) - 0.25) < 0.03) fc = vec3(0.7, 0.55, 0.25);
+              hitF = Fp.y > 0.12 || abs(ux) > 0.4;
+            }
+          } else if (k < 0.62) { // a pair of upholstered chairs
+            float cx = abs(ux) - 0.36;
+            vec3 uph = wh(vec2(ui, 55.0) + sd) < 0.5 ? vec3(0.36, 0.08, 0.07) : vec3(0.14, 0.22, 0.13);
+            if (abs(cx) < 0.23 && Fp.y > 0.4 && Fp.y < 0.5) { fc = uph; hitF = true; }
+            else if (abs(cx) < 0.18 && Fp.y >= 0.5 && Fp.y < 0.98) { fc = Fp.y > 0.93 ? wood : uph * 0.85; hitF = true; }
+            else if (Fp.y <= 0.4 && abs(abs(cx) - 0.19) < 0.025) { fc = wood; hitF = true; }
+          } else if (k < 0.78) { // tall case clock: hood and dial, a glazed trunk with the pendulum
+            if (abs(ux) < 0.24 && Fp.y < 2.05) {
+              fc = Fp.y > 1.55 ? wood * 1.1 : wood;
+              float dd = length(vec2(ux, Fp.y - 1.79));
+              if (dd < 0.15) fc = dd > 0.135 ? vec3(0.6, 0.46, 0.22) : vec3(0.86, 0.8, 0.64) * (abs(fract(atan(ux, Fp.y - 1.79) / 0.5236) - 0.5) > 0.45 && dd > 0.11 ? 0.3 : 1.0);
+              if (abs(ux) < 0.09 && Fp.y > 0.6 && Fp.y < 1.35) fc = length(vec2(ux, Fp.y - 0.75)) < 0.06 ? vec3(0.75, 0.6, 0.28) : vec3(0.05, 0.04, 0.03);
+              hitF = true;
+            }
+          } else { // lamp table with a lit silk shade
+            if (abs(ux) < 0.3 && Fp.y > 0.66 && Fp.y < 0.72) { fc = wood * 1.2; hitF = true; }
+            else if (Fp.y <= 0.66 && abs(abs(ux) - 0.26) < 0.025) { fc = wood; hitF = true; }
+            else if (abs(ux) < 0.035 && Fp.y >= 0.72 && Fp.y < 1.05) { fc = vec3(0.6, 0.47, 0.22); hitF = true; }
+            else if (Fp.y >= 1.05 && Fp.y < 1.3 && abs(ux) < 0.18 - (Fp.y - 1.05) * 0.28) { fc = vec3(0.95, 0.78, 0.5) * (1.0 + 1.6 * lampI); hitF = true; }
+          }
+          if (hitF) fc = mix(fc, wood * 0.9, smoothstep(0.04, 0.1, bldShopFp));
         } else if (sv == 4.0 && bldJewel > 0.5) { // glass-topped display counters, lit inside
           float cx = fract(u / 2.6 + q1) - 0.5;
           if (abs(cx) < 0.4) {
@@ -1164,6 +1259,23 @@ const WINDOW_FRAG_MAIN = /* glsl */ `
           vec3 fruit = ft < 0.22 ? vec3(0.62, 0.08, 0.06) : ft < 0.42 ? vec3(0.85, 0.42, 0.05) : ft < 0.58 ? vec3(0.85, 0.75, 0.15) : ft < 0.78 ? vec3(0.3, 0.55, 0.12) : vec3(0.32, 0.1, 0.22);
           dc = fruit * mix(fr < 0.46 ? 0.75 + 0.6 * (0.46 - fr) : 0.3, 0.62, smoothstep(0.035, 0.1, bldShopFp));
           hitD = true;
+        }
+      } else if (sv == 4.0 && bldAntq > 0.5) { // antiques window: a tilt-top table with silver candlesticks and a mantel clock
+        float ei = floor(Q.x / 1.3 + q2), ex = (fract(Q.x / 1.3 + q2) - 0.5) * 1.3;
+        if (wh(vec2(ei, 61.0) + sd) < 0.75) {
+          vec3 wd = vec3(0.24, 0.13, 0.06);
+          vec3 silver = vec3(0.82, 0.83, 0.85);
+          float sx = abs(abs(ex) - 0.2);
+          if (Q.y > 0.7 && Q.y < 0.75 && abs(ex) < 0.34) { dc = wd * 1.2; hitD = true; }
+          else if (Q.y <= 0.7 && (abs(ex) < 0.035 || (Q.y < 0.07 && abs(ex) < 0.22))) { dc = wd; hitD = true; }
+          else if (Q.y >= 0.75 && Q.y < 0.78 && sx < 0.045) { dc = silver; hitD = true; }
+          else if (Q.y >= 0.78 && Q.y < 1.05 && sx < 0.014 + 0.01 * step(Q.y, 0.84)) { dc = silver * (0.8 + 0.3 * step(0.5, fract(Q.y / 0.06))); hitD = true; }
+          else if (Q.y >= 1.05 && Q.y < 1.17 && sx < 0.011) { dc = vec3(0.9, 0.86, 0.74); hitD = true; }
+          else if (Q.y >= 0.75 && Q.y < 1.0 + 0.04 * (1.0 - abs(ex) / 0.12) && abs(ex) < 0.12) {
+            float dd = length(vec2(ex, Q.y - 0.88));
+            dc = dd < 0.06 ? (dd > 0.052 ? vec3(0.65, 0.5, 0.24) : vec3(0.88, 0.84, 0.72)) : wd * 0.9;
+            hitD = true;
+          }
         }
       } else if (sv == 4.0 && bldJewel > 0.5) { // jeweler window: velvet risers and busts with pieces on them
         float ei = floor(Q.x / 0.72 + q2), ex = (fract(Q.x / 0.72 + q2) - 0.5) * 0.72;
@@ -1376,7 +1488,9 @@ const WINDOW_FRAG_MAIN = /* glsl */ `
       vec3 fac = ch < 0.4 ? vec3(0.3, 0.16, 0.11) : (ch < 0.72 ? vec3(0.52, 0.47, 0.41) : vec3(0.22, 0.27, 0.32));
       // reflected towers: pale stone, or glass that itself mirrors the sky
       if (towerD && ch >= 0.32) fac = ch < 0.6 ? vec3(0.58, 0.56, 0.52) : mix(uSkyHorizon * 0.55, vec3(0.2, 0.25, 0.3), 0.4);
-      fac = mix(fac, vec3(0.35, 0.29, 0.26), bBlur);
+      // (shop glass at street level mirrors the far side's shaded ground floors: darker, so the lit
+      // shop behind the pane reads through it instead of a pale sheet)
+      fac = mix(fac, shop ? vec3(0.22, 0.19, 0.17) : vec3(0.35, 0.29, 0.26), bBlur);
       vec3 facN = mix(vec3(dot(fac, vec3(0.333))), fac, 0.45);
       vec2 fu = vec2(along / (2.2 + 0.8 * ch), hgt / 3.4);
       float wRow = step(0.35, fract(fu.y));

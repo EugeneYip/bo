@@ -410,7 +410,9 @@ function shopTypeOf(t) {
   if (/Pharmacy|Hardware|Drug|Apothecary/.test(t)) return 5;
   // jewelers and silversmiths: the gallery type with a flag in its fraction (vitrines, counters, busts)
   if (/Silversmith|JEWELRY|Jewel|Goldsmith|Watch/i.test(t)) return 4.5;
-  if (/Antique|Gallery/.test(t)) return 4;
+  // antique dealers: the gallery type with a smaller fraction (oils, furniture, a rug, a clock)
+  if (/Antique|Furniture|Curio/i.test(t)) return 4.25;
+  if (/Gallery/.test(t)) return 4;
   if (/Bakery|Forno|Sweets|BUNS|Bagels|Donuts|Cannoli|Pastry|Pasticceria|Salumeria|Deli|CHEESE|Panificio/i.test(t)) return 3;
   if (/Market|PRODUCE|GROCERY|Grocer|Bodega/.test(t)) return 11;
   if (/Florist|FLOWERS/.test(t)) return 2;
