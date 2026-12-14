@@ -433,6 +433,62 @@ export class LandmarkBuilder {
     }
   }
 
+  /**
+   * A flight of n steps (rise x run) whose bottom riser stands at local z (x, y0, z, ry, tint as for
+   * box) and which climbs toward -z. Each tread is its own slab (the texture shifted step by step) with
+   * a small nosing lip and a shadow line under it, and each riser darkens toward the nosing, so the
+   * flight reads as treads and risers instead of one sloped block. One merged piece: no extra draws.
+   * ends: false leaves out the stepped end faces (flights between cheek walls).
+   */
+  flight(w, n, rise, run, mat, o = {}) {
+    const sc = this.lib.def(mat).scale || 2, NOSE = 0.035, LIP = Math.min(0.04, rise * 0.3);
+    const P = [], N = [], U = [], A = [];
+    const _a = new THREE.Vector3(), _b = new THREE.Vector3();
+    // quad a b c d (in order round the edge) facing nrm, uv and ao per corner
+    const quad = (q, nrm, uv, ao) => {
+      _a.set(q[1][0] - q[0][0], q[1][1] - q[0][1], q[1][2] - q[0][2]);
+      _b.set(q[2][0] - q[0][0], q[2][1] - q[0][1], q[2][2] - q[0][2]);
+      const flip = _a.cross(_b).dot(_b.set(nrm[0], nrm[1], nrm[2])) < 0;
+      const order = flip ? [0, 2, 1, 0, 3, 2] : [0, 1, 2, 0, 2, 3];
+      for (const j of order) {
+        P.push(q[j][0], q[j][1], q[j][2]);
+        N.push(nrm[0], nrm[1], nrm[2]);
+        U.push(uv[j][0], uv[j][1]);
+        A.push(ao[j]);
+      }
+    };
+    const x0 = -w / 2, x1 = w / 2, ends = o.ends !== false;
+    for (let i = 0; i < n; i++) {
+      const yb = i * rise, yt = (i + 1) * rise, zf = -i * run, zb = -(i + 1) * run;
+      const t = 0.93 + 0.1 * this.rand(), du = i * 0.37, dv = i * 0.61;
+      const top = i === n - 1 ? 0.94 : 0.8; // the tread darkens toward the riser behind it
+      // riser (in the nosing's shade at the top)
+      quad([[x0, yb, zf], [x1, yb, zf], [x1, yt - LIP, zf], [x0, yt - LIP, zf]], [0, 0, 1],
+        [[x0 / sc + du, dv + yb / sc], [x1 / sc + du, dv + yb / sc], [x1 / sc + du, dv + (yt - LIP) / sc], [x0 / sc + du, dv + (yt - LIP) / sc]],
+        [0.78 * t, 0.78 * t, 0.46 * t, 0.46 * t]);
+      // nosing: soffit, lip face, then the tread back to the next riser
+      quad([[x0, yt - LIP, zf], [x1, yt - LIP, zf], [x1, yt - LIP, zf + NOSE], [x0, yt - LIP, zf + NOSE]], [0, -1, 0],
+        [[x0 / sc + du, dv], [x1 / sc + du, dv], [x1 / sc + du, dv + NOSE / sc], [x0 / sc + du, dv + NOSE / sc]], [0.4 * t, 0.4 * t, 0.4 * t, 0.4 * t]);
+      quad([[x0, yt - LIP, zf + NOSE], [x1, yt - LIP, zf + NOSE], [x1, yt, zf + NOSE], [x0, yt, zf + NOSE]], [0, 0, 1],
+        [[x0 / sc + du, dv + 0.3], [x1 / sc + du, dv + 0.3], [x1 / sc + du, dv + 0.3 + LIP / sc], [x0 / sc + du, dv + 0.3 + LIP / sc]], [0.9 * t, 0.9 * t, 1.0 * t, 1.0 * t]);
+      quad([[x0, yt, zf + NOSE], [x1, yt, zf + NOSE], [x1, yt, zb], [x0, yt, zb]], [0, 1, 0],
+        [[x0 / sc + du + 0.5, dv + 0.5], [x1 / sc + du + 0.5, dv + 0.5], [x1 / sc + du + 0.5, dv + 0.5 + (run + NOSE) / sc], [x0 / sc + du + 0.5, dv + 0.5 + (run + NOSE) / sc]],
+        [1.0 * t, 1.0 * t, top * t, top * t]);
+      if (ends) {
+        for (const [x, s] of [[x0, -1], [x1, 1]]) {
+          quad([[x, 0, zf], [x, 0, zb], [x, yt, zb], [x, yt, zf]], [s, 0, 0],
+            [[zf / sc, 0], [zb / sc, 0], [zb / sc, yt / sc], [zf / sc, yt / sc]], [0.9, 0.9, 0.9, 0.9]);
+        }
+      }
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3));
+    g.setAttribute('normal', new THREE.Float32BufferAttribute(N, 3));
+    g.setAttribute('uv', new THREE.Float32BufferAttribute(U, 2));
+    g.setAttribute('ao', new THREE.Float32BufferAttribute(A, 1));
+    return this.add(g, mat, { ...o, y: o.y0 || 0, uv: 'keep', keep: true });
+  }
+
   collider(x, y, z, hx, hy, hz, ry = 0) {
     // transform the centre by the current stack (translation + yaw only)
     const p = new THREE.Vector3(x, y, z).applyMatrix4(this.m);
