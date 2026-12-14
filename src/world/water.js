@@ -405,19 +405,22 @@ void main() {
 	// the river is dark blue-grey water with a sky sheen, not a white mirror of the hazy sky
 	F = mix(F, max(F, 0.55), smoothstep(60.0, 400.0, dist) * (1.0 - smoothstep(0.06, 0.25, V.y)));
 
-	// (the sky reflection follows the fine ripples at half strength: at full strength, grazing
+	// (the sky reflection follows the fine ripples at a quarter strength: at full strength, grazing
 	// rays flipped between the bright horizon haze and the blue above per pixel, a dithered,
 	// scanline-like glitter over the whole surface)
-	vec2 nr = mix(N.xz, gNLow, 0.5);
+	vec2 nr = mix(N.xz, gNLow, 0.75);
 	vec3 R = reflect(-V, normalize(vec3(nr.x, 1.0, nr.y)));
 	// a ripple facet that turns the ray below the horizon sees the next wave, not the sky: its
 	// reflection stays at the horizon colour and darkens (it was folded back up into the sky, so
 	// every facet edge crossed the bright horizon band: blotches of sky ringed by one-pixel light
 	// contour lines). And the reflection is averaged over the pixel's footprint of reflected
 	// directions (four taps across it), so ripples finer than a pixel blend instead of aliasing
-	// into blocky, hard-edged patches
+	// into blocky, hard-edged patches. The taps are also spread in elevation (the glossy spread of
+	// the ripples finer than the swell): near the horizon the sky's brightness changes within a
+	// degree or two, and a ray crossing it split the water into hard-edged light and dark patches
 	vec3 dRx = dFdx(R), dRy = dFdy(R);
-	vec3 refl = 0.25 * (envRefl(R + 0.35 * (dRx + dRy)) + envRefl(R - 0.35 * (dRx + dRy)) + envRefl(R + 0.35 * (dRx - dRy)) + envRefl(R - 0.35 * (dRx - dRy)));
+	vec3 fa = 0.35 * (dRx + dRy), fb = 0.35 * (dRx - dRy), ge = vec3(0.0, 0.016, 0.0);
+	vec3 refl = 0.25 * (envRefl(R + fa + 3.0 * ge) + envRefl(R - fa + ge) + envRefl(R + fb - ge) + envRefl(R - fb - 3.0 * ge));
 	float ssrA = 0.0;
 	#ifdef SSR_STEPS
 	// screen-space reflection, traced by the pre-pass and resolved here
@@ -530,11 +533,16 @@ void main() {
 #endif`;
 
 // (with SSR, a pre-pass first draws the water with ssrMaterial, which traces the reflections into
-// ssrTarget; the water material then resolves them with a depth-aware filter)
+// ssrTarget; the water material then resolves them with a depth-aware filter). With no body of
+// water in the view frustum (boxes: one per body) the pass only copies its input: neither the
+// pre-pass nor the water is drawn
+const _wFrustum = new THREE.Frustum();
+const _wPV = new THREE.Matrix4();
 class WaterPass extends Pass {
-  constructor(waterScene, camera, material, ssrMaterial) {
+  constructor(waterScene, camera, material, ssrMaterial, boxes) {
     super('WaterPass');
     this.waterScene = waterScene;
+    this.boxes = boxes || null;
     this.viewCamera = camera;
     this.material = material;
     this.ssrMaterial = ssrMaterial;
@@ -567,9 +575,14 @@ class WaterPass extends Pass {
     u.uFar.value = cam.far;
     u.uProj.value.copy(cam.projectionMatrix);
     u.uView.value.copy(cam.matrixWorldInverse);
+    let inView = true;
+    if (this.boxes) {
+      _wFrustum.setFromProjectionMatrix(_wPV.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse));
+      inView = this.boxes.some((b) => _wFrustum.intersectsBox(b));
+    }
     const ac = renderer.autoClear, sm = renderer.shadowMap.autoUpdate;
     renderer.shadowMap.autoUpdate = false;
-    if (this.ssrTarget) {
+    if (this.ssrTarget && inView) {
       // cleared to transparent black: alpha 0 marks "no water here" for the resolve
       renderer.getClearColor(this._clear);
       const ca = renderer.getClearAlpha();
@@ -586,9 +599,11 @@ class WaterPass extends Pass {
     this.copy.inputBuffer = inputBuffer.texture;
     renderer.setRenderTarget(this.renderToScreen ? null : outputBuffer);
     renderer.render(this.scene, this.camera);
-    renderer.autoClear = false;
-    renderer.render(this.waterScene, cam);
-    renderer.autoClear = ac;
+    if (inView) {
+      renderer.autoClear = false;
+      renderer.render(this.waterScene, cam);
+      renderer.autoClear = ac;
+    }
     renderer.shadowMap.autoUpdate = sm;
   }
 }
@@ -771,6 +786,11 @@ export function createWater(ctx) {
     g.deleteAttribute('normal');
     geos.push(g);
   }
+  // per-body bounds for the pass's frustum test (a little above and below the surface)
+  const boxes = geos.map((g) => {
+    g.computeBoundingBox();
+    return g.boundingBox.clone().expandByVector(new THREE.Vector3(0, 0.5, 0));
+  });
   const geo = mergeGeometries(geos);
 
   const s = ctx.quality.settings;
@@ -830,7 +850,7 @@ export function createWater(ctx) {
         depthWrite: false,
       })
     : null;
-  const pass = new WaterPass(waterScene, camera, material, ssrMaterial);
+  const pass = new WaterPass(waterScene, camera, material, ssrMaterial, boxes);
   if (ctx.post) ctx.post.addPass(pass, 'afterAO');
 
   // ------------------------------------------------------------------ boats
