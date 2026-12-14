@@ -192,13 +192,15 @@ export class LandmarkBuilder {
     const g = new THREE.SphereGeometry(r, o.seg || 16, o.rings || 10, 0, Math.PI * 2, o.thetaStart || 0, o.thetaLength || Math.PI);
     return this.add(g, mat, { ...o, uv: o.uv || 'keep' });
   }
-  /** Rectangular stepped profile ring (plinths, cornices, string courses). */
+  /** Rectangular stepped profile ring (plinths, cornices, string courses). NB a profile's offsets
+   * run INTO the footprint (offsetPoly's normals point inward); o.out: true runs them outward, as
+   * a cornice or plinth projecting from walls standing on the footprint's line. */
   ring(w, d, profile, mat, o = {}) {
-    return this.add(polyRing(rectPts(w, d), profile, o.caps ?? 'top'), mat, o);
+    return this.add(polyRing(rectPts(w, d), o.out ? outward(profile) : profile, o.caps ?? 'top'), mat, o);
   }
-  /** Polygon (array of [x, z], CCW seen from above) profile ring. */
+  /** Polygon (array of [x, z], CCW seen from above) profile ring (offsets inward; o.out as ring). */
   polyRing(pts, profile, mat, o = {}) {
-    return this.add(polyRing(pts, profile, o.caps ?? 'top'), mat, o);
+    return this.add(polyRing(pts, o.out ? outward(profile) : profile, o.caps ?? 'top'), mat, o);
   }
   /** Vertical prism from a polygon footprint [[x,z],...] between y0 and y1. */
   prism(pts, y0, y1, mat, o = {}) {
@@ -602,6 +604,8 @@ export class LandmarkBuilder {
 }
 
 // ------------------------------------------------------------------ geometry functions
+
+const outward = (profile) => profile.map(([off, y]) => [-off, y]);
 
 export function rectPts(w, d) {
   return [[-w / 2, d / 2], [w / 2, d / 2], [w / 2, -d / 2], [-w / 2, -d / 2]];
