@@ -56,9 +56,9 @@ function centre(b, brick, white) {
   const PZ = CF + 3.6, COLH = 10.6, EY = POD + COLH;
   b.box(19.4, POD, PZ + 1.2 - CF, 'granite', { y0: 0, z: (PZ + 1.2 + CF) / 2, tint: 0xe6e2da });
   b.solid(19.4, POD, PZ + 1.2 - CF, { y0: 0, z: (PZ + 1.2 + CF) / 2 });
+  b.flight(12, 3, POD / 4, 0.5, 'granite', { z: PZ + 2.7, tint: 0xe6e2da });
   for (let i = 0; i < 3; i++) {
     const h = (POD * (i + 1)) / 4, z = PZ + 1.2 + (2.5 - i) * 0.5;
-    b.box(12, h, 0.52, 'granite', { y0: 0, z, tint: 0xe6e2da });
     b.solid(12, h, 0.5, { y0: 0, z });
   }
   b.colonnade(6, -8, 8, PZ, POD, COLH, 0.56, white, { order: 'ionic' });

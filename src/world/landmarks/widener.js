@@ -90,10 +90,9 @@ function portico(b, brick, lime) {
   b.box(40.4, POD, z0 - ZF, lime, { y0: 0, z: (z0 + ZF) / 2, tint: 0xdcd5c6 });
   b.solid(40.4, POD, z0 - ZF, { y0: 0, z: (z0 + ZF) / 2 });
   b.box(40.4, 0.12, z0 - ZF, 'granite', { y0: POD - 0.1, z: (z0 + ZF) / 2, tint: 0xd8d4cc }); // landing paving
+  b.flight(38, n, POD / (n + 1), run, lime, { z: z0 + n * run, tint: 0xf0ece4, ends: false }); // pale like the cheeks, so the shaded risers read
   for (let i = 0; i < n; i++) {
     const h = (POD * (i + 1)) / (n + 1), z = z0 + (n - 1 - i) * run + run / 2;
-    b.box(38, h, run + 0.02, 'granite', { y0: 0, z, tint: 0xe4e0d8 });
-    b.box(38, 0.05, 0.05, 'graniteDark', { y0: h - 0.05, z: z + run / 2 + 0.01, tint: 0x9c9a95, tier: 'near' }); // nosing shadow
     b.solid(38, h, run, { y0: 0, z });
   }
   for (const s of [-1, 1]) {

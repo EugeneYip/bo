@@ -265,9 +265,11 @@ export default function build(b) {
   const dY = aY + 4.2;
   // low drum under a broad dome (Bulfinch proportions): pilasters, arched windows in moulded surrounds
   const DRH = 4.9, DRR = 10.6;
-  b.cyl(DRR, DRH, white, { y0: dY, seg: 48 });
-  b.lathe([[DRR, dY + DRH], [DRR + 0.2, dY + DRH + 0.12], [DRR + 0.2, dY + DRH + 0.4], [DRR + 0.55, dY + DRH + 0.6], [DRR + 0.55, dY + DRH + 0.85], [DRR - 0.1, dY + DRH + 0.95]], white, { seg: 48 });
-  b.lathe([[DRR + 0.35, dY], [DRR + 0.35, dY + 0.55], [DRR, dY + 0.7]], white, { seg: 48 });
+  // (on the dome's axis: centred anywhere else the dome overhangs it on one side and the eye sees
+  // up under the shell, through to the far ribs and the sky)
+  b.cyl(DRR, DRH, white, { y0: dY, z: DZ, seg: 48 });
+  b.lathe([[DRR, dY + DRH], [DRR + 0.2, dY + DRH + 0.12], [DRR + 0.2, dY + DRH + 0.4], [DRR + 0.55, dY + DRH + 0.6], [DRR + 0.55, dY + DRH + 0.85], [DRR - 0.1, dY + DRH + 0.95]], white, { z: DZ, seg: 48 });
+  b.lathe([[DRR + 0.35, dY], [DRR + 0.35, dY + 0.55], [DRR, dY + 0.7]], white, { z: DZ, seg: 48 });
   for (let i = 0; i < 16; i++) {
     const a = ((i + 0.5) / 16) * Math.PI * 2;
     b.at({ x: Math.sin(a) * (DRR + 0.02), y: dY, z: DZ + Math.cos(a) * (DRR + 0.02), ry: a }, () => {

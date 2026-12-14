@@ -342,28 +342,52 @@ export function noiseNormal(strength = 1, cell = 6, seed = 7) {
 
 /** Weathered copper patina albedo (tileable streaks). */
 export function patinaMap() {
+  // weathered copper: verdigris in soft blotches (lighter where rain washes it, darker and browner in
+  // the sheltered patches), a few faint run-off streaks and a fine grain; no long hard lines, which
+  // read as wood grain on a broad roof
   return cached('patina', () =>
     canvasTex(
       256,
       256,
       (g, w, h) => {
         const rnd = mulberry32(31);
-        g.fillStyle = '#76ae9c';
+        g.fillStyle = '#70a895';
         g.fillRect(0, 0, w, h);
-        for (let i = 0; i < 260; i++) {
-          const x = rnd() * w, y = rnd() * h, len = 20 + rnd() * 90;
+        const blob = (x, y, r, col, a) => {
+          for (const ox of [-w, 0, w]) for (const oy of [-h, 0, h]) {
+            const gr = g.createRadialGradient(x + ox, y + oy, 0, x + ox, y + oy, r);
+            gr.addColorStop(0, `rgba(${col},${a})`);
+            gr.addColorStop(1, `rgba(${col},0)`);
+            g.fillStyle = gr;
+            g.fillRect(x + ox - r, y + oy - r, r * 2, r * 2);
+          }
+        };
+        for (let i = 0; i < 70; i++) {
           const c = rnd();
-          g.strokeStyle = c < 0.5 ? `rgba(70,120,105,${0.15 + rnd() * 0.2})` : c < 0.8 ? `rgba(150,200,185,${0.12 + rnd() * 0.15})` : `rgba(60,70,60,${0.1 + rnd() * 0.12})`;
-          g.lineWidth = 1 + rnd() * 4;
-          g.beginPath();
-          g.moveTo(x, y);
-          g.lineTo(x + (rnd() - 0.5) * 4, y + len);
-          g.stroke();
-          g.beginPath();
-          g.moveTo(x, y - h);
-          g.lineTo(x, y - h + len);
-          g.stroke();
+          const col = c < 0.45 ? '86,140,124' : c < 0.85 ? '146,196,178' : '84,98,80';
+          blob(rnd() * w, rnd() * h, 14 + rnd() * 46, col, 0.18 + rnd() * 0.22);
         }
+        // faint run-off streaks, soft-edged and short
+        for (let i = 0; i < 26; i++) {
+          const x = rnd() * w, y = rnd() * h, len = 30 + rnd() * 60, lw = 3 + rnd() * 6;
+          for (const oy of [-h, 0]) {
+            const gr = g.createLinearGradient(0, y + oy, 0, y + oy + len);
+            gr.addColorStop(0, 'rgba(66,96,84,0)');
+            gr.addColorStop(0.3, `rgba(66,96,84,${0.07 + rnd() * 0.06})`);
+            gr.addColorStop(1, 'rgba(66,96,84,0)');
+            g.fillStyle = gr;
+            g.fillRect(x - lw / 2, y + oy, lw, len);
+          }
+        }
+        // fine grain
+        const img = g.getImageData(0, 0, w, h), d = img.data;
+        for (let i = 0; i < d.length; i += 4) {
+          const n = (rnd() - 0.5) * 14;
+          d[i] += n;
+          d[i + 1] += n;
+          d[i + 2] += n;
+        }
+        g.putImageData(img, 0, 0);
       },
       { repeat: true },
     ),
