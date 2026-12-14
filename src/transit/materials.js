@@ -144,7 +144,8 @@ function patch(mat, key, fn) {
 // own position (q: along the car, or across the screen), so neighbouring panes catch different
 // bays, blocks and rooflines instead of one skyline stripe repeated on every pane. Detail finer than
 // a pixel (glass seen edge-on, or from far off) averages out instead of breaking into speckle.
-// (needs uNight and vTWorld; f0 = reflectance head-on, k = overall strength, sky = brightness;
+// (needs uNight and vTWorld; f0 = reflectance head-on, k = overall strength, sky = brightness,
+// cap = most of the pane the reflection may take at grazing angles;
 // mode 'glass': clear glazing, the reflection added over the view through it, which a light tint
 // (the material opacity) dims; 'mix': the reflection laid over the glass colour)
 const REFL_HEAD = /* glsl */ `
@@ -160,15 +161,17 @@ vec3 gEnv( vec3 Rw, float yv, float q ) {
   float bi = floor( u / 12.0 );
   float r1 = gH( vec2( bi, 3.7 ) ), r2 = gH( vec2( bi, 8.1 ) ), r3 = gH( vec2( bi, 5.3 ) );
   float blk = smoothstep( 3.0, 12.0, fu );
-  float bh = mix( 9.0 + 24.0 * r1, 20.0, blk );
-  vec3 fc = r2 < 0.45 ? vec3( 0.43, 0.25, 0.18 ) : r2 < 0.8 ? vec3( 0.65, 0.59, 0.49 ) : vec3( 0.5, 0.5, 0.51 );
-  fc = mix( fc * ( 0.7 + 0.6 * r3 ), vec3( 0.42, 0.37, 0.32 ), blk );
+  float bh = mix( 8.0 + 20.0 * r1, 17.0, blk );
+  // (cool and neutral: grey stone, pale concrete, blue-grey curtain wall; a brick-red block read
+  // through the glass as brown, opaque panes)
+  vec3 fc = r2 < 0.35 ? vec3( 0.52, 0.5, 0.48 ) : r2 < 0.75 ? vec3( 0.63, 0.64, 0.65 ) : vec3( 0.43, 0.48, 0.55 );
+  fc = mix( fc * ( 0.8 + 0.4 * r3 ), vec3( 0.53, 0.55, 0.58 ), blk );
   // window bays: 2.6 m wide, floors 3.3 m, shop fronts below 4 m
   vec2 cell = vec2( u / 2.6, ( hF - 0.6 ) / 3.3 ), fr = fract( cell ), fw = fwidth( cell ) + 1e-4;
   vec2 wn = smoothstep( vec2( 0.22, 0.3 ) - fw, vec2( 0.22, 0.3 ) + fw, fr ) * ( 1.0 - smoothstep( vec2( 0.78, 0.85 ) - fw, vec2( 0.78, 0.85 ) + fw, fr ) );
   float wAA = smoothstep( 0.25, 0.6, max( fw.x, fw.y ) );
   float win = mix( wn.x * wn.y, 0.3, wAA ) * smoothstep( 3.6, 4.2, hF );
-  vec3 wc = mix( vec3( 0.07, 0.08, 0.09 ), vec3( 0.5, 0.58, 0.68 ), mix( gH( floor( cell ) + bi ), 0.4, wAA ) );
+  vec3 wc = mix( vec3( 0.13, 0.16, 0.2 ), vec3( 0.56, 0.65, 0.78 ), mix( gH( floor( cell ) + bi ), 0.45, wAA ) );
   vec3 fac = mix( fc, wc, win );
   fac = mix( fac * vec3( 0.32, 0.34, 0.36 ), fac, smoothstep( 3.4, 4.0, hF ) );
   vec3 sky = mix( vec3( 1.25, 1.3, 1.36 ), vec3( 0.42, 0.62, 0.98 ), smoothstep( 0.04, 0.75, up ) );
@@ -179,10 +182,10 @@ vec3 gEnv( vec3 Rw, float yv, float q ) {
   vec3 gr = mix( vec3( 0.09, 0.09, 0.095 ), vec3( 0.27, 0.26, 0.25 ), smoothstep( Dc - 5.0, Dc - 4.0, dg ) );
   return mix( gr, c, smoothstep( -fh - 0.05, fh + 0.05, hF ) );
 }`;
-const REFL_MAIN = (f0n, kn, skyN = 1, { q = '( vTWorld.x + vTWorld.z )', mode = 'mix' } = {}) => {
+const REFL_MAIN = (f0n, kn, skyN = 1, { q = '( vTWorld.x + vTWorld.z )', mode = 'mix', cap = 1 } = {}) => {
   // (f0 / k / sky: numbers, or GLSL expressions)
   const g = (v) => (typeof v === 'number' ? v.toFixed(3) : `( ${v} )`);
-  const f0 = g(f0n), k = g(kn), skyK = g(skyN);
+  const f0 = g(f0n), k = g(kn), skyK = g(skyN), kMax = g(cap);
   const combine = mode === 'glass'
     ? `float a0 = diffuseColor.a, aT = 1.0 - ( 1.0 - a0 ) * ( 1.0 - Fk );
   outgoingLight = ( Fk * env + a0 * ( 1.0 - Fk ) * outgoingLight ) / max( aT, 1e-3 );
@@ -194,7 +197,7 @@ const REFL_MAIN = (f0n, kn, skyN = 1, { q = '( vTWorld.x + vTWorld.z )', mode = 
   vec3 Rw = normalize( ( vec4( reflect( -V, normal ), 0.0 ) * viewMatrix ).xyz );
   vec3 env = gEnv( Rw, clamp( vTWorld.y, 0.5, 6.0 ), ${q} ) * ${skyK} * ( 1.0 - 0.88 * uNight );
   float F = ${f0} + ( 1.0 - ${f0} ) * pow( 1.0 - clamp( dot( normal, V ), 0.0, 1.0 ), 5.0 );
-  float Fk = clamp( F * ${k}, 0.0, 1.0 );
+  float Fk = clamp( F * ${k}, 0.0, ${kMax} );
   ${combine}
 }`;
 };
@@ -666,11 +669,14 @@ vec3 lGlow() {
           // seen obliquely past a dim saloon, get the firmer reflection; the windscreen, seen nearly
           // head-on, a light one, so the driver at the desk stays in view. A pane seen from
           // inside the car (the far side, through the near windows) is a deeper tint with little
-          // reflection: the street beyond reads through two layers of glass and a dim saloon
+          // reflection: the street beyond reads through two layers of glass and a dim saloon. The
+          // reflection never takes more than ~40% of a pane (a side window seen at a grazing angle,
+          // down the train, stays glass with passengers behind it, not a mirror slab), the same on
+          // every car of the train
           .replace('#include <opaque_fragment>', `float bf = gl_FrontFacing ? 0.0 : 1.0;
   outgoingLight *= 1.0 - 0.55 * bf;
   diffuseColor.a = mix( diffuseColor.a, 0.5, bf );
-  ${REFL_MAIN(0.06, 'mix( vLocal.z < -10.0 ? 0.75 : 2.2, 0.35, bf )', 1, { q: 'vLocal.z * 1.15 + vLocal.x * 0.6', mode: 'glass' })}\n#include <opaque_fragment>`);
+  ${REFL_MAIN(0.06, 'mix( vLocal.z < -10.0 ? 0.75 : 2.2, 0.35, bf )', 1, { q: 'vLocal.z * 1.15 + vLocal.x * 0.6', mode: 'glass', cap: 'mix( vLocal.z < -10.0 ? 0.34 : 0.42, 0.25, bf )' })}\n#include <opaque_fragment>`);
       }
       if (!glass) {
         sh.fragmentShader = sh.fragmentShader
@@ -682,7 +688,7 @@ vec3 lGlow() {
           .replace('#include <metalnessmap_fragment>', 'float metalnessFactor = vMat.y;')
           // (the saloon and cab by day are dimmer than the street, so the glass over them reads by its
           // reflection; the driver (zone 5.3) keeps most of the light, a person at the desk, not a ghost)
-          .replace('#include <opaque_fragment>', `if ( vMat.z > 4.5 && vMat.z < 5.5 ) outgoingLight = ( outgoingLight - totalEmissiveRadiance ) * ( vMat.z > 5.2 ? 0.85 : 0.5 ) + totalEmissiveRadiance;\n#include <opaque_fragment>`)
+          .replace('#include <opaque_fragment>', `if ( vMat.z > 4.5 && vMat.z < 5.5 ) outgoingLight = ( outgoingLight - totalEmissiveRadiance ) * ( vMat.z > 5.2 ? 0.85 : 0.62 ) + totalEmissiveRadiance;\n#include <opaque_fragment>`)
           .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
   totalEmissiveRadiance += lGlow();
   if ( vMat.z > 4.5 && vMat.z < 5.5 ) totalEmissiveRadiance += diffuseColor.rgb * vec3( 1.0, 0.85, 0.62 ) * ( 0.1 + 0.55 * uNight );`);
