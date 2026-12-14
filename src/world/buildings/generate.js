@@ -1025,8 +1025,17 @@ function windowBoxPlants(E, p, F, xa, xb, wy0, salt) {
   const pal = kind === 1 ? [FLOWERS[h(1) < 0.6 ? 0 : 1], FLOWERS[h(2) < 0.7 ? 0 : 5]] : [FLOWERS[Math.floor(h(1) * FLOWERS.length)], FLOWERS[Math.floor(h(2) * FLOWERS.length)]];
   const leafDark = mat(L.FOLIAGE, T(0.5, 0.42, 0.44), { grime: 0 });
   if (!FINE) {
-    if (kind === 2) f.box(F, xa, xb, wy0, wy0 + 0.2, 0.03, 0.27, leafDark, 1 | 2 | 4 | 16);
-    else f.box(F, xa, xb, wy0 + 0.02, wy0 + 0.12 + mh, 0.04, 0.27, mat(L.PAINT, pal[0], { grime: 0 }), 1 | 2 | 4 | 16);
+    // a rounded mound of leaves with the flowers in clumps along its crown (one painted slab read as
+    // a flat card from across the street)
+    const hh = kind === 2 ? 0.2 : 0.16 + mh;
+    f.profile(F, xa, xb, [[0.28, wy0], [0.29, wy0 + hh * 0.45], [0.24, wy0 + hh * 0.85], [0.15, wy0 + hh], [0.06, wy0 + hh * 0.85], [0.03, wy0 + hh * 0.4]], kind === 2 ? leafDark : E.foliage);
+    if (kind !== 2) {
+      const fm = mat(L.PAINT, pal[0], { grime: 0 }), nC = Math.max(2, Math.round((xb - xa) / 0.35));
+      for (let k = 0; k < nC; k++) {
+        const a = xa + ((xb - xa) * (k + 0.15)) / nC, b = xa + ((xb - xa) * (k + 0.75 + 0.1 * h(40 + k))) / nC;
+        f.box(F, a, b, wy0 + hh * 0.7, wy0 + hh + 0.035 + 0.03 * h(60 + k), 0.09, 0.26, k % 2 ? mat(L.PAINT, pal[1], { grime: 0 }) : fm, 1 | 2 | 4 | 16);
+      }
+    }
     return;
   }
   if (kind === 2) {
@@ -1437,7 +1446,7 @@ function emitRowhouse(p, E) {
   if (shopOn) {
     const sfi = 0;
     floors[sfi] = { ...floors[sfi], row: null };
-    spec.custom.push({ fi: 0, xa: 0.1, xb: W - 0.1, top: floors[0].y1 - 0.05, fn: (E2, F2, xa, xb, y0, yt) => storefront(E2, p, F2, xa, xb, y0, yt, { trim: mat(L.PAINT, rng.pick([PAINT.black, PAINT.green, PAINT.navy, PAINT.oxblood, PAINT.cream]), { grime: 0.2 }), wall: p.wall, sign: signIdx, awning: p.shop.awning, blade: p.shop.blade, frame: FRAME.black, doorAt: doorBay === 0 ? 'left' : 'right' }) });
+    spec.custom.push({ fi: 0, xa: 0.1, xb: W - 0.1, top: floors[0].y1 - 0.05, fn: (E2, F2, xa, xb, y0, yt) => storefront(E2, p, F2, xa, xb, y0, yt, { trim: mat(L.PAINT, ((c) => (c === PAINT.cream ? T(0.3, 0.19, 0.11) : c))(rng.pick([PAINT.black, PAINT.green, PAINT.navy, PAINT.oxblood, PAINT.cream])), { grime: 0.2 }), wall: p.wall, sign: signIdx, awning: p.shop.awning, blade: p.shop.blade, frame: FRAME.black, doorAt: doorBay === 0 ? 'left' : 'right' }) });
   }
   if (lod0) {
     facadeGrid(E, p, F, spec);
