@@ -623,37 +623,14 @@ export function buildGround({ bat, blocks, parks, water, raisedAt, quality, ramp
               run(L).map((q, n) => ({ x: q.x, y: ys[idx[n]] + lift, z: q.z, u: cum[idx[n]] / TILE.path, v: 4 - hw / TILE.path })),
               run(R).map((q, n) => ({ x: q.x, y: ys[idx[n]] + lift, z: q.z, u: cum[idx[n]] / TILE.path, v: 4 + hw / TILE.path })),
             ]);
-            if (p.softEdge) {
-              // campus lawns (the Yard): no granite edging; the turf grows a ragged lip over the path
-              // edge, the path's dust spills out unevenly, and the trodden band blends it into the lawn
-              const dp = densify(run(pts), 0.8);
-              const dy = dp.map((q) => yAt(q) + lift + 0.004);
-              const nrm = offsetPolylineMiter(dp, 1, 2).map((q, k) => ({ x: q.x - dp[k].x, z: q.z - dp[k].z }));
-              const lr = new RNG(`lip-${p.id}-${i0}-${path.w}`);
-              const tile = TILE.grass || 4;
-              for (const side of [-1, 1]) {
-                let j = lr.float(0, 0.2);
-                const lip = dp.map((q, k) => {
-                  j = Math.max(0, Math.min(0.32, j + lr.float(-0.09, 0.09)));
-                  const o = side * (hw - j), o2 = side * (hw + 0.1);
-                  return [{ x: q.x + nrm[k].x * o, y: dy[k], z: q.z + nrm[k].z * o }, { x: q.x + nrm[k].x * o2, y: dy[k], z: q.z + nrm[k].z * o2 }];
-                });
-                addRows(bat.get('grass', mid.x, mid.z), [lip.map(([a]) => ({ ...a, u: a.x / tile, v: a.z / tile })), lip.map(([, b]) => ({ ...b, u: b.x / tile, v: b.z / tile }))]);
-              }
-              gravelSpill(bat, run(L), idx.map((k) => ys[k]), -1, hw, 0.7);
-              gravelSpill(bat, run(R), idx.map((k) => ys[k]), 1, hw, 0.7);
-              bleedStrip(bat, offsetPolylineMiter(run(L), -0.05, 2), idx.map((k) => ys[k]), -1, 1.1, 0.42);
-              bleedStrip(bat, offsetPolylineMiter(run(R), 0.05, 2), idx.map((k) => ys[k]), 1, 1.1, 0.42);
-            } else {
-              const eb = bat.get('curb', mid.x, mid.z);
-              edging(eb, run(L), idx.map((k) => ys[k]), -1);
-              edging(eb, run(R), idx.map((k) => ys[k]), 1);
-              gravelSpill(bat, run(L), idx.map((k) => ys[k]), -1, hw, 0.5);
-              gravelSpill(bat, run(R), idx.map((k) => ys[k]), 1, hw, 0.5);
-              // trodden, soil-showing turf along the edging: a soft blend from the path into the lawn
-              bleedStrip(bat, offsetPolylineMiter(run(L), -0.18, 2), idx.map((k) => ys[k]), -1, 0.85, 0.5);
-              bleedStrip(bat, offsetPolylineMiter(run(R), 0.18, 2), idx.map((k) => ys[k]), 1, 0.85, 0.5);
-            }
+            const eb = bat.get('curb', mid.x, mid.z);
+            edging(eb, run(L), idx.map((k) => ys[k]), -1);
+            edging(eb, run(R), idx.map((k) => ys[k]), 1);
+            gravelSpill(bat, run(L), idx.map((k) => ys[k]), -1, hw, 0.5);
+            gravelSpill(bat, run(R), idx.map((k) => ys[k]), 1, hw, 0.5);
+            // trodden, soil-showing turf along the edging: a soft blend from the path into the lawn
+            bleedStrip(bat, offsetPolylineMiter(run(L), -0.18, 2), idx.map((k) => ys[k]), -1, 0.85, 0.5);
+            bleedStrip(bat, offsetPolylineMiter(run(R), 0.18, 2), idx.map((k) => ys[k]), 1, 0.85, 0.5);
             leafScatter(bat, run(L), idx.map((k) => ys[k]), -1, `pp-l-${p.id}-${i0}`, { every: [4, 11], off: 0.45, w: 0.55, l: 1.0, p: 0.55 });
             leafScatter(bat, run(R), idx.map((k) => ys[k]), 1, `pp-r-${p.id}-${i0}`, { every: [4, 11], off: 0.45, w: 0.55, l: 1.0, p: 0.55 });
           }
