@@ -595,9 +595,9 @@ function planBayState(p) {
   p.top = p.H + (p.roof === 'mansard' ? p.mansardH : 0.35);
 }
 
-// muted siding colors: pale grey, grey-blue, sage, butter yellow, white, tan, dusty rose, slate blue,
-// taupe and beige
-const SIDING = [T(0.8, 0.82, 0.82), T(0.6, 0.68, 0.74), T(0.66, 0.7, 0.58), T(0.95, 0.88, 0.64), T(0.95, 0.94, 0.9), T(0.76, 0.68, 0.55), T(0.8, 0.64, 0.6), T(0.5, 0.56, 0.62), T(0.64, 0.6, 0.55), T(0.86, 0.8, 0.7)];
+// painted siding of the three-deckers: greys, blues, sage, butter, buff, tan, rose and slate, none of
+// them brilliant white (a sunlit white board wall read as a blown-out sheet)
+const SIDING = [T(0.72, 0.73, 0.71), T(0.56, 0.64, 0.7), T(0.6, 0.64, 0.52), T(0.82, 0.74, 0.5), T(0.7, 0.69, 0.64), T(0.66, 0.58, 0.46), T(0.66, 0.48, 0.44), T(0.44, 0.5, 0.57), T(0.5, 0.54, 0.46), T(0.78, 0.72, 0.62), T(0.36, 0.43, 0.5), T(0.55, 0.38, 0.32)];
 
 function planTripleDecker(p, rng, d) {
   p.fam = 'triple';
@@ -638,7 +638,7 @@ function planTripleDecker(p, rng, d) {
   const vinyl = tv(14) < 0.55;
   p.wall = mat(L.CLAPBOARD, SIDING[Math.floor(tv(15) * SIDING.length)], { grime: vinyl ? 0.12 : 0.32 });
   const tr = tv(16);
-  p.trim = mat(L.PAINT, tr < 0.72 ? PAINT.white : tr < 0.86 ? PAINT.cream : tr < 0.94 ? T(0.3, 0.32, 0.3) : PAINT.oxblood, { grime: 0.25 });
+  p.trim = mat(L.PAINT, tr < 0.72 ? T(0.8, 0.8, 0.77) : tr < 0.86 ? PAINT.cream : tr < 0.94 ? T(0.3, 0.32, 0.3) : PAINT.oxblood, { grime: 0.3 });
   p.stone = p.trim;
   p.frame = tv(17) < 0.7 ? FRAME.white : tv(17) < 0.9 ? FRAME.black : FRAME.brown;
   p.found = tv(18) < 0.6 ? mat(L.CONCRETE, T(0.95, 0.93, 0.88), { grime: 0.55 }) : mat(L.BRICK, T(0.9, 0.85, 0.82), { grime: 0.6 });

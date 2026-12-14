@@ -328,8 +328,11 @@ const GEN = {
       const n = fbm(x / 32, y / 32, S / 32, 3, 103);
       const k = hash2(row, Math.floor((x + hash2(row, 3, 101) * S) / (S * 0.5)), 105);
       const h = 0.22 + 0.7 * (1 - fy) + n * 0.03 - (joint ? 0.12 : 0);
-      const v = 0.85 + (n - 0.5) * 0.05 + (k - 0.5) * 0.025 - (fy > 0.9 ? 0.1 : 0);
-      return { h, c: [v, v * 0.995, v * 0.985], r: 0.5 + n * 0.12, ao: fy > 0.86 ? 0.6 : joint ? 0.8 : 1 };
+      // the lap: a dark shadow line under each butt edge, and the board face lit a touch brighter
+      // toward its thick lower edge, so the courses read as shadow lines from across the street
+      const lap = Math.min(1, Math.max(0, (fy - 0.76) / 0.2));
+      const v = 0.85 + (n - 0.5) * 0.05 + (k - 0.5) * 0.04 + 0.04 * (1 - fy) * (1 - lap) - 0.34 * lap * lap - (joint ? 0.08 : 0);
+      return { h, c: [v, v * 0.995, v * 0.985], r: 0.5 + n * 0.12, ao: fy > 0.84 ? 0.45 : joint ? 0.75 : 1 };
     });
   },
   [LAYER.GRILLE](S, p) {
