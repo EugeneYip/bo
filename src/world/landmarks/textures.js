@@ -433,6 +433,55 @@ export function fallbackSkyEquirect() {
  * 2 curtains drawn to the sides (folds, the dim room between them), 3 a Roman shade (soft folds
  * stacked over the bottom bar). Pale and neutral: the per-window tint colours them.
  */
+/** Roof-terrace paving: 4 x 4 square granite slabs per tile, each its own pale tone and grain,
+ * open dark joints, a little weathering toward one corner (read from a tower or an upper floor,
+ * where a photo set's joints are sub-pixel and only its dark average shows). */
+export function terracePaving() {
+  return cached('terracePaving', () =>
+    canvasTex(512, 512, (g) => {
+      const rnd = mulberry32(5150);
+      const N = 4, C = 512 / N;
+      for (let j = 0; j < N; j++) {
+        for (let i = 0; i < N; i++) {
+          const x0 = i * C, y0 = j * C;
+          const l = 196 + Math.round((rnd() - 0.5) * 26), w = Math.round((rnd() - 0.5) * 8);
+          g.fillStyle = `rgb(${l + 4 + w},${l + w},${l - 9})`;
+          g.fillRect(x0, y0, C, C);
+          // granite grain: light and dark flecks
+          for (let k = 0; k < 900; k++) {
+            const d = rnd() < 0.55;
+            g.fillStyle = d ? `rgba(70,64,58,${0.12 + rnd() * 0.2})` : `rgba(255,252,246,${0.12 + rnd() * 0.25})`;
+            g.fillRect(x0 + rnd() * C, y0 + rnd() * C, 1 + (rnd() < 0.25 ? 1 : 0), 1);
+          }
+          // weathering: a soft darker wash from one corner of some slabs
+          if (rnd() < 0.45) {
+            const cx = x0 + (rnd() < 0.5 ? 0 : C), cy = y0 + (rnd() < 0.5 ? 0 : C);
+            const gr = g.createRadialGradient(cx, cy, 0, cx, cy, C * (0.6 + rnd() * 0.5));
+            gr.addColorStop(0, `rgba(84,78,68,${0.14 + rnd() * 0.12})`);
+            gr.addColorStop(1, 'rgba(84,78,68,0)');
+            g.fillStyle = gr;
+            g.fillRect(x0, y0, C, C);
+          }
+          // arrised edges catch the light, then the open joint
+          g.fillStyle = 'rgba(255,250,240,0.25)';
+          g.fillRect(x0 + 3, y0 + 3, C - 6, 1);
+          g.fillRect(x0 + 3, y0 + 3, 1, C - 6);
+          g.fillStyle = 'rgba(60,54,48,0.3)';
+          g.fillRect(x0 + 3, y0 + C - 4, C - 6, 1);
+          g.fillRect(x0 + C - 4, y0 + 3, 1, C - 6);
+        }
+      }
+      g.fillStyle = '#5a554e';
+      for (let k = 0; k < N; k++) {
+        g.fillRect(k * C - 2, 0, 4, 512);
+        g.fillRect(0, k * C - 2, 512, 4);
+      }
+      g.fillRect(510, 0, 2, 512);
+      g.fillRect(0, 510, 512, 2);
+    }, { repeat: true })
+  );
+}
+
 export function blindAtlas() {
   return cached('blinds', () =>
     canvasTex(1024, 256, (g) => {
