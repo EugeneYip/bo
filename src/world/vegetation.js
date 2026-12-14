@@ -546,22 +546,27 @@ function patchWind(material, uniforms, isLeaf, extra) {
     shader.vertexShader = 'uniform float uWfbTime;\nuniform float uWfbWind;\n' + shader.vertexShader.replace('#include <begin_vertex>', windVertex(isLeaf));
     if (extra) extra(shader);
   };
-  material.customProgramCacheKey = () => (isLeaf ? 'wfb-leaf' : 'wfb-bark') + (extra ? '-x' : '');
+  material.customProgramCacheKey = () => (isLeaf ? 'wfb-leaf' : 'wfb-bark') + (extra ? '-x2' : '');
 }
 
 // the key light for the crown's diffused glow (unshadowed, set each frame from the sky)
 const LEAF_SUN = { dir: { value: new THREE.Vector3(0, 1, 0) }, col: { value: new THREE.Color(0, 0, 0) } };
 // bark: where a limb or the bole turns away from the eye (tube silhouettes, limbs passing in front
-// of the bole) the interpolated and the normal-mapped normals face away from it, and the bark there
-// was lit near black in thin lines along every limb. Those pixels are lit as if they faced the eye
+// of the bole) the interpolated normal faces away from it, and the bark there was lit near black in
+// thin lines along every limb. There the base normal is turned toward the eye and the bark relief
+// moves with it; a mapped normal still facing away is only lifted to grazing. (Replacing the
+// mapped normal itself by the eye vector wherever it faced off, as before, flattened every bark
+// groove and lit backlit trunks as flat, pale cards.)
 const BARK_FRAGMENT = (shader) => {
   shader.fragmentShader = shader.fragmentShader.replace(
     '#include <normal_fragment_maps>',
     `#include <normal_fragment_maps>
 	{
 		vec3 bkV = normalize(-vViewPosition);
-		float bkW = 1.0 - smoothstep(0.05, 0.4, min(dot(nonPerturbedNormal, bkV), dot(normal, bkV)));
-		normal = normalize(mix(normal, bkV, bkW));
+		float bkW = 1.0 - smoothstep(0.0, 0.3, dot(nonPerturbedNormal, bkV));
+		vec3 bkN = normalize(mix(nonPerturbedNormal, bkV, bkW));
+		normal = normalize(normal + bkN - nonPerturbedNormal);
+		normal = normalize(normal + bkV * max(0.1 - dot(normal, bkV), 0.0));
 	}`,
   );
 };
@@ -603,6 +608,9 @@ const LEAF_FRAGMENT = (shader) => {
 	vec3 leafFaceN = normalize( cross( dFdx( vViewPosition ), dFdy( vViewPosition ) ) );
 	float leafEdgeOn = abs( dot( leafFaceN, normalize( vViewPosition ) ) );
 	diffuseColor.a *= mix( smoothstep( 0.12, 0.42, leafEdgeOn ), 1.0, smoothstep( 25.0, 60.0, length( vViewPosition ) ) );
+	// and a card right at the lens (a crown the camera stands in) fades out instead of filling the
+	// frame as one flat, unshaded cut-out
+	diffuseColor.a *= smoothstep( 0.6, 1.6, length( vViewPosition ) );
 	diffuseColor.a = clamp((diffuseColor.a - 0.5) / max(fwidth(diffuseColor.a) * 2.4, 1e-4) + 0.5, 0.0, 1.0);
 	#ifdef ALPHA_TO_COVERAGE
 	if (diffuseColor.a <= 0.01) discard;
@@ -622,7 +630,9 @@ void RE_Direct_Leaf( const in IncidentLight directLight, const in vec3 geometryP
 	// thin-leaf transmission: light through the canopy glows in a deeper, more saturated tint
 	float back = pow( saturate( dot( geometryViewDir, - directLight.direction ) ), 2.2 );
 	float thru = saturate( dot( geometryNormal, - directLight.direction ) * 0.5 + 0.5 );
-	vec3 transTint = material.diffuseColor * ( material.diffuseColor * 2.2 + 0.25 );
+	// (the transmission gain is held to 1: a pale yellow crown let more light through than it
+	// reflected and glowed as a flat, unshaded cut-out)
+	vec3 transTint = material.diffuseColor * min( material.diffuseColor * 2.2 + 0.25, vec3( 1.0 ) );
 	reflectedLight.directDiffuse += directLight.color * transTint * ( back * 2.2 + 0.2 ) * ( 0.3 + 0.7 * thru );
 	float dotNL = saturate( dot( geometryNormal, directLight.direction ) );
 	reflectedLight.directSpecular += dotNL * directLight.color * BRDF_GGX( directLight.direction, geometryViewDir, geometryNormal, material ) * 0.25;
@@ -636,7 +646,7 @@ void RE_Direct_Leaf( const in IncidentLight directLight, const in vec3 geometryP
     '#include <lights_fragment_maps>',
     `#include <lights_fragment_maps>
 	#if defined( USE_ENVMAP ) && defined( RE_IndirectDiffuse )
-	reflectedLight.indirectDiffuse += BRDF_Lambert( material.diffuseColor ) * ( material.diffuseColor * 2.0 + 0.55 ) * getIBLIrradiance( - geometryNormal ) * 1.4;
+	reflectedLight.indirectDiffuse += BRDF_Lambert( material.diffuseColor ) * min( material.diffuseColor * 2.0 + 0.55, vec3( 1.0 ) ) * getIBLIrradiance( - geometryNormal ) * 1.4;
 	// light scattered inside the crown: every leaf also sees some of the open sky above (the
 	// underside of a crown is never a crushed black mass)
 	reflectedLight.indirectDiffuse += BRDF_Lambert( material.diffuseColor ) * getIBLIrradiance( normalize( ( viewMatrix * vec4( 0.0, 1.0, 0.0, 0.0 ) ).xyz ) ) * 0.3;
@@ -646,7 +656,7 @@ void RE_Direct_Leaf( const in IncidentLight directLight, const in vec3 geometryP
 		// crown the shadow map blocks the direct term, but the canopy still glows against the sun)
 		vec3 lsv = normalize( ( viewMatrix * vec4( uLeafSunDir, 0.0 ) ).xyz );
 		float lb = pow( saturate( dot( geometryViewDir, - lsv ) ), 3.0 );
-		reflectedLight.indirectDiffuse += uLeafSunCol * material.diffuseColor * ( material.diffuseColor * 2.2 + 0.25 ) * lb * 0.35;
+		reflectedLight.indirectDiffuse += uLeafSunCol * material.diffuseColor * min( material.diffuseColor * 2.2 + 0.25, vec3( 1.0 ) ) * lb * 0.35;
 	}`,
   );
 };

@@ -19,6 +19,9 @@ export const FOG_UNIFORMS = {
   wfbFogParams: { x: 1 / 90, y: 0, z: 1, w: 1 },
   wfbFogSunDir: { x: 0, y: 1, z: 0 },
   wfbFogSunColor: { x: 0, y: 0, z: 0 },
+  // aerial perspective seen from altitude: x strength (0 off), y distance scale (m), z the haze at
+  // the horizon, w the blue shift of the mid-distance haze
+  wfbFogAerial: { x: 1, y: 2600, z: 0.86, w: 1 },
 };
 
 const FOG_PARS_VERTEX = /* glsl */ `
@@ -41,6 +44,7 @@ const FOG_PARS_FRAGMENT = /* glsl */ `
 	uniform vec4 wfbFogParams;
 	uniform vec3 wfbFogSunDir;
 	uniform vec3 wfbFogSunColor;
+	uniform vec4 wfbFogAerial;
 	#ifdef FOG_EXP2
 		uniform float fogDensity;
 	#else
@@ -85,6 +89,24 @@ const FOG_FRAGMENT = /* glsl */ `
 		// the nearer haze is the cooler in-scattered sky blue; only the far layers take the pale
 		// horizon colour they dissolve into
 		fogCol *= mix( vec3( 1.0 ), vec3( 0.9, 0.97, 1.08 ), 1.0 - smoothstep( 400.0, 2600.0, length( vFogOffset ) ) );
+		#ifdef FOG_EXP2
+			// seen from altitude (aerial and overview cameras) the street-level model put one flat,
+			// grey veil over the whole city: here the near and mid ground keep their contrast, the
+			// haze builds with distance into a pale band at the horizon, blue in the middle distance
+			// and lighter toward the horizon
+			float fogAk = smoothstep( 60.0, 300.0, cameraPosition.y ) * wfbFogAerial.x;
+			if ( fogAk > 0.0 ) {
+				float fogAd = length( vFogOffset );
+				// (scaled by the weather's fog density over the clear-air 0.00032: fog and haze days
+				// stay thick from the air)
+				float fogAw = fogDensity * 3125.0;
+				float fogAh = mix( wfbFogAerial.z, 1.0, smoothstep( 1.0, 3.0, fogAw ) ) * ( 1.0 - exp( - pow( max( fogAd - 400.0, 0.0 ) / wfbFogAerial.y, 1.6 ) * fogAw ) );
+				float fogAf = smoothstep( 1500.0, 6000.0, fogAd );
+				vec3 fogAc = mix( fogCol * mix( vec3( 1.0 ), vec3( 0.8, 0.92, 1.16 ), wfbFogAerial.w ), fogCol * vec3( 1.1, 1.12, 1.12 ), fogAf );
+				fogFactor = mix( fogFactor, fogAh, fogAk );
+				fogCol = mix( fogCol, fogAc, fogAk );
+			}
+		#endif
 		fogFactor *= ( wfbFogParams.w > 0.0 ? wfbFogParams.w : 1.0 );
 		gl_FragColor.rgb = mix( gl_FragColor.rgb, fogCol, fogFactor );
 	}

@@ -408,13 +408,14 @@ uniform float uCloudRot;
 // empty: looking that way, one lone puff hung in a blank sky. It is filled with the clouds of the
 // opposite side of the panorama (half a turn away, so never in view at the same time), laid over
 // what is there (coverage union, lightness weighted by coverage)
+float gFillK = 1.0, gFillCrisp = 0.0;
 vec4 cloudTap(vec2 uv, vec2 gx, vec2 gy) {
 	vec4 t = textureGrad(tClouds, uv, gx, gy);
 	float u = fract(uv.x);
-	float fw = smoothstep(0.4, 0.47, u) * (1.0 - smoothstep(0.73, 0.8, u));
+	float fw = smoothstep(0.4, 0.47, u) * (1.0 - smoothstep(0.73, 0.8, u)) * gFillK;
 	if (fw > 0.0) {
 		vec4 t2 = textureGrad(tClouds, uv + vec2(0.5, 0.0), gx, gy);
-		float a2 = t2.a * fw;
+		float a2 = mix(t2.a, smoothstep(0.1, 0.7, t2.a), gFillCrisp) * fw;
 		float au = 1.0 - (1.0 - t.a) * (1.0 - a2);
 		t.rgb = (t.rgb * t.a + t2.rgb * a2) / max(t.a + a2, 1e-4);
 		t.a = au;
@@ -424,7 +425,7 @@ vec4 cloudTap(vec2 uv, vec2 gx, vec2 gy) {
 float cloudCovLod(vec2 uv, float lod) {
 	float a = textureLod(tClouds, uv, lod).a;
 	float u = fract(uv.x);
-	float fw = smoothstep(0.4, 0.47, u) * (1.0 - smoothstep(0.73, 0.8, u));
+	float fw = smoothstep(0.4, 0.47, u) * (1.0 - smoothstep(0.73, 0.8, u)) * gFillK;
 	if (fw > 0.0) a = 1.0 - (1.0 - a) * (1.0 - textureLod(tClouds, uv + vec2(0.5, 0.0), lod).a * fw);
 	return a;
 }
@@ -439,6 +440,8 @@ vec4 photoClouds(vec3 dir, float cosSun, vec3 skyC) {
 	vec2 gv = vec2(dFdx(v), dFdy(v));
 	vec2 uv = vec2(u1 + uCloudRot + uTime * 0.00012, v);
 	vec2 gx = vec2(gu.x, gv.x), gy = vec2(gu.y, gv.y);
+	float fillSup = 0.0;
+	gFillK = 1.0 - fillSup * smoothstep(0.04, 0.2, textureLod(tClouds, uv, 4.5).a);
 	vec4 t = cloudTap(uv, gx, gy);
 	// the coverage separated from the photo keeps a per-texel grain in thin cloud (about one texel
 	// per pixel on screen: stippled, dithered-looking undersides): four bilinear taps half a texel
@@ -449,6 +452,36 @@ vec4 photoClouds(vec3 dir, float cosSun, vec3 skyC) {
 		+ cloudTap(uv + vec2(ho.x, -ho.y), gx, gy).a + cloudTap(uv - vec2(ho.x, -ho.y), gx, gy).a);
 	float td = t.a - tb;
 	t.a = tb + td * smoothstep(0.06, 0.16, abs(td));
+	// grain: thin cloud separated from the photo keeps a speckle a few texels across (moth-eaten,
+	// dissolving veils). Where the coverage blurred over ~3 texels is smooth (no outline crosses it)
+	// and not yet a thick body, the blurred coverage replaces the speckled one; outlines, small
+	// puffs and thick bodies keep their own
+	float grK = 1.0;
+	{
+		float tpp = max(length(gx * vec2(4096.0, 1024.0)), length(gy * vec2(4096.0, 1024.0)));
+		float lb = log2(max(tpp, 1.0)) + 1.6;
+		vec2 go = vec2(2.5 / 4096.0, 2.5 / 1024.0) * max(tpp, 1.0);
+		float w0 = cloudCovLod(uv, lb);
+		vec2 wg = vec2(cloudCovLod(uv + vec2(go.x, 0.0), lb) - cloudCovLod(uv - vec2(go.x, 0.0), lb),
+			cloudCovLod(uv + vec2(0.0, go.y), lb) - cloudCovLod(uv - vec2(0.0, go.y), lb));
+		float keep = max(smoothstep(0.12, 0.3, length(wg)), smoothstep(0.55, 0.8, w0));
+		t.a = mix(t.a, w0, (1.0 - keep) * grK);
+	}
+	// pinholes: specks of open sky a texel or two across inside a cloud body (bright dots in a dusk
+	// cloud, dark ones in a sunlit one) are closed. Where a ring of taps 1.6 texels out is cloud all
+	// round, coverage comes up to the ring's minimum and the lightness to the ring's mean; a cloud's
+	// outline is never grown (its ring always reaches open sky)
+	float phK = 1.0;
+	{
+		vec2 rr = vec2(1.6 / 4096.0, 1.6 / 1024.0);
+		vec4 q0 = cloudTap(uv + rr * vec2(1.0, 0.0), gx, gy), q1 = cloudTap(uv + rr * vec2(-1.0, 0.0), gx, gy);
+		vec4 q2 = cloudTap(uv + rr * vec2(0.5, 0.87), gx, gy), q3 = cloudTap(uv + rr * vec2(-0.5, 0.87), gx, gy);
+		vec4 q4 = cloudTap(uv + rr * vec2(0.5, -0.87), gx, gy), q5 = cloudTap(uv + rr * vec2(-0.5, -0.87), gx, gy);
+		float rmin = min(min(min(q0.a, q1.a), min(q2.a, q3.a)), min(q4.a, q5.a));
+		float pit = smoothstep(0.08, 0.25, rmin - t.a) * smoothstep(0.2, 0.45, rmin) * phK;
+		t.a = mix(t.a, rmin, pit);
+		t.rgb = mix(t.rgb, (q0.rgb + q1.rgb + q2.rgb + q3.rgb + q4.rgb + q5.rgb) / 6.0, pit);
+	}
 	float a = t.a * smoothstep(0.005, 0.07, dir.y) * uCloudTex;
 	if (a <= 0.002) return vec4(0.0);
 	float L = t.r * t.r;

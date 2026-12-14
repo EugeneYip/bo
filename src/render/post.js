@@ -369,6 +369,8 @@ uniform vec4 uLim;
 uniform vec4 uNear;
 uniform vec4 uNearLim;
 uniform float uNearK;
+uniform vec3 uAdapt;
+uniform vec3 uPeak;
 uniform vec2 uCamNF;
 uniform vec4 uRowY;
 uniform vec3 uTanW;
@@ -399,6 +401,17 @@ void mainImage(const in vec4 inputColor, const in vec2 uv, const in float depth,
 		float lv = ((l0 - lm) * (l0 - lm) + (la - lm) * (la - lm) + (lb - lm) * (lb - lm) + (ld - lm) * (ld - lm) + (le - lm) * (le - lm)
 			+ (lf - lm) * (lf - lm) + (lg - lm) * (lg - lm) + (lh - lm) * (lh - lm) + (lk - lm) * (lk - lm)) / 9.0;
 		float gain = smoothstep(0.0008, 0.0035, sqrt(lv)) * ground;
+		// contrast-adaptive gain for the clarity and near-field terms: texture whose 3x3 range is
+		// already high (brick against mortar, carved stone, leaf against sky) gets less, and a pixel
+		// standing alone above or below all its neighbours (a single-pixel peak, about to alias)
+		// gets less again. Full gain stayed on high-contrast fine detail, and brick and stone
+		// sparkled pixel by pixel and crawled as the camera moved.
+		float lmn = min(min(min(min(la, lb), min(ld, le)), min(min(lf, lg), min(lh, lk))), l0);
+		float lmx = max(max(max(max(la, lb), max(ld, le)), max(max(lf, lg), max(lh, lk))), l0);
+		float bl = (4.0 * l0 + 2.0 * (la + lb + ld + le) + (lf + lg + lh + lk)) * 0.0625;
+		float hp = l0 - bl;
+		float adapt = (1.0 - (1.0 - uAdapt.z) * smoothstep(uAdapt.x, uAdapt.y, lmx - lmn))
+			* (1.0 - uPeak.z * smoothstep(uPeak.x, uPeak.y, abs(hp) / max(lmx - lmn, 1e-3)));
 		// contrast-adaptive sharpen
 		vec3 mn = min(min(min(a, b), min(d, e)), c);
 		vec3 mx = max(max(max(a, b), max(d, e)), c);
@@ -417,7 +430,7 @@ void mainImage(const in vec4 inputColor, const in vec2 uv, const in float depth,
 			acc += wi * li;
 			ws += wi;
 		}
-		float dl = clamp(l0 - acc / ws, -0.05, 0.05) * (uClarity + uNear.y * nf) * gain;
+		float dl = clamp(l0 - acc / ws, -0.05, 0.05) * (uClarity + uNear.y * nf) * gain * adapt;
 		float ls = dot(s, LUMW);
 		s *= (ls + dl) / max(ls, 1e-3);
 		// near-field crispness: a mild luminance-only unsharp mask (3x3), cored below about a level
@@ -425,13 +438,9 @@ void mainImage(const in vec4 inputColor, const in vec2 uv, const in float depth,
 		// then held within a few levels of the unsharpened 3x3 luminance range, so textures gain
 		// contrast without edge halos or dark rings
 		if (nf > 0.0) {
-			float bl = (4.0 * l0 + 2.0 * (la + lb + ld + le) + (lf + lg + lh + lk)) * 0.0625;
-			float hp = l0 - bl;
 			hp *= smoothstep(uNearLim.z, 2.5 * uNearLim.z, abs(hp));
-			float lmn = min(min(min(min(la, lb), min(ld, le)), min(min(lf, lg), min(lh, lk))), l0);
-			float lmx = max(max(max(max(la, lb), max(ld, le)), max(max(lf, lg), max(lh, lk))), l0);
 			float ln = dot(s, LUMW);
-			float lt = ln + clamp(hp * uNear.x, -uNearLim.x, uNearLim.x) * nf * gain * smoothstep(uNearLim.w, 3.0 * uNearLim.w, l0);
+			float lt = ln + clamp(hp * uNear.x, -uNearLim.x, uNearLim.x) * nf * gain * adapt * smoothstep(uNearLim.w, 3.0 * uNearLim.w, l0);
 			lt = mix(lt, clamp(lt, lmn - uNearLim.y, lmx + uNearLim.y), nf);
 			s *= lt / max(ln, 1e-3);
 		}
@@ -460,6 +469,10 @@ class SharpenEffect extends Effect {
         // x clamp of the near term, y margin around the unsharpened 3x3 range, z coring level, w shade level
         ['uNearLim', new THREE.Uniform(new THREE.Vector4(0.03, 0.016, 0.0025, 0.04))],
         ['uNearK', new THREE.Uniform(0.5)],
+        // contrast-adaptive gain: x/y 3x3 luminance range over which it falls to z
+        ['uAdapt', new THREE.Uniform(new THREE.Vector3(0.06, 0.25, 0.45))],
+        // single-pixel peaks: x/y |high-pass| / range over which the gain drops by z
+        ['uPeak', new THREE.Uniform(new THREE.Vector3(0.4, 0.75, 0.75))],
         ['uCamNF', new THREE.Uniform(new THREE.Vector2(0.1, 4000))],
         // camera-to-world row for y, 1 / projection scale (x, y), water level
         ['uRowY', new THREE.Uniform(new THREE.Vector4(0, 1, 0, 0))],
