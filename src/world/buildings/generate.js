@@ -171,7 +171,13 @@ function planRowhouse(p, rng, d, brown) {
   p.bay = { x0: 0.45, cell: (W - 0.9) / (twoBay ? 2 : 3), n: twoBay ? 2 : 3 };
   // mirrored pairs: door on the left for even slots
   p.doorBay = p.fp.slot % 2 === 0 ? 0 : p.bay.n - 1;
-  p.ww = Math.min(1.2, p.bay.cell * 0.56);
+  // per-house window module (proportion, sash and head), so a row never repeats one module with only
+  // a tint shift (shader-only and same geometry count: storey heights stay as they were)
+  const mv = (k) => hash2(p.index, k, 43);
+  p.ww = Math.min(1.25, p.bay.cell * (brown ? 0.49 + 0.14 * mv(1) : 0.56));
+  const bPat = brown ? [1, 1, 2, 3, 1, 5][Math.floor(mv(2) * 6)] : 1;
+  const bK = brown ? 0.9 + 0.14 * mv(3) : 1;
+  const bL = mv(4);
   const fl = [];
   // shops on commercial streets (Newbury garden-level shops, Charles St); decided up front so a
   // brownstone shop gets a taller, street-grade garden level that reads from the sidewalk
@@ -179,13 +185,15 @@ function planRowhouse(p, rng, d, brown) {
   if (brown) {
     p.yard = Math.min(3.8, p.D * 0.24);
     const garden = wantShop ? 3.35 : 1.5 + hash2(p.index, 3, 17) * 0.6;
-    fl.push({ y0: 0, y1: garden, row: { sill: 0.45, h: 1.05, pattern: 1, lintel: 'flat' } });
+    fl.push({ y0: 0, y1: garden, row: { sill: 0.45, h: 1.05, pattern: bPat === 3 ? 3 : 1, lintel: 'flat' } });
     const parlorH = rng.float(3.7, 4.1);
-    fl.push({ y0: garden, y1: garden + parlorH, row: { sill: 0.42, h: 2.55, pattern: 1, lintel: 'hood' } });
+    fl.push({ y0: garden, y1: garden + parlorH, row: { sill: 0.42, h: 2.55 * (0.94 + 0.06 * bK), pattern: bPat === 5 ? 5 : bPat === 3 ? 3 : 1, lintel: bL < 0.75 ? 'hood' : 'key' } });
     let y = garden + parlorH;
     for (let i = 2; i < floorsN; i++) {
       const h = i === floorsN - 1 ? 3.0 : 3.3;
-      fl.push({ y0: y, y1: y + h, row: { sill: 0.78, h: i === floorsN - 1 ? 1.6 : 1.95, pattern: 1, lintel: rng.bool(0.5) ? 'key' : 'flat' } });
+      const rl = rng.bool(0.5) ? 'key' : 'flat';
+      const wh0 = i === floorsN - 1 ? 1.6 : 1.95, wh = wh0 * bK;
+      fl.push({ y0: y, y1: y + h, row: { sill: 0.78 - (wh - wh0) * 0.5, h: wh, pattern: bPat === 5 ? 1 : bPat, lintel: bL < 0.4 ? rl : bL < 0.7 ? 'flat' : 'key' } });
       y += h;
     }
     p.floors = fl;
@@ -207,13 +215,20 @@ function planRowhouse(p, rng, d, brown) {
     p.litP = 0.62;
   } else {
     p.yard = 0;
+    // each house in a row was built (or refaced) on its own: window proportions, lintels and trim
+    // differ from door to door, so a block never repeats a single module (storey heights are left
+    // alone: a house's height decides whether it clears the landmark sightlines)
+    const vh = (k) => hash2(p.index, k, 29);
+    const hK = 0.9 + 0.2 * vh(1);
+    const upL = vh(3) < 0.32 ? 'key' : 'flat';
     const g = rng.float(3.2, 3.5);
     fl.push({ y0: 0, y1: g, row: { sill: 1.0, h: 1.75, pattern: 3, lintel: 'flat' } });
     let y = g;
     for (let i = 1; i < floorsN; i++) {
       const top = i === floorsN - 1;
       const h = i === 1 ? rng.float(3.3, 3.6) : top ? 2.8 : 3.1;
-      fl.push({ y0: y, y1: y + h, row: { sill: i === 1 ? 0.55 : 0.75, h: i === 1 ? 2.25 : top ? 1.45 : 1.8, pattern: 3, lintel: 'flat' } });
+      const wh = Math.min(h - 0.95, (i === 1 ? 2.25 : top ? 1.45 : 1.8) * hK);
+      fl.push({ y0: y, y1: y + h, row: { sill: i === 1 ? 0.55 : 0.75 - (wh - (i === 1 ? 2.25 : top ? 1.45 : 1.8)) * 0.5, h: wh, pattern: 3, lintel: i === 1 && vh(4) < 0.2 ? 'hood' : upL } });
       y += h;
     }
     p.floors = fl;
@@ -221,7 +236,10 @@ function planRowhouse(p, rng, d, brown) {
     p.H = y + 0.45;
     p.wall = pickBrick(rng, 0.1);
     p.stone = mat(L.GRANITE, rng.pick(GRANITE), { grime: 0.4 });
-    p.trim = mat(L.PAINT, PAINT.white, { grime: 0.25 });
+    {
+      const tv = hash2(p.index, 5, 29);
+      p.trim = tv < 0.62 ? mat(L.PAINT, PAINT.white, { grime: 0.25 }) : tv < 0.84 ? mat(L.PAINT, PAINT.cream, { grime: 0.3 }) : tv < 0.93 ? mat(L.PAINT, PAINT.black, { grime: 0.2 }) : p.stone;
+    }
     p.frame = rng.weighted([[FRAME.white, 4], [FRAME.black, 2], [FRAME.cream, 1]]);
     p.roof = rng.weighted([['flat', 4], ['gable', 3], ['mansard', 1]]);
     p.bow = rng.bool(0.18) && !twoBay ? { type: 'bow', proj: rng.float(0.9, 1.2), top: fl.length - 1 } : null;
@@ -256,20 +274,40 @@ function planTenement(p, rng, d) {
   const floorsN = rng.int(d.floors[0], d.floors[1]);
   const W = p.W;
   p.bay = bays(W, 2.2, 2.8, 0.55);
-  p.ww = Math.min(1.15, p.bay.cell * 0.5);
+  // every tenement was put up by its own builder: window proportions, pairing, lintel scheme and
+  // brick differ from one to the next (storey heights stay put: they decide the sightline caps)
+  const tv = (k) => hash2(p.index, k, 41);
+  p.ww = Math.min(1.25, p.bay.cell * (0.42 + 0.16 * tv(1)));
+  const wH = 1.55 + 0.32 * tv(2);
+  const pair = p.bay.cell >= 2.4 && tv(4) < 0.3;
+  const pw = Math.min(p.ww * 0.82, p.bay.cell / 2 - 0.34);
+  const lScheme = Math.floor(tv(3) * 6);
   const g = rng.float(3.8, 4.3);
   const fl = [{ y0: 0, y1: g, row: null }];
   let y = g;
   const pattern = rng.weighted([[1, 3], [2, 3], [3, 1]]);
   for (let i = 1; i < floorsN; i++) {
     const h = 3.0;
-    fl.push({ y0: y, y1: y + h, row: { sill: 0.8, h: 1.7, pattern, lintel: rng.bool(0.5) ? 'arch' : 'flat' } });
+    const rl = rng.bool(0.5) ? 'arch' : 'flat';
+    const top = i === floorsN - 1;
+    const lintel = lScheme === 0 ? rl : lScheme === 1 ? 'arch' : lScheme === 2 ? (top ? 'arch' : 'flat') : lScheme === 3 ? 'key' : lScheme === 4 ? (i === 1 ? 'hood' : 'flat') : (i % 2 ? 'key' : 'flat');
+    const hh = top && lScheme === 2 ? wH - 0.15 : wH;
+    fl.push({ y0: y, y1: y + h, row: { sill: 0.8 - (hh - 1.7) * 0.5, h: hh, pattern: pair && pattern === 3 ? 1 : pattern, lintel, ...(pair ? { pair: true, ww: pw } : {}) } });
     y += h;
   }
   p.floors = fl;
   p.corniceH = 0.95;
   p.H = y + 0.8;
   p.wall = pickBrick(rng, 0.28);
+  {
+    // wider spread of brick per building, and painted brick on some fronts
+    const bv = tv(5);
+    if (bv < 0.16) p.wall = mat(L.BRICK, [T(1.12, 1.04, 0.86), T(0.86, 0.86, 0.82), T(0.74, 0.34, 0.27), T(1.02, 0.84, 0.52), T(0.62, 0.66, 0.6)][Math.floor(tv(6) * 5)], { rec: 0.9, grime: 0.5 });
+    else if (bv < 0.6 && !p.wall.rec) {
+      const v = 0.78 + 0.4 * tv(6), hs = (tv(7) - 0.5) * 0.3;
+      p.wall = mat(p.wall.layer, T(v * (1 + hs), v, v * (1 - hs * 1.3)), { rec: p.wall.rec, grime: p.wall.grime });
+    }
+  }
   p.stone = mat(L.ASHLAR, rng.pick(LIMESTONE), { grime: 0.6 });
   // pressed-metal cornices: painted in stone colors, cream, slate grey or black
   p.trim = mat(L.PAINT, rng.pick([PAINT.cream, PAINT.grey, T(0.2, 0.2, 0.21), PAINT.oxblood, PAINT.tan, T(0.62, 0.58, 0.5), PAINT.white]), { grime: 0.45 });
@@ -327,6 +365,18 @@ function planBlock(p, rng, d) {
     y += h;
   }
   if (concrete) for (const f of fl) if (f.row) Object.assign(f.row, { sill: 1.0, h: f.y1 - f.y0 - 1.3, lintel: 'none' });
+  if (classic && !concrete && floorsN >= 6) {
+    // base, shaft and capital: an attic storey of arched or paired windows under the cornice, and on
+    // taller blocks a second band of arched windows under it, so one window module never runs from
+    // the base to the roof
+    const cv = (k) => hash2(p.index, k, 83);
+    const topR = fl[floorsN - 1].row;
+    if (topR && cv(1) < 0.8) Object.assign(topR, cv(2) < 0.5 ? { arch: 1, lintel: 'none', pattern: 1 } : { pair: true, ww: p.bay.cell * 0.28, h: topR.h - 0.25, lintel: 'none', pattern: 1 });
+    if (floorsN >= 9 && cv(3) < 0.55) {
+      const r2 = fl[floorsN - 2].row;
+      if (r2) Object.assign(r2, { arch: topR && topR.arch ? 0 : 1, lintel: 'none' });
+    }
+  }
   p.floors = fl;
   p.baseFloors = baseFloors;
   p.corniceH = classic ? 1.4 : 0.8;
@@ -392,6 +442,8 @@ function planBlock(p, rng, d) {
     if (p.cornice === 'bracket') p.trim = mat(L.PAINT, [PAINT.cream, PAINT.green, T(0.2, 0.2, 0.21), PAINT.oxblood][Math.floor(hv(4) * 4)], { grime: 0.35 });
     const pat = [1, 2, 3, 5][Math.floor(hv(5) * 4)];
     for (const fl of p.floors) if (fl.row) fl.row.pattern = pat;
+    // the flats and offices over the shops hang shades and blinds in most windows
+    p.curtainP = 0.8;
   } else if (bri) {
     // Brighton Avenue: low shop blocks with a raised name panel over the parapet
     const bv = (k) => hash2(p.index, k, 79);
@@ -543,9 +595,9 @@ function planBayState(p) {
   p.top = p.H + (p.roof === 'mansard' ? p.mansardH : 0.35);
 }
 
-// muted siding colors: pale grey, grey-blue, sage, butter yellow, white, tan, dusty rose, slate blue,
-// taupe and beige
-const SIDING = [T(0.8, 0.82, 0.82), T(0.6, 0.68, 0.74), T(0.66, 0.7, 0.58), T(0.95, 0.88, 0.64), T(0.95, 0.94, 0.9), T(0.76, 0.68, 0.55), T(0.8, 0.64, 0.6), T(0.5, 0.56, 0.62), T(0.64, 0.6, 0.55), T(0.86, 0.8, 0.7)];
+// painted siding of the three-deckers: greys, blues, sage, butter, buff, tan, rose and slate, none of
+// them brilliant white (a sunlit white board wall read as a blown-out sheet)
+const SIDING = [T(0.72, 0.73, 0.71), T(0.56, 0.64, 0.7), T(0.6, 0.64, 0.52), T(0.82, 0.74, 0.5), T(0.7, 0.69, 0.64), T(0.66, 0.58, 0.46), T(0.66, 0.48, 0.44), T(0.44, 0.5, 0.57), T(0.5, 0.54, 0.46), T(0.78, 0.72, 0.62), T(0.36, 0.43, 0.5), T(0.55, 0.38, 0.32)];
 
 function planTripleDecker(p, rng, d) {
   p.fam = 'triple';
@@ -586,7 +638,7 @@ function planTripleDecker(p, rng, d) {
   const vinyl = tv(14) < 0.55;
   p.wall = mat(L.CLAPBOARD, SIDING[Math.floor(tv(15) * SIDING.length)], { grime: vinyl ? 0.12 : 0.32 });
   const tr = tv(16);
-  p.trim = mat(L.PAINT, tr < 0.72 ? PAINT.white : tr < 0.86 ? PAINT.cream : tr < 0.94 ? T(0.3, 0.32, 0.3) : PAINT.oxblood, { grime: 0.25 });
+  p.trim = mat(L.PAINT, tr < 0.72 ? T(0.8, 0.8, 0.77) : tr < 0.86 ? PAINT.cream : tr < 0.94 ? T(0.3, 0.32, 0.3) : PAINT.oxblood, { grime: 0.3 });
   p.stone = p.trim;
   p.frame = tv(17) < 0.7 ? FRAME.white : tv(17) < 0.9 ? FRAME.black : FRAME.brown;
   p.found = tv(18) < 0.6 ? mat(L.CONCRETE, T(0.95, 0.93, 0.88), { grime: 0.55 }) : mat(L.BRICK, T(0.9, 0.85, 0.82), { grime: 0.6 });
@@ -612,12 +664,17 @@ function planGeorgian(p, rng, d) {
   // a raised ground floor over a granite water table
   const wt = gv(1) < 0.5 ? 0.85 : 0.45;
   const lintel = gv(2) < 0.55 ? 'key' : 'flat';
+  // a hierarchy of storeys rather than one window stamped up the wall: arched or keystoned windows
+  // on the raised ground floor, a tall piano nobile, plainer middle floors and short attic squares
+  const archG = gv(12) < 0.45;
   const fl = [];
   let y = 0;
   for (let i = 0; i < floorsN; i++) {
     const top = i === floorsN - 1 && i > 0;
     const h = i === 0 ? 3.7 + wt : top ? 3.2 : 3.5;
-    fl.push({ y0: y, y1: y + h, row: { sill: i === 0 ? wt + 0.75 : 0.85, h: i === 0 ? 2.15 : top ? 1.6 : 2.0, pattern: 3, lintel } });
+    const wh = i === 0 ? 2.15 : top ? 1.45 : i === 1 ? 2.3 : 1.95;
+    const lt = i === 0 ? (archG ? 'none' : lintel) : i === 1 ? 'key' : top ? 'flat' : lintel === 'key' ? 'flat' : 'key';
+    fl.push({ y0: y, y1: y + h, row: { sill: i === 0 ? wt + 0.75 : 0.85, h: wh, pattern: 3, lintel: lt, arch: i === 0 && archG ? 1 : 0 } });
     y += h;
   }
   p.floors = fl;
@@ -639,7 +696,7 @@ function planGeorgian(p, rng, d) {
   const run = Math.max(2, Math.round(wt / 0.17)) * 0.3;
   p.yard = p.portico ? 4.6 : Math.max(run + 0.6, Math.min(5, p.D * 0.18));
   const Dm = p.D - p.yard;
-  p.chimneys = gv(8) < 0.7 ? [{ x: 0.4, z: -Dm / 2, h: 1.5 }, { x: W - 0.4, z: -Dm / 2, h: 1.5 }] : [];
+  p.chimneys = gv(8) < 0.92 ? [{ x: 0.4, z: -Dm / 2, h: 1.5 }, { x: W - 0.4, z: -Dm / 2, h: 1.5 }] : [];
   p.roofStuff = {};
   p.officeRows = gv(9) < 0.5;
   p.curtainP = p.officeRows ? 0.4 : 0.7;
@@ -667,6 +724,9 @@ export function linkNeighbors(plans) {
       p.neighborR = r && !p.endR && Math.abs(plane(r) - plane(p)) < 0.05 ? Math.min(r.H, p.top) : 0;
       p.nbYardL = l ? l.yard : 0;
       p.nbYardR = r ? r.yard : 0;
+      // and one that is shallower leaves the back of this side wall exposed from the ground up
+      p.nbDepthL = p.neighborL > 0 ? l.D - l.yard : 0;
+      p.nbDepthR = p.neighborR > 0 ? r.D - r.yard : 0;
     }
   }
 }
@@ -733,8 +793,9 @@ function railing(f, F, x0, x1, y, z, h, m, spacing = 0.13) {
   const len = x1 - x0;
   f.box(F, x0, x1, y + h - 0.045, y + h, z - 0.025, z + 0.025, m, 63);
   f.box(F, x0, x1, y + 0.08, y + 0.11, z - 0.015, z + 0.015, m, 1 | 2 | 4 | 16 | 32);
-  const n = Math.max(2, Math.round(len / (FINE ? spacing : 1.4)));
-  const t = FINE ? 0.011 : 0.02;
+  // balusters a little sparser and stouter than life: 2 cm bars shimmer once they fall under a pixel
+  const n = Math.max(2, Math.round(len / (FINE ? spacing * 1.2 : 1.4)));
+  const t = FINE ? 0.015 : 0.02;
   for (let i = 0; i <= n; i++) {
     const x = x0 + (len * i) / n;
     f.box(F, x - t, x + t, y, y + h - 0.045, z - t, z + t, m, 1 | 2 | 16 | 32);
@@ -744,10 +805,10 @@ function railing(f, F, x0, x1, y, z, h, m, spacing = 0.13) {
 function railingZ(f, F, x, za, zb, y, h, m, spacing = 0.13) {
   const z0 = Math.min(za, zb), z1 = Math.max(za, zb);
   f.box(F, x - 0.025, x + 0.025, y + h - 0.045, y + h, z0, z1, m, 63);
-  const n = Math.max(1, Math.round((z1 - z0) / (FINE ? spacing : 1.4)));
+  const n = Math.max(1, Math.round((z1 - z0) / (FINE ? spacing * 1.2 : 1.4)));
   for (let i = 0; i <= n; i++) {
     const z = z0 + ((z1 - z0) * i) / n;
-    f.box(F, x - 0.011, x + 0.011, y, y + h - 0.045, z - 0.011, z + 0.011, m, 1 | 2 | 16 | 32);
+    f.box(F, x - 0.015, x + 0.015, y, y + h - 0.045, z - 0.015, z + 0.015, m, 1 | 2 | 16 | 32);
   }
 }
 
@@ -805,7 +866,8 @@ function facadeGrid(E, p, F, s) {
       if (sk === 'hide') continue;
       const xc = s.x0 + (i + 0.5) * s.cell;
       if (sk === 'solid') continue;
-      opens.push({ xa: xc - ww / 2, xb: xc + ww / 2, i, win: true });
+      if (row.pair) for (const dx of [-0.25, 0.25]) opens.push({ xa: xc + dx * s.cell - ww / 2, xb: xc + dx * s.cell + ww / 2, i, win: true, half: true });
+      else opens.push({ xa: xc - ww / 2, xb: xc + ww / 2, i, win: true });
     }
     for (const c of cust) opens.push({ xa: c.xa, xb: c.xb, c });
     opens.sort((a, b) => a.xa - b.xa);
@@ -847,14 +909,14 @@ function facadeGrid(E, p, F, s) {
         o.c.fn(E, F, o.xa, o.xb, y0, o.c.top ?? y1);
         continue;
       }
-      windowUnit(E, p, F, s, row, fi, o.i, o.xa, o.xb, wy0, wy1, y0, y1, wallR);
+      windowUnit(E, p, F, o.half ? { ...s, cell: s.cell / 2 } : s, row, fi, o.i, o.xa, o.xb, wy0, wy1, y0, y1, wallR);
     }
   }
 }
 
 function windowUnit(E, p, F, s, row, fi, bayI, xa, xb, wy0, wy1, y0, y1, wallR) {
   const f = E.f;
-  const rd = s.reveal ?? 0.16;
+  const rd = s.reveal ?? 0.22;
   const arch = row.arch ? 1 : 0;
   const ww = xb - xa;
   let springY = wy1;
@@ -877,7 +939,8 @@ function windowUnit(E, p, F, s, row, fi, bayI, xa, xb, wy0, wy1, y0, y1, wallR) 
   E.w.rect(F, xa, xb, wy0, wy1, -rd, s.x0, y0, [s.cell, cellH, ww, wy1 - wy0], W, W2);
   if (!E.lod0) return;
   // sill
-  const fc = FINE ? 1 | 2 | 4 | 8 | 16 : 4 | 16; // mid-distance cells drop the tiny side / under faces
+  // (mid-distance cells, and the secondary walls, drop the tiny side / under faces)
+  const fc = FINE && !s.lite ? 1 | 2 | 4 | 8 | 16 : 4 | 16;
   if (hasSill) f.box(F, xa - 0.07, xb + 0.07, wy0 - 0.1, wy0 + 0.035, -rd, 0.075, s.stone, fc | 8);
   // lintel
   const lt = row.lintel;
@@ -956,22 +1019,34 @@ function windowBoxPlants(E, p, F, xa, xb, wy0, salt) {
   // planting scheme: mixed flowers, geraniums, clipped boxwood, trailing ivy, or grasses
   const kind = Math.floor(h(0) * 5);
   const mh = 0.04 + h(5) * 0.06;
-  f.box(F, xa - 0.03, xb + 0.03, wy0 - 0.04, wy0 + mh, 0.02, 0.29, E.foliage, 1 | 2 | 4 | 16);
+  // box planting reads olive and shaded, not the lime of a sunlit lawn
+  const leafMid = mat(L.FOLIAGE, T(0.72, 0.68, 0.62), { grime: 0 });
+  f.box(F, xa - 0.03, xb + 0.03, wy0 - 0.04, wy0 + mh, 0.02, 0.29, leafMid, 1 | 2 | 4 | 16);
   const pal = kind === 1 ? [FLOWERS[h(1) < 0.6 ? 0 : 1], FLOWERS[h(2) < 0.7 ? 0 : 5]] : [FLOWERS[Math.floor(h(1) * FLOWERS.length)], FLOWERS[Math.floor(h(2) * FLOWERS.length)]];
-  const leafDark = mat(L.FOLIAGE, T(0.42, 0.52, 0.38), { grime: 0 });
+  const leafDark = mat(L.FOLIAGE, T(0.5, 0.42, 0.44), { grime: 0 });
   if (!FINE) {
-    if (kind === 2) f.box(F, xa, xb, wy0, wy0 + 0.2, 0.03, 0.27, leafDark, 1 | 2 | 4 | 16);
-    else f.box(F, xa, xb, wy0 + 0.02, wy0 + 0.12 + mh, 0.04, 0.27, mat(L.PAINT, pal[0], { grime: 0 }), 1 | 2 | 4 | 16);
+    // a rounded mound of leaves with the flowers in clumps along its crown (one painted slab read as
+    // a flat card from across the street)
+    const hh = kind === 2 ? 0.2 : 0.16 + mh;
+    f.profile(F, xa, xb, [[0.28, wy0], [0.29, wy0 + hh * 0.45], [0.24, wy0 + hh * 0.85], [0.15, wy0 + hh], [0.06, wy0 + hh * 0.85], [0.03, wy0 + hh * 0.4]], kind === 2 ? leafDark : E.foliage);
+    if (kind !== 2) {
+      const fm = mat(L.PAINT, pal[0], { grime: 0 }), nC = Math.max(2, Math.round((xb - xa) / 0.35));
+      for (let k = 0; k < nC; k++) {
+        const a = xa + ((xb - xa) * (k + 0.15)) / nC, b = xa + ((xb - xa) * (k + 0.75 + 0.1 * h(40 + k))) / nC;
+        f.box(F, a, b, wy0 + hh * 0.7, wy0 + hh + 0.035 + 0.03 * h(60 + k), 0.09, 0.26, k % 2 ? mat(L.PAINT, pal[1], { grime: 0 }) : fm, 1 | 2 | 4 | 16);
+      }
+    }
     return;
   }
   if (kind === 2) {
-    // clipped boxwood balls or a hedge block
+    // clipped boxwood balls or a hedge block: a rounded, slightly bulging section (no flat-topped
+    // slab), each ball its own height (same triangle count as the two stacked boxes it replaces)
     const nB = h(6) < 0.5 ? Math.max(2, Math.round((xb - xa) / 0.32)) : 1;
     for (let k = 0; k < nB; k++) {
       const a = xa + ((xb - xa) * k) / nB + 0.03, b = xa + ((xb - xa) * (k + 1)) / nB - 0.03;
-      const hh = nB === 1 ? 0.2 : Math.min(0.26, b - a);
-      f.box(F, a, b, wy0, wy0 + hh * 0.75, 0.03, 0.27, leafDark, 1 | 2 | 16 | 32);
-      f.box(F, a + 0.025, b - 0.025, wy0 + hh * 0.75, wy0 + hh, 0.05, 0.25, leafDark, 1 | 2 | 4 | 16 | 32);
+      const hh = (nB === 1 ? 0.2 : Math.min(0.26, b - a)) * (0.85 + 0.3 * h(20 + k));
+      const y0 = wy0;
+      f.profile(F, a, b, [[0.275, y0], [0.29, y0 + hh * 0.5], [0.25, y0 + hh * 0.86], [0.16, y0 + hh], [0.07, y0 + hh * 0.9], [0.03, y0 + hh * 0.55]], leafDark);
     }
     return;
   }
@@ -995,11 +1070,16 @@ function windowBoxPlants(E, p, F, xa, xb, wy0, salt) {
   }
   // trailing ivy / geranium strands over the box front
   const strands = kind === 3 ? 5 + Math.floor(h(3) * 3) : kind === 4 ? 0 : Math.floor(h(3) * 4) + (h(4) < 0.5 ? 0 : 1);
+  // each strand is a slim vine that narrows to a point and kinks once on the way down (a broad
+  // hanging sheet read as a green slab from the sidewalk)
   for (let k = 0; k < strands; k++) {
     const sx = xa + 0.08 + h(90 + k) * (xb - xa - 0.16);
-    const sw = 0.05 + h(110 + k) * 0.08;
+    const sw = 0.025 + h(110 + k) * 0.035;
     const len = (kind === 3 ? 0.5 : 0.25) + h(130 + k) * 0.55;
-    f.quadL(F, [[sx - sw, wy0 - 0.08 - len, 0.29], [sx + sw, wy0 - 0.08 - len * 0.8, 0.29], [sx + sw * 0.8, wy0 + 0.02, 0.31], [sx - sw * 0.8, wy0 + 0.02, 0.31]], [0, 0.3, 0.95], leafDark, [0, 0, 1, 0, 1, 1, 0, 1]);
+    const kx = sx + (h(150 + k) - 0.5) * 0.12, ky = wy0 - 0.06 - len * 0.5, tx = kx + (h(170 + k) - 0.5) * 0.1, ty = wy0 - 0.08 - len;
+    const zt = 0.3 + h(190 + k) * 0.015;
+    f.quadL(F, [[kx - sw * 0.7, ky, zt - 0.01], [kx + sw * 0.7, ky, zt - 0.01], [sx + sw, wy0 + 0.02, zt + 0.01], [sx - sw, wy0 + 0.02, zt + 0.01]], [0, 0.3, 0.95], leafDark, [0, 0, 1, 0, 1, 0.5, 0, 0.5]);
+    f.triL(F, [[tx, ty, zt - 0.02], [kx + sw * 0.7, ky, zt - 0.01], [kx - sw * 0.7, ky, zt - 0.01]], [0, 0.3, 0.95], leafDark, [0.5, 0, 1, 0.5, 0, 0.5]);
   }
 }
 
@@ -1051,7 +1131,7 @@ function facadeFlat(E, p, F, s) {
       let j = i;
       while (j + 1 < s.n && !(s.skip && s.skip(fi, j + 1))) j++;
       const xa = s.x0 + i * s.cell, xb = s.x0 + (j + 1) * s.cell;
-      E.w.rect(F, xa, xb, wy0, wy1, 0.0, s.x0, y0, [s.cell, y1 - y0, ww, wy1 - wy0], W, W2);
+      E.w.rect(F, xa, xb, wy0, wy1, 0.0, s.x0, y0, [row.pair ? s.cell / 2 : s.cell, y1 - y0, ww, wy1 - wy0], W, W2);
       i = j + 1;
     }
   }
@@ -1071,9 +1151,12 @@ function storefront(E, p, F, xa, xb, y0, y1, opt) {
   const fasciaB = y1 - (0.8 + kh(1) * 0.3), fasciaT = y1 - 0.12;
   const glassT = fasciaB;
   const bulk = 0.3 + kh(2) * 0.42;
-  const recess = 0.1 + kh(3) * 0.2;
+  // most shop glass sits just behind the frame; about one front in four is set well back, so a run
+  // of shops steps in and out along the street instead of repeating one depth
+  const recess = kh(3) < 0.26 ? 0.5 + kh(3) * 1.0 : 0.14 + (kh(3) - 0.26) * 0.3;
   const glazing = [7, 6, 0, 4, 7][Math.floor(kh(4) * 5)];
   const bulkM = kh(5) < 0.45 ? withAO(trim, 0.9) : kh(5) < 0.75 ? mat(L.GRANITE, GRANITE[Math.floor(kh(6) * 4)], { grime: 0.35 }) : mat(L.POLISHED, T(0.25, 0.22, 0.2), { grime: 0.2 });
+  const kickM = kh(14) < 0.5 ? mat(L.POLISHED, T(0.11, 0.1, 0.095), { grime: 0.55 }) : kh(14) < 0.8 ? mat(L.GRANITE, GRANITE[2], { grime: 0.6 }) : mat(L.POLISHED, T(0.62, 0.5, 0.3), { grime: 0.45 });
   // unsigned storefronts: some sit empty (for lease), the rest pick any interior
   const stype = 1 + (opt.sign >= 0 && E.atlas.shopType ? E.atlas.shopType(opt.sign) : kh(7) < 0.15 ? 9 : [0, 1, 2, 3, 4, 5, 6, 7, 8, 10, 11][Math.floor(kh(8) * 11)]);
   const w = xb - xa;
@@ -1084,13 +1167,13 @@ function storefront(E, p, F, xa, xb, y0, y1, opt) {
     W[0] = 0;
     E.w.rect(F, xa, xb, y0, fasciaB, 0.1, xa, y0, [w, h, w, fasciaB - y0], W, W2);
     if (opt.sign >= 0) {
-      const sh = Math.min(0.7, fasciaT - fasciaB - 0.1), sw = Math.min(w * 0.8, sh * 4.4), cx = (xa + xb) / 2;
+      const sh = Math.min(0.8, fasciaT - fasciaB - 0.1), sw = Math.min(w * 0.8, sh * 4.4), cx = (xa + xb) / 2;
       sb.rect(F, cx - sw / 2, cx + sw / 2, (fasciaB + fasciaT) / 2 - sh / 2, (fasciaB + fasciaT) / 2 + sh / 2, 0.16, E.atlas.fascia(opt.sign), E.atlas.signStyle?.(opt.sign) === 'lit' ? 1 : 0.8);
     }
     return;
   }
-  // pilasters
-  const pw = Math.min(0.4, w * 0.08);
+  // pilasters: slender cast-iron posts on some fronts, broad masonry piers on others
+  const pw = Math.min(0.46, w * 0.08 * (0.65 + 0.75 * kh(13)));
   {
     const rr = withAO(trim, 0.75);
     // metric UVs so stone and paint keep their scale on the reveals
@@ -1100,21 +1183,36 @@ function storefront(E, p, F, xa, xb, y0, y1, opt) {
   }
   f.box(F, xa, xa + pw, y0, fasciaT, 0, 0.14, trim, 1 | 2 | 16);
   f.box(F, xb - pw, xb, y0, fasciaT, 0, 0.14, trim, 1 | 2 | 16);
-  if (FINE && pw > 0.2) {
+  {
     // pilaster plinth, capital and a raised panel, so the frame reads as joinery rather than a slab
+    // (the plinth on every pilaster: it is what meets the sidewalk)
     for (const [a, b] of [[xa, xa + pw], [xb - pw, xb]]) {
-      f.box(F, a - 0.025, b + 0.025, y0, y0 + 0.3, 0, 0.17, withAO(trim, 0.85), 1 | 2 | 4 | 16);
+      f.box(F, a - 0.03, b + 0.03, y0, y0 + 0.34, 0, 0.18, withAO(trim, 0.78), FINE ? 1 | 2 | 4 | 16 : 4 | 16);
+      if (!FINE || pw <= 0.2) continue;
       f.box(F, a - 0.025, b + 0.025, fasciaB - 0.17, fasciaB, 0, 0.18, trim, 1 | 2 | 8 | 16);
       f.box(F, a + 0.06, b - 0.06, y0 + 0.5, fasciaB - 0.4, 0.14, 0.158, withAO(trim, 0.9), 1 | 2 | 4 | 8 | 16);
     }
   }
   // fascia board + cap molding
   f.box(F, xa, xb, fasciaB, fasciaT, 0, 0.1, trim, 8 | 16);
-  f.profile(F, xa - 0.05, xb + 0.05, [[0, 0], [0.16, 0], [0.18, 0.06], [0.22, 0.08], [0.22, 0.14], [0, 0.14]].map(([z, y]) => [z, y + fasciaT - 0.02]), trim);
+  if (FINE && w > 2.2) {
+    // a bolection molding frames the fascia panel, so the board reads as joinery with a shadow line
+    // rather than a flat painted band
+    const mt = 0.045, mz = 0.135, ia = xa + pw + 0.06, ib = xb - pw - 0.06, ja = fasciaB + 0.08, jb = fasciaT - 0.1;
+    if (ib - ia > 0.6 && jb - ja > 0.3) {
+      const mm = withAO(trim, 0.92);
+      f.box(F, ia, ib, ja, ja + mt, 0.1, mz, mm, 1 | 2 | 4 | 8 | 16);
+      f.box(F, ia, ib, jb - mt, jb, 0.1, mz, mm, 1 | 2 | 4 | 8 | 16);
+      f.box(F, ia, ia + mt, ja + mt, jb - mt, 0.1, mz, mm, 1 | 2 | 16);
+      f.box(F, ib - mt, ib, ja + mt, jb - mt, 0.1, mz, mm, 1 | 2 | 16);
+    }
+  }
+  // a real shop cornice: bed molding, cove and a 30 cm drip that throws a shadow line over the fascia
+  f.profile(F, xa - 0.06, xb + 0.06, [[0, 0], [0.07, 0], [0.09, 0.04], [0.15, 0.07], [0.19, 0.11], [0.3, 0.14], [0.3, 0.2], [0, 0.2]].map(([z, y]) => [z, y + fasciaT - 0.08]), trim);
   f.rect(F, xa, xb, fasciaT + 0.12, y1, 0, opt.wall, p.uo);
   // sign
   if (opt.sign >= 0) {
-    const sh = Math.min(0.7, fasciaT - fasciaB - 0.1);
+    const sh = Math.min(0.8, fasciaT - fasciaB - 0.1);
     const sw = Math.min(w - 2 * pw - 0.3, sh * 4.4);
     const cx = (xa + xb) / 2;
     const yc = (fasciaB + fasciaT) / 2;
@@ -1127,8 +1225,8 @@ function storefront(E, p, F, xa, xb, y0, y1, opt) {
       // the signboard is a real board with thickness and a molded edge, standing off the fascia
       f.box(F, cx - sw / 2 - 0.05, cx + sw / 2 + 0.05, yc - sh / 2 - 0.05, yc + sh / 2 + 0.05, 0.1, 0.14, withAO(trim, 0.8), 1 | 2 | 4 | 8 | 16);
       sb.rect(F, cx - sw / 2, cx + sw / 2, yc - sh / 2, yc + sh / 2, 0.143, E.atlas.fascia(opt.sign), 0.8);
-      // raised letters: the main line stands 4 cm proud of the board, its shadow painted beneath
-      if (sst === 'raised') sb.rect(F, cx - sw / 2, cx + sw / 2, yc - sh / 2, yc + sh / 2, 0.183, E.atlas.letters(opt.sign), 0.8);
+      // raised letters: the main line stands 2.5 cm proud of the board, its shadow painted beneath
+      if (sst === 'raised') sb.rect(F, cx - sw / 2, cx + sw / 2, yc - sh / 2, yc + sh / 2, 0.168, E.atlas.letters(opt.sign), 0.8);
     }
     // gooseneck lamps
     if (w > 3) {
@@ -1142,7 +1240,9 @@ function storefront(E, p, F, xa, xb, y0, y1, opt) {
   // door position: recessed entrance
   const doorW = Math.min(1.6, w * 0.3);
   const doorX = opt.doorAt === 'left' ? xa + pw + 0.2 : opt.doorAt === 'right' ? xb - pw - 0.2 - doorW : (xa + xb) / 2 - doorW / 2;
-  const dz = -(0.6 + kh(8) * 0.7);
+  const dz = -Math.max(0.6 + kh(8) * 0.7, recess + 0.35);
+  // behind a deep-set front the alcove's side glass starts at the display glass, leaving the recess open
+  const sg0 = recess > 0.45 ? recess : 0;
   const g0 = xa + pw, g1 = xb - pw;
   // bulkheads + display glass left/right of the entrance
   const { W, W2 } = winData(p, opt.kind ?? KIND.shop, glazing, opt.frame, 0, recess, { seedOff: xa * 3.1, depth: 6 });
@@ -1151,18 +1251,18 @@ function storefront(E, p, F, xa, xb, y0, y1, opt) {
   for (const [a, b] of panes) {
     if (b - a < 0.3) continue;
     f.box(F, a, b, y0, y0 + bulk, -recess, 0.0, bulkM, 4 | 16);
-    // raised panel moldings on the bulkhead
-    if (FINE && bulk > 0.4 && b - a > 0.6) {
+    // kickplate: a dark plinth strip along the foot of the bulkhead, proud of it and scuffed
+    f.box(F, a, b, y0, y0 + 0.2, 0, 0.045, kickM, 4 | 16);
+    // raised panel moldings on the bulkhead, above the kickplate
+    if (bulk > 0.42 && b - a > 0.5) {
       const n = Math.max(1, Math.round((b - a) / 0.9)), pw2 = (b - a - 0.16) / n;
-      for (let k = 0; k < n; k++) f.box(F, a + 0.08 + k * pw2 + 0.05, a + 0.08 + (k + 1) * pw2 - 0.05, y0 + 0.1, y0 + bulk - 0.1, 0, 0.025, bulkM, 1 | 2 | 4 | 8 | 16);
+      for (let k = 0; k < n; k++) f.box(F, a + 0.08 + k * pw2 + 0.05, a + 0.08 + (k + 1) * pw2 - 0.05, y0 + 0.22, y0 + bulk - 0.09, 0, 0.03, bulkM, FINE ? 1 | 2 | 4 | 8 | 16 : 4 | 8 | 16);
     }
     f.box(F, a, b, y0 + bulk - 0.05, y0 + bulk + 0.02, -recess, 0.05, trim, 4 | 16 | 1 | 2);
     const Wl = [bulk, W[1] + a * 0.37, W[2], W[3]];
+    // (the shop's name is lettered once, on the fascia: gilding it on the glass as well read as a
+    // duplicated sign stuck over the display)
     E.w.rect(F, a, b, y0 + bulk, glassT, -recess, a, y0, [b - a, h, b - a, glassT - y0 - bulk], Wl, W2);
-    if (opt.sign >= 0 && E.atlas.glassLetters?.(opt.sign) && kh(11) < 0.45 && b - a > 1.3 && b - a >= (panes[0][1] - panes[0][0] + panes[1][1] - panes[1][0]) / 2) {
-      const gw = Math.min(b - a - 0.4, 1.9), gh = gw / 4.2, gy = glassT - 0.3 - gh / 2;
-      sb.rect(F, (a + b) / 2 - gw / 2, (a + b) / 2 + gw / 2, gy - gh / 2, gy + gh / 2, -recess + 0.008, E.atlas.letters(opt.sign), 0.3);
-    }
   }
   // entrance alcove
   const tile = mat(L.POLISHED, T(0.9, 0.85, 0.8), { grime: 0.4 });
@@ -1172,10 +1272,10 @@ function storefront(E, p, F, xa, xb, y0, y1, opt) {
   const sideW = [0, W[1] + 5.5, W[2], flagsOf(0, opt.frame)];
   // side walls of the alcove run from the facade plane (z = 0) back to the door (z = dz < 0)
   const Fl = F.sub(doorX, 0, 0, -Math.PI / 2); // left side wall of the alcove facing +x
-  E.w.rect(Fl, 0, -dz, y0 + bulk, glassT, 0, 0, y0, [-dz, h, -dz, glassT - y0 - bulk], [bulk, sideW[1], sideW[2], sideW[3]], W2);
+  E.w.rect(Fl, sg0, -dz, y0 + bulk, glassT, 0, sg0, y0, [-dz - sg0, h, -dz - sg0, glassT - y0 - bulk], [bulk, sideW[1], sideW[2], sideW[3]], W2);
   f.box(Fl, 0, -dz, y0, y0 + bulk, -0.05, 0, trim, 16);
   const Fr = F.sub(doorX + doorW, 0, dz, Math.PI / 2);
-  E.w.rect(Fr, 0, -dz, y0 + bulk, glassT, 0, 0, y0, [-dz, h, -dz, glassT - y0 - bulk], [bulk, sideW[1] + 2.2, sideW[2], sideW[3]], W2);
+  E.w.rect(Fr, 0, -dz - sg0, y0 + bulk, glassT, 0, 0, y0, [-dz - sg0, h, -dz - sg0, glassT - y0 - bulk], [bulk, sideW[1] + 2.2, sideW[2], sideW[3]], W2);
   f.box(Fr, 0, -dz, y0, y0 + bulk, -0.05, 0, trim, 16);
   // dark vestibule panel behind the glass door so nothing shows through the frame gaps
   f.rect(F, doorX - 0.02, doorX + doorW + 0.02, y0, glassT + 0.02, dz - 0.03, mat(L.TAR, T(0.12, 0.11, 0.1), { grime: 0 }));
@@ -1211,11 +1311,11 @@ function storefront(E, p, F, xa, xb, y0, y1, opt) {
         : (t) => [proj + (0.02 - proj) * t, top - drop + drop * t];
     // the fabric sags between the frame ribs and bellies slightly along its run
     const nb = Math.max(1, Math.round((ax1 - ax0) / 0.95));
-    const sagA = style === 1 ? 0.025 : 0.04;
+    const sagA = style === 1 ? 0.035 : 0.055;
     const canvas = (s0, t) => {
       const [z, y] = prof(t);
       const fb = (s0 * nb) % 1;
-      const sag = sagA * Math.sin(Math.PI * fb) * Math.pow(Math.sin(Math.PI * t), 0.6) + 0.02 * Math.sin(Math.PI * t);
+      const sag = sagA * Math.sin(Math.PI * fb) * Math.pow(Math.sin(Math.PI * t), 0.6) + 0.035 * Math.sin(Math.PI * t);
       return [ax0 + (ax1 - ax0) * s0, y - sag, z];
     };
     if (FINE) sb.patch(F, canvas, nb * 6, style === 3 ? 6 : 4, [uv[0], vSplit, uv[2], uv[3]], 0);
@@ -1315,7 +1415,7 @@ function emitRowhouse(p, E) {
     trim: p.trim,
     frame: frameColor,
     kind: KIND.res,
-    reveal: brown ? 0.3 : 0.24,
+    reveal: brown ? 0.35 : 0.3,
     uo: p.uo,
     shutters: shutterMat,
     boxes: p.boxes,
@@ -1346,10 +1446,13 @@ function emitRowhouse(p, E) {
   if (shopOn) {
     const sfi = 0;
     floors[sfi] = { ...floors[sfi], row: null };
-    spec.custom.push({ fi: 0, xa: 0.1, xb: W - 0.1, top: floors[0].y1 - 0.05, fn: (E2, F2, xa, xb, y0, yt) => storefront(E2, p, F2, xa, xb, y0, yt, { trim: mat(L.PAINT, rng.pick([PAINT.black, PAINT.green, PAINT.navy, PAINT.oxblood, PAINT.cream]), { grime: 0.2 }), wall: p.wall, sign: signIdx, awning: p.shop.awning, blade: p.shop.blade, frame: FRAME.black, doorAt: doorBay === 0 ? 'left' : 'right' }) });
+    spec.custom.push({ fi: 0, xa: 0.1, xb: W - 0.1, top: floors[0].y1 - 0.05, fn: (E2, F2, xa, xb, y0, yt) => storefront(E2, p, F2, xa, xb, y0, yt, { trim: mat(L.PAINT, ((c) => (c === PAINT.cream ? T(0.3, 0.19, 0.11) : c))(rng.pick([PAINT.black, PAINT.green, PAINT.navy, PAINT.oxblood, PAINT.cream])), { grime: 0.2 }), wall: p.wall, sign: signIdx, awning: p.shop.awning, blade: p.shop.blade, frame: FRAME.black, doorAt: doorBay === 0 ? 'left' : 'right' }) });
   }
-  if (lod0) facadeGrid(E, p, F, spec);
-  else {
+  if (lod0) {
+    facadeGrid(E, p, F, spec);
+    // brownstone water table: a darker course of the same stone, proud of the garden wall
+    if (brown && !shopOn) f.box(F, 0, W, 0, 0.34, 0, 0.06, withAO(p.stone, 0.8), 4 | 16 | (p.endL ? 2 : 0) | (p.endR ? 1 : 0));
+  } else {
     facadeFlat(E, p, F, spec);
     if (shopOn) {
       const c = spec.custom.find((cc) => cc.fi === 0 && cc.xb - cc.xa > 2);
@@ -1378,8 +1481,11 @@ function emitRowhouse(p, E) {
   const cm = ctype === 'corbel' ? p.wall : brown ? p.trim : mat(L.PAINT, hash2(p.index, 6, 3) < 0.7 ? PAINT.white : PAINT.cream, { grime: 0.3 });
   const caps = (p.neighborL >= H - 0.2 ? 0 : 1) | (p.neighborR >= H - 0.2 ? 0 : 2);
   if (E.px) E.px.box(F, 0, W, H - (H - corniceY) * 0.45, H - 0.03, -0.1, prof.reduce((m, [z]) => Math.max(m, z), 0) * 0.9);
+  p._crn = null;
   if (lod0) {
-    f.profile(F, 0, W, prof.map(([z, y]) => [z, y + corniceY]), cm, caps);
+    // the end house of a row turns its cornice round the corner (massWalls draws the return)
+    p._crn = { prof: prof.map(([z, y]) => [z, y + corniceY]), m: cm };
+    f.profile(F, 0, W, p._crn.prof, cm, caps, p.endL ? 1 : 0, p.endR ? 1 : 0);
     if (ctype === 'bracket') {
       // scroll consoles: tall thin drop + projecting upper block, with a dentil course between
       const n = Math.max(3, Math.round(W / 1.05));
@@ -1539,6 +1645,7 @@ function emitBow(E, p, F, bx0, bx1, spec, floors) {
     if (E.lod0) facadeGrid(E, p, Fk, fs);
     else facadeFlat(E, p, Fk, fs);
     if (E.lod0) f.profile(Fk, -0.02, len + 0.02, PROFILES.course.map(([z, y]) => [z, y + top - 0.22]), p.trim, 3);
+    if (E.lod0 && p.brown && !p.shop) f.box(Fk, -0.02, len + 0.02, 0, 0.34, 0, 0.06, withAO(p.stone, 0.8), 4 | 16);
   }
   if (bow.type !== 'bay') smoothBow(f, v0, F, ccx, ccz);
   // bow lid
@@ -1569,33 +1676,225 @@ function smoothBow(f, v0, F, ccx, ccz) {
 function massWalls(E, p, F, W, D, H) {
   const f = E.f;
   const top = H;
+  const lod0 = E.lod0;
+  // secondary walls light and curtain their windows on their own pattern, not the front's
+  const ps = Object.create(p);
+  ps.seed = p.seed + 3.3;
   // side walls only where taller than the neighbor (exposed party walls)
   const sides = [
-    [F.left(W, D), p.neighborL, p.endL, p.nbYardL],
-    [F.right(W, D), p.neighborR, p.endR, p.nbYardR],
+    [F.left(W, D), p.neighborL, p.endL, p.nbYardL, p.nbDepthL, false],
+    [F.right(W, D), p.neighborR, p.endR, p.nbYardR, p.nbDepthR, true],
   ];
-  for (const [Fs, nb, end, nbYard] of sides) {
+  for (const [Fs, nb, end, nbYard, nbD, flip] of sides) {
     const from = end ? 0 : Math.max(0, nb - 0.05);
-    if (from < top - 0.01) {
-      f.rect(Fs, 0, D, from, top, 0, p.wall, p.uo * 0.7);
-      // corner / exposed side windows for end buildings
-      if (end && D > 8 && p.fam !== 'tower') {
-        const spec = { W: D, H: top, x0: 1.5, cell: Math.max(2.5, (D - 3) / Math.max(1, Math.round((D - 3) / 3.2))), ww: 0.95, wall: p.wall, frame: p.frame, kind: p.officeRows ? KIND.office : KIND.res, floors: p.floors.map((fl, fi) => ({ ...fl, fi, row: fl.row ? { ...fl.row, arch: 0, ww: 0.95, pattern: fl.row.pattern === 7 ? 1 : fl.row.pattern } : null })), n: 0, uo: 0 };
-        spec.n = Math.max(1, Math.floor((D - 3) / spec.cell));
+    // behind a shallower neighbor the wall stands exposed below its roof line too (the side frame
+    // runs from the back of the lot on the left side, from the front on the right)
+    if (!end && from > 0.01 && nbD > 0 && nbD < D - 0.3) {
+      const xa = flip ? nbD : 0, xb = flip ? D : D - nbD;
+      f.rect(Fs, xa, xb, 0, Math.min(from, top), 0, p.wall, p.uo * 0.7);
+    }
+    if (from >= top - 0.01) continue;
+    // corner walls, and side walls standing free over an empty lot, carry real windows
+    const free = !end && from < 0.5 && hash2(p.index, flip ? 2 : 1, 613) < 0.6;
+    if ((end || free) && D > 8 && p.fam !== 'tower') {
+      // the street side's own window size and bay rhythm carry round the corner, with stone
+      // lintels and sills (a corner wall is a facade, not a blank side with token openings)
+      const sww = Math.min(1.5, Math.max(1.05, (p.ww || 1.2) * 0.92));
+      const cellT = Math.min(3.6, Math.max(sww + 1.15, p.bay?.cell || 3.2)) * (free ? 1.5 : 1);
+      const spec = { W: D, H: top, x0: 1.5, cell: Math.max(sww + 1.1, (D - 3) / Math.max(1, Math.round((D - 3) / cellT))), ww: sww, wall: p.wall, frame: p.frame, kind: p.officeRows ? KIND.office : KIND.res, floors: p.floors.map((fl, fi) => ({ ...fl, fi, row: fl.row ? { ...fl.row, arch: 0, ww: sww, pattern: fl.row.pattern === 7 ? 1 : fl.row.pattern } : null })), n: 0, uo: p.uo * 0.7, lintel: true };
+      spec.n = Math.max(1, Math.floor((D - 3) / spec.cell));
+      if (lod0) secondaryFacade(E, ps, Fs, spec, { len: D, top, end, front: flip ? 'lo' : 'hi', crn: end ? p._crn : null });
+      else {
+        f.rect(Fs, 0, D, from, top, 0, p.wall, p.uo * 0.7);
         windowsFlush(E, p, Fs, spec);
       }
+      continue;
     }
-    if (p.yard > 0 && !end && nb < 0.5) {
-      // nothing
+    f.rect(Fs, 0, D, from, top, 0, p.wall, p.uo * 0.7);
+    if (!end && D > 8 && p.fam !== 'tower' && !partyWall(E, p, Fs, D, from, top, flip ? 2 : 1)) {
+      // a wall that has risen over a lower neighbor long since gained lot-line windows: a sparse,
+      // narrower column or two on the storeys clear of the neighbor's roof (never one blank sheet)
+      const lh = (k) => hash2(p.index * 2 + (flip ? 1 : 0), k, 631);
+      const sww = Math.min(1.2, Math.max(0.85, (p.ww || 1.1) * 0.75));
+      const cell = Math.max(sww + 1.4, 3.2 + 2.2 * lh(1));
+      const n = Math.max(1, Math.min(Math.floor((D - 2) / cell), 1 + Math.floor(lh(2) * 3)));
+      const x0 = 1 + (D - 2 - n * cell) * (0.15 + 0.7 * lh(3));
+      const floors = p.floors.map((fl, fi) => ({ ...fl, fi, row: fl.row && fl.y0 >= from - 0.2 && fl.y1 <= top + 0.01 ? { ...fl.row, arch: 0, pair: false, ww: sww, sill: Math.max(0.85, fl.row.sill), h: Math.min(fl.row.h, 1.6), pattern: 1 } : null }));
+      if (floors.some((fl) => fl.row)) windowsFlush(E, ps, Fs, { W: D, H: top, x0, cell, n, ww: sww, wall: p.wall, frame: p.frame, kind: p.officeRows ? KIND.office : KIND.res, floors, lintel: true });
     }
   }
-  // back wall with flush windows
+  // back wall
   const Fb = F.back(W, D);
-  f.rect(Fb, 0, W, 0, top, 0, p.wall, p.uo * 1.3);
   if (p.fam !== 'tower') {
-    const bspec = { W, H: top, x0: p.bay.x0, cell: p.bay.cell, n: p.bay.n, ww: p.ww * 0.95, wall: p.wall, frame: p.frame, kind: p.officeRows ? KIND.office : KIND.res, floors: p.floors.map((fl, fi) => ({ ...fl, fi, row: fl.row ? { ...fl.row, arch: 0, sill: Math.max(0.8, fl.row.sill), h: Math.min(fl.row.h, 1.9), pattern: fl.row.pattern === 7 ? 1 : fl.row.pattern } : fi > 0 ? { sill: 0.9, h: 1.7, pattern: 1 } : null })) };
-    windowsFlush(E, p, Fb, bspec);
+    const bspec = { W, H: top, x0: p.bay.x0, cell: p.bay.cell, n: p.bay.n, ww: p.ww * 0.95, wall: p.wall, frame: p.frame, kind: p.officeRows ? KIND.office : KIND.res, uo: p.uo * 1.3, floors: p.floors.map((fl, fi) => ({ ...fl, fi, row: fl.row ? { ...fl.row, arch: 0, sill: Math.max(0.8, fl.row.sill), h: Math.min(fl.row.h, 1.9), pattern: fl.row.pattern === 7 ? 1 : fl.row.pattern } : fi > 0 ? { sill: 0.9, h: 1.7, pattern: 1 } : null })) };
+    // (rear walls are seen from alleys and cross streets close up: the full treatment within the
+    // fine-detail range, flush windows beyond it)
+    if (lod0 && FINE) secondaryFacade(E, ps, Fb, bspec, { len: W, top, end: false, crn: null });
+    else {
+      f.rect(Fb, 0, W, 0, top, 0, p.wall, p.uo * 1.3);
+      windowsFlush(E, p, Fb, bspec);
+    }
+  } else f.rect(Fb, 0, W, 0, top, 0, p.wall, p.uo * 1.3);
+}
+
+/**
+ * LOD0 side or rear wall: punched openings with real reveals, stone sills and lintels (segmental
+ * brick heads on some brick walls), a base course at the sidewalk, a corner entrance on end walls,
+ * and the front cornice returned along a corner wall (or a corbelled course under the roof line).
+ */
+function secondaryFacade(E, p, F, s, o) {
+  const f = E.f;
+  const len = o.len, top = o.top;
+  const brick = isBrick(p.wall.layer);
+  const stone = p.stone || p.trim || withAO(p.wall, 0.85);
+  const lv = hash2(p.index, o.front === 'lo' ? 2 : o.front === 'hi' ? 1 : 3, 611);
+  const lint = (lt) => (lt === 'casing' && p.fam === 'triple' ? lt : lt === 'key' || lt === 'flat' || (lt === 'arch' && brick) ? lt : brick && lv < 0.45 ? 'arch' : 'flat');
+  const commercial = !!(p.shop || p.officeRows || p.fam === 'block');
+  const floors = s.floors.map((fl) => {
+    let row = fl.row;
+    // a corner shop's ground floor turns the corner as tall plate windows
+    if (!row && o.end && fl.fi === 0 && fl.y1 - fl.y0 > 2.9) row = { sill: commercial ? 0.6 : 0.9, h: Math.min(2.5, fl.y1 - fl.y0 - (commercial ? 1.1 : 1.5)), pattern: commercial ? 6 : 1, kind: commercial ? KIND.office : KIND.res, lintel: 'flat' };
+    return { ...fl, row: row ? { ...row, arch: 0, pair: false, box: false, lintel: lint(row.lintel) } : null };
+  });
+  // corner entrance in the bay nearest the street
+  let skip = null, doorX = -1, doorTop = 0;
+  if (o.end && s.n >= 2) {
+    // (a corner house takes its side door toward the back, a corner shop or block near the street)
+    const db = (o.front === 'hi') !== (p.fam === 'row') ? s.n - 1 : 0;
+    doorX = s.x0 + (db + 0.5) * s.cell;
+    const low = new Set(floors.filter((fl) => fl.y0 < 2.9).map((fl) => fl.fi));
+    const above = floors.find((fl) => fl.y0 >= 2.9);
+    doorTop = above ? above.y0 : top;
+    skip = (fi, i) => (i === db && low.has(fi) ? 'solid' : null);
   }
+  const uo = s.uo ?? p.uo;
+  facadeGrid(E, p, F, { ...s, W: len, floors, skip, stone, trim: p.trim || stone, reveal: 0.18, uo, custom: [], shutters: null, boxes: false, lite: true });
+  const yl = floors.length ? floors[floors.length - 1].y1 : 0;
+  if (top > yl + 0.01) f.rect(F, 0, len, yl, top, 0, p.wall, uo);
+  if (doorX > 0) sideDoor(E, p, F, doorX, 0, doorTop);
+  if (o.end) {
+    // base course along the sidewalk, run on past the front corner to meet the front's plinth
+    const bm = p.base && p.base !== p.wall ? p.base : p.brown ? withAO(p.stone, 0.8) : mat(L.GRANITE, GRANITE[1], { grime: 0.5 });
+    f.box(F, o.front === 'lo' ? -0.06 : 0, o.front === 'hi' ? len + 0.06 : len, 0, 0.34, 0, 0.05, bm, 4 | 16 | (o.front === 'lo' ? 2 : 1));
+  }
+  if (o.crn) {
+    // the front cornice returns along the corner wall: mitred at the street corner, capped at the back
+    // (or mitred at both corners where a rear cornice runs along the back eave as well)
+    if (o.crn.both) f.profile(F, 0, len, o.crn.prof, o.crn.m, 0, 1, 1);
+    else f.profile(F, 0, len, o.crn.prof, o.crn.m, o.front === 'hi' ? 1 : 2, o.front === 'lo' ? 1 : 0, o.front === 'hi' ? 1 : 0);
+  } else if (p.fam !== 'triple') {
+    // corbelled brick (or a stone band) under the roof line
+    const prof = brick ? PROFILES.corbel.map(([z, y]) => [z * 0.6, y * 0.7]) : PROFILES.course;
+    const ph = prof[prof.length - 1][1];
+    const y = Math.max(yl - ph * 0.5, top - ph - 0.04);
+    f.profile(F, 0, len, prof.map(([z, yy]) => [z, yy + y]), brick ? p.wall : stone, 3);
+  }
+}
+
+/** Corner entrance on a secondary wall: a stone doorcase proud of the wall, a granite step, a paneled door and a lit transom. */
+function sideDoor(E, p, F, xc, y0, yMax) {
+  const f = E.f;
+  const dw = 1.0, dh = Math.min(2.3, yMax - y0 - 0.45);
+  if (dh < 1.95) return;
+  const xa = xc - dw / 2, xb = xc + dw / 2;
+  const sm = p.stone || p.trim || withAO(p.wall, 0.85);
+  const dz = 0.2, st = 0.16;
+  // jambs and head stand 20 cm proud, so the door reads set back in its frame
+  f.box(F, xa - 0.22, xa, y0 + st, y0 + dh, 0, dz, sm, 1 | 2 | 16);
+  f.box(F, xb, xb + 0.22, y0 + st, y0 + dh, 0, dz, sm, 1 | 2 | 16);
+  f.box(F, xa - 0.3, xb + 0.3, y0 + dh, y0 + dh + 0.36, 0, dz + 0.06, sm, 1 | 2 | 4 | 8 | 16);
+  f.box(F, xa - 0.36, xb + 0.36, y0, y0 + st, 0, 0.42, mat(L.GRANITE, GRANITE[2], { grime: 0.5 }), 1 | 2 | 4 | 16);
+  const dc = p.doorColor || DOOR_COLORS[Math.floor(hash2(p.index, 9, 617) * DOOR_COLORS.length)];
+  f.quadL(F, [[xa, y0 + st, 0.012], [xb, y0 + st, 0.012], [xb, y0 + dh - 0.44, 0.012], [xa, y0 + dh - 0.44, 0.012]], [0, 0, 1], mat(L.DOOR, dc, { grime: 0.3 }), [0, 0, 1, 0, 1, 1, 0, 1]);
+  f.box(F, xa, xb, y0 + dh - 0.44, y0 + dh - 0.38, 0, 0.05, sm, 4 | 8 | 16);
+  const { W, W2 } = winData(p, KIND.hall, 0, p.frame, 13, dz, { litP: 0.9 });
+  W[0] = 0;
+  E.w.rect(F, xa, xb, y0 + dh - 0.38, y0 + dh - 0.03, 0.014, xa, y0 + dh - 0.38, [dw, 0.35, dw, 0.35], W, W2);
+}
+
+// generic block letters for faded wall signs (stroke rects in a unit cell): no words, no marks
+const GLYPHS = [
+  [[0, 0, 0.2, 1], [0.8, 0, 1, 1], [0, 0.42, 1, 0.58]],
+  [[0, 0, 0.2, 1], [0, 0, 1, 0.18], [0, 0.42, 0.8, 0.58], [0, 0.82, 1, 1]],
+  [[0, 0, 0.2, 1], [0.8, 0, 1, 1], [0, 0, 1, 0.18], [0, 0.82, 1, 1]],
+  [[0, 0, 0.2, 1], [0, 0, 1, 0.18]],
+  [[0.4, 0, 0.6, 0.82], [0, 0.82, 1, 1]],
+  [[0, 0, 0.2, 1], [0.8, 0, 1, 1], [0, 0, 1, 0.18]],
+  [[0, 0, 0.2, 1], [0.8, 0, 1, 1], [0, 0.82, 1, 1], [0, 0.42, 1, 0.58]],
+  [[0.38, 0, 0.62, 1]],
+  [[0, 0, 0.2, 1], [0, 0, 1, 0.18], [0, 0.82, 1, 1]],
+  [[0, 0.82, 1, 1], [0, 0.42, 1, 0.58], [0, 0, 1, 0.18], [0, 0.5, 0.2, 1], [0.8, 0, 1, 0.5]],
+];
+
+/** Height of the painted wall sign partyWall would letter on this wall. */
+function signH(p, side, D, from, top) {
+  const h = (k) => hash2(p.index * 3 + side, k, 621);
+  const gw = Math.min(D - 1.4, 4.5 + 6 * h(1));
+  return Math.min(top - 0.7 - 0.8 * h(3) - from - 0.5, gw * (0.32 + 0.22 * h(4)), 5.5);
+}
+
+/**
+ * Exposed party wall: a demolished neighbor's roof scar, or a faded painted wall sign, plus tie-rod
+ * anchors. Returns whether it drew a scar or a sign (decided by hash alone, the same at every LOD).
+ */
+function partyWall(E, p, Fs, D, from, top, side) {
+  const f = E.f;
+  const z = 0.03;
+  let drew = false;
+  if (top - from > 6.5 && hash2(p.index, side, 607) < 0.5) {
+    drew = true;
+    // the scar of a demolished neighbor: cleaner brick where its gabled roof once stood against the
+    // wall, outlined by the old tar flashing (an exposed party wall is rarely one blank sheet)
+    const ye = from + 1.2 + 1.5 * hash2(p.index, 3, 607), yr = Math.min(top - 1.2, ye + 2.4 + 1.6 * hash2(p.index, 4, 607));
+    const xm = D * (0.4 + 0.2 * hash2(p.index, 5, 607));
+    const w0 = p.wall;
+    const clean = { ...w0, r: w0.r * 1.1, g: w0.g * 1.08, b: w0.b * 1.06, grime: w0.grime * 0.25, _ao: null };
+    f.quadL(Fs, [[0, from, z], [D, from, z], [D, ye, z], [0, ye, z]], [0, 0, 1], clean, [0, from, D, from, D, ye, 0, ye]);
+    f.triL(Fs, [[0, ye, z], [D, ye, z], [xm, yr, z]], [0, 0, 1], clean, [0, ye, D, ye, xm, yr]);
+    const fl = mat(L.TAR, T(0.14, 0.13, 0.12), { grime: 0.2 });
+    const band = (xa, ya, xb, yb) => f.quadL(Fs, [[xa, ya, z + 0.005], [xb, yb, z + 0.005], [xb, yb + 0.1, z + 0.005], [xa, ya + 0.1, z + 0.005]], [0, 0, 1], fl, [0, 0, 1, 0, 1, 0.1, 0, 0.1]);
+    band(0, ye, xm, yr);
+    band(xm, yr, D, ye);
+  } else if (top - from > 3.2 && hash2(p.index, side, 619) < 0.45 && signH(p, side, D, from, top) >= 1.5) {
+    // a faded painted wall sign high on the brick: a ground panel, a keyline border and two or three
+    // lines of block lettering (generic letterforms, no words)
+    drew = true;
+    if (!E.lod0) return drew;
+    const h = (k) => hash2(p.index * 3 + side, k, 621);
+    const gw = Math.min(D - 1.4, 4.5 + 6 * h(1));
+    const gx0 = 0.7 + (D - 1.4 - gw) * h(2);
+    const gy1 = top - 0.7 - 0.8 * h(3);
+    const gh = signH(p, side, D, from, top);
+    const gy0 = gy1 - gh;
+    const pal = [[T(0.86, 0.82, 0.7), T(0.36, 0.13, 0.1)], [T(0.42, 0.15, 0.11), T(0.84, 0.8, 0.68)], [T(0.2, 0.22, 0.25), T(0.82, 0.78, 0.66)], [T(0.8, 0.76, 0.6), T(0.14, 0.17, 0.26)], [T(0.17, 0.27, 0.19), T(0.82, 0.78, 0.62)]][Math.floor(h(5) * 5)];
+    const bg = mat(L.PAINT, pal[0], { grime: 0.9 }), fg = mat(L.PAINT, pal[1], { grime: 0.85 });
+    f.rect(Fs, gx0, gx0 + gw, gy0, gy1, 0.015, bg, 0);
+    const kt = 0.07;
+    for (const [a, b, c, d] of [[gx0 + 0.15, gx0 + gw - 0.15, gy0 + 0.15, gy0 + 0.15 + kt], [gx0 + 0.15, gx0 + gw - 0.15, gy1 - 0.15 - kt, gy1 - 0.15], [gx0 + 0.15, gx0 + 0.15 + kt, gy0 + 0.15, gy1 - 0.15], [gx0 + gw - 0.15 - kt, gx0 + gw - 0.15, gy0 + 0.15, gy1 - 0.15]]) f.rect(Fs, a, b, c, d, 0.02, fg, 0);
+    const lines = gh > 3.2 ? 3 : 2;
+    const slot = (gh - 0.5) / lines;
+    for (let li = 0; li < lines; li++) {
+      const lh = slot * (li === 0 ? 0.7 : 0.55);
+      const y = gy1 - 0.25 - (li + 1) * slot + (slot - lh) / 2;
+      const lw = lh * (li === 0 ? 0.68 : 0.6), gap = lh * 0.22;
+      const nL = Math.max(3, Math.min(16, Math.floor((gw - 0.8) / (lw + gap))));
+      const space = 1 + Math.floor(h(10 + li) * (nL - 2));
+      const run = nL * (lw + gap) - gap;
+      let x = gx0 + (gw - run) / 2;
+      for (let k = 0; k < nL; k++, x += lw + gap) {
+        if (k === space && nL > 5) continue;
+        for (const [a, b, c, d] of GLYPHS[Math.floor(hash2(p.index + li * 17, k, 623) * GLYPHS.length)]) f.rect(Fs, x + a * lw, x + b * lw, y + c * lh, y + d * lh, 0.022, fg, 0);
+      }
+    }
+  }
+  if (FINE) {
+    // tie-rod anchor plates where the floor joists are pinned through the wall
+    for (const fl of p.floors) {
+      if (fl.y0 < from + 0.6 || fl.y0 > top - 0.6) continue;
+      for (let x = 1.3; x < D - 0.8; x += 2.7) f.box(Fs, x - 0.11, x + 0.11, fl.y0 - 0.11, fl.y0 + 0.11, 0, 0.03, E.iron, 4 | 16);
+    }
+  }
+  return drew;
 }
 
 /** Flush window quads (no recess) for secondary facades. */
@@ -1613,6 +1912,7 @@ function windowsFlush(E, p, F, s) {
       for (let i = 0; i < s.n; i++) {
         const xc = s.x0 + (i + 0.5) * s.cell;
         E.f.box(F, xc - ww / 2 - 0.05, xc + ww / 2 + 0.05, wy0 - 0.08, wy0 + 0.02, 0, 0.06, p.stone || s.wall, 4 | 16 | 1 | 2);
+        if (s.lintel) E.f.box(F, xc - ww / 2 - 0.1, xc + ww / 2 + 0.1, wy1, wy1 + 0.2, 0, 0.04, p.stone || p.trim || s.wall, 16 | 8 | 1 | 2);
       }
     }
   }
@@ -1659,6 +1959,12 @@ function roofs(E, p, F, W, D, H, bay) {
     for (const [Fs, nb, end] of [[F.left(W, D), p.neighborL, p.endL], [F.right(W, D), p.neighborR, p.endR]]) {
       if (!end && nb >= H + rise - 0.1) continue;
       f.triL(Fs, [[0, H, 0], [D, H, 0], [D / 2, H + rise, 0]], [0, 0, 1], p.wall, [0, H, D, H, D / 2, H + rise]);
+      // rake boards finish the gable's edges, so the end wall never meets the slates in a raw line
+      if (lod0 && end) {
+        const rt = p.trim || p.stone || p.wall;
+        beam(f, Fs, -0.15, H - 0.02, 0.07, D / 2, H + rise + 0.06, 0.07, 0.24, rt);
+        beam(f, Fs, D / 2, H + rise + 0.06, 0.07, D + 0.15, H - 0.02, 0.07, 0.24, rt);
+      }
     }
     for (let i = 0; i < bay.n; i++) {
       if (bay.n === 3 && i === 1 && !lod0) continue;
@@ -1698,7 +2004,8 @@ function roofs(E, p, F, W, D, H, bay) {
         // plaque
         f.box(F, (a + b) / 2 - Math.min(0.9, (b - a) * 0.3), (a + b) / 2 + Math.min(0.9, (b - a) * 0.3), y + ph * 0.25, y + ph * 0.8, 0, 0.05, cop, 1 | 2 | 4 | 8 | 16);
       }
-      f.box(F, 0, W, H, H + par * 0.6, -D, -D + 0.25, p.wall, 4 | 16 | 1 | 2);
+      // rear parapet (its outer face too: seen from the alley the roof edge was open to the sky)
+      f.box(F, 0, W, H, H + par * 0.6, -D, -D + 0.25, p.wall, 4 | 16 | 32 | 1 | 2);
       if (p.endL || p.neighborL < H) f.box(F, 0, 0.25, H, H + par, -D, -0.3, p.wall, 4 | 1 | 2);
       if (p.endR || p.neighborR < H) f.box(F, W - 0.25, W, H, H + par, -D, -0.3, p.wall, 4 | 1 | 2);
     } else {
@@ -1801,15 +2108,20 @@ function emitStoop(E, p, F, doorCx, doorW) {
       f.box(F, bedA, bedB, 0.03, 0.28, 0.6, yard - 0.4, mat(L.GRANITE, GRANITE[0], { grime: 0.5 }), 1 | 2 | 4 | 16 | 32);
       // mulch bed with low ground cover
       f.box(F, bedA + 0.08, bedB - 0.08, 0.28, 0.31, 0.68, yard - 0.48, mat(L.TAR, T(0.55, 0.4, 0.3), { grime: 0.3 }), 4);
-      // lumpy shrubs: clusters of offset blocks in two greens, plus a flowering perennial clump
+      // lumpy shrubs: clusters of rounded clipped mounds in two olive greens (close up) or offset
+      // blocks (mid distance), plus a flowering perennial clump
       const r = new RNG(p.seed * 77);
-      const leafA = mat(L.FOLIAGE, T(0.55, 0.66, 0.5), { grime: 0 }), leafB = mat(L.FOLIAGE, T(0.75, 0.82, 0.6), { grime: 0 });
+      const leafA = mat(L.FOLIAGE, T(0.62, 0.48, 0.55), { grime: 0 }), leafB = mat(L.FOLIAGE, T(0.8, 0.6, 0.62), { grime: 0 });
       const nS = Math.max(1, Math.round((bedB - bedA) / 1.1));
       for (let k = 0; k < nS; k++) {
         const cx = bedA + 0.45 + ((k + 0.5) / nS) * (bedB - bedA - 0.9) + r.float(-0.15, 0.15), cz = r.float(1.0, Math.max(1.05, yard - 0.9)), s = r.float(0.28, 0.45);
         for (let j = 0; j < (FINE ? 4 : 2); j++) {
           const ox = r.float(-0.5, 0.5) * s, oz = r.float(-0.5, 0.5) * s, ss = s * r.float(0.5, 0.8), hh = s * r.float(1.0, 1.9);
-          f.box(F, cx + ox - ss, cx + ox + ss, 0.3, 0.3 + hh, cz + oz - ss, cz + oz + ss, j % 2 ? leafB : leafA, 1 | 2 | 4 | 16 | 32);
+          if (FINE && j === 3) continue; // three rounded mounds (about the triangles of four blocks) read fuller
+          if (FINE) {
+            const z0 = cz + oz - ss, z1 = cz + oz + ss, y0 = 0.3;
+            f.profile(F, cx + ox - ss, cx + ox + ss, [[z1, y0], [z1 + 0.05 * ss, y0 + hh * 0.55], [(z0 + z1) / 2, y0 + hh], [z0 - 0.05 * ss, y0 + hh * 0.55], [z0, y0]], j % 2 ? leafB : leafA);
+          } else f.box(F, cx + ox - ss, cx + ox + ss, 0.3, 0.3 + hh, cz + oz - ss, cz + oz + ss, j % 2 ? leafB : leafA, 1 | 2 | 4 | 16 | 32);
         }
       }
       if (r.bool(0.6) && FINE) {
@@ -1985,7 +2297,10 @@ function emitBlock(p, E) {
   for (const fl of floors) if (fl.row) fl.row = { ...fl.row, kind: fl.fi < (p.baseFloors || 1) && fl.fi > 0 && p.classic ? KIND.office : officeKind };
   const groundH = floors[0].y1;
   const signIdx = p.shop ? pickSign(E, p) : -1;
-  const shopTrim = p.style === 'tenement' ? mat(L.PAINT, rng.pick([PAINT.black, PAINT.green, PAINT.oxblood, PAINT.navy, PAINT.cream, PAINT.brown]), { grime: 0.25 }) : p.base;
+  // most shopfronts are painted joinery in a deep color (a pale stone surround read as a blank
+  // white box bolted onto the building); some keep the building's stone base
+  const paintedFront = (k) => mat(L.PAINT, [PAINT.black, PAINT.green, PAINT.oxblood, PAINT.navy, PAINT.brown, T(0.16, 0.17, 0.17)][Math.floor(hash2(p.index, k, 71) * 6)], { grime: 0.25 });
+  const shopTrim = p.style === 'tenement' ? mat(L.PAINT, rng.pick([PAINT.black, PAINT.green, PAINT.oxblood, PAINT.navy, PAINT.cream, PAINT.brown]), { grime: 0.25 }) : hash2(p.index, 9, 71) < 0.65 ? paintedFront(1) : p.base;
   const spec = {
     W,
     H,
@@ -1998,7 +2313,7 @@ function emitBlock(p, E) {
     trim: p.trim,
     frame: p.frame,
     kind: officeKind,
-    reveal: p.deepReveal ?? (p.concrete ? 0.45 : p.classic ? 0.24 : 0.18),
+    reveal: p.deepReveal ?? (p.concrete ? 0.5 : p.classic ? 0.4 : 0.28),
     uo: p.uo,
     floors,
     custom: [],
@@ -2018,13 +2333,25 @@ function emitBlock(p, E) {
         f.rect(F2, fa, da, y0, yt, 0, p.wall, p.uo);
         f.rect(F2, da + dw, fb, y0, yt, 0, p.wall, p.uo);
         f.rect(F2, da, da + dw, y0 + 2.5, yt, 0, p.wall, p.uo);
+        if (E2.lod0) {
+          // granite base course under the brick beside the entrance
+          const gb = mat(L.GRANITE, GRANITE[Math.floor(hash2(p.index, 7, 631) * 4)], { grime: 0.55 });
+          f.box(F2, fa, da, y0, y0 + 0.42, 0, 0.05, gb, 4 | 16 | (fa < 0.01 && p.endL ? 2 : 0));
+          f.box(F2, da + dw, fb, y0, y0 + 0.42, 0, 0.05, gb, 4 | 16 | (fb > W - 0.01 && p.endR ? 1 : 0));
+        }
       } else {
-        // a run of storefronts
+        // a run of storefronts of uneven widths (a narrow shop beside a wide one), doors placed per shop
         const nS = Math.max(1, Math.round((xb - xa) / rng.float(6, 9)));
-        const sw = (xb - xa) / nS;
+        const cuts = [xa];
+        let acc = 0;
+        const wts = [];
+        for (let k = 0; k < nS; k++) wts.push(0.7 + 0.6 * hash2(p.index, k, 571)), (acc += wts[k]);
+        for (let k = 0; k < nS; k++) cuts.push(cuts[k] + ((xb - xa) * wts[k]) / acc);
+        cuts[nS] = xb;
         for (let k = 0; k < nS; k++) {
           const idx = k === 0 ? signIdx : pickSign(E, { ...p, index: p.index + k * 13 });
-          storefront(E2, p, F2, xa + k * sw, xa + (k + 1) * sw, y0, yt, { trim: k % 2 ? shopTrim : p.base, wall: p.base, sign: idx, awning: k === 0 ? p.shop.awning : (p.index + k) % 3 === 0 ? (p.index + k) % 7 : -1, blade: k === 0 ? p.shop.blade : -1, frame: FRAME.black, doorAt: k % 2 ? 'left' : 'right' });
+          const dh = hash2(p.index, k, 577);
+          storefront(E2, p, F2, cuts[k], cuts[k + 1], y0, yt, { trim: k % 2 ? shopTrim : hash2(p.index, 20 + k, 71) < 0.55 ? paintedFront(30 + k) : p.base, wall: p.base, sign: idx, awning: k === 0 ? p.shop.awning : (p.index + k) % 3 === 0 ? (p.index + k) % 7 : -1, blade: k === 0 ? p.shop.blade : -1, frame: FRAME.black, doorAt: dh < 0.4 ? 'left' : dh < 0.8 ? 'right' : 'center' });
         }
       }
     } else {
@@ -2057,6 +2384,18 @@ function emitBlock(p, E) {
       for (const fl of floors) if (fl.fi > 0) f.box(F, 0, W, fl.y0 - 0.25, fl.y0 + 0.1, 0, 0.45, fm, 4 | 8 | 16);
     }
     if (p.classic) {
+      // carved spandrel panels under the lower floors' windows, so the stone between the shops and
+      // the first windows is not a blank plane
+      const sp = withAO(p.stone || p.wall, 0.88);
+      for (const fl of floors) {
+        if (fl.fi < 1 || fl.fi > 2 || !fl.row) continue;
+        const ww = fl.row.ww || p.ww, ya = fl.y0 + 0.18, yb = fl.y0 + fl.row.sill - 0.16;
+        if (yb - ya < 0.3) continue;
+        for (let i = 0; i < bay.n; i++) {
+          const xc = bay.x0 + (i + 0.5) * bay.cell;
+          f.box(F, xc - ww / 2 + 0.04, xc + ww / 2 - 0.04, ya, yb, 0, 0.035, sp, FINE ? 1 | 2 | 4 | 8 | 16 : 4 | 16);
+        }
+      }
       // quoins
       for (let y = groundH; y < H - 1.4; y += 0.7) {
         const wq = (Math.round(y / 0.7) % 2) ? 0.55 : 0.85;
@@ -2072,14 +2411,20 @@ function emitBlock(p, E) {
     f.box(F, -0.02, W + 0.02, H - 0.45, H, 0, 0.1, p.bands, lod0 ? 4 | 8 | 16 | ends : 16);
   }
   // cornice
+  p._crn = null;
   if (p.cornice !== 'none') {
-    const prof = PROFILES[p.cornice === 'stone' ? 'stone' : p.cornice === 'bracket' ? 'bracket' : 'corbel'];
+    // a tall stone block carries a cornice in scale with its height (a 13-storey front under the
+    // 1.3 m molding of a 5-storey one read as a flat top from down the street)
+    const ck = p.cornice === 'stone' && H > 30 ? Math.min(1.45, H / 30) : 1;
+    const prof = PROFILES[p.cornice === 'stone' ? 'stone' : p.cornice === 'bracket' ? 'bracket' : 'corbel'].map(([z, y]) => [z * ck, y * ck]);
     const ph = prof[prof.length - 1][1];
     const cy = H - ph;
     const cm = p.cornice === 'bracket' ? p.trim : p.cornice === 'corbel' ? p.wall : p.stone;
     if (E.px) E.px.box(F, 0, W, H - ph * 0.45, H - 0.03, -0.1, prof.reduce((m, [z]) => Math.max(m, z), 0) * 0.9);
     if (lod0) {
-      f.profile(F, 0, W, prof.map(([z, y]) => [z, y + cy]), cm, (p.neighborL >= H - 0.2 ? 0 : 1) | (p.neighborR >= H - 0.2 ? 0 : 2));
+      // on a corner the cornice turns and returns along the exposed side (massWalls draws the return)
+      p._crn = { prof: prof.map(([z, y]) => [z, y + cy]), m: cm };
+      f.profile(F, 0, W, p._crn.prof, cm, (p.neighborL >= H - 0.2 ? 0 : 1) | (p.neighborR >= H - 0.2 ? 0 : 2), p.endL ? 1 : 0, p.endR ? 1 : 0);
       if (p.cornice === 'bracket') {
         const nB = Math.max(2, Math.round(W / 1.1));
         for (let k = 0; k <= nB; k++) {
@@ -2105,8 +2450,8 @@ function emitBlock(p, E) {
         }
         if (FINE) for (let x = 0.1; x < W - 0.1; x += 0.24) f.box(F, x, x + 0.12, cy - 0.72, cy - 0.5, 0, 0.06, cm, 1 | 2 | 8 | 16);
       } else if (p.cornice === 'stone') {
-        for (let x = 0.3; x < W - 0.2; x += 0.65) f.box(F, x - 0.1, x + 0.1, cy + 0.62, cy + 0.82, 0.2, 0.85, cm, 1 | 2 | 8 | 16);
-        for (let x = 0.15; x < W - 0.1; x += 0.2) f.box(F, x, x + 0.1, cy + 0.5, cy + 0.6, 0.08, 0.18, cm, 1 | 2 | 8 | 16);
+        for (let x = 0.3; x < W - 0.2; x += 0.65 * ck) f.box(F, x - 0.1 * ck, x + 0.1 * ck, cy + 0.62 * ck, cy + 0.82 * ck, 0.2 * ck, 0.85 * ck, cm, 1 | 2 | 8 | 16);
+        for (let x = 0.15; x < W - 0.1; x += 0.2 * ck) f.box(F, x, x + 0.1 * ck, cy + 0.5 * ck, cy + 0.6 * ck, 0.08 * ck, 0.18 * ck, cm, 1 | 2 | 8 | 16);
       }
     } else {
       f.box(F, 0, W, cy, H, 0, prof.reduce((m, [z]) => Math.max(m, z), 0), cm, 4 | 8 | 16 | 1 | 2);
@@ -2659,10 +3004,13 @@ function emitGeorgian(p, E) {
   const cy = H - 0.92;
   const prof = PROFILES.bracket.map(([z, y]) => [z, y + cy]);
   const Fb = F.back(W, D);
+  // the eave cornice turns the corners and runs along both gable ends (a closed pediment), so it
+  // never stops dead at a corner
+  p._crn = lod0 ? { prof, m: p.trim, both: true } : null;
   for (const Fc of [F, Fb]) {
     if (!lod0 && Fc !== F) continue;
     if (lod0) {
-      f.profile(Fc, -0.1, W + 0.1, prof, p.trim, 3);
+      f.profile(Fc, 0, W, prof, p.trim, 0, p.endL ? 1 : 0, p.endR ? 1 : 0);
       if (FINE && Fc === F) {
         for (let x = 0.2; x < W - 0.1; x += 0.5) f.box(F, x - 0.06, x + 0.06, cy + 0.46, cy + 0.58, 0.12, 0.5, p.trim, 1 | 2 | 8 | 16);
         for (let x = 0.1; x < W - 0.05; x += 0.17) f.box(F, x, x + 0.09, cy + 0.3, cy + 0.42, 0.05, 0.12, p.trim, 1 | 2 | 8 | 16);
@@ -2826,6 +3174,36 @@ function emitTower(p, E) {
     f.rect(Ft.back(tw, td), 0, tw, top.y1, top.y1 + sh, 0, p.clad);
     E.px?.hull(Ft, [[0.1, top.y1 - 0.1, -0.1], [tw - 0.1, top.y1 - 0.1, -0.1], [tw - 0.1, top.y1 - 0.1, -td + 0.1], [0.1, top.y1 - 0.1, -td + 0.1]], [[0.1, top.y1 - 0.1, -0.1], [tw - 0.1, top.y1 - 0.1, -0.1], [tw - 0.1, top.y1 + sh - 0.1, -td + 0.1], [0.1, top.y1 + sh - 0.1, -td + 0.1]]);
     yTop = top.y1 + sh;
+  }
+  // plain-topped towers still finish with a top: a perimeter screen of louvers round the plant, a deep
+  // projecting cap over a band of the crown material, or a ring of fins carried up past the roof
+  // (every tower over about 40 m gets one; a mid-century slab takes the thin projecting roof slab)
+  if (p.crown === 'penthouse' && (p.floorsN > 8 || top.y1 > 38)) {
+    const mid = p.style === 'midcentury_tower';
+    const cv = mid ? 0.5 : hash2(p.index, 23, 1) * 0.85;
+    if (cv < 0.34) {
+      const sh = Math.min(6, 3.5 + p.fh * 0.5), ins = 0.9;
+      f.box(Ft, ins, tw - ins, top.y1, top.y1 + sh, -td + ins, -ins, E.grille, 1 | 2 | 16 | 32);
+      f.box(Ft, ins - 0.12, tw - ins + 0.12, top.y1 + sh, top.y1 + sh + 0.3, -td + ins - 0.12, -ins + 0.12, capM, 1 | 2 | 4 | 16 | 32);
+      E.px?.box(Ft, ins, tw - ins, top.y1, top.y1 + sh + 0.3, -td + ins, -ins);
+      yTop = top.y1 + sh + 0.3;
+    } else if (cv < 0.62) {
+      const ov = mid ? 0.7 : 0.9, bh = mid ? 1.3 : 2.4, cpH = mid ? 0.55 : 1.1;
+      f.box(Ft, 0.1, tw - 0.1, top.y1, top.y1 + bh, -td + 0.1, -0.1, p.crownMat, 1 | 2 | 16 | 32);
+      f.box(Ft, -ov, tw + ov, top.y1 + bh, top.y1 + bh + cpH, -td - ov, ov, capM, 63);
+      E.px?.box(Ft, -ov, tw + ov, top.y1, top.y1 + bh + cpH, -td - ov, ov);
+      yTop = top.y1 + bh + cpH;
+    } else if (cv < 0.85) {
+      const fh2 = 4 + 4 * hash2(p.index, 23, 2), step = 2.4;
+      const faces = [[Ft, tw], [Ft.right(tw, td), td], [Ft.back(tw, td), tw], [Ft.left(tw, td), td]];
+      for (const [Ff, len] of faces) {
+        const n = Math.max(2, Math.round(len / step));
+        for (let k = 0; k <= n; k++) {
+          const x = 0.2 + ((len - 0.4) * k) / n;
+          f.box(Ff, x - 0.12, x + 0.12, top.y1, top.y1 + fh2, -0.1, 0.5, capM, 1 | 2 | 4 | 16);
+        }
+      }
+    }
   }
   // mechanical penthouse (louvered), set back from the edges, on every flat top
   const flatTop = p.crown === 'penthouse' || p.crown === 'stepped';
