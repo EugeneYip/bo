@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { loadPBR } from '../core/assets.js';
-import { TILE, DECAL } from './roadsConst.js';
+import { TILE, DECAL, ARROW_W, ARROW_L } from './roadsConst.js';
 
 export { TILE, DECAL };
 import { RNG, fbm2, valueNoise2 } from '../core/rng.js';
@@ -705,47 +705,39 @@ function makeDecalAtlas(aniso) {
   };
   seal(DECAL.seal);
   seal(DECAL.seal2);
-  // arrows (white paint; tinted by vertex colour)
+  // arrows (white paint; tinted by vertex colour), drawn in metres on the ARROW_W x ARROW_L quad
+  // (roadsMesh): a 0.16 m shaft and a 0.56 m head, bold enough to stay crisp down the street
   const arrow = (k, kinds) =>
     cell(k, (g) => {
+      g.scale(C / ARROW_W, C / ARROW_L);
       g.fillStyle = '#fff';
-      const m = C / 2;
-      const shaft = () => g.fillRect(m - 9, 70, 18, 170);
-      const head = (x, y, ang) => {
+      g.strokeStyle = '#fff';
+      const m = ARROW_W / 2, sw = 0.16;
+      const head = (x, y, ang, hw = 0.28, hl = 0.62) => {
         g.save();
         g.translate(x, y);
         g.rotate(ang);
         g.beginPath();
-        g.moveTo(0, -40);
-        g.lineTo(28, 6);
-        g.lineTo(-28, 6);
+        g.moveTo(0, -hl);
+        g.lineTo(hw, 0);
+        g.lineTo(-hw, 0);
         g.closePath();
         g.fill();
         g.restore();
       };
-      if (kinds.includes('S')) {
-        shaft();
-        head(m, 40, 0);
-      }
-      if (kinds.includes('L')) {
-        if (!kinds.includes('S')) g.fillRect(m - 9, 120, 18, 120);
+      const turns = kinds.replace('S', '');
+      // the straight shaft; a turn-only arrow keeps the lower shaft up to the bend
+      g.fillRect(m - sw / 2, kinds.includes('S') ? 0.66 : 1.7, sw, ARROW_L - 0.12 - (kinds.includes('S') ? 0.66 : 1.7));
+      if (kinds.includes('S')) head(m, 0.7, 0);
+      for (const t of turns) {
+        const sx = t === 'L' ? -1 : 1;
+        g.lineWidth = sw;
+        g.lineCap = 'butt';
         g.beginPath();
-        g.lineWidth = 18;
-        g.strokeStyle = '#fff';
-        g.moveTo(m, 150);
-        g.quadraticCurveTo(m, 100, m - 50, 100);
+        g.moveTo(m, 2.25);
+        g.quadraticCurveTo(m, 1.5, m + sx * 0.3, 1.5);
         g.stroke();
-        head(m - 62, 100, -Math.PI / 2);
-      }
-      if (kinds.includes('R')) {
-        if (!kinds.includes('S')) g.fillRect(m - 9, 120, 18, 120);
-        g.beginPath();
-        g.lineWidth = 18;
-        g.strokeStyle = '#fff';
-        g.moveTo(m, 150);
-        g.quadraticCurveTo(m, 100, m + 50, 100);
-        g.stroke();
-        head(m + 62, 100, Math.PI / 2);
+        head(m + sx * 0.27, 1.5, (sx * Math.PI) / 2, 0.22, 0.36);
       }
     });
   arrow(DECAL.arrowS, 'S');
@@ -844,28 +836,24 @@ function makeDecalAtlas(aniso) {
     g.fillText('★', m, m + 22);
   });
   cell(DECAL.stain, (g) => {
-    for (let k = 0; k < 30; k++) {
-      const x = rng.float(60, 196), y = rng.float(60, 196), r = rng.float(8, 50);
+    // a soft, even soiling with a faint mottle: wide, low-alpha washes (overlapping hard blobs and drip
+    // dots read as blotchy black stains on the asphalt)
+    for (let k = 0; k < 9; k++) {
+      const x = rng.float(84, 172), y = rng.float(84, 172), r = rng.float(46, 80);
       const gr = g.createRadialGradient(x, y, 1, x, y, r);
-      gr.addColorStop(0, 'rgba(10,10,10,0.35)');
-      gr.addColorStop(1, 'rgba(10,10,10,0)');
+      gr.addColorStop(0, 'rgba(14,13,12,0.16)');
+      gr.addColorStop(0.6, 'rgba(14,13,12,0.07)');
+      gr.addColorStop(1, 'rgba(14,13,12,0)');
       g.fillStyle = gr;
       g.fillRect(0, 0, C, C);
     }
-    // break the airbrushed blur: the stain soaks into the aggregate unevenly, with sharp drips
+    // soaked into the aggregate unevenly: fine speckle lifted out of the wash
     g.globalCompositeOperation = 'destination-out';
-    for (let i = 0; i < 2600; i++) {
-      g.fillStyle = `rgba(0,0,0,${rng.float(0.2, 0.75)})`;
-      g.fillRect(rng.float(0, C), rng.float(0, C), rng.float(1, 3), rng.float(1, 3));
+    for (let i = 0; i < 1800; i++) {
+      g.fillStyle = `rgba(0,0,0,${rng.float(0.1, 0.4)})`;
+      g.fillRect(rng.float(0, C), rng.float(0, C), rng.float(1, 4), rng.float(1, 4));
     }
     g.globalCompositeOperation = 'source-over';
-    for (let i = 0; i < 26; i++) {
-      const a = rng.float(0, Math.PI * 2), r = rng.float(0, 60);
-      g.fillStyle = `rgba(8,8,8,${rng.float(0.25, 0.55)})`;
-      g.beginPath();
-      g.arc(C / 2 + Math.cos(a) * r, C / 2 + Math.sin(a) * r, rng.float(1.5, 5), 0, Math.PI * 2);
-      g.fill();
-    }
   });
   cell(DECAL.grate, (g) => {
     // cast-iron tree grate: soil and leaves showing through concentric slots, radial ribs, open centre
@@ -1560,6 +1548,9 @@ function injectGround(mat, opts) {
           float midF = 1.0 - smoothstep(0.08, 0.5, length(fwidth(wp)));
           diffuseColor.rgb *= mix(1.0, mix(${(1 - midVar).toFixed(3)}, ${(1 + midVar).toFixed(3)}, w3.r * 0.6 + w4.b * 0.4 - 0.2), midF);
           #ifdef BRICK
+            // the short-period grime and dishing samples below run through a slow domain warp, so their
+            // 1-4 m repeat never lines up into a lattice across a long walk
+            vec2 wpw = wp + (texture2D(uWear, wp / 19.0 + vec2(0.45, 0.15)).rg - 0.5) * 5.0;
             // macro layer (20-60 m): sun-faded vs. weathered darker areas, so the field never reads uniform
             diffuseColor.rgb *= mix(vec3(0.78, 0.78, 0.77), vec3(0.98, 0.95, 0.9), smoothstep(0.2, 0.8, texture2D(uWear, wp / 29.0 + vec2(0.37, 0.11)).r));
             diffuseColor.rgb *= mix(vec3(1.05, 0.98, 0.92), vec3(0.94, 0.95, 0.96), w4.r);
@@ -1570,7 +1561,7 @@ function injectGround(mat, opts) {
               // weathered fired clay: less saturated than new brick, a trodden grey film, dark grime blotches
               float lumB = dot(diffuseColor.rgb, vec3(0.3, 0.59, 0.11));
               diffuseColor.rgb = mix(vec3(lumB), diffuseColor.rgb, 0.8);
-              float grm = texture2D(uWear, wp / 4.1 + vec2(0.29, 0.61)).b * 0.6 + texture2D(uWear, wp / 1.3 + vec2(0.8, 0.2)).r * 0.4;
+              float grm = texture2D(uWear, wpw / 4.1 + vec2(0.29, 0.61)).b * 0.6 + texture2D(uWear, wpw / 1.3 + vec2(0.8, 0.2)).r * 0.4;
               diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.64, 0.64, 0.66), smoothstep(0.5, 0.72, grm) * 0.7);
               diffuseColor.rgb = mix(diffuseColor.rgb, vec3(lumB) * vec3(0.96, 0.94, 0.92), smoothstep(0.5, 0.8, texture2D(uWear, wp / 9.0 + vec2(0.1, 0.33)).r) * 0.3);
             }
@@ -1687,7 +1678,8 @@ function injectGround(mat, opts) {
           #ifdef PAVER_SHUFFLE
           {
             // the walk has dished and settled over the years: shallow hollows that hold damp and grit
-            float dish = texture2D(uWear, wp / 2.3 + vec2(0.61, 0.27)).b * 0.6 + texture2D(uWear, wp / 0.9 + vec2(0.1, 0.5)).r * 0.4;
+            vec2 wpd = wp + (texture2D(uWear, wp / 19.0 + vec2(0.45, 0.15)).rg - 0.5) * 5.0;
+            float dish = texture2D(uWear, wpd / 2.3 + vec2(0.61, 0.27)).b * 0.6 + texture2D(uWear, wpd / 0.9 + vec2(0.1, 0.5)).r * 0.4;
             wfbRelief += (dish - 0.5) * 0.024;
             diffuseColor.rgb *= mix(1.0, 0.84, smoothstep(0.36, 0.22, dish));
           }
@@ -2161,9 +2153,9 @@ export function createMaterials(ctx) {
           float near = 1.0 - smoothstep(0.03, 0.12, fp);
           float n1 = texture2D(uWear, wp / 4.3).r;
           float n2 = texture2D(uWear, wp / 0.9 + 0.3).b;
-          float chipRaw = smoothstep(0.06, 0.3, n1 * 0.7 + n2 * 0.5 - (1.0 - vColor.a) * 0.35);
+          float chipRaw = smoothstep(0.08, 0.34, n1 * 0.7 + n2 * 0.5 - (1.0 - vColor.a) * 0.5);
           // coarse wear (metre scale, mip-safe) survives at distance: tyre-worn, uneven paint
-          float coarse = mix(0.64, 1.0, smoothstep(0.2, 0.62, n1 - (1.0 - vColor.a) * 0.6 + (texture2D(uWear, wp / 11.0 + 0.6).b - 0.5) * 0.3));
+          float coarse = mix(0.56, 1.0, smoothstep(0.2, 0.62, n1 - (1.0 - vColor.a) * 0.6 + (texture2D(uWear, wp / 11.0 + 0.6).b - 0.5) * 0.3));
           float chip = mix(coarse * 0.92, chipRaw * mix(0.8, 1.0, coarse), near);
           float ck = texture2D(uCrack, wp / 23.0).r;
           diffuseColor.a = cov * chip * (1.0 - ck * 0.7 * near);
@@ -2171,7 +2163,7 @@ export function createMaterials(ctx) {
           diffuseColor.rgb *= mix(0.8, 1.0, smoothstep(0.25, 0.7, texture2D(uWear, wp / 2.7 + 0.4).b * 0.6 + n1 * 0.5));
           // tyre grime: brown-grey smears and streaks where wheels roll over the paint
           float tg = smoothstep(0.35, 0.75, (texture2D(uWear, wp / 1.6 + vec2(0.21, 0.66)).b - 0.25) * 0.6 + texture2D(uWear, vec2(wp.x * 0.9, wp.y * 0.25) + 0.13).r * 0.5);
-          diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.62, 0.6, 0.56), tg * 0.42);
+          diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.62, 0.6, 0.56), tg * 0.5);
         }`,
       )
       .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor, 0.12, uWet);');
@@ -2272,10 +2264,10 @@ export function createMaterials(ctx) {
           vec2 wq = vWPos.xz;
           float n1 = texture2D(uWear, wq / 3.1 + vec2(0.4, 0.2)).r, n2 = texture2D(uWear, wq / 0.7 + 0.3).b;
           float nearW = 1.0 - smoothstep(0.03, 0.12, length(fwidth(wq)));
-          float keep = mix(mix(0.42, 0.95, smoothstep(0.25, 0.65, n1)), smoothstep(0.2, 0.44, n1 * 0.7 + n2 * 0.5), nearW);
-          sampledDiffuseColor.a = mix(sampledDiffuseColor.a, smoothstep(0.3, 0.8, sampledDiffuseColor.a + (n2 - 0.5) * 0.7), nearW) * keep;
-          float tg = smoothstep(0.45, 0.85, texture2D(uWear, wq / 1.6 + vec2(0.21, 0.66)).b * 0.6 + n2 * 0.5);
-          sampledDiffuseColor.rgb *= mix(vec3(1.0), vec3(0.56, 0.54, 0.5), tg * 0.75) * mix(0.72, 0.94, n1);
+          float keep = mix(mix(0.68, 1.0, smoothstep(0.25, 0.65, n1)), mix(0.35, 1.0, smoothstep(0.16, 0.4, n1 * 0.7 + n2 * 0.5)), nearW);
+          sampledDiffuseColor.a = mix(sampledDiffuseColor.a, smoothstep(0.35, 0.65, sampledDiffuseColor.a + (n2 - 0.5) * 0.3), nearW) * keep;
+          float tg = smoothstep(0.5, 0.9, texture2D(uWear, wq / 1.6 + vec2(0.21, 0.66)).b * 0.6 + n2 * 0.5);
+          sampledDiffuseColor.rgb *= mix(vec3(1.0), vec3(0.62, 0.6, 0.56), tg * 0.45) * mix(0.84, 0.98, n1);
         }
       }
       diffuseColor *= sampledDiffuseColor;

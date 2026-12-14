@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { offsetPolylineMiter, slicePolyline, locate, lerpAt, cumLengths, polyArea, pointInPoly, polyBounds } from './geom.js';
 import { curbHalf, sideWalkWidth, deckHeight, laneLayout, edgeFrame, laneBand, tramBump, offsetVar } from './roads.js';
-import { TILE, DECAL } from './roadsConst.js';
+import { TILE, DECAL, ARROW_W, ARROW_L } from './roadsConst.js';
 import { RNG, hash2 } from '../core/rng.js';
 
 // Street surface geometry. Everything is emitted into a Batcher that merges triangles per
@@ -742,8 +742,9 @@ export function buildStreets(g, blocksData, bat, { districtAt, mats, quality }) 
           for (let x = x0 + 0.45; x < x1 - 0.3; x += 1.2) {
             if (M && Math.abs(x) < M / 2 + 0.3) continue;
             const wd = lanesC.reduce((m, o) => Math.min(m, Math.abs(Math.abs(x - o) - 0.9)), 9);
-            const al = W[3] * (0.8 + hash2(e.id, Math.round(x * 10), 31) * 0.2) - 0.55 * Math.exp(-((wd / 0.5) ** 2));
-            markRect(mb, f, x, 0, 0.6, cw - 0.7, [W[0], W[1], W[2], al]);
+            // worn unevenly: every bar its own age, the bars in the wheel paths scuffed down hardest
+            const al = W[3] * (0.66 + hash2(e.id, Math.round(x * 10), 31) * 0.34) - 0.5 * Math.exp(-((wd / 0.55) ** 2));
+            markRect(mb, f, x, 0, 0.6, cw - 0.7, [W[0], W[1], W[2], Math.max(0.18, al)]);
           }
         }
       }
@@ -779,11 +780,11 @@ export function buildStreets(g, blocksData, bat, { districtAt, mats, quality }) 
           if (node.signal && a !== null && a !== undefined) {
             const nr = new RNG(`oil-${e.id}-${end}`);
             for (const o of [...lay.fwd, ...lay.back].filter((q) => q >= Math.min(a, c) && q <= Math.max(a, c))) {
-              for (let k = 0; k < 6; k++) {
+              for (let k = 0; k < 3; k++) {
                 const zz = zs + dirIn * nr.float(1.5, 26);
                 if (zz <= s0 || zz >= s1) continue;
                 const fo = edgeFrame(e, zz);
-                decalRect(bat.get('decal:under', fo.x, fo.z, 'decal'), fo, o + nr.float(-0.3, 0.3), 0, nr.float(0.7, 1.25), nr.float(1.2, 2.6), DECAL.stain, [1, 1, 1, nr.float(0.3, 0.55)], 1, nr.float(-0.4, 0.4));
+                decalRect(bat.get('decal:under', fo.x, fo.z, 'decal'), fo, o + nr.float(-0.3, 0.3), 0, nr.float(0.9, 1.4), nr.float(2, 3.6), DECAL.stain, [1, 1, 1, nr.float(0.22, 0.4)], 1, nr.float(-0.25, 0.25));
               }
             }
           }
@@ -803,7 +804,7 @@ export function buildStreets(g, blocksData, bat, { districtAt, mats, quality }) 
                 const outer = k === nIn - 1;
                 const kind = nIn === 1 ? DECAL.arrowS : inner ? DECAL.arrowSL : outer ? DECAL.arrowSR : DECAL.arrowS;
                 // arrow points toward the node: travel direction = -dirIn along the edge param
-                decalRect(bat.get('decal:over', fa.x, fa.z, 'decal'), fa, off, 0, 1.15, 3.2, kind, [...white.slice(0, 3), age], -dirIn);
+                decalRect(bat.get('decal:over', fa.x, fa.z, 'decal'), fa, off, 0, ARROW_W, ARROW_L, kind, [...white.slice(0, 3), age], -dirIn);
               }
             }
           }
@@ -917,7 +918,7 @@ export function buildStreets(g, blocksData, bat, { districtAt, mats, quality }) 
         for (let s = s0 + 3; s < s1; s += rng.float(6, 14) / dens) {
           const f = edgeFrame(e, s);
           const side = rng.bool() ? 1 : -1;
-          decalRect(bat.get('decal:under', f.x, f.z, 'decal'), f, side * (e.width / 2 - 1.15), 0, 1.6, 2.4, DECAL.stain, [1, 1, 1, 0.8], 1, rng.float(-0.3, 0.3));
+          decalRect(bat.get('decal:under', f.x, f.z, 'decal'), f, side * (e.width / 2 - 1.15), 0, 1.6, 2.8, DECAL.stain, [1, 1, 1, rng.float(0.35, 0.55)], 1, rng.float(-0.2, 0.2));
         }
       }
     }
@@ -937,7 +938,7 @@ export function buildStreets(g, blocksData, bat, { districtAt, mats, quality }) 
     for (const p of n.poly) rad = Math.max(rad, Math.hypot(p.x - n.x, p.z - n.z));
     const f0 = { x: n.x, z: n.z, y: 0, tx: 1, tz: 0, nx: 0, nz: 1 };
     const sz = Math.min(14, rad * 0.9);
-    decalRect(bat.get('decal:under', n.x, n.z, 'decal'), f0, nr.float(-1, 1), nr.float(-1, 1), sz, sz * nr.float(0.7, 1), DECAL.stain, [1, 1, 1, 0.42], 1, nr.float(0, 6.28));
+    decalRect(bat.get('decal:under', n.x, n.z, 'decal'), f0, nr.float(-1, 1), nr.float(-1, 1), sz, sz * nr.float(0.7, 1), DECAL.stain, [1, 1, 1, 0.5], 1, nr.float(0, 6.28));
     for (const it of n.inc) {
       const e = g.edges[it.edge];
       if (e.width < 9) continue;
