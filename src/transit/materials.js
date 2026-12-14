@@ -161,7 +161,7 @@ vec3 gEnv( vec3 Rw, float yv, float q ) {
   float r1 = gH( vec2( bi, 3.7 ) ), r2 = gH( vec2( bi, 8.1 ) ), r3 = gH( vec2( bi, 5.3 ) );
   float blk = smoothstep( 3.0, 12.0, fu );
   float bh = mix( 9.0 + 24.0 * r1, 20.0, blk );
-  vec3 fc = r2 < 0.45 ? vec3( 0.34, 0.2, 0.14 ) : r2 < 0.8 ? vec3( 0.52, 0.47, 0.39 ) : vec3( 0.4, 0.4, 0.41 );
+  vec3 fc = r2 < 0.45 ? vec3( 0.43, 0.25, 0.18 ) : r2 < 0.8 ? vec3( 0.65, 0.59, 0.49 ) : vec3( 0.5, 0.5, 0.51 );
   fc = mix( fc * ( 0.7 + 0.6 * r3 ), vec3( 0.42, 0.37, 0.32 ), blk );
   // window bays: 2.6 m wide, floors 3.3 m, shop fronts below 4 m
   vec2 cell = vec2( u / 2.6, ( hF - 0.6 ) / 3.3 ), fr = fract( cell ), fw = fwidth( cell ) + 1e-4;
@@ -662,13 +662,14 @@ vec3 lGlow() {
           // all glazing as one clear glass with a light green-grey tint: the interior (poles, seats,
           // passengers, the driver at the desk) reads through it a little dimmer, and the street
           // canyon reflects over it, faint head-on and firmer toward grazing angles, each pane
-          // catching its own part of the street (q: the pane's place along the car). A pane seen from
+          // catching its own part of the street (q: the pane's place along the car); the side windows,
+          // seen obliquely past a dim saloon, get the firmer reflection. A pane seen from
           // inside the car (the far side, through the near windows) is a deeper tint with little
           // reflection: the street beyond reads through two layers of glass and a dim saloon
           .replace('#include <opaque_fragment>', `float bf = gl_FrontFacing ? 0.0 : 1.0;
   outgoingLight *= 1.0 - 0.55 * bf;
   diffuseColor.a = mix( diffuseColor.a, 0.5, bf );
-  ${REFL_MAIN(0.06, '1.25 - 0.9 * bf', 1, { q: 'vLocal.z * 1.15 + vLocal.x * 0.6', mode: 'glass' })}\n#include <opaque_fragment>`);
+  ${REFL_MAIN(0.06, 'mix( vLocal.z < -10.0 ? 1.25 : 2.2, 0.35, bf )', 1, { q: 'vLocal.z * 1.15 + vLocal.x * 0.6', mode: 'glass' })}\n#include <opaque_fragment>`);
       }
       if (!glass) {
         sh.fragmentShader = sh.fragmentShader
@@ -680,7 +681,7 @@ vec3 lGlow() {
           .replace('#include <metalnessmap_fragment>', 'float metalnessFactor = vMat.y;')
           // (the saloon and cab by day are dimmer than the street, so the glass over them reads by its
           // reflection; the driver (zone 5.3) keeps most of the light, a person at the desk, not a ghost)
-          .replace('#include <opaque_fragment>', `if ( vMat.z > 4.5 && vMat.z < 5.5 ) outgoingLight = ( outgoingLight - totalEmissiveRadiance ) * ( vMat.z > 5.2 ? 0.85 : 0.6 ) + totalEmissiveRadiance;\n#include <opaque_fragment>`)
+          .replace('#include <opaque_fragment>', `if ( vMat.z > 4.5 && vMat.z < 5.5 ) outgoingLight = ( outgoingLight - totalEmissiveRadiance ) * ( vMat.z > 5.2 ? 0.85 : 0.5 ) + totalEmissiveRadiance;\n#include <opaque_fragment>`)
           .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
   totalEmissiveRadiance += lGlow();
   if ( vMat.z > 4.5 && vMat.z < 5.5 ) totalEmissiveRadiance += diffuseColor.rgb * vec3( 1.0, 0.85, 0.62 ) * ( 0.1 + 0.55 * uNight );`);
