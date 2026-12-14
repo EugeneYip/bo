@@ -690,7 +690,7 @@ vec3 lGlow() {
           .replace('#include <opaque_fragment>', `float bf = gl_FrontFacing ? 0.0 : 1.0;
   outgoingLight *= 1.0 - 0.55 * bf;
   diffuseColor.a = mix( diffuseColor.a, 0.5, bf );
-  ${REFL_MAIN(0.06, 'mix( vLocal.z < -10.0 ? 0.75 : 2.2, 0.35, bf )', 1, { q: 'vLocal.z * 1.15 + vLocal.x * 0.6', mode: 'glass', cap: 'mix( vLocal.z < -10.0 ? 0.34 : 0.42, 0.25, bf )' })}\n#include <opaque_fragment>`);
+  ${REFL_MAIN(0.06, 'mix( vLocal.z < -10.0 ? 0.75 : 2.2, 0.35, bf )', 1, { q: 'vLocal.z * 1.15 + vLocal.x * 0.6', mode: 'glass', cap: 'mix( vLocal.z < -10.0 ? 0.3 : 0.42, 0.25, bf )' })}\n#include <opaque_fragment>`);
       }
       if (!glass) {
         sh.fragmentShader = sh.fragmentShader
