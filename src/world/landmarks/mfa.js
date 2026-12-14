@@ -92,11 +92,11 @@ function wings(b, gran) {
     b.at({ x: s * X, z: (ZF + ZB) / 2, ry: s * Math.PI / 2 }, () => facadeBay(b, gran, ZF - ZB, H, 5, null));
   }
   // continuous cornice (bed mould, corona, cymatium) and attic coping round the whole block
-  b.ring(X * 2, ZF - ZB, [[0, 0], [0.2, 0.15], [0.35, 0.3], [0.5, 0.42], [1.0, 0.5], [1.0, 0.92], [1.12, 1.02], [1.12, 1.12], [0.2, 1.2]], gran, { y: H - 1.4, z: (ZF + ZB) / 2 });
+  b.ring(X * 2, ZF - ZB, [[0, 0], [0.2, 0.15], [0.35, 0.3], [0.5, 0.42], [1.0, 0.5], [1.0, 0.92], [1.12, 1.02], [1.12, 1.12], [0.2, 1.2]], gran, { y: H - 1.4, z: (ZF + ZB) / 2, out: true });
   // attic coping: a 45-degree weathered splay (lit by the sky like the wall: an undercut lip read
   // from the street as a dark band along the skyline), a short face so the edge is never a knife
   // edge, and the wash falling outward on top (unseen from below)
-  b.ring(X * 2, ZF - ZB, [[0, 0], [0, 1.1], [0.14, 1.24], [0.14, 1.3], [-0.3, 1.34]], gran, { y: H - 0.25, z: (ZF + ZB) / 2, caps: 'none' });
+  b.ring(X * 2, ZF - ZB, [[0, 0], [0, 1.1], [0.14, 1.24], [0.14, 1.3], [-0.3, 1.34]], gran, { y: H - 0.25, z: (ZF + ZB) / 2, caps: 'none', out: true });
   // dentil course under the corona on the avenue front
   b.inTier('near', () => {
     for (const s of [-1, 1]) {
@@ -215,7 +215,7 @@ function pavilion(b, gran) {
   b.box(X * 2 - 0.8, HW, ZW - 0.6 - ZB, gran, { y0: 0, z: (ZW - 0.6 + ZB) / 2 });
   b.solid(X * 2, H, ZW - ZB, { y0: 0, z: (ZW + ZB) / 2 });
   // the block's cornice where it stands clear of the wings (sides and back)
-  b.ring(X * 2 - 0.8, ZW - 0.6 - ZB, [[0, 0], [0.25, 0.2], [0.55, 0.55], [0.55, 0.85], [0.1, 0.95]], gran, { y: HW - 0.95, z: (ZW - 0.6 + ZB) / 2 });
+  b.ring(X * 2 - 0.8, ZW - 0.6 - ZB, [[0, 0], [0.25, 0.2], [0.55, 0.55], [0.55, 0.85], [0.1, 0.95]], gran, { y: HW - 0.95, z: (ZW - 0.6 + ZB) / 2, out: true });
   // flanking piers of the pavilion front (solid granite, slightly proud): a real niche cut 0.6 m
   // into each, its vase standing inside, and a sunk panel over it (the old niche was a dark pane
   // and an occlusion decal on the face itself, which fought it for depth: a dithered ladder)
