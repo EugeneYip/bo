@@ -899,6 +899,9 @@ const WINDOW_FRAG_MAIN = /* glsl */ `
   bool lit = lr < uNight * litP;
   // by day almost every room is dark behind the reflection; only a few keep a lamp on
   if (office && q4 < 0.08 && rf < 0.5) lit = true;
+  // offices in masonry blocks keep whole floors lit through the working day: their ceiling lights
+  // read through the glass from the street, floor by floor
+  if (office && pattern < 7.5 && solidSp < 0.5 && rf > 0.72 && q4 < 0.9) lit = true;
   if (!office && !shop && r3 > 0.88) lit = true;
   if (shop || resto) lit = uNight > 0.02 || q4 < 0.85;
   if (hall) lit = true; // lobbies stay lit around the clock
@@ -1211,7 +1214,8 @@ const WINDOW_FRAG_MAIN = /* glsl */ `
   vec3 dl = lampP - H;
   float dist2 = dot(dl, dl);
   vec3 lampL = lampC * lampI * (0.2 + 1.1 / (1.0 + 0.35 * dist2));
-  if (office && lit) lampL = lampC * lampI * 0.85;
+  // (by day a lit office is still dim beside the sunlit street: the fixtures show, the room stays low)
+  if (office && lit) lampL = lampC * lampI * 0.85 * mix(0.45, 1.0, smoothstep(0.1, 0.5, uNight));
   if (shop && lit) {
     // rows of downlights: each throws a pool on the floor and a scallop of light down the walls
     vec2 fxz = (floor(H.xz / 1.2) + 0.5) * 1.2;
@@ -1249,7 +1253,8 @@ const WINDOW_FRAG_MAIN = /* glsl */ `
   float ctype = r2 < vWin2.w * (office ? 0.7 : 0.9) ? floor(r3 * 6.0) + 1.0 : 0.0;
   // some floors share one tenant's window shades or blinds, each pulled to its own height
   if (!office && rf < 0.22 && r2 < 0.85) ctype = rf < 0.11 ? 2.0 : 3.0;
-  if (office) ctype = r2 < 0.35 ? 3.0 : 0.0;
+  // office blinds go floor by floor (one tenant each), pulled to many heights
+  if (office) ctype = r2 < 0.2 + 0.45 * rf ? 3.0 : 0.0;
   if (shop || hall || resto) ctype = 0.0;
   float fold = sin(wuv.x * 70.0 + r0 * 6.0);
   float fa = clamp(fwidth(wuv.x * 70.0) * 0.6, 0.0, 1.0);
@@ -1471,7 +1476,10 @@ const WINDOW_FRAG_MAIN = /* glsl */ `
   float cosT = clamp(-dot(V, Np), 0.0, 1.0);
   // coated curtain-wall glass reflects far more than plain sash glass (reflective tints most), and a
   // distant tower integrates sky and cloud over many panes, so it reads lighter still
-  float F0 = office ? ((tintIdx < 1.5 || tintIdx > 3.5) ? 0.32 : 0.22) + 0.08 * farN : (shop ? 0.17 : 0.065);
+  // (punched office windows in a masonry wall are plain or lightly tinted glass: a coated-glass
+  // reflection there turned a whole brick block into one even grid of pale sky)
+  bool punchedO = office && pattern < 7.5 && solidSp < 0.5;
+  float F0 = punchedO ? 0.09 + 0.1 * farN : office ? ((tintIdx < 1.5 || tintIdx > 3.5) ? 0.32 : 0.22) + 0.08 * farN : (shop ? 0.17 : 0.065);
   vec3 gtint = vec3(1.0);
   if (office) {
     if (tintIdx < 0.5) gtint = vec3(0.55, 0.68, 0.72);
@@ -1498,6 +1506,8 @@ const WINDOW_FRAG_MAIN = /* glsl */ `
   // curtain-wall panels sit slightly out of plane: reflections vary panel to panel
   // (only slightly: a strong per-panel swing read as a grey patchwork instead of one reflected sky)
   if (office) refl *= 0.9 + 0.2 * j1 * (1.0 - 0.5 * farN);
+  // punched sashes sit a little out of plumb window to window, as in older walls
+  if (punchedO) refl *= 0.72 + 0.5 * wh(cid + sd + 67.7) * (1.0 - 0.4 * farN);
   // a soft knee keeps a bright sky (or the sun's halo) in coated glass from clipping to a white slab
   // when a tower is seen edge-on toward the light
   {

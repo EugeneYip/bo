@@ -442,6 +442,8 @@ function planBlock(p, rng, d) {
     if (p.cornice === 'bracket') p.trim = mat(L.PAINT, [PAINT.cream, PAINT.green, T(0.2, 0.2, 0.21), PAINT.oxblood][Math.floor(hv(4) * 4)], { grime: 0.35 });
     const pat = [1, 2, 3, 5][Math.floor(hv(5) * 4)];
     for (const fl of p.floors) if (fl.row) fl.row.pattern = pat;
+    // the flats and offices over the shops hang shades and blinds in most windows
+    p.curtainP = 0.8;
   } else if (bri) {
     // Brighton Avenue: low shop blocks with a raised name panel over the parapet
     const bv = (k) => hash2(p.index, k, 79);
@@ -2249,7 +2251,10 @@ function emitBlock(p, E) {
   for (const fl of floors) if (fl.row) fl.row = { ...fl.row, kind: fl.fi < (p.baseFloors || 1) && fl.fi > 0 && p.classic ? KIND.office : officeKind };
   const groundH = floors[0].y1;
   const signIdx = p.shop ? pickSign(E, p) : -1;
-  const shopTrim = p.style === 'tenement' ? mat(L.PAINT, rng.pick([PAINT.black, PAINT.green, PAINT.oxblood, PAINT.navy, PAINT.cream, PAINT.brown]), { grime: 0.25 }) : p.base;
+  // most shopfronts are painted joinery in a deep color (a pale stone surround read as a blank
+  // white box bolted onto the building); some keep the building's stone base
+  const paintedFront = (k) => mat(L.PAINT, [PAINT.black, PAINT.green, PAINT.oxblood, PAINT.navy, PAINT.brown, T(0.16, 0.17, 0.17)][Math.floor(hash2(p.index, k, 71) * 6)], { grime: 0.25 });
+  const shopTrim = p.style === 'tenement' ? mat(L.PAINT, rng.pick([PAINT.black, PAINT.green, PAINT.oxblood, PAINT.navy, PAINT.cream, PAINT.brown]), { grime: 0.25 }) : hash2(p.index, 9, 71) < 0.65 ? paintedFront(1) : p.base;
   const spec = {
     W,
     H,
@@ -2300,7 +2305,7 @@ function emitBlock(p, E) {
         for (let k = 0; k < nS; k++) {
           const idx = k === 0 ? signIdx : pickSign(E, { ...p, index: p.index + k * 13 });
           const dh = hash2(p.index, k, 577);
-          storefront(E2, p, F2, cuts[k], cuts[k + 1], y0, yt, { trim: k % 2 ? shopTrim : p.base, wall: p.base, sign: idx, awning: k === 0 ? p.shop.awning : (p.index + k) % 3 === 0 ? (p.index + k) % 7 : -1, blade: k === 0 ? p.shop.blade : -1, frame: FRAME.black, doorAt: dh < 0.4 ? 'left' : dh < 0.8 ? 'right' : 'center' });
+          storefront(E2, p, F2, cuts[k], cuts[k + 1], y0, yt, { trim: k % 2 ? shopTrim : hash2(p.index, 20 + k, 71) < 0.55 ? paintedFront(30 + k) : p.base, wall: p.base, sign: idx, awning: k === 0 ? p.shop.awning : (p.index + k) % 3 === 0 ? (p.index + k) % 7 : -1, blade: k === 0 ? p.shop.blade : -1, frame: FRAME.black, doorAt: dh < 0.4 ? 'left' : dh < 0.8 ? 'right' : 'center' });
         }
       }
     } else {
