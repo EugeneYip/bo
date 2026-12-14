@@ -476,6 +476,12 @@ vec3 wallPalette(float t) {
 }
 // galleries and dealers: a warm white box on some, a deep painted feature wall (charcoal, oxblood,
 // teal, sage) on most, so the window reads as a lit room hung with work rather than a blank sheet
+// cafes and bakeries: dark wood, deep green, terracotta or navy behind the counter, the odd cream
+// room (a pale wall behind bright daytime glass read as a flat milky panel)
+vec3 cafeWall(vec2 sd) {
+  float g = wh(sd + 29.0);
+  return g < 0.3 ? vec3(0.22, 0.13, 0.07) : g < 0.55 ? vec3(0.1, 0.19, 0.13) : g < 0.75 ? vec3(0.4, 0.16, 0.09) : g < 0.9 ? vec3(0.11, 0.13, 0.22) : vec3(0.7, 0.64, 0.52);
+}
 vec3 antiqueWall(vec2 sd) {
   float g = wh(sd + 23.0);
   return g < 0.3 ? vec3(0.3, 0.1, 0.08) : g < 0.55 ? vec3(0.12, 0.2, 0.14) : g < 0.8 ? vec3(0.4, 0.3, 0.15) : vec3(0.15, 0.17, 0.22);
@@ -972,7 +978,7 @@ const WINDOW_FRAG_MAIN = /* glsl */ `
   if (office) wallC = vec3(0.78, 0.78, 0.76);
   // opticians are white boxes, galleries white or a painted feature wall; pharmacies and grocers a
   // duller grey-green behind the fixtures
-  if (shop) wallC = bldJewel > 0.5 ? vec3(0.2, 0.12, 0.07) : bldAntq > 0.5 ? antiqueWall(sd) : sv == 4.0 ? galleryWall(sd) * 1.1 : sv == 10.0 ? vec3(0.82, 0.82, 0.8) :sv == 5.0 || sv > 10.5 ? vec3(0.62, 0.65, 0.62) : wallPalette(fract(seed * 0.37)) * 0.75 + 0.05;
+  if (shop) wallC = bldJewel > 0.5 ? vec3(0.2, 0.12, 0.07) : bldAntq > 0.5 ? antiqueWall(sd) : sv == 4.0 ? galleryWall(sd) * 1.1 : sv == 10.0 ? vec3(0.82, 0.82, 0.8)  : sv == 5.0 || sv > 10.5 ? vec3(0.62, 0.65, 0.62) : sv == 1.0 || sv == 3.0 ? cafeWall(sd) : wallPalette(fract(seed * 0.37)) * 0.75 + 0.05;
   if (hall) wallC = q0 < 0.5 ? vec3(0.56, 0.5, 0.43) : vec3(0.36, 0.33, 0.3);
   vec3 col;
   float isCeil = 0.0;
