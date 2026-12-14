@@ -1011,8 +1011,9 @@ export function createVegetation(ctx) {
 
   // ------------------------------------------------------------------ geometry library
   const VARIANTS = 12;
-  // (a darker, cooler grey-brown: city maple, oak and linden bark, not a washed-out tan)
-  const barkMat = new THREE.MeshStandardMaterial({ color: 0x968a82, roughness: 0.95, metalness: 0 });
+  // (a cooler grey-brown: city maple, oak and linden bark, not a washed-out tan. Lit the right way
+  // round, trunks in shade went near black at the darker 0x968a82)
+  const barkMat = new THREE.MeshStandardMaterial({ color: 0xb2a69e, roughness: 0.95, metalness: 0 });
   {
     // CC0 Poly Haven bark (loaded directly so nothing uploads before the image exists)
     const loader = new THREE.TextureLoader();
@@ -1030,7 +1031,7 @@ export function createVegetation(ctx) {
     barkMat.normalScale.set(1.7, 1.7);
     // the ARM map's occlusion (red) darkens the fissures in the sky fill too: bark relief in shade
     barkMat.aoMap = barkMat.roughnessMap;
-    barkMat.aoMapIntensity = 0.7;
+    barkMat.aoMapIntensity = 0.6;
   }
   patchWind(barkMat, uniforms, false, BARK_FRAGMENT);
   const leafTex = makeLeafAtlas();
