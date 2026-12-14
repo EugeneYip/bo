@@ -23,8 +23,8 @@ const NAMES_E = ['RAPHAEL', 'TITIAN', 'DVRER', 'RVBENS', 'REMBRANDT', 'VELASQVEZ
 export default function build(b) {
   const L = b.lib;
   const flood = { color: 0xffe6c4, intensity: 1.0, y0: 0, y1: 24, top: 0.3 };
-  // own granite walling: long tall courses, fine joints, speckle, per-block tone
-  const gran = L.define('mfa_granite', { proc: 'stone', stone: 'mfa', scale: 6.0, color: 0xffffff, rough: 0.9, grime: 0.34, soilY: PY, soilH: 3, splash: 0.75, splashH: 1.1, macro: 0.18, blockVar: 0.06, blockHue: 0.012, sat: 0.8, flood });
+  // own granite walling: long tall courses, fine joints, a fine even grain, per-block tone
+  const gran = L.define('mfa_granite', { proc: 'stone', stone: 'mfa', scale: 6.0, color: 0xffffff, rough: 0.9, grime: 0.34, soilY: PY, soilH: 3, splash: 0.75, splashH: 1.1, macro: 0.1, blockVar: 0.045, blockHue: 0.012, sat: 0.8, flood });
   L.define('mfa_bronze', { color: 0x352d22, metal: 0.8, rough: 0.4, noise: 1.0, macro: 0.12, envBoost: 1.3, patina: { color: 0x5b927d, amount: 0.65 } });
   L.define('mfa_pave', { pbr: 'granite_tile_04', scale: 3.0, color: 0xd5d0c7, rough: 0.85, macro: 0.15, grime: 0.12 });
   L.define('mfa_lawn', { pbr: 'leafy_grass', scale: 3.5, color: 0xa7b88f, rough: 0.95, macro: 0.3 });
@@ -322,8 +322,17 @@ function pavilion(b, gran) {
       b.lathe([[0, 0], [0.3, 0], [0.3, 0.1], [0.18, 0.18], [0.15, 0.3], [0.28, 0.5], [0.38, 0.76], [0.32, 0.88], [0.36, 0.94], [0, 0.96]], gran, { x: s * ux, y: H + 1.25, z: uz, seg: 16, tier: 'mid' });
     }
   }
-  b.lathe([[10.7, H], [10.7, H + 0.35], [10.35, H + 0.45], [9.5, H + 0.45]], gran, { z: -2.5, seg: 48 });
-  dome(b, gran, H, -2.5);
+  // the rotunda stands on a raised attic drum (plinth, a die with raised panels, moulded cap)
+  // so the windowed drum and the dome clear the front attic's balustrade and read from the forecourt
+  const AD = 2.7;
+  b.lathe([[10.7, H], [10.7, H + 0.35], [10.35, H + 0.45], [10.0, H + 0.45], [10.0, H + AD - 0.4], [10.22, H + AD - 0.25], [10.22, H + AD - 0.08], [9.9, H + AD], [9.5, H + AD]], gran, { z: -2.5, seg: 48 });
+  b.inTier('mid', () => {
+    for (let i = 0; i < 16; i++) {
+      const a = ((i + 0.5) / 16) * Math.PI * 2;
+      b.box(2.4, 1.0, 0.1, gran, { x: Math.sin(a) * 10.0, y0: H + 0.85, z: -2.5 + Math.cos(a) * 10.0, ry: a, tint: 0xe6e4de });
+    }
+  });
+  dome(b, gran, H + AD, -2.5);
 }
 
 /** Rotunda: windowed drum with pilasters and a dentilled cornice, a ribbed copper dome, open lantern. */
