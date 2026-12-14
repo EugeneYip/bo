@@ -23,9 +23,9 @@ const DEFS = {
   brick: { proc: 'brick', scale: 4.2, rgb: [1.3, 1.12, 1.06], rough: 0.88, macro: 0.2, normalScale: 1.1, grime: 0.22 },
   brickOld: { proc: 'brick', scale: 4.2, rgb: [1.08, 0.94, 0.88], rough: 0.9, macro: 0.24, normalScale: 1.0, grime: 0.2 },
   brickPale: { proc: 'brick', scale: 4.2, rgb: [1.55, 1.38, 1.26], rough: 0.88, macro: 0.12, normalScale: 0.8, grime: 0.1 },
-  granite: { pbr: 'medieval_blocks_03', arm: true, scale: 3.4, rgb: [2.4, 2.35, 2.25], macro: 0.1 },
-  graniteDark: { pbr: 'medieval_blocks_03', arm: true, scale: 3.4, rgb: [1.6, 1.58, 1.55], macro: 0.12 },
-  graniteWarm: { pbr: 'medieval_blocks_03', arm: true, scale: 3.4, rgb: [2.6, 2.2, 1.95], macro: 0.1 },
+  granite: { pbr: 'medieval_blocks_03', arm: true, scale: 3.4, rgb: [2.4, 2.35, 2.25], macro: 0.1, grime: 0.14, soilH: 1.6, splash: 0.45, splashH: 0.7 },
+  graniteDark: { pbr: 'medieval_blocks_03', arm: true, scale: 3.4, rgb: [1.6, 1.58, 1.55], macro: 0.12, grime: 0.1, soilH: 1.6 },
+  graniteWarm: { pbr: 'medieval_blocks_03', arm: true, scale: 3.4, rgb: [2.6, 2.2, 1.95], macro: 0.1, grime: 0.14, soilH: 1.6, splash: 0.45, splashH: 0.7 },
   limestone: { pbr: 'beige_wall_001', noDiff: true, proc: 'ashlar', scale: 9.6, color: 0xf1ebdf, rough: 0.82, macro: 0.12, grime: 0.2 },
   marble: { pbr: 'beige_wall_001', noDiff: true, proc: 'ashlar', scale: 9.6, color: 0xfaf8f4, rough: 0.5, macro: 0.12, grime: 0.12 },
   formConcrete: { proc: 'formconc', scale: 6, color: 0xdfe2e5, rough: 1, macro: 0.07, grime: 0.12 },
@@ -354,7 +354,11 @@ function patch(m, d, ctx) {
         '#include <begin_vertex>',
         `#include <begin_vertex>
         {
+          #ifdef USE_BATCHING
+          vec3 wpC = (modelMatrix * batchingMatrix * vec4(transformed, 1.0)).xyz;
+          #else
           vec3 wpC = (modelMatrix * vec4(transformed, 1.0)).xyz;
+          #endif
           float need = length(wpC - cameraPosition) * uLmMinW.x;
           transformed += objectNormal * max(0.0, need - uLmMinW.y);
           vLmCov = uLmMinW.y / max(need, uLmMinW.y);
@@ -368,7 +372,8 @@ function patch(m, d, ctx) {
     }
     shader.vertexShader = 'uniform vec2 uLmMinW;\nvarying float vLmCov;\n' + VERT_HEAD + vs.replace(
       '#include <project_vertex>',
-      '#include <project_vertex>\n vLmW = (modelMatrix * vec4(transformed, 1.0)).xyz;',
+      // (in a site batch the instance's own matrix comes first: batch.js)
+      '#include <project_vertex>\n#ifdef USE_BATCHING\n vLmW = (modelMatrix * batchingMatrix * vec4(transformed, 1.0)).xyz;\n#else\n vLmW = (modelMatrix * vec4(transformed, 1.0)).xyz;\n#endif',
     );
     const stoneHead = m.userData.lmStone ? '#define LM_STONE\nuniform sampler2D uLmIdMap;\nuniform vec3 uLmBlock;\n' : '';
     const skyHead = d.skyGlass ? 'uniform samplerCube uLmSkyRefl;\nuniform float uLmSkyF0;\n' : '';
@@ -483,8 +488,14 @@ function patch(m, d, ctx) {
           totalEmissiveRadiance += diffuseColor.rgb * uLmFlood * uLmNight * fall * facing;
         }`,
       );
+    if (d.decalAlpha) {
+      // the decal's strength rides in the vertex colour: alpha, not tint
+      shader.fragmentShader = shader.fragmentShader
+        .replace('#include <color_fragment>', 'float lmDecalA = 1.0;\n#ifdef USE_COLOR\nlmDecalA = vColor.r;\n#endif')
+        .replace('#include <alphamap_fragment>', '#include <alphamap_fragment>\ndiffuseColor.a *= lmDecalA;');
+    }
     if (d.onShader) d.onShader(shader);
     if (d.skyGlass) shader.fragmentShader = shader.fragmentShader.replace('#include <opaque_fragment>', `${SKY_GLASS_FRAG}\n#include <opaque_fragment>`);
   };
-  m.customProgramCacheKey = () => (d.minPx ? 'lm-v2-cable' : 'lm-v2') + (m.userData.lmStone ? '-stone' : '') + (d.shaderKey ? `-${d.shaderKey}` : '') + (d.skyGlass ? '-sky' : '') + (d.far ? (d.far.color != null ? '-farc' : '-far') : '');
+  m.customProgramCacheKey = () => (d.minPx ? 'lm-v2-cable' : 'lm-v2') + (d.decalAlpha ? '-decal' : '') + (m.userData.lmStone ? '-stone' : '') + (d.shaderKey ? `-${d.shaderKey}` : '') + (d.skyGlass ? '-sky' : '') + (d.far ? (d.far.color != null ? '-farc' : '-far') : '');
 }

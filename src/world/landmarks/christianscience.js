@@ -13,7 +13,32 @@ export default function build(b) {
   // the dome is coursed Indiana limestone (the shared smooth-ashlar walling: long blocks, fine
   // joints, per-block tone), streaked under the lantern; no soiling band at its foot, so it runs
   // clean into the drum cornice
-  const domeM = L.define('cs_dome', { proc: 'stone', stone: 'neu', scale: 4.0, color: 0xf2eee6, rough: 0.82, macro: 0.12, grime: 0.3, soilY: 0, soilH: 0.1, blockVar: 0.06, blockHue: 0.012, flood: { color: 0xf4f6ff, intensity: 1.2, y0: 30, y1: 68, top: 0.8 } });
+  // Weathered as a dome weathers: each of the sixteen panels between the ribs a slightly different
+  // stone, rain washing dark channels down beside every rib and in streaks over the haunches, the
+  // lower shell soiled and the crown bleached; larger blocks, so it reads as masonry, not tiling
+  const rot = b.def.rot || 0, dY = (b.def.y ?? 0) + 40.7;
+  const dC = new THREE.Vector3(b.def.pos.x + -14 * Math.cos(rot) + -12 * Math.sin(rot), b.def.pos.z - -14 * Math.sin(rot) + -12 * Math.cos(rot), rot);
+  const domeM = L.define('cs_dome', {
+    proc: 'stone', stone: 'neu', scale: 5.4, color: 0xf2eee6, rough: 0.82, macro: 0.1, grime: 0.22, soilY: 0, soilH: 0.1, blockVar: 0.04, blockHue: 0.01, flood: { color: 0xf4f6ff, intensity: 1.2, y0: 30, y1: 68, top: 0.8 },
+    shaderKey: 'csdome',
+    fragHead: 'uniform vec3 uCsC;\nuniform vec2 uCsY;\n',
+    uniforms: { uCsC: { value: dC }, uCsY: { value: new THREE.Vector2(dY, 15.5) } },
+    onShader: (sh) => {
+      sh.fragmentShader = sh.fragmentShader.replace('#include <roughnessmap_fragment>', `{
+        vec2 q = vLmW.xz - uCsC.xy;
+        float u = (atan(q.x, q.y) - uCsC.z) * 2.5464791; // 16 panels a turn, ribs on whole numbers
+        float pf = fract(u), edge = min(pf, 1.0 - pf);
+        float h = clamp((vLmW.y - uCsY.x) / uCsY.y, 0.0, 1.0);
+        float ph = lmHash(vec2(mod(floor(u), 16.0), 3.7));
+        diffuseColor.rgb *= 1.0 + 0.07 * (ph - 0.5) * 2.0;
+        float chan = exp(-edge * 9.0);
+        float st = smoothstep(0.5, 0.85, lmNoise(vec2(u * 7.0, vLmW.y * 0.22)) * 0.7 + lmNoise(vec2(u * 23.0, vLmW.y * 0.6)) * 0.3);
+        float wash = (0.6 * chan + 0.5 * st) * (1.0 - 0.7 * h);
+        diffuseColor.rgb *= (1.0 - 0.2 * wash) * mix(vec3(0.86, 0.85, 0.82), vec3(1.03), smoothstep(0.0, 0.75, h));
+      }
+      #include <roughnessmap_fragment>`);
+    },
+  });
   // roofs and the bell-tower spire: grey slate (not walling stretched up a pyramid)
   const slate = L.variant('slate', 'cs_slate', { color: 0xaeb3b9, macro: 0.16, grime: 0.2, soilY: 0, soilH: 0.1 });
   windowMaterials(L);
@@ -50,6 +75,31 @@ export default function build(b) {
   // moulded base course: the walls stand on a projecting plinth that the portico steps run into
   b.ring(EW, EW, [[0.45, 0], [0.45, 1.05], [0.3, 1.2], [0.3, 1.32], [0.02, 1.5]], lime, { x: EX, y: 0, z: EZ, tint: 0xdcd6cc });
   b.balustrade(EW - 2, 1.2, lime, { x: EX, y0: 26.1, z: EZ + EW / 2 - 0.6 });
+  // the roof deck round the drum (seen from the tower and the avenue's upper floors): a lead-coated
+  // membrane in standing-seam bays, mottled and streaked toward the drains, a gutter inside the
+  // cornice, hatches and vent stacks
+  L.define('cs_roof', { color: 0x7d7f7b, rough: 0.78, metal: 0.15, macro: 0.32, grime: 0.0 });
+  L.define('cs_seam', { color: 0x9a9c97, rough: 0.6, metal: 0.3, macro: 0.1 });
+  const RD = EW - 2.6;
+  b.box(RD, 0.1, RD, 'cs_roof', { x: EX, y0: 26, z: EZ });
+  b.inTier('mid', () => {
+    for (let i = 1; i < 26; i++) {
+      const x = -RD / 2 + (i * RD) / 26;
+      if (Math.abs(x) < 14.3) {
+        // seams stop at the drum
+        const zc = Math.sqrt(14.4 * 14.4 - x * x), half = (RD / 2 - zc) / 2;
+        for (const sz of [-1, 1]) b.box(0.07, 0.07, RD / 2 - zc, 'cs_seam', { x: EX + x, y0: 26.1, z: EZ + sz * (zc + half) });
+      } else b.box(0.07, 0.07, RD, 'cs_seam', { x: EX + x, y0: 26.1, z: EZ });
+    }
+    for (let k = 0; k < 4; k++) {
+      b.at({ x: EX, z: EZ, ry: (k * Math.PI) / 2 }, () => {
+        b.box(RD, 0.16, 0.5, 'iron', { y0: 26.02, z: RD / 2 - 0.25 }); // gutter
+        b.box(1.4, 0.55, 1.1, 'cs_seam', { x: -15.5, y0: 26.1, z: 17.2 }); // roof hatch
+        for (const x of [12.5, 17.2]) b.cyl(0.14, 1.1, 'steelDark', { x, y0: 26.1, z: 16.6, seg: 8 }); // vent stacks
+      });
+      b.aoShape('blob', 9, 9, { x: EX + Math.sin((k + 0.5) * Math.PI / 2) * 19, y: 26.105, z: EZ + Math.cos((k + 0.5) * Math.PI / 2) * 19, rx: -Math.PI / 2, k: 0.25 });
+    }
+  });
   // drum with paired columns, dome, lantern
   b.cyl(14.5, 4, lime, { x: EX, y0: 26, z: EZ, seg: 40 });
   b.cyl(13.2, 9, lime, { x: EX, y0: 30, z: EZ, seg: 40 });

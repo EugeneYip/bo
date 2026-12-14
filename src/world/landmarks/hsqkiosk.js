@@ -16,7 +16,23 @@ export default function build(b) {
   const L = b.lib;
   L.define('hk_green', { color: 0x1e3b2c, rough: 0.5, metal: 0.1, macro: 0.06 });
   const st = standTex();
-  L.define('hk_stand', { mapTex: st, emissiveMap: st, emissive: 0xffffff, emIntensity: 0.8, emDay: 0.22, color: 0x8c8c8c, rough: 0.08, metal: 0.15, envBoost: 1.0, uv: 'keep', vertexColors: false, macro: 0, skyGlass: true, skyF0: 0.07 });
+  // the stand is a real space behind the glass: racks of papers on the back wall 0.6 m in, a lit
+  // ceiling and a counter, the glass in front reflecting the street (clear face-on, mirror-like at
+  // grazing), so frames, glass and racks part as you walk past instead of reading as one picture
+  L.define('hk_stand', { mapTex: st, emissiveMap: st, emissive: 0xffffff, emIntensity: 0.8, emDay: 0.18, color: 0x8a8a8a, rough: 0.7, metal: 0, uv: 'keep', vertexColors: false, macro: 0 });
+  L.define('hk_ceil', { color: 0xf4efe2, emissive: 0xffe2b0, emIntensity: 0.9, emDay: 0.55, rough: 0.8, macro: 0, castShadow: false });
+  L.define('hk_counter', { pbr: 'wood_planks', scale: 2, color: 0x6a4a30, rough: 0.6, macro: 0.1 });
+  L.define('kq_glass', {
+    color: 0x0b0e10, rough: 0.05, metal: 0, macro: 0, ao: false, uv: 'keep', vertexColors: false, transparent: true, opacity: 0.2, castShadow: false, skyGlass: true, skyF0: 0.06, shaderKey: 'hkglass',
+    onShader: (sh) => {
+      sh.fragmentShader = sh.fragmentShader.replace('#include <opaque_fragment>', `{
+        vec3 nG = normalize(inverseTransformDirection(normalize(vNormal), viewMatrix));
+        float g = pow(1.0 - clamp(abs(dot(nG, normalize(cameraPosition - vLmW))), 0.0, 1.0), 3.0);
+        diffuseColor.a = mix(0.16, 0.88, g);
+      }
+      #include <opaque_fragment>`);
+    },
+  });
   L.define('hk_signL', { mapTex: signTex('NEWS  ·  MAGAZINES  ·  MAPS'), color: 0xffffff, rough: 0.45, metal: 0.2, uv: 'keep', vertexColors: false, macro: 0.04 });
   L.define('hk_signS', { mapTex: signTex('NEWS'), color: 0xffffff, rough: 0.45, metal: 0.2, uv: 'keep', vertexColors: false, macro: 0.04 });
   L.define('hk_paper', { color: 0xd9d5c8, rough: 0.9, macro: 0.2 });
@@ -33,7 +49,11 @@ export default function build(b) {
   for (const [x, z, ry, len] of faces) {
     b.at({ x, z, ry }, () => {
       const gh = GT - DADO - 0.1, gy = Y0 + DADO + 0.1;
-      b.quad(len - 0.2, gh, 'hk_stand', { y: gy + gh / 2, z: -0.12, uvRect: [0, 0, len / 3.8, 1] });
+      b.quad(len - 1.2, gh, 'hk_stand', { y: gy + gh / 2, z: -0.6, uvRect: [0, 0, (len - 1.2) / 3.8, 1] });
+      b.quad(len - 0.2, gh, 'kq_glass', { y: gy + gh / 2, z: -0.1 });
+      const cl = len > 5 ? len - 0.2 : len - 1.2; // the long fronts' pieces run into the corners
+      b.box(cl, 0.1, 0.5, 'hk_counter', { y0: gy - 0.08, z: -0.35 }); // counter inside the glass
+      b.box(cl, 0.06, 0.52, 'hk_ceil', { y0: gy + gh - 0.02, z: -0.36 }); // lit ceiling
       const n = Math.max(2, Math.round(len / 1.25));
       for (let i = 0; i <= n; i++) b.box(i === 0 || i === n ? 0.22 : 0.09, gh + 0.1, 0.12, 'hk_green', { x: -len / 2 + 0.1 + ((len - 0.2) * i) / n, y0: gy - 0.05, z: -0.04 });
       b.box(len, 0.1, 0.14, 'hk_green', { y0: gy - 0.08, z: -0.03 });
