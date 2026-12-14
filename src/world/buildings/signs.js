@@ -408,7 +408,9 @@ function shopTypeOf(t) {
   if (/Optical|Optician|EYE|Spectacle/.test(t)) return 10;
   if (/Cleaners|Tailor|Outfitter|Apparel/.test(t)) return 0;
   if (/Pharmacy|Hardware|Drug|Apothecary/.test(t)) return 5;
-  if (/Antique|Silversmith|JEWELRY|Gallery/.test(t)) return 4;
+  // jewelers and silversmiths: the gallery type with a flag in its fraction (vitrines, counters, busts)
+  if (/Silversmith|JEWELRY|Jewel|Goldsmith|Watch/i.test(t)) return 4.5;
+  if (/Antique|Gallery/.test(t)) return 4;
   if (/Bakery|Forno|Sweets|BUNS|Bagels|Donuts|Cannoli|Pastry|Pasticceria|Salumeria|Deli|CHEESE|Panificio/i.test(t)) return 3;
   if (/Market|PRODUCE|GROCERY|Grocer|Bodega/.test(t)) return 11;
   if (/Florist|FLOWERS/.test(t)) return 2;

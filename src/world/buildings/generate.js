@@ -1244,11 +1244,9 @@ function storefront(E, p, F, xa, xb, y0, y1, opt) {
     }
     f.box(F, a, b, y0 + bulk - 0.05, y0 + bulk + 0.02, -recess, 0.05, trim, 4 | 16 | 1 | 2);
     const Wl = [bulk, W[1] + a * 0.37, W[2], W[3]];
+    // (the shop's name is lettered once, on the fascia: gilding it on the glass as well read as a
+    // duplicated sign stuck over the display)
     E.w.rect(F, a, b, y0 + bulk, glassT, -recess, a, y0, [b - a, h, b - a, glassT - y0 - bulk], Wl, W2);
-    if (opt.sign >= 0 && E.atlas.glassLetters?.(opt.sign) && kh(11) < 0.45 && b - a > 1.3 && b - a >= (panes[0][1] - panes[0][0] + panes[1][1] - panes[1][0]) / 2) {
-      const gw = Math.min(b - a - 0.4, 1.9), gh = gw / 4.2, gy = glassT - 0.3 - gh / 2;
-      sb.rect(F, (a + b) / 2 - gw / 2, (a + b) / 2 + gw / 2, gy - gh / 2, gy + gh / 2, -recess + 0.008, E.atlas.letters(opt.sign), 0.3);
-    }
   }
   // entrance alcove
   const tile = mat(L.POLISHED, T(0.9, 0.85, 0.8), { grime: 0.4 });

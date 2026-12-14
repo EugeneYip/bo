@@ -429,6 +429,8 @@ float bldSpecMul = 1.0;
 // world-space pixel footprint at the interior hit point: fine merchandise, shelf boards and ceiling
 // lights fade to their average once they fall under a pixel or two, so shop rooms never stipple
 float bldShopFp = 0.0;
+// jewelers and silversmiths: the gallery type with a flag in the fraction of the shop type
+float bldJewel = 0.0;
 varying vec2 vGUv;
 flat varying vec4 vGrid;
 flat varying vec4 vWin;
@@ -644,6 +646,28 @@ vec3 shopWallC(vec2 w, float sv, vec3 base, vec2 sd) {
         }
       }
     }
+  } else if (sv < 4.5 && bldJewel > 0.5) {
+    // jeweler / silversmith: walnut paneling with lit wall vitrines, each with glass shelves of silver,
+    // gold and stones catching the downlights; cabinets below, a dark frieze above
+    col = vec3(0.2, 0.12, 0.07) * (0.85 + 0.15 * step(0.5, fract(w.x / 0.55)));
+    float vu = w.x / 1.25 + wh(sd + 4.1), vi = floor(vu), vx = fract(vu) * 1.25;
+    if (vx > 0.12 && vx < 1.13 && w.y > 0.95 && w.y < 2.15) {
+      bool rim = vx < 0.16 || vx > 1.09 || w.y < 0.99 || w.y > 2.11;
+      float sh = fract((w.y - 0.95) / 0.3);
+      vec3 vc = vec3(0.92, 0.84, 0.68) * (0.75 + 0.25 * smoothstep(2.15, 1.2, w.y));
+      if (sh < 0.05) vc = vec3(0.98, 0.96, 0.9);
+      else if (sh < 0.36) {
+        // a row of pieces on each shelf: rings, cups and chains in silver and gold, the odd stone
+        float pi = floor(vx / 0.11), pr = wh(vec2(pi + vi * 13.0, floor((w.y - 0.95) / 0.3)) + sd);
+        float px = fract(vx / 0.11) - 0.5;
+        if (pr > 0.25 && abs(px) < 0.22 && sh < 0.12 + 0.22 * pr)
+          vc = pr < 0.55 ? vec3(0.78, 0.8, 0.84) : pr < 0.85 ? vec3(0.86, 0.66, 0.26) : wallPalette(fract(pr * 7.7)) * 0.9;
+      }
+      vc = mix(vc, vec3(0.86, 0.78, 0.62), smoothstep(0.02, 0.06, bldShopFp));
+      col = rim ? vec3(0.32, 0.22, 0.12) : vc;
+    } else if (w.y < 0.95) col *= (abs(fract(vu * 2.0) - 0.5) > 0.47 || abs(w.y - 0.48) < 0.01) ? 0.55 : 1.0;
+    else if (w.y > 2.3) col = vec3(0.12, 0.08, 0.05) * (abs(w.y - 2.35) < 0.02 ? 2.2 : 1.0);
+    if (w.y < 0.1) col = vec3(0.06, 0.04, 0.03);
   } else if (sv < 4.5) {
     // gallery: a white box or a painted feature wall hung close with large canvases, a dark skirting
     // and a track-light rail, so the room reads as a gallery rather than a blank grey box
@@ -880,6 +904,7 @@ const WINDOW_FRAG_MAIN = /* glsl */ `
   if (hall) lit = true; // lobbies stay lit around the clock
   // shop type: storefronts pass it in vWin2.w (1 + type, curtains are unused on shop glass)
   float sv = vWin2.w > 0.99 ? floor(vWin2.w + 0.01) - 1.0 : floor(wh(vec2(seed, 17.0)) * 11.0);
+  bldJewel = shop && sv == 4.0 && fract(vWin2.w + 0.01) > 0.3 ? 1.0 : 0.0;
   // lamp color per room: warm incandescent, neutral, or cool LED
   vec3 lampC = q2 < 0.45 ? vec3(1.0, 0.7, 0.42) : (q2 < 0.8 ? vec3(1.0, 0.85, 0.66) : vec3(0.9, 0.95, 1.0));
   if (office) lampC = q2 < 0.7 ? vec3(0.85, 0.93, 1.0) : vec3(1.0, 0.93, 0.82);
@@ -888,6 +913,7 @@ const WINDOW_FRAG_MAIN = /* glsl */ `
   if (shop) lampI *= mix(0.7, 1.0, uNight); // shop lighting reads modest against daylight
   if (shop && sv > 8.5 && sv < 9.5) lampI = 0.0; // empty unit, lights off
   if (shop && sv > 9.5) lampI = max(lampI, 0.6); // opticians keep the shop brightly lit
+  if (bldJewel > 0.5) { lampI = max(lampI, 0.55); lampC = vec3(1.0, 0.9, 0.76); }
   vec3 lampP = vec3(RW * (0.35 + 0.3 * q3), RH - 0.15, D * 0.45);
 
   // ---- surfaces ----
@@ -895,7 +921,7 @@ const WINDOW_FRAG_MAIN = /* glsl */ `
   if (office) wallC = vec3(0.78, 0.78, 0.76);
   // opticians are white boxes, galleries white or a painted feature wall; pharmacies and grocers a
   // duller grey-green behind the fixtures
-  if (shop) wallC = sv == 4.0 ? galleryWall(sd) * 1.1 : sv == 10.0 ? vec3(0.82, 0.82, 0.8) :sv == 5.0 || sv > 10.5 ? vec3(0.62, 0.65, 0.62) : wallPalette(fract(seed * 0.37)) * 0.75 + 0.05;
+  if (shop) wallC = bldJewel > 0.5 ? vec3(0.2, 0.12, 0.07) : sv == 4.0 ? galleryWall(sd) * 1.1 : sv == 10.0 ? vec3(0.82, 0.82, 0.8) :sv == 5.0 || sv > 10.5 ? vec3(0.62, 0.65, 0.62) : wallPalette(fract(seed * 0.37)) * 0.75 + 0.05;
   if (hall) wallC = q0 < 0.5 ? vec3(0.56, 0.5, 0.43) : vec3(0.36, 0.33, 0.3);
   vec3 col;
   float isCeil = 0.0;
@@ -956,14 +982,14 @@ const WINDOW_FRAG_MAIN = /* glsl */ `
     vec2 fl = H.xz;
     if (office) col = vec3(0.28, 0.29, 0.31);
     else if (hall || (shop && (sv == 5.0 || sv == 7.0))) col = vec3(0.52, 0.5, 0.47) * (0.85 + 0.3 * wh(floor(fl * 40.0))) * (fract(fl.x / 1.2) < 0.015 || fract(fl.y / 1.2) < 0.015 ? 0.6 : 1.0);
-    else if (shop) col = sv == 4.0 ? vec3(0.3, 0.29, 0.28) * (0.9 + 0.2 * wh(floor(fl * 0.8))) : sv == 9.0 ? vec3(0.46, 0.45, 0.42) : sv == 10.0 ? vec3(0.5, 0.36, 0.24) * (0.8 + 0.3 * wh(vec2(floor(fl.x / 0.12), floor(fl.y / 0.9 + floor(fl.x / 0.12) * 0.37)))) : vec3(0.36, 0.24, 0.14) * (0.75 + 0.4 * wh(vec2(floor(fl.x / 0.16), floor(fl.y / 1.1 + floor(fl.x / 0.16) * 0.37))));
+    else if (shop) col = bldJewel > 0.5 ? vec3(0.14, 0.09, 0.1) : sv == 4.0 ? vec3(0.3, 0.29, 0.28) * (0.9 + 0.2 * wh(floor(fl * 0.8))) : sv == 9.0 ? vec3(0.46, 0.45, 0.42) : sv == 10.0 ? vec3(0.5, 0.36, 0.24) * (0.8 + 0.3 * wh(vec2(floor(fl.x / 0.12), floor(fl.y / 0.9 + floor(fl.x / 0.12) * 0.37)))) : vec3(0.36, 0.24, 0.14) * (0.75 + 0.4 * wh(vec2(floor(fl.x / 0.16), floor(fl.y / 1.1 + floor(fl.x / 0.16) * 0.37))));
     else {
       float plank = wh(vec2(floor(fl.x / 0.14), floor(fl.y / 1.2 + floor(fl.x / 0.14) * 0.37)));
       col = vec3(0.42, 0.27, 0.15) * (0.75 + 0.4 * plank);
       if (q1 < 0.5 && abs(fl.x - RW * 0.5) < RW * 0.3 && fl.y > D * 0.25 && fl.y < D * 0.8) col = wallPalette(fract(q2 * 5.7)) * 0.6;
     }
   } else {
-    col = vec3(0.6, 0.58, 0.55);
+    col = shop ? vec3(0.4, 0.39, 0.37) : vec3(0.6, 0.58, 0.55);
     isCeil = 1.0;
     // crown molding line where the ceiling meets the back wall
     if (H.z > D - 0.12) col *= 0.7;
@@ -996,6 +1022,17 @@ const WINDOW_FRAG_MAIN = /* glsl */ `
           if (Fp.y > 0.72 && Fp.y < 0.77 && abs(cx) < 0.32) { fc = vec3(0.6, 0.5, 0.4); hitF = true; }
           else if (Fp.y < 0.72 && abs(cx) < 0.03) { fc = vec3(0.1); hitF = true; }
           else if (Fp.y < 0.92 && abs(abs(cx) - 0.42) < 0.05 && (Fp.y > 0.45 || abs(abs(cx) - 0.42) < 0.015)) { fc = vec3(0.12, 0.08, 0.06); hitF = true; }
+        } else if (sv == 4.0 && bldJewel > 0.5) { // glass-topped display counters, lit inside
+          float cx = fract(u / 2.6 + q1) - 0.5;
+          if (abs(cx) < 0.4) {
+            if (Fp.y < 0.72) { fc = vec3(0.17, 0.1, 0.06) * (abs(abs(cx) - 0.2) < 0.01 ? 0.5 : 1.0); hitF = true; }
+            else if (Fp.y < 0.98) {
+              float it = wh(vec2(floor(u / 0.09), 3.0) + sd);
+              fc = Fp.y > 0.955 || abs(cx) > 0.385 ? vec3(0.75, 0.74, 0.7) : (Fp.y < 0.79 && it > 0.35 && fract(u / 0.09) < 0.55 ? (it < 0.7 ? vec3(0.9, 0.91, 0.94) : vec3(0.95, 0.75, 0.32)) : vec3(0.62, 0.55, 0.46));
+              fc = mix(fc, vec3(0.7, 0.64, 0.55), smoothstep(0.02, 0.06, bldShopFp));
+              hitF = true;
+            }
+          }
         } else if (sv == 4.0) { // gallery plinths
           float cx = fract(u / 2.2) - 0.5;
           bool on = wh(vec2(floor(u / 2.2), 5.0) + sd) < 0.6;
@@ -1125,6 +1162,26 @@ const WINDOW_FRAG_MAIN = /* glsl */ `
           dc = fruit * mix(fr < 0.46 ? 0.75 + 0.6 * (0.46 - fr) : 0.3, 0.62, smoothstep(0.035, 0.1, bldShopFp));
           hitD = true;
         }
+      } else if (sv == 4.0 && bldJewel > 0.5) { // jeweler window: velvet risers and busts with pieces on them
+        float ei = floor(Q.x / 0.72 + q2), ex = (fract(Q.x / 0.72 + q2) - 0.5) * 0.72;
+        float kind2 = wh(vec2(ei, 31.0) + sd);
+        vec3 vel = wh(sd + 33.0) < 0.5 ? vec3(0.05, 0.05, 0.12) : vec3(0.16, 0.04, 0.06);
+        if (Q.y < 0.92 && Q.y > 0.84 && abs(ex) < 0.34) { dc = vel * 1.4; hitD = true; } // velvet-lined shelf
+        else if (kind2 < 0.5) {
+          // a neck bust with a chain
+          float by = Q.y - 0.92;
+          float wB = by < 0.16 ? 0.11 - by * 0.2 : by < 0.34 ? 0.045 : 0.0;
+          if (by > 0.0 && abs(ex) < wB) { dc = vel; hitD = true; if (abs(length(vec2(ex, by - 0.2) * vec2(1.0, 1.6)) - 0.075) < 0.008) dc = kind2 < 0.25 ? vec3(0.95, 0.78, 0.36) : vec3(0.88, 0.9, 0.94); }
+        } else {
+          // stepped risers with rings and cuffs
+          float tier = Q.y < 1.02 ? 0.3 : Q.y < 1.14 ? 0.2 : 0.0;
+          if (Q.y > 0.92 && abs(ex) < tier) {
+            dc = vel * (0.9 + 0.2 * step(1.02, Q.y));
+            float rx = fract(ex / 0.07 + 0.5);
+            if ((abs(Q.y - 1.035) < 0.012 || abs(Q.y - 1.155) < 0.012) && rx < 0.5) dc = wh(vec2(floor(ex / 0.07), ei) + sd) < 0.5 ? vec3(0.95, 0.8, 0.4) : vec3(0.9, 0.92, 0.96);
+            hitD = true;
+          }
+        }
       } else if (sv == 4.0) { // gallery window: a canvas on a floor easel facing the street
         float ei = floor(Q.x / 2.3 + q2), ex = (fract(Q.x / 2.3 + q2) - 0.5) * 2.3;
         if (wh(vec2(ei, 21.0) + sd) < 0.75) {
@@ -1160,7 +1217,10 @@ const WINDOW_FRAG_MAIN = /* glsl */ `
     vec2 fxz = (floor(H.xz / 1.2) + 0.5) * 1.2;
     fxz.y = min(fxz.y, D - 0.5);
     vec3 fl = vec3(fxz.x, RH, fxz.y) - H;
-    lampL = lampC * lampI * (0.32 + 0.95 / (1.0 + 1.1 * dot(fl, fl)));
+    // the downlights are aimed down: pools on the floor and scallops down the walls, with the tops of
+    // the walls and the ceiling left in shade (an evenly lit box read as a flat pale panel behind glass)
+    float cone = smoothstep(0.35, 0.85, fl.y / max(length(fl), 1e-3));
+    lampL = lampC * lampI * (0.2 + 1.25 * cone / (1.0 + 0.9 * dot(fl, fl)));
   }
   vec3 room = col * (dayL * (isCeil > 0.5 ? 0.55 : 1.0) + lampL + vec3(0.004, 0.005, 0.008));
   // ceiling fixtures
