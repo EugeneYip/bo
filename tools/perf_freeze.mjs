@@ -4,6 +4,7 @@
 //
 //   node tools/perf_freeze.mjs --url http://127.0.0.1:5871/ [--route city|west] [--secs 600]
 //                              [--out .shots/freeze] [--draw] [--quality high] [--alloc]
+//                              [--progcount] [--jsflags trace-gc,trace-gc-nvp]
 //
 //   city  Back Bay -> Mass Ave -> Harvard Bridge -> Cambridge -> Longfellow -> Government Center -> North End
 //   west  Allston (Union Square) -> Cambridge St -> North Harvard St -> Anderson Bridge -> Harvard Square
@@ -123,7 +124,11 @@ async function session() {
   // ------------------------------------------------------------------ browser
   const release = await acquireBrowserSlot({ label: `freeze ${ROUTE} ${path.basename(out)}` });
   const browser = await chromium.launch({
-    args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist', '--disable-gpu-sandbox', '--enable-precise-memory-info'],
+    args: [
+      '--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist', '--disable-gpu-sandbox', '--enable-precise-memory-info',
+      // --jsflags trace-gc,trace-gc-nvp: V8 flags for the page (read their output with DEBUG=pw:browser)
+      ...(args.jsflags ? [`--js-flags=${String(args.jsflags).split(',').map((f) => '--' + f).join(' ')}`] : []),
+    ],
   });
   const page = await browser.newPage({ viewport: { width: W, height: H }, deviceScaleFactor: 1 });
   const pageErrors = [];
@@ -357,6 +362,7 @@ async function session() {
   const route = await page.evaluate((pts) => window.__freeze.route(pts), WAYPOINTS[ROUTE]);
   const routeM = route.reduce((s, p, i) => s + (i ? Math.hypot(p.x - route[i - 1].x, p.z - route[i - 1].z) : 0), 0);
   log(`route ${ROUTE}: ${route.length} pts, ${routeM.toFixed(0)} m`);
+  if (args.progcount) await page.evaluate(installProgCount);
 
   // ------------------------------------------------------------------ sampling loop
   const S = { t: [], rRun: [], rWait: [], rMaj: [], gRun: [], gWait: [], cpu: [], mem: [] };
@@ -453,6 +459,7 @@ async function session() {
     await cdp.send('HeapProfiler.stopSampling');
     alloc = { profile, secs: (Date.now() - tDrive) / 1000 };
   }
+  const prog = args.progcount ? await page.evaluate(readProgCount).catch((e) => ({ error: String(e) })) : null;
   await page.evaluate(() => window.__freeze.stop());
   await drain();
   clearInterval(sampler);
@@ -462,7 +469,140 @@ async function session() {
   release();
 
   if (alloc) await writeAlloc(alloc, url);
+  if (prog) await writeProgCount(prog, url);
   return { fields, rows, slow, longtasks, marks, glEv, where, S, pageOrigin, url, routeM, loadMs, heapSettle, resets, leg, pageErrors, consoleErrors, gameErrors, adaptiveLog };
+}
+
+/**
+ * --progcount (diagnostic run): how often materials go back through three's program resolution
+ * (WebGLRenderer getProgram -> WebGLPrograms.getParameters, a ~100-field object and a cache-key string
+ * per call) while driving, and what changed in the renderer's per-material state between two
+ * resolutions of the same material: material.version (needsUpdate), the lights state version, the
+ * instancing / batching / instance-colour / skinning flags, the env map, fog, tone mapping, colour space,
+ * clipping. Counted through customProgramCacheKey, which getParameters calls once per resolution.
+ * Also: programs created while driving, and uniform values replaced by a new object between frames.
+ */
+function installProgCount() {
+  const G = window.__game, eng = G.ctx.engine, r = eng.renderer, scene = eng.scene;
+  const P = (window.__prog = { n: 0, byMat: new Map(), f0: eng.frame, progs0: r.info.programs ? r.info.programs.length : -1, uni: new Map(), wrapped: 0 });
+  const NAMES = ['mver', 'lsv', 'inst', 'instColor', 'batch', 'batchColor', 'skin', 'env', 'fog', 'vAlpha', 'vTan', 'tone', 'cs', 'clip', 'morphN', 'prog'];
+  const note = (m) => {
+    const mp = r.properties.get(m);
+    let e = P.byMat.get(m);
+    if (!e) P.byMat.set(m, (e = { key: `${m.type}:${m.name || ''}`, n: 0, prev: null, diffs: {}, rt: {}, stack: null }));
+    e.n++;
+    P.n++;
+    const snap = [m.version, mp.lightsStateVersion, mp.instancing, mp.instancingColor, mp.batching, mp.batchingColor, mp.skinning, mp.envMap, mp.fog, mp.vertexAlphas, mp.vertexTangents, mp.toneMapping, mp.outputColorSpace, mp.numClippingPlanes, mp.morphTargetsCount, mp.currentProgram];
+    if (e.prev) for (let i = 0; i < snap.length; i++) if (e.prev[i] !== snap[i]) e.diffs[NAMES[i]] = (e.diffs[NAMES[i]] || 0) + 1;
+    e.prev = snap;
+    const t = r.getRenderTarget();
+    const rk = t ? `${t.texture && t.texture.name ? t.texture.name : 'rt'} ${t.width}x${t.height}` : 'screen';
+    e.rt[rk] = (e.rt[rk] || 0) + 1;
+    if (e.n === 20) e.stack = new Error().stack;
+  };
+  const MARK = Symbol('progcount');
+  const wrapOn = (obj) => {
+    if (!Object.prototype.hasOwnProperty.call(obj, 'customProgramCacheKey')) return;
+    const f = obj.customProgramCacheKey;
+    if (typeof f !== 'function' || f[MARK]) return;
+    const w = function () {
+      note(this);
+      return f.call(this);
+    };
+    w[MARK] = true;
+    obj.customProgramCacheKey = w;
+    P.wrapped++;
+  };
+  const seen = new WeakSet();
+  const wrapMat = (m) => {
+    if (!m || seen.has(m)) return;
+    seen.add(m);
+    for (let o = m; o && o !== Object.prototype; o = Object.getPrototypeOf(o)) wrapOn(o);
+  };
+  const scan = () => {
+    scene.traverse((o) => {
+      if (Array.isArray(o.material)) o.material.forEach(wrapMat);
+      else wrapMat(o.material);
+      wrapMat(o.customDepthMaterial);
+      wrapMat(o.customDistanceMaterial);
+    });
+    wrapMat(scene.overrideMaterial);
+  };
+  scan();
+  P.scanTimer = setInterval(scan, 3000);
+  // uniform values replaced by a new object between two looks one second apart (materials rendered since)
+  const lastVal = new WeakMap();
+  P.uniTimer = setInterval(() => {
+    for (const [m, e] of P.byMat) {
+      const u = r.properties.get(m).uniforms;
+      if (!u) continue;
+      let lv = lastVal.get(m);
+      if (!lv) lastVal.set(m, (lv = {}));
+      for (const k in u) {
+        const v = u[k] && u[k].value;
+        if (v === null || typeof v !== 'object') continue;
+        if (lv[k] !== undefined && lv[k] !== v) {
+          const key = `${e.key} ${k}`;
+          P.uni.set(key, (P.uni.get(key) || 0) + 1);
+        }
+        lv[k] = v;
+      }
+    }
+  }, 1000);
+}
+function readProgCount() {
+  const P = window.__prog, eng = window.__game.ctx.engine, r = eng.renderer;
+  clearInterval(P.scanTimer);
+  clearInterval(P.uniTimer);
+  const frames = eng.frame - P.f0;
+  const mats = [...P.byMat.values()].sort((a, b) => b.n - a.n).slice(0, 30).map((e) => ({ key: e.key, n: e.n, diffs: e.diffs, rt: e.rt, stack: e.stack }));
+  const byKey = {};
+  for (const e of P.byMat.values()) byKey[e.key] = (byKey[e.key] || 0) + e.n;
+  return { n: P.n, frames, materials: P.byMat.size, wrapped: P.wrapped, progs0: P.progs0, progs1: r.info.programs ? r.info.programs.length : -1, mats, byKey, uni: [...P.uni].sort((a, b) => b[1] - a[1]).slice(0, 30) };
+}
+async function writeProgCount(p, base) {
+  const { SourceMapConsumer } = require('source-map-js');
+  const maps = new Map();
+  const mapLine = async (line) => {
+    const m = /(https?:\/\/[^\s)]+?\.js):(\d+):(\d+)/.exec(line);
+    if (!m) return line.trim();
+    if (!maps.has(m[1])) {
+      maps.set(m[1], null);
+      try {
+        const res = await fetch(m[1] + '.map');
+        if (res.ok) maps.set(m[1], new SourceMapConsumer(await res.json()));
+      } catch {
+        /* minified */
+      }
+    }
+    const c = maps.get(m[1]);
+    const o = c && c.originalPositionFor({ line: +m[2], column: +m[3] - 1 });
+    const fn = (/at (\S+) \(/.exec(line) || [])[1] || '';
+    return o && o.source ? `${(o.name || fn)} ${o.source.replace(/^.*?(node_modules\/|src\/)/, '$1')}:${o.line}` : line.trim();
+  };
+  if (p.error) {
+    fs.writeFileSync(path.join(out, 'prog.txt'), `progcount failed: ${p.error}\n`);
+    return;
+  }
+  const L = [
+    `program resolutions while driving (${base}): ${p.n} in ${p.frames} frames = ${(p.n / Math.max(1, p.frames)).toFixed(1)} per frame; ${p.materials} materials resolved; ${p.wrapped} customProgramCacheKey hooks; programs ${p.progs0} -> ${p.progs1}`,
+    'by material type:name (calls):',
+    ...Object.entries(p.byKey).sort((a, b) => b[1] - a[1]).slice(0, 25).map(([k, n]) => `  ${String(n).padStart(7)}  ${(n / Math.max(1, p.frames)).toFixed(2).padStart(6)}/frame  ${k}`),
+    'top materials: calls, what changed between two resolutions of it (count), render target (count), call stack at its 20th resolution:',
+  ];
+  for (const m of p.mats) {
+    L.push(`  ${String(m.n).padStart(7)}  ${m.key}  changed ${JSON.stringify(m.diffs)}  rt ${JSON.stringify(m.rt)}`);
+    if (m.stack) {
+      const lines = m.stack.split('\n').slice(3, 13);
+      const mapped = [];
+      for (const l of lines) mapped.push(await mapLine(l));
+      L.push(`      at ${mapped.join(' < ')}`);
+    }
+  }
+  L.push('uniform values replaced by a new object between looks 1 s apart (material uniform: times):');
+  for (const [k, n] of p.uni) L.push(`  ${String(n).padStart(5)}  ${k}`);
+  fs.writeFileSync(path.join(out, 'prog.txt'), L.join('\n') + '\n');
+  console.log(L.slice(0, 40).join('\n'));
 }
 
 /** --alloc: allocation churn by source function (self bytes, MB per second of driving). */
