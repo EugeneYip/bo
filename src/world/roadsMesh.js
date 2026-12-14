@@ -11,6 +11,8 @@ import { RNG, hash2 } from '../core/rng.js';
 
 export const CURB = 0.15;
 export const CROSSWALK_W = 3.2;
+// junction boxes at least this big (radius, m) carry tyre-wear bands along their movements
+const BOX_WEAR_RADIUS = 18;
 export const CURB_TOP_W = 0.2, CURB_BEVEL = 0.02, GUTTER_W = 0.5;
 // tram reservation: the track bed sits just above the street between its curbs, so the rails run on
 // at grade through every junction; platforms stand at curb height, their edge 12 cm from a car body
@@ -921,6 +923,27 @@ export function buildStreets(g, blocksData, bat, { districtAt, mats, quality }) 
           decalRect(bat.get('decal:under', f.x, f.z, 'decal'), f, side * (e.width / 2 - 1.15), 0, 1.6, 2.8, DECAL.stain, [1, 1, 1, rng.float(0.35, 0.55)], 1, rng.float(-0.2, 0.2));
         }
       }
+    }
+  }
+  // tyre wear across the big junction boxes: every through and left movement polishes and soils a band
+  // along its path (soft grey bands that build up where the paths cross), so a wide box reads as a worn
+  // crossing and not as an empty plain of asphalt
+  for (const n of g.nodes) {
+    if (!n.poly || n.inc.length < 3 || n.inc.some((it) => g.edges[it.edge].surface === 'cobble')) continue;
+    let rad = 0;
+    for (const p of n.poly) rad = Math.max(rad, Math.hypot(p.x - n.x, p.z - n.z));
+    if (rad < BOX_WEAR_RADIUS) continue;
+    const wr = new RNG(`tyre-${n.id}`);
+    for (const l of g.lanes) {
+      if (l.junction !== n.id || (l.turn !== 'straight' && l.turn !== 'left') || !l.pts || l.pts.length < 2) continue;
+      const pts = resample2(l.pts, 3);
+      const cum = cumLengths(pts), L = cum[cum.length - 1];
+      if (L < 10) continue;
+      const a0 = (l.turn === 'straight' ? 0.16 : 0.12) * wr.float(0.75, 1.15);
+      // faded in and out over the first and last 4 m (the box rim, where the edge paint takes over)
+      const al = cum.map((s) => a0 * Math.min(1, s / 4, (L - s) / 4));
+      const row = (P, k) => P.map((p, i) => ({ x: p.x, y: 0.004, z: p.z, u: cum[i] / 2.3, v: k * 0.5, c: [0.92, 1.12, 1.9, k === 1 ? al[i] : 0] }));
+      addRows(bat.get('bleed', n.x, n.z, 'decal'), [row(offsetPolylineMiter(pts, -1.25, 2), 0), row(pts, 1), row(offsetPolylineMiter(pts, 1.25, 2), 2)]);
     }
   }
   // utility covers in the junction boxes
