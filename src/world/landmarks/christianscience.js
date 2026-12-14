@@ -74,10 +74,10 @@ export default function build(b) {
   b.ring(EW, EW, [[0, 0], [0.4, 0.4], [0.8, 0.9], [0.2, 1.1]], lime, { x: EX, y: 25, z: EZ });
   // moulded base course: the walls stand on a projecting plinth that the portico steps run into
   b.ring(EW, EW, [[0.45, 0], [0.45, 1.05], [0.3, 1.2], [0.3, 1.32], [0.02, 1.5]], lime, { x: EX, y: 0, z: EZ, tint: 0xdcd6cc });
-  // the roof deck round the drum (seen from the tower and the avenue's upper floors): a smooth
-  // lead-coated deck, mottled toward the drains, behind a balustrade on all four sides with a gutter
+  // the roof terrace round the drum (seen from the tower and the avenue's upper floors): granite
+  // paving slabs, weathered toward the drains, behind a balustrade on all four sides with a gutter
   // inside it; the drum rises off a moulded plinth
-  L.define('cs_roof', { color: 0x948f86, rough: 0.86, metal: 0.04, macro: 0.22, grime: 0.0 });
+  L.define('cs_roof', { pbr: 'granite_tile_04', scale: 3.4, color: 0xc4beb3, rough: 0.86, macro: 0.2, grime: 0.12 });
   L.define('cs_seam', { color: 0x9a9c97, rough: 0.6, metal: 0.3, macro: 0.1 });
   const RD = EW - 2.6;
   b.box(RD, 0.1, RD, 'cs_roof', { x: EX, y0: 26, z: EZ });
