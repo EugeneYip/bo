@@ -242,13 +242,20 @@ export function createTransitMaterials(ctx, { lrvAtlas, signAtlas } = {}) {
         .replace('#include <project_vertex>', '#include <project_vertex>\n{ vec4 q = vec4( transformed, 1.0 );\n#ifdef USE_INSTANCING\nq = instanceMatrix * q;\n#endif\nvPw = ( modelMatrix * q ).xyz; }');
       sh.fragmentShader = sh.fragmentShader
         .replace('#include <common>', `#include <common>\nvarying vec4 vMat;\nvarying vec3 vPw;\nvarying vec2 vPUv;\nuniform float uNight;\nfloat tH( vec2 p ) { return fract( sin( dot( p, vec2( 127.1, 311.7 ) ) ) * 43758.5453 ); }\nfloat tN( vec2 p ) { vec2 i = floor( p ), f = fract( p ); f = f * f * ( 3.0 - 2.0 * f ); return mix( mix( tH( i ), tH( i + vec2( 1, 0 ) ), f.x ), mix( tH( i + vec2( 0, 1 ) ), tH( i + vec2( 1, 1 ) ), f.x ), f.y ); }`)
-        .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = vMat.x;')
+        .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = vMat.x;\n  if ( vMat.w > 6.5 && vMat.w < 7.5 ) roughnessFactor *= 0.75 + 1.1 * ( 1.0 - smoothstep( 0.25, 0.75, tN( vPw.xz * 0.11 + 2.3 ) ) );')
         .replace('#include <metalnessmap_fragment>', 'float metalnessFactor = vMat.y;')
         .replace('#include <color_fragment>', `#include <color_fragment>
   // flag 1: rail (running band polished, flanks rusty; varies along the rail)
   if ( vMat.w > 0.5 && vMat.w < 1.5 ) {
     float n = tN( vPw.xz * 0.9 ) * 0.6 + tN( vPw.xz * 7.0 ) * 0.4;
     diffuseColor.rgb *= 0.78 + 0.4 * n;
+  }
+  // flag 7: rail running band: polish varies along the rail (bright worn stretches, duller ones
+  // with a brown film where fewer wheels bite), and fine streaks along the head
+  if ( vMat.w > 6.5 && vMat.w < 7.5 ) {
+    float n = tN( vPw.xz * 0.11 + 2.3 ) * 0.65 + tN( vPw.xz * 0.6 + 7.1 ) * 0.35;
+    diffuseColor.rgb *= mix( vec3( 0.62, 0.55, 0.48 ), vec3( 1.06 ), smoothstep( 0.25, 0.75, n ) );
+    diffuseColor.rgb *= 0.92 + 0.12 * tN( vPw.xz * 6.0 + 0.3 );
   }
   // flag 2: weathered paint / galvanised steel (noise mottling, darker toward the ground)
   if ( vMat.w > 1.5 && vMat.w < 2.5 ) {
@@ -309,7 +316,7 @@ export function createTransitMaterials(ctx, { lrvAtlas, signAtlas } = {}) {
     return withCut(m, `tex-${id}`);
   };
 
-  const ballast = pbrTex('gravel_floor', [1, 1], { ns: 0.5 });
+  const ballast = pbrTex('gravel_floor', [1, 1], { ns: 0.85 }); // (stone relief: lit tops, shaded gaps)
   const sleeper = pbrTex('concrete_wall_008', [1, 1], { ns: 0.6 });
   const concrete = pbrTex('concrete_wall_008', [1, 1], { ns: 0.9 });
   const HASH = /* glsl */ `

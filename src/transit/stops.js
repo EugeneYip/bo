@@ -451,6 +451,25 @@ export function buildStops(ctx, L, M, B, signAtlas, lineIndex, nameIndex) {
         const la = Math.min(depth[0], depth[1]) + 0.08, lb = Math.max(depth[0], depth[1]) - 0.08;
         const w = lb - la, hP = Math.min(1.85, w / 0.571);
         const y0 = PY + 0.15, y1 = y0 + hP;
+        // each poster sits behind a brushed-aluminium bezel 2.5 cm proud of the case, under a glass
+        // cover flush with the bezel (the street reflects across it): a lit box, not a flat decal
+        {
+          const bw = 0.045;
+          B.cast.transform(mt);
+          B.cast.color(col(0.55, 0.57, 0.58)).set('aMat', [0.35, 0.85, 0, 2]);
+          for (const zz of [[0.07, 0.095], [-0.095, -0.07]]) {
+            B.cast.box(-lb - bw, y0 - bw, zz[0], -la + bw, y0, zz[1]);
+            B.cast.box(-lb - bw, y1, zz[0], -la + bw, y1 + bw, zz[1]);
+            B.cast.box(-lb - bw, y0, zz[0], -lb, y1, zz[1]);
+            B.cast.box(-la, y0, zz[0], -la + bw, y1, zz[1]);
+          }
+          B.cast.transform(null);
+        }
+        for (const dir of [-1, 1]) {
+          const sG = sP + dir * 0.09, nG = [f.tx * dir, 0, f.tz * dir];
+          const g0 = dir < 0 ? la : lb, g1 = dir < 0 ? lb : la;
+          B.glass.quadN(at(sG, g0, y0), at(sG, g1, y0), at(sG, g1, y1), at(sG, g0, y1), nG);
+        }
         for (const dir of [-1, 1]) {
           const sF = sP + dir * 0.0725;
           const n = [f.tx * dir, 0, f.tz * dir];
@@ -459,7 +478,7 @@ export function buildStops(ctx, L, M, B, signAtlas, lineIndex, nameIndex) {
           B.signs.quadN(at(sF, l0, y0), at(sF, l1, y0), at(sF, l1, y1), at(sF, l0, y1), n, n, n, n, [[uvq[0], uvq[1]], [uvq[2], uvq[1]], [uvq[2], uvq[3]], [uvq[0], uvq[3]]]);
         }
         colliders.push({ c: { x: at(sP, (la + lb) / 2, 0)[0], y: PY + 1.05, z: at(sP, (la + lb) / 2, 0)[2] }, h: { x: (lb - la) / 2 + 0.08, y: 1.0, z: 0.07 }, yaw: Math.atan2(f.tx, f.tz), thin: true });
-        furnish('poster case', sP - 0.075, sP + 0.075, depth[0], depth[1], PY, PY + 2.1);
+        furnish('poster case', sP - 0.095, sP + 0.095, depth[0], depth[1], PY, PY + 2.1);
       }
       // countdown display hanging under the roof, facing the track(s)
       {

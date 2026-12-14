@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { CONTACT_H, TUNNEL_CONTACT_H } from './lines.js';
 import { smoothstep } from './path.js';
+import { RNG } from '../core/rng.js';
 import { col, frameAt, WALL_IN, WALL_OUT, TUNNEL_CEIL } from './track.js';
 
 // Overhead contact system for one line:
@@ -95,6 +96,7 @@ export function buildCatenary(ctx, L, M, B) {
     const f = L.P(s, 0, {});
     return [f.x - f.tz * lat, y, f.z + f.tx * lat];
   };
+  const atW = at;
 
   // ------------------------------------------------------------------ supports
   const surf = poleStations(L);
@@ -104,12 +106,16 @@ export function buildCatenary(ctx, L, M, B) {
   // registration points (contact wire lateral offset at each support), per track
   const trackLat = (tr, s) => (tr === 'A' ? L.latA(s) : L.latB(s));
   const regs = { A: [], B: [] };
+  // (no two supports alike: system height, stay angle, arm overhang and steady-arm reach vary by a
+  // few centimetres per cantilever, each pole leans a little its own way, and the droppers are
+  // spaced unevenly along each span, so the line does not read as one support stamped down the street)
+  const rng = new RNG(`ocs-${L.id}`);
   const stations = [...tunnel.map((s) => ({ s, kind: 'tunnel' })), ...ramp.map((s) => ({ s, kind: 'ramp' })), ...surf.map((s) => ({ s, kind: 'pole' }))];
   stations.forEach((st, i) => {
     for (const tr of ['A', 'B']) {
       const stg = (i % 2 ? 1 : -1) * STAGGER * (tr === 'A' ? 1 : -1);
       const lat = trackLat(tr, st.s) + stg;
-      regs[tr].push({ s: st.s, lat, y: contactY(L, st.s), kind: st.kind, tr });
+      regs[tr].push({ s: st.s, lat, y: contactY(L, st.s), kind: st.kind, tr, sys: SYS_H + rng.float(-0.07, 0.07), stay: 0.62 + rng.float(-0.07, 0.09), over: 0.35 + rng.float(-0.06, 0.1), reach: 0.55 + rng.float(-0.07, 0.07) });
     }
   });
 
@@ -119,35 +125,49 @@ export function buildCatenary(ctx, L, M, B) {
     const onIsland = L.stops.some((st) => st.kind === 'island' && s > st.r0 && s < st.r1);
     const base = onIsland ? 0.47 : y0 + 0.05;
     const top = contactY(L, s) + SYS_H + 0.75;
+    // lean: 1.5-4.5 cm off plumb at the top, its own direction per pole
+    const la = rng.float(0, Math.PI * 2), lm = rng.float(0.015, 0.045);
+    const lx = Math.cos(la) * lm, lz = Math.sin(la) * lm;
+    const shift = (y) => { const t = Math.max(0, Math.min(1.1, (y - base) / (top - base))); return [lx * t, lz * t]; };
+    const P = (y) => { const d = shift(y); return [f.x + d[0], y, f.z + d[1]]; };
     g.color(col(0.55, 0.55, 0.53)).set('aMat', [0.9, 0, 0, 2]);
     if (!onIsland) g.cyl([f.x, base - 0.3, f.z], [f.x, base + 0.18, f.z], 0.26, 8); // concrete plinth
     g.color(paint).set('aMat', [0.5, 0.55, 0, 2]);
     g.cyl([f.x, base + 0.18, f.z], [f.x, base + 0.24, f.z], 0.2, 10); // base flange
-    g.cyl([f.x, base + 0.24, f.z], [f.x, top, f.z], [0.11, 0.075], 12, false);
-    g.cyl([f.x, top, f.z], [f.x, top + 0.12, f.z], [0.085, 0.02], 8); // finial
+    g.cyl(P(base + 0.24), P(top), [0.11, 0.075], 12, false);
+    g.cyl(P(top), P(top + 0.12), [0.085, 0.02], 8); // finial
     colliders.push({ c: { x: f.x, y: base + 1.5, z: f.z }, h: { x: 0.14, y: 1.5, z: 0.14 }, yaw: 0, thin: true });
-    return { f, top };
+    return { f, top, shift };
   };
 
   // cantilever from a mount point (lat m, height ym) toward one track at s. The tubes (arm, stay,
   // drop tube) are cast props (shadows, seen from afar); the small fittings (clamps, insulators,
   // the registration arm) go to the detail batch: no shadow pass, culled at range with the rails
-  const cantilever = (s, mLat, reg, withMessenger) => {
+  const cantilever = (s, mLat, reg, withMessenger, shift = null) => {
     const latT = reg.lat;
     const cY = reg.y;
-    const yArm = withMessenger ? cY + SYS_H : cY + 0.42;
+    const yArm = withMessenger ? cY + reg.sys : cY + 0.42;
     const sg = Math.sign(latT - mLat) || 1;
-    const tip = latT + sg * 0.35;
+    const tip = latT + sg * reg.over;
+    const yStay = yArm + reg.stay;
+    // (a leaning pole carries the arm roots with it: the offset fades out toward the arm tip)
+    const root = mLat + sg * 0.1;
+    const at = (s_, lat, y) => {
+      const p = atW(s_, lat, y);
+      if (!shift) return p;
+      const k = Math.max(0, Math.min(1, (tip - lat) / (tip - root))), dd = shift(y);
+      return [p[0] + dd[0] * k, p[1], p[2] + dd[1] * k];
+    };
     // pole bracket (hinge clamp) where the arm and the stay meet the mount
     d.color(paint).set('aMat', [0.5, 0.55, 0, 2]);
-    for (const y of [yArm, yArm + 0.62]) {
-      const p = at(s, mLat + sg * 0.1, y);
+    for (const y of [yArm, yStay]) {
+      const p = at(s, root, y);
       d.box(p[0] - 0.07, y - 0.06, p[2] - 0.07, p[0] + 0.07, y + 0.06, p[2] + 0.07, { skip: '-y' });
     }
     // main arm (tube) and the stay (tie rod) above it
     g.color(armC).set('aMat', [0.45, 0.6, 0, 2]);
-    g.cyl(at(s, mLat + sg * 0.1, yArm), at(s, tip, yArm), 0.046, 8);
-    const s0p = [mLat + sg * 0.1, yArm + 0.62], s1p = [mLat + (tip - mLat) * 0.68, yArm + 0.03];
+    g.cyl(at(s, root, yArm), at(s, tip, yArm), 0.046, 8);
+    const s0p = [root, yStay], s1p = [mLat + (tip - mLat) * 0.68, yArm + 0.03];
     const stayAt = (t) => at(s, s0p[0] + (s1p[0] - s0p[0]) * t, s0p[1] + (s1p[1] - s0p[1]) * t);
     g.cyl(stayAt(0), stayAt(1), 0.032, 6); // stay
     // brown porcelain insulators: on the arm near the mount, and on the stay
@@ -165,7 +185,7 @@ export function buildCatenary(ctx, L, M, B) {
       d.box(mp[0] - 0.03, yArm - 0.16, mp[2] - 0.03, mp[0] + 0.03, yArm - 0.12, mp[2] + 0.03, { skip: '+y' });
     }
     // drop tube, steady-arm insulator and the registration (steady) arm to the contact wire
-    const dLat = latT - sg * 0.55;
+    const dLat = latT - sg * reg.reach;
     g.color(armC).set('aMat', [0.45, 0.6, 0, 2]);
     g.cyl(at(s, dLat, yArm), at(s, dLat, cY + 0.3), 0.03, 8, false);
     d.color(galv).set('aMat', [0.4, 0.85, 0, 2]);
@@ -185,10 +205,10 @@ export function buildCatenary(ctx, L, M, B) {
   stations.forEach((st, i) => {
     const s = st.s;
     if (st.kind === 'pole') {
-      pole(s);
+      const { shift } = pole(s);
       for (const tr of ['A', 'B']) {
         const reg = regs[tr][i];
-        cantilever(s, 0, reg, true);
+        cantilever(s, 0, reg, true, shift);
       }
     } else if (st.kind === 'ramp') {
       for (const tr of ['A', 'B']) {
@@ -223,6 +243,19 @@ export function buildCatenary(ctx, L, M, B) {
   });
 
   // ------------------------------------------------------------------ wires
+  // stations along a street span (contact wire points = dropper points), unevenly spaced
+  const spanU = new Map();
+  const spanStations = (tr, a, b) => {
+    const key = `${tr}:${a.s}`;
+    if (!spanU.has(key)) {
+      const n = Math.max(4, Math.round((b.s - a.s) / 4.5));
+      const us = [0];
+      for (let j = 1; j < n; j++) us.push((j + rng.float(-0.2, 0.2)) / n);
+      us.push(1);
+      spanU.set(key, us);
+    }
+    return spanU.get(key);
+  };
   for (const tr of ['A', 'B']) {
     const R = regs[tr];
     // contact wire: straight between registrations (from the tunnel end to the last pole)
@@ -230,9 +263,9 @@ export function buildCatenary(ctx, L, M, B) {
     R.forEach((r, k) => {
       const p = R[k - 1];
       if (p && p.kind === 'pole' && r.kind === 'pole') {
-        const span = r.s - p.s, n = Math.max(4, Math.round(span / 4.5));
-        for (let j = 1; j < n; j++) {
-          const u = j / n, s = p.s + span * u;
+        const span = r.s - p.s, us = spanStations(tr, p, r);
+        for (let j = 1; j < us.length - 1; j++) {
+          const u = us[j], s = p.s + span * u;
           pts.push(at(s, p.lat + (r.lat - p.lat) * u, p.y + (r.y - p.y) * u - PRESAG * span * 4 * u * (1 - u)));
         }
       }
@@ -244,13 +277,14 @@ export function buildCatenary(ctx, L, M, B) {
     for (let k = 0; k < surfR.length - 1; k++) {
       const a = surfR[k], b = surfR[k + 1];
       const span = b.s - a.s;
-      const n = Math.max(4, Math.round(span / 4.5));
+      const us = spanStations(tr, a, b), n = us.length - 1;
       const mPts = [];
       for (let j = 0; j <= n; j++) {
-        const u = j / n, s = a.s + span * u;
+        const u = us[j], s = a.s + span * u;
         const latM = trackLat(tr, s);
         const yC = a.y + (b.y - a.y) * u;
-        const yM = yC + SYS_H - (SYS_H - 0.32) * 4 * u * (1 - u);
+        const sysU = a.sys + (b.sys - a.sys) * u;
+        const yM = yC + sysU - (sysU - 0.32) * 4 * u * (1 - u);
         mPts.push(at(s, latM, yM));
         if (j > 0 && j < n) {
           const latC = a.lat + (b.lat - a.lat) * u;

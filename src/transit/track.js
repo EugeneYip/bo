@@ -125,8 +125,11 @@ const RAIL_PROF = [
   [0.011, -0.13],
   [0.075, -RAIL_H],
 ];
-// per segment: 0 foot, 1 web + head underside, 2 head side, 3 running band, 2, 1, 0
-const RAIL_SEG = [0, 1, 2, 3, 2, 1, 0];
+// per segment: 0 foot, 1 web + head underside, 2 head side, 4 head top shoulder, 3 running band,
+// 4, 2, 1, 0 (railProf: the polished band narrows, widens and wanders across the head along the
+// rail, as the wheels wear it; the shoulders either side stay duller)
+const RAIL_SEG = [0, 1, 2, 4, 3, 4, 2, 1, 0];
+const railProf = (w, c) => [...RAIL_PROF.slice(0, 4), [c - w, 0], [c + w, 0], ...RAIL_PROF.slice(4)];
 
 /**
  * Per-line geometry batches shared by track / catenary / stops (one draw call each):
@@ -197,23 +200,33 @@ export function buildTrack(ctx, L, M, B) {
 
   // ------------------------------------------------------------------ rails
   // polished running band, worn steel head sides, a dark weathered web and foot (brown-grey, not orange)
-  const steelTop = col(0.8, 0.8, 0.81), steelHead = col(0.38, 0.36, 0.35), steelSide = col(0.16, 0.14, 0.13), steelFlank = col(0.21, 0.18, 0.16);
+  const steelTop = col(0.8, 0.8, 0.81), steelShoulder = col(0.52, 0.5, 0.48), steelHead = col(0.38, 0.36, 0.35), steelSide = col(0.16, 0.14, 0.13), steelFlank = col(0.21, 0.18, 0.16);
   const tracks = [
     { lat: L.latA, a: L.sStart, b: surf1 - 0.6 },
     { lat: L.latB, a: L.sStart, b: surf1 - 0.6 },
   ];
   if (L.xover) tracks.push({ lat: L.latX, a: L.xover.s0, b: L.xover.s1, x: true });
+  const rng = new RNG(`rails-${L.id}`);
   for (const tr of tracks) {
     const ss = samples(L, tr.a, tr.b, tr.x ? 1 : 2.5);
     const fr = ss.map((s) => ({ ...frameAt(L, tr.lat, s), s }));
     for (const side of [-1, 1]) {
       const frames = fr.map((f) => ({ ...f, x: f.x + f.nx * side * RAIL_C, z: f.z + f.nz * side * RAIL_C }));
-      sweep(props, frames, () => RAIL_PROF, {
+      // running band per frame: 2.2-4.4 cm wide, its centre drifting a few millimetres toward the
+      // gauge face and back (slow waves along the rail, a little jitter per frame)
+      const ph = rng.float(0, 6.28), ph2 = rng.float(0, 6.28);
+      const bands = frames.map((f) => {
+        const w = 0.016 + 0.0055 * (1 + Math.sin(f.s * 0.21 + ph)) + rng.float(0, 0.002);
+        const c = -side * (0.004 + 0.003 * Math.sin(f.s * 0.09 + ph2));
+        return railProf(w, Math.max(-0.028 + w, Math.min(0.028 - w, c)));
+      });
+      sweep(props, frames, (i) => bands[i], {
         uvS: 1,
         seg: (k) => {
           const t = RAIL_SEG[k];
           // (running band: bright, unmottled polished steel, so the head reads as one crisp line)
-          if (t === 3) props.color(steelTop).set('aMat', [0.13, 0.95, 0, 0]);
+          if (t === 3) props.color(steelTop).set('aMat', [0.13, 0.95, 0, 7]);
+          else if (t === 4) props.color(steelShoulder).set('aMat', [0.32, 0.85, 0, 1]);
           else if (t === 2) props.color(steelHead).set('aMat', [0.45, 0.7, 0, 1]);
           else if (t === 1) props.color(steelSide).set('aMat', [0.85, 0.2, 0, 1]);
           else props.color(steelFlank).set('aMat', [0.9, 0.15, 0, 1]);
