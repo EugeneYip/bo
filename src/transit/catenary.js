@@ -78,8 +78,10 @@ export function buildCatenary(ctx, L, M, B) {
 
   const wire = (a, b, r) => {
     const base = wires.p.length / 3;
-    // v0 (a, +), v1 (a, -), v2 (b, -> + side), v3 (b, -> - side): at b the screen direction flips
-    for (const [P, O, side] of [[a, b, 1], [a, b, -1], [b, a, -1], [b, a, 1]]) {
+    // v0 (a, +), v1 (a, -), v2 (b, -> + side), v3 (b, -> - side): at b the screen direction flips,
+    // so the b end carries its side as +-2 (the shader takes the sign for the offset and flips it
+    // back for the coverage ramp, which must run the same way along both long edges)
+    for (const [P, O, side] of [[a, b, 1], [a, b, -1], [b, a, -2], [b, a, 2]]) {
       wires.p.push(P[0], P[1], P[2]);
       wires.o.push(O[0], O[1], O[2]);
       wires.w.push(side, r);

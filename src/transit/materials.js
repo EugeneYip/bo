@@ -456,7 +456,7 @@ float tV( vec2 p ) {
   float dEye = length( mvPosition.xyz );
   float wFar = 1.0 - 0.6 * smoothstep( 140.0, 320.0, dEye );
   float mid = aWire.y > 0.006 ? smoothstep( 4.0, 14.0, dEye ) * wFar : smoothstep( 12.0, 32.0, dEye ) * wFar;
-  vFloor = aWire.y > 0.006 ? 0.45 + 0.45 * mid : aWire.y > 0.004 ? 0.45 + 0.2 * mid : 0.25;
+  vFloor = aWire.y > 0.006 ? 0.45 + 0.45 * mid : aWire.y > 0.004 ? 0.45 + 0.3 * mid : 0.25;
   float minPx = uMinPx * ( aWire.y > 0.006 ? 1.0 + 0.6 * mid : aWire.y > 0.004 ? 1.0 + 0.15 * mid : 1.0 );
   if ( aWire.y < 0.004 ) vFar *= 1.0 - smoothstep( 90.0, 140.0, dEye );
   // clip the segment against a plane just in front of the camera before expanding it in screen
@@ -478,11 +478,15 @@ float tV( vec2 p ) {
   float radPx = 0.8 * aWire.y * projectionMatrix[1][1] * uRes.y * 0.5 / max( cp.w, 0.01 );
   float px = max( radPx, minPx );
   vCov = clamp( radPx / px, 0.0, 1.0 );
-  // the quad reaches a pixel past the core; the fragment fades that pixel out
+  // the quad reaches a pixel past the core; the fragment fades that pixel out. (The coverage ramp
+  // takes the geometric side: with the b end's flipped side it ran from + to - along each long edge,
+  // so a strip across the middle of every segment came out transparent and a wire seen from mid
+  // distance broke into dashes)
   float hw = px + 1.0;
-  vSide = aWire.x * hw;
+  float sd = sign( aWire.x );
+  vSide = ( abs( aWire.x ) > 1.5 ? -sd : sd ) * hw;
   vHw = px;
-  cp.xy += perp * aWire.x * hw * 2.0 / uRes * cp.w;
+  cp.xy += perp * sd * hw * 2.0 / uRes * cp.w;
   gl_Position = pBack && qBack ? vec4( 0.0, 0.0, 2.0, 1.0 ) : cp;
   ${CUT_V}`,
       );
@@ -627,9 +631,12 @@ vec3 lGlow() {
       sh.uniforms.uAtlas = U.uAtlas;
       sh.uniforms.uNight = U.uNight;
       sh.vertexShader = sh.vertexShader.replace('#include <common>', `#include <common>\n${LRV_V_HEAD}`).replace('#include <begin_vertex>', `#include <begin_vertex>\n${LRV_V_MAIN}`);
+      // (glazing sits a little lower in the trough's remapped depth window: the frit band, gasket and
+      // wipers bonded a centimetre in front of the windscreen otherwise lost pixels to the glass
+      // behind them, a salt-and-pepper speckle on the cab front in the portal)
       sh.fragmentShader = sh.fragmentShader
         .replace('#include <common>', `#include <common>\n${LRV_F_HEAD}`)
-        .replace('#include <clipping_planes_fragment>', `tLift = ( vMat.w > 3.5 && vMat.w < 4.5 ) || ( vMat.w > 7.5 && vMat.w < 8.5 ) ? 0.006 : 0.0;\n#include <clipping_planes_fragment>\n if ( vI0.x > 0.001 && ${IGN} < vI0.x ) discard;`);
+        .replace('#include <clipping_planes_fragment>', `tLift = ${glass ? '-0.01' : '( vMat.w > 3.5 && vMat.w < 4.5 ) || ( vMat.w > 7.5 && vMat.w < 8.5 ) ? 0.006 : 0.0'};\n#include <clipping_planes_fragment>\n if ( vI0.x > 0.001 && ${IGN} < vI0.x ) discard;`);
       if (glass) {
         sh.fragmentShader = sh.fragmentShader
           .replace('#include <common>', `#include <common>\n${REFL_HEAD}`)
@@ -642,7 +649,7 @@ vec3 lGlow() {
           .replace('#include <opaque_fragment>', `float bf = gl_FrontFacing ? 0.0 : 1.0;
   outgoingLight *= 1.0 - 0.55 * bf;
   diffuseColor.a = mix( diffuseColor.a, 0.5, bf );
-  ${REFL_MAIN(0.05, '1.0 - 0.65 * bf', 1, { q: 'vLocal.z * 1.15 + vLocal.x * 0.6', mode: 'glass' })}\n#include <opaque_fragment>`);
+  ${REFL_MAIN(0.06, '1.25 - 0.9 * bf', 1, { q: 'vLocal.z * 1.15 + vLocal.x * 0.6', mode: 'glass' })}\n#include <opaque_fragment>`);
       }
       if (!glass) {
         sh.fragmentShader = sh.fragmentShader
@@ -652,9 +659,9 @@ vec3 lGlow() {
   else if ( vMat.z > 3.5 && vMat.z < 4.5 ) diffuseColor.rgb *= texture2D( uAtlas, vec2( ${ATLAS.numU0.toFixed(3)} + vAUv.x * ${ATLAS.numUW.toFixed(3)}, ${ATLAS.numV0.toFixed(4)} + ( 7.0 - vI1.w + vAUv.y ) * ${ATLAS.numVH.toFixed(5)} ) ).rgb;`)
           .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = vMat.x;')
           .replace('#include <metalnessmap_fragment>', 'float metalnessFactor = vMat.y;')
-          // (the saloon and cab by day get a little less sky than the outside; cut much further, the
-          // interior went murky behind the glass, the driver a ghost)
-          .replace('#include <opaque_fragment>', `if ( vMat.z > 4.5 && vMat.z < 5.5 ) outgoingLight = ( outgoingLight - totalEmissiveRadiance ) * 0.8 + totalEmissiveRadiance;\n#include <opaque_fragment>`)
+          // (the saloon and cab by day are dimmer than the street, so the glass over them reads by its
+          // reflection; the driver (zone 5.3) keeps most of the light, a person at the desk, not a ghost)
+          .replace('#include <opaque_fragment>', `if ( vMat.z > 4.5 && vMat.z < 5.5 ) outgoingLight = ( outgoingLight - totalEmissiveRadiance ) * ( vMat.z > 5.2 ? 0.85 : 0.6 ) + totalEmissiveRadiance;\n#include <opaque_fragment>`)
           .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
   totalEmissiveRadiance += lGlow();
   if ( vMat.z > 4.5 && vMat.z < 5.5 ) totalEmissiveRadiance += diffuseColor.rgb * vec3( 1.0, 0.85, 0.62 ) * ( 0.1 + 0.55 * uNight );`);

@@ -458,7 +458,7 @@ function buildInterior(g) {
     // (a dark uniform jacket: a light shirt glows ghost-white behind the windscreen; at full strength
     // otherwise, so through the clear screen the driver reads as a person at the desk, not a ghost)
     const x = -0.05, skin = col(0.7, 0.52, 0.4), shirt = col(0.13, 0.16, 0.22), trousers = col(0.1, 0.11, 0.15), hair = col(0.12, 0.09, 0.07);
-    g.set('aMat', paintM(0.85, 0, 5));
+    g.set('aMat', paintM(0.85, 0, 5.3)); // (zone 5.3: interior-lit, less dimmed than the cab)
     g.color(trousers);
     for (const sx of [-1, 1]) {
       g.box(x + sx * 0.11 - 0.075, 0.72, -10.4, x + sx * 0.11 + 0.075, 0.86, -9.9); // thighs
