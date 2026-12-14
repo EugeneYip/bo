@@ -390,10 +390,13 @@ function patch(m, d, ctx) {
           diffuseColor.rgb *= 1.0 + uLmMacro * ((n1 - 0.5) * 1.6 + (n2 - 0.5) * 0.8);
           #ifdef USE_MAP
           if (uLmCourse.y > 0.0) {
-            // per-course tint that drifts along the wall (never repeats with the texture tile)
+            // per-course tint that drifts along the wall (never repeats with the texture tile); it
+            // fades out once a course is down to a couple of pixels (a hard step per row aliases
+            // into moire on far roofs and walls)
             float row = floor(vMapUv.y * uLmCourse.x);
             float rn = lmNoise(vec2((vLmW.x + vLmW.z) * 0.11 + row * 5.3, row * 1.7));
-            diffuseColor.rgb *= 1.0 + uLmCourse.y * (rn - 0.5) * 1.6;
+            float rowPx = fwidth(vMapUv.y) * uLmCourse.x;
+            diffuseColor.rgb *= 1.0 + uLmCourse.y * (rn - 0.5) * 1.6 * (1.0 - smoothstep(0.22, 0.55, rowPx));
           }
           #endif
           #if defined(LM_STONE) && defined(USE_MAP)
