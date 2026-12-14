@@ -256,15 +256,20 @@ vec4 traceSSR(vec3 wpos, vec3 R) {
 		szPrev = sz;
 		rzPrev = rz;
 		if (hitHere) {
-			// binary refinement
+			// binary refinement, then a secant step between the last points in front of and behind
+			// the scene: the hit moves continuously instead of in step/32 jumps (a reflection
+			// quantized into horizontal streaks and stair-steps, worst under the bridges)
 			vec3 a = prev, b = pos;
-			for (int k = 0; k < 5; k++) {
+			float ga = 0.0, gb = 0.0;
+			for (int k = 0; k < 6; k++) {
 				vec3 m = (a + b) * 0.5;
 				vec4 c2 = uProj * vec4(m, 1.0);
 				vec2 u2 = c2.xy / c2.w * 0.5 + 0.5;
-				if (-m.z > linZ(texture2D(tDepth, u2).r)) b = m; else a = m;
+				float gm = -m.z - linZ(texture2D(tDepth, u2).r);
+				if (gm > 0.0) { b = m; gb = gm; } else { a = m; ga = -gm; }
 			}
-			vec4 cb = uProj * vec4(b, 1.0);
+			vec3 hp = ga > 0.0 && gb > 0.0 ? mix(a, b, ga / (ga + gb)) : b;
+			vec4 cb = uProj * vec4(hp, 1.0);
 			vec2 hit = cb.xy / cb.w * 0.5 + 0.5;
 			vec2 e = smoothstep(0.0, 0.08, hit) * smoothstep(vec2(1.0), vec2(0.92, 0.78), hit);
 			float conf = e.x * e.y * (1.0 - 0.5 * smoothstep(0.7, 1.0, float(i) / float(SSR_STEPS)));
@@ -314,13 +319,19 @@ void main() {
 	vec3 Rs = reflect(-V, Ns);
 	Rs.y = abs(Rs.y) + 0.002;
 	vec4 ssr = traceSSR(vWorld, normalize(Rs));
+	// footprint of the reflected hit on screen (taken here, outside any branch): at grazing angles
+	// neighbouring water rows reflect scene points several pixels apart, so the reflection was
+	// undersampled into blocky stairs and broken streaks (near water under the bridges). The blur
+	// below widens to cover the gap past one pixel; clamped, as across a hit/miss edge the
+	// derivative means nothing
+	vec2 hfp = clamp(fwidth(gSsrHit) - 1.0 / uRes, vec2(0.0), vec2(6.0) / uRes);
 	if (ssr.a > 0.0) {
 		// the swell wobbles the reflection smoothly and the fine ripples blur it (stretched along
 		// the vertical, as on real water) instead of jittering it per pixel, which read as a
 		// dithered, scanline-broken reflection
 		vec2 jit = gNLow * 0.03 / (1.0 + dist * 0.005);
 		float rough = min(length(N.xz - gNLow), 0.35);
-		vec2 rb = vec2(0.0006 + 0.004 * rough, 0.0012 + 0.01 * rough) / (1.0 + dist * 0.004);
+		vec2 rb = max(vec2(0.0006 + 0.004 * rough, 0.0012 + 0.01 * rough) / (1.0 + dist * 0.004), hfp * vec2(0.5, 0.7));
 		vec2 hu = gSsrHit + jit;
 		vec3 acc = texture2D(tScene, clamp(hu, 0.001, 0.999)).rgb * 0.24;
 		acc += (texture2D(tScene, clamp(hu + vec2(0.0, 0.5 * rb.y), 0.001, 0.999)).rgb + texture2D(tScene, clamp(hu - vec2(0.0, 0.5 * rb.y), 0.001, 0.999)).rgb) * 0.17;
