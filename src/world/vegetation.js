@@ -1252,12 +1252,13 @@ export function createVegetation(ctx) {
   scene.add(barkShadow, leafShadow);
 
   // ------------------------------------------------------------------ fading trunks
-  // A trunk within ~3 m of the lens (gone by 1 m) or on the sight line from the third-person camera
-  // to the player is drawn from a fade slot instead of the batch: the same trunk as a plain mesh in
-  // a blended copy of the bark material. It fades smoothly as a whole (the screen-door dither read
-  // as a raw stipple), and writing no depth it stays out of the AO (the dithered depth left a dark
-  // smear on the pavement under it). One draw per fading trunk, only while one fades; its shadow
-  // still comes from the shadow twin
+  // A trunk within ~2 m of the lens (gone inside 1.6 m) or on the sight line from the third-person
+  // camera to the player is drawn from a fade slot instead of the batch: the same trunk as a plain
+  // mesh in a blended copy of the bark material. It fades smoothly as a whole (the screen-door
+  // dither read as a raw stipple), and writing no depth it stays out of the AO (the dithered depth
+  // left a dark smear on the pavement under it). The fade is short and eased (opacity k^2, hidden
+  // below 4%): a faint, see-through trunk spanning the frame read as a glitch box over the street.
+  // One draw per fading trunk, only while one fades; its shadow still comes from the shadow twin
   const FADE_SLOTS = 3;
   const fadeSlots = [];
   const _fc = new THREE.Color();
@@ -1292,7 +1293,7 @@ export function createVegetation(ctx) {
           if (t.lod === 3 || t.bi == null) continue;
           const r = SPECIES[t.species].trunkR * 1.5 * t.scale;
           const dx = t.x - cp.x, dz = t.z - cp.z;
-          let k = THREE.MathUtils.smoothstep(Math.hypot(dx, dz) - r, 1.0, 3.0);
+          let k = THREE.MathUtils.smoothstep(Math.hypot(dx, dz) - r, 1.6, 2.2);
           if (boomOn && sl > 0.5) {
             const u = (dx * sx + dz * sz) / sl2;
             if (u > 0 && u * sl < sl - 0.5) {
@@ -1331,8 +1332,8 @@ export function createVegetation(ctx) {
         sl0.mesh.material.color.copy(barkMat.color).multiply(_fc);
         barkMesh.setVisibleAt(t.bi, false);
       }
-      sl0.mesh.material.opacity = k;
-      sl0.mesh.visible = k > 0.004;
+      sl0.mesh.material.opacity = k * k;
+      sl0.mesh.visible = k * k > 0.04;
     }
   };
 
