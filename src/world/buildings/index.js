@@ -22,7 +22,7 @@ const REGION = 4;
 
 const LOD0_DIST = { low: 150, medium: 180, high: 200, ultra: 380 };
 // LOD0 cells nearer than this get the fine detail pass (balusters, pickets, plants, dentils)
-const FINE_DIST = { low: 0, medium: 60, high: 72, ultra: 150 };
+const FINE_DIST = { low: 0, medium: 60, high: 62, ultra: 150 };
 // cells this close (camera to cell bounds) cast detailed facade shadows into the first cascade
 // detailed facades cast into the near cascade only around the camera, and only at ultra;
 // elsewhere the shadow proxies and the analytic window-reveal shadow carry the look
@@ -308,7 +308,7 @@ export async function createBuildings(ctx, onProgress = () => {}) {
 
   // --- LOD0 streaming ---
   let lod0Dist = LOD0_DIST[tier] ?? 200;
-  let fineDist = FINE_DIST[tier] ?? 72;
+  let fineDist = FINE_DIST[tier] ?? 62;
   let nearCast = NEAR_CAST_DIST[tier] ?? 0;
   let drawDist = q.drawDistance || 1100;
   const maxBuilt = tier === 'low' ? 16 : tier === 'medium' ? 26 : 40;
@@ -469,7 +469,7 @@ export async function createBuildings(ctx, onProgress = () => {}) {
 
   const unsubQ = ctx.quality.onChange?.((s) => {
     lod0Dist = LOD0_DIST[s.name] ?? 200;
-    fineDist = FINE_DIST[s.name] ?? 72;
+    fineDist = FINE_DIST[s.name] ?? 62;
     nearCast = NEAR_CAST_DIST[s.name] ?? 0;
     tuneLod();
     drawDist = s.drawDistance || 1100;
