@@ -333,7 +333,8 @@ function tube(path, radial, out, vScale = 1.2) {
   }
 }
 
-function buildTrunk(sp, rng, lod) {
+// rs scales the radii only (the shadow caster's thinner twin; same seed, same path)
+function buildTrunk(sp, rng, lod, rs = 1) {
   const out = { pos: [], nor: [], uv: [], idx: [], tan: [] };
   const radial = lod ? 6 : 12;
   const lean = new THREE.Vector3(rng.float(-0.25, 0.25), 0, rng.float(-0.25, 0.25));
@@ -352,7 +353,7 @@ function buildTrunk(sp, rng, lod) {
     // gentle sinuous wander so the bole is never a straight cylinder
     const wx = Math.sin(t * 4.1 + wob) * 0.05 * t, wz = Math.cos(t * 3.3 + wob) * 0.05 * t;
     const lobe = 0.55 * Math.pow(Math.max(0, 1 - y / 0.95), 2);
-    path.push({ p: new THREE.Vector3(lean.x * t * t * 2 + wx, y, lean.z * t * t * 2 + wz), r: sp.trunkR * (1 - t * 0.78) * flare, lobe, nL, ph });
+    path.push({ p: new THREE.Vector3(lean.x * t * t * 2 + wx, y, lean.z * t * t * 2 + wz), r: sp.trunkR * (1 - t * 0.78) * flare * rs, lobe, nL, ph });
   }
   // roots dip slightly below ground to avoid a floating look
   path[0].p.y = -0.15;
@@ -365,9 +366,9 @@ function buildTrunk(sp, rng, lod) {
     // (ring angle a sits at (cos a, -sin a) in the tube frame of a vertical bole)
     const ca = Math.cos(a), sa = -Math.sin(a);
     tube([
-      { p: new THREE.Vector3(ca * sp.trunkR * 0.7, 0.22, sa * sp.trunkR * 0.7), r: sp.trunkR * 0.36 },
-      { p: new THREE.Vector3(ca * reach * 0.6, 0.0, sa * reach * 0.6), r: sp.trunkR * 0.24 },
-      { p: new THREE.Vector3(ca * reach, -0.12, sa * reach), r: sp.trunkR * 0.1 },
+      { p: new THREE.Vector3(ca * sp.trunkR * 0.7, 0.22, sa * sp.trunkR * 0.7), r: sp.trunkR * 0.36 * rs },
+      { p: new THREE.Vector3(ca * reach * 0.6, 0.0, sa * reach * 0.6), r: sp.trunkR * 0.24 * rs },
+      { p: new THREE.Vector3(ca * reach, -0.12, sa * reach), r: sp.trunkR * 0.1 * rs },
     ], lod ? 4 : 6, out, 0.6);
   }
   if (!lod) {
@@ -529,7 +530,7 @@ function windVertex(isLeaf) {
 		#elif defined( USE_INSTANCING )
 			vec3 wfbInst = instanceMatrix[3].xyz;
 		#else
-			vec3 wfbInst = vec3(0.0);
+			vec3 wfbInst = modelMatrix[3].xyz;
 		#endif
 		float wfbPh = dot(wfbInst.xz, vec2(0.071, 0.113));
 		float wfbH = max(transformed.y - 1.0, 0.0);
@@ -555,14 +556,13 @@ const LEAF_SUN = { dir: { value: new THREE.Vector3(0, 1, 0) }, col: { value: new
 // near and occluding trees fade out (set each frame): xyz the eye, w 1 while a third-person boom
 // follows the player; the sight line ends at the followed point
 const VEG_FADE = { cam: { value: new THREE.Vector4(0, 0, 0, 0) }, tgt: { value: new THREE.Vector3() } };
-// screen-door fade for trunks and crowns (no blending, no extra draw): a trunk or crown within
-// about 3 m of the lens dithers out, gone by 1 m (a street tree beside the camera filled a third
-// of the frame as a wall of bark), and so does whatever stands on the sight line between the eye
-// and the player, up to half a metre short of them
+// crowns: leaf cards within about 3 m of the lens thin out, gone by 1 m, and so do those on the
+// sight line between the eye and the player, up to half a metre short of them. The fade erodes
+// each leaf spray from its own soft edge inward (a screen-door dither read as a raw stipple).
+// Trunks fade whole, from the fade slots (see createVegetation)
 const VEG_FADE_GLSL = /* glsl */ `
 uniform vec4 uVegFadeCam;
 uniform vec3 uVegFadeTgt;
-float vegBayer2(vec2 a) { a = floor(a); return fract(dot(a, vec2(0.5, a.y * 0.75))); }
 float vegKeep() {
 	float k = smoothstep(1.0, 3.0, length(vViewPosition));
 	if (uVegFadeCam.w > 0.5) {
@@ -576,14 +576,11 @@ float vegKeep() {
 	}
 	return k;
 }
-void vegFadeDiscard() {
-	if (vegKeep() < vegBayer2(0.5 * gl_FragCoord.xy) * 0.25 + vegBayer2(gl_FragCoord.xy) + 0.03) discard;
-}
 `;
 function addVegFade(shader) {
   shader.uniforms.uVegFadeCam = VEG_FADE.cam;
   shader.uniforms.uVegFadeTgt = VEG_FADE.tgt;
-  shader.fragmentShader = shader.fragmentShader.replace('void main() {', VEG_FADE_GLSL + 'void main() {\n\tvegFadeDiscard();');
+  shader.fragmentShader = shader.fragmentShader.replace('void main() {', VEG_FADE_GLSL + 'void main() {');
 }
 // bark: where a limb or the bole turns away from the eye (tube silhouettes, limbs passing in front
 // of the bole) the interpolated normal faces away from it, and the bark there was lit near black in
@@ -592,7 +589,6 @@ function addVegFade(shader) {
 // mapped normal itself by the eye vector wherever it faced off, as before, flattened every bark
 // groove and lit backlit trunks as flat, pale cards.)
 const BARK_FRAGMENT = (shader) => {
-  addVegFade(shader);
   shader.uniforms.uBarkSunDir = LEAF_SUN.dir;
   shader.fragmentShader = shader.fragmentShader.replace(
     '#include <normal_fragment_maps>',
@@ -673,7 +669,8 @@ const LEAF_FRAGMENT = (shader) => {
 	vec3 leafFaceN = normalize( cross( dFdx( vViewPosition ), dFdy( vViewPosition ) ) );
 	float leafEdgeOn = abs( dot( leafFaceN, normalize( vViewPosition ) ) );
 	diffuseColor.a *= mix( smoothstep( 0.12, 0.42, leafEdgeOn ), 1.0, smoothstep( 25.0, 60.0, length( vViewPosition ) ) );
-	// (a card right at the lens, a crown the camera stands in, dithers out with the trunks: vegKeep)
+	// a card right at the lens (a crown the camera stands in) or on the sight line to the player
+	diffuseColor.a *= vegKeep();
 	diffuseColor.a = clamp((diffuseColor.a - 0.5) / max(fwidth(diffuseColor.a) * 2.4, 1e-4) + 0.5, 0.0, 1.0);
 	#ifdef ALPHA_TO_COVERAGE
 	if (diffuseColor.a <= 0.01) discard;
@@ -1011,9 +1008,11 @@ export function createVegetation(ctx) {
 
   // ------------------------------------------------------------------ geometry library
   const VARIANTS = 12;
-  // (a cooler grey-brown: city maple, oak and linden bark, not a washed-out tan. Lit the right way
-  // round, trunks in shade went near black at the darker 0x968a82)
-  const barkMat = new THREE.MeshStandardMaterial({ color: 0xb2a69e, roughness: 0.95, metalness: 0 });
+  // grey-brown city bark (maple, oak, linden): the bark photo's own albedo is ~0.1 linear, and the
+  // tint lifts it a little and cools it. (Tinted down to ~0.04, trunks lit the right way round read
+  // as black cut-outs in the sun and crushed black in shade)
+  const barkMat = new THREE.MeshStandardMaterial({ roughness: 0.95, metalness: 0 });
+  barkMat.color.setRGB(1.1, 1.12, 1.3);
   {
     // CC0 Poly Haven bark (loaded directly so nothing uploads before the image exists)
     const loader = new THREE.TextureLoader();
@@ -1031,7 +1030,7 @@ export function createVegetation(ctx) {
     barkMat.normalScale.set(1.7, 1.7);
     // the ARM map's occlusion (red) darkens the fissures in the sky fill too: bark relief in shade
     barkMat.aoMap = barkMat.roughnessMap;
-    barkMat.aoMapIntensity = 0.6;
+    barkMat.aoMapIntensity = 0.45;
   }
   patchWind(barkMat, uniforms, false, BARK_FRAGMENT);
   const leafTex = makeLeafAtlas();
@@ -1060,7 +1059,10 @@ export function createVegetation(ctx) {
       // the coarse trunk (mid-distance LOD and every tree's shadow caster) starts from the same
       // seed, so its lean, wander and buttress lobes are those of the full trunk: with a seed of its
       // own it leaned another way, cut through the visible bole and shadowed it in black seams
-      const entry = { trunk: [buildTrunk(SPECIES[id], vr, 0), buildTrunk(SPECIES[id], new RNG(`${id}-${v}`), 1)], crown: [buildCrown(SPECIES[id], vr, 0), buildCrown(SPECIES[id], new RNG(`${id}-${v}-c`), 1), buildCrown(SPECIES[id], new RNG(`${id}-${v}-f`), 2)] };
+      // the shadow caster is the coarse trunk at 80% radius: at full radius its six-sided, three-
+      // ring bole stood out of the visible trunk (the chord across the root flare, the missed
+      // wander) and shadowed its own sunlit side
+      const entry = { trunk: [buildTrunk(SPECIES[id], vr, 0), buildTrunk(SPECIES[id], new RNG(`${id}-${v}`), 1)], trunkShadow: buildTrunk(SPECIES[id], new RNG(`${id}-${v}`), 1, 0.8), crown: [buildCrown(SPECIES[id], vr, 0), buildCrown(SPECIES[id], new RNG(`${id}-${v}-c`), 1), buildCrown(SPECIES[id], new RNG(`${id}-${v}-f`), 2)] };
       for (const g of entry.trunk) {
         barkVerts += g.attributes.position.count;
         barkIdx += g.index.count;
@@ -1138,7 +1140,7 @@ export function createVegetation(ctx) {
   // far-LOD crown on a plain trunk.
   let pbV = 0, pbI = 0, plV = 0, plI = 0;
   for (const id of SPECIES_IDS) for (const e of lib[id]) {
-    pbV += e.trunk[1].attributes.position.count; pbI += e.trunk[1].index.count;
+    pbV += e.trunkShadow.attributes.position.count; pbI += e.trunkShadow.index.count;
     for (const c of [e.crown[0], e.crown[2]]) { plV += c.attributes.position.count; plI += c.index.count; }
   }
   const barkShadow = new THREE.BatchedMesh(N, pbV, pbI, barkMat);
@@ -1146,7 +1148,7 @@ export function createVegetation(ctx) {
   barkShadow.customDepthMaterial = barkDepth;
   leafShadow.customDepthMaterial = leafDepth;
   const sgid = {};
-  for (const id of SPECIES_IDS) sgid[id] = lib[id].map((e) => ({ trunk: barkShadow.addGeometry(e.trunk[1]), crown: leafShadow.addGeometry(e.crown[2]), crownNear: leafShadow.addGeometry(e.crown[0]) }));
+  for (const id of SPECIES_IDS) sgid[id] = lib[id].map((e) => ({ trunk: barkShadow.addGeometry(e.trunkShadow), crown: leafShadow.addGeometry(e.crown[2]), crownNear: leafShadow.addGeometry(e.crown[0]) }));
   for (const t of trees) {
     const ids = sgid[t.species][t.variant];
     t.sbi = barkShadow.addInstance(ids.trunk);
@@ -1168,6 +1170,91 @@ export function createVegetation(ctx) {
   barkShadow.name = 'trees-bark-shadow';
   leafShadow.name = 'trees-leaves-shadow';
   scene.add(barkShadow, leafShadow);
+
+  // ------------------------------------------------------------------ fading trunks
+  // A trunk within ~3 m of the lens (gone by 1 m) or on the sight line from the third-person camera
+  // to the player is drawn from a fade slot instead of the batch: the same trunk as a plain mesh in
+  // a blended copy of the bark material. It fades smoothly as a whole (the screen-door dither read
+  // as a raw stipple), and writing no depth it stays out of the AO (the dithered depth left a dark
+  // smear on the pavement under it). One draw per fading trunk, only while one fades; its shadow
+  // still comes from the shadow twin
+  const FADE_SLOTS = 3;
+  const fadeSlots = [];
+  const _fc = new THREE.Color();
+  for (let i = 0; i < FADE_SLOTS; i++) {
+    const m = barkMat.clone();
+    patchWind(m, uniforms, false, BARK_FRAGMENT);
+    m.transparent = true;
+    m.depthWrite = false;
+    const mesh = new THREE.Mesh(undefined, m);
+    mesh.matrixAutoUpdate = false;
+    mesh.frustumCulled = false;
+    mesh.visible = false;
+    mesh.receiveShadow = true;
+    mesh.castShadow = false;
+    mesh.name = 'trees-bark-fade';
+    scene.add(mesh);
+    fadeSlots.push({ mesh, tree: null });
+  }
+  const fadeWant = new Map();
+  const updateFade = (cp, fo, boomOn) => {
+    fadeWant.clear();
+    let x0 = cp.x - 4, x1 = cp.x + 4, z0 = cp.z - 4, z1 = cp.z + 4;
+    if (boomOn) {
+      x0 = Math.min(x0, fo.x - 2); x1 = Math.max(x1, fo.x + 2);
+      z0 = Math.min(z0, fo.z - 2); z1 = Math.max(z1, fo.z + 2);
+    }
+    const sx = boomOn ? fo.x - cp.x : 0, sz = boomOn ? fo.z - cp.z : 0;
+    const sl2 = sx * sx + sz * sz, sl = Math.sqrt(sl2);
+    for (let a = Math.floor(x0 / TG); a <= Math.floor(x1 / TG); a++) {
+      for (let b = Math.floor(z0 / TG); b <= Math.floor(z1 / TG); b++) {
+        for (const t of treeGrid.get(a * 100003 + b) || []) {
+          if (t.lod === 3 || t.bi == null) continue;
+          const r = SPECIES[t.species].trunkR * 1.5 * t.scale;
+          const dx = t.x - cp.x, dz = t.z - cp.z;
+          let k = THREE.MathUtils.smoothstep(Math.hypot(dx, dz) - r, 1.0, 3.0);
+          if (boomOn && sl > 0.5) {
+            const u = (dx * sx + dz * sz) / sl2;
+            if (u > 0 && u * sl < sl - 0.5) {
+              const lat = Math.hypot(dx - sx * u, dz - sz * u) - r;
+              k = Math.min(k, THREE.MathUtils.smoothstep(lat, 0.25, 0.8));
+            }
+          }
+          if (k < 0.995) fadeWant.set(t, k);
+        }
+      }
+    }
+    // the most faded first, if more than the slots want fading
+    let list = null;
+    if (fadeWant.size > FADE_SLOTS) {
+      list = [...fadeWant].sort((p, q) => p[1] - q[1]).slice(0, FADE_SLOTS);
+      fadeWant.clear();
+      for (const [t, k] of list) fadeWant.set(t, k);
+    }
+    for (const sl0 of fadeSlots) {
+      if (sl0.tree && !fadeWant.has(sl0.tree)) {
+        barkMesh.setVisibleAt(sl0.tree.bi, sl0.tree.lod !== 3);
+        sl0.tree = null;
+        sl0.mesh.visible = false;
+      }
+    }
+    for (const [t, k] of fadeWant) {
+      let sl0 = fadeSlots.find((q) => q.tree === t);
+      if (!sl0) {
+        sl0 = fadeSlots.find((q) => !q.tree);
+        if (!sl0) continue;
+        sl0.tree = t;
+        sl0.mesh.geometry = lib[t.species][t.variant].trunk[0];
+        barkMesh.getMatrixAt(t.bi, sl0.mesh.matrix);
+        sl0.mesh.matrixWorldNeedsUpdate = true;
+        barkMesh.getColorAt(t.bi, _fc);
+        sl0.mesh.material.color.copy(barkMat.color).multiply(_fc);
+        barkMesh.setVisibleAt(t.bi, false);
+      }
+      sl0.mesh.material.opacity = k;
+      sl0.mesh.visible = k > 0.004;
+    }
+  };
 
   // ------------------------------------------------------------------ contact shadows
   // soft ambient occlusion on the ground: a tight dark ring at the trunk base plus a faint
@@ -1776,6 +1863,7 @@ const LITTER = ['#c8641e', '#c08a2a', '#d9a52a', '#7a4a26', '#a8763a', '#b05a22'
       VEG_FADE.cam.value.set(cp.x, cp.y, cp.z, boom > 0.8 && boom < 12 ? 1 : 0);
       if (VEG_FADE.cam.value.w) VEG_FADE.tgt.value.set(fo.x, (fo.y ?? 0) + 0.6, fo.z);
       if (cp.distanceToSquared(lastLod) > 64) updateLod();
+      updateFade(cp, fo, VEG_FADE.cam.value.w > 0.5);
       const f = ctx.focus || cp;
       if (Math.hypot(f.x - lastCover.x, f.z - lastCover.z) > 12) rebuildCover(f);
     },
