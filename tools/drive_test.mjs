@@ -50,6 +50,13 @@ const CITY = [
   { name: 'city: BU -> MIT via BU Bridge', from: [-1673, 94], to: [-1150, 605] },
   { name: 'city: Allston Cambridge St -> Memorial Dr via River St Bridge', from: [-2500, 822], to: [-1884, 723] },
   { name: 'city: Fenway -> Mission Hill (Longwood Ave)', from: [-1560, -175], to: [-1700, -950] },
+  // phase 2: Harvard, HBS / athletics, Cambridgeport
+  { name: 'city: Harvard Sq -> HBS via Anderson Bridge', from: [-1953, 1630], to: [-2230, 1335] },
+  { name: 'city: HBS -> Harvard Sq via Anderson Bridge', from: [-2232, 1325], to: [-1950, 1636] },
+  { name: 'city: Memorial Dr west -> Harvard Sq', from: [-1768, 1100], to: [-1853, 1680] },
+  { name: 'city: Cambridgeport Mass Ave -> Harvard Sq', from: [-1300, 1150], to: [-1853, 1690] },
+  { name: 'city: Western Ave Bridge -> Central Sq', from: [-1990, 1069], to: [-1300, 1095] },
+  { name: 'city: Central Sq -> Western Ave Bridge (Allston)', from: [-1320, 1103], to: [-2250, 1137] },
 ];
 
 // ------------------------------------------------------------------------------------------------
