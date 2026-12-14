@@ -178,13 +178,88 @@ function makeLeafAtlas() {
     }
     g.restore();
   }
-  const tex = new THREE.CanvasTexture(cv);
+  // (uploaded from the pixels, not the canvas: the canvas keeps no colour under zero alpha, and
+  // bilinear and mip filtering at each leaf's cut-out edge blended in that black, so every leaf and
+  // every spray had a dark outline)
+  const px = bleedRGBA(g.getImageData(0, 0, cv.width, cv.height).data, cv.width, cv.height);
+  const tex = new THREE.DataTexture(px, cv.width, cv.height, THREE.RGBAFormat, THREE.UnsignedByteType);
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.anisotropy = 4;
   tex.generateMipmaps = true;
+  tex.magFilter = THREE.LinearFilter;
   tex.minFilter = THREE.LinearMipmapLinearFilter;
+  tex.wrapS = tex.wrapT = THREE.ClampToEdgeWrapping;
   tex.name = 'wfb-leaf-atlas';
+  tex.needsUpdate = true;
   return tex;
+}
+
+// Push-pull fill: every texel with less than full alpha takes, under its own alpha, the colour of
+// the coverage around it (premultiplied 2x2 pyramid down, then each level's empty share filled from
+// the coarser level). Alpha is kept as drawn. Rows come out bottom-up (texture v up), as the
+// canvas upload flipped them.
+function bleedRGBA(src, W, H) {
+  const lv = [];
+  let w = W, h = H;
+  let c = new Float32Array(W * H * 4);
+  for (let i = 0; i < W * H; i++) {
+    const a = src[i * 4 + 3] / 255;
+    c[i * 4] = src[i * 4] * a;
+    c[i * 4 + 1] = src[i * 4 + 1] * a;
+    c[i * 4 + 2] = src[i * 4 + 2] * a;
+    c[i * 4 + 3] = a;
+  }
+  lv.push({ w, h, c });
+  while (w > 1 || h > 1) {
+    const nw = Math.max(1, w >> 1), nh = Math.max(1, h >> 1);
+    const n = new Float32Array(nw * nh * 4);
+    for (let y = 0; y < nh; y++) {
+      for (let x = 0; x < nw; x++) {
+        const o = (y * nw + x) * 4;
+        for (let dy = 0; dy < 2; dy++) {
+          for (let dx = 0; dx < 2; dx++) {
+            const q = (Math.min(h - 1, y * 2 + dy) * w + Math.min(w - 1, x * 2 + dx)) * 4;
+            n[o] += c[q] * 0.25;
+            n[o + 1] += c[q + 1] * 0.25;
+            n[o + 2] += c[q + 2] * 0.25;
+            n[o + 3] += c[q + 3] * 0.25;
+          }
+        }
+      }
+    }
+    w = nw;
+    h = nh;
+    c = n;
+    lv.push({ w, h, c });
+  }
+  for (let l = lv.length - 2; l >= 0; l--) {
+    const L = lv[l], P = lv[l + 1];
+    for (let y = 0; y < L.h; y++) {
+      for (let x = 0; x < L.w; x++) {
+        const o = (y * L.w + x) * 4;
+        const k = 1 - L.c[o + 3];
+        if (k <= 0) continue;
+        const q = (Math.min(P.h - 1, y >> 1) * P.w + Math.min(P.w - 1, x >> 1)) * 4;
+        L.c[o] += P.c[q] * k;
+        L.c[o + 1] += P.c[q + 1] * k;
+        L.c[o + 2] += P.c[q + 2] * k;
+        L.c[o + 3] += P.c[q + 3] * k;
+      }
+    }
+  }
+  const out = new Uint8Array(W * H * 4);
+  const c0 = lv[0].c;
+  for (let y = 0; y < H; y++) {
+    for (let x = 0; x < W; x++) {
+      const i = (y * W + x) * 4, o = ((H - 1 - y) * W + x) * 4;
+      const a = Math.max(c0[i + 3], 1e-6);
+      out[o] = Math.min(255, Math.round(c0[i] / a));
+      out[o + 1] = Math.min(255, Math.round(c0[i + 1] / a));
+      out[o + 2] = Math.min(255, Math.round(c0[i + 2] / a));
+      out[o + 3] = src[i + 3];
+    }
+  }
+  return out;
 }
 
 // single leaf / grass / flower atlas for ground cover (256 x 64 strip: leaf, grass, mum, hedge)
@@ -471,7 +546,9 @@ function buildCrown(sp, rng, lod) {
         if (d.dot(gap) > 0.82 && rng.next() < 0.85) { i--; guard++; if (guard < n * 3) continue; }
       }
       if (sp.shape === 'vase' && d.y < -0.2) d.y *= 0.5;
-      const shell = 0.62 + 0.38 * Math.sqrt(rng.next());
+      // (all on the outer shell, a sparse crown read as a hollow ring of leaves around open sky:
+      // about a fifth of the clusters fill the core)
+      const shell = sp.shape !== 'willow' && rng.next() < 0.2 ? rng.float(0.22, 0.62) : 0.62 + 0.38 * Math.sqrt(rng.next());
       let rx = sp.rx, ry = sp.ry;
       if (sp.shape === 'vase') rx *= 0.7 + 0.45 * (d.y * 0.5 + 0.5);
       p = new THREE.Vector3(d.x * rx * shell, d.y * ry * shell, d.z * rx * shell).add(center);
@@ -662,7 +739,8 @@ const LEAF_FRAGMENT = (shader) => {
 	diffuseColor.a *= 1.0 + leafMip * 0.22;
 	// the rim of each leaf spray darker (leaves overlapping at its edge, the crown's depth showing
 	// between sprays): near crowns read as clustered foliage, not one flat lit cut-out
-	diffuseColor.rgb *= mix(1.0, mix(0.6, 1.0, smoothstep(0.5, 0.95, diffuseColor.a)), 1.0 - smoothstep(30.0, 80.0, length(vViewPosition)));
+	// (at 0.6 each leaf's own cut-out edge read as a dark outline)
+	diffuseColor.rgb *= mix(1.0, mix(0.8, 1.0, smoothstep(0.5, 0.95, diffuseColor.a)), 1.0 - smoothstep(30.0, 80.0, length(vViewPosition)));
 	#endif
 	// a near card seen edge-on squeezes its twig spray into thin radiating spikes (against the sky
 	// a crossed pair read as a floating spiky starburst): near cards fade out toward grazing
