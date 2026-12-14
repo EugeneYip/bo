@@ -40,7 +40,7 @@ export function edgeProps(road, types) {
     oneway: !!road.oneway,
     // right in / right out where it meets a road with a median: no left turns across that median, no crosswalk over it
     rightInOut: !!road.rightInOut,
-    bridge: isBridge ? { deck: road.bridge.deck ?? 6, structure: road.bridge.structure || null, mainSpan: road.bridge.mainSpan || null } : null,
+    bridge: isBridge ? { deck: road.bridge.deck ?? 6, structure: road.bridge.structure || null, mainSpan: road.bridge.mainSpan || null, arches: road.bridge.arches || 0 } : null,
     // footbridge: walkers only (a 'lane' road: no traffic spawns there and it joins no street)
     foot: !!road.foot,
     // a back street with no lots of its own (the backs of the next street's lots face it)
