@@ -25,7 +25,21 @@ export function contactY(L, s) {
   return L.rail(s) + h;
 }
 
-/** Support stations on the street section (centre poles), avoiding crossover / crossings / shelters. */
+/** Signed curvature of the line centre at s (1/m; > 0: turning toward +lat). */
+export function curvatureAt(L, s) {
+  const a = L.P(s - 2.5, 0, {}), b = L.P(s + 2.5, 0, {});
+  return (a.tx * b.tz - a.tz * b.tx) / 5;
+}
+// longest span whose straight contact wire stays within ~0.2 m of the track centre either side of
+// its pulled-off registrations (sagitta span^2 / 8R <= 0.4 m), never under 8 m
+const spanFor = (L, s, end) => {
+  let k = 0;
+  for (let q = s; q <= Math.min(end, s + SPAN); q += 2) k = Math.max(k, Math.abs(curvatureAt(L, q)));
+  return k > 1e-4 ? Math.max(8, Math.min(SPAN, Math.sqrt(3.2 / k))) : SPAN;
+};
+
+/** Support stations on the street section (centre poles), avoiding crossover / crossings / shelters;
+ * closer together on curves. */
 export function poleStations(L) {
   const bad = [];
   if (L.xover) bad.push([L.xover.s0 - 2.5, L.xover.s1 + 2.5]);
@@ -45,7 +59,7 @@ export function poleStations(L) {
   while (isBad(s)) s = isBad(s)[1] + 0.5;
   out.push(s);
   for (let guard = 0; guard < 200 && s < end - 1; guard++) {
-    let n = Math.min(end, s + SPAN);
+    let n = Math.min(end, s + spanFor(L, s, end));
     const z = isBad(n);
     if (z) {
       n = z[0] - 0.5;
@@ -112,8 +126,20 @@ export function buildCatenary(ctx, L, M, B) {
   const rng = new RNG(`ocs-${L.id}`);
   const stations = [...tunnel.map((s) => ({ s, kind: 'tunnel' })), ...ramp.map((s) => ({ s, kind: 'ramp' })), ...surf.map((s) => ({ s, kind: 'pole' }))];
   stations.forEach((st, i) => {
+    // on a curve the wire runs in straight chords between registrations, so each one is pulled off
+    // to the outside of the curve by half the chord's sagitta (the chord then crosses the track
+    // centre and bows inside it by as much: the wire stays over the pantograph); on the straight,
+    // the usual alternating stagger
+    let pull = 0;
+    if (st.kind === 'pole') {
+      const k = curvatureAt(L, st.s);
+      const nb = [stations[i - 1], stations[i + 1]].filter((q) => q && q.kind === 'pole').map((q) => Math.abs(q.s - st.s));
+      const span = nb.length ? Math.max(...nb) : SPAN;
+      const sag = (span * span * Math.abs(k)) / 8;
+      if (sag > 0.06) pull = -Math.sign(k) * Math.min(0.3, sag / 2);
+    }
     for (const tr of ['A', 'B']) {
-      const stg = (i % 2 ? 1 : -1) * STAGGER * (tr === 'A' ? 1 : -1);
+      const stg = pull ? pull : (i % 2 ? 1 : -1) * STAGGER * (tr === 'A' ? 1 : -1);
       const lat = trackLat(tr, st.s) + stg;
       regs[tr].push({ s: st.s, lat, y: contactY(L, st.s), kind: st.kind, tr, sys: SYS_H + rng.float(-0.07, 0.07), stay: 0.62 + rng.float(-0.07, 0.09), over: 0.35 + rng.float(-0.06, 0.1), reach: 0.55 + rng.float(-0.07, 0.07) });
     }
@@ -256,6 +282,19 @@ export function buildCatenary(ctx, L, M, B) {
     }
     return spanU.get(key);
   };
+  // lateral position of the contact wire along a span: the straight chord between the two
+  // registrations where it stays over the track (within 0.4 m of the centre); across a long span on
+  // a curve (a junction box, where no pole may stand) it keeps to the track instead
+  const chordLats = (tr, a, b, us) => {
+    const A = at(a.s, a.lat, 0), Bp = at(b.s, b.lat, 0);
+    const out = us.map((u) => {
+      const s = a.s + (b.s - a.s) * u, f = L.P(s, 0, {});
+      const x = A[0] + (Bp[0] - A[0]) * u, z = A[2] + (Bp[2] - A[2]) * u;
+      return -(x - f.x) * f.tz + (z - f.z) * f.tx;
+    });
+    const dev = Math.max(...out.map((l, j) => Math.abs(l - trackLat(tr, a.s + (b.s - a.s) * us[j]))));
+    return dev <= 0.4 ? out : us.map((u) => a.lat + (b.lat - a.lat) * u);
+  };
   for (const tr of ['A', 'B']) {
     const R = regs[tr];
     // contact wire: straight between registrations (from the tunnel end to the last pole)
@@ -264,9 +303,10 @@ export function buildCatenary(ctx, L, M, B) {
       const p = R[k - 1];
       if (p && p.kind === 'pole' && r.kind === 'pole') {
         const span = r.s - p.s, us = spanStations(tr, p, r);
+        const ch = chordLats(tr, p, r, us);
         for (let j = 1; j < us.length - 1; j++) {
           const u = us[j], s = p.s + span * u;
-          pts.push(at(s, p.lat + (r.lat - p.lat) * u, p.y + (r.y - p.y) * u - PRESAG * span * 4 * u * (1 - u)));
+          pts.push(at(s, ch[j], p.y + (r.y - p.y) * u - PRESAG * span * 4 * u * (1 - u)));
         }
       }
       pts.push(at(r.s, r.lat, r.y));
@@ -278,6 +318,7 @@ export function buildCatenary(ctx, L, M, B) {
       const a = surfR[k], b = surfR[k + 1];
       const span = b.s - a.s;
       const us = spanStations(tr, a, b), n = us.length - 1;
+      const chL = chordLats(tr, a, b, us);
       const mPts = [];
       for (let j = 0; j <= n; j++) {
         const u = us[j], s = a.s + span * u;
@@ -287,7 +328,7 @@ export function buildCatenary(ctx, L, M, B) {
         const yM = yC + sysU - (sysU - 0.32) * 4 * u * (1 - u);
         mPts.push(at(s, latM, yM));
         if (j > 0 && j < n) {
-          const latC = a.lat + (b.lat - a.lat) * u;
+          const latC = chL[j];
           const yW = yC - PRESAG * span * 4 * u * (1 - u);
           wire(at(s, latM, yM), at(s, latC, yW + 0.01), R_DROP);
         }
