@@ -1,15 +1,16 @@
-import { offsetPolylineMiter, cumLengths } from './geom.js';
+import { offsetPolylineMiter, cumLengths, samplePolyline } from './geom.js';
 import { deckHeight, onStreet } from './roads.js';
 import { addWall, addRows, sliceE, CURB } from './roadsMesh.js';
 import { TILE } from './roadsConst.js';
-import { BED_Y } from './ground.js';
+import { BED_Y, WATER_Y } from './ground.js';
+import { RNG } from '../core/rng.js';
 
 // Bridge decks: raised sidewalks, curbs, parapets with fascia, soffit, piers, plus a collision
 // trimesh (deck + walkways + parapets) and lamp slots along the walkways.
 
 const PARAPET_W = 0.42, PARAPET_H = 0.5, RAIL_H = 1.1, DECK_T = 1.3;
 
-export function buildBridges(g, bat) {
+export function buildBridges(g, bat, { isWater = null } = {}) {
   const col = { pos: [], idx: [] };
   const lamps = [];
   const decks = [];
@@ -53,6 +54,9 @@ export function buildBridges(g, bat) {
       }
     }
     const landmarkStructure = e.bridge.structure === 'landmark';
+    // masonry arch bridge (bridge.arches: count): brick spandrels on arches over the river, stone
+    // voussoirs and trim, a balustrade instead of the concrete parapet and steel railing
+    const arch = !landmarkStructure && e.bridge.arches && isWater ? archPlan(e, s0, s1, isWater, e.bridge.arches) : null;
     const conc = bat.get('concrete', mid.x, mid.z);
     const curbB = bat.get('curb', mid.x, mid.z);
     const bc = bat.get('bridgeConcrete', mid.x, mid.z);
@@ -82,19 +86,22 @@ export function buildBridges(g, bat) {
         curb.map((p, i) => ({ x: p.x, y: topY[i], z: p.z, u: cc[i] / TILE.concrete, v: 0 })),
         walkOut.map((p, i) => ({ x: p.x, y: topY[i], z: p.z, u: cc[i] / TILE.concrete, v: sw / TILE.concrete })),
       ]);
-      // parapet: inner face, top, outer fascia down to the soffit
       const parTop = ys.map((y) => y + CURB + PARAPET_H);
-      addWall(bc, walkOut, parTop, topY, -side, 0.5, 0.5);
-      addRows(bc, [
-        walkOut.map((p, i) => ({ x: p.x, y: parTop[i], z: p.z, u: cc[i] / 2, v: 0 })),
-        parOut.map((p, i) => ({ x: p.x, y: parTop[i], z: p.z, u: cc[i] / 2, v: 0.2 })),
-      ]);
-      addWall(bc, parOut, parTop, ys.map((y) => y - DECK_T), side, 0.5, 0.5);
+      if (arch) archSide(bat, e, arch, c, cc, ys, side, hw + sw, mid);
+      // parapet: inner face, top, outer fascia down to the soffit
+      if (!arch) addWall(bc, walkOut, parTop, topY, -side, 0.5, 0.5);
+      if (!arch) {
+        addRows(bc, [
+          walkOut.map((p, i) => ({ x: p.x, y: parTop[i], z: p.z, u: cc[i] / 2, v: 0 })),
+          parOut.map((p, i) => ({ x: p.x, y: parTop[i], z: p.z, u: cc[i] / 2, v: 0.2 })),
+        ]);
+        addWall(bc, parOut, parTop, ys.map((y) => y - DECK_T), side, 0.5, 0.5);
+      }
       // steel railing on the parapet: posts + top and mid rails
       const st = bat.get('steel', mid.x, mid.z);
       const railLine = off(side * (hw + sw + PARAPET_W / 2));
-      for (const [h, th] of [[RAIL_H, 0.09], [PARAPET_H + 0.32, 0.05]]) bar(st, railLine, ys.map((y) => y + CURB + h), th, 0.07);
-      for (let s = 1; s < cc[cc.length - 1]; s += 2.4) {
+      if (!arch) for (const [h, th] of [[RAIL_H, 0.09], [PARAPET_H + 0.32, 0.05]]) bar(st, railLine, ys.map((y) => y + CURB + h), th, 0.07);
+      for (let s = 1; !arch && s < cc[cc.length - 1]; s += 2.4) {
         let k = 1;
         while (k < cc.length - 1 && cc[k] < s) k++;
         const t = (s - cc[k - 1]) / (cc[k] - cc[k - 1] || 1);
@@ -123,6 +130,10 @@ export function buildBridges(g, bat) {
       }
     }
     if (landmarkStructure) continue;
+    if (arch) {
+      archBarrel(bat, e, arch, c, cc, ys, outerL, outerR, mid);
+      continue;
+    }
     // soffit (facing down)
     const SL = off(-outerL), SR = off(outerR);
     const base = bc.pos.length / 3;
@@ -178,6 +189,224 @@ export function buildBridges(g, bat) {
     }
   }
   return { collider: { pos: new Float32Array(col.pos), idx: new Uint32Array(col.idx) }, lamps, decks };
+}
+
+// ---------------------------------------------------------------------------------------------
+// masonry arch bridges
+
+const SPRING_Y = WATER_Y + 0.25; // arch springing, just clear of the water
+const PIER_W = 2.4, VOUSSOIR_D = 0.72, PLINTH_H = 0.24, BAL_TOP = 0.95;
+
+/**
+ * Arches over the water: the river reach along the deck (edge parameter s) is split into `n` equal
+ * spans with piers between them. -> { arches: [{ a, b, crown }], bottomAt(s, ysAt) } or null
+ */
+function archPlan(e, s0, s1, isWater, n) {
+  let w0 = null, w1 = null;
+  for (let s = s0; s <= s1; s += 0.5) {
+    const p = samplePolyline(e.pts, s);
+    if (isWater(p.x, p.z)) {
+      if (w0 === null) w0 = s;
+      w1 = s;
+    }
+  }
+  if (w0 === null || w1 - w0 < n * 7) return null;
+  const a0 = w0 - 0.6, W = w1 - w0 + 1.2;
+  const span = (W - (n - 1) * PIER_W) / n;
+  const arches = [];
+  for (let k = 0; k < n; k++) {
+    const a = a0 + k * (span + PIER_W), b = a + span;
+    arches.push({ a, b, crown: deckHeight(e, (a + b) / 2) - 0.95 });
+  }
+  return { arches, s0 };
+}
+
+/** Intrados height at edge parameter s (BED_Y under a pier or abutment); deck: deck height there. */
+function archBottom(plan, s, deck) {
+  for (const A of plan.arches) {
+    if (s < A.a - 1e-4 || s > A.b + 1e-4) continue;
+    const t = (s - A.a) / (A.b - A.a);
+    const y = SPRING_Y + (A.crown - SPRING_Y) * Math.sqrt(Math.max(0, 1 - (2 * t - 1) ** 2));
+    return Math.min(y, deck - 0.55);
+  }
+  return BED_Y;
+}
+
+/** Dense samples along the deck (relative distance r from the slice start), arch ends doubled. */
+function archSamples(plan, total) {
+  const cuts = [];
+  for (const A of plan.arches) cuts.push({ r: A.a - plan.s0, into: true }, { r: A.b - plan.s0, into: false });
+  const out = [];
+  let ci = 0;
+  for (let r = 0; r <= total + 1e-6; r += 0.5) {
+    while (ci < cuts.length && cuts[ci].r <= r + 1e-6) {
+      const q = cuts[ci++];
+      if (q.r <= 0 || q.r >= total) continue;
+      // the pier side first, then the arch side (or the reverse leaving the arch)
+      out.push({ r: q.r, pier: q.into }, { r: q.r, pier: !q.into });
+    }
+    if (!cuts.some((q) => Math.abs(q.r - r) < 1e-3)) out.push({ r });
+  }
+  return out;
+}
+
+/** Point at relative distance r along the slice c (cum lengths cc), its tangent, deck height. */
+function alongDeck(c, cc, ys, r) {
+  let k = 1;
+  while (k < cc.length - 1 && cc[k] < r) k++;
+  const t = Math.max(0, Math.min(1, (r - cc[k - 1]) / (cc[k] - cc[k - 1] || 1)));
+  const a = c[k - 1], b = c[k];
+  const dx = b.x - a.x, dz = b.z - a.z, l = Math.hypot(dx, dz) || 1;
+  return { x: a.x + dx * t, z: a.z + dz * t, tx: dx / l, tz: dz / l, nx: -dz / l, nz: dx / l, y: ys[k - 1] + (ys[k] - ys[k - 1]) * t };
+}
+
+/** One flat quad with a given outward normal hint (winding chosen to face it). */
+function quad4(b, P, hint, uv, col) {
+  const v0 = b.pos.length / 3;
+  const ux = P[1].x - P[0].x, uy = P[1].y - P[0].y, uz = P[1].z - P[0].z;
+  const wx = P[2].x - P[0].x, wy = P[2].y - P[0].y, wz = P[2].z - P[0].z;
+  let nx = uy * wz - uz * wy, ny = uz * wx - ux * wz, nz = ux * wy - uy * wx;
+  const l = Math.hypot(nx, ny, nz) || 1;
+  const flip = nx * hint.x + ny * hint.y + nz * hint.z < 0;
+  nx = (nx / l) * (flip ? -1 : 1);
+  ny = (ny / l) * (flip ? -1 : 1);
+  nz = (nz / l) * (flip ? -1 : 1);
+  for (let k = 0; k < 4; k++) {
+    b.pos.push(P[k].x, P[k].y, P[k].z);
+    b.nor.push(nx, ny, nz);
+    b.uv.push(uv[k][0], uv[k][1]);
+    if (b.col) b.col.push(...(col || [1, 1, 1, 1]));
+  }
+  if (flip) b.idx.push(v0, v0 + 2, v0 + 1, v0, v0 + 3, v0 + 2);
+  else b.idx.push(v0, v0 + 1, v0 + 2, v0, v0 + 2, v0 + 3);
+}
+
+/** Spandrel face, voussoirs, string course, cutwaters and balustrade on one side of an arch bridge. */
+function archSide(bat, e, plan, c, cc, ys, side, walkO, mid) {
+  const total = cc[cc.length - 1];
+  const rng = new RNG(`arch-${e.id}-${side}`);
+  const wb = bat.get('campusWall', mid.x, mid.z), st = bat.get('bridgeConcrete', mid.x, mid.z), vb = bat.get('curb', mid.x, mid.z);
+  const faceO = walkO + PARAPET_W;
+  const S = archSamples(plan, total).map((q) => {
+    const f = alongDeck(c, cc, ys, q.r);
+    return { ...f, r: q.r, bot: q.pier === true ? BED_Y : archBottom(plan, plan.s0 + q.r, f.y) };
+  });
+  const at = (f, o) => ({ x: f.x + f.nx * side * o, z: f.z + f.nz * side * o });
+  // brick spandrel and abutment face, from the intrados (or the river bed) up to the plinth top
+  const face = S.map((f) => at(f, faceO));
+  addWall(wb, face, S.map((f) => f.y + CURB + PLINTH_H), S.map((f) => f.bot), side, 1 / TILE.brick, 1 / TILE.brick);
+  // plinth under the balustrade: brick inner face, stone top
+  const inner = S.map((f) => at(f, walkO));
+  addWall(wb, inner, S.map((f) => f.y + CURB + PLINTH_H), S.map((f) => f.y + CURB), -side, 1 / TILE.brick, 1 / TILE.brick);
+  addRows(st, [
+    inner.map((p, i) => ({ x: p.x, y: S[i].y + CURB + PLINTH_H, z: p.z, u: S[i].r / 2, v: 0 })),
+    S.map((f, i) => ({ ...at(f, faceO + 0.04), y: S[i].y + CURB + PLINTH_H, u: S[i].r / 2, v: 0.25 })),
+  ]);
+  // stone string course at deck level, proud of the brick
+  const sc0 = S.map((f) => at(f, faceO + 0.13));
+  addWall(st, sc0, S.map((f) => f.y + 0.12), S.map((f) => f.y - 0.3), side, 0.5, 0.5);
+  addRows(st, [S.map((f, i) => ({ ...face[i], y: f.y + 0.12, u: f.r / 2, v: 0 })), S.map((f, i) => ({ ...sc0[i], y: f.y + 0.12, u: f.r / 2, v: 0.13 }))]);
+  // voussoirs round every arch (stone, each its own tone, mortar gaps), a deeper keystone
+  const P3 = (r, y, o) => {
+    const f = alongDeck(c, cc, ys, r);
+    return { ...at(f, o), y };
+  };
+  const outN = { x: 0, y: 0, z: 0 };
+  for (const A of plan.arches) {
+    const ha = (A.b - A.a) / 2, rise = A.crown - SPRING_Y, m = (A.a + A.b) / 2 - plan.s0;
+    const arcLen = Math.PI * Math.sqrt((ha * ha + rise * rise) / 2);
+    const nV = Math.max(9, Math.round(arcLen / 0.55) | 1);
+    for (let k = 0; k < nV; k++) {
+      const key = k === (nV - 1) / 2;
+      const gap = 0.022 / Math.max(ha, rise);
+      const t0 = Math.PI * (1 - k / nV) - gap, t1 = Math.PI * (1 - (k + 1) / nV) + gap;
+      const pt = (t, d) => {
+        const cx = Math.cos(t), sy = Math.sin(t);
+        let nx = cx / ha, ny = sy / Math.max(rise, 0.1);
+        const nl = Math.hypot(nx, ny) || 1;
+        nx /= nl;
+        ny /= nl;
+        const r = m + ha * cx + nx * d, y = SPRING_Y + rise * sy + ny * d;
+        const f = alongDeck(c, cc, ys, r);
+        return { r, y: Math.min(y, f.y - 0.32) };
+      };
+      const dep = key ? VOUSSOIR_D + 0.32 : VOUSSOIR_D * rng.float(0.92, 1.08);
+      const i0 = pt(t0, 0), i1 = pt(t1, 0), o1 = pt(t1, dep), o0 = pt(t0, dep);
+      if (i0.y >= o0.y - 0.05 || i1.y >= o1.y - 0.05) continue;
+      const k2 = rng.float(0.84, 1.04);
+      const P = [P3(i0.r, i0.y, faceO + 0.05), P3(i1.r, i1.y, faceO + 0.05), P3(o1.r, o1.y, faceO + 0.05), P3(o0.r, o0.y, faceO + 0.05)];
+      const f = alongDeck(c, cc, ys, (i0.r + i1.r) / 2);
+      outN.x = f.nx * side;
+      outN.z = f.nz * side;
+      quad4(vb, P, outN, [[i0.r / 2.2, 0], [i1.r / 2.2, 0], [o1.r / 2.2, dep / 2.2], [o0.r / 2.2, dep / 2.2]], [k2, k2, k2 * 0.97, 1]);
+    }
+  }
+  // cutwaters: pointed stone noses on the piers, up to just over the springing, with a sloped cap
+  for (let k = 0; k + 1 < plan.arches.length; k++) {
+    const r = (plan.arches[k].b + plan.arches[k + 1].a) / 2 - plan.s0;
+    const f = alongDeck(c, cc, ys, r);
+    const base = (u) => ({ x: f.x + f.tx * u + f.nx * side * faceO, z: f.z + f.tz * u + f.nz * side * faceO });
+    const L = base(-PIER_W / 2), R = base(PIER_W / 2), T = { x: f.x + f.nx * side * (faceO + 1.5), z: f.z + f.nz * side * (faceO + 1.5) };
+    const top = SPRING_Y + 0.9;
+    for (const [a, b] of [[L, T], [T, R]]) {
+      const along = (f.tx * (a.x + b.x - 2 * T.x) + f.tz * (a.z + b.z - 2 * T.z)) / 2;
+      // outward: away from the pier axis (the side of the nose this face is on) and away from the face
+      const hint = { x: f.tx * Math.sign(along) * 0.5 + f.nx * side, y: 0, z: f.tz * Math.sign(along) * 0.5 + f.nz * side };
+      quad4(st, [{ ...a, y: BED_Y }, { ...b, y: BED_Y }, { ...b, y: top }, { ...a, y: top }], hint, [[0, BED_Y / 2], [0.8, BED_Y / 2], [0.8, top / 2], [0, top / 2]]);
+      // sloped cap: from the face (higher) out to the nose
+      const apex = { x: f.x + f.nx * side * (faceO + 0.1), z: f.z + f.nz * side * (faceO + 0.1), y: top + 0.75 };
+      quad4(st, [{ ...a, y: top }, { ...b, y: top }, apex, apex], { x: hint.x, y: 1, z: hint.z }, [[0, 0], [0.8, 0], [0.4, 0.4], [0.4, 0.4]]);
+    }
+  }
+  // balustrade: brick posts with stone caps every ~4 m, stone balusters and a handrail between them
+  const railL = S.map((f) => at(f, walkO + PARAPET_W / 2));
+  bar(st, railL, S.map((f) => f.y + CURB + BAL_TOP + 0.1), 0.12, PARAPET_W - 0.04);
+  const nPost = Math.max(2, Math.round(total / 4.2));
+  const posts = [];
+  for (let k = 0; k <= nPost; k++) posts.push(Math.min(total - 0.3, Math.max(0.3, (total * k) / nPost)));
+  for (const r of posts) {
+    const f = alongDeck(c, cc, ys, r);
+    const p = at(f, walkO + PARAPET_W / 2);
+    const y0 = f.y + CURB + PLINTH_H;
+    box(wb, p.x, p.z, f.tx, f.tz, f.nx, f.nz, 0.55, PARAPET_W + 0.08, y0, y0 + BAL_TOP + 0.12);
+    box(st, p.x, p.z, f.tx, f.tz, f.nx, f.nz, 0.66, PARAPET_W + 0.18, y0 + BAL_TOP + 0.12, y0 + BAL_TOP + 0.22);
+  }
+  for (let k = 0; k + 1 < posts.length; k++) {
+    const a = posts[k] + 0.45, b = posts[k + 1] - 0.45;
+    const n = Math.max(1, Math.round((b - a) / 0.3));
+    for (let j = 0; j <= n; j++) {
+      const f = alongDeck(c, cc, ys, a + ((b - a) * j) / n);
+      const p = at(f, walkO + PARAPET_W / 2);
+      const y0 = f.y + CURB + PLINTH_H;
+      box(st, p.x, p.z, f.tx, f.tz, f.nx, f.nz, 0.13, 0.13, y0, y0 + BAL_TOP - PLINTH_H + 0.02);
+    }
+  }
+}
+
+/** Arch barrels (brick intrados between the two faces) and the pier faces between the arches. */
+function archBarrel(bat, e, plan, c, cc, ys, outerL, outerR, mid) {
+  const wb = bat.get('campusWall', mid.x, mid.z);
+  const total = cc[cc.length - 1];
+  const S = archSamples(plan, total).map((q) => {
+    const f = alongDeck(c, cc, ys, q.r);
+    return { ...f, r: q.r, bot: q.pier === true ? BED_Y : archBottom(plan, plan.s0 + q.r, f.y) };
+  });
+  const tb = 1 / TILE.brick;
+  for (let i = 1; i < S.length; i++) {
+    const p = S[i - 1], q = S[i];
+    if (p.bot <= BED_Y + 1e-3 && q.bot <= BED_Y + 1e-3) continue;
+    const L = (f) => ({ x: f.x - f.nx * outerL, z: f.z - f.nz * outerL });
+    const R = (f) => ({ x: f.x + f.nx * outerR, z: f.z + f.nz * outerR });
+    const P = [{ ...L(p), y: p.bot }, { ...R(p), y: p.bot }, { ...R(q), y: q.bot }, { ...L(q), y: q.bot }];
+    let hint;
+    if (Math.abs(q.r - p.r) < 1e-4) {
+      // a pier face: it looks into the arch it bounds
+      const into = q.bot > p.bot ? 1 : -1;
+      hint = { x: p.tx * into, y: 0, z: p.tz * into };
+    } else hint = { x: 0, y: -1, z: 0 };
+    const w = outerL + outerR;
+    quad4(wb, P, hint, [[p.r * tb, p.bot * tb], [p.r * tb, (p.bot + w) * tb], [q.r * tb, (q.bot + w) * tb], [q.r * tb, q.bot * tb]]);
+  }
 }
 
 /** Thin rail bar along pts with top heights ys: two side faces + top. */

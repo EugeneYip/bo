@@ -10,7 +10,7 @@ export const F_BRIDGE = 8, F_LOT = 16;
 export const ROAD_MATS = new Set(['asphalt', 'cobble']);
 /** Surface material codes (bits 5-7) for footstep / tire audio. */
 export const SURFACES = ['grass', 'asphalt', 'brick', 'cobble', 'granite', 'grass', 'wood', 'water'];
-export const MAT_OF = { asphalt: 1, cobble: 3, ballast: 3, brick: 2, plaza: 2, concrete: 4, yard: 4, curb: 4, path: 1, grass: 5, parking: 1, grassLow: 5, plazaLow: 2, parkingLow: 1 };
+export const MAT_OF = { asphalt: 1, cobble: 3, ballast: 3, brick: 2, pave: 2, plaza: 2, concrete: 4, yard: 4, curb: 4, path: 1, grass: 5, parking: 1, grassLow: 5, plazaLow: 2, parkingLow: 1 };
 const LOW_MATS = new Set(['grassLow', 'plazaLow', 'parkingLow']);
 export const RAISED_MATS = new Set(['brick', 'concrete', 'grass', 'yard', 'plaza', 'parking', 'path', 'curb']);
 /** Bucket key of the building-apron slabs (ground.js): drawn with the yard material and not collided
@@ -18,7 +18,9 @@ export const RAISED_MATS = new Set(['brick', 'concrete', 'grass', 'yard', 'plaza
 export const APRON_KEY = 'yard:apron';
 /** The same apron as lawn: front and back yards of the low-rise residential districts (ground.js). */
 export const LAWN_APRON_KEY = 'grass:apron';
-export const isApron = (matKey) => matKey === APRON_KEY || matKey === LAWN_APRON_KEY;
+/** The same apron in campus paving (BU). */
+export const PAVE_APRON_KEY = 'pave:apron';
+export const isApron = (matKey) => matKey === APRON_KEY || matKey === LAWN_APRON_KEY || matKey === PAVE_APRON_KEY;
 
 /** 0.5 m classification raster over the street network (water tested analytically outside). */
 export function buildRaster(g, bat, lots, sites = []) {
@@ -111,7 +113,7 @@ export function buildRaster(g, bat, lots, sites = []) {
   for (const q of sites) for (let k = 1; k + 1 < q.length; k++) scanTri(q[0].x, q[0].z, q[k].x, q[k].z, q[k + 1].x, q[k + 1].z, spanFreeCells);
   // building aprons (paving or yard lawn between the property line and set-back facades, gaps between
   // buildings): walk height and their surface, but only in cells no street, walk or park surface claimed
-  pass((mk) => mk === 'yard' || mk === 'grass', (mk, y) => (y > 0.08 && y < 0.4 ? { v: C_RAISED | (MAT_OF[mk] << 5), or: 2 } : null), true);
+  pass((mk) => mk === 'yard' || mk === 'grass' || mk === 'pave', (mk, y) => (y > 0.08 && y < 0.4 ? { v: C_RAISED | (MAT_OF[mk] << 5), or: 2 } : null), true);
   const LAWN = C_RAISED | (MAT_OF.grass << 5), PAVED = C_RAISED | (MAT_OF.concrete << 5);
   for (const i of free) if (data[i] === LAWN) data[i] = PAVED;
   // water polygons (scanline, even-odd); do not cover road cells (flat bridges over channels)

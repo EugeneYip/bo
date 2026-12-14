@@ -217,11 +217,14 @@ export function planOutskirts({ g, blocks, parks, water, landmarks, districts })
         const lo = Math.min(flo, 5), hi = Math.min(Math.max(fhi, lo), lo + 3, 8);
         const roll = rng.float();
         const full = inside === probe.length;
+        // falloff toward the band's outer edge: sparser houses and more woods over the last ~250 m, so
+        // the fabric thins out into the country instead of stopping on a straight line
+        const fall = Math.min(1, Math.max(0, Math.min(cen.x - R.minX, R.maxX - cen.x, cen.z - R.minZ, R.maxZ - cen.z) - 20) / 250);
         const lotOk = (u0, u1, v0, v1) => [[u0, v0], [u1, v0], [u0, v1], [u1, v1]].every(([u, v]) => {
           const w = toW(p, u, v);
           return ok(pid, w.x, w.z);
         });
-        if (roll < 0.09) {
+        if (roll < 0.09 + 0.45 * (1 - fall)) {
           // woods / a park block
           const n = Math.round(((uhi - ulo) * (vhi - vlo)) / 150);
           for (let k = 0; k < n; k++) {
@@ -245,7 +248,11 @@ export function planOutskirts({ g, blocks, parks, water, landmarks, districts })
             if (w < 8) break;
             const set = rng.float(2, 5), dep = Math.min(rng.float(12, 19), depthMax);
             const [v0, v1] = side < 0 ? [vlo + set, vlo + set + dep] : [vhi - set - dep, vhi - set];
-            if (dep > 8 && !rng.bool(0.07) && lotOk(u, u + w, v0, v1)) pushLot(p, u, u + w, v0, v1, side, rng.int(lo, hi), d);
+            if (dep > 8 && !rng.bool(0.07 + 0.6 * (1 - fall)) && lotOk(u, u + w, v0, v1)) pushLot(p, u, u + w, v0, v1, side, rng.int(lo, hi), d);
+            else if (fall < 1 && rng.bool(0.6)) {
+              const t = toW(p, u + w / 2, (v0 + v1) / 2);
+              if (inBand(t.x, t.z)) addTree(t.x, t.z, rng.float(3.5, 6), rng.float(7, 12));
+            }
             // street tree in the front yard
             if (rng.bool(0.35)) {
               const t = toW(p, u + w / 2, side < 0 ? vlo - 0.5 : vhi + 0.5);
@@ -288,6 +295,17 @@ export function planOutskirts({ g, blocks, parks, water, landmarks, districts })
     if (entered >= 30 && end) {
       streets.push({ a: { x: n.x + dx * 1.5, z: n.z + dz * 1.5 }, b: { x: n.x + dx * end, z: n.z + dz * end }, w });
       ext++;
+      // street trees down both sides where it runs into the band: the city street's sightline ends in
+      // canopy and broken rooflines, not in a wall of masses
+      const er = new RNG(`runon-${n.id}`);
+      for (let q = 12 + er.float(0, 8); q < end; q += er.float(9, 15)) {
+        for (const sd of [-1, 1]) {
+          if (!er.bool(0.7)) continue;
+          const o = w / 2 + 1.6;
+          const x = n.x + dx * q - dz * sd * o, z = n.z + dz * q + dx * sd * o;
+          if (inBand(x, z)) addTree(x, z, er.float(3.4, 5), er.float(7, 11));
+        }
+      }
     }
   }
   const stats = { ms: Math.round(performance.now() - t0), streets: streets.length, lots: lots.length, trees: trees.length, deadEndsRunOn: ext };
@@ -364,8 +382,29 @@ const WALLS = {
   modern: [0x8c9296, 0xa3a7a8, 0x7b858c, 0xb3b0a8].map(rgb),
 };
 const ROOF = [0x3d3b3a, 0x4a4643, 0x545049, 0x35383b].map(rgb);
+// pitched roofs: asphalt shingle greys, weathered browns, a few slate blue-greys and faded reds
+const PITCH = [0x4a4643, 0x5a544c, 0x3f4247, 0x5b4a40, 0x6a4a3e, 0x474d52, 0x625c52].map(rgb);
 const wallsFor = (style = '') =>
   /triple|brighton|clap|wood/.test(style) ? WALLS.clap : /brownstone/.test(style) ? WALLS.brown : /tower|modern|glass|highrise|skyscraper|midrise/.test(style) ? WALLS.modern : WALLS.brick;
+
+/** One flat-shaded triangle of a mass, wound to face up (roof) or away from the footprint centre (cx, cz). */
+function massTri(m, a, b, c, cx, cz, col, up) {
+  const ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2], vx = c[0] - a[0], vy = c[1] - a[1], vz = c[2] - a[2];
+  let nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
+  const l = Math.hypot(nx, ny, nz) || 1;
+  const gx = (a[0] + b[0] + c[0]) / 3 - cx, gz = (a[2] + b[2] + c[2]) / 3 - cz;
+  const flip = up ? ny < 0 : nx * gx + nz * gz < 0;
+  const f = flip ? -1 / l : 1 / l;
+  const i = m.pos.length / 3;
+  const sh = up ? 1 : 0.88 + 0.12 * Math.abs(nx * f);
+  for (const p of [a, b, c]) {
+    m.pos.push(p[0], p[1], p[2]);
+    m.nor.push(nx * f, ny * f, nz * f);
+    m.col.push(col[0] * sh, col[1] * sh, col[2] * sh);
+  }
+  if (flip) m.idx.push(i, i + 2, i + 1);
+  else m.idx.push(i, i + 1, i + 2);
+}
 
 /** Placeholder masses on the band's lots, merged per `chunk` m square (frustum-culled per chunk, and the caller
  * can drop the far ones). The buildings module may replace them. */
@@ -376,9 +415,16 @@ export function buildOutskirtMasses(plan, material, chunk = 800) {
     const kx = Math.floor(l.center.x / chunk), kz = Math.floor(l.center.z / chunk), key = `${kx},${kz}`;
     if (!cells.has(key)) cells.set(key, { cx: kx, cz: kz, pos: [], nor: [], col: [], idx: [] });
     const m = cells.get(key);
-    const h = l.floors * 3.1 + rng.float(0.3, 1.6);
-    const wc = wallsFor(l.style), w = wc[rng.int(0, wc.length - 1)], r = ROOF[rng.int(0, ROOF.length - 1)];
+    // heights, wall colours and roofs vary house to house (a row of equal flat boxes in one colour read
+    // as a placeholder wall): a storey up or down now and then, residential rows mixing clapboard and
+    // brick, and low-rise masses under a pitched roof
+    const fl = Math.max(1, l.floors + (rng.bool(0.25) ? (rng.bool() ? 1 : -1) : 0));
+    const h = fl * 3.1 * rng.float(0.9, 1.1) + rng.float(0.3, 1.6);
+    let wc = wallsFor(l.style);
+    if ((wc === WALLS.clap || wc === WALLS.brick || wc === WALLS.brown) && rng.bool(0.3)) wc = wc === WALLS.clap ? (rng.bool() ? WALLS.brick : WALLS.brown) : WALLS.clap;
+    const w = wc[rng.int(0, wc.length - 1)], r = ROOF[rng.int(0, ROOF.length - 1)];
     const P = l.poly;
+    const pitched = fl <= 4 && wc !== WALLS.modern && rng.bool(0.75);
     // walls (outward normals: the footprint is a rectangle, so the edge normal is its perpendicular)
     const cx = l.center.x, cz = l.center.z;
     for (let k = 0; k < 4; k++) {
@@ -401,6 +447,25 @@ export function buildOutskirtMasses(plan, material, chunk = 800) {
       const ex = b.x - a.x, ez = b.z - a.z;
       if (ex * nz - ez * nx > 0) m.idx.push(i, i + 1, i + 2, i, i + 2, i + 3);
       else m.idx.push(i, i + 2, i + 1, i, i + 3, i + 2);
+    }
+    if (pitched) {
+      // gable roof, ridge along the longer side, ~30-40 degree pitch
+      const e01 = Math.hypot(P[1].x - P[0].x, P[1].z - P[0].z), e12 = Math.hypot(P[2].x - P[1].x, P[2].z - P[1].z);
+      const Q = e01 >= e12 ? P : [P[1], P[2], P[3], P[0]];
+      const span = Math.min(e01, e12), rh = span * 0.5 * rng.float(0.58, 0.8);
+      const mid = (a, b) => ({ x: (a.x + b.x) / 2, z: (a.z + b.z) / 2 });
+      const R0 = mid(Q[0], Q[3]), R1 = mid(Q[1], Q[2]);
+      const pc = PITCH[rng.int(0, PITCH.length - 1)], k = rng.float(0.85, 1.12);
+      const rc = [pc[0] * k, pc[1] * k, pc[2] * k];
+      const V = (p, y) => [p.x, y, p.z];
+      massTri(m, V(Q[0], h), V(Q[1], h), V(R1, h + rh), cx, cz, rc, true);
+      massTri(m, V(Q[0], h), V(R1, h + rh), V(R0, h + rh), cx, cz, rc, true);
+      massTri(m, V(Q[2], h), V(Q[3], h), V(R0, h + rh), cx, cz, rc, true);
+      massTri(m, V(Q[2], h), V(R0, h + rh), V(R1, h + rh), cx, cz, rc, true);
+      // gable ends in the wall colour
+      massTri(m, V(Q[1], h), V(Q[2], h), V(R1, h + rh), cx, cz, w, false);
+      massTri(m, V(Q[3], h), V(Q[0], h), V(R0, h + rh), cx, cz, w, false);
+      continue;
     }
     const i = m.pos.length / 3;
     for (const p of P) {
