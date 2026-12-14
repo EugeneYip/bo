@@ -479,7 +479,8 @@ float tV( vec2 p ) {
   float dEye = length( mvPosition.xyz );
   float wFar = 1.0 - 0.6 * smoothstep( 140.0, 320.0, dEye );
   float mid = aWire.y > 0.006 ? smoothstep( 4.0, 14.0, dEye ) * wFar : smoothstep( 12.0, 32.0, dEye ) * wFar;
-  vFloor = aWire.y > 0.006 ? 0.45 + 0.45 * mid : aWire.y > 0.004 ? 0.45 + 0.3 * mid : 0.25;
+  // (r4d: a little firmer close up as well, so a near wire never thins to a faint hairline)
+  vFloor = aWire.y > 0.006 ? 0.56 + 0.34 * mid : aWire.y > 0.004 ? 0.52 + 0.23 * mid : 0.3;
   float minPx = uMinPx * ( aWire.y > 0.006 ? 1.0 + 0.6 * mid : aWire.y > 0.004 ? 1.0 + 0.15 * mid : 1.0 );
   if ( aWire.y < 0.004 ) vFar *= 1.0 - smoothstep( 90.0, 140.0, dEye );
   // clip the segment against a plane just in front of the camera before expanding it in screen
