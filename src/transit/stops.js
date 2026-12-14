@@ -8,10 +8,11 @@ const TILE_CONCRETE = TILE.concrete; // layout's platform slab repeat (its uv: m
 
 // Surface stops: low platforms (island in the narrow fallback, side platforms where layout widens
 // the median) with granite coping, yellow tactile strip, concrete pavers, 1:12 ramps at the ends
-// with railings, a glass shelter (roof canopy with name boards on the fascia, LED strip, glass
-// screen, perforated-steel benches), station name boards hung under both canopy ends with the line
-// roundel on a stem over each (no free-standing sign posts in the walkway), a map board, a
-// timetable, a validator; furniture is checked for overlaps (console warning). Original designs only (green band + generic tram roundel).
+// with railings, a glass shelter (roof canopy, LED strip, glass screen, perforated-steel benches),
+// a station name board (roundel + name) hung under each canopy end, facing out along the platform
+// (no free-standing sign posts in the walkway, no sign on the roof), a map board, a timetable, a
+// validator; furniture is checked for overlaps (console warning). Original designs only (green
+// band + generic tram roundel).
 // Layout corridors (stop kind 'layout'): layout builds a kerb-height platform; transit lays a
 // level-boarding deck on it (coping, tactile strip, pavers, end ramps) and adds the furniture:
 // back-edge railing, shelter with its signs, validator.
@@ -255,12 +256,6 @@ export function buildStops(ctx, L, M, B, signAtlas, lineIndex, nameIndex) {
       }
     }
 
-    const roundelUV = (() => {
-      const q = signAtlas.nameUV(nameIndex(st.name));
-      const vh = q[3] - q[1];
-      return [q[0] + (20 / 1024) * (q[2] - q[0]), q[1] + vh * (18 / 128), q[0] + (112 / 1024) * (q[2] - q[0]), q[1] + vh * (110 / 128)];
-    })();
-
     // ---------------------------------------------------------------- shelter
     const isl = st.kind === 'island';
     // boarding end of the shelter (layout stops: toward the front door of a train at its stop mark,
@@ -313,19 +308,18 @@ export function buildStops(ctx, L, M, B, signAtlas, lineIndex, nameIndex) {
         B.cast.quadN(Q(f2, lo - LO, ROOF + FH), Q(f2, hi + LO, ROOF + FH), Q(f2, hi + LO, ROOF + FH + LIP), Q(f2, lo - LO, ROOF + FH + LIP), n);
         B.cast.quadN(Q(f, lo - LO, ROOF + FH), Q(f, hi + LO, ROOF + FH), Q(f2, hi + LO, ROOF + FH), Q(f2, lo - LO, ROOF + FH), [0, -1, 0]);
       }
-      // station signs, carried by the shelter so no post stands in the walkway or crosses a face: a
-      // name board (roundel + name, both faces) hung under each end of the canopy, facing along the
-      // platform, and the line roundel on a short stem standing on each canopy end (the stem stops
-      // at the disc's rim)
+      // station sign, carried by the shelter so no post stands in the walkway or crosses a face: a
+      // name board (roundel + name) hung under each end of the canopy, its face outward along the
+      // platform; the face toward the shelter is plain green, so from any one place a single name
+      // board reads (no second board seen through the glass, no roundel standing on the roof)
       {
         const q = signAtlas.nameUV(nameIndex(st.name));
         const bW = Math.min(2.4, hi - lo - 0.12), bH = bW / 8, uC = (lo + hi) / 2;
-        const yB = ROOF - 0.03, yA = yB - bH, D = 0.028, RR = 0.3;
-        const yT = ROOF + FH + LIP, yC = yT + 0.1 + RR;
+        const yB = ROOF - 0.03, yA = yB - bH, D = 0.028;
         const green = col(0.1, 0.36, 0.21);
         for (const [sE, dir] of [[r0 + 0.12, -1], [r1 - 0.12, 1]]) {
           const f = L.P(sE, 0, {});
-          // board: a shallow green box with the face on both sides, hung from the soffit
+          // board: a shallow green box hung from the soffit
           const frB = [frameS(sE - D, 1), frameS(sE + D, 1)];
           const h = bW / 2 + 0.03;
           B.cast.color(green).set('aMat', [0.5, 0.3, 0, 0]);
@@ -335,31 +329,12 @@ export function buildStops(ctx, L, M, B, signAtlas, lineIndex, nameIndex) {
             B.cast.color(green).set('aMat', [0.5, 0.3, 0, 0]);
             const sF0 = sE + fd * D;
             B.cast.quadN(at(sF0, uC - h, yA - 0.03), at(sF0, uC + h, yA - 0.03), at(sF0, uC + h, yB), at(sF0, uC - h, yB), n);
+            if (fd !== dir) continue;
             // (seen from +s the face's left edge is at +lat, and the other way round)
             const sF = sE + fd * (D + 0.003), va = fd > 0 ? bW / 2 : -bW / 2;
             B.signs.quadN(at(sF, uC + va, yA), at(sF, uC - va, yA), at(sF, uC - va, yB), at(sF, uC + va, yB), n, n, n, n, [[q[0], q[1]], [q[2], q[1]], [q[2], q[3]], [q[0], q[3]]]);
           }
           furnish('name board', sE - D, sE + D, uC - h, uC + h, yA - 0.03, ROOF);
-          // roundel: green disc with the roundel on both faces, on a stem from the canopy capping
-          B.cast.color(col(0.14, 0.16, 0.16)).set('aMat', [0.45, 0.7, 0, 2]);
-          B.cast.cyl(at(sE, uC, yT), at(sE, uC, yC - RR - 0.02), 0.03, 6, false);
-          B.cast.color(green).set('aMat', [0.5, 0.3, 0, 0]);
-          B.cast.cyl(at(sE - 0.02, uC, yC), at(sE + 0.02, uC, yC), RR + 0.025, 20, true);
-          const ru = (roundelUV[0] + roundelUV[2]) / 2, rv = (roundelUV[1] + roundelUV[3]) / 2;
-          const rw = (roundelUV[2] - roundelUV[0]) / 2, rh = (roundelUV[3] - roundelUV[1]) / 2;
-          for (const fd of [-1, 1]) {
-            const n = [f.tx * fd, 0, f.tz * fd];
-            const sF = sE + fd * 0.023;
-            const NS = 20;
-            for (let k = 0; k < NS; k++) {
-              const a0 = (k / NS) * Math.PI * 2, a1 = ((k + 1) / NS) * Math.PI * 2;
-              // (+lat on the viewer's left seen from +s: the texture's right edge goes to -lat there)
-              const P = (a) => at(sF, uC - fd * Math.cos(a) * RR, yC + Math.sin(a) * RR);
-              const T = (a) => [ru + Math.cos(a) * rw, rv + Math.sin(a) * rh];
-              B.signs.quadN(at(sF, uC, yC), P(a0), P(a1), at(sF, uC, yC), n, n, n, n, [[ru, rv], T(a0), T(a1), [ru, rv]]);
-            }
-          }
-          furnish('roundel', sE - 0.05, sE + 0.05, uC - RR, uC + RR, yT, yC + RR + 0.03);
         }
       }
       // cantilever beams under the soffit, one per post, deepest at the post (detail batch: the
@@ -376,23 +351,6 @@ export function buildStops(ctx, L, M, B, signAtlas, lineIndex, nameIndex) {
           B.flat.quadN(Q(uR, ROOF), Q(uR, ROOF - 0.045), Q(sp, ROOF - 0.2), Q(sp, ROOF), n);
           B.flat.quadN(Q(sp, ROOF), Q(sp, ROOF - 0.2), Q(uL, ROOF - 0.045), Q(uL, ROOF), n);
         }
-      }
-      // name boards on the fascia, both long faces (island) / track face (side)
-      const uv = signAtlas.nameUV(nameIndex(st.name));
-      const boardL = 3.4, bh = boardL / 8;
-      const faces = isl ? [[lo - 0.005, -1], [hi + 0.005, 1]] : [[sg > 0 ? lo - 0.005 : hi + 0.005, -sg]];
-      for (const [u, out] of faces) {
-        const sA = sc - boardL / 2, sB = sc + boardL / 2;
-        const yA = ROOF - 0.36, yB = yA + bh;
-        // board hangs just below the fascia, facing outward (readable from the tram and the street)
-        // text runs toward +s seen from the +lat side, toward -s from the -lat side
-        const A = at(out > 0 ? sA : sB, u, yA), Bq = at(out > 0 ? sB : sA, u, yA), C = at(out > 0 ? sB : sA, u, yB), D = at(out > 0 ? sA : sB, u, yB);
-        const f = L.P(sc, 0, {});
-        const n = [-f.tz * out, 0, f.tx * out];
-        B.signs.quadN(A, Bq, C, D, n, n, n, n, [[uv[0], uv[1]], [uv[2], uv[1]], [uv[2], uv[3]], [uv[0], uv[3]]]);
-        // hangers
-        B.flat.color(col(0.2, 0.22, 0.22)).set('aMat', [0.42, 0.75, 0, 2]);
-        for (const s of [sA + 0.3, sB - 0.3]) B.flat.cyl(at(s, u - out * 0.03, yB), at(s, u - out * 0.03, ROOF), 0.012, 5, false);
       }
       // glass screen between the posts
       for (let k = 0; k < posts.length - 1; k++) {
