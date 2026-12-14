@@ -485,8 +485,9 @@ function buildCrown(sp, rng, lod) {
     const inner = sp.shape === 'cone' ? 1 : p.distanceTo(center) / Math.max(sp.rx, sp.ry);
     // crown self-occlusion: deep inner and underside cards sit in the crown's own shade, so the
     // canopy reads as a volume even when the whole tree is in a building's shadow
-    const ao = THREE.MathUtils.clamp(0.62 + 0.44 * (outward.y * 0.5 + 0.5), 0.62, 1.06) * THREE.MathUtils.clamp(0.66 + inner * 0.42, 0.66, 1.08);
-    const v = rng.float(0.74, 1.14) * ao;
+    // (deeper than the card-to-card variation: a front-lit crown read as one flat, glowing cut-out)
+    const ao = THREE.MathUtils.clamp(0.5 + 0.56 * (outward.y * 0.5 + 0.5), 0.5, 1.06) * THREE.MathUtils.clamp(0.5 + inner * 0.6, 0.5, 1.08);
+    const v = rng.float(0.84, 1.1) * ao;
     // hue variation: lower / inner cards lag behind (less turned), a few run ahead
     const turn = THREE.MathUtils.clamp((1 - inner) * 0.9 + (outward.y < -0.2 ? 0.25 : 0) + (rng.next() < 0.2 ? rng.float(0.4, 0.9) : rng.float(0, 0.25)), 0, 1);
     const shade = [v, turn];
@@ -546,11 +547,44 @@ function patchWind(material, uniforms, isLeaf, extra) {
     shader.vertexShader = 'uniform float uWfbTime;\nuniform float uWfbWind;\n' + shader.vertexShader.replace('#include <begin_vertex>', windVertex(isLeaf));
     if (extra) extra(shader);
   };
-  material.customProgramCacheKey = () => (isLeaf ? 'wfb-leaf' : 'wfb-bark') + (extra ? '-x2' : '');
+  material.customProgramCacheKey = () => (isLeaf ? 'wfb-leaf' : 'wfb-bark') + (extra ? '-x3' : '');
 }
 
 // the key light for the crown's diffused glow (unshadowed, set each frame from the sky)
 const LEAF_SUN = { dir: { value: new THREE.Vector3(0, 1, 0) }, col: { value: new THREE.Color(0, 0, 0) } };
+// near and occluding trees fade out (set each frame): xyz the eye, w 1 while a third-person boom
+// follows the player; the sight line ends at the followed point
+const VEG_FADE = { cam: { value: new THREE.Vector4(0, 0, 0, 0) }, tgt: { value: new THREE.Vector3() } };
+// screen-door fade for trunks and crowns (no blending, no extra draw): a trunk or crown within
+// about 3 m of the lens dithers out, gone by 1 m (a street tree beside the camera filled a third
+// of the frame as a wall of bark), and so does whatever stands on the sight line between the eye
+// and the player, up to half a metre short of them
+const VEG_FADE_GLSL = /* glsl */ `
+uniform vec4 uVegFadeCam;
+uniform vec3 uVegFadeTgt;
+float vegBayer2(vec2 a) { a = floor(a); return fract(dot(a, vec2(0.5, a.y * 0.75))); }
+float vegKeep() {
+	float k = smoothstep(1.0, 3.0, length(vViewPosition));
+	if (uVegFadeCam.w > 0.5) {
+		vec3 w = cameraPosition + (vec4(-vViewPosition, 0.0) * viewMatrix).xyz;
+		vec3 seg = uVegFadeTgt - uVegFadeCam.xyz;
+		float l = max(length(seg), 1e-3);
+		float t = dot(w - uVegFadeCam.xyz, seg) / (l * l);
+		float lat = length(w - uVegFadeCam.xyz - seg * clamp(t, 0.0, 1.0));
+		float occ = (1.0 - smoothstep(0.7, 1.4, lat)) * step(0.0, t) * (1.0 - smoothstep(l - 0.9, l - 0.5, t * l));
+		k = min(k, 1.0 - occ);
+	}
+	return k;
+}
+void vegFadeDiscard() {
+	if (vegKeep() < vegBayer2(0.5 * gl_FragCoord.xy) * 0.25 + vegBayer2(gl_FragCoord.xy) + 0.03) discard;
+}
+`;
+function addVegFade(shader) {
+  shader.uniforms.uVegFadeCam = VEG_FADE.cam;
+  shader.uniforms.uVegFadeTgt = VEG_FADE.tgt;
+  shader.fragmentShader = shader.fragmentShader.replace('void main() {', VEG_FADE_GLSL + 'void main() {\n\tvegFadeDiscard();');
+}
 // bark: where a limb or the bole turns away from the eye (tube silhouettes, limbs passing in front
 // of the bole) the interpolated normal faces away from it, and the bark there was lit near black in
 // thin lines along every limb. There the base normal is turned toward the eye and the bark relief
@@ -558,20 +592,41 @@ const LEAF_SUN = { dir: { value: new THREE.Vector3(0, 1, 0) }, col: { value: new
 // mapped normal itself by the eye vector wherever it faced off, as before, flattened every bark
 // groove and lit backlit trunks as flat, pale cards.)
 const BARK_FRAGMENT = (shader) => {
+  addVegFade(shader);
+  shader.uniforms.uBarkSunDir = LEAF_SUN.dir;
   shader.fragmentShader = shader.fragmentShader.replace(
     '#include <normal_fragment_maps>',
     `#include <normal_fragment_maps>
 	{
-		vec3 bkV = normalize(-vViewPosition);
+		// silhouette: the low-poly trunk's normal turns from the eye at its outline, so it is bent
+		// toward the eye there, and the bark map's relief rides on the bent normal. (vViewPosition
+		// points from the surface to the eye: with it negated, every bark normal was replaced by
+		// one facing away from the eye, toward a low sun ahead, and trunks against the light lit
+		// up as flat, self-lit cream with no bark relief)
+		vec3 bkV = normalize(vViewPosition);
 		float bkW = 1.0 - smoothstep(0.0, 0.3, dot(nonPerturbedNormal, bkV));
 		vec3 bkN = normalize(mix(nonPerturbedNormal, bkV, bkW));
 		normal = normalize(normal + bkN - nonPerturbedNormal);
-		normal = normalize(normal + bkV * max(0.1 - dot(normal, bkV), 0.0));
+		// (a bark normal turned away from the eye at the silhouette lit as a black speck)
+		normal = normalize(normal + bkV * max(0.25 - dot(normal, bkV), 0.0));
 	}`,
-  );
+  ).replace(
+    '#include <lights_fragment_maps>',
+    `#include <lights_fragment_maps>
+	{
+		// backlit: the side of a trunk turned from a low sun sees the dark ground and the shaded
+		// street, not the bright sky the irradiance probe averages in (pale, self-lit cream trunks
+		// against the light); facing the sun, it keeps its fill
+		vec3 bkL = normalize((viewMatrix * vec4(uBarkSunDir, 0.0)).xyz);
+		float bkB = smoothstep(0.0, 0.7, dot(geometryViewDir, -bkL)) * smoothstep(0.05, -0.35, dot(geometryNormal, bkL))
+			* smoothstep(-0.02, 0.06, uBarkSunDir.y);
+		reflectedLight.indirectDiffuse *= 1.0 - 0.15 * bkB;
+	}`,
+  ).replace('void main() {', 'uniform vec3 uBarkSunDir;\nvoid main() {');
 };
 
 const LEAF_FRAGMENT = (shader) => {
+	addVegFade(shader);
 	shader.uniforms.uLeafSunDir = LEAF_SUN.dir;
 	shader.uniforms.uLeafSunCol = LEAF_SUN.col;
   shader.vertexShader = shader.vertexShader
@@ -586,7 +641,14 @@ const LEAF_FRAGMENT = (shader) => {
 		vec3 leafBase = vec3(1.0);
 	#endif
 	vec3 leafAlt = vec3(leafBase.r * 0.9 + leafBase.g * 0.25 + 0.03, max(leafBase.g * 1.05, leafBase.r * 0.6), leafBase.b * 0.6);
-	diffuseColor.rgb *= mix(leafBase, leafAlt, clamp(vLeafVar.y, 0.0, 1.0)) * vLeafVar.x;`,
+	// a pale autumn palette (ginkgo and elm gold, past 0.8 linear) is brighter than any leaf: the
+	// crown glowed as flat cut-outs with no shading left under the tone curve's shoulder. The
+	// brightest channel is eased above 0.5, and the crown's own occlusion deepens on the shaded
+	// cards only (never brightens the lit ones)
+	vec3 leafC = mix(leafBase, leafAlt, clamp(vLeafVar.y, 0.0, 1.0));
+	float leafMx = max(leafC.r, max(leafC.g, leafC.b));
+	leafC *= leafMx > 0.42 ? (0.42 + (leafMx - 0.42) * 0.4) / leafMx : 1.0;
+	diffuseColor.rgb *= leafC * min(vLeafVar.x, pow(vLeafVar.x, 1.4));`,
     );
   // keep spherical normals on both faces
   shader.fragmentShader = shader.fragmentShader.replace(
@@ -602,15 +664,16 @@ const LEAF_FRAGMENT = (shader) => {
 	vec2 ldx = dFdx(leafTexel), ldy = dFdy(leafTexel);
 	float leafMip = max(0.0, 0.5 * log2(max(dot(ldx, ldx), dot(ldy, ldy))));
 	diffuseColor.a *= 1.0 + leafMip * 0.22;
+	// the rim of each leaf spray darker (leaves overlapping at its edge, the crown's depth showing
+	// between sprays): near crowns read as clustered foliage, not one flat lit cut-out
+	diffuseColor.rgb *= mix(1.0, mix(0.6, 1.0, smoothstep(0.5, 0.95, diffuseColor.a)), 1.0 - smoothstep(30.0, 80.0, length(vViewPosition)));
 	#endif
 	// a near card seen edge-on squeezes its twig spray into thin radiating spikes (against the sky
 	// a crossed pair read as a floating spiky starburst): near cards fade out toward grazing
 	vec3 leafFaceN = normalize( cross( dFdx( vViewPosition ), dFdy( vViewPosition ) ) );
 	float leafEdgeOn = abs( dot( leafFaceN, normalize( vViewPosition ) ) );
 	diffuseColor.a *= mix( smoothstep( 0.12, 0.42, leafEdgeOn ), 1.0, smoothstep( 25.0, 60.0, length( vViewPosition ) ) );
-	// and a card right at the lens (a crown the camera stands in) fades out instead of filling the
-	// frame as one flat, unshaded cut-out
-	diffuseColor.a *= smoothstep( 0.6, 1.6, length( vViewPosition ) );
+	// (a card right at the lens, a crown the camera stands in, dithers out with the trunks: vegKeep)
 	diffuseColor.a = clamp((diffuseColor.a - 0.5) / max(fwidth(diffuseColor.a) * 2.4, 1e-4) + 0.5, 0.0, 1.0);
 	#ifdef ALPHA_TO_COVERAGE
 	if (diffuseColor.a <= 0.01) discard;
@@ -646,7 +709,7 @@ void RE_Direct_Leaf( const in IncidentLight directLight, const in vec3 geometryP
     '#include <lights_fragment_maps>',
     `#include <lights_fragment_maps>
 	#if defined( USE_ENVMAP ) && defined( RE_IndirectDiffuse )
-	reflectedLight.indirectDiffuse += BRDF_Lambert( material.diffuseColor ) * min( material.diffuseColor * 2.0 + 0.55, vec3( 1.0 ) ) * getIBLIrradiance( - geometryNormal ) * 1.4;
+	reflectedLight.indirectDiffuse += BRDF_Lambert( material.diffuseColor ) * min( material.diffuseColor * 2.0 + 0.55, vec3( 0.85 ) ) * getIBLIrradiance( - geometryNormal ) * 1.2;
 	// light scattered inside the crown: every leaf also sees some of the open sky above (the
 	// underside of a crown is never a crushed black mass)
 	reflectedLight.indirectDiffuse += BRDF_Lambert( material.diffuseColor ) * getIBLIrradiance( normalize( ( viewMatrix * vec4( 0.0, 1.0, 0.0, 0.0 ) ).xyz ) ) * 0.3;
@@ -965,6 +1028,9 @@ export function createVegetation(ctx) {
     barkMat.normalMap = load('nor_gl', false);
     barkMat.roughnessMap = load('arm', false);
     barkMat.normalScale.set(1.7, 1.7);
+    // the ARM map's occlusion (red) darkens the fissures in the sky fill too: bark relief in shade
+    barkMat.aoMap = barkMat.roughnessMap;
+    barkMat.aoMapIntensity = 0.7;
   }
   patchWind(barkMat, uniforms, false, BARK_FRAGMENT);
   const leafTex = makeLeafAtlas();
@@ -1703,6 +1769,11 @@ const LITTER = ['#c8641e', '#c08a2a', '#d9a52a', '#7a4a26', '#a8763a', '#b05a22'
         LEAF_SUN.col.value.copy(sky.sun.color).multiplyScalar(sky.sun.intensity * (1 - (sky.weather?.overcast ?? 0)));
       }
       const cp = camera.position;
+      // occluder fade toward the followed player or vehicle (third-person boom only)
+      const fo = ctx.focus;
+      const boom = fo && fo !== cp ? Math.hypot(fo.x - cp.x, fo.z - cp.z) : 0;
+      VEG_FADE.cam.value.set(cp.x, cp.y, cp.z, boom > 0.8 && boom < 12 ? 1 : 0);
+      if (VEG_FADE.cam.value.w) VEG_FADE.tgt.value.set(fo.x, (fo.y ?? 0) + 0.6, fo.z);
       if (cp.distanceToSquared(lastLod) > 64) updateLod();
       const f = ctx.focus || cp;
       if (Math.hypot(f.x - lastCover.x, f.z - lastCover.z) > 12) rebuildCover(f);
