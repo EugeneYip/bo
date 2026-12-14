@@ -401,7 +401,7 @@ void mainImage(const in vec4 inputColor, const in vec2 uv, const in float depth,
 		float lv = ((l0 - lm) * (l0 - lm) + (la - lm) * (la - lm) + (lb - lm) * (lb - lm) + (ld - lm) * (ld - lm) + (le - lm) * (le - lm)
 			+ (lf - lm) * (lf - lm) + (lg - lm) * (lg - lm) + (lh - lm) * (lh - lm) + (lk - lm) * (lk - lm)) / 9.0;
 		float gain = smoothstep(0.0008, 0.0035, sqrt(lv)) * ground;
-		// contrast-adaptive gain for the clarity and near-field terms: texture whose 3x3 range is
+		// contrast-adaptive gain for all three terms: texture whose 3x3 range is
 		// already high (brick against mortar, carved stone, leaf against sky) gets less, and a pixel
 		// standing alone above or below all its neighbours (a single-pixel peak, about to alias)
 		// gets less again. Full gain stayed on high-contrast fine detail, and brick and stone
@@ -416,7 +416,7 @@ void mainImage(const in vec4 inputColor, const in vec2 uv, const in float depth,
 		vec3 mn = min(min(min(a, b), min(d, e)), c);
 		vec3 mx = max(max(max(a, b), max(d, e)), c);
 		vec3 amp = sqrt(clamp(min(mn, 1.0 - mx) / max(mx, 1e-4), 0.0, 1.0));
-		vec3 w = -amp * 0.2 * uSharp * gain;
+		vec3 w = -amp * 0.2 * uSharp * gain * adapt;
 		s = (c + (a + b + d + e) * w) / (1.0 + 4.0 * w);
 		vec3 r = mx - mn;
 		s = clamp(s, mn - r * 0.04, mx + min(r * uLim.x, vec3(uLim.y)));
@@ -470,9 +470,9 @@ class SharpenEffect extends Effect {
         ['uNearLim', new THREE.Uniform(new THREE.Vector4(0.03, 0.016, 0.0025, 0.04))],
         ['uNearK', new THREE.Uniform(0.5)],
         // contrast-adaptive gain: x/y 3x3 luminance range over which it falls to z
-        ['uAdapt', new THREE.Uniform(new THREE.Vector3(0.06, 0.25, 0.45))],
+        ['uAdapt', new THREE.Uniform(new THREE.Vector3(0.04, 0.2, 0.4))],
         // single-pixel peaks: x/y |high-pass| / range over which the gain drops by z
-        ['uPeak', new THREE.Uniform(new THREE.Vector3(0.4, 0.75, 0.75))],
+        ['uPeak', new THREE.Uniform(new THREE.Vector3(0.3, 0.6, 0.85))],
         ['uCamNF', new THREE.Uniform(new THREE.Vector2(0.1, 4000))],
         // camera-to-world row for y, 1 / projection scale (x, y), water level
         ['uRowY', new THREE.Uniform(new THREE.Vector4(0, 1, 0, 0))],
