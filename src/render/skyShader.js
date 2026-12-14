@@ -404,7 +404,31 @@ vec4 cirrus(vec3 dir, float cosSun) {
 uniform sampler2D tClouds;
 uniform float uCloudTex;
 uniform float uCloudRot;
-vec4 photoClouds(vec3 dir, float cosSun) {
+// The photo's own sun sector (u ~ 0.44-0.75: its cleared sun, then a sparse stretch) is near
+// empty: looking that way, one lone puff hung in a blank sky. It is filled with the clouds of the
+// opposite side of the panorama (half a turn away, so never in view at the same time), laid over
+// what is there (coverage union, lightness weighted by coverage)
+vec4 cloudTap(vec2 uv, vec2 gx, vec2 gy) {
+	vec4 t = textureGrad(tClouds, uv, gx, gy);
+	float u = fract(uv.x);
+	float fw = smoothstep(0.4, 0.47, u) * (1.0 - smoothstep(0.73, 0.8, u));
+	if (fw > 0.0) {
+		vec4 t2 = textureGrad(tClouds, uv + vec2(0.5, 0.0), gx, gy);
+		float a2 = t2.a * fw;
+		float au = 1.0 - (1.0 - t.a) * (1.0 - a2);
+		t.rgb = (t.rgb * t.a + t2.rgb * a2) / max(t.a + a2, 1e-4);
+		t.a = au;
+	}
+	return t;
+}
+float cloudCovLod(vec2 uv, float lod) {
+	float a = textureLod(tClouds, uv, lod).a;
+	float u = fract(uv.x);
+	float fw = smoothstep(0.4, 0.47, u) * (1.0 - smoothstep(0.73, 0.8, u));
+	if (fw > 0.0) a = 1.0 - (1.0 - a) * (1.0 - textureLod(tClouds, uv + vec2(0.5, 0.0), lod).a * fw);
+	return a;
+}
+vec4 photoClouds(vec3 dir, float cosSun, vec3 skyC) {
 	// (derivatives taken before any branch; the azimuth seam picks the continuous of two
 	// parameterizations, so mip selection never jumps there)
 	float u1 = atan(dir.z, dir.x) * 0.15915494;
@@ -413,11 +437,33 @@ vec4 photoClouds(vec3 dir, float cosSun) {
 	vec2 gu = dot(g1, g1) < dot(g2, g2) ? g1 : g2;
 	float v = asin(clamp(dir.y, 0.0, 1.0)) * 0.63661977;
 	vec2 gv = vec2(dFdx(v), dFdy(v));
-	vec4 t = textureGrad(tClouds, vec2(u1 + uCloudRot + uTime * 0.00012, v), vec2(gu.x, gv.x), vec2(gu.y, gv.y));
+	vec2 uv = vec2(u1 + uCloudRot + uTime * 0.00012, v);
+	vec2 gx = vec2(gu.x, gv.x), gy = vec2(gu.y, gv.y);
+	vec4 t = cloudTap(uv, gx, gy);
+	// the coverage separated from the photo keeps a per-texel grain in thin cloud (about one texel
+	// per pixel on screen: stippled, dithered-looking undersides): four bilinear taps half a texel
+	// off make a 3x3 tent, and the difference to it is cored, so grain below ~15 levels goes and
+	// cloud edges keep their own step
+	vec2 ho = vec2(0.5 / 4096.0, 0.5 / 1024.0);
+	float tb = 0.25 * (cloudTap(uv + ho, gx, gy).a + cloudTap(uv - ho, gx, gy).a
+		+ cloudTap(uv + vec2(ho.x, -ho.y), gx, gy).a + cloudTap(uv - vec2(ho.x, -ho.y), gx, gy).a);
+	float td = t.a - tb;
+	t.a = tb + td * smoothstep(0.06, 0.16, abs(td));
 	float a = t.a * smoothstep(0.005, 0.07, dir.y) * uCloudTex;
 	if (a <= 0.002) return vec4(0.0);
 	float L = t.r * t.r;
-	vec3 col = uCloudAmb * (0.45 + 0.35 * L) + uCloudSun * 0.62 * L * (0.25 + 0.75 * L);
+	// relief: the coverage, blurred by the mip chain, read as a height field and lit from above and
+	// from the sun's side at two scales (billows, then the whole cloud): sunlit tops and sun-facing
+	// flanks bright, flat bases and far flanks in grey-blue shade
+	float ce = sqrt(max(1.0 - dir.y * dir.y, 0.0025));
+	vec3 eAz = vec3(-dir.z, 0.0, dir.x) / ce;
+	vec3 eEl = cross(eAz, dir);
+	vec2 ld = normalize(vec2(dot(uSunDir, eAz), max(dot(uSunDir, eEl), 0.0) + 0.8));
+	vec2 lt = vec2(ld.x * 0.15915494 / ce, ld.y * 0.63661977);
+	float d1 = cloudCovLod(uv + lt * 0.012, 2.5) - cloudCovLod(uv - lt * 0.012, 2.5);
+	float d2 = cloudCovLod(uv + lt * 0.035, 4.2) - cloudCovLod(uv - lt * 0.035, 4.2);
+	float lit = clamp(0.5 - 0.55 * d1 - 0.75 * d2, 0.0, 1.0);
+	vec3 col = uCloudAmb * (0.45 + 0.35 * L) * (0.82 + 0.26 * lit) + uCloudSun * 0.62 * L * (0.25 + 0.75 * L) * (0.42 + 0.88 * lit);
 	float fwd = max(cosSun, 0.0);
 	// close to the sun a cloud is backlit: forward scattering makes the whole cloud glow, thin
 	// parts most, and keeps its thick body near the brightness of the bright sky around the sun
@@ -427,6 +473,19 @@ vec4 photoClouds(vec3 dir, float cosSun) {
 	// a low sun lights the clouds near it from below, warm
 	float lowS = 1.0 - smoothstep(0.04, 0.3, uSunDir.y);
 	col += uCloudSun * 0.55 * pow(fwd, 3.0) * lowS * (0.4 + 0.6 * L);
+	// dusk (the sun a few degrees up or already set): the clouds lose the direct sun but not the
+	// glowing sky. They are lit by the sky around them, so they stay a little darker than it, blue-
+	// grey, instead of black ink blots, and their flanks toward the set sun catch the warm afterglow
+	float duskK = (1.0 - smoothstep(0.02, 0.14, uSunDir.y)) * (1.0 - uNight);
+	if (duskK > 0.0) {
+		vec2 hdc = normalize(dir.xz + vec2(1e-5));
+		float ssc = max(dot(hdc, normalize(uSunDir.xz + vec2(1e-5))), 0.0);
+		float thin = 1.0 - smoothstep(0.3, 0.9, t.a);
+		float skl = dot(skyC, vec3(0.2126, 0.7152, 0.0722));
+		vec3 glowH = uHorizonSun / max(dot(uHorizonSun, vec3(0.2126, 0.7152, 0.0722)), 1e-4);
+		vec3 lift = skyC * (0.62 + 0.25 * thin) * (0.85 + 0.3 * lit) + glowH * skl * (0.2 + 0.8 * ssc * ssc) * (0.25 + 0.75 * lit) * (0.4 + 0.6 * thin);
+		col = mix(col, max(col, lift), duskK);
+	}
 	// distant clouds sink into the horizon haze
 	col = mix(col, horizonFog(dir), (1.0 - smoothstep(0.02, 0.3, dir.y)) * 0.55);
 	return vec4(col * a, a);
@@ -565,7 +624,7 @@ void main() {
 	if (wSoft > 0.0 && cuFair < 1.0) cu = mix(cu, cumulus(dir, cosSun, cp * fS, cfw * fS), wSoft);
 	// fair weather draws no procedural puffs (they read as single objects): the photographed layer instead
 	cu *= 1.0 - cuFair;
-	if (cuFair > 0.0) cu += photoClouds(dir, cosSun) * cuFair;
+	if (cuFair > 0.0) cu += photoClouds(dir, cosSun, col) * cuFair;
 	#ifdef ENV_MODE
 	// (sky-dome clouds are graded bright for the eye; as a light source they must stay near their
 	// physical radiance, or the sunlit cumulus flood every shadow with fill; the deck keeps the open
