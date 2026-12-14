@@ -13,7 +13,10 @@
 //   const probe = armHeapProbe()       at boot start (its sentinel must age into the old generation)
 //   await settleHeap(probe)            at the end of loading; resolves { collected, ms, mb, steps }
 
-const OFF = typeof location !== 'undefined' && (new URLSearchParams(location.search).get('perfdbg') || '').split(',').includes('nosettle');
+const DBG = typeof location !== 'undefined' ? (new URLSearchParams(location.search).get('perfdbg') || '').split(',') : [];
+const OFF = DBG.includes('nosettle');
+/** ?perfdbg=settlelate (experiment): settle after the first seconds of play, still behind the loading screen */
+export const SETTLE_LATE = DBG.includes('settlelate');
 const CHUNK = 1 << 21; // elements per array: 8 MB with compressed pointers, so large-object space
 const PER_STEP = 4; // arrays per step (then the page yields: concurrent marking runs meanwhile)
 
@@ -47,5 +50,6 @@ export async function settleHeap(probe, { maxMB = 768, maxMs = 3000 } = {}) {
   }
   // the registry's callback runs in a task after the collection: give it a few
   for (let i = 0; i < 4 && !probe.gone; i++) await yieldTask();
-  return { collected: probe.gone, ms: Math.round(performance.now() - t0), mb, steps };
+  const heapMB = performance.memory ? Math.round(performance.memory.usedJSHeapSize / 1048576) : undefined;
+  return { collected: probe.gone, ms: Math.round(performance.now() - t0), mb, steps, heapMB };
 }
