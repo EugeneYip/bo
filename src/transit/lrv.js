@@ -237,8 +237,8 @@ function buildShell(g, glass, { lod = 0 } = {}) {
     }
     if (isGlass && lod !== 0) g.color(1, 1, 1).set('aMat', LIV);
   }
-  // windscreen: black glazing frame (rubber gasket + bonded frit band), two-piece screen with a
-  // centre pillar, two pantograph wipers parked at the bottom (LOD0)
+  // windscreen: black glazing frame (rubber gasket + bonded frit band) round a one-piece screen (no
+  // centre pillar across the driver's view), two pantograph wipers parked at the bottom (LOD0)
   if (lod === 0) {
     const yA = 1.18, yB = 2.7;
     const fz = (y) => zf(y) - 0.012;
@@ -259,7 +259,6 @@ function buildShell(g, glass, { lod = 0 } = {}) {
         else g.quadN(P(o0, y0), P(i0, y0), P(i1, y1), P(o1, y1), [0, 0.35, -1]);
       }
     }
-    strip(-0.035, 0.035, yA, yB);
     // wipers: arm + blade from a spindle low on each half of the screen, parked leaning inboard
     g.color(col(0.04, 0.04, 0.045)).set('aMat', paintM(0.5, 0.3));
     for (const sx of [-1, 1]) {

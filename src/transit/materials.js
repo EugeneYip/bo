@@ -138,34 +138,64 @@ function patch(mat, key, fn) {
   mat.customProgramCacheKey = () => `${pk ? pk() : ''}|${key}`;
 }
 
-// Glazing reflects a street-canyon sky: a sky gradient over a ragged skyline and the ground,
-// Fresnel-weighted, so windscreens, windows and shelter screens read as glass, not dark holes.
-// (needs uNight; f0 = reflectance head-on, k = overall strength)
+// Glazing reflects a street canyon: facades some 20 m off with their own block heights, floors and
+// window bays, the street below and the sky above the roofline, Fresnel-weighted, so windscreens,
+// windows and shelter screens read as glass, not dark holes. The facade coordinate adds the pane's
+// own position (q: along the car, or across the screen), so neighbouring panes catch different
+// bays, blocks and rooflines instead of one skyline stripe repeated on every pane. Detail finer than
+// a pixel (glass seen edge-on, or from far off) averages out instead of breaking into speckle.
+// (needs uNight and vTWorld; f0 = reflectance head-on, k = overall strength, sky = brightness;
+// mode 'glass': clear glazing, the reflection added over the view through it, which a light tint
+// (the material opacity) dims; 'mix': the reflection laid over the glass colour)
 const REFL_HEAD = /* glsl */ `
 float gH( vec2 p ) { return fract( sin( dot( p, vec2( 127.1, 311.7 ) ) ) * 43758.5453 ); }
-float gN( vec2 p ) { vec2 i = floor( p ), f = fract( p ); f = f * f * ( 3.0 - 2.0 * f ); return mix( mix( gH( i ), gH( i + vec2( 1, 0 ) ), f.x ), mix( gH( i + vec2( 0, 1 ) ), gH( i + vec2( 1, 1 ) ), f.x ), f.y ); }`;
-const REFL_MAIN = (f0n, kn, skyN = 1) => {
-  // (f0 / k / sky: numbers, or GLSL expressions; sky scales the reflected scene's brightness)
+float gN( vec2 p ) { vec2 i = floor( p ), f = fract( p ); f = f * f * ( 3.0 - 2.0 * f ); return mix( mix( gH( i ), gH( i + vec2( 1, 0 ) ), f.x ), mix( gH( i + vec2( 0, 1 ) ), gH( i + vec2( 1, 1 ) ), f.x ), f.y ); }
+vec3 gEnv( vec3 Rw, float yv, float q ) {
+  float up = Rw.y, hr = max( length( Rw.xz ), 0.08 );
+  float te = clamp( up / hr, -8.0, 8.0 );
+  const float Dc = 20.0;
+  float u = atan( Rw.x, Rw.z ) * Dc + q;
+  float hF = yv + te * Dc;
+  float fu = min( fwidth( u ), 40.0 ), fh = min( fwidth( hF ), 40.0 );
+  float bi = floor( u / 12.0 );
+  float r1 = gH( vec2( bi, 3.7 ) ), r2 = gH( vec2( bi, 8.1 ) ), r3 = gH( vec2( bi, 5.3 ) );
+  float blk = smoothstep( 3.0, 12.0, fu );
+  float bh = mix( 9.0 + 24.0 * r1, 20.0, blk );
+  vec3 fc = r2 < 0.45 ? vec3( 0.34, 0.2, 0.14 ) : r2 < 0.8 ? vec3( 0.52, 0.47, 0.39 ) : vec3( 0.4, 0.4, 0.41 );
+  fc = mix( fc * ( 0.7 + 0.6 * r3 ), vec3( 0.42, 0.37, 0.32 ), blk );
+  // window bays: 2.6 m wide, floors 3.3 m, shop fronts below 4 m
+  vec2 cell = vec2( u / 2.6, ( hF - 0.6 ) / 3.3 ), fr = fract( cell ), fw = fwidth( cell ) + 1e-4;
+  vec2 wn = smoothstep( vec2( 0.22, 0.3 ) - fw, vec2( 0.22, 0.3 ) + fw, fr ) * ( 1.0 - smoothstep( vec2( 0.78, 0.85 ) - fw, vec2( 0.78, 0.85 ) + fw, fr ) );
+  float wAA = smoothstep( 0.25, 0.6, max( fw.x, fw.y ) );
+  float win = mix( wn.x * wn.y, 0.3, wAA ) * smoothstep( 3.6, 4.2, hF );
+  vec3 wc = mix( vec3( 0.07, 0.08, 0.09 ), vec3( 0.5, 0.58, 0.68 ), mix( gH( floor( cell ) + bi ), 0.4, wAA ) );
+  vec3 fac = mix( fc, wc, win );
+  fac = mix( fac * vec3( 0.32, 0.34, 0.36 ), fac, smoothstep( 3.4, 4.0, hF ) );
+  vec3 sky = mix( vec3( 1.25, 1.3, 1.36 ), vec3( 0.42, 0.62, 0.98 ), smoothstep( 0.04, 0.75, up ) );
+  float se = fh + 0.25;
+  vec3 c = mix( fac, sky, smoothstep( bh - se, bh + se, hF ) );
+  // the street: asphalt, the pavement along the facades
+  float dg = yv / max( -te, 1e-3 );
+  vec3 gr = mix( vec3( 0.09, 0.09, 0.095 ), vec3( 0.27, 0.26, 0.25 ), smoothstep( Dc - 5.0, Dc - 4.0, dg ) );
+  return mix( gr, c, smoothstep( -fh - 0.05, fh + 0.05, hF ) );
+}`;
+const REFL_MAIN = (f0n, kn, skyN = 1, { q = '( vTWorld.x + vTWorld.z )', mode = 'mix' } = {}) => {
+  // (f0 / k / sky: numbers, or GLSL expressions)
   const g = (v) => (typeof v === 'number' ? v.toFixed(3) : `( ${v} )`);
   const f0 = g(f0n), k = g(kn), skyK = g(skyN);
+  const combine = mode === 'glass'
+    ? `float a0 = diffuseColor.a, aT = 1.0 - ( 1.0 - a0 ) * ( 1.0 - Fk );
+  outgoingLight = ( Fk * env + a0 * ( 1.0 - Fk ) * outgoingLight ) / max( aT, 1e-3 );
+  diffuseColor.a = aT;`
+    : `outgoingLight = mix( outgoingLight, env, Fk );
+  diffuseColor.a = mix( diffuseColor.a, 1.0, Fk * 0.85 );`;
   return /* glsl */ `{
   vec3 V = normalize( vViewPosition );
   vec3 Rw = normalize( ( vec4( reflect( -V, normal ), 0.0 ) * viewMatrix ).xyz );
-  float up = Rw.y, az = atan( Rw.x, Rw.z );
-  float sl = 0.03 + 0.2 * gN( vec2( az * 6.0, 1.7 ) ) * gN( vec2( az * 2.0, 4.1 ) );
-  vec3 sky = mix( vec3( 1.25, 1.3, 1.36 ), vec3( 0.42, 0.62, 0.98 ), smoothstep( 0.04, 0.75, up ) );
-  // band-limited: where the reflected direction sweeps faster than the detail per pixel (glass seen
-  // edge-on, or from high above) the window grain averages out and the skyline edge widens, instead
-  // of breaking into a salt-and-pepper speckle
-  float fU = fwidth( up ), fA = min( fwidth( az ), 0.5 );
-  float grain = mix( gN( vec2( az * 45.0, up * 26.0 ) ), 0.5, smoothstep( 0.2, 0.5, max( fA * 45.0, fU * 26.0 ) ) );
-  vec3 bld = vec3( 0.2, 0.21, 0.22 ) * ( 0.7 + 0.6 * grain );
-  float se = 0.012 + fU + 0.6 * fA;
-  sky = mix( bld, sky, smoothstep( sl - se, sl + se, up ) );
-  sky = mix( vec3( 0.08, 0.08, 0.085 ), sky, smoothstep( -0.1, 0.0, up ) );
-  float F = ${f0} + ( 1.0 - ${f0} ) * pow( 1.0 - clamp( dot( normal, V ), 0.0, 1.0 ), 4.0 );
-  outgoingLight = mix( outgoingLight, sky * ${skyK} * ( 1.0 - 0.88 * uNight ), F * ${k} );
-  diffuseColor.a = mix( diffuseColor.a, 1.0, F * 0.85 * ${k} );
+  vec3 env = gEnv( Rw, clamp( vTWorld.y, 0.5, 6.0 ), ${q} ) * ${skyK} * ( 1.0 - 0.88 * uNight );
+  float F = ${f0} + ( 1.0 - ${f0} ) * pow( 1.0 - clamp( dot( normal, V ), 0.0, 1.0 ), 5.0 );
+  float Fk = clamp( F * ${k}, 0.0, 1.0 );
+  ${combine}
 }`;
 };
 
@@ -603,17 +633,16 @@ vec3 lGlow() {
       if (glass) {
         sh.fragmentShader = sh.fragmentShader
           .replace('#include <common>', `#include <common>\n${REFL_HEAD}`)
-          // all glazing as one clear, dark-tinted glass with a weak reflection head-on that rises toward
-          // grazing angles: the interior (poles, seats, passengers, the driver at the desk) reads
-          // through it, and the sky and the street only gather across panes seen obliquely (a firmer
-          // reflection, or a darker veil, laid a smeared skyline band over the side windows). A pane
-          // seen from inside the car (the far side, through the near windows) is a deeper tint with
-          // little reflection: the street beyond reads through two layers of tinted glass and a dim
-          // saloon, rather than straight through an empty frame
+          // all glazing as one clear glass with a light green-grey tint: the interior (poles, seats,
+          // passengers, the driver at the desk) reads through it a little dimmer, and the street
+          // canyon reflects over it, faint head-on and firmer toward grazing angles, each pane
+          // catching its own part of the street (q: the pane's place along the car). A pane seen from
+          // inside the car (the far side, through the near windows) is a deeper tint with little
+          // reflection: the street beyond reads through two layers of glass and a dim saloon
           .replace('#include <opaque_fragment>', `float bf = gl_FrontFacing ? 0.0 : 1.0;
   outgoingLight *= 1.0 - 0.55 * bf;
-  diffuseColor.a = mix( diffuseColor.a, 0.6, bf );
-  ${REFL_MAIN(0.04, '0.6 - 0.45 * bf')}\n#include <opaque_fragment>`);
+  diffuseColor.a = mix( diffuseColor.a, 0.5, bf );
+  ${REFL_MAIN(0.05, '1.0 - 0.65 * bf', 1, { q: 'vLocal.z * 1.15 + vLocal.x * 0.6', mode: 'glass' })}\n#include <opaque_fragment>`);
       }
       if (!glass) {
         sh.fragmentShader = sh.fragmentShader
@@ -625,7 +654,7 @@ vec3 lGlow() {
           .replace('#include <metalnessmap_fragment>', 'float metalnessFactor = vMat.y;')
           // (the saloon and cab by day get a little less sky than the outside; cut much further, the
           // interior went murky behind the glass, the driver a ghost)
-          .replace('#include <opaque_fragment>', `if ( vMat.z > 4.5 && vMat.z < 5.5 ) outgoingLight = ( outgoingLight - totalEmissiveRadiance ) * 0.88 + totalEmissiveRadiance;\n#include <opaque_fragment>`)
+          .replace('#include <opaque_fragment>', `if ( vMat.z > 4.5 && vMat.z < 5.5 ) outgoingLight = ( outgoingLight - totalEmissiveRadiance ) * 0.8 + totalEmissiveRadiance;\n#include <opaque_fragment>`)
           .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
   totalEmissiveRadiance += lGlow();
   if ( vMat.z > 4.5 && vMat.z < 5.5 ) totalEmissiveRadiance += diffuseColor.rgb * vec3( 1.0, 0.85, 0.62 ) * ( 0.1 + 0.55 * uNight );`);
@@ -634,11 +663,10 @@ vec3 lGlow() {
     return withCut(mat, `lrv-${key}`);
   };
   const lrvBody = lrvPatch(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, metalness: 1, envMapIntensity: 1.25 }), 'body', false);
-  // (clear, dark-tinted glazing with a modest reflection: a stronger one turns the raked windscreen
-  // milky and the cab behind it ghostly)
+  // (light tint: opacity is the share of the view through the glass it takes head-on)
   // (both faces, no depth write: seen through the car the far side's panes tint the street behind
   // too, a single-sided pane culled there left the saloon reading as an open frame)
-  const lrvGlass = lrvPatch(new THREE.MeshStandardMaterial({ color: 0x26302f, transparent: true, opacity: 0.34, roughness: 0.03, metalness: 0.1, envMapIntensity: 1.4, side: THREE.DoubleSide, depthWrite: false }), 'glass', true);
+  const lrvGlass = lrvPatch(new THREE.MeshStandardMaterial({ color: 0x2c3c37, transparent: true, opacity: 0.27, roughness: 0.03, metalness: 0.1, envMapIntensity: 1.4, side: THREE.DoubleSide, depthWrite: false }), 'glass', true);
   const proxy = new THREE.MeshBasicMaterial({ color: 0x000000 });
 
   const all = { ballast, sleeper, concrete, slab, granite, grass, props, propsOver, glass, signs, wire, lrvBody, lrvGlass, proxy };
