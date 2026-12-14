@@ -49,6 +49,15 @@ function topY(st, s) {
   return RAIL_TOP + (PLAT_Y - RAIL_TOP) * Math.max(0, (st.r1 - s) / (st.r1 - st.s1));
 }
 
+/**
+ * How far a layout platform's nosing runs out past layout's edge (pc.edge) toward the track: to the
+ * car body (LRV.width / 2 from the track centre) plus a 7 cm boarding gap, never less than 0.14 m.
+ */
+function nosingOut(L, st, pc, s) {
+  const track = Math.abs(st.sideLat > 0 ? L.latA(s) : L.latB(s));
+  return Math.min(0.6, Math.max(0.14, pc.edge - (track + LRV.width / 2 + 0.07)));
+}
+
 /** Road-graph edge that carries a layout platform (its paving uv runs along it), or null. */
 function roadEdgeOf(ctx, st) {
   const edges = ctx.world?.roadGraph?.edges;
@@ -108,8 +117,10 @@ export function buildStops(ctx, L, M, B, signAtlas, lineIndex, nameIndex) {
           // tactile strip and the slabs where layout has them (layout's own materials, see below),
           // and the back face down onto layout's top
           const yk = Math.min(st.y - 0.012, y - 0.045);
-          // (the nosing reaches 0.14 m past layout's edge: a 0.2 m gap to the car body at the sill)
-          return [[a - 0.012, L.bedY - 0.02], [a - 0.012, y - 0.09], [a - 0.15, y - 0.085], [a - 0.15, y - 0.022], [a - 0.13, y], [a, y], [a + 0.6, y], [b - 0.03, y], [b + 0.008, y - 0.03], [b + 0.008, yk]];
+          // the nosing and its face run out past layout's edge to ~7 cm from the car body (level
+          // boarding: no strip of open ballast and sleepers between the kerb and the car)
+          const O = nosingOut(L, st, pc, s);
+          return [[a - O + 0.002, L.bedY - 0.02], [a - O + 0.002, y - 0.09], [a - O, y - 0.085], [a - O, y - 0.022], [a - O + 0.02, y], [a, y], [a + 0.6, y], [b - 0.03, y], [b + 0.008, y - 0.03], [b + 0.008, yk]];
         }
         return [[a, -0.03], [a, y - 0.025], [a + 0.025, y], [a + COPING, y], [a + COPING + TACTILE, y], [b - 0.3, y], [b - 0.3, y], [b - 0.02, y], [b, y - 0.02], [b, -0.03]];
       };
