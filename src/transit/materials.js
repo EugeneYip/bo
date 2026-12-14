@@ -663,13 +663,14 @@ vec3 lGlow() {
           // passengers, the driver at the desk) reads through it a little dimmer, and the street
           // canyon reflects over it, faint head-on and firmer toward grazing angles, each pane
           // catching its own part of the street (q: the pane's place along the car); the side windows,
-          // seen obliquely past a dim saloon, get the firmer reflection. A pane seen from
+          // seen obliquely past a dim saloon, get the firmer reflection; the windscreen, seen nearly
+          // head-on, a light one, so the driver at the desk stays in view. A pane seen from
           // inside the car (the far side, through the near windows) is a deeper tint with little
           // reflection: the street beyond reads through two layers of glass and a dim saloon
           .replace('#include <opaque_fragment>', `float bf = gl_FrontFacing ? 0.0 : 1.0;
   outgoingLight *= 1.0 - 0.55 * bf;
   diffuseColor.a = mix( diffuseColor.a, 0.5, bf );
-  ${REFL_MAIN(0.06, 'mix( vLocal.z < -10.0 ? 1.25 : 2.2, 0.35, bf )', 1, { q: 'vLocal.z * 1.15 + vLocal.x * 0.6', mode: 'glass' })}\n#include <opaque_fragment>`);
+  ${REFL_MAIN(0.06, 'mix( vLocal.z < -10.0 ? 0.75 : 2.2, 0.35, bf )', 1, { q: 'vLocal.z * 1.15 + vLocal.x * 0.6', mode: 'glass' })}\n#include <opaque_fragment>`);
       }
       if (!glass) {
         sh.fragmentShader = sh.fragmentShader
