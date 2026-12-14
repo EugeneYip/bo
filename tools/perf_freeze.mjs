@@ -28,7 +28,8 @@
 // sampling heap profiler over the drive, counting short-lived objects too (collected by scavenges
 // and major GCs), so the bytes are the allocation churn that drives GC pauses. Writes alloc.txt:
 // MB allocated per second of driving by function (source-mapped through the served .map files),
-// with the two callers above each site.
+// with the two callers above each site. --alloc promoted counts only objects that outlive the
+// scavenges (the ones a major GC has to reclaim): the sites that grow the old generation.
 import { createRequire } from 'node:module';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -430,7 +431,7 @@ async function session() {
   if (args.alloc) {
     cdp = await page.context().newCDPSession(page);
     await cdp.send('HeapProfiler.enable');
-    await cdp.send('HeapProfiler.startSampling', { samplingInterval: 16384, includeObjectsCollectedByMajorGC: true, includeObjectsCollectedByMinorGC: true });
+    await cdp.send('HeapProfiler.startSampling', { samplingInterval: 16384, includeObjectsCollectedByMajorGC: true, includeObjectsCollectedByMinorGC: args.alloc !== 'promoted' });
   }
   const tDrive = Date.now();
   let leg = 0, resets = 0;
@@ -513,7 +514,7 @@ async function writeAlloc({ profile, secs }, base) {
   };
   await walk(profile.head, []);
   const total = [...self.values()].reduce((a, e) => a + e.bytes, 0);
-  const lines = [`allocation churn while driving (${secs.toFixed(0)} s, ${base}): ${(total / 1048576 / secs).toFixed(2)} MB/s sampled (short-lived objects included)`];
+  const lines = [`allocation ${args.alloc === 'promoted' ? 'promoted to the old generation' : 'churn'} while driving (${secs.toFixed(0)} s, ${base}): ${(total / 1048576 / secs).toFixed(2)} MB/s sampled (${args.alloc === 'promoted' ? 'objects that outlived the scavenges' : 'short-lived objects included'})`];
   for (const [k, e] of [...self].sort((a, b) => b[1].bytes - a[1].bytes).slice(0, 45)) {
     const top = [...e.callers].sort((a, b) => b[1] - a[1])[0];
     lines.push(`  ${(e.bytes / 1048576 / secs).toFixed(3).padStart(7)} MB/s ${((e.bytes / total) * 100).toFixed(1).padStart(5)}%  ${k}${top && top[0] ? `   < ${top[0]}` : ''}`);
