@@ -664,12 +664,17 @@ function planGeorgian(p, rng, d) {
   // a raised ground floor over a granite water table
   const wt = gv(1) < 0.5 ? 0.85 : 0.45;
   const lintel = gv(2) < 0.55 ? 'key' : 'flat';
+  // a hierarchy of storeys rather than one window stamped up the wall: arched or keystoned windows
+  // on the raised ground floor, a tall piano nobile, plainer middle floors and short attic squares
+  const archG = gv(12) < 0.45;
   const fl = [];
   let y = 0;
   for (let i = 0; i < floorsN; i++) {
     const top = i === floorsN - 1 && i > 0;
     const h = i === 0 ? 3.7 + wt : top ? 3.2 : 3.5;
-    fl.push({ y0: y, y1: y + h, row: { sill: i === 0 ? wt + 0.75 : 0.85, h: i === 0 ? 2.15 : top ? 1.6 : 2.0, pattern: 3, lintel } });
+    const wh = i === 0 ? 2.15 : top ? 1.45 : i === 1 ? 2.3 : 1.95;
+    const lt = i === 0 ? (archG ? 'none' : lintel) : i === 1 ? 'key' : top ? 'flat' : lintel === 'key' ? 'flat' : 'key';
+    fl.push({ y0: y, y1: y + h, row: { sill: i === 0 ? wt + 0.75 : 0.85, h: wh, pattern: 3, lintel: lt, arch: i === 0 && archG ? 1 : 0 } });
     y += h;
   }
   p.floors = fl;
