@@ -265,6 +265,19 @@ export function createTransitMaterials(ctx, { lrvAtlas, signAtlas } = {}) {
     float n = tN( vPw.xz * 2.3 + vPw.y * 1.7 );
     diffuseColor.rgb *= ( 0.86 + 0.22 * n ) * ( 0.82 + 0.18 * smoothstep( 0.0, 1.2, vPw.y ) );
   }
+  // flag 9: painted steel pole: dull paint mottled by the weather, rain streaks running down it,
+  // small chips showing the grey primer, grime toward the foot (the streaks and chips fade to their
+  // mean where they get under a pixel)
+  if ( vMat.w > 8.5 && vMat.w < 9.5 ) {
+    float a = ( vPw.x + vPw.z ) * 19.0;
+    float fa = 1.0 - smoothstep( 0.3, 0.9, fwidth( a ) );
+    float st = tN( vec2( a, vPw.y * 0.35 ) ) * 0.6 + tN( vec2( a * 2.7 + 5.0, vPw.y * 0.9 ) ) * 0.4;
+    float streak = smoothstep( 0.5, 0.85, st ) * fa;
+    float mott = tN( vPw.xz * 3.1 + vPw.y * 2.3 );
+    float chip = smoothstep( 0.82, 0.88, tN( vec2( a * 3.1, vPw.y * 11.0 ) ) ) * fa;
+    diffuseColor.rgb *= ( 0.86 + 0.24 * mott ) * ( 1.0 - 0.2 * streak - 0.04 * ( 1.0 - fa ) ) * ( 0.68 + 0.32 * smoothstep( 0.05, 1.1, vPw.y ) );
+    diffuseColor.rgb = mix( diffuseColor.rgb, vec3( 0.09, 0.09, 0.085 ), chip * 0.5 );
+  }
   // flag 3: tactile paving (truncated domes on a 5 cm grid, yellow): lit tops, a dark ring of grime
   // at each foot; faded to the mean where the grid gets under a pixel
   if ( vMat.w > 2.5 && vMat.w < 3.5 ) {
