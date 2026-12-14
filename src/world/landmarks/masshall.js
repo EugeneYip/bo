@@ -1,5 +1,7 @@
 import * as THREE from 'three';
 import { sashWall, belt, chimney, gambrel } from './georgian.js';
+import { openingPath } from './kit.js';
+import { sashWindow } from './glass.js';
 
 // Massachusetts Hall (Harvard Yard, 1720): the oldest hall in the Yard. Plain red brick, three
 // storeys of small-paned sash windows under a slate gambrel roof with dormers, brick gambrel
@@ -15,7 +17,10 @@ const R1 = 1.5, H1 = 2.8, H2 = 1.6; // gambrel: lower slope run and rise, upper 
 
 export default function build(b) {
   const L = b.lib;
-  const brick = L.variant('brickOld', 'mh_brick', { rgb: [1.16, 0.96, 0.88], grime: 0.26, macro: 0.24 });
+  // three centuries of weather: soot in the joints, rain streaks under the eaves, splash-back over the
+  // granite underpinning, the lower courses darker
+  const brick = L.variant('brickOld', 'mh_brick', { rgb: [1.1, 0.88, 0.8], grime: 0.42, soilH: 2.6, splash: 0.7, splashH: 0.9, macro: 0.28, courses: 64, courseVar: 0.07, sat: 1.08 });
+  L.define('mh_pipe', { color: 0x2a2724, rough: 0.55, metal: 0.4, macro: 0.05 });
   b.box(W - 0.9, H, D - 0.9, brick, { y0: 0 });
   b.solid(W, H + H1 + H2, D, { y0: 0 });
   b.ring(W, D, [[0.12, 0], [0.12, 0.55], [0, 0.62]], 'granite', { y: 0 });
@@ -58,11 +63,25 @@ export default function build(b) {
       for (let i = 0; i < 5; i++) {
         const x = -10 + i * 5;
         b.at({ x, y: H + 0.55, z: s * (D / 2 + 0.15), ry: s > 0 ? 0 : Math.PI }, () => {
-          b.box(1.5, 1.7, 1.6, 'whitePaint', { y0: 0, z: -0.8 });
-          b.quad(0.95, 1.15, 'winSash', { y: 0.9, z: 0.02, uvRect: [0.5, 0, 1, 1] });
-          b.gable(1.9, 1.9, 0.75, 'slate', { y0: 1.7, z: -0.75, ry: Math.PI / 2 });
+          // dormer: painted cheeks, a framed front round a real six-over-six sash set in, a moulded
+          // cornice under the slate gablet, lead flashing where it meets the roof
+          const hl = { x: 0, y: 0.32, w: 0.92, h: 1.18 };
+          b.box(1.5, 1.7, 1.3, 'whitePaint', { y0: 0, z: -0.95 });
+          b.wall(1.5, 1.7, 0.14, [hl], 'whitePaint', { tint: 0xf6f4ef });
+          sashWindow(b, hl, openingPath, { recess: 0.12, cols: 3, rows: 2, fw: 0.07, bw: 0.03, frame: 'whitePaint', stain: false, aoTop: 0.45 });
+          b.box(1.72, 0.12, 0.2, 'whitePaint', { y0: 1.62, z: 0.04, tint: 0xe6e2da });
+          b.box(1.6, 0.06, 0.12, 'whitePaint', { y0: 0.24, z: 0.05 }); // sill
+          b.gable(1.9, 1.9, 0.75, 'slate', { y0: 1.74, z: -0.75, ry: Math.PI / 2 });
+          b.box(1.62, 0.05, 0.3, 'mh_pipe', { y0: 0.0, z: 0.02, tint: 0x9a9a9a }); // lead apron
         });
       }
+    }
+  });
+  // cast-iron downpipes at the four corners from the eaves gutter to the ground
+  b.inTier('mid', () => {
+    for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
+      b.cyl(0.07, H - 0.2, 'mh_pipe', { x: sx * (W / 2 - 0.35), y0: 0, z: sz * (D / 2 + 0.1), seg: 8 });
+      b.box(0.5, 0.16, 0.24, 'mh_pipe', { x: sx * (W / 2 - 0.45), y0: H - 0.4, z: sz * (D / 2 + 0.12) }); // hopper head
     }
   });
   return { lod: { near: 90, mid: 600, cull: 2200 } };

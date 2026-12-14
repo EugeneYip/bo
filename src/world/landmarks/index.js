@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { LANDMARKS } from '../mapdata.js';
 import { addStaticBox } from '../../core/physics.js';
 import { LandmarkBuilder } from './kit.js';
+import { applyRange, applySlot, siteBatches, FAR, MID, NEAR, SHADOW_LAYER } from './batch.js';
 import { createMaterialLibrary, NIGHT, TIME } from './materials.js';
 import { loadFont, brickMaps, ashlarMap, goldLeafMaps } from './textures.js';
 import { assets } from '../../core/assets.js';
@@ -104,7 +105,7 @@ export async function buildLandmarks(ctx, onProgress = () => {}) {
       console.error(`[landmarks] ${def.id} failed`, err);
       continue;
     }
-    const { group, tiers, tris } = b.finish(def.id);
+    const { group, tiers, tris, ranged, bounds } = b.finish(def.id);
     totalTris += tris;
     group.position.set(def.pos.x, def.y ?? 0, def.pos.z);
     group.rotation.y = def.rot || 0;
@@ -119,8 +120,9 @@ export async function buildLandmarks(ctx, onProgress = () => {}) {
       addStaticBox(ctx.physics, { x: wx, y: (def.y ?? 0) + c.y, z: wz }, { x: c.hx, y: c.hy, z: c.hz }, group.rotation.y + c.ry);
     }
 
-    box.makeEmpty();
+    box.copy(bounds);
     for (const m of tiers.base.children) {
+      if (!m.geometry || m.layers.mask === 1 << SHADOW_LAYER) continue;
       m.geometry.computeBoundingBox();
       box.union(m.geometry.boundingBox);
     }
@@ -132,6 +134,8 @@ export async function buildLandmarks(ctx, onProgress = () => {}) {
       object: group,
       def,
       tiers,
+      ranged,
+      rangeState: NEAR,
       height: box.isEmpty() ? 20 : box.max.y,
       radius,
       center: worldCenter,
@@ -139,6 +143,7 @@ export async function buildLandmarks(ctx, onProgress = () => {}) {
       update: info.update || null,
       state: { near: true, mid: true, visible: true },
       animated: b.animated,
+      moves: !!info.moves, // the whole landmark moves (bobbing boats): never in a site batch
     };
     entries.push(entry);
     map.set(def.id, { object: group, def, height: entry.height, radius });
@@ -146,10 +151,12 @@ export async function buildLandmarks(ctx, onProgress = () => {}) {
     if (ms > maxMs) [maxMs, maxId] = [ms, def.id];
     onProgress((i + 1) / LANDMARKS.length);
   }
+  // materials shared by neighbouring landmarks: one BatchedMesh per material per site (batch.js)
+  const batches = siteBatches(entries, root);
   scene.add(root);
   const tGeo = performance.now() - tBuild0;
   await assets.whenIdle(); // textures decoded before the first frame (no empty-texture uploads)
-  ctx.landmarkStats = { buildMs: Math.round(tGeo), totalMs: Math.round(performance.now() - tBuild0), tris: totalTris, maxSliceMs: Math.round(maxMs), maxSliceId: maxId, prewarm };
+  ctx.landmarkStats = { batches: batches.length, buildMs: Math.round(tGeo), totalMs: Math.round(performance.now() - tBuild0), tris: totalTris, maxSliceMs: Math.round(maxMs), maxSliceId: maxId, prewarm };
   if (typeof globalThis !== 'undefined') (globalThis.__lmStats ??= {}).build = ctx.landmarkStats;
 
   const system = {
@@ -176,6 +183,13 @@ export async function buildLandmarks(ctx, onProgress = () => {}) {
         e.tiers.mid.visible = showMid;
         e.tiers.far.visible = visible && !showMid;
         e.tiers.near.visible = visible && d < near;
+        // one mesh per material across the tiers: the same state as a draw range (batch.js)
+        const rs = !showMid ? FAR : d < near ? NEAR : MID;
+        if (visible && rs !== e.rangeState) {
+          e.rangeState = rs;
+          for (const m of e.ranged) applyRange(m, rs);
+        }
+        for (const sl of e.slots) applySlot(sl, rs, visible);
         if (visible && e.update) e.update(ctx.engine.time, night, e, d);
       }
     },

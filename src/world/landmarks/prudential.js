@@ -28,18 +28,20 @@ const PRU_FRAG = /* glsl */ `
     vec3 Th = normalize(vec3(-Ng.z, 0.0, Ng.x) + vec3(1e-5, 0.0, 0.0));
     vec2 pc = vec2(dot(vLmW.xz - uPruO.xz, Th.xz) / uPru.x + uPru.z * 0.5, (vLmW.y - uPruO.y) / uPru.y);
     vec2 fw = max(fwidth(pc), vec2(1e-4));
-    float pier = pruBand(pc.x, uPru.z, fw.x);
-    float span = pruBand(pc.y, uPru.w, fw.y);
+    // box-filtered, and each axis settles to its average before a filter about one period wide can
+    // beat against the grid (moire)
+    float pier = mix(pruBand(pc.x, uPru.z, fw.x), uPru.z, smoothstep(0.25, 0.6, fw.x));
+    float span = mix(pruBand(pc.y, uPru.w, fw.y), uPru.w, smoothstep(0.25, 0.6, fw.y));
     float alu = 1.0 - (1.0 - pier) * (1.0 - span);
     vec2 cell = floor(pc);
     // per-window variation only while a window spans a few pixels; beyond that it would alias
     // into moire, so it fades out and the grid itself settles to its average
     float fwm = max(fw.x, fw.y);
-    float nearK = 1.0 - smoothstep(0.12, 0.45, fwm);
+    float nearK = 1.0 - smoothstep(0.08, 0.3, fwm);
     float r1 = mix(0.5, lmHash(cell + 0.5), nearK), r2 = lmHash(cell.yx * 1.7 + 3.3);
     // occupancy in runs of three windows on a floor: still several pixels across from the plaza,
     // so blinds and glass tone vary without aliasing; per-window detail joins in close up
-    float gK = 1.0 - smoothstep(0.12, 0.45, max(fw.x / 3.0, fw.y));
+    float gK = 1.0 - smoothstep(0.08, 0.3, max(fw.x / 3.0, fw.y));
     vec2 gc = vec2(floor(pc.x / 3.0), cell.y);
     float g1 = lmHash(gc * 1.13 + 9.7), g2 = lmHash(gc.yx * 0.77 + vec2(2.1, floor(gc.x / 4.0) * 0.37));
     float bG = step(0.64, g2) * (0.55 + 0.45 * g1);
@@ -121,7 +123,8 @@ export default function build(b) {
   b.solid(W, 215, W, { y0: 13 });
   // corner piers (solid, slightly proud) give the slab its crisp edges
   for (const sx of [-1, 1]) for (const sz of [-1, 1]) b.box(1.3, yS - 13, 1.3, 'pru_alu', { x: sx * (W / 2 - 0.45), y0: 13, z: sz * (W / 2 - 0.45) });
-  // pier fins standing proud of the facade (close range only)
+  // pier fins standing proud of the facade (close range only: further off, a fin a pixel or two wide
+  // every few pixels beats into moire across the foreshortened faces)
   b.inTier('near', () => {
     for (let k = 0; k < 4; k++) {
       b.at({ ry: (k * Math.PI) / 2 }, () => {
@@ -175,7 +178,7 @@ export default function build(b) {
     b.box(4, 3, 4, 'steelDark', { x: -6, y0: 0, z: -8 });
     b.sphere(0.3, 'lampRed', { x: -12, y: 18.3, z: 8 });
   });
-  return { lod: { near: 320, mid: 1200, cull: 6000 } };
+  return { lod: { near: 110, mid: 1200, cull: 6000 } };
 }
 
 const sq = (w) => [[-w / 2, w / 2], [w / 2, w / 2], [w / 2, -w / 2], [-w / 2, -w / 2]];

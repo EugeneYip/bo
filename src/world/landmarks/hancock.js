@@ -48,7 +48,11 @@ const HK_FRAG = /* glsl */ `
   // (whole lights, never strips); it holds to a few pixels a light and fades before it could alias
   float toneK = 1.0 - smoothstep(0.12, 0.34, max(fw.x, fw.y));
   vec3 tint = mix(vec3(0.91, 0.96, 1.02), mix(vec3(0.88, 0.95, 1.04), vec3(0.96, 0.97, 0.98), r3) * (0.86 + 0.26 * r1), toneK);
-  float grid = max(hkLine(pc.x, 0.06, fw.x), hkLine(pc.y, 0.04, fw.y));
+  // a box filter about one period wide still beats against the grid (moire): each axis settles to
+  // its true average before that
+  float gx = mix(hkLine(pc.x, 0.06, fw.x), 0.06, smoothstep(0.3, 0.7, fw.x));
+  float gy = mix(hkLine(pc.y, 0.04, fw.y), 0.04, smoothstep(0.3, 0.7, fw.y));
+  float grid = 1.0 - (1.0 - gx) * (1.0 - gy);
   vec3 glass = outgoingLight * (1.0 - F) + sky * tint * F;
   // brushed aluminum mullions: a lighter, matte grey that picks up the sky diffusely
   vec3 mull = vec3(dot(sky, vec3(0.3, 0.4, 0.3))) * vec3(0.52, 0.55, 0.58) + outgoingLight * 0.6 + vec3(0.02);
