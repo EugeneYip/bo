@@ -696,7 +696,7 @@ function planGeorgian(p, rng, d) {
   const run = Math.max(2, Math.round(wt / 0.17)) * 0.3;
   p.yard = p.portico ? 4.6 : Math.max(run + 0.6, Math.min(5, p.D * 0.18));
   const Dm = p.D - p.yard;
-  p.chimneys = gv(8) < 0.7 ? [{ x: 0.4, z: -Dm / 2, h: 1.5 }, { x: W - 0.4, z: -Dm / 2, h: 1.5 }] : [];
+  p.chimneys = gv(8) < 0.92 ? [{ x: 0.4, z: -Dm / 2, h: 1.5 }, { x: W - 0.4, z: -Dm / 2, h: 1.5 }] : [];
   p.roofStuff = {};
   p.officeRows = gv(9) < 0.5;
   p.curtainP = p.officeRows ? 0.4 : 0.7;
@@ -1702,7 +1702,17 @@ function massWalls(E, p, F, W, D, H) {
       continue;
     }
     f.rect(Fs, 0, D, from, top, 0, p.wall, p.uo * 0.7);
-    if (!end && D > 8 && p.fam !== 'tower') partyWall(E, p, Fs, D, from, top, flip ? 2 : 1);
+    if (!end && D > 8 && p.fam !== 'tower' && !partyWall(E, p, Fs, D, from, top, flip ? 2 : 1)) {
+      // a wall that has risen over a lower neighbor long since gained lot-line windows: a sparse,
+      // narrower column or two on the storeys clear of the neighbor's roof (never one blank sheet)
+      const lh = (k) => hash2(p.index * 2 + (flip ? 1 : 0), k, 631);
+      const sww = Math.min(1.2, Math.max(0.85, (p.ww || 1.1) * 0.75));
+      const cell = Math.max(sww + 1.4, 3.2 + 2.2 * lh(1));
+      const n = Math.max(1, Math.min(Math.floor((D - 2) / cell), 1 + Math.floor(lh(2) * 3)));
+      const x0 = 1 + (D - 2 - n * cell) * (0.15 + 0.7 * lh(3));
+      const floors = p.floors.map((fl, fi) => ({ ...fl, fi, row: fl.row && fl.y0 >= from - 0.2 && fl.y1 <= top + 0.01 ? { ...fl.row, arch: 0, pair: false, ww: sww, sill: Math.max(0.85, fl.row.sill), h: Math.min(fl.row.h, 1.6), pattern: 1 } : null }));
+      if (floors.some((fl) => fl.row)) windowsFlush(E, ps, Fs, { W: D, H: top, x0, cell, n, ww: sww, wall: p.wall, frame: p.frame, kind: p.officeRows ? KIND.office : KIND.res, floors, lintel: true });
+    }
   }
   // back wall
   const Fb = F.back(W, D);
@@ -1760,7 +1770,9 @@ function secondaryFacade(E, p, F, s, o) {
   }
   if (o.crn) {
     // the front cornice returns along the corner wall: mitred at the street corner, capped at the back
-    f.profile(F, 0, len, o.crn.prof, o.crn.m, o.front === 'hi' ? 1 : 2, o.front === 'lo' ? 1 : 0, o.front === 'hi' ? 1 : 0);
+    // (or mitred at both corners where a rear cornice runs along the back eave as well)
+    if (o.crn.both) f.profile(F, 0, len, o.crn.prof, o.crn.m, 0, 1, 1);
+    else f.profile(F, 0, len, o.crn.prof, o.crn.m, o.front === 'hi' ? 1 : 2, o.front === 'lo' ? 1 : 0, o.front === 'hi' ? 1 : 0);
   } else if (p.fam !== 'triple') {
     // corbelled brick (or a stone band) under the roof line
     const prof = brick ? PROFILES.corbel.map(([z, y]) => [z * 0.6, y * 0.7]) : PROFILES.course;
@@ -1805,11 +1817,23 @@ const GLYPHS = [
   [[0, 0.82, 1, 1], [0, 0.42, 1, 0.58], [0, 0, 1, 0.18], [0, 0.5, 0.2, 1], [0.8, 0, 1, 0.5]],
 ];
 
-/** Exposed party wall: a demolished neighbor's roof scar, or a faded painted wall sign, plus tie-rod anchors. */
+/** Height of the painted wall sign partyWall would letter on this wall. */
+function signH(p, side, D, from, top) {
+  const h = (k) => hash2(p.index * 3 + side, k, 621);
+  const gw = Math.min(D - 1.4, 4.5 + 6 * h(1));
+  return Math.min(top - 0.7 - 0.8 * h(3) - from - 0.5, gw * (0.32 + 0.22 * h(4)), 5.5);
+}
+
+/**
+ * Exposed party wall: a demolished neighbor's roof scar, or a faded painted wall sign, plus tie-rod
+ * anchors. Returns whether it drew a scar or a sign (decided by hash alone, the same at every LOD).
+ */
 function partyWall(E, p, Fs, D, from, top, side) {
   const f = E.f;
   const z = 0.03;
+  let drew = false;
   if (top - from > 6.5 && hash2(p.index, side, 607) < 0.5) {
+    drew = true;
     // the scar of a demolished neighbor: cleaner brick where its gabled roof once stood against the
     // wall, outlined by the old tar flashing (an exposed party wall is rarely one blank sheet)
     const ye = from + 1.2 + 1.5 * hash2(p.index, 3, 607), yr = Math.min(top - 1.2, ye + 2.4 + 1.6 * hash2(p.index, 4, 607));
@@ -1822,15 +1846,16 @@ function partyWall(E, p, Fs, D, from, top, side) {
     const band = (xa, ya, xb, yb) => f.quadL(Fs, [[xa, ya, z + 0.005], [xb, yb, z + 0.005], [xb, yb + 0.1, z + 0.005], [xa, ya + 0.1, z + 0.005]], [0, 0, 1], fl, [0, 0, 1, 0, 1, 0.1, 0, 0.1]);
     band(0, ye, xm, yr);
     band(xm, yr, D, ye);
-  } else if (E.lod0 && top - from > 3.2 && hash2(p.index, side, 619) < 0.75) {
+  } else if (top - from > 3.2 && hash2(p.index, side, 619) < 0.45 && signH(p, side, D, from, top) >= 1.5) {
     // a faded painted wall sign high on the brick: a ground panel, a keyline border and two or three
     // lines of block lettering (generic letterforms, no words)
+    drew = true;
+    if (!E.lod0) return drew;
     const h = (k) => hash2(p.index * 3 + side, k, 621);
     const gw = Math.min(D - 1.4, 4.5 + 6 * h(1));
     const gx0 = 0.7 + (D - 1.4 - gw) * h(2);
     const gy1 = top - 0.7 - 0.8 * h(3);
-    const gh = Math.min(gy1 - from - 0.5, gw * (0.32 + 0.22 * h(4)), 5.5);
-    if (gh < 1.5) return;
+    const gh = signH(p, side, D, from, top);
     const gy0 = gy1 - gh;
     const pal = [[T(0.86, 0.82, 0.7), T(0.36, 0.13, 0.1)], [T(0.42, 0.15, 0.11), T(0.84, 0.8, 0.68)], [T(0.2, 0.22, 0.25), T(0.82, 0.78, 0.66)], [T(0.8, 0.76, 0.6), T(0.14, 0.17, 0.26)], [T(0.17, 0.27, 0.19), T(0.82, 0.78, 0.62)]][Math.floor(h(5) * 5)];
     const bg = mat(L.PAINT, pal[0], { grime: 0.9 }), fg = mat(L.PAINT, pal[1], { grime: 0.85 });
@@ -1860,6 +1885,7 @@ function partyWall(E, p, Fs, D, from, top, side) {
       for (let x = 1.3; x < D - 0.8; x += 2.7) f.box(Fs, x - 0.11, x + 0.11, fl.y0 - 0.11, fl.y0 + 0.11, 0, 0.03, E.iron, 4 | 16);
     }
   }
+  return drew;
 }
 
 /** Flush window quads (no recess) for secondary facades. */
@@ -1924,6 +1950,12 @@ function roofs(E, p, F, W, D, H, bay) {
     for (const [Fs, nb, end] of [[F.left(W, D), p.neighborL, p.endL], [F.right(W, D), p.neighborR, p.endR]]) {
       if (!end && nb >= H + rise - 0.1) continue;
       f.triL(Fs, [[0, H, 0], [D, H, 0], [D / 2, H + rise, 0]], [0, 0, 1], p.wall, [0, H, D, H, D / 2, H + rise]);
+      // rake boards finish the gable's edges, so the end wall never meets the slates in a raw line
+      if (lod0 && end) {
+        const rt = p.trim || p.stone || p.wall;
+        beam(f, Fs, -0.15, H - 0.02, 0.07, D / 2, H + rise + 0.06, 0.07, 0.24, rt);
+        beam(f, Fs, D / 2, H + rise + 0.06, 0.07, D + 0.15, H - 0.02, 0.07, 0.24, rt);
+      }
     }
     for (let i = 0; i < bay.n; i++) {
       if (bay.n === 3 && i === 1 && !lod0) continue;
@@ -2963,10 +2995,13 @@ function emitGeorgian(p, E) {
   const cy = H - 0.92;
   const prof = PROFILES.bracket.map(([z, y]) => [z, y + cy]);
   const Fb = F.back(W, D);
+  // the eave cornice turns the corners and runs along both gable ends (a closed pediment), so it
+  // never stops dead at a corner
+  p._crn = lod0 ? { prof, m: p.trim, both: true } : null;
   for (const Fc of [F, Fb]) {
     if (!lod0 && Fc !== F) continue;
     if (lod0) {
-      f.profile(Fc, -0.1, W + 0.1, prof, p.trim, 3);
+      f.profile(Fc, 0, W, prof, p.trim, 0, p.endL ? 1 : 0, p.endR ? 1 : 0);
       if (FINE && Fc === F) {
         for (let x = 0.2; x < W - 0.1; x += 0.5) f.box(F, x - 0.06, x + 0.06, cy + 0.46, cy + 0.58, 0.12, 0.5, p.trim, 1 | 2 | 8 | 16);
         for (let x = 0.1; x < W - 0.05; x += 0.17) f.box(F, x, x + 0.09, cy + 0.3, cy + 0.42, 0.05, 0.12, p.trim, 1 | 2 | 8 | 16);
