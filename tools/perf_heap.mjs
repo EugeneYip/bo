@@ -88,7 +88,6 @@ try {
   await page.evaluate(() => window.gc && window.gc());
   await cdp.send('HeapProfiler.collectGarbage');
   const usage = await cdp.send('Runtime.getHeapUsage');
-  const classes = args.classes ? await classSummary(cdp) : null;
   const mem = await page.evaluate(() => ({ used: performance.memory?.usedJSHeapSize, total: performance.memory?.totalJSHeapSize }));
   const { profile } = await cdp.send('HeapProfiler.stopSampling');
 
@@ -119,18 +118,34 @@ try {
   const top = (m, n) => [...m.entries()].sort((a, b) => b[1] - a[1]).slice(0, n).map(([k, v]) => [k, mb(v)]);
   report = {
     heapMB: { used: mb(usage.usedSize), total: mb(usage.totalSize), perfUsed: mb(mem.used || 0), embedderUsed: mb(usage.embedderHeapUsedSize || 0), backingStorage: mb(usage.backingStorageSize || 0) },
-    classes,
+    classes: null,
     sampledLiveMB: mb(total),
     byFile: top(file, 30),
     byGameFunction: top(app, 40),
     bySelf: top(self, 30),
     errors,
   };
+  writeReport();
+  if (args.classes) {
+    // after the owners are on disk: the snapshot can double the renderer's memory
+    // and only with room to spare on the shared machine (a renderer killed mid-snapshot hangs the call)
+    const availMB = +(/MemAvailable:\s+(\d+)/.exec(fs.readFileSync('/proc/meminfo', 'utf8')) || [0, 0])[1] / 1024;
+    if (availMB < 6000) log(`no class snapshot: ${availMB.toFixed(0)} MB available (< 6000)`);
+    else {
+      log(`heap snapshot by class (${availMB.toFixed(0)} MB available)`);
+      const timeout = new Promise((r) => setTimeout(() => r({ nodes: 0, totalMB: 0, top: [['(snapshot did not finish in 300 s)', 0, 0]] }), 300000));
+      report.classes = await Promise.race([classSummary(cdp), timeout]);
+      writeReport();
+    }
+  }
 } finally {
   await browser.close();
   release();
   if (server) await server.close();
 }
+process.exit(0);
+
+function writeReport() {
 fs.writeFileSync(path.join(out, 'heap_report.json'), JSON.stringify(report, null, 1));
 const L = [`JS heap after GC: ${report.heapMB.used} MB used (${report.heapMB.total} MB total); embedder (Blink) heap ${report.heapMB.embedderUsed} MB; array buffer backing stores ${report.heapMB.backingStorage} MB; sampled live ${report.sampledLiveMB} MB`, 'by game file (MB):'];
 for (const [k, v] of report.byFile) L.push(`  ${String(v).padStart(7)}  ${k}`);
@@ -145,7 +160,7 @@ if (report.classes) {
 if (report.errors.length) L.push(`page errors: ${report.errors.length}`, ...report.errors.slice(0, 5));
 fs.writeFileSync(path.join(out, 'heap_summary.txt'), L.join('\n') + '\n');
 console.log(L.join('\n'));
-process.exit(0);
+}
 
 /** Streams a heap snapshot and sums shallow sizes by class: { nodes, totalMB, top: [[class, MB, count]] }. */
 async function classSummary(cdp) {
