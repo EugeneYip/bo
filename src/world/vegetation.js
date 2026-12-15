@@ -1260,8 +1260,10 @@ export function createVegetation(ctx) {
   // blended copy of the bark material that fades per pixel, where the bark lies within ~2 m of the
   // lens (gone inside 1.4 m) or on the sight line (the crowns' fade, vegKeepR). The base and the
   // upper bole stay, so the tree stays grounded and its crown stays on its trunk (culled whole, the
-  // crown floated over an empty tree grate). No dither (it read as a raw stipple), and writing no
-  // depth it stays out of the AO (the dithered depth left a dark smear on the pavement under it).
+  // crown floated over an empty tree grate). No dither (it read as a raw stipple). The faded part
+  // is discarded and the rest writes depth, so the AO sees the trunk it shades (writing none, the
+  // trunk took the AO of whatever lay behind it: flat, with lighter patches along the horizon);
+  // the fade's last stretch blends smoothly to that cut (the dithered depth left a dark smear).
   // One draw per trunk in a slot, only while one is near; its shadow still comes from the shadow twin
   const FADE_SLOTS = 3;
   const fadeSlots = [];
@@ -1269,14 +1271,19 @@ export function createVegetation(ctx) {
   const TRUNK_FADE_FRAGMENT = (shader) => {
     BARK_FRAGMENT(shader);
     addVegFade(shader);
-    shader.fragmentShader = shader.fragmentShader.replace('#include <alphamap_fragment>', '#include <alphamap_fragment>\n\tdiffuseColor.a *= vegKeepR(1.4, 2.2);');
+    shader.fragmentShader = shader.fragmentShader.replace('#include <alphamap_fragment>', `#include <alphamap_fragment>
+	{
+		float vk = vegKeepR(1.4, 2.4);
+		if (vk < 0.6) discard;
+		diffuseColor.a *= smoothstep(0.6, 1.0, vk);
+	}`);
   };
   for (let i = 0; i < FADE_SLOTS; i++) {
     const m = barkMat.clone();
     patchWind(m, uniforms, false, TRUNK_FADE_FRAGMENT);
     m.customProgramCacheKey = () => 'wfb-bark-fade';
     m.transparent = true;
-    m.depthWrite = false;
+    m.depthWrite = true;
     const mesh = new THREE.Mesh(undefined, m);
     mesh.matrixAutoUpdate = false;
     mesh.frustumCulled = false;
