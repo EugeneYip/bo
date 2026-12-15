@@ -1111,6 +1111,21 @@ export function buildStreets(g, blocksData, bat, { districtAt, mats, quality }) 
           }
         }
       }
+      // arterial repairs: the avenues and boulevards carry a fewer, bigger and plainer set of cuts as well
+      // (a re-laid lane bay, a valve pit, a curb-lane reinstatement), fresh ones a clear shade darker and
+      // old ones sun-bleached, so a long avenue never reads as one flat sheet; own stream, as above
+      if (city && !narrow && e.type !== 'bridge') {
+        const ar = new RNG(`art-${e.id}`);
+        for (let s = s0 + ar.float(2, 14); s < s1 - 2; s += ar.float(16, 34) / dens) {
+          const f = edgeFrame(e, s);
+          const curbLane = ar.bool(0.45);
+          const w = curbLane ? ar.float(1.3, 2.2) : ar.float(1.6, 3.2), l = ar.float(1.2, 2.4) * w;
+          const off = curbLane ? (ar.bool() ? 1 : -1) * (hwE - GUTTER_W - 0.15 - w / 2) : onRoad(ar.pick(lanesOff) + ar.float(-0.8, 0.8), w / 2);
+          const fresh = ar.bool(0.45);
+          const t = fresh ? ar.float(0.86, 0.92) : ar.float(1.06, 1.14);
+          decalRect(bat.get('decal:under', f.x, f.z, 'decal'), f, off, 0, w * (ar.bool() ? 1 : -1), l, fresh ? (ar.bool() ? DECAL.patch : DECAL.patch3) : DECAL.patch2, [t, t, t * 0.98, ar.float(0.9, 1)], ar.bool() ? 1 : -1, ar.float(-0.03, 0.03));
+        }
+      }
       // oil stains in parking lanes
       if (e.parking) {
         for (let s = s0 + 3; s < s1; s += rng.float(6, 14) / dens) {
