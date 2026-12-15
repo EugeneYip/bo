@@ -14,6 +14,10 @@
 // for HOLD_MS (promoted by play's scavenges meanwhile), then left to a FinalizationRegistry, so only a
 // full mark-compact can free it.
 //
+// Result (s9, fin8 west soak, headless shell 1243): NEGATIVE. In the browser 128 MB of held buffers
+// started no collection (failed at 55 s and 85 s; the third attempt met a natural one), and the
+// watchdog still fired at 138 s (99 ms). Kept behind the flag only as a record; not for production.
+//
 //   createGcPacer(ctx)   -> the system (engine.add) or null; stats on .stats
 
 const ON = typeof location !== 'undefined' && (new URLSearchParams(location.search).get('perfdbg') || '').split(',').includes('gcpace');

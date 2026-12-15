@@ -26,6 +26,9 @@
 //     boat's water probe raycasts the scene only when the world has no water level (it has one).
 //   - none of these meshes is disposed and shown again, updated (needsUpdate), instanced, batched,
 //     skinned or morphed; an attribute any other object also uses is kept.
+//   - BatchedMesh / InstancedMesh are never released, whatever their name: a BatchedMesh reads its index
+//     array every frame for its draw ranges (layout r10's band batch crashed under the s8 band release,
+//     which had no such guard); their attributes go to the kept set with everything they share.
 // A WebGL context loss would need the arrays to upload again (no handler restores one today).
 //
 //   releaseStaticGeometry(ctx)   hooks the owners' meshes; returns { hooked: {owner: MB}, freed: {owner: MB} }
