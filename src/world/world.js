@@ -372,11 +372,13 @@ export async function buildWorld(ctx, onProgress = () => {}) {
   let acc = 1;
   const camPos = new THREE.Vector3();
   const chunk = bat.chunk;
-  // the band's chunks: drawn within their range of the camera (its height counts toward it)
+  // the band's chunks: drawn within their range of the camera. Its height counts four times over: from
+  // an aerial view the whole band is in sight, and a range arc would cut the woods off and leave the
+  // band's bare street grids standing in an empty field
   const ranged = (bm) => {
     const { slots, cull: c } = bm.userData.band;
     if (!c) return;
-    const reach = c.range + c.chunk * 0.71 + Math.max(0, camPos.y);
+    const reach = c.range + c.chunk * 0.71 + Math.max(0, camPos.y) * 4;
     for (const s of slots) bm.setVisibleAt(s.iid, Math.hypot((s.cx + 0.5) * c.chunk - camPos.x, (s.cz + 0.5) * c.chunk - camPos.z) < reach);
   };
   // tram portals: once transit is up, the street is opened over each portal's trough (the openings
