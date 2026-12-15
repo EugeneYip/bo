@@ -1918,10 +1918,26 @@ function windowsFlush(E, p, F, s) {
   }
 }
 
+// flat roofs: each building has its own membrane (black tar, weathered grey, silver coating, a light
+// single-ply sheet or warm gravel ballast), so a block seen from the air is not one even dark sheet
+const roofMembranes = new Map();
+function roofTar(E, p) {
+  const h = hash2(p.index | 0, 97, 3);
+  const k = h < 0.38 ? 0 : h < 0.58 ? 1 : h < 0.78 ? 2 : h < 0.9 ? 3 : 4;
+  if (k === 0) return E.tar;
+  let m = roofMembranes.get(k);
+  if (!m) {
+    const tint = [T(1.4, 1.4, 1.37), T(1.72, 1.74, 1.78), T(1.86, 1.86, 1.8), T(1.55, 1.42, 1.22)][k - 1];
+    m = mat(L.TAR, tint, { grime: k === 3 ? 0.45 : 0.3 });
+    roofMembranes.set(k, m);
+  }
+  return m;
+}
+
 function roofs(E, p, F, W, D, H, bay) {
   const f = E.f;
   const lod0 = E.lod0;
-  const tar = E.tar;
+  const tar = roofTar(E, p);
   const slate = E.slate;
   if (p.roof === 'mansard') {
     const mh = p.mansardH, ms = mh * 0.32;
@@ -2010,6 +2026,11 @@ function roofs(E, p, F, W, D, H, bay) {
       if (p.endR || p.neighborR < H) f.box(F, W - 0.25, W, H, H + par, -D, -0.3, p.wall, 4 | 1 | 2);
     } else {
       f.rect(F, 0, W, H, H + par, 0, p.wall, p.uo);
+      // far cells keep the coping and the rear parapet: from the air they outline every roof
+      f.box(F, -0.05, W + 0.05, H + par, H + par + 0.13, -0.35, 0.06, p.stone || p.wall, 4 | 16);
+      f.box(F, 0, W, H, H + par * 0.6, -D, -D + 0.25, p.wall, 4 | 32);
+      if (p.endL || p.neighborL < H) f.box(F, 0, 0.25, H, H + par, -D, -0.3, p.wall, 4 | 1 | 2);
+      if (p.endR || p.neighborR < H) f.box(F, W - 0.25, W, H, H + par, -D, -0.3, p.wall, 4 | 1 | 2);
     }
   }
   roofItems(E, p, F, W, D, H);
@@ -2203,39 +2224,53 @@ function roofItems(E, p, F, W, D, H) {
       if (FINE) for (let k = 0; k < 3; k++) f.cylinder(F, cx, c.z - 0.38 + k * 0.38, 0.1, yb + c.h + 0.12, yb + c.h + 0.42, E.terracotta, 6, true);
     }
   }
-  if (!lod0 && p.fam !== 'tower') {
-    if (rs.tank) waterTank(E, F, W * 0.6, -D * 0.6, roofY, false);
-    return;
-  }
-  if (rs.hatch) f.box(F, W * 0.5 - 0.5, W * 0.5 + 0.5, roofY, roofY + 0.5, -D * 0.55 - 0.6, -D * 0.55 + 0.6, E.metal, 63);
+  // far cells carry the same items at the same places (the generator draws them in the same order),
+  // as plain boxes without grilles, rails or masts: from the air a roof reads by its stair heads,
+  // machinery and tanks, and nothing appears or vanishes at the detail switch
+  const lo = !lod0 && p.fam !== 'tower';
+  const B5 = 1 | 2 | 4 | 16 | 32;
+  // (hatches and skylights are too small to read from there: only their draw is kept)
+  if (rs.hatch && !lo) f.box(F, W * 0.5 - 0.5, W * 0.5 + 0.5, roofY, roofY + 0.5, -D * 0.55 - 0.6, -D * 0.55 + 0.6, E.metal, 63);
   if (rs.skylight) {
     const sx = r.float(0.8, Math.max(0.9, W - 1.8));
-    f.box(F, sx, sx + 1.0, roofY, roofY + 0.3, -D * 0.35 - 0.7, -D * 0.35 + 0.7, E.metal, 63);
-    f.box(F, sx + 0.08, sx + 0.92, roofY + 0.3, roofY + 0.36, -D * 0.35 - 0.62, -D * 0.35 + 0.62, E.darkGlass, 4);
+    if (!lo) {
+      f.box(F, sx, sx + 1.0, roofY, roofY + 0.3, -D * 0.35 - 0.7, -D * 0.35 + 0.7, E.metal, 63);
+      f.box(F, sx + 0.08, sx + 0.92, roofY + 0.3, roofY + 0.36, -D * 0.35 - 0.62, -D * 0.35 + 0.62, E.darkGlass, 4);
+    }
   }
   if (rs.hvac) {
     const n = p.fam === 'row' ? 1 : r.int(2, 4);
     for (let k = 0; k < n; k++) {
       const hx = r.float(1, Math.max(1.2, W - 2.5)), hz = -r.float(2, Math.max(2.5, D - 3));
       const hw = r.float(1.0, 2.2), hd = r.float(0.8, 1.6), hh = r.float(0.8, 1.5);
-      f.box(F, hx, hx + hw, roofY, roofY + hh, hz - hd, hz, E.metal, 63);
+      f.box(F, hx, hx + hw, roofY, roofY + hh, hz - hd, hz, E.metal, lo ? B5 : 63);
+      if (lo) continue;
       f.box(F, hx + 0.1, hx + hw - 0.1, roofY + 0.2, roofY + hh - 0.15, hz - hd - 0.02, hz - hd + 0.02, E.grille, 16 | 32);
       if (hw > 1.4) f.cylinder(F, hx + hw * 0.5, hz - hd * 0.5, hd * 0.35, roofY + hh, roofY + hh + 0.12, E.grille, 8, true);
     }
   }
-  if (rs.tank) waterTank(E, F, r.float(2, Math.max(2.2, W - 2)), -r.float(3, Math.max(3.2, D - 3)), roofY, true);
+  if (rs.tank) waterTank(E, F, r.float(2, Math.max(2.2, W - 2)), -r.float(3, Math.max(3.2, D - 3)), roofY, !lo);
   if (rs.stair && p.fam !== 'tower') {
     // stair head house with a door and a little cap
     const sx = r.float(0.4, Math.max(0.5, W - 2.8)), sz = -r.float(2.5, Math.max(2.6, D * 0.6));
-    f.box(F, sx, sx + 2.2, roofY, roofY + 2.4, sz - 2.6, sz, p.wall, 63);
-    f.box(F, sx - 0.05, sx + 2.25, roofY + 2.4, roofY + 2.52, sz - 2.65, sz + 0.05, E.capStone, 63);
-    f.box(F, sx + 0.6, sx + 1.5, roofY, roofY + 2.0, sz, sz + 0.03, E.metal, 16);
+    f.box(F, sx, sx + 2.2, roofY, roofY + 2.4, sz - 2.6, sz, p.wall, lo ? B5 : 63);
+    f.box(F, sx - 0.05, sx + 2.25, roofY + 2.4, roofY + 2.52, sz - 2.65, sz + 0.05, E.capStone, lo ? 4 : 63);
+    if (!lo) f.box(F, sx + 0.6, sx + 1.5, roofY, roofY + 2.0, sz, sz + 0.03, E.metal, 16);
   }
-  if (rs.deck && p.fam !== 'tower' && W > 4) {
+  // a share of the flat-roofed row houses and triple-deckers carry a roof deck too (hashed, so the
+  // plan's own draws are untouched); theirs sits at the back of the roof, clear of the hatch
+  const rearDeck = !rs.deck && (p.fam === 'row' || p.fam === 'triple') && p.roof !== 'gable' && !p.gable && D > 8 && hash2(p.index | 0, 98, 1) < (p.fam === 'triple' ? 0.35 : 0.25);
+  if ((rs.deck || rearDeck) && p.fam !== 'tower' && W > 4) {
     // timber roof deck on short posts, with a railing (a North End signature)
-    const dx0 = 0.4, dx1 = Math.min(W - 0.4, dx0 + r.float(3.5, 6)), dz1 = -0.8, dz0 = dz1 - Math.min(D * 0.5, r.float(3, 5));
+    const dx0 = 0.4, dx1 = Math.min(W - 0.4, dx0 + r.float(3.5, 6));
+    const dep = Math.min(D * (rearDeck ? 0.3 : 0.5), r.float(3, 5));
+    const dz1 = rearDeck ? -D * 0.55 - 0.9 : -0.8, dz0 = dz1 - dep;
     const wood = mat(L.PAINT, T(0.42, 0.32, 0.22), { grime: 0.4 });
-    f.box(F, dx0, dx1, roofY + 0.35, roofY + 0.45, dz0, dz1, wood, 63);
+    f.box(F, dx0, dx1, roofY + 0.35, roofY + 0.45, dz0, dz1, wood, lo ? 4 | 16 : 63);
+    if (lo) {
+      if (rs.bulkhead) bulkhead(E, p, F, W, D, roofY, true);
+      return;
+    }
     for (const [x, z] of [[dx0 + 0.1, dz0 + 0.1], [dx1 - 0.1, dz0 + 0.1], [dx0 + 0.1, dz1 - 0.1], [dx1 - 0.1, dz1 - 0.1]]) f.box(F, x - 0.05, x + 0.05, roofY, roofY + 1.45, z - 0.05, z + 0.05, wood, 1 | 2 | 16 | 32);
     f.box(F, dx0, dx1, roofY + 1.4, roofY + 1.47, dz1 - 0.08, dz1, wood, 63);
     f.box(F, dx0, dx1, roofY + 1.4, roofY + 1.47, dz0, dz0 + 0.08, wood, 63);
@@ -2251,6 +2286,10 @@ function roofItems(E, p, F, W, D, H) {
       f.cone(F, ux, uz, 1.1, roofY + 2.0, roofY + 2.45, mat(L.PAINT, r.pick([T(0.75, 0.2, 0.15), T(0.15, 0.35, 0.25), T(0.85, 0.82, 0.7)]), { grime: 0.2 }), 8);
     }
   }
+  if (lo) {
+    if (rs.bulkhead) bulkhead(E, p, F, W, D, roofY, true);
+    return;
+  }
   if (rs.dish) {
     const ax = r.float(0.6, Math.max(0.7, W - 0.6)), az = -r.float(0.6, 1.4);
     f.box(F, ax - 0.03, ax + 0.03, roofY, roofY + 0.9, az - 0.03, az + 0.03, E.metal, 1 | 2 | 16 | 32);
@@ -2262,11 +2301,14 @@ function roofItems(E, p, F, W, D, H) {
     f.box(F, ax - 0.03, ax + 0.03, roofY, roofY + ah, az - 0.03, az + 0.03, E.metal, 1 | 2 | 16 | 32);
     for (let k = 0; k < 3; k++) f.box(F, ax - 0.5 + k * 0.1, ax + 0.5 - k * 0.1, roofY + ah * (0.6 + k * 0.13), roofY + ah * (0.6 + k * 0.13) + 0.025, az - 0.012, az + 0.012, E.metal, 63);
   }
-  if (rs.bulkhead) {
-    const bw = Math.min(5, W * 0.3), bd = Math.min(5, D * 0.3);
-    f.box(F, W * 0.55, W * 0.55 + bw, roofY, roofY + 3.2, -D * 0.5 - bd / 2, -D * 0.5 + bd / 2, p.wall, 63);
-    f.box(F, W * 0.55 - 0.05, W * 0.55 + bw + 0.05, roofY + 3.2, roofY + 3.35, -D * 0.5 - bd / 2 - 0.05, -D * 0.5 + bd / 2 + 0.05, E.capStone, 63);
-  }
+  if (rs.bulkhead) bulkhead(E, p, F, W, D, roofY, false);
+}
+
+// elevator / stair bulkhead of a tall block, in the wall's own material with a stone cap
+function bulkhead(E, p, F, W, D, roofY, lo) {
+  const bw = Math.min(5, W * 0.3), bd = Math.min(5, D * 0.3);
+  E.f.box(F, W * 0.55, W * 0.55 + bw, roofY, roofY + 3.2, -D * 0.5 - bd / 2, -D * 0.5 + bd / 2, p.wall, lo ? 1 | 2 | 4 | 16 | 32 : 63);
+  E.f.box(F, W * 0.55 - 0.05, W * 0.55 + bw + 0.05, roofY + 3.2, roofY + 3.35, -D * 0.5 - bd / 2 - 0.05, -D * 0.5 + bd / 2 + 0.05, E.capStone, lo ? 4 : 63);
 }
 
 function waterTank(E, F, x, z, y, lod0) {
@@ -2275,7 +2317,7 @@ function waterTank(E, F, x, z, y, lod0) {
   if (lod0) {
     for (const [dx, dz] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) f.box(F, x + dx * r * 0.65 - 0.07, x + dx * r * 0.65 + 0.07, y, y + legH, z + dz * r * 0.65 - 0.07, z + dz * r * 0.65 + 0.07, E.iron, 1 | 2 | 16 | 32);
     f.box(F, x - r, x + r, y + legH - 0.12, y + legH, z - r, z + r, E.iron, 4 | 8 | 1 | 2 | 16 | 32);
-  }
+  } else f.box(F, x - r * 0.62, x + r * 0.62, y, y + legH, z - r * 0.62, z + r * 0.62, E.iron, 1 | 2 | 16 | 32);
   f.cylinder(F, x, z, r, y + legH, y + legH + h, E.tankWood, lod0 ? 12 : 8, false);
   if (lod0) for (const hy of [0.5, 1.6, 2.7]) f.cylinder(F, x, z, r + 0.02, y + legH + hy, y + legH + hy + 0.06, E.iron, 12, false);
   f.cone(F, x, z, r + 0.08, y + legH + h, y + legH + h + 1.0, E.tankRoof, lod0 ? 12 : 8);
