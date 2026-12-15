@@ -176,7 +176,7 @@ if (roughStone) {
   // the mean comes from a mip coarse enough to hold no course banding (a 4.4 m tile in 4 x 4 texels)
   vec3 mA = textureLod(uPhotoA, vec3(tUv, pl), 8.0).rgb;
   float sFar = smoothstep(0.004, 0.022, length(fwidth(vUvM)));
-  alb = mix(mA, alb, vLayer < 1.5 ? mix(0.38, 0.1, sFar) : mix(0.24, 0.04, smoothstep(0.004, 0.02, length(fwidth(vUvM)))));
+  alb = mix(mA, alb, vLayer < 1.5 ? mix(0.38, 0.1, sFar) : mix(0.09, 0.02, smoothstep(0.004, 0.02, length(fwidth(vUvM)))));
   // granite downtown is a light, silvery stone: lifted a little so a shaded canyon is not one dull grey
   if (vLayer > 1.5) alb *= 1.12;
 }
@@ -238,6 +238,14 @@ if (vLayer > 1.5 && vLayer < 2.5) {
   float jxB = 0.012 / bw;
   float covB = mix(clamp((jxB - dxB) / fxB + 0.5, 0.0, 1.0), 2.0 * jxB, smoothstep(0.5 * jxB, 3.0 * jxB, fxB));
   alb *= 1.0 - 0.55 * covB * cF;
+  // banded rustication: every course is a smooth dressed face with a deep, crisp channel at its bed,
+  // drawn analytically and pixel-filtered (it settles to an even tone once a channel is under a pixel)
+  // (the box-filtered channel stays a crisp line of one pixel or so down to courses four pixels tall,
+  // so the banding still reads from across the street; only below that does it settle to an even tone)
+  float dC = min(fract(cy), 1.0 - fract(cy));
+  float jC = 0.055, fC = max(fwidth(cy), 1e-4);
+  float covC = mix(clamp((jC - dC) / fC + 0.5, 0.0, 1.0), 2.0 * jC, smoothstep(0.22, 0.42, fC));
+  alb *= 1.0 - 0.62 * covC;
 }
 // macro variation: breaks texture repetition over several metres (fading, patch repairs, soot)
 float macroA = bNoise(vUvM * vec2(0.23, 0.31) + bId * 17.0);
@@ -369,7 +377,14 @@ roughnessFactor = mix(roughnessFactor, 0.14, uWet * 0.85);`,
   // rock-faced granite courses bulge strongly (the scan's normals swing from up to down within each
   // course): beyond arm's length that relief only reads as horizontal stripes, so it eases off by the
   // wall's real pixel footprint
-  else if (vLayer > 1.5 && vLayer < 2.5) mapN.xy *= mix(0.45, 0.0, smoothstep(0.005, 0.025, length(fwidth(vUvM))));
+  else if (vLayer > 1.5 && vLayer < 2.5) {
+    mapN.xy *= mix(0.1, 0.0, smoothstep(0.004, 0.02, length(fwidth(vUvM))));
+    // banded rustication (see the albedo): flat block faces whose top and bottom arrises are chamfered
+    // into the channel, so each course catches the sky along its top edge and shades its bottom edge
+    float cyN = vTexUv.y * 9.0, gN = fract(cyN), fN = max(fwidth(cyN), 1e-4);
+    float tilt = smoothstep(0.84, 0.95, gN) - (1.0 - smoothstep(0.05, 0.16, gN));
+    mapN.y += 0.55 * tilt * (1.0 - smoothstep(0.08, 0.3, fN));
+  }
   mapN.z = sqrt(max(0.0, 1.0 - dot(mapN.xy, mapN.xy)));
   mat3 btbn = bTangentFrame(-vViewPosition, normal, vTexUv);
   normal = normalize(btbn * mapN);
@@ -1506,10 +1521,17 @@ const WINDOW_FRAG_MAIN = /* glsl */ `
       fac = mix(fac, shop ? vec3(0.22, 0.19, 0.17) : vec3(0.35, 0.29, 0.26), bBlur);
       vec3 facN = mix(vec3(dot(fac, vec3(0.333))), fac, 0.45);
       vec2 fu = vec2(along / (2.2 + 0.8 * ch), hgt / 3.4);
-      float wRow = step(0.35, fract(fu.y));
-      float wpat = mix(step(0.45, fract(fu.x)), 0.55, cBlur) * wRow;
-      float wpk = (shop ? 0.5 : 0.55) * wk;
-      vec3 b = facN * (0.12 + 0.75 * uDayLight) * mix(1.0, 0.4, wpat * wpk);
+      // (soft-edged: the far wall is seen through wavy float glass and out of focus behind the shop,
+      // so its windows never print as hard grey squares)
+      float eS = shop ? 0.07 : 0.03;
+      float wRow = smoothstep(0.35 - eS, 0.35 + eS, fract(fu.y)) * (1.0 - smoothstep(1.0 - eS, 1.0, fract(fu.y)));
+      float wpat = mix(smoothstep(0.45 - eS, 0.45 + eS, fract(fu.x)) * (1.0 - smoothstep(1.0 - eS, 1.0, fract(fu.x))), 0.55, cBlur) * wRow;
+      float wpk = (shop ? 0.36 : 0.55) * wk;
+      // each reflected window has its own depth of tone (sky in some, a dark room in others) and a
+      // center mullion, so the far wall in the glass never reads as a grid of identical grey blocks
+      float wTone = 0.22 + 0.4 * wh(floor(fu) + colId * 3.1 + 7.0) + 0.25 * smoothstep(0.7, 1.0, fract(fu.y));
+      float mul = 1.0 - (1.0 - smoothstep(0.0, 0.03 + fwidth(fu.x), abs(fract(fu.x) - 0.725))) * (1.0 - cBlur);
+      vec3 b = facN * (0.12 + 0.75 * uDayLight) * mix(1.0, mix(0.4, wTone, 1.0 - cBlur), wpat * wpk * mul);
       b += wpat * wpk * uNight * vec3(1.0, 0.7, 0.4) * 0.6 * mix(step(0.62, wh(floor(fu) + colId)), 0.38, cBlur);
       if (hgt < 4.2) {
         // ground floor across the street: dark shop glass, signboards and the odd awning
@@ -1634,7 +1656,8 @@ const WINDOW_FRAG_MAIN = /* glsl */ `
   // (only slightly: a strong per-panel swing read as a grey patchwork instead of one reflected sky)
   if (office) refl *= 0.9 + 0.2 * j1 * (1.0 - 0.5 * farN);
   // punched sashes sit a little out of plumb window to window, as in older walls
-  if (punchedO) refl *= 0.72 + 0.5 * wh(cid + sd + 67.7) * (1.0 - 0.4 * farN);
+  // (gently: a strong swing turned a granite office front into a checkerboard of light and dark panes)
+  if (punchedO) refl *= 0.86 + 0.24 * wh(cid + sd + 67.7) * (1.0 - 0.4 * farN);
   // a soft knee keeps a bright sky (or the sun's halo) in coated glass from clipping to a white slab
   // when a tower is seen edge-on toward the light
   {
