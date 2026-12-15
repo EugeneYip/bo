@@ -145,8 +145,11 @@ uniform float fogDensity;
 uniform vec4 wfbFogParams;
 uniform vec3 wfbFogSunDir;
 uniform vec3 wfbFogSunColor;
+uniform vec4 wfbFogAerial;
 uniform mat4 uProj;
 uniform mat4 uView;
+uniform sampler2D tSsr;
+uniform vec2 uSsrRes;
 
 float linZ(float d) {
 	float z = d * 2.0 - 1.0;
@@ -213,12 +216,22 @@ vec3 waveN(vec2 p, float dist, float fp) {
 	return normalize(vec3(n.x, 1.0, n.y));
 }
 
+vec3 envRefl(vec3 R) {
+	float dn = max(-R.y, 0.0);
+	vec3 e = textureCube(tEnv, normalize(vec3(R.x, max(R.y, 0.0) + 0.004, R.z))).rgb;
+	return e * (1.0 - 0.45 * smoothstep(0.0, 0.25, dn));
+}
+
 #ifdef SSR_STEPS
 vec2 gSsrHit = vec2(0.5);
-vec4 traceSSR(vec3 wpos, vec3 R) {
+// j0 in [0, 1): the march starts a fraction of a growth step later (stratified per 2x2 pixel
+// block in the pre-pass, averaged back by the resolve: a hit/miss decision that hung on where
+// the fixed steps happened to land read as blocky, step-banded camouflage on thin cables and
+// skylines; four interleaved step phases filter into a smooth partial reflection)
+vec4 traceSSR(vec3 wpos, vec3 R, float j0) {
 	vec3 pos = (uView * vec4(wpos, 1.0)).xyz;
 	vec3 dir = normalize((uView * vec4(R, 0.0)).xyz);
-	float stepLen = 1.6 + length(wpos - cameraPosition) * 0.01;
+	float stepLen = (1.6 + length(wpos - cameraPosition) * 0.01) * pow(1.2, j0);
 	vec3 prev = pos;
 	float szPrev = -pos.z, rzPrev = -pos.z;
 	for (int i = 0; i < SSR_STEPS; i++) {
@@ -229,6 +242,9 @@ vec4 traceSSR(vec3 wpos, vec3 R) {
 		if (clip.w <= 0.0) break;
 		vec2 uv = clip.xy / clip.w * 0.5 + 0.5;
 		if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0) break;
+		// (a miss keeps where its ray left the screen: the footprint below stays continuous across
+		// hit/miss edges instead of jumping to the screen centre, which ringed hits with a blur halo)
+		gSsrHit = uv;
 		float sz = linZ(texture2D(tDepth, uv).r);
 		float rz = -pos.z;
 		bool hitHere = rz > sz && rz - sz < stepLen * 2.0 + 1.5 && sz < uFar * 0.95;
@@ -281,6 +297,91 @@ vec4 traceSSR(vec3 wpos, vec3 R) {
 }
 #endif
 
+#ifdef SSR_STEPS
+// the reflection colour (premultiplied by its confidence) for this water pixel; run by the
+// reflection pre-pass only
+vec4 ssrTrace(vec3 N, float dist, vec3 V) {
+	// the trace follows the swell only: neighbouring pixels march alike, so reflected silhouettes
+	// (crowns, rooflines) stay continuous instead of breaking into stair-steps
+	vec3 Ns = normalize(vec3(gNLow.x * 0.16, 1.0, gNLow.y * 0.16));
+	vec3 Rs = reflect(-V, Ns);
+	Rs.y = abs(Rs.y) + 0.002;
+	// 2x2 ordered step phases: 0 and 1/2 on one diagonal, 1/4 and 3/4 on the other (see traceSSR)
+	vec2 cell = mod(floor(gl_FragCoord.xy), 2.0);
+	float j0 = (cell.x * 2.0 + abs(cell.x - cell.y)) * 0.25;
+	vec4 ssr = traceSSR(vWorld, normalize(Rs), j0);
+	// footprint of the reflected hit on screen (taken here, outside any branch): at grazing angles
+	// neighbouring water rows reflect scene points several pixels apart, so the reflection was
+	// undersampled into blocky stairs and broken streaks (near water under the bridges). The blur
+	// below widens to cover the gap past one pixel; clamped, as across a hit/miss edge
+	// the derivative means little
+	vec2 hfp = clamp(fwidth(gSsrHit) - 1.0 / uSsrRes, vec2(0.0), vec2(6.0) / uSsrRes);
+	if (ssr.a > 0.0) {
+		// the swell wobbles the reflection smoothly and the fine ripples blur it (stretched along
+		// the vertical, as on real water) instead of jittering it per pixel, which read as a
+		// dithered, scanline-broken reflection
+		vec2 jit = gNLow * 0.03 / (1.0 + dist * 0.005);
+		float rough = min(length(N.xz - gNLow), 0.35);
+		vec2 rb = max(vec2(0.0006 + 0.004 * rough, 0.0012 + 0.01 * rough) / (1.0 + dist * 0.004), hfp * vec2(0.5, 0.7));
+		vec2 hu = gSsrHit + jit;
+		vec3 acc = texture2D(tScene, clamp(hu, 0.001, 0.999)).rgb * 0.24;
+		acc += (texture2D(tScene, clamp(hu + vec2(0.0, 0.5 * rb.y), 0.001, 0.999)).rgb + texture2D(tScene, clamp(hu - vec2(0.0, 0.5 * rb.y), 0.001, 0.999)).rgb) * 0.17;
+		acc += (texture2D(tScene, clamp(hu + vec2(0.0, rb.y), 0.001, 0.999)).rgb + texture2D(tScene, clamp(hu - vec2(0.0, rb.y), 0.001, 0.999)).rgb) * 0.12;
+		acc += (texture2D(tScene, clamp(hu + vec2(rb.x, 0.0), 0.001, 0.999)).rgb + texture2D(tScene, clamp(hu - vec2(rb.x, 0.0), 0.001, 0.999)).rgb) * 0.09;
+		ssr.rgb = acc;
+	}
+	return vec4(ssr.rgb * ssr.a, ssr.a);
+}
+
+// depth-aware resolve of the traced reflection: a 5x5 gather over the pre-pass texels that are
+// water (alpha >= 1 marks water; alpha - 1 is the hit confidence), so piers, hulls and banks in
+// front of the water never bleed in. Where the taps agree (a coherent reflected facade) a narrow
+// kernel keeps the reflection crisp; where hits and misses mix (thin cables, the top of a skyline,
+// the four step phases) a wider one filters them into a smooth partial reflection instead of the
+// blocky, step-banded camouflage of a per-pixel hit/miss decision
+vec4 resolveSSR() {
+	ivec2 c = ivec2(gl_FragCoord.xy);
+	ivec2 hi = ivec2(uSsrRes) - 1;
+	vec3 csN = vec3(0.0), csW = vec3(0.0);
+	float cwN = 0.0, cwW = 0.0, wsN = 0.0, wsW = 0.0, m2 = 0.0;
+	for (int j = -2; j <= 2; j++) {
+		for (int i = -2; i <= 2; i++) {
+			vec4 t = texelFetch(tSsr, clamp(c + ivec2(i, j), ivec2(0), hi), 0);
+			float v = step(0.5, t.a), cf = t.a - 1.0;
+			float r2 = float(i * i + j * j);
+			float wN = exp(-0.9 * r2) * v, wW = exp(-0.22 * r2) * v;
+			csN += t.rgb * wN; cwN += cf * wN; wsN += wN;
+			csW += t.rgb * wW; cwW += cf * wW; wsW += wW;
+			m2 += cf * cf * wW;
+		}
+	}
+	if (wsW < 1e-4) return vec4(0.0);
+	float mc = cwW / wsW;
+	float k = smoothstep(0.01, 0.06, m2 / wsW - mc * mc);
+	vec4 rN = wsN > 1e-4 && cwN > 1e-4 ? vec4(csN / cwN, cwN / wsN) : vec4(0.0);
+	vec4 rW = cwW > 1e-4 ? vec4(csW / cwW, mc) : vec4(0.0);
+	vec4 r = mix(rN, rW, k);
+	// (a colour from one side and a confidence from the other must not meet at zero weight)
+	if (r.a < 1e-3) return vec4(0.0);
+	r.rgb = mix(rN.a > 1e-4 ? rN.rgb : rW.rgb, rW.a > 1e-4 ? rW.rgb : rN.rgb, k);
+	return r;
+}
+#endif
+
+#ifdef SSR_PASS
+void main() {
+	vec2 suv = gl_FragCoord.xy / uSsrRes;
+	float sceneZ = linZ(texture2D(tDepth, suv).r);
+	float waterZ = linZ(gl_FragCoord.z);
+	if (sceneZ < waterZ - 0.02) discard;
+	vec3 toCam = cameraPosition - vWorld;
+	float dist = length(toCam);
+	vec2 dpx = fwidth(vWorld.xz);
+	vec3 N = waveN(vWorld.xz, dist, max(dpx.x, dpx.y));
+	vec4 r = ssrTrace(N, dist, toCam / dist);
+	gl_FragColor = vec4(r.rgb, 1.0 + r.a);
+}
+#else
 void main() {
 	vec2 suv = gl_FragCoord.xy / uRes;
 	float sceneZ = linZ(texture2D(tDepth, suv).r);
@@ -304,41 +405,26 @@ void main() {
 	// the river is dark blue-grey water with a sky sheen, not a white mirror of the hazy sky
 	F = mix(F, max(F, 0.55), smoothstep(60.0, 400.0, dist) * (1.0 - smoothstep(0.06, 0.25, V.y)));
 
-	// (the sky reflection follows the fine ripples at half strength: at full strength, grazing
+	// (the sky reflection follows the fine ripples at a quarter strength: at full strength, grazing
 	// rays flipped between the bright horizon haze and the blue above per pixel, a dithered,
 	// scanline-like glitter over the whole surface)
-	vec2 nr = mix(N.xz, gNLow, 0.5);
+	vec2 nr = mix(N.xz, gNLow, 0.75);
 	vec3 R = reflect(-V, normalize(vec3(nr.x, 1.0, nr.y)));
-	R.y = abs(R.y) + 0.002;
-	vec3 refl = textureCube(tEnv, R).rgb;
+	// a ripple facet that turns the ray below the horizon sees the next wave, not the sky: its
+	// reflection stays at the horizon colour and darkens (it was folded back up into the sky, so
+	// every facet edge crossed the bright horizon band: blotches of sky ringed by one-pixel light
+	// contour lines). And the reflection is averaged over the pixel's footprint of reflected
+	// directions (four taps across it), so ripples finer than a pixel blend instead of aliasing
+	// into blocky, hard-edged patches. The taps are also spread in elevation (the glossy spread of
+	// the ripples finer than the swell): near the horizon the sky's brightness changes within a
+	// degree or two, and a ray crossing it split the water into hard-edged light and dark patches
+	vec3 dRx = dFdx(R), dRy = dFdy(R);
+	vec3 fa = 0.35 * (dRx + dRy), fb = 0.35 * (dRx - dRy), ge = vec3(0.0, 0.016, 0.0);
+	vec3 refl = 0.25 * (envRefl(R + fa + 3.0 * ge) + envRefl(R - fa + ge) + envRefl(R + fb - ge) + envRefl(R - fb - 3.0 * ge));
 	float ssrA = 0.0;
 	#ifdef SSR_STEPS
-	// the trace follows the swell only: neighbouring pixels march alike, so reflected silhouettes
-	// (crowns, rooflines) stay continuous instead of breaking into stair-steps
-	vec3 Ns = normalize(vec3(gNLow.x * 0.16, 1.0, gNLow.y * 0.16));
-	vec3 Rs = reflect(-V, Ns);
-	Rs.y = abs(Rs.y) + 0.002;
-	vec4 ssr = traceSSR(vWorld, normalize(Rs));
-	// footprint of the reflected hit on screen (taken here, outside any branch): at grazing angles
-	// neighbouring water rows reflect scene points several pixels apart, so the reflection was
-	// undersampled into blocky stairs and broken streaks (near water under the bridges). The blur
-	// below widens to cover the gap past one pixel; clamped, as across a hit/miss edge the
-	// derivative means nothing
-	vec2 hfp = clamp(fwidth(gSsrHit) - 1.0 / uRes, vec2(0.0), vec2(6.0) / uRes);
-	if (ssr.a > 0.0) {
-		// the swell wobbles the reflection smoothly and the fine ripples blur it (stretched along
-		// the vertical, as on real water) instead of jittering it per pixel, which read as a
-		// dithered, scanline-broken reflection
-		vec2 jit = gNLow * 0.03 / (1.0 + dist * 0.005);
-		float rough = min(length(N.xz - gNLow), 0.35);
-		vec2 rb = max(vec2(0.0006 + 0.004 * rough, 0.0012 + 0.01 * rough) / (1.0 + dist * 0.004), hfp * vec2(0.5, 0.7));
-		vec2 hu = gSsrHit + jit;
-		vec3 acc = texture2D(tScene, clamp(hu, 0.001, 0.999)).rgb * 0.24;
-		acc += (texture2D(tScene, clamp(hu + vec2(0.0, 0.5 * rb.y), 0.001, 0.999)).rgb + texture2D(tScene, clamp(hu - vec2(0.0, 0.5 * rb.y), 0.001, 0.999)).rgb) * 0.17;
-		acc += (texture2D(tScene, clamp(hu + vec2(0.0, rb.y), 0.001, 0.999)).rgb + texture2D(tScene, clamp(hu - vec2(0.0, rb.y), 0.001, 0.999)).rgb) * 0.12;
-		acc += (texture2D(tScene, clamp(hu + vec2(rb.x, 0.0), 0.001, 0.999)).rgb + texture2D(tScene, clamp(hu - vec2(rb.x, 0.0), 0.001, 0.999)).rgb) * 0.09;
-		ssr.rgb = acc;
-	}
+	// screen-space reflection, traced by the pre-pass and resolved here
+	vec4 ssr = resolveSSR();
 	ssrA = ssr.a;
 	refl = mix(refl, ssr.rgb, ssr.a);
 	#endif
@@ -427,6 +513,15 @@ void main() {
 		float fmu = max(dot(rd, wfbFogSunDir), 0.0);
 		vec3 fc = fogColor + wfbFogSunColor * (pow(fmu, 4.0) * 0.16 + pow(fmu, 32.0) * 1.2) * wfbFogParams.z;
 		fc *= mix(vec3(1.0), vec3(0.9, 0.97, 1.08), 1.0 - smoothstep(400.0, 2600.0, dist));
+		// (aerial perspective from altitude: the same model as the scene fog, chunks.js)
+		float ak = smoothstep(60.0, 300.0, cameraPosition.y) * wfbFogAerial.x;
+		if (ak > 0.0) {
+			float aw = fogDensity * 3125.0;
+			float ah = mix(wfbFogAerial.z, 1.0, smoothstep(1.0, 3.0, aw)) * (1.0 - exp(-pow(max(dist - 400.0, 0.0) / wfbFogAerial.y, 1.6) * aw));
+			vec3 ac = mix(fc * mix(vec3(1.0), vec3(0.8, 0.92, 1.16), wfbFogAerial.w), fc * vec3(1.1, 1.12, 1.12), smoothstep(1500.0, 6000.0, dist));
+			ff = mix(ff, ah * (wfbFogParams.w > 0.0 ? wfbFogParams.w : 1.0) * (1.0 - 0.75 * F * ssrA), ak);
+			fc = mix(fc, ac, ak);
+		}
 		// (far water stays a touch darker and bluer than the horizon sky: a horizon line, not a void)
 		col = mix(col, fc * mix(vec3(1.0), vec3(0.8, 0.86, 0.93), smoothstep(250.0, 1800.0, dist)), ff);
 	}
@@ -434,29 +529,45 @@ void main() {
 	col = vec3(ssrA, fract(sceneZ * 0.01), 0.0) * 2.0;
 	#endif
 	gl_FragColor = vec4(col, 1.0);
-}`;
+}
+#endif`;
 
+// (with SSR, a pre-pass first draws the water with ssrMaterial, which traces the reflections into
+// ssrTarget; the water material then resolves them with a depth-aware filter). With no body of
+// water in the view frustum (boxes: one per body) the pass only copies its input: neither the
+// pre-pass nor the water is drawn
+const _wFrustum = new THREE.Frustum();
+const _wPV = new THREE.Matrix4();
 class WaterPass extends Pass {
-  constructor(waterScene, camera, material) {
+  constructor(waterScene, camera, material, ssrMaterial, boxes) {
     super('WaterPass');
     this.waterScene = waterScene;
+    this.boxes = boxes || null;
     this.viewCamera = camera;
     this.material = material;
+    this.ssrMaterial = ssrMaterial;
+    this.ssrTarget = ssrMaterial
+      ? new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, depthBuffer: false, generateMipmaps: false })
+      : null;
+    if (this.ssrTarget) {
+      this.ssrTarget.texture.name = 'wfb-water-ssr';
+      material.uniforms.tSsr.value = this.ssrTarget.texture;
+    }
     this.needsDepthTexture = true;
     this.needsSwap = true;
     this.copy = new CopyMaterial();
     this.fullscreenMaterial = this.copy;
+    this._clear = new THREE.Color();
   }
   setDepthTexture(depthTexture) {
     this.material.uniforms.tDepth.value = depthTexture;
   }
   setSize(w, h) {
     this.material.uniforms.uRes.value.set(w, h);
+    this.material.uniforms.uSsrRes.value.set(w, h);
+    if (this.ssrTarget) this.ssrTarget.setSize(w, h);
   }
   render(renderer, inputBuffer, outputBuffer) {
-    this.copy.inputBuffer = inputBuffer.texture;
-    renderer.setRenderTarget(this.renderToScreen ? null : outputBuffer);
-    renderer.render(this.scene, this.camera);
     const u = this.material.uniforms;
     u.tScene.value = inputBuffer.texture;
     const cam = this.viewCamera;
@@ -464,11 +575,35 @@ class WaterPass extends Pass {
     u.uFar.value = cam.far;
     u.uProj.value.copy(cam.projectionMatrix);
     u.uView.value.copy(cam.matrixWorldInverse);
+    let inView = true;
+    if (this.boxes) {
+      _wFrustum.setFromProjectionMatrix(_wPV.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse));
+      inView = this.boxes.some((b) => _wFrustum.intersectsBox(b));
+    }
     const ac = renderer.autoClear, sm = renderer.shadowMap.autoUpdate;
-    renderer.autoClear = false;
     renderer.shadowMap.autoUpdate = false;
-    renderer.render(this.waterScene, cam);
-    renderer.autoClear = ac;
+    if (this.ssrTarget && inView) {
+      // cleared to transparent black: alpha 0 marks "no water here" for the resolve
+      renderer.getClearColor(this._clear);
+      const ca = renderer.getClearAlpha();
+      renderer.setRenderTarget(this.ssrTarget);
+      renderer.setClearColor(0x000000, 0);
+      renderer.clear(true, false, false);
+      renderer.setClearColor(this._clear, ca);
+      renderer.autoClear = false;
+      this.waterScene.overrideMaterial = this.ssrMaterial;
+      renderer.render(this.waterScene, cam);
+      this.waterScene.overrideMaterial = null;
+      renderer.autoClear = ac;
+    }
+    this.copy.inputBuffer = inputBuffer.texture;
+    renderer.setRenderTarget(this.renderToScreen ? null : outputBuffer);
+    renderer.render(this.scene, this.camera);
+    if (inView) {
+      renderer.autoClear = false;
+      renderer.render(this.waterScene, cam);
+      renderer.autoClear = ac;
+    }
     renderer.shadowMap.autoUpdate = sm;
   }
 }
@@ -651,6 +786,11 @@ export function createWater(ctx) {
     g.deleteAttribute('normal');
     geos.push(g);
   }
+  // per-body bounds for the pass's frustum test (a little above and below the surface)
+  const boxes = geos.map((g) => {
+    g.computeBoundingBox();
+    return g.boundingBox.clone().expandByVector(new THREE.Vector3(0, 0.5, 0));
+  });
   const geo = mergeGeometries(geos);
 
   const s = ctx.quality.settings;
@@ -681,11 +821,14 @@ export function createWater(ctx) {
       uChop: { value: 0.42 },
       uProj: { value: new THREE.Matrix4() },
       uView: { value: new THREE.Matrix4() },
+      tSsr: { value: null },
+      uSsrRes: { value: new THREE.Vector2(1, 1) },
       fogColor: { value: ctx.engine.scene.fog.color },
       fogDensity: { value: 0.0003 },
       wfbFogParams: { value: FOG_UNIFORMS.wfbFogParams },
       wfbFogSunDir: { value: FOG_UNIFORMS.wfbFogSunDir },
       wfbFogSunColor: { value: FOG_UNIFORMS.wfbFogSunColor },
+      wfbFogAerial: { value: FOG_UNIFORMS.wfbFogAerial },
     },
     depthTest: false,
     depthWrite: false,
@@ -695,7 +838,19 @@ export function createWater(ctx) {
   mesh.frustumCulled = false;
   const waterScene = new THREE.Scene();
   waterScene.add(mesh);
-  const pass = new WaterPass(waterScene, camera, material);
+  // the reflection pre-pass shares the water material's uniforms (same objects)
+  const ssrMaterial = ssrSteps
+    ? new THREE.ShaderMaterial({
+        name: 'wfb-water-ssr',
+        vertexShader: VERT,
+        fragmentShader: FRAG,
+        defines: { SSR_STEPS: ssrSteps, SSR_PASS: 1 },
+        uniforms: material.uniforms,
+        depthTest: false,
+        depthWrite: false,
+      })
+    : null;
+  const pass = new WaterPass(waterScene, camera, material, ssrMaterial, boxes);
   if (ctx.post) ctx.post.addPass(pass, 'afterAO');
 
   // ------------------------------------------------------------------ boats
