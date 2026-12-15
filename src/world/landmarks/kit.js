@@ -192,13 +192,15 @@ export class LandmarkBuilder {
     const g = new THREE.SphereGeometry(r, o.seg || 16, o.rings || 10, 0, Math.PI * 2, o.thetaStart || 0, o.thetaLength || Math.PI);
     return this.add(g, mat, { ...o, uv: o.uv || 'keep' });
   }
-  /** Rectangular stepped profile ring (plinths, cornices, string courses). */
+  /** Rectangular stepped profile ring (plinths, cornices, string courses). NB a profile's offsets
+   * run INTO the footprint (offsetPoly's normals point inward); o.out: true runs them outward, as
+   * a cornice or plinth projecting from walls standing on the footprint's line. */
   ring(w, d, profile, mat, o = {}) {
-    return this.add(polyRing(rectPts(w, d), profile, o.caps ?? 'top'), mat, o);
+    return this.add(polyRing(rectPts(w, d), o.out ? outward(profile) : profile, o.caps ?? 'top'), mat, o);
   }
-  /** Polygon (array of [x, z], CCW seen from above) profile ring. */
+  /** Polygon (array of [x, z], CCW seen from above) profile ring (offsets inward; o.out as ring). */
   polyRing(pts, profile, mat, o = {}) {
-    return this.add(polyRing(pts, profile, o.caps ?? 'top'), mat, o);
+    return this.add(polyRing(pts, o.out ? outward(profile) : profile, o.caps ?? 'top'), mat, o);
   }
   /** Vertical prism from a polygon footprint [[x,z],...] between y0 and y1. */
   prism(pts, y0, y1, mat, o = {}) {
@@ -340,11 +342,19 @@ export class LandmarkBuilder {
           this.aoStrip(hl.w + 0.1, Math.min(1.4, hl.h * 0.45), { x: hl.x, y: top, z: -recess + 0.03, k: o.aoTop });
         }
         if (!o.xf && o.blinds !== false && winMat !== 'door' && this.rand() < (o.blindRatio ?? 0.55)) {
-          // roller shade drawn part-way down behind the glass: per-window variation
-          const top = hl.arch === true ? hl.y + hl.h - hl.w / 2 : hl.arch === 'seg' ? hl.y + hl.h - hl.w * 0.15 : hl.y + hl.h;
-          const bh = (top - hl.y) * (0.12 + this.rand() * 0.6);
-          const tint = BLIND_TINTS[Math.floor(this.rand() * BLIND_TINTS.length)];
-          this.box(hl.w - 0.08, bh, 0.01, 'blind', { x: hl.x, y0: top - bh, z: -recess + 0.035, tier: 'near', tint, ao: false });
+          // furnishing behind the glass in about 4 windows in 10: a roller shade, a venetian blind or
+          // a Roman shade part-way down, or curtains drawn to the sides (blindAtlas), each in its own
+          // colour (the same two draws as ever, so the lit windows stay where they were)
+          const fa = this.rand(), fb = this.rand();
+          if (fa < 0.73) {
+            const top = hl.arch === true ? hl.y + hl.h - hl.w / 2 : hl.arch === 'seg' ? hl.y + hl.h - hl.w * 0.15 : hl.y + hl.h;
+            const kind = fb < 0.32 ? 0 : fb < 0.58 ? 1 : fb < 0.8 ? 2 : 3;
+            const full = top - hl.y;
+            const bh = kind === 2 ? full : full * (0.15 + (fa / 0.73) * 0.55);
+            const tint = BLIND_TINTS[Math.floor(((fb * 7.31) % 1) * BLIND_TINTS.length)];
+            const u0 = kind / 4 + 0.006, u1 = (kind + 1) / 4 - 0.006;
+            this.quad(hl.w - 0.08, bh, 'blind', { x: hl.x, y: top - bh / 2, z: -recess + 0.03, tier: 'near', tint, ao: false, uvRect: [u0, 0, u1, kind === 2 ? 1 : Math.min(1, bh / 2)] });
+          }
         }
       }
       if (o.trim) {
@@ -441,7 +451,14 @@ export class LandmarkBuilder {
    * ends: false leaves out the stepped end faces (flights between cheek walls).
    */
   flight(w, n, rise, run, mat, o = {}) {
-    const sc = this.lib.def(mat).scale || 2, NOSE = 0.035, LIP = Math.min(0.04, rise * 0.3);
+    const sc = this.lib.def(mat).scale || 2, NOSE = o.noseD ?? 0.035, LIP = Math.min(o.lip ?? 0.04, rise * 0.3);
+    // o.nose (default on): a projecting nosing with its shadowed soffit; off for flights mostly seen
+    // from afar, where the 4 cm lip is under a pixel and only sparkles. o.riser: the risers' shade.
+    // o.courses: the material's courses per texture tile; each riser and tread then sits inside one
+    // course, so no course joint runs along a step partway up (stripes and noise at a distance).
+    // o.noseD, o.lip: the nosing's projection and depth (deeper reads farther off).
+    const nose = o.nose !== false, rk = o.riser ?? 1, C = o.courses || 0;
+    const lip = nose ? LIP : 0, nz = nose ? NOSE : 0;
     const P = [], N = [], U = [], A = [];
     const _a = new THREE.Vector3(), _b = new THREE.Vector3();
     // quad a b c d (in order round the edge) facing nrm, uv and ao per corner
@@ -460,19 +477,26 @@ export class LandmarkBuilder {
     const x0 = -w / 2, x1 = w / 2, ends = o.ends !== false;
     for (let i = 0; i < n; i++) {
       const yb = i * rise, yt = (i + 1) * rise, zf = -i * run, zb = -(i + 1) * run;
-      const t = 0.93 + 0.1 * this.rand(), du = i * 0.37, dv = i * 0.61;
+      const t = 0.93 + 0.1 * this.rand(), du = i * 0.37;
+      // v at the foot of the riser and at the front of the tread
+      const vr = C ? ((i * 7) % C + 0.18) / C : i * 0.61 + yb / sc;
+      const vt = C ? ((i * 7 + 3) % C + 0.15) / C : i * 0.61 + 0.5;
       const top = i === n - 1 ? 0.94 : 0.8; // the tread darkens toward the riser behind it
       // riser (in the nosing's shade at the top)
-      quad([[x0, yb, zf], [x1, yb, zf], [x1, yt - LIP, zf], [x0, yt - LIP, zf]], [0, 0, 1],
-        [[x0 / sc + du, dv + yb / sc], [x1 / sc + du, dv + yb / sc], [x1 / sc + du, dv + (yt - LIP) / sc], [x0 / sc + du, dv + (yt - LIP) / sc]],
-        [0.78 * t, 0.78 * t, 0.46 * t, 0.46 * t]);
-      // nosing: soffit, lip face, then the tread back to the next riser
-      quad([[x0, yt - LIP, zf], [x1, yt - LIP, zf], [x1, yt - LIP, zf + NOSE], [x0, yt - LIP, zf + NOSE]], [0, -1, 0],
-        [[x0 / sc + du, dv], [x1 / sc + du, dv], [x1 / sc + du, dv + NOSE / sc], [x0 / sc + du, dv + NOSE / sc]], [0.4 * t, 0.4 * t, 0.4 * t, 0.4 * t]);
-      quad([[x0, yt - LIP, zf + NOSE], [x1, yt - LIP, zf + NOSE], [x1, yt, zf + NOSE], [x0, yt, zf + NOSE]], [0, 0, 1],
-        [[x0 / sc + du, dv + 0.3], [x1 / sc + du, dv + 0.3], [x1 / sc + du, dv + 0.3 + LIP / sc], [x0 / sc + du, dv + 0.3 + LIP / sc]], [0.9 * t, 0.9 * t, 1.0 * t, 1.0 * t]);
-      quad([[x0, yt, zf + NOSE], [x1, yt, zf + NOSE], [x1, yt, zb], [x0, yt, zb]], [0, 1, 0],
-        [[x0 / sc + du + 0.5, dv + 0.5], [x1 / sc + du + 0.5, dv + 0.5], [x1 / sc + du + 0.5, dv + 0.5 + (run + NOSE) / sc], [x0 / sc + du + 0.5, dv + 0.5 + (run + NOSE) / sc]],
+      const rh = (yt - lip - yb) / sc;
+      quad([[x0, yb, zf], [x1, yb, zf], [x1, yt - lip, zf], [x0, yt - lip, zf]], [0, 0, 1],
+        [[x0 / sc + du, vr], [x1 / sc + du, vr], [x1 / sc + du, vr + rh], [x0 / sc + du, vr + rh]],
+        [0.78 * t * rk, 0.78 * t * rk, 0.46 * t * rk, 0.46 * t * rk]);
+      if (nose) {
+        // nosing: soffit and lip face
+        quad([[x0, yt - lip, zf], [x1, yt - lip, zf], [x1, yt - lip, zf + nz], [x0, yt - lip, zf + nz]], [0, -1, 0],
+          [[x0 / sc + du, vr + rh], [x1 / sc + du, vr + rh], [x1 / sc + du, vr + rh + nz / sc], [x0 / sc + du, vr + rh + nz / sc]], [0.4 * t * rk, 0.4 * t * rk, 0.4 * t * rk, 0.4 * t * rk]);
+        quad([[x0, yt - lip, zf + nz], [x1, yt - lip, zf + nz], [x1, yt, zf + nz], [x0, yt, zf + nz]], [0, 0, 1],
+          [[x0 / sc + du, vt - lip / sc], [x1 / sc + du, vt - lip / sc], [x1 / sc + du, vt], [x0 / sc + du, vt]], [0.9 * t, 0.9 * t, 1.0 * t, 1.0 * t]);
+      }
+      // the tread back to the next riser
+      quad([[x0, yt, zf + nz], [x1, yt, zf + nz], [x1, yt, zb], [x0, yt, zb]], [0, 1, 0],
+        [[x0 / sc + du + 0.5, vt], [x1 / sc + du + 0.5, vt], [x1 / sc + du + 0.5, vt + (run + nz) / sc], [x0 / sc + du + 0.5, vt + (run + nz) / sc]],
         [1.0 * t, 1.0 * t, top * t, top * t]);
       if (ends) {
         for (const [x, s] of [[x0, -1], [x1, 1]]) {
@@ -580,6 +604,8 @@ export class LandmarkBuilder {
 }
 
 // ------------------------------------------------------------------ geometry functions
+
+const outward = (profile) => profile.map(([off, y]) => [-off, y]);
 
 export function rectPts(w, d) {
   return [[-w / 2, d / 2], [w / 2, d / 2], [w / 2, -d / 2], [-w / 2, -d / 2]];
@@ -841,7 +867,8 @@ export function flatGeo(verts) {
   return g;
 }
 
-const BLIND_TINTS = [0xf4eee0, 0xe6dcc6, 0xffffff, 0xd8ccb6, 0xc8b89c, 0xe9e4da];
+// behind the glass (a little darker than in the open): ivory, cream, linen, sage, dusty blue, taupe, oxblood
+const BLIND_TINTS = [0xdcd6ca, 0xd6c8ac, 0xc9c2b2, 0xa9b29a, 0x9aa6b0, 0xb0a08a, 0x9a6a5c, 0xe2ded6];
 const columnCache = new Map();
 /** Shaft radius at height fraction t: entasis (slight swell low, taper to 0.84 r at the neck). */
 function entasis(r, t) {
