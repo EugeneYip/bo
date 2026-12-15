@@ -8,8 +8,9 @@
 // keeps the watchdog from ever firing again.
 // This pacer provokes that first ordinary full collection itself, before the watchdog's 100 s: when no
 // full collection has been seen for `gapS` s, it holds a few large ArrayBuffers (never written: no
-// pages are touched) so V8's external-memory accounting starts an ordinary incremental collection,
-// and drops them as soon as one has run. Full collections are detected with canaries: an object held
+// pages are touched) so V8's external-memory accounting starts an ordinary incremental collection
+// (64 MB over its baseline in a node test), and drops them as soon as one has run, or at 128 MB (held
+// buffers keep that pressure up: past the first collection they would start more). Full collections are detected with canaries: an object held
 // for HOLD_MS (promoted by play's scavenges meanwhile), then left to a FinalizationRegistry, so only a
 // full mark-compact can free it.
 //
@@ -19,7 +20,7 @@ const ON = typeof location !== 'undefined' && (new URLSearchParams(location.sear
 const HOLD_MS = 5000; // a canary is held this long before it is released (old generation by then)
 const EVERY_MS = 4000; // a new canary this often (so some released canary is always waiting)
 
-export function createGcPacer(ctx, { gapS = 55, chunkMB = 16, maxMB = 512, backoffS = 30 } = {}) {
+export function createGcPacer(ctx, { gapS = 55, chunkMB = 16, maxMB = 128, backoffS = 30 } = {}) {
   if (!ON || typeof FinalizationRegistry === 'undefined') return null;
   const now = () => performance.now();
   const stats = { majors: 0, provoked: 0, failed: 0, log: [] };
