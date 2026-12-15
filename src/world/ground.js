@@ -17,9 +17,10 @@ const LAWN_DISTRICTS = new Set(DISTRICTS.filter((d) => LAWN_STYLES.has(d.style))
 const ROW_STYLES = new Set(['brownstone', 'federal_brick', 'tenement']);
 const STYLE_OF = new Map(DISTRICTS.map((d) => [d.id, d.style]));
 const ROW_BAND = 5.5;
-// ...with a modest slab apron at each BU house front, where the stoops come down to the walk
+// ...with a slab front walk at each BU house, from the sidewalk back to the facade, so the stoop and
+// its landing stand on paving (the house's front yard is at most 3.8 m deep)
 const DOOR_APRON_STYLES = new Set(['bu_brownstone']);
-const DOOR_APRON_D = 1.7;
+const DOOR_APRON_D = 3.9;
 
 // Ground below and around the street network: base terrain with the water cut out, rolling
 // skirt hills beyond the city, riverbed, granite embankments, block fills, parks and paths.
@@ -742,7 +743,8 @@ function doorAprons(bat, blk) {
     // trimmed 0.4 m at each end: the lawn shows in the side gaps between houses
     const p0 = { x: a.x + tx * 0.4, z: a.z + tz * 0.4 }, p1 = { x: b.x - tx * 0.4, z: b.z - tz * 0.4 };
     const q = [p0, p1, { x: p1.x - n.x * DOOR_APRON_D, z: p1.z - n.z * DOOR_APRON_D }, { x: p0.x - n.x * DOOR_APRON_D, z: p0.z - n.z * DOOR_APRON_D }];
-    if (!q.every((p) => pointInPoly(p.x, p.z, blk.prop))) continue;
+    // the front corners lie on the block edge itself: test them a few centimeters inside it
+    if (!q.every((p, k) => pointInPoly(p.x - (k < 2 ? n.x * 0.05 : 0), p.z - (k < 2 ? n.z * 0.05 : 0), blk.prop))) continue;
     const poly = polyArea(q) < 0 ? q.reverse() : q;
     addPoly(bat.get(DOOR_APRON_KEY, lot.center.x, lot.center.z), poly, null, CURB + 0.012, (x, z) => [((x - a.x) * tx + (z - a.z) * tz) / tile, ((x - a.x) * n.x + (z - a.z) * n.z) / tile]);
   }
