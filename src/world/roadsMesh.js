@@ -821,8 +821,6 @@ export function buildStreets(g, blocksData, bat, { districtAt, mats, quality }) 
     addRows(pb, [pl.map((p, i) => ({ x: p.x, y: CURB + 0.004, z: p.z, u: cc[i] / TILE.path, v: 4 - pw / TILE.path })), pr.map((p, i) => ({ x: p.x, y: CURB + 0.004, z: p.z, u: cc[i] / TILE.path, v: 4 + pw / TILE.path }))]);
     edging(bat.get('curb', mid.x, mid.z), pl, pl.map(() => CURB), -1);
     edging(bat.get('curb', mid.x, mid.z), pr, pr.map(() => CURB), 1);
-    gravelSpill(bat, pl, pl.map(() => CURB), -1, pw, 0.55);
-    gravelSpill(bat, pr, pr.map(() => CURB), 1, pw, 0.55);
     bleedStrip(bat, offsetPolylineMiter(pl, -0.18, 2), pl.map(() => CURB), -1, 0.85, 0.5);
     bleedStrip(bat, offsetPolylineMiter(pr, 0.18, 2), pr.map(() => CURB), 1, 0.85, 0.5);
     // leaves blown against the fence line on the lawn either side
@@ -1491,20 +1489,6 @@ export function wornLine(bat, pts, ys, w = 0.9, a = 0.5, col = [1, 1, 1]) {
   addRows(bat.get('bleed', mid.x, mid.z, 'decal'), [row(L, 0, 0), row(pts, w / 4.6, a), row(R, w / 2.3, 0)]);
 }
 
-/** Stone dust kicked over the edging onto the lawn (`side` outward from path edge `pts`): it thins out
- * pebble by pebble (the spill shader discards against the vertex alpha), so the edge is never a ruled line. */
-export function gravelSpill(bat, pts, ys, side, hw, w = 0.5) {
-  if (pts.length < 2) return;
-  const a = offsetPolylineMiter(pts, side * 0.17, 2), c = offsetPolylineMiter(pts, side * (0.17 + w), 2);
-  const cum = cumLengths(pts);
-  const mid = pts[Math.floor(pts.length / 2)];
-  const vv = (off) => 4 + (side * (hw + off)) / TILE.path;
-  addRows(bat.get('pathSpill', mid.x, mid.z, 'decal'), [
-    a.map((p, i) => ({ x: p.x, y: ys[i] + 0.005, z: p.z, u: cum[i] / TILE.path, v: vv(0.17), c: [1, 1, 1, 0.9] })),
-    c.map((p, i) => ({ x: p.x, y: ys[i] + 0.005, z: p.z, u: cum[i] / TILE.path, v: vv(0.17 + w), c: [1, 1, 1, 0] })),
-  ]);
-}
-
 /** Raised square kerb ring (top + both faces), e.g. a granite tree-pit surround. */
 export function raisedRing(b, f, h0, h1, y, h, c = undefined) {
   squareRing(b, f, h0, h1, y + h, 1.2, null, c);
@@ -1715,16 +1699,22 @@ function markLine(mb, e, off, w, s0, s1, col, dash) {
 }
 
 /** Granite path edging: an 18 cm strip standing 7 cm proud along `pts`, on the outward side. */
-export function edging(b, pts, ys, outward, w = 0.18, h = 0.07) {
+export function edging(b, pts, ys, outward, w = 0.18, h = 0.07, caps = false) {
   if (pts.length < 2) return;
   const out = offsetPolylineMiter(pts, outward * w, 2);
   const cum = cumLengths(pts);
   const v0 = b.pos.length / 3;
   // a band barely proud of the walk (frontage plinths) needs no side walls: they would be sub-pixel
   if (h > 0.03) {
-    addWall(b, pts, ys.map((y) => y + h), ys.map((y) => y - 0.02), -outward, 1, 1);
-    addWall(b, out, ys.map((y) => y + h), ys.map((y) => y - 0.02), outward, 1, 1);
-    if (b.col) for (let v = v0; v < b.pos.length / 3; v++) setCol(b, v, (v - v0) % 4 < 2 ? 0.2 : 0.56);
+    // faces share the top's stone length, so every joint runs straight down both faces
+    addWall(b, pts, ys.map((y) => y + h), ys.map((y) => y - 0.02), -outward, 1 / TILE.granite, 1);
+    addWall(b, out, ys.map((y) => y + h), ys.map((y) => y - 0.02), outward, 1 / TILE.granite, 1);
+    if (caps) {
+      const n = pts.length - 1;
+      addWall(b, [pts[0], out[0]], ys[0] + h, ys[0] - 0.02, outward, 1 / TILE.granite, 1);
+      addWall(b, [pts[n], out[n]], ys[n] + h, ys[n] - 0.02, -outward, 1 / TILE.granite, 1);
+    }
+    if (b.col) for (let v = v0; v < b.pos.length / 3; v++) setCol(b, v, (v - v0) % 4 < 2 ? 0.42 : 0.7);
   }
   const lit = [1.04, 1.04, 1.02, 1];
   addRows(b, [

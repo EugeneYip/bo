@@ -1,5 +1,5 @@
 import { offsetPolylineMiter, cumLengths, pointInPoly, polyArea, polyBounds, closestOnPolyline, distToPolyEdge, insetLoops, segIntersect } from './geom.js';
-import { addPoly, addWall, addRows, edging, bleedStrip, wornLine, leafScatter, gravelSpill, CURB, BRICK_DISTRICTS } from './roadsMesh.js';
+import { addPoly, addWall, addRows, edging, bleedStrip, wornLine, leafScatter, CURB, BRICK_DISTRICTS } from './roadsMesh.js';
 import { TILE } from './roadsConst.js';
 import { APRON_KEY, LAWN_APRON_KEY, DOOR_APRON_KEY, PONDS } from './roadsRaster.js';
 import { fbm2, RNG } from '../core/rng.js';
@@ -616,6 +616,11 @@ export function buildGround({ bat, blocks, parks, water, raisedAt, quality, ramp
       // smooth footbridge ramps
       for (let it = 0; it < 2; it++) for (let i = 1; i < ys.length - 1; i++) if (ys[i] < ys[i - 1] - 0.2 || ys[i] < ys[i + 1] - 0.2) ys[i] = Math.max(ys[i], (ys[i - 1] + ys[i + 1]) / 2);
       const hw = path.w / 2;
+      const others = p.paths.filter((o) => o !== path).map((o) => {
+        const b = polyBounds(o.pts), r = o.w / 2 + 0.1;
+        return { pts: o.pts, r, x0: b.minX - r, x1: b.maxX + r, z0: b.minZ - r, z1: b.maxZ + r };
+      });
+      const onOtherWalk = (q) => others.some((o) => q.x > o.x0 && q.x < o.x1 && q.z > o.z0 && q.z < o.z1 && closestOnPolyline(o.pts, q.x, q.z).d < o.r);
       const L = offsetPolylineMiter(pts, -hw, 2), R = offsetPolylineMiter(pts, hw, 2);
       const cum = cumLengths(pts);
       const lift = 0.006;
@@ -642,11 +647,19 @@ export function buildGround({ bat, blocks, parks, water, raisedAt, quality, ramp
               run(L).map((q, n) => ({ x: q.x, y: ys[idx[n]] + lift, z: q.z, u: cum[idx[n]] / TILE.path, v: 4 - hw / TILE.path })),
               run(R).map((q, n) => ({ x: q.x, y: ys[idx[n]] + lift, z: q.z, u: cum[idx[n]] / TILE.path, v: 4 + hw / TILE.path })),
             ]);
+            // granite edging, broken where another walk meets or crosses this one: no stones lie
+            // across a junction mouth or run on into the other walk
             const eb = bat.get('curb', mid.x, mid.z);
-            edging(eb, run(L), idx.map((k) => ys[k]), -1);
-            edging(eb, run(R), idx.map((k) => ys[k]), 1);
-            gravelSpill(bat, run(L), idx.map((k) => ys[k]), -1, hw, 0.5);
-            gravelSpill(bat, run(R), idx.map((k) => ys[k]), 1, hw, 0.5);
+            const fine = resampleRun(run(pts), idx.map((k) => ys[k]), 0.4);
+            for (const side of [-1, 1]) {
+              const off = offsetPolylineMiter(fine.pts, side * hw, 2);
+              let a = 0;
+              for (let k = 0; k <= off.length; k++) {
+                if (k < off.length && !onOtherWalk(off[k])) continue;
+                if (k - a >= 2) edging(eb, off.slice(a, k), fine.ys.slice(a, k), side, 0.18, 0.07, true);
+                a = k + 1;
+              }
+            }
             // trodden, soil-showing turf along the edging: a soft blend from the path into the lawn
             bleedStrip(bat, offsetPolylineMiter(run(L), -0.18, 2), idx.map((k) => ys[k]), -1, 0.85, 0.5);
             bleedStrip(bat, offsetPolylineMiter(run(R), 0.18, 2), idx.map((k) => ys[k]), 1, 0.85, 0.5);
@@ -806,6 +819,20 @@ function edgeAlignedUv(poly, tile) {
     const dx = x - o.x, dz = z - o.z;
     return [(dx * cx + dz * sz) / tile, (dz * cx - dx * sz) / tile];
   };
+}
+
+/** densify() that keeps every input vertex and carries a height per point (linear between inputs). */
+function resampleRun(pts, ys, step) {
+  const out = [pts[0]], oy = [ys[0]];
+  for (let i = 1; i < pts.length; i++) {
+    const a = pts[i - 1], b = pts[i];
+    const n = Math.max(1, Math.ceil(Math.hypot(b.x - a.x, b.z - a.z) / step));
+    for (let k = 1; k <= n; k++) {
+      out.push({ x: a.x + ((b.x - a.x) * k) / n, z: a.z + ((b.z - a.z) * k) / n });
+      oy.push(ys[i - 1] + ((ys[i] - ys[i - 1]) * k) / n);
+    }
+  }
+  return { pts: out, ys: oy };
 }
 
 export function densify(pts, step) {
