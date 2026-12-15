@@ -11,6 +11,8 @@ import { RNG, hash2 } from '../core/rng.js';
 
 export const CURB = 0.15;
 export const CROSSWALK_W = 3.2;
+// two crosswalks on one link need at least this much road between them, else only one is marked
+const CROSSWALK_GAP = 5;
 // junction boxes at least this big (radius, m) carry tyre-wear bands along their movements
 const BOX_WEAR_RADIUS = 18;
 export const CURB_TOP_W = 0.2, CURB_BEVEL = 0.02, GUTTER_W = 0.5;
@@ -192,8 +194,10 @@ export function planCrosswalks(g) {
     const len = span(e);
     for (const end of ['A', 'B']) e[`cw${end}`] = len > CROSSWALK_W * 2 + 4 ? allowed(e, g.nodes[end === 'A' ? e.a : e.b]) : 0;
   }
-  // a short link between two boxes carries one crosswalk, not two back to back: the one that is the far
-  // side of a crossing already marked on the leg straight across its node stays (else the signal's)
+  // a short link between two boxes carries one crosswalk, not two back to back (less than CROSSWALK_GAP
+  // of road between them): the one that is the far side of a crossing already marked on the leg straight
+  // across its node stays (else the signal's). With room between them both stay: each pair of curb
+  // ramps keeps its crossing (the staggered T pairs of Cambridgeport).
   const across = (n, it) => n.inc.find((o) => o !== it && o.edge !== it.edge && o.d.x * it.d.x + o.d.z * it.d.z < -0.94);
   const farOf = (e, end) => {
     const n = g.nodes[end === 'A' ? e.a : e.b];
@@ -202,7 +206,7 @@ export function planCrosswalks(g) {
     return o ? g.edges[o.edge][o.out === 1 ? 'cwA' : 'cwB'] : 0;
   };
   for (const e of g.edges) {
-    if (!e.cwA || !e.cwB || e.a === e.b || span(e) >= e.cwA + e.cwB + 8) continue;
+    if (!e.cwA || !e.cwB || e.a === e.b || span(e) >= e.cwA + e.cwB + CROSSWALK_GAP) continue;
     const kA = (farOf(e, 'A') ? 2 : 0) + (g.nodes[e.a].signal ? 1 : 0), kB = (farOf(e, 'B') ? 2 : 0) + (g.nodes[e.b].signal ? 1 : 0);
     if (kA >= kB) e.cwB = 0;
     else e.cwA = 0;
@@ -222,7 +226,7 @@ export function planCrosswalks(g) {
         if (e[`cw${end}`] || e.a === e.b || e.bridge) break;
         const cw = allowed(e, n), len = span(e), cwO = e[`cw${other}`];
         if (cw && len >= cw + 2) {
-          if (!cwO || len >= cw + cwO + 8) e[`cw${end}`] = cw;
+          if (!cwO || len >= cw + cwO + CROSSWALK_GAP) e[`cw${end}`] = cw;
           break;
         }
         if (len >= 6 || cwO) break;
