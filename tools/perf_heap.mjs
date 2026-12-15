@@ -5,7 +5,7 @@
 // sampling (churn, collected objects included) does not.
 //
 //   node tools/perf_heap.mjs [--out .shots/heap] [--quality high] [--tour 1] [--extra k=v&k2=v2]
-//                            [--url http://127.0.0.1:5871/] [--classes] [--geo]
+//                            [--url http://127.0.0.1:5871/] [--classes] [--geo] [--gl]
 //
 // --url: profile an already-served build (a dist with source maps) instead of starting the dev server;
 // frames are named through the served .map files. --classes: also a heap snapshot after the GC,
@@ -14,6 +14,10 @@
 // the CPU copies of geometry still held (every vertex / index / instance array reachable from the
 // scene, counted once per ArrayBuffer) by top-level group and by mesh name, the attributes already
 // released, and ctx.perf.geoRelease (perf/georelease.js).
+// --gl (perf s10): the shader programs (renderer.info.programs): count, active uniforms (one
+// WebGLUniformLocation each), grouped by shader name, the programs whose linked source is identical
+// to another's (cache-key-only duplicates), the materials using each, and the programs acquired /
+// released over 5 s of play (variant churn); plus three's geometry / texture counts.
 //
 // Runs the vite dev server (readable function names and paths; no HMR, so edits made while it runs
 // do not reload the page). Takes a headless-browser slot.
@@ -129,6 +133,7 @@ try {
     errors,
   };
   if (args.geo) report.geo = await page.evaluate(geoCensus).catch((e) => ({ error: String(e).slice(0, 300) }));
+  if (args.gl) report.gl = await page.evaluate(glCensus).catch((e) => ({ error: String(e).slice(0, 300) }));
   writeReport();
   if (args.classes) {
     // after the owners are on disk: the snapshot can double the renderer's memory
@@ -169,6 +174,17 @@ else if (G) {
   for (const [k, v, n, o] of G.byTop) L.push(`  ${String(v).padStart(7)}  ${String(n).padStart(6)}  ${String(o).padStart(6)}  ${k}`);
   L.push('  by mesh name (MB, buffers, objects):');
   for (const [k, v, n, o] of G.byName) L.push(`  ${String(v).padStart(7)}  ${String(n).padStart(6)}  ${String(o).padStart(6)}  ${k}`);
+}
+const P = report.gl;
+if (P && P.error) L.push(`program census failed: ${P.error}`);
+else if (P) {
+  L.push(`programs: ${P.programs} (active uniforms ${P.uniforms}); geometries ${P.geometries}, textures ${P.textures}; source-identical duplicates ${P.dupPrograms} (${P.dupUniforms} uniforms); churn over ${P.churn.frames} frames: +${P.churn.added} / -${P.churn.removed} programs (${P.churn.addedNames.join(', ')})`);
+  L.push('  by shader name (programs, uniforms, materials, users):');
+  for (const [k, n, u, m, o] of P.byName) L.push(`  ${String(n).padStart(5)}  ${String(u).padStart(6)}  ${String(m).padStart(5)}  ${String(o).padStart(6)}  ${k}`);
+  L.push('  source-identical groups (programs, uniforms each, shader name, cache keys differ by):');
+  for (const [n, u, k, d] of P.dups) L.push(`  ${String(n).padStart(5)}  ${String(u).padStart(6)}  ${k}  ${d}`);
+  L.push('  unused programs (no material in the scene, usedTimes):');
+  L.push(`  ${P.orphans.length}: ${P.orphans.slice(0, 30).join(', ')}`);
 }
 if (report.errors.length) L.push(`page errors: ${report.errors.length}`, ...report.errors.slice(0, 5));
 fs.writeFileSync(path.join(out, 'heap_summary.txt'), L.join('\n') + '\n');
@@ -220,6 +236,100 @@ function geoCensus() {
   const mb = (v) => Math.round((v / 1048576) * 10) / 10;
   const list = (m, n) => [...m].sort((a, b) => b[1].b - a[1].b).slice(0, n).map(([k, e]) => [k, mb(e.b), e.n, e.o.size]);
   return { totalMB: mb(total), buffers, released, release: window.__game.ctx.perf?.geoRelease || null, byTop: list(byTop, 30), byName: list(byName, 50) };
+}
+
+/** In the page: shader programs, their uniforms, duplicates and churn (perf s10). */
+async function glCensus() {
+  const c = window.__game.ctx, r = c.engine.renderer, gl = r.getContext();
+  const progs = r.info.programs || [];
+  const hash = (str) => {
+    let h = 2166136261;
+    for (let i = 0; i < str.length; i++) h = Math.imul(h ^ str.charCodeAt(i), 16777619);
+    return (h >>> 0).toString(36) + ':' + str.length;
+  };
+  const users = new Map(); // program -> { mats: Set, objs: n }
+  c.engine.scene.traverse((o) => {
+    const ms = Array.isArray(o.material) ? o.material : o.material ? [o.material] : [];
+    for (const m of ms) {
+      const pr = r.properties.get(m);
+      const p = pr && pr.currentProgram;
+      if (!p) continue;
+      let e = users.get(p);
+      if (!e) users.set(p, (e = { mats: new Set(), objs: 0 }));
+      e.mats.add(m);
+      e.objs++;
+    }
+    for (const k of ['customDepthMaterial', 'customDistanceMaterial']) {
+      const m = o[k];
+      const p = m && r.properties.get(m)?.currentProgram;
+      if (!p) continue;
+      let e = users.get(p);
+      if (!e) users.set(p, (e = { mats: new Set(), objs: 0 }));
+      e.mats.add(m);
+      e.objs++;
+    }
+  });
+  let uniforms = 0;
+  const byName = new Map(), bySrc = new Map(), orphans = [];
+  for (const p of progs) {
+    const n = gl.getProgramParameter(p.program, gl.ACTIVE_UNIFORMS) || 0;
+    uniforms += n;
+    const name = `${p.type || '?'}${p.name ? ':' + p.name : ''}`.replace(/\d+/g, '#').slice(0, 60);
+    const u = users.get(p);
+    let e = byName.get(name);
+    if (!e) byName.set(name, (e = { n: 0, u: 0, m: 0, o: 0 }));
+    e.n++;
+    e.u += n;
+    e.m += u ? u.mats.size : 0;
+    e.o += u ? u.objs : 0;
+    if (!u) orphans.push(`${name}(${p.usedTimes})`);
+    const src = hash((gl.getShaderSource(p.vertexShader) || '') + '\u0000' + (gl.getShaderSource(p.fragmentShader) || ''));
+    let d = bySrc.get(src);
+    if (!d) bySrc.set(src, (d = []));
+    d.push({ p, n, name });
+  }
+  const dups = [];
+  let dupPrograms = 0, dupUniforms = 0;
+  for (const list of bySrc.values()) {
+    if (list.length < 2) continue;
+    dupPrograms += list.length - 1;
+    dupUniforms += (list.length - 1) * list[0].n;
+    // where the cache keys differ (first differing comma field of the first two)
+    const a = String(list[0].p.cacheKey).split(','), b = String(list[1].p.cacheKey).split(',');
+    let diff = '';
+    for (let i = 0; i < Math.max(a.length, b.length); i++) if (a[i] !== b[i]) { diff = `#${i}: ${String(a[i]).slice(0, 40)} | ${String(b[i]).slice(0, 40)}`; break; }
+    dups.push([list.length, list[0].n, list[0].name, diff]);
+  }
+  dups.sort((x, y) => y[0] * y[1] - x[0] * x[1]);
+  // churn: programs acquired / released over 5 s of play
+  const ids = () => new Map((r.info.programs || []).map((p) => [p.id, p]));
+  let prev = ids(), added = 0, removed = 0, frames = 0;
+  const addedNames = new Map();
+  const t0 = performance.now();
+  await new Promise((done) => {
+    const step = () => {
+      const cur = ids();
+      for (const [id, p] of cur) if (!prev.has(id)) { added++; const k = `${p.type || '?'}${p.name ? ':' + p.name : ''}`.replace(/\d+/g, '#'); addedNames.set(k, (addedNames.get(k) || 0) + 1); }
+      for (const id of prev.keys()) if (!cur.has(id)) removed++;
+      prev = cur;
+      frames++;
+      if (performance.now() - t0 < 5000) requestAnimationFrame(step);
+      else done();
+    };
+    requestAnimationFrame(step);
+  });
+  return {
+    programs: progs.length,
+    uniforms,
+    geometries: r.info.memory.geometries,
+    textures: r.info.memory.textures,
+    dupPrograms,
+    dupUniforms,
+    byName: [...byName].sort((x, y) => y[1].u - x[1].u).slice(0, 40).map(([k, e]) => [k, e.n, e.u, e.m, e.o]),
+    dups: dups.slice(0, 30),
+    orphans,
+    churn: { frames, added, removed, addedNames: [...addedNames].map(([k, v]) => `${k} ${v}`) },
+  };
 }
 
 /** Streams a heap snapshot and sums shallow sizes by class: { nodes, totalMB, top: [[class, MB, count]] }. */
