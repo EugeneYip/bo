@@ -10,7 +10,8 @@ import { WORLD_BOUNDS, DISTRICTS } from './mapdata.js';
 // (campus halls, georgian_hall: the Yard, the river houses and HBS stand in lawns too). BU as well: one
 // continuous lawn round the halls and Marsh Chapel's plaza (paved courts there read as a cobble field)
 const LAWN_STYLES = new Set(['triple_decker', 'georgian_hall', 'bu_brownstone']);
-const LAWN_DISTRICTS = new Set(DISTRICTS.filter((d) => LAWN_STYLES.has(d.style)).map((d) => d.id));
+// ...and the Harvard athletics fields round the stadium (a paved block there read as one grey slab)
+const LAWN_DISTRICTS = new Set([...DISTRICTS.filter((d) => LAWN_STYLES.has(d.style)).map((d) => d.id), 'athletics']);
 // Paved blocks: the depth of the paved band along the street before the interior turns to lawn. Rowhouse
 // districts keep a narrow band (front areaways, stoops); elsewhere the band runs to the back of the
 // deepest lot, so only true courtyards (behind every building) turn green.
