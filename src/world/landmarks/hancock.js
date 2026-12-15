@@ -7,6 +7,7 @@
 
 const HK_HEAD = /* glsl */ `
 uniform samplerCube uHkRefl;
+uniform float uHkDim;
 float hkI(float u, float w) { return floor(u) * w + min(fract(u), w); }
 float hkLine(float x, float w, float fw) {
   float a = x + w * 0.5 - fw * 0.5;
@@ -41,7 +42,7 @@ const HK_FRAG = /* glsl */ `
   float bl = 0.028;
   vec3 sky = 0.25 * (textureCube(uHkRefl, normalize(Rs + Tb * bl)).rgb + textureCube(uHkRefl, normalize(Rs - Tb * bl)).rgb
     + textureCube(uHkRefl, normalize(Rs + Bb * bl)).rgb + textureCube(uHkRefl, normalize(Rs - Bb * bl)).rgb);
-  sky = mix(sky, vec3(0.05, 0.06, 0.07) + sky * 0.22, smoothstep(0.02, -0.3, R.y));
+  sky = mix(sky, vec3(0.05, 0.06, 0.07) + sky * 0.22, smoothstep(0.02, -0.3, R.y)) * uHkDim;
   float NdV = clamp(dot(Np, Vw), 0.0, 1.0);
   float F = 0.3 + 0.7 * pow(1.0 - NdV, 5.0);
   // per-light tone: each pane sits a touch off true, so neighbours reflect a little lighter or darker
@@ -74,7 +75,7 @@ export default function build(b) {
     macro: 0,
     shaderKey: 'hk',
     fragHead: HK_HEAD,
-    uniforms: { uHkRefl: { get value() { return ctx.sky?.reflCube ?? ctx.sky?.envCube ?? null; } } },
+    uniforms: { uHkRefl: { get value() { return ctx.sky?.reflCube ?? ctx.sky?.envCube ?? null; } }, uHkDim: { value: 1 } },
     onShader: (shader) => {
       shader.fragmentShader = shader.fragmentShader.replace('#include <opaque_fragment>', `${HK_FRAG}\n#include <opaque_fragment>`);
     },
@@ -85,8 +86,9 @@ export default function build(b) {
   const H = 241;
   const plan = notchedRhombus();
   b.prism(plan, 0, H, 'hk_glass', { caps: 'none' });
-  // the notches: their glass sees mostly the opposite notch face, so it reads dark full height
-  L.define('hk_notch', { color: 0x0c1218, rough: 0.25, metal: 0.55, envBoost: 0.6, macro: 0 });
+  // the notches: the same curtain wall (lights, mullions, offices lit after dark), but its glass
+  // sees mostly the opposite notch face, so it reflects about half as much sky and reads darker
+  L.variant('hk_glass', 'hk_notch', { color: 0x141c24, uniforms: { uHkRefl: { get value() { return ctx.sky?.reflCube ?? ctx.sky?.envCube ?? null; } }, uHkDim: { value: 0.5 } } });
   for (const k of [2, 7]) {
     const n = [plan[k], plan[k + 1], plan[k + 2]];
     for (let i = 0; i < 2; i++) {
