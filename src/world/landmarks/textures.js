@@ -551,10 +551,12 @@ export function blindAtlas() {
         sideShade(ox);
         bar(ox, 240, 10, '#d4cec2');
       }
-      // 2: curtains drawn to the sides; between them the cell is clear (alpha 0), so the window's own
-      // glazing bars and its room, lit or dark, show through
+      // 2: curtains drawn to the sides (glaze() draws only the two curtains, so the window's own
+      // glazing bars and its room, lit or dark, show between them)
       {
         const ox = 2 * C;
+        g.fillStyle = '#8a8478'; // (unused between the curtains: a fold tone, so mips do not fringe dark)
+        g.fillRect(ox, 0, C, C);
         for (const [x0, x1, dir] of [[0, 70, 1], [186, C, -1]]) {
           for (let x = x0; x < x1; x++) {
             const f = Math.sin((x - x0) * 0.42 + (dir > 0 ? 0 : 1.3));

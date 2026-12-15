@@ -353,8 +353,14 @@ export class LandmarkBuilder {
             const full = top - hl.y;
             const bh = kind === 2 ? full : full * (0.15 + (fa / 0.73) * 0.55);
             const tint = BLIND_TINTS[Math.floor(((fb * 7.31) % 1) * BLIND_TINTS.length)];
-            const u0 = kind / 4 + 0.006, u1 = (kind + 1) / 4 - 0.006;
-            this.quad(hl.w - 0.08, bh, 'blind', { x: hl.x, y: top - bh / 2, z: -recess + 0.03, tier: 'near', tint, ao: false, uvRect: [u0, 0, u1, kind === 2 ? 1 : Math.min(1, bh / 2)] });
+            const u0 = kind / 4 + 0.006, u1 = (kind + 1) / 4 - 0.006, bw = hl.w - 0.08;
+            const fo = { y: top - bh / 2, z: -recess + 0.03, tier: 'near', tint, ao: false };
+            if (kind === 2) {
+              // the two curtains only (the cell's outer 70 px each side): the window stays clear between them
+              const cw = bw * 0.27;
+              this.quad(cw, bh, 'blind', { ...fo, x: hl.x - (bw - cw) / 2, uvRect: [u0, 0, 0.5 + 70 / 1024, 1] });
+              this.quad(cw, bh, 'blind', { ...fo, x: hl.x + (bw - cw) / 2, uvRect: [0.5 + 186 / 1024, 0, u1, 1] });
+            } else this.quad(bw, bh, 'blind', { ...fo, x: hl.x, uvRect: [u0, 0, u1, Math.min(1, bh / 2)] });
           }
         }
       }

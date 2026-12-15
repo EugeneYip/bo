@@ -72,7 +72,7 @@ const DEFS = {
   winSash: { win: 'sash' },
   winSashDark: { win: 'sashDark' },
   winSteel: { win: 'steel' },
-  blind: { tex: 'blinds', color: 0xffffff, rough: 0.92, ao: false, uv: 'keep', alphaTest: 0.5 }, // (the curtains' cell is clear between them)
+  blind: { tex: 'blinds', color: 0xffffff, rough: 0.92, ao: false, uv: 'keep' },
   goldSmooth: { color: 0xf3c25e, metal: 1, rough: 0.3, envBoost: 2.2, macro: 0.025 },
   winFan: { win: 'fan' },
   winModern: { win: 'modern' },
