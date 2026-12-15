@@ -21,7 +21,8 @@ export const FOG_UNIFORMS = {
   wfbFogSunColor: { x: 0, y: 0, z: 0 },
   // aerial perspective seen from altitude: x strength (0 off), y distance scale (m), z the haze at
   // the horizon, w the blue shift of the mid-distance haze
-  wfbFogAerial: { x: 1, y: 2400, z: 0.88, w: 1.2 },
+  // (r20: a longer ramp and a thinner far veil: the far half of an aerial frame was one milky wash)
+  wfbFogAerial: { x: 1, y: 3000, z: 0.84, w: 1.2 },
 };
 
 const FOG_PARS_VERTEX = /* glsl */ `
