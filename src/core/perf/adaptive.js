@@ -7,7 +7,11 @@
 //     ?noadapt disables it; capture / paused modes never adapt.
 //   * Resolution levels 100% / 85% / 72% / 60% / 50% of the tier's pixel ratio. Step down after
 //     ~2 s below ~50 fps (GPU-bound frames only: when the main thread is the bottleneck a smaller
-//     framebuffer does not help); step up after ~10 s holding 60 fps. A step up that fails within
+//     framebuffer does not help); step up after ~10 s holding 60 fps. Frames come in whole vsync
+//     periods, so a 15-20 ms main-thread tick shows up as 33 ms frames: the test is whether the
+//     main thread alone misses the 60 Hz budget about as often as frames come out slow, not the
+//     mean-to-mean ratio (that misread CPU-bound sessions as GPU-bound, and every needless step
+//     cost a 100-250 ms render-target reallocation stall). A step up that fails within
 //     8 s locks that level out for a minute (no oscillation). At least 2.5 s between changes:
 //     every change reallocates the post-processing targets.
 //   * Still too slow at 50% for ~8 s: remember one tier lower for this GPU (applied on the next
@@ -107,7 +111,12 @@ export function createAdaptive(ctx) {
       const c = mon.window(Math.min(since, 150), 'cpu');
       const slow = w.trimmed > 20 || w.p90 > 30; // below ~50 fps
       const fast = w.trimmed < 17.6 && w.p90 < 19; // holding a 60 Hz vsync (or better)
-      const gpuBound = c.trimmed < w.trimmed * 0.75;
+      // CPU ticks over ~14 ms miss a 60 Hz vsync on their own; GPU-bound means slow frames that
+      // the main thread does not explain (it would have made the vsync)
+      const n = Math.min(since, 150);
+      const slowFrames = mon.over(n, 'dt', 25);
+      const cpuMisses = mon.over(n, 'cpu', 14);
+      const gpuBound = c.trimmed < w.trimmed * 0.75 && cpuMisses < slowFrames * 0.5;
       if (slow) {
         st.slow++;
         st.fast = 0;

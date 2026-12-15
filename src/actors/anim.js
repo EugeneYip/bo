@@ -280,17 +280,47 @@ function bindBasisQuat(dir) {
   _bindBasisCache.set(key, q);
   return q;
 }
-function worldFromDir(out, dir, side, bindDir) {
+// perf s9: a rig's bind-basis quaternion by bone, read without a direction array and a key string per
+// call (legIK built both for each leg bone of each pedestrian every frame). Each slot keeps the values it
+// was made from and is checked against them; other values go through the keyed cache above, as before,
+// and get the same quaternion object.
+const _bindBasisByDirs = new WeakMap();
+const _bindDir = [0, 0, 0];
+function bindBasisQuatAt(dirs, bone) {
+  let slots = _bindBasisByDirs.get(dirs);
+  if (slots === undefined) {
+    slots = [];
+    _bindBasisByDirs.set(dirs, slots);
+  }
+  const x = dirs[bone * 3], y = dirs[bone * 3 + 1], z = dirs[bone * 3 + 2];
+  let e = slots[bone];
+  if (e !== undefined && e.x === x && e.y === y && e.z === z) return e.q;
+  _bindDir[0] = x;
+  _bindDir[1] = y;
+  _bindDir[2] = z;
+  const q = bindBasisQuat(_bindDir);
+  if (e === undefined) e = slots[bone] = { x: 0, y: 0, z: 0, q: null };
+  e.x = x;
+  e.y = y;
+  e.z = z;
+  e.q = q;
+  return q;
+}
+const _wfdA = [0, 0, 0], _wfdZ = [0, 0, 0]; // perf s9: scratch (were two new arrays per call)
+// perf s9: takes the bind-basis quaternion (bindBasisQuatAt) instead of the bind direction
+function worldFromDir(out, dir, side, qb) {
   // desired basis (dir, side, dir x side) times inverse of bind basis
-  const a = [side[0], side[1], side[2]];
+  const a = _wfdA;
+  a[0] = side[0];
+  a[1] = side[1];
+  a[2] = side[2];
   const k = dot3(a, dir);
   a[0] -= k * dir[0];
   a[1] -= k * dir[1];
   a[2] -= k * dir[2];
   norm3(a);
-  const z = cross(dir, a, [0, 0, 0]);
+  const z = cross(dir, a, _wfdZ);
   qfromBasis(_qtmp, 0, dir, a, z);
-  const qb = bindBasisQuat(bindDir);
   qconj(qb, 0, _qinv, 0);
   qmulInto(out, 0, _qtmp, 0, _qinv, 0);
 }
@@ -344,8 +374,7 @@ export function legIK(pose, ar, side, ax, ay, az, pitch, yaw, toe, kneeOut = 0.0
   _d[1] = _knee[1] - ty;
   _d[2] = _knee[2] - tz;
   norm3(_d);
-  const tdir = [ar.dirs[thigh * 3], ar.dirs[thigh * 3 + 1], ar.dirs[thigh * 3 + 2]];
-  worldFromDir(_qthW, _d, _n, tdir);
+  worldFromDir(_qthW, _d, _n, bindBasisQuatAt(ar.dirs, thigh)); // perf s9 (was a new tdir array + key string)
   qconj(hq, 0, _qinv, 0);
   qmulInto(pose.q, thigh * 4, _qinv, 0, _qthW, 0);
   // shin
@@ -354,8 +383,7 @@ export function legIK(pose, ar, side, ax, ay, az, pitch, yaw, toe, kneeOut = 0.0
   _c2[1] = ey - _knee[1];
   _c2[2] = ez - _knee[2];
   norm3(_c2);
-  const sdir = [ar.dirs[shin * 3], ar.dirs[shin * 3 + 1], ar.dirs[shin * 3 + 2]];
-  worldFromDir(_qshW, _c2, _n, sdir);
+  worldFromDir(_qshW, _c2, _n, bindBasisQuatAt(ar.dirs, shin)); // perf s9
   qconj(_qthW, 0, _qinv, 0);
   qmulInto(pose.q, shin * 4, _qinv, 0, _qshW, 0);
   // foot: world = Ry(yaw) * Rx(pitch)

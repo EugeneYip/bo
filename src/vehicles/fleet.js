@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { buildWheel } from './wheels.js';
+import { setUpdateRange } from '../core/perf/ranges.js'; // perf s9
 
 // Instanced renderer for every vehicle in the city (player, traffic, parked). Each frame the
 // vehicle systems call begin(), draw(car) for each visible car, end(). Cars are packed into
@@ -10,6 +11,26 @@ const _m = new THREE.Matrix4(), _w = new THREE.Matrix4(), _q = new THREE.Quatern
 const Y_AXIS = new THREE.Vector3(0, 1, 0);
 const _c = new THREE.Color();
 const _qI = new THREE.Quaternion();
+
+// perf s9: one batch set's per-frame counts and uploads (was the body of a loop over a new array in end())
+const SET_ATTRS = ['aPaint', 'aMisc', 'aLight'];
+function endSet(set) {
+  if (!set) return;
+  const n = set.n;
+  for (const m of set.meshes) {
+    m.count = n;
+    m.visible = n > 0;
+  }
+  if (n > 0) {
+    set.attrs.matrix.needsUpdate = true;
+    setUpdateRange(set.attrs.matrix, 0, n * 16);
+    for (let i = 0; i < SET_ATTRS.length; i++) {
+      const a = set.attrs[SET_ATTRS[i]];
+      setUpdateRange(a, 0, n * 4);
+      a.needsUpdate = true;
+    }
+  }
+}
 
 function instAttr(cap, size) {
   const a = new THREE.InstancedBufferAttribute(new Float32Array(cap * size), size);
@@ -312,28 +333,19 @@ export class Fleet {
   }
 
   end() {
-    for (const b of Object.values(this.batches)) {
-      for (const set of [b.lod0, b.lod1, b.lod2, b.lod0h]) {
-        if (!set) continue;
-        const n = set.n;
-        for (const m of set.meshes) {
-          m.count = n;
-          m.visible = n > 0;
-        }
-        if (n > 0) {
-          set.attrs.matrix.needsUpdate = true;
-          set.attrs.matrix.clearUpdateRanges();
-          set.attrs.matrix.addUpdateRange(0, n * 16);
-          for (const k of ['aPaint', 'aMisc', 'aLight']) {
-            const a = set.attrs[k];
-            a.clearUpdateRanges();
-            a.addUpdateRange(0, n * 4);
-            a.needsUpdate = true;
-          }
-        }
-      }
+    // perf s9: no arrays per frame (Object.values, the set and attribute-name literals, the upload
+    // range objects): the batch lists are read once (batches and wheel batches are only made in the
+    // constructor), same sets in the same order
+    if (!this._endLists) this._endLists = [Object.values(this.batches), Object.values(this.wheelBatches)];
+    const batches = this._endLists[0];
+    for (let i = 0; i < batches.length; i++) {
+      const b = batches[i];
+      endSet(b.lod0);
+      endSet(b.lod1);
+      endSet(b.lod2);
+      endSet(b.lod0h);
     }
-    for (const w of Object.values(this.wheelBatches)) {
+    for (const w of this._endLists[1]) {
       w.mesh.count = w.n;
       w.mesh.visible = w.n > 0;
       if (w.n) w.mesh.instanceMatrix.needsUpdate = true;
