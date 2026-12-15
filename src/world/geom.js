@@ -372,6 +372,16 @@ export function insetLoops(poly, d, h = 1.5, minArea = 0) {
       if (ok) inn[(j + 1) * W + i + 1] = 1;
     }
   }
+  return maskLoops(inn, W, H, x0, z0, h, minArea, false);
+}
+
+/**
+ * Outlines of the in cells of an h-metre grid mask (W x H, row-major, with one ring of out cells
+ * padding it; cell (i, j) spans x0 + (i - 1) h .. x0 + i h), as simple loops wound like the block
+ * outlines (polyArea() < 0), the stairsteps straightened to within h; largest first, each at least
+ * minArea. With allowHoles false a mask with a hole in any region gives none.
+ */
+export function maskLoops(inn, W, H, x0, z0, h, minArea = 0, allowHoles = true) {
   // boundary sides of the in cells, directed so the in side is on the left; vertex (i, j) -> j*(W+1)+i
   const V = W + 1, out = new Map();
   const add = (a, c) => (out.has(a) ? out.get(a).push(c) : out.set(a, [c]));
@@ -412,7 +422,7 @@ export function insetLoops(poly, d, h = 1.5, minArea = 0) {
       else holes++;
     }
   }
-  if (holes) return [];
+  if (holes && !allowHoles) return [];
   // straighten the stairsteps (Douglas-Peucker at h), split at the two points farthest apart
   const dp = (pts, a, c, keep) => {
     let md = 0, mi = -1;

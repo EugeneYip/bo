@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { offsetPolylineMiter, slicePolyline, locate, lerpAt, cumLengths, polyArea, pointInPoly, polyBounds } from './geom.js';
+import { offsetPolylineMiter, slicePolyline, locate, lerpAt, cumLengths, polyArea, pointInPoly, polyBounds, maskLoops } from './geom.js';
 import { curbHalf, sideWalkWidth, deckHeight, laneLayout, edgeFrame, laneBand, tramBump, offsetVar } from './roads.js';
 import { TILE, DECAL, ARROW_W, ARROW_L } from './roadsConst.js';
 import { RNG, hash2 } from '../core/rng.js';
@@ -236,6 +236,168 @@ export function planCrosswalks(g) {
   }
 }
 
+// junction islands: boxes at least ISLAND_BOX m2 in area; islands at least ISLAND_MIN m2, ISLAND_LANE m
+// clear of every movement's lane, ISLAND_RIM m back from the road ends (crosswalks), ISLAND_CURB m (a
+// lane's width) off any curb of the rim, and no narrower than twice ISLAND_ROUND (their convex corners
+// come out rounded to it); worked on an ISLAND_H grid
+const ISLAND_BOX = 900, ISLAND_MIN = 10, ISLAND_LANE = 1, ISLAND_RIM = 2.5, ISLAND_CURB = 3.5, ISLAND_ROUND = 1.2, ISLAND_H = 0.4;
+
+/**
+ * Raised islands for the big junction boxes. Several wide roads meeting at a skew leave asphalt no
+ * movement uses (the middle of a five-way, the gore between two crossing turns), and a box of 2000 m2
+ * reads as one bare plaza. Where such a space is roomy enough it becomes a curbed island, as at the
+ * real squares. Free space is found on an ISLAND_H grid: inside the box, clear of the rim, of every
+ * lane and of the tram path (with the bend transit rounds it to); then opened by ISLAND_ROUND so
+ * slivers and spikes drop out. Returns [{ node, poly, area }], polys wound like block outlines.
+ * Deterministic (pure geometry).
+ */
+export function planIslands(g) {
+  // lanes by 64 m cell of their bounds (a box can overlap a neighbor's box or a passing carriageway)
+  const laneBB = [], cellOf = new Map(), CS = 64;
+  for (let li = 0; li < g.lanes.length; li++) {
+    const lb = (laneBB[li] = polyBounds(g.lanes[li].pts));
+    for (let cz = Math.floor(lb.minZ / CS); cz <= Math.floor(lb.maxZ / CS); cz++) {
+      for (let cx = Math.floor(lb.minX / CS); cx <= Math.floor(lb.maxX / CS); cx++) {
+        const key = cx * 65536 + cz;
+        if (!cellOf.has(key)) cellOf.set(key, []);
+        cellOf.get(key).push(li);
+      }
+    }
+  }
+  const out = [];
+  const h = ISLAND_H;
+  for (const n of g.nodes) {
+    if (!n.poly || n.inc.length < 3 || Math.abs(polyArea(n.poly)) < ISLAND_BOX) continue;
+    const edges = n.inc.map((it) => g.edges[it.edge]);
+    if (edges.some((e) => e.bridge || e.foot || e.type === 'highway' || e.surface === 'cobble')) continue;
+    // the tram path: straight through (or a gentle bend) only; transit rounds the bend at the node
+    // with a fillet of up to 70 m radius, which bows off the centerline polyline: the clearance
+    // grows by that bow
+    const trams = n.inc.filter((it) => g.edges[it.edge].tram);
+    if (trams.length === 1 || trams.length > 2) continue;
+    let tramGap = 0;
+    if (trams.length === 2) {
+      const [a, b] = trams;
+      const th = Math.PI - Math.acos(Math.max(-1, Math.min(1, a.d.x * b.d.x + a.d.z * b.d.z)));
+      if (th > 0.8) continue;
+      const seg = (it) => {
+        const e = g.edges[it.edge], p = it.out === 1 ? e.pts : e.pts.slice().reverse();
+        return Math.hypot(p[1].x - p[0].x, p[1].z - p[0].z);
+      };
+      const tn = Math.tan(th / 2) || 1e-6;
+      const r0 = Math.min(70 * tn, seg(a) * 0.45, seg(b) * 0.45) / tn;
+      tramGap = TRAM_TRACK_OFF + TRAM_ENVELOPE + 1 + r0 * (1 / Math.cos(th / 2) - 1);
+    }
+    const bb = polyBounds(n.poly);
+    // the rim's curb stretches (corner returns, a long side with no road off it), as against the
+    // road ends across each leg at its setback (the crosswalk side)
+    const curbs = [];
+    for (let k = 0, m = n.poly.length - 1; k < n.poly.length; m = k++) {
+      const a = n.poly[m], b = n.poly[k], mx = (a.x + b.x) / 2 - n.x, mz = (a.z + b.z) / 2 - n.z;
+      const end = n.inc.some((it) => {
+        const e = g.edges[it.edge], S = it.out === 1 ? e.setA : e.setB;
+        return Math.abs(mx * it.d.x + mz * it.d.z - S) < 0.3 && Math.abs(mx * it.p.x + mz * it.p.z) <= it.hw + 0.2;
+      });
+      if (!end) curbs.push([a, b]);
+    }
+    const near = new Set();
+    for (let cz = Math.floor((bb.minZ - 4) / CS); cz <= Math.floor((bb.maxZ + 4) / CS); cz++) {
+      for (let cx = Math.floor((bb.minX - 4) / CS); cx <= Math.floor((bb.maxX + 4) / CS); cx++) {
+        for (const li of cellOf.get(cx * 65536 + cz) || []) {
+          const lb = laneBB[li], r = (g.lanes[li].width || 3.3) / 2 + ISLAND_LANE;
+          if (!(lb.minX > bb.maxX + r || lb.maxX < bb.minX - r || lb.minZ > bb.maxZ + r || lb.maxZ < bb.minZ - r)) near.add(g.lanes[li]);
+        }
+      }
+    }
+    // Free cells on a padded grid over [x0, x1] x [z0, z1] (cell (i, j) spans x0 + (i - 1) h .. x0 + i h,
+    // maskLoops' convention), every clearance cut by `slack`. A coarse pass with slack = its half
+    // diagonal finds every place a fine cell can be free; the fine grid then covers only those.
+    const grid = (x0, z0, x1, z1, h, slack) => {
+      const W = Math.ceil((x1 - x0) / h) + 2, H = Math.ceil((z1 - z0) / h) + 2;
+      const free = new Uint8Array(W * H);
+      // the box, scanline-filled at the cell centers (even-odd)
+      const P = n.poly, xs = [];
+      for (let j = 1; j < H - 1; j++) {
+        const zc = z0 + (j - 0.5) * h;
+        xs.length = 0;
+        for (let k = 0, m = P.length - 1; k < P.length; m = k++) {
+          const a = P[m], b = P[k];
+          if ((a.z > zc) !== (b.z > zc)) xs.push(a.x + ((zc - a.z) / (b.z - a.z)) * (b.x - a.x));
+        }
+        xs.sort((p, q) => p - q);
+        for (let k = 0; k + 1 < xs.length; k += 2) {
+          const i0 = Math.max(1, Math.ceil((xs[k] - x0) / h + 0.5)), i1 = Math.min(W - 2, Math.floor((xs[k + 1] - x0) / h + 0.5));
+          for (let i = i0; i <= i1; i++) free[j * W + i] = 1;
+        }
+      }
+      const stamp = (a, b, r) => {
+        r -= slack;
+        const i0 = Math.max(1, Math.floor((Math.min(a.x, b.x) - r - x0) / h) + 1), i1 = Math.min(W - 2, Math.ceil((Math.max(a.x, b.x) + r - x0) / h) + 1);
+        const j0 = Math.max(1, Math.floor((Math.min(a.z, b.z) - r - z0) / h) + 1), j1 = Math.min(H - 2, Math.ceil((Math.max(a.z, b.z) + r - z0) / h) + 1);
+        const dx = b.x - a.x, dz = b.z - a.z, L2 = dx * dx + dz * dz || 1e-9, r2 = r * r;
+        for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
+          const k = j * W + i;
+          if (!free[k]) continue;
+          const px = x0 + (i - 0.5) * h - a.x, pz = z0 + (j - 0.5) * h - a.z;
+          const t = Math.max(0, Math.min(1, (px * dx + pz * dz) / L2));
+          const ex = px - t * dx, ez = pz - t * dz;
+          if (ex * ex + ez * ez < r2) free[k] = 0;
+        }
+      };
+      for (let k = 0, m = P.length - 1; k < P.length; m = k++) stamp(P[m], P[k], ISLAND_RIM);
+      // a channel narrower than a lane between an island and a curb would only gather litter
+      for (const [a, b] of curbs) stamp(a, b, ISLAND_CURB);
+      for (const l of near) for (let k = 1; k < l.pts.length; k++) stamp(l.pts[k - 1], l.pts[k], (l.width || 3.3) / 2 + ISLAND_LANE);
+      for (const it of trams) {
+        const p = g.edges[it.edge].pts;
+        for (let k = 1; k < p.length; k++) stamp(p[k - 1], p[k], tramGap);
+      }
+      return { free, W, H };
+    };
+    const hc = 1.2, C = grid(bb.minX, bb.minZ, bb.maxX, bb.maxZ, hc, hc * 0.71);
+    let cx0 = Infinity, cx1 = -Infinity, cz0 = Infinity, cz1 = -Infinity, nc = 0;
+    for (let j = 1; j < C.H - 1; j++) for (let i = 1; i < C.W - 1; i++) {
+      if (!C.free[j * C.W + i]) continue;
+      nc++;
+      cx0 = Math.min(cx0, bb.minX + (i - 1) * hc), cx1 = Math.max(cx1, bb.minX + i * hc);
+      cz0 = Math.min(cz0, bb.minZ + (j - 1) * hc), cz1 = Math.max(cz1, bb.minZ + j * hc);
+    }
+    // an island needs room for its ISLAND_ROUND disk at least
+    if (nc * hc * hc < Math.PI * ISLAND_ROUND * ISLAND_ROUND) continue;
+    const x0 = cx0 - h, z0 = cz0 - h;
+    const { free, W, H } = grid(x0, z0, cx1 + h, cz1 + h, h, 0);
+    // opening: keep the cells whose whole disk of radius ISLAND_ROUND is free, then grow them back
+    const R = Math.round(ISLAND_ROUND / h), disk = [];
+    for (let dj = -R; dj <= R; dj++) for (let di = -R; di <= R; di++) if (di * di + dj * dj <= R * R + 0.5) disk.push(dj * W + di);
+    const core = [], nd = disk.length;
+    for (let j = 1 + R; j < H - 1 - R; j++) {
+      for (let k = j * W + 1 + R, k1 = j * W + W - 1 - R; k < k1; k++) {
+        if (!free[k]) continue;
+        let q = 0;
+        while (q < nd && free[k + disk[q]]) q++;
+        if (q === nd) core.push(k);
+      }
+    }
+    if (!core.length) continue;
+    const inn = new Uint8Array(W * H);
+    for (const k of core) for (const o of disk) inn[k + o] = 1;
+    for (const poly of maskLoops(inn, W, H, x0, z0, h, ISLAND_MIN)) {
+      // round the stairstep corners off (two Chaikin passes stay inside the traced outline)
+      let q = poly;
+      for (let it = 0; it < 2; it++) {
+        const r = [];
+        for (let k = 0; k < q.length; k++) {
+          const a = q[k], b = q[(k + 1) % q.length];
+          r.push({ x: a.x * 0.75 + b.x * 0.25, z: a.z * 0.75 + b.z * 0.25 }, { x: a.x * 0.25 + b.x * 0.75, z: a.z * 0.25 + b.z * 0.75 });
+        }
+        q = r;
+      }
+      out.push({ node: n.id, poly: q, area: Math.abs(polyArea(q)) });
+    }
+  }
+  return out;
+}
+
 /** Build all street geometry into the batcher. Returns extra data (ramps, curb lines, strips). */
 export function buildStreets(g, blocksData, bat, { districtAt, mats, quality }) {
   const info = { strips: [], ramps: [], curbLines: [], drains: [], tramways: [] };
@@ -297,6 +459,28 @@ export function buildStreets(g, blocksData, bat, { districtAt, mats, quality }) 
     const allCobble = n.inc.every((it) => g.edges[it.edge].surface === 'cobble');
     const b = bat.get(allCobble ? 'cobble' : 'asphalt', n.x, n.z, 'lane');
     addPoly(b, n.poly, null, 0, (x, z) => (allCobble ? [x / TILE.cobble, z / TILE.cobble] : [x / TILE.asphalt, z / TILE.asphalt]));
+  }
+  // raised islands in the big boxes (planIslands): granite curb and gutter pan like the sidewalks, paved
+  // like the district's walks, a roomy one laid to lawn
+  info.islands = planIslands(g);
+  for (const isl of info.islands) {
+    const ring = isl.poly, n = g.nodes[isl.node];
+    let cx = 0, cz = 0;
+    for (const p of ring) (cx += p.x / ring.length), (cz += p.z / ring.length);
+    const closed = [...ring, ring[0]];
+    const facing = polyArea(ring) < 0 ? -1 : 1;
+    const inner = offsetPolylineMiter(closed, -facing * CURB_TOP_W, 2);
+    const lawn = isl.area >= 40;
+    const d = districtAt(cx, cz);
+    const matKey = lawn ? 'grass' : d && BRICK_DISTRICTS.has(d.id) ? 'brick' : 'concrete';
+    // paving squared to the widest road at the node
+    const wide = n.inc.reduce((a, it) => (g.edges[it.edge].width > g.edges[a.edge].width ? it : a), n.inc[0]);
+    const ca = wide.d.x, sa = wide.d.z, tile = TILE[matKey] || TILE.concrete;
+    addPoly(bat.get(matKey, cx, cz), inner.slice(0, -1), null, CURB, (x, z) => [(x * ca + z * sa) / tile, (-x * sa + z * ca) / tile]);
+    if (lawn) bleedStrip(bat, inner, inner.map(() => CURB), -facing, 0.3, 0.42);
+    curbProfile(bat.get('curb', cx, cz), closed, closed.map(() => CURB), inner, closed.map(() => CURB), facing);
+    gutterStrip(bat.get('gutter', cx, cz), closed, facing);
+    info.curbLines.push(closed);
   }
 
   // ---------------- sidewalks, curbs, ramps ----------------
