@@ -23,8 +23,8 @@ export default function build(b) {
   stainedMaterial(L, 'tc_glass', 'tc_lancet', { lights: [0.5], lightW: 0.8, seed: 77, palette: 'roman', variants: 4 });
   stainedMaterial(L, 'tc_rose', 'tc_rose', { lights: [0.25, 0.5, 0.75], lightW: 0.22, seed: 83, palette: 'roman' });
   // red tile with course-by-course tone drift and a stronger relief, so the roofs never read as flat paint
-  // (far off, the tile relief relaxes and the course tones fade, so the slopes do not shimmer into moire)
-  const roof = L.variant('clayTile', 'tc_roof', { color: 0xc27c64, courses: 10, courseVar: 0.08, macro: 0.22, normalScale: 1.7, grime: 0.18, far: { px: [14, 44], flat: 0.8 } });
+  // (far off, the tile relief relaxes a little so the slopes do not shimmer, but keeps its courses)
+  const roof = L.variant('clayTile', 'tc_roof', { color: 0xc27c64, courses: 10, courseVar: 0.08, macro: 0.14, normalScale: 1.7, grime: 0.14, far: { px: [28, 90], flat: 0.35 } });
   const WH = 15; // wall height
 
   const band = (w, y, h = 0.45, z = 0.1) => b.box(w + 0.12, h, 0.24, trim, { y0: y, z, tier: 'mid' });

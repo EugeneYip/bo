@@ -391,13 +391,16 @@ function patch(m, d, ctx) {
           diffuseColor.rgb *= 1.0 + uLmMacro * ((n1 - 0.5) * 1.6 + (n2 - 0.5) * 0.8);
           #ifdef USE_MAP
           if (uLmCourse.y > 0.0) {
-            // per-course tint that drifts along the wall (never repeats with the texture tile); it
-            // fades out once a course is down to a couple of pixels (a hard step per row aliases
-            // into moire on far roofs and walls)
-            float row = floor(vMapUv.y * uLmCourse.x);
-            float rn = lmNoise(vec2((vLmW.x + vLmW.z) * 0.11 + row * 5.3, row * 1.7));
-            float rowPx = fwidth(vMapUv.y) * uLmCourse.x;
-            diffuseColor.rgb *= 1.0 + uLmCourse.y * (rn - 0.5) * 1.6 * (1.0 - smoothstep(0.22, 0.55, rowPx));
+            // per-course tint that drifts along the wall (never repeats with the texture tile). Each
+            // pixel averages the courses its footprint covers (a hard step per row aliases into
+            // moire on far roofs and walls), so the courses stay crisp down to a pixel or two and
+            // only then fade out
+            float cy = vMapUv.y * uLmCourse.x, row = floor(cy), fy = cy - row;
+            float rowPx = max(fwidth(cy), 1e-4), sw = (vLmW.x + vLmW.z) * 0.11;
+            float rn = lmNoise(vec2(sw + row * 5.3, row * 1.7));
+            float wN = clamp((fy + rowPx * 0.5 - 1.0) / rowPx, 0.0, 1.0), wP = clamp((rowPx * 0.5 - fy) / rowPx, 0.0, 1.0);
+            rn = rn * (1.0 - wN - wP) + lmNoise(vec2(sw + (row + 1.0) * 5.3, (row + 1.0) * 1.7)) * wN + lmNoise(vec2(sw + (row - 1.0) * 5.3, (row - 1.0) * 1.7)) * wP;
+            diffuseColor.rgb *= 1.0 + uLmCourse.y * (rn - 0.5) * 1.6 * (1.0 - smoothstep(0.6, 1.0, rowPx));
           }
           #endif
           #if defined(LM_STONE) && defined(USE_MAP)
