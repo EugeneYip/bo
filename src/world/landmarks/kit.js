@@ -264,9 +264,15 @@ export class LandmarkBuilder {
     const q = Math.max(1, Math.min(5, Math.round((o.k ?? 0.5) * 5)));
     return this.quad(w, h, decal(this.lib, `ao_${kind}`, () => aoShapeTex(kind)), { ...o, tier: o.tier || 'mid', tint: decalTint(q / 5) });
   }
-  /** Gable roof: ridge along x, width w (x), depth d (z), rise h, base at y0. */
+  /** Gable roof: ridge along x, width w (x), depth d (z), rise h, base at y0. o.ends: material for
+   * the two end triangles (default the roof's own); a wall material keeps the tile texture, which
+   * streaks when box-mapped onto an upright face, off gable ends that stand proud of the stonework. */
   gable(w, d, h, mat, o = {}) {
-    return this.add(gableRoof(w, d, h), mat, { ...o, y: o.y0 ?? o.y ?? 0 });
+    const { ends, ...r } = o;
+    const at = { ...r, y: o.y0 ?? o.y ?? 0 };
+    if (!ends) return this.add(gableRoof(w, d, h), mat, at);
+    this.add(gableEnds(w, d, h), ends, at);
+    return this.add(gableRoof(w, d, h, false), mat, at);
   }
   /** Hip roof (ridge along the longer axis) / pyramid when w == d. */
   hip(w, d, h, mat, o = {}) {
@@ -829,18 +835,28 @@ export function frustumGeo(r0, r1) {
   return flatGeo(v);
 }
 
-export function gableRoof(w, d, h) {
+export function gableRoof(w, d, h, ends = true) {
   const hw = w / 2, hd = d / 2;
   const v = [
     // south slope
     [-hw, 0, hd], [hw, 0, hd], [hw, h, 0], [-hw, 0, hd], [hw, h, 0], [-hw, h, 0],
     // north slope
     [hw, 0, -hd], [-hw, 0, -hd], [-hw, h, 0], [hw, 0, -hd], [-hw, h, 0], [hw, h, 0],
-    // gable ends
+  ];
+  if (ends) return flatGeo(v.concat(gableEndVerts(hw, hd, h)));
+  return flatGeo(v);
+}
+
+/** The two upright end triangles of gableRoof(w, d, h) on their own. */
+export function gableEnds(w, d, h) {
+  return flatGeo(gableEndVerts(w / 2, d / 2, h));
+}
+
+function gableEndVerts(hw, hd, h) {
+  return [
     [hw, 0, hd], [hw, 0, -hd], [hw, h, 0],
     [-hw, 0, -hd], [-hw, 0, hd], [-hw, h, 0],
   ];
-  return flatGeo(v);
 }
 
 export function hipRoof(w, d, h, ridge) {

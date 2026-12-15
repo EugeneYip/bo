@@ -49,8 +49,8 @@ export default function build(b) {
     b.at({ x: s * 24, z: 0, ry: (s * Math.PI) / 2 }, () => romWall(16, [{ x: -4.2, y: 2.4, w: 1.8, h: 4.8, arch: true }, { x: 0, y: 2.4, w: 1.8, h: 4.8, arch: true }, { x: 4.2, y: 2.4, w: 1.8, h: 4.8, arch: true }, { x: 0, y: 8.6, w: 6.0, h: 5.6, arch: true, glass: 'tc_rose' }]));
   }
   // nave and transept roofs (steep red tile) with rolled ridges
-  b.gable(34, 19, 11, roof, { y0: WH, z: 2.5, ry: Math.PI / 2 });
-  b.gable(49, 16.6, 10.5, roof, { y0: WH, z: 0 });
+  b.gable(34, 19, 11, roof, { y0: WH, z: 2.5, ry: Math.PI / 2, ends: stone });
+  b.gable(49, 16.6, 10.5, roof, { y0: WH, z: 0, ends: stone });
   b.cyl(0.34, 34, 'tc_ridge', { y: WH + 11.05, z: 2.5, rx: Math.PI / 2, seg: 8, tier: 'mid' });
   b.cyl(0.34, 49, 'tc_ridge', { y: WH + 10.55, rz: Math.PI / 2, seg: 8, tier: 'mid' });
   // tile courses: a shadowed butt edge every 0.75 m up each slope (stopping at the valleys and the
