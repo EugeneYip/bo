@@ -944,7 +944,9 @@ export function column(h, r, order = 'doric', fluted = true, deep = false) {
     const nf = order === 'doric' ? 16 : 20;
     shaft = new THREE.LatheGeometry(pts, deep ? nf * 4 : 40).translate(0, baseH, 0);
     if (deep) {
-      // real scalloped flutes (same phase as the flute maps) so the silhouette and shading read up close
+      // real scalloped flutes (same phase as the flute maps) so the silhouette reads up close; the
+      // shaft keeps its smooth normals and the shading of the flutes comes from the mipmapped flute
+      // normal map alone (per-vertex flute normals alias into diagonal moire a few pixels per flute)
       const sp = shaft.attributes.position, np = pts.length;
       for (let i = 0; i < sp.count; i++) {
         const f = ((Math.floor(i / np) / (nf * 4)) * nf) % 1, q = (f - 0.5) / 0.37;
@@ -952,7 +954,6 @@ export function column(h, r, order = 'doric', fluted = true, deep = false) {
         sp.setX(i, sp.getX(i) * k);
         sp.setZ(i, sp.getZ(i) * k);
       }
-      shaft.computeVertexNormals();
     }
     parts.push(shaft);
   } else {
