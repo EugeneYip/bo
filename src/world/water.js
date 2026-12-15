@@ -322,7 +322,8 @@ vec4 ssrTrace(vec3 N, float dist, vec3 V) {
 		// dithered, scanline-broken reflection
 		vec2 jit = gNLow * 0.03 / (1.0 + dist * 0.005);
 		float rough = min(length(N.xz - gNLow), 0.35);
-		vec2 rb = max(vec2(0.0006 + 0.004 * rough, 0.0012 + 0.01 * rough) / (1.0 + dist * 0.004), hfp * vec2(0.5, 0.7));
+		// (r19: two thirds of the r18 blur: the reflections had gone soft and low in detail)
+		vec2 rb = max(vec2(0.0004 + 0.0027 * rough, 0.0008 + 0.0067 * rough) / (1.0 + dist * 0.004), hfp * vec2(0.5, 0.7));
 		vec2 hu = gSsrHit + jit;
 		vec3 acc = texture2D(tScene, clamp(hu, 0.001, 0.999)).rgb * 0.24;
 		acc += (texture2D(tScene, clamp(hu + vec2(0.0, 0.5 * rb.y), 0.001, 0.999)).rgb + texture2D(tScene, clamp(hu - vec2(0.0, 0.5 * rb.y), 0.001, 0.999)).rgb) * 0.17;
@@ -349,7 +350,7 @@ vec4 resolveSSR() {
 			vec4 t = texelFetch(tSsr, clamp(c + ivec2(i, j), ivec2(0), hi), 0);
 			float v = step(0.5, t.a), cf = t.a - 1.0;
 			float r2 = float(i * i + j * j);
-			float wN = exp(-0.9 * r2) * v, wW = exp(-0.22 * r2) * v;
+			float wN = exp(-1.5 * r2) * v, wW = exp(-0.22 * r2) * v;
 			csN += t.rgb * wN; cwN += cf * wN; wsN += wN;
 			csW += t.rgb * wW; cwW += cf * wW; wsW += wW;
 			m2 += cf * cf * wW;
@@ -419,7 +420,7 @@ void main() {
 	// the ripples finer than the swell): near the horizon the sky's brightness changes within a
 	// degree or two, and a ray crossing it split the water into hard-edged light and dark patches
 	vec3 dRx = dFdx(R), dRy = dFdy(R);
-	vec3 fa = 0.35 * (dRx + dRy), fb = 0.35 * (dRx - dRy), ge = vec3(0.0, 0.016, 0.0);
+	vec3 fa = 0.35 * (dRx + dRy), fb = 0.35 * (dRx - dRy), ge = vec3(0.0, 0.011, 0.0);
 	vec3 refl = 0.25 * (envRefl(R + fa + 3.0 * ge) + envRefl(R - fa + ge) + envRefl(R + fb - ge) + envRefl(R - fb - 3.0 * ge));
 	float ssrA = 0.0;
 	#ifdef SSR_STEPS
@@ -517,8 +518,13 @@ void main() {
 		float ak = smoothstep(60.0, 300.0, cameraPosition.y) * wfbFogAerial.x;
 		if (ak > 0.0) {
 			float aw = fogDensity * 3125.0;
-			float ah = mix(wfbFogAerial.z, 1.0, smoothstep(1.0, 3.0, aw)) * (1.0 - exp(-pow(max(dist - 400.0, 0.0) / wfbFogAerial.y, 1.6) * aw));
-			vec3 ac = mix(fc * mix(vec3(1.0), vec3(0.8, 0.92, 1.16), wfbFogAerial.w), fc * vec3(1.1, 1.12, 1.12), smoothstep(1500.0, 6000.0, dist));
+			float ah = mix(wfbFogAerial.z, 1.0, smoothstep(1.0, 3.0, aw)) * (1.0 - exp(-pow(max(dist - 400.0, 0.0) / wfbFogAerial.y, 2.0) * aw));
+			float af = smoothstep(1500.0, 6000.0, dist);
+			vec3 ac = mix(fc * mix(vec3(1.0), vec3(0.8, 0.92, 1.16), wfbFogAerial.w), fc * vec3(1.1, 1.12, 1.12), af);
+			float asn = dot(normalize(rd.xz + 1e-5), normalize(wfbFogSunDir.xz + 1e-5));
+			ac *= 1.0 + 0.2 * asn * (0.4 + 0.6 * af);
+			ac += wfbFogSunColor * (0.45 * pow(asn * 0.5 + 0.5, 3.0) * af);
+			ac *= 1.0 + 0.16 * af * (1.0 - smoothstep(0.03, 0.22, -rd.y));
 			ff = mix(ff, ah * (wfbFogParams.w > 0.0 ? wfbFogParams.w : 1.0) * (1.0 - 0.75 * F * ssrA), ak);
 			fc = mix(fc, ac, ak);
 		}
