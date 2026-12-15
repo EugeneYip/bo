@@ -343,7 +343,8 @@ export class LandmarkBuilder {
         }
         if (!o.xf && o.blinds !== false && winMat !== 'door' && this.rand() < (o.blindRatio ?? 0.55)) {
           // furnishing behind the glass in about 4 windows in 10: a roller shade, a venetian blind or
-          // a Roman shade part-way down, or curtains drawn to the sides (blindAtlas), each in its own
+          // a Roman shade part-way down, or curtains drawn to the sides with the window's glazing
+          // bars and its room (lit at night) showing between them (blindAtlas), each in its own
           // colour (the same two draws as ever, so the lit windows stay where they were)
           const fa = this.rand(), fb = this.rand();
           if (fa < 0.73) {

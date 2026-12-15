@@ -535,7 +535,7 @@ export function blindAtlas() {
       // 1: venetian blind
       {
         const ox = C;
-        g.fillStyle = '#3a342e';
+        g.fillStyle = '#7a7266';
         g.fillRect(ox, 0, C, C);
         for (let y = 0; y < 240; y += 7) {
           const gr = g.createLinearGradient(0, y, 0, y + 5);
@@ -550,18 +550,11 @@ export function blindAtlas() {
         sideShade(ox);
         bar(ox, 240, 10, '#d4cec2');
       }
-      // 2: curtains drawn to the sides, the dim room between them
+      // 2: curtains drawn to the sides; between them the cell is clear (alpha 0), so the window's own
+      // glazing bars and its room, lit or dark, show through
       {
         const ox = 2 * C;
-        const gr = g.createLinearGradient(0, 0, 0, C);
-        gr.addColorStop(0, '#4a443c');
-        gr.addColorStop(0.6, '#2e2a25');
-        gr.addColorStop(1, '#23201c');
-        g.fillStyle = gr;
-        g.fillRect(ox, 0, C, C);
-        g.fillStyle = 'rgba(255,236,200,0.08)';
-        g.fillRect(ox + 100, 30, 56, 70); // a picture on the far wall
-        for (const [x0, x1, dir] of [[0, 82, 1], [174, C, -1]]) {
+        for (const [x0, x1, dir] of [[0, 70, 1], [186, C, -1]]) {
           for (let x = x0; x < x1; x++) {
             const f = Math.sin((x - x0) * 0.42 + (dir > 0 ? 0 : 1.3));
             const edge = dir > 0 ? (x1 - x) / 10 : (x - x0) / 10;
@@ -571,10 +564,11 @@ export function blindAtlas() {
             g.fillRect(ox + x, 0, 1, C);
           }
         }
-        weave(ox, 0, 82, 0, C, 0.05);
-        weave(ox, 174, C, 0, C, 0.05);
+        weave(ox, 0, 70, 0, C, 0.05);
+        weave(ox, 186, C, 0, C, 0.05);
         g.fillStyle = 'rgba(30,24,18,0.5)';
-        g.fillRect(ox, 0, C, 5); // the pole's shadow along the head
+        g.fillRect(ox, 0, 70, 5); // the pole's shadow along the head
+        g.fillRect(ox + 186, 0, C - 186, 5);
       }
       // 3: Roman shade: soft folds stacked above the bottom bar
       {
