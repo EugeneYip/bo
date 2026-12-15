@@ -224,6 +224,8 @@ vec3 envRefl(vec3 R) {
 
 #ifdef SSR_STEPS
 vec2 gSsrHit = vec2(0.5);
+// (1 for a hit; dimmer for a ray that ran on behind a solid surface: see traceSSR)
+float gSsrDim = 1.0;
 // j0 in [0, 1): the march starts a fraction of a growth step later (stratified per 2x2 pixel
 // block in the pre-pass, averaged back by the resolve: a hit/miss decision that hung on where
 // the fixed steps happened to land read as blocky, step-banded camouflage on thin cables and
@@ -234,6 +236,11 @@ vec4 traceSSR(vec3 wpos, vec3 R, float j0) {
 	float stepLen = (1.6 + length(wpos - cameraPosition) * 0.01) * pow(1.2, j0);
 	vec3 prev = pos;
 	float szPrev = -pos.z, rzPrev = -pos.z;
+	// a ray that runs on behind a solid surface for two steps or more (up under an arch, behind the
+	// spandrel the camera sees) reflects that surface's hidden, shaded side, not the sky: as a miss
+	// it fell back to the bright sky and drew white smears under the bridge arches
+	float behindRun = 0.0;
+	vec2 occUv = vec2(-1.0), runUv = vec2(-1.0);
 	for (int i = 0; i < SSR_STEPS; i++) {
 		prev = pos;
 		pos += dir * stepLen;
@@ -271,6 +278,11 @@ vec4 traceSSR(vec3 wpos, vec3 R, float j0) {
 		}
 		szPrev = sz;
 		rzPrev = rz;
+		if (!hitHere && rz > sz + stepLen * 2.0 + 1.5 && sz < uFar * 0.95) {
+			behindRun += 1.0;
+			if (behindRun == 1.0) runUv = uv;
+			if (behindRun >= 2.0 && occUv.x < 0.0) occUv = runUv;
+		} else behindRun = 0.0;
 		if (hitHere) {
 			// binary refinement, then a secant step between the last points in front of and behind
 			// the scene: the hit moves continuously instead of in step/32 jumps (a reflection
@@ -292,6 +304,12 @@ vec4 traceSSR(vec3 wpos, vec3 R, float j0) {
 			gSsrHit = hit;
 			return vec4(texture2D(tScene, hit).rgb, conf);
 		}
+	}
+	if (occUv.x >= 0.0) {
+		gSsrHit = occUv;
+		gSsrDim = 0.35;
+		vec2 e = smoothstep(0.0, 0.08, occUv) * smoothstep(vec2(1.0), vec2(0.92, 0.78), occUv);
+		return vec4(texture2D(tScene, occUv).rgb, e.x * e.y * 0.85);
 	}
 	return vec4(0.0);
 }
@@ -329,7 +347,7 @@ vec4 ssrTrace(vec3 N, float dist, vec3 V) {
 		acc += (texture2D(tScene, clamp(hu + vec2(0.0, 0.5 * rb.y), 0.001, 0.999)).rgb + texture2D(tScene, clamp(hu - vec2(0.0, 0.5 * rb.y), 0.001, 0.999)).rgb) * 0.17;
 		acc += (texture2D(tScene, clamp(hu + vec2(0.0, rb.y), 0.001, 0.999)).rgb + texture2D(tScene, clamp(hu - vec2(0.0, rb.y), 0.001, 0.999)).rgb) * 0.12;
 		acc += (texture2D(tScene, clamp(hu + vec2(rb.x, 0.0), 0.001, 0.999)).rgb + texture2D(tScene, clamp(hu - vec2(rb.x, 0.0), 0.001, 0.999)).rgb) * 0.09;
-		ssr.rgb = acc;
+		ssr.rgb = acc * gSsrDim;
 	}
 	return vec4(ssr.rgb * ssr.a, ssr.a);
 }
