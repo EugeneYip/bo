@@ -412,10 +412,12 @@ export class LandmarkBuilder {
     const geo = column(h, r, o.order || 'doric', fluted, fluted && !!o.deep);
     let cm = mat;
     if (fluted) {
-      // flutes live in a mipmapped normal/AO texture wrapped once around the shaft
+      // flutes live in a mipmapped normal/AO texture wrapped once around the shaft; their relief
+      // relaxes to flat as a flute (1024 / nf texels) closes on 3 pixels, where even the mipped
+      // normals beat against the pixel grid into diagonal moire down a tapering shaft
       const nf = (o.order || 'doric') === 'doric' ? 16 : 20;
       const fm = fluteMaps(nf);
-      cm = this.lib.variant(mat, `${mat}_fl${nf}`, { mapTex: fm.map, normalTex: fm.normalMap, normalScale: 1, uv: 'keep' });
+      cm = this.lib.variant(mat, `${mat}_fl${nf}`, { mapTex: fm.map, normalTex: fm.normalMap, normalScale: 1, uv: 'keep', far: { px: [9, 20], flat: 1 } });
     }
     for (let i = 0; i < n; i++) {
       const x = n === 1 ? x0 : x0 + ((x1 - x0) * i) / (n - 1);
