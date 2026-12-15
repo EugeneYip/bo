@@ -97,7 +97,7 @@ export default function build(b) {
     b.extrude(tri(18, 11), 0.9, stone);
     gableTrim(b, trim, 18, 11);
   });
-  b.ring(18, 34, [[0.1, 0], [0.5, 0.4], [0.3, 0.7]], trim, { y: WH - 0.4, z: 2.5, caps: 'none' });
+  b.ring(18, 34, [[0.1, 0], [0.5, 0.4], [0.3, 0.7]], trim, { y: WH - 0.4, z: 2.5, caps: 'none', out: true });
   // apse (east end): half drum with five windows, banded, under a half cone
   b.cyl(8.6, WH - 2, stone, { y0: 0, z: -14.5, seg: 20, thetaStart: Math.PI / 2, thetaLength: Math.PI });
   for (const y of [0, 7.9]) b.cyl(8.75, y ? 0.45 : 1.1, trim, { y0: y, z: -14.5, seg: 20, thetaStart: Math.PI / 2, thetaLength: Math.PI, tier: y ? 'mid' : 'base' });

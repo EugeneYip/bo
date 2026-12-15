@@ -26,8 +26,8 @@ export default function build(b) {
   // limestone basement with a moulded water table, the main cornice, the balustraded parapet and
   // the flat roof
   b.ring(X * 2, d, [[0.22, 0], [0.22, POD + 0.4], [0.05, POD + 0.75]], lime, { y: 0, z: zc });
-  b.ring(X * 2, d, [[0, 0], [0.2, 0.2], [0.35, 0.5], [0.85, 0.95], [0.85, 1.25], [0, 1.3]], lime, { y: H - 1.3, z: zc });
-  b.ring(X * 2 - 0.6, d - 0.6, [[0, 0], [0, 1.4], [0.12, 1.55], [0.12, 1.7], [-0.2, 1.75]], lime, { y: H, z: zc });
+  b.ring(X * 2 - 1, d - 1, [[0, 0], [0.2, 0.2], [0.35, 0.5], [0.85, 0.95], [0.85, 1.25], [0, 1.3]], lime, { y: H - 1.3, z: zc, out: true });
+  b.ring(X * 2 - 0.6, d - 0.6, [[0, 0], [0, 1.4], [0.12, 1.55], [0.12, 1.7], [-0.2, 1.75]], lime, { y: H, z: zc, out: true });
   b.box(X * 2 - 1, 0.3, d - 1, 'concrete', { y0: H + 0.5, z: zc, tint: 0x8e8e8c });
   // long sides and back: giant order of limestone pilasters, two tiers of windows per bay
   for (const s of [-1, 1]) b.at({ x: s * X, z: zc, ry: (s * Math.PI) / 2 }, () => order(b, brick, lime, d - 1, 7, true));

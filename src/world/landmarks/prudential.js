@@ -134,15 +134,15 @@ export default function build(b) {
   });
   // skywalk (the observation level): tall dark glazing set back between bright aluminium fascias,
   // a dark shadow gap under each, so it reads as one articulated band below the crown
-  b.ring(W, W, [[0, 0], [0.1, 0.05], [0.1, 0.3]], 'pru_bronze', { y: yS - 1.6, caps: 'none' });
-  b.ring(W, W, [[0.1, 0], [0.6, 0.1], [0.6, 1.0], [0, 1.3]], 'pru_aluLight', { y: yS - 1.3 });
+  b.ring(W, W, [[0, 0], [0.1, 0.05], [0.1, 0.3]], 'pru_bronze', { y: yS - 1.6, caps: 'none', out: true });
+  b.ring(W, W, [[0.1, 0], [0.6, 0.1], [0.6, 1.0], [0, 1.3]], 'pru_aluLight', { y: yS - 1.3, out: true });
   b.prism(sq(W - 1), yS, yS + 9, 'pru_skywalk', { caps: 'none' });
-  b.ring(W, W, [[0, 0], [0.15, 0.08], [0.15, 0.3]], 'pru_bronze', { y: yS + 9, caps: 'none' });
-  b.ring(W, W, [[0.15, 0], [0.7, 0.1], [0.7, 1.1], [0.1, 1.3]], 'pru_aluLight', { y: yS + 9.3 });
+  b.ring(W, W, [[0, 0], [0.15, 0.08], [0.15, 0.3]], 'pru_bronze', { y: yS + 9, caps: 'none', out: true });
+  b.ring(W, W, [[0.15, 0], [0.7, 0.1], [0.7, 1.1], [0.1, 1.3]], 'pru_aluLight', { y: yS + 9.3, out: true });
   // top floors (restaurant) and the crown
   const yT = yS + 10.6, yC = 221;
   b.prism(sq(W - 3), yT, yC, 'pru_facade', { caps: 'none' });
-  b.ring(W - 3, W - 3, [[0, 0], [0.55, 0.4], [0.55, 1.3], [0, 1.6]], 'pru_alu', { y: yC });
+  b.ring(W - 3, W - 3, [[0, 0], [0.55, 0.4], [0.55, 1.3], [0, 1.6]], 'pru_alu', { y: yC, out: true });
   // mechanical crown: recessed penthouse behind a screen of aluminium louvre fins
   const CW = W - 8, yM = yC + 1.6, CH = 7.2;
   // light hierarchy at the top: bright aluminium crown and louvres over a mid-grey plant room, so
@@ -155,7 +155,7 @@ export default function build(b) {
       });
     }
   });
-  b.ring(CW, CW, [[0, 0], [0.35, 0.2], [0.35, 0.7], [0, 0.8]], 'pru_alu', { y: yM + CH - 0.6 });
+  b.ring(CW, CW, [[0, 0], [0.35, 0.2], [0.35, 0.7], [0, 0.8]], 'pru_alu', { y: yM + CH - 0.6, out: true });
   b.box(CW - 1.6, 0.3, CW - 1.6, 'concrete', { y0: yM + CH - 0.3, tint: 0x8c8c8a });
   // ---------------------------------------------------------------- antennas
   b.at({ y: yM + CH - 0.1 }, () => {
