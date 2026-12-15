@@ -338,7 +338,10 @@ void mainImage(const in vec4 inputColor, const in vec2 uv, const in float depth,
 		p += d;
 	}
 	float fall = exp(-length((uSunUv - uv) * vec2(uAspect, 1.0)) * 3.2);
-	outputColor = vec4(uShaftColor * (acc / float(N)) * fall * uStrength * gate, 0.0);
+	// a roofline or chimney against the sun keeps its silhouette: little lit air lies in front of a
+	// near facade (at full strength the shafts laid a grey veil over the rooftops around the sun)
+	float own = step(0.99999, depth) * step(0.0, dot(vec3(uv, 1.0), uHz));
+	outputColor = vec4(uShaftColor * (acc / float(N)) * fall * uStrength * gate * mix(0.4, 1.0, own), 0.0);
 }`;
 
 // Sharpening (after AA), on display (sRGB) values so shade is sharpened as the eye sees it.
@@ -709,9 +712,10 @@ export function createPost(ctx) {
       // the sun in frame: its glare blooms into a soft blaze (not a small hard disc)
       if (shaftsOn) {
         const sk = shaftU.get('uStrength').value;
-        // (a stronger, lower-threshold blaze lifted the sky around the sun by 20-30 levels: a veil)
-        bloom.intensity += 0.5 * sk;
-        bloom.luminanceMaterial.threshold *= 1 - 0.28 * sk;
+        // (a stronger, lower-threshold blaze lifted the sky around the sun by 20-30 levels: a veil;
+        // r20: eased again, the rooftops around the sun dissolved into grey)
+        bloom.intensity += 0.35 * sk;
+        bloom.luminanceMaterial.threshold *= 1 - 0.2 * sk;
       }
       // metering: looking into a low sun, expose for the bright sky so the skyline reads as a
       // contrasty silhouette and the sunset keeps its colour (instead of a washed haze)
