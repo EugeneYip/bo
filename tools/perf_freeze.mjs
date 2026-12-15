@@ -197,7 +197,11 @@ async function session() {
   await page.waitForFunction(() => window.__game && (window.__game.ready || window.__game.errors.length), null, { timeout: 400000, polling: 500 }).catch(() => {});
   const ready = await page.evaluate(() => ({ ready: !!window.__game?.ready, errors: window.__game?.errors || [] }));
   const loadMs = Date.now() - tLoad;
-  const heapSettle = await page.evaluate(() => window.__game?.ctx?.perf?.heapSettle ?? null).catch(() => null);
+  // (with ?perfdbg=idlegc the load-end idle experiment's result rides along: perf/heapsettle.js)
+  const heapSettle = await page.evaluate(() => {
+    const p = window.__game?.ctx?.perf;
+    return p?.heapSettle ? { ...p.heapSettle, ...(p.idleGc ? { idleGc: p.idleGc } : {}) } : null;
+  }).catch(() => null);
   log(`ready=${ready.ready} in ${loadMs} ms; heap settle ${JSON.stringify(heapSettle)}`);
   if (!ready.ready) {
     fs.writeFileSync(path.join(out, 'freeze.json'), JSON.stringify({ url, loadMs, ready, pageErrors }, null, 1));
