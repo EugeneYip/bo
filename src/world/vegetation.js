@@ -24,7 +24,7 @@ const SPECIES = {
     palette: ['#8f3d1c', '#a5562a', '#7d4a22', '#6c6a2c', '#9b4720', '#5f6e2e'] },
   elm: { tile: 2, shape: 'vase', trunkH: 3.6, trunkR: 0.32, cy: 9.0, rx: 5.2, ry: 4.0, clusters: 120, card: 1.8, branches: 7,
     palette: ['#d8b22e', '#c9a530', '#b9a83a', '#e2bf35', '#a39a36'] },
-  ginkgo: { tile: 5, shape: 'ellipsoid', trunkH: 2.4, trunkR: 0.2, cy: 7.0, rx: 2.5, ry: 4.6, clusters: 80, card: 1.6, branches: 5,
+  ginkgo: { tile: 5, shape: 'ellipsoid', trunkH: 2.4, trunkR: 0.2, cy: 7.0, rx: 2.5, ry: 4.6, clusters: 115, card: 1.6, branches: 5,
     palette: ['#eccb2a', '#f0d43a', '#e2c024', '#d8c43a'] },
   willow: { tile: 4, shape: 'willow', trunkH: 2.4, trunkR: 0.34, cy: 7.0, rx: 4.6, ry: 3.6, clusters: 90, card: 1.5, branches: 7,
     palette: ['#a8ad48', '#b9b44c', '#9aa443', '#c4b54e'] },
@@ -647,11 +647,17 @@ uniform vec3 uVegFadeTgt;
 float vegKeepR(float n0, float n1) {
 	float k = smoothstep(n0, n1, length(vViewPosition));
 	if (uVegFadeCam.w > 0.5) {
+		// the player is a body, not a point: the sight wedge runs from the eye to their head and
+		// down to their feet (a line to the head alone left a trunk across the player's legs)
 		vec3 w = cameraPosition + (vec4(-vViewPosition, 0.0) * viewMatrix).xyz;
-		vec3 seg = uVegFadeTgt - uVegFadeCam.xyz;
-		float l = max(length(seg), 1e-3);
-		float t = dot(w - uVegFadeCam.xyz, seg) / (l * l);
-		float lat = length(w - uVegFadeCam.xyz - seg * clamp(t, 0.0, 1.0));
+		vec3 c = uVegFadeCam.xyz;
+		vec2 sh = uVegFadeTgt.xz - c.xz;
+		float l = max(length(sh), 1e-3);
+		float t = dot(w.xz - c.xz, sh) / (l * l);
+		float tc = clamp(t, 0.0, 1.0);
+		float latH = length(w.xz - c.xz - sh * tc);
+		float lo = mix(c.y, uVegFadeTgt.y - 2.1, tc), hi = mix(c.y, uVegFadeTgt.y, tc);
+		float lat = length(vec2(latH, max(max(lo - w.y, w.y - hi), 0.0)));
 		float occ = (1.0 - smoothstep(0.7, 1.4, lat)) * step(0.0, t) * (1.0 - smoothstep(l - 0.9, l - 0.5, t * l));
 		k = min(k, 1.0 - occ);
 	}
@@ -1274,8 +1280,8 @@ export function createVegetation(ctx) {
     shader.fragmentShader = shader.fragmentShader.replace('#include <alphamap_fragment>', `#include <alphamap_fragment>
 	{
 		float vk = vegKeepR(1.4, 2.4);
-		if (vk < 0.6) discard;
-		diffuseColor.a *= smoothstep(0.6, 1.0, vk);
+		if (vk < 0.65) discard;
+		diffuseColor.a *= smoothstep(0.65, 0.85, vk);
 	}`);
   };
   for (let i = 0; i < FADE_SLOTS; i++) {
