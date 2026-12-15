@@ -437,6 +437,7 @@ export function buildGround({ bat, blocks, parks, water, raisedAt, quality, ramp
       // trodden soil where the paving gives way to the lawn
       const ring = [...court, court[0]];
       bleedStrip(bat, ring, ring.map(() => CURB), 1, 0.5, 0.42);
+      if (ROW_STYLES.has(STYLE_OF.get(blk.district))) rearAlley(bat, blk, court, `ra-${blk.id}-${c.x.toFixed(0)}`);
     }
     if (mat === 'lawn' && blk.lots?.length) doorAprons(bat, blk);
     if (blk.kind === 'park' || blk.kind === 'garden') {
@@ -725,6 +726,70 @@ function courtyards(blk, sites) {
     };
     return !sites.some(hits) && (row || !blk.lots.some((l) => hits(l.poly)));
   });
+}
+
+/** Keep the part of `poly` where nx * x + nz * z >= c (Sutherland-Hodgman against one half-plane). */
+function clipHalf(poly, nx, nz, c) {
+  const out = [];
+  for (let i = 0; i < poly.length; i++) {
+    const a = poly[i], b = poly[(i + 1) % poly.length];
+    const da = a.x * nx + a.z * nz - c, db = b.x * nx + b.z * nz - c;
+    if (da >= 0) out.push(a);
+    if (da >= 0 !== db >= 0) {
+      const t = da / (da - db);
+      out.push({ x: a.x + (b.x - a.x) * t, z: a.z + (b.z - a.z) * t });
+    }
+  }
+  return out;
+}
+
+/**
+ * Rear alley down the middle of a row-house block's interior, with paved parking pads and yards
+ * backing onto it on both sides, so the court reads as the backs of houses and not as one big lawn.
+ * Drawn like the court lawn under it (APRON_KEY: neither collided nor raised).
+ */
+function rearAlley(bat, blk, court, seed) {
+  let best = -1, tx = 1, tz = 0;
+  for (let i = 0; i < blk.prop.length; i++) {
+    const p = blk.prop[i], q = blk.prop[(i + 1) % blk.prop.length];
+    const L = Math.hypot(q.x - p.x, q.z - p.z);
+    if (L > best) [best, tx, tz] = [L, (q.x - p.x) / L, (q.z - p.z) / L];
+  }
+  const nx = -tz, nz = tx;
+  let n0 = Infinity, n1 = -Infinity, s0 = Infinity, s1 = -Infinity;
+  for (const p of court) {
+    const n = p.x * nx + p.z * nz, s = p.x * tx + p.z * tz;
+    n0 = Math.min(n0, n); n1 = Math.max(n1, n);
+    s0 = Math.min(s0, s); s1 = Math.max(s1, s);
+  }
+  if (n1 - n0 < 12 || s1 - s0 < 30) return;
+  const tile = TILE.concrete || 4, uv = edgeAlignedUv(blk.prop, tile);
+  const mid = (n0 + n1) / 2, AW = 2.6;
+  const draw = (poly) => {
+    if (poly.length < 3 || Math.abs(polyArea(poly)) < 2) return;
+    const q = polyArea(poly) < 0 ? [...poly].reverse() : poly;
+    addPoly(bat.get(APRON_KEY, q[0].x, q[0].z), q, null, CURB + 0.01, uv);
+  };
+  // the alley runs through to the cross streets at both ends of the block
+  draw(clipHalf(clipHalf(blk.prop, nx, nz, mid - AW), -nx, -nz, -(mid + AW)));
+  // parking pads and paved yards backing onto the alley, a house lot wide, with lawn left between some
+  const rng = new RNG(seed);
+  for (const side of [-1, 1]) {
+    const room = side < 0 ? mid - AW - n0 : n1 - mid - AW;
+    if (room < 4) continue;
+    for (let s = s0 + rng.float(0, 6); s < s1 - 4; ) {
+      const w = rng.float(5, 13);
+      if (rng.bool(0.75)) {
+        const d = Math.min(room, rng.float(6, 12));
+        const [a, b] = side < 0 ? [mid - AW - d, mid - AW] : [mid + AW, mid + AW + d];
+        let q = clipHalf(court, nx, nz, a);
+        q = clipHalf(q, -nx, -nz, -b);
+        q = clipHalf(q, tx, tz, s);
+        draw(clipHalf(q, -tx, -tz, -(s + w)));
+      }
+      s += w + rng.float(0.6, 4);
+    }
+  }
 }
 
 /**
