@@ -179,6 +179,7 @@ const P = report.gl;
 if (P && P.error) L.push(`program census failed: ${P.error}`);
 else if (P) {
   L.push(`programs: ${P.programs} (active uniforms ${P.uniforms}); geometries ${P.geometries}, textures ${P.textures}; source-identical duplicates ${P.dupPrograms} (${P.dupUniforms} uniforms); churn over ${P.churn.frames} frames: +${P.churn.added} / -${P.churn.removed} programs (${P.churn.addedNames.join(', ')})`);
+  if (P.canvases) L.push(`  canvases: ${P.canvases.domCanvases} in the DOM, ${P.canvases.textureCanvases} behind scene textures: ${P.canvases.byOwner.map(([k, v]) => `${k} ${v}`).join(', ')}`);
   L.push(`  active uniforms by kind: ${(P.uniformKinds || []).map(([k, v]) => `${k} ${v}`).join(', ')}`);
   L.push('  by shader name (programs, uniforms, materials, users):');
   for (const [k, n, u, m, o] of P.byName) L.push(`  ${String(n).padStart(5)}  ${String(u).padStart(6)}  ${String(m).padStart(5)}  ${String(o).padStart(6)}  ${k}`);
@@ -310,6 +311,23 @@ async function glCensus() {
     dups.push([list.length, list[0].n, list[0].name, diff]);
   }
   dups.sort((x, y) => y[0] * y[1] - x[0] * x[1]);
+  // canvases behind textures (each keeps its 2D context alive: Blink objects), by owner group and texture name
+  const canvasBy = new Map(), seenTex = new Set();
+  c.engine.scene.traverse((o) => {
+    let top = o;
+    while (top.parent && top.parent !== c.engine.scene) top = top.parent;
+    const ms = Array.isArray(o.material) ? o.material : o.material ? [o.material] : [];
+    for (const m of ms)
+      for (const k in m) {
+        const t = m[k];
+        const img = t && t.isTexture ? t.image : null;
+        if (!img || seenTex.has(t) || !(img instanceof HTMLCanvasElement || (typeof OffscreenCanvas !== 'undefined' && img instanceof OffscreenCanvas))) continue;
+        seenTex.add(t);
+        const key = `${top.name || top.type}/${(t.name || m.name || k).replace(/\d+/g, '#').slice(0, 40)}`;
+        canvasBy.set(key, (canvasBy.get(key) || 0) + 1);
+      }
+  });
+  const canvases = { domCanvases: document.querySelectorAll('canvas').length, textureCanvases: seenTex.size, byOwner: [...canvasBy].sort((a, b) => b[1] - a[1]).slice(0, 30) };
   // churn: programs acquired / released over 5 s of play
   const ids = () => new Map((r.info.programs || []).map((p) => [p.id, p]));
   let prev = ids(), added = 0, removed = 0, frames = 0;
@@ -339,6 +357,7 @@ async function glCensus() {
     orphans,
     churn: { frames, added, removed, addedNames: [...addedNames].map(([k, v]) => `${k} ${v}`) },
     uniformKinds: [...kinds].sort((a, b) => b[1] - a[1]),
+    canvases,
   };
 }
 
