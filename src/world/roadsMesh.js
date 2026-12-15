@@ -1103,7 +1103,7 @@ function tramReservation(bat, info, e, a0, a1) {
  * s runs along the chain (pts); beds are the curbed stretches (the track crosses junctions at grade
  * between them); side +1 = right of the chain direction; dir = direction of travel the platform serves
  * (+1 along the chain; trams keep right, so dir = side); inner / outer = lateral extent of the full-width
- * platform from the centreline; travel = unit travel direction served, face = from platform toward track.
+ * platform from the centreline (outer at the road face of its curb); travel = unit travel direction served, face = from platform toward track.
  * ends: [{ s, x, z, dir:{x,z}, kind }] for s = 0 and s = len, dir pointing out of the line, kind 'portal'
  * (the line enters the subway there: cars appear / vanish inside the portal), 'hidden' (it runs on past
  * the built map), 'terminus' (cars change ends) or 'open' (not authored); portal = the portal end or null.
@@ -1157,7 +1157,9 @@ function buildTramways(g) {
         stops.push({
           name: t.name, s0: sAcc + sa, s1: sAcc + sb, side: sideC, dir: sideC,
           x: f.x + f.nx * offMid, z: f.z + f.nz * offMid, travel: { x: tx, z: tz }, face: { x: tz, z: -tx },
-          inner: half - CURB_TOP_W - TRAM_PLATFORM_PIN, outer: half + t.platform - CURB_TOP_W, height: CURB, edge: e.id, node: t.node,
+          // (outer: the road face of the curb, so a deck laid over the platform covers the curb top and
+          // its back face drops flush onto the gutter: one kerb, not the curb and a second step behind it)
+          inner: half - CURB_TOP_W - TRAM_PLATFORM_PIN, outer: half + t.platform, height: CURB, edge: e.id, node: t.node,
         });
       }
       if (e.tramBed) beds.push(rev ? [sAcc + e.length - e.tramBed[1], sAcc + e.length - e.tramBed[0]] : [sAcc + e.tramBed[0], sAcc + e.tramBed[1]]);
