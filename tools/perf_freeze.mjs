@@ -468,6 +468,8 @@ async function session() {
   await drain();
   clearInterval(sampler);
   const gameErrors = await page.evaluate(() => (window.__game.errors || []).slice(0, 20));
+  const gcPace = await page.evaluate(() => window.__game.ctx.perf?.gcPace || null).catch(() => null);
+  if (gcPace) log(`gc pacer (perf/gcpace.js): ${JSON.stringify(gcPace)}`);
   const adaptiveLog = await page.evaluate(() => window.__game.ctx.perf?.adaptive?.stats?.log || []).catch(() => []);
   await browser.close();
   release();

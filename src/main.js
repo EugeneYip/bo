@@ -12,6 +12,7 @@ import { createAdaptive } from './core/perf/adaptive.js';
 import { releaseStaticTextures } from './core/perf/texrelease.js';
 import { releaseStaticGeometry } from './core/perf/georelease.js';
 import { armHeapProbe, settleHeap, armIdleProbe, idleUntilCollected } from './core/perf/heapsettle.js';
+import { createGcPacer } from './core/perf/gcpace.js';
 // --- [atmosphere] imports ---
 import { createSky } from './render/sky.js';
 import { createPost } from './render/post.js';
@@ -188,6 +189,12 @@ async function boot() {
   // static generated textures drop their CPU pixel copies once uploaded (perf/texrelease.js)
   ctx.perf.texFreedMB = Math.round(releaseStaticTextures(ctx) / 1048576);
   if (idleProbe) ctx.perf.idleGc = await idleUntilCollected(idleProbe, (+params.get('idlegc') || 30) * 1000);
+  // ?perfdbg=gcpace experiment: an ordinary full GC provoked before V8's memory-reducer watchdog (perf/gcpace.js)
+  const gcPacer = params.has('paused') ? null : createGcPacer(ctx);
+  if (gcPacer) {
+    ctx.engine.add(gcPacer, 996);
+    ctx.perf.gcPace = gcPacer.stats;
+  }
   // --- [/perf] ---
 
   if (params.has('paused')) {
