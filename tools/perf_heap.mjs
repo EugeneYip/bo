@@ -179,6 +179,7 @@ const P = report.gl;
 if (P && P.error) L.push(`program census failed: ${P.error}`);
 else if (P) {
   L.push(`programs: ${P.programs} (active uniforms ${P.uniforms}); geometries ${P.geometries}, textures ${P.textures}; source-identical duplicates ${P.dupPrograms} (${P.dupUniforms} uniforms); churn over ${P.churn.frames} frames: +${P.churn.added} / -${P.churn.removed} programs (${P.churn.addedNames.join(', ')})`);
+  L.push(`  active uniforms by kind: ${(P.uniformKinds || []).map(([k, v]) => `${k} ${v}`).join(', ')}`);
   L.push('  by shader name (programs, uniforms, materials, users):');
   for (const [k, n, u, m, o] of P.byName) L.push(`  ${String(n).padStart(5)}  ${String(u).padStart(6)}  ${String(m).padStart(5)}  ${String(o).padStart(6)}  ${k}`);
   L.push('  source-identical groups (programs, uniforms each, shader name, cache keys differ by):');
@@ -271,9 +272,17 @@ async function glCensus() {
   });
   let uniforms = 0;
   const byName = new Map(), bySrc = new Map(), orphans = [];
+  // active uniforms by kind: three's light block (one location per struct member and array) vs the rest
+  const LIGHT = /^(pointLight|spotLight|directionalLight|directionalShadow|sunLight|sunShadow|hemisphereLight|rectAreaLight|ambientLightColor|lightProbe|spotShadow|pointShadow|ltc_)/;
+  const kinds = new Map();
   for (const p of progs) {
     const n = gl.getProgramParameter(p.program, gl.ACTIVE_UNIFORMS) || 0;
     uniforms += n;
+    for (let i = 0; i < n; i++) {
+      const nm = gl.getActiveUniform(p.program, i)?.name || '';
+      const k = LIGHT.test(nm) ? nm.replace(/\[\d+\]/g, '[]').replace(/\..*$/, '').replace(/\[\]$/, '') : 'other';
+      kinds.set(k, (kinds.get(k) || 0) + 1);
+    }
     const name = `${p.type || '?'}${p.name ? ':' + p.name : ''}`.replace(/\d+/g, '#').slice(0, 60);
     const u = users.get(p);
     let e = byName.get(name);
@@ -325,10 +334,11 @@ async function glCensus() {
     textures: r.info.memory.textures,
     dupPrograms,
     dupUniforms,
-    byName: [...byName].sort((x, y) => y[1].u - x[1].u).slice(0, 40).map(([k, e]) => [k, e.n, e.u, e.m, e.o]),
+    byName: [...byName].sort((x, y) => y[1].u - x[1].u).slice(0, 80).map(([k, e]) => [k, e.n, e.u, e.m, e.o]),
     dups: dups.slice(0, 30),
     orphans,
     churn: { frames, added, removed, addedNames: [...addedNames].map(([k, v]) => `${k} ${v}`) },
+    uniformKinds: [...kinds].sort((a, b) => b[1] - a[1]),
   };
 }
 
