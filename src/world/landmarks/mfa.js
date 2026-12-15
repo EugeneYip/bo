@@ -276,16 +276,18 @@ function pavilion(b, gran) {
     const doors = [-4.2, 0, 4.2].map((x) => ({ x, y: POD, w: 2.5, h: 6.2, door: true }));
     const wins = [-4.2, 0, 4.2].map((x) => ({ x, y: POD + 7.4, w: 2.4, h: 3.2, arch: true }));
     const wins2 = [-4.2, 0, 4.2].map((x) => ({ x, y: POD + 11.6, w: 2.2, h: 3.4, arch: true }));
-    b.wall(20, pY, 0.8, [...doors, ...wins, ...wins2], gran);
+    // 20.9 wide: the wall runs 0.05 m into the flanking piers (inner faces at x +-10.4), closing the
+    // 0.4 m slot between them that read as a pale shadow leak down each side of the portico
+    b.wall(20.9, pY, 0.8, [...doors, ...wins, ...wins2], gran);
     for (const hl of doors) museumDoor(b, hl, -0.5);
     for (const hl of [...wins, ...wins2]) sashWindow(b, hl, openingPath, { recess: 0.5, cols: 3, rows: 2 });
     for (const x of [-4.2, 0, 4.2]) {
       b.box(3.2, 0.5, 0.4, gran, { x, y0: POD + 6.3, z: 0.2, tier: 'mid' }); // door cornices
       for (const sd of [-1, 1]) b.box(0.3, 6.3, 0.16, gran, { x: x + sd * 1.4, y0: POD, z: 0.08, tier: 'mid' }); // architraves
     }
-    b.aoStrip(20, 4.5, { y: eY + 0.3, z: 0.02, k: 0.6 });
+    b.aoStrip(20.8, 4.5, { y: eY + 0.3, z: 0.02, k: 0.6 });
   });
-  b.box(20, 0.3, 3.4, gran, { y0: eY - 0.2, z: ZF - 0.7, tint: 0xb8b6b0 }); // portico ceiling
+  b.box(20.9, 0.3, 3.4, gran, { y0: eY - 0.2, z: ZF - 0.7, tint: 0xb8b6b0 }); // portico ceiling
   b.colonnade(6, -7.5, 7.5, ZF + 1.3, POD, eY - POD, 0.84, gran, { order: 'ionic', deep: true });
   for (let i = 0; i < 6; i++) b.aoShape('blob', 2.6, 2.6, { x: -7.5 + i * 3, y: POD + 0.012, z: ZF + 1.3, rx: -Math.PI / 2, k: 0.55 });
   // architrave in three fasciae, frieze with the museum's name, cornice with dentils and modillions,
