@@ -492,6 +492,11 @@ vec4 photoClouds(vec3 dir, float cosSun, vec3 skyC) {
 	float duskK = (1.0 - smoothstep(0.02, 0.14, uSunDir.y)) * (1.0 - uNight);
 	const float DUSK_SOFT = 0.55;
 	if (duskK > 0.0) t.a = mix(t.a, min(t.a, cloudCovLod(uv, 2.6) * 1.15), DUSK_SOFT * duskK);
+	#ifdef REFL_MODE
+	// (the water's sky: rippled water never mirrors a cloud's outline crisply; at full sharpness the
+	// reflected clouds lay on the river as hard-edged, flat white patches)
+	t.a = mix(t.a, cloudCovLod(uv, 3.0), 0.7);
+	#endif
 	float a = t.a * smoothstep(0.005, 0.07, dir.y) * uCloudTex;
 	if (a <= 0.002) return vec4(0.0);
 	float L = t.r * t.r;
