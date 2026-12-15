@@ -62,3 +62,35 @@ export async function settleHeap(probe, { maxMB = 768, maxMs = 3000 } = {}) {
   const heapMB = performance.memory ? Math.round(performance.memory.usedJSHeapSize / 1048576) : undefined;
   return { collected: probe.gone, ms: Math.round(performance.now() - t0), mb, steps, heapMB };
 }
+
+// Experiment (?perfdbg=idlegc[&idlegc=<s>], s9): does V8's memory reducer run its memory-reducing full GC
+// while the page idles at the end of loading, before the first frame of play? A second probe made at
+// boot (old generation by now, so only a full mark-compact frees it) is released after the settle and
+// the main thread then only polls it, up to <s> seconds (default 30); ctx.perf.idleGc records when it
+// went. Measurement only: play starts after it.
+const IDLE = typeof location !== 'undefined' && (new URLSearchParams(location.search).get('perfdbg') || '').split(',').includes('idlegc');
+
+/** The idle experiment's probe (null unless ?perfdbg=idlegc): arm at boot start, like armHeapProbe. */
+export function armIdleProbe() {
+  if (!IDLE || typeof FinalizationRegistry === 'undefined') return null;
+  const probe = { gone: false, at: 0, target: { wfbIdleProbe: true } };
+  probe.registry = new FinalizationRegistry(() => {
+    probe.gone = true;
+    probe.at = performance.now();
+  });
+  probe.registry.register(probe.target, 0);
+  return probe;
+}
+
+/** Releases the probe and idles (100 ms polls) until a full collection frees it or `maxMs` pass. */
+export async function idleUntilCollected(probe, maxMs = 30000) {
+  if (!probe) return null;
+  probe.target = null;
+  const t0 = performance.now();
+  let polls = 0;
+  while (!probe.gone && performance.now() - t0 < maxMs) {
+    await new Promise((r) => setTimeout(r, 100));
+    polls++;
+  }
+  return { collected: probe.gone, ms: Math.round((probe.gone ? probe.at : performance.now()) - t0), polls, heapMB: performance.memory ? Math.round(performance.memory.usedJSHeapSize / 1048576) : undefined };
+}

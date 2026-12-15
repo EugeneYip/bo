@@ -11,7 +11,7 @@ import { createWarmer } from './core/perf/warmup.js';
 import { createAdaptive } from './core/perf/adaptive.js';
 import { releaseStaticTextures } from './core/perf/texrelease.js';
 import { releaseStaticGeometry } from './core/perf/georelease.js';
-import { armHeapProbe, settleHeap } from './core/perf/heapsettle.js';
+import { armHeapProbe, settleHeap, armIdleProbe, idleUntilCollected } from './core/perf/heapsettle.js';
 // --- [atmosphere] imports ---
 import { createSky } from './render/sky.js';
 import { createPost } from './render/post.js';
@@ -68,6 +68,7 @@ const params = new URLSearchParams(location.search);
 
 async function boot() {
   const heapProbe = armHeapProbe(); // [perf] see settleHeap below
+  const idleProbe = armIdleProbe(); // [perf] ?perfdbg=idlegc experiment only (perf/heapsettle.js)
   const ctx = { events: new Events(), params };
   const canvas = document.getElementById('game-canvas');
   ctx.engine = new Engine(canvas, ctx);
@@ -186,6 +187,7 @@ async function boot() {
   if (!params.has('paused')) ctx.perf.heapSettle = await settleHeap(heapProbe);
   // static generated textures drop their CPU pixel copies once uploaded (perf/texrelease.js)
   ctx.perf.texFreedMB = Math.round(releaseStaticTextures(ctx) / 1048576);
+  if (idleProbe) ctx.perf.idleGc = await idleUntilCollected(idleProbe, (+params.get('idlegc') || 30) * 1000);
   // --- [/perf] ---
 
   if (params.has('paused')) {
