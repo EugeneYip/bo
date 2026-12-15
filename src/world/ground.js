@@ -242,10 +242,12 @@ export function buildGround({ bat, blocks, parks, water, raisedAt, quality, ramp
         if (t1 - t0 < 1e-3) continue;
         const A = { x: a.x + dx * t0, z: a.z + dz * t0 }, C = { x: a.x + dx * t1, z: a.z + dz * t1 };
         // under a bridge deck the wall stays (lowered below a low deck) but the coping, bollards,
-        // piles and ladders are left out, so nothing pokes through the carriageway
+        // piles and ladders are left out, so nothing pokes through the carriageway. A river or pond
+        // bank has nothing above its coping, so it runs on unbroken under any deck that clears it.
+        const clear = style === 'harbor' ? 1.0 : 0.25;
         for (const [u0, u1, dy] of deckRuns(A, C)) {
           const P0 = { x: A.x + (C.x - A.x) * u0, z: A.z + (C.z - A.z) * u0 }, P1 = { x: A.x + (C.x - A.x) * u1, z: A.z + (C.z - A.z) * u1 };
-          if (dy === null || dy > top + 1.0) embank(P0, P1, rx, rz, f, top, bed, mx, mz, style);
+          if (dy === null || dy > top + (style === 'pond' ? 0.1 : 0) + clear) embank(P0, P1, rx, rz, f, top, bed, mx, mz, style);
           else addWall(bat.get('wall', mx, mz), [P0, P1], Math.min(top, dy - 0.08), bed, f, 1 / 2.4, 1 / 2.4);
         }
       }
