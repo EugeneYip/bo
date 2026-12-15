@@ -63,8 +63,8 @@ const _bandBox = new THREE.Box3(), _bandSphere = new THREE.Sphere();
  * [perf] The band's chunk meshes of one material (built in world space, identity matrices) as ONE
  * BatchedMesh: a single multi-draw for all of them, each chunk still frustum-culled on its own and
  * shown or hidden per instance by the range test (cull = { chunk, range }, or null: always drawn).
- * The per-chunk bounds are computed here, so nothing reads the vertex arrays afterwards (perf/
- * georelease.js frees them once they are on the GPU). The chunk geometries are disposed.
+ * The chunk geometries are disposed. The batch keeps its arrays on the CPU: BatchedMesh reads its
+ * index array every frame, so perf/georelease.js skips it.
  */
 function bandBatch(list, name, cull) {
   let nv = 0, ni = 0;

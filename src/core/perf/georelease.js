@@ -22,7 +22,8 @@ export function releaseBandGeometry(ctx) {
   let bytes = 0;
   const band = [];
   ctx.engine.scene.traverse((o) => {
-    if (!o.isMesh || !BAND.test(o.name)) return;
+    // layout r10: a BatchedMesh / InstancedMesh reads its index array every frame (draw parameters), so it keeps it
+    if (!o.isMesh || o.isBatchedMesh || o.isInstancedMesh || !BAND.test(o.name)) return;
     band.push(o);
     const g = o.geometry;
     if (!g || g.userData.wfbCpuRelease) return;
