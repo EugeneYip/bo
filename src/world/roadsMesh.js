@@ -845,8 +845,18 @@ export function buildStreets(g, blocksData, bat, { districtAt, mats, quality }) 
     // lane and centre lines stop at the boxes: a short link between two junction boxes (they read as one
     // wide junction) carries none, so no stub of paint shows inside what looks like the box
     const boxLink = s1 - s0 < 12 && nA.poly && nB.poly && nA.inc.length >= 3 && nB.inc.length >= 3;
-    if (e.markings !== 'none' && !boxLink && l1 - l0 > 1.5) {
-      const line = (off, w, col, dash) => markLine(mb, e, off, w, l0, l1, col, dash);
+    // Where an end has neither a crosswalk nor a stop bar, the lines carry on into the box up to the
+    // mouth of the cross street: they stop 1 m short of the first other carriageway they would enter
+    // (its edges taken right across the node). The long skewed boxes of an arterial such as Western Ave
+    // otherwise leave it bare from one junction to the next. Plain carriageways only (no median, tram,
+    // bridge or cobbles); the lines never pass a crosswalk or a stop bar, so none runs through a junction.
+    const exA = boxReach(g, e, 'A', s0), exB = boxReach(g, e, 'B', s1);
+    if (e.markings !== 'none' && (!boxLink || exA || exB) && (exA || exB || l1 - l0 > 1.5)) {
+      const line = (off, w, col, dash) => {
+        const o = typeof off === 'function' ? null : off;
+        const a = exA && o !== null ? s0 - exA(o) : l0, b = exB && o !== null ? s1 + exB(o) : l1;
+        if (b - a > 1.5) markLine(mb, e, off, w, a, b, col, dash);
+      };
       // on a tram street with platforms the lane lines swing out with the lanes: an offset given as
       // magnitude m on the plain band becomes the same share of the pushed-out band
       const jog = e.tramStops && e.tramStops.length && !e.oneway;
@@ -934,15 +944,13 @@ export function buildStreets(g, blocksData, bat, { districtAt, mats, quality }) 
           }
         }
       }
-      // stop bar on the incoming half (traffic arriving at this node)
-      // unsignalized junctions without a crosswalk: stop line on the minor approaches (all-way among streets)
-      const rank = (t) => ({ lane: 0, street: 1, avenue: 2, boulevard: 3, bridge: 3, ramp: 3, highway: 4 })[t] ?? 1;
-      const minorApproach = !cw && !node.signal && node.inc.length >= 3 && (node.inc.some((it) => rank(g.edges[it.edge].type) > rank(e.type)) || node.inc.every((it) => g.edges[it.edge].type === 'street'));
+      // stop bar on the incoming half (traffic arriving at this node); unsignalized junctions without a
+      // crosswalk: stop line on the minor approaches (all-way among streets), see hasStopBar
       // a short link between two junction boxes (the staggered T pairs of the Cambridgeport grid) has no
       // room for a car to stop: its two half-width bars would sit offset in what reads as one wide
       // junction, so it carries none (the crosswalk lines, where there are any, still mark the edge)
       const shortLink = s1 - s0 < 9;
-      if (e.markings !== 'none' && !shortLink && (cw || node.signal || minorApproach)) {
+      if (hasStopBar(g, e, node, cw, shortLink)) {
         const zs = sNear + dirIn * ((cw || 0) + 1.1);
         if (zs > s0 && zs < s1) {
           const f = edgeFrame(e, zs);
@@ -1599,6 +1607,53 @@ function gutterStrip(b, pts, facing, s) {
   const shade = offsetPolylineMiter(pts, facing * 0.1, 2);
   const row = (arr, off, c) => arr.map((p, i) => ({ x: p.x, y: 0.004, z: p.z, u: cum[i] / 3, v: (GUTTER_W - off) / 3, c }));
   addRows(b, [row(out, GUTTER_W, [0.32, 0.32, 0.33, 1]), row(seam, GUTTER_W - 0.025, [1.0, 1.0, 0.98, 1]), row(shade, 0.1, [0.8, 0.78, 0.75, 1]), row(pts, 0, [0.36, 0.35, 0.33, 1])]);
+}
+
+const PAINT_RANK = { lane: 0, street: 1, avenue: 2, boulevard: 3, bridge: 3, ramp: 3, highway: 4 };
+
+/** The stop bar rule of the markings pass: does edge end `end` (node `node`) carry one? */
+function hasStopBar(g, e, node, cw, shortLink) {
+  if (e.markings === 'none' || shortLink) return false;
+  const rank = (t) => PAINT_RANK[t] ?? 1;
+  const minorApproach = !cw && !node.signal && node.inc.length >= 3 && (node.inc.some((it) => rank(g.edges[it.edge].type) > rank(e.type)) || node.inc.every((it) => g.edges[it.edge].type === 'street'));
+  return !!(cw || node.signal || minorApproach);
+}
+
+/**
+ * How far an edge's lines may carry on into the box at end `end` (its rim at edge distance sRim): a
+ * function of the line's lateral offset giving metres toward the node, or null where they may not
+ * (a crosswalk or stop bar at that end, a median, tram, bridge, cobbles, no box).
+ */
+function boxReach(g, e, end, sRim) {
+  const node = g.nodes[end === 'A' ? e.a : e.b];
+  if (!node.poly || node.inc.length < 3 || e[`cw${end}`] || e.median > 0 || e.tram || e.bridge || e.surface === 'cobble') return null;
+  if (e.type !== 'avenue' && e.type !== 'street' && e.type !== 'boulevard') return null;
+  if (hasStopBar(g, e, node, 0, e.length - e.setA - e.setB < 9)) return null;
+  const it = node.inc.find((q) => q.edge === e.id && q.out === (end === 'A' ? 1 : -1));
+  const S = end === 'A' ? e.setA : e.setB;
+  if (!it || S < 3) return null;
+  const f = edgeFrame(e, sRim);
+  const ux = end === 'A' ? -f.tx : f.tx, uz = end === 'A' ? -f.tz : f.tz; // from the rim toward the node
+  // every other leg's carriageway but the one straight across
+  const others = node.inc.filter((o) => o !== it && o.d.x * it.d.x + o.d.z * it.d.z > -0.9);
+  if (!others.length) return null;
+  return (off) => {
+    const rx = f.x + f.nx * off, rz = f.z + f.nz * off;
+    let q = S - 1.5;
+    for (const o of others) {
+      if (Math.abs((rx - node.x) * o.p.x + (rz - node.z) * o.p.z) <= o.hw) return 0;
+      const den = ux * o.d.z - uz * o.d.x;
+      if (Math.abs(den) < 1e-6) continue;
+      let enter = Infinity;
+      for (const sg of [1, -1]) {
+        const bx = node.x + o.p.x * o.hw * sg, bz = node.z + o.p.z * o.hw * sg;
+        const t = ((bx - rx) * o.d.z - (bz - rz) * o.d.x) / den;
+        if (t > 0) enter = Math.min(enter, t);
+      }
+      q = Math.min(q, enter - 1);
+    }
+    return q >= 1.5 ? q : 0;
+  };
 }
 
 /** Painted line along the edge between s0..s1 at lateral offset; dash = [on, off]. */
