@@ -107,7 +107,7 @@ export default function build(b) {
   b.inTier('mid', () => {
     for (let x = -22.4; x <= 22.4; x += 0.55) b.box(0.28, 0.32, 0.3, stone, { x, y0: ey + 2.55, z: EZ + ED / 2 + 0.12 });
   });
-  b.ring(45.2, ED, [[0, 0], [0.25, 0.1], [0.35, 0.4], [0.9, 0.55], [1.0, 0.85], [0.9, 0.95], [0, 1.0]], stone, { y: ey + 2.55, z: EZ });
+  b.ring(45.2, ED, [[0, 0], [0.25, 0.1], [0.35, 0.4], [0.9, 0.55], [1.0, 0.85], [0.9, 0.95], [0, 1.0]], stone, { y: ey + 2.55, z: EZ, out: true });
   b.box(43.4, 5.2, ED - 1.2, attic, { y0: ey + 3.55, z: EZ - 0.4 });
   {
     const zf = EZ - 0.4 + (ED - 1.2) / 2;
@@ -119,7 +119,7 @@ export default function build(b) {
     // attic: recessed panels between pilaster strips
     for (let i = 0; i < 11; i++) b.box(0.9, 4.2, 0.2, attic, { x: -20.25 + i * 4.05, y0: ey + 3.8, z: EZ - 0.4 + (ED - 1.2) / 2 + 0.1 });
   });
-  b.ring(43.4, ED - 1.2, [[0, 0], [0.3, 0.3], [0.45, 0.6], [0.1, 0.75]], stone, { y: ey + 8.0, z: EZ - 0.4 });
+  b.ring(43.4, ED - 1.2, [[0, 0], [0.3, 0.3], [0.45, 0.6], [0.1, 0.75]], stone, { y: ey + 8.0, z: EZ - 0.4, out: true });
   // soffit shade under the portico ceiling (coffered)
   b.box(44.6, 0.1, ED - 0.4, stone, { y0: ey - 0.08, z: EZ, tint: 0x8a8a8a });
   b.inTier('mid', () => {
@@ -175,9 +175,9 @@ function block(b, stone, cx, cz, w, d, h, sides) {
       b.at({ ry: (k * Math.PI) / 2 }, () => b.at({ z: off - 0.3 }, () => facade(b, stone, len, h)));
     }
     // frieze band, crown moulding (1.2 m projection), parapet with coping
-    b.ring(w + 0.2, d + 0.2, [[0, 0], [0, 1.0], [0.12, 1.05]], stone, { y: h - 2.5 });
-    b.ring(w, d, [[0, 0], [0.15, 0.15], [0.15, 0.45], [0.55, 0.62], [0.62, 0.9], [1.25, 1.08], [1.3, 1.3], [0.2, 1.42]], stone, { y: h - 1.42 });
-    b.ring(w - 0.6, d - 0.6, [[0, 0], [0, 1.45], [0.18, 1.5], [0.22, 1.72], [0.05, 1.8]], stone, { y: h, caps: 'top' });
+    b.ring(w + 0.2, d + 0.2, [[0, 0], [0, 1.0], [0.12, 1.05]], stone, { y: h - 2.5, out: true });
+    b.ring(w, d, [[0, 0], [0.15, 0.15], [0.15, 0.45], [0.55, 0.62], [0.62, 0.9], [1.25, 1.08], [1.3, 1.3], [0.2, 1.42]], stone, { y: h - 1.42, out: true });
+    b.ring(w - 0.6, d - 0.6, [[0, 0], [0, 1.45], [0.18, 1.5], [0.22, 1.72], [0.05, 1.8]], stone, { y: h, caps: 'top', out: true });
     b.box(w - 2, 0.3, d - 2, 'slate', { y0: h - 0.1 });
   });
 }

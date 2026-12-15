@@ -6,11 +6,11 @@ import { domeProfile } from './kit.js';
 export default function build(b) {
   const granite = b.lib.variant('granite', 'bh_granite', { flood: { color: 0xfff0d8, intensity: 1.1, y0: 0, y1: 72, top: 0.55 } });
   // terrace
-  b.ring(34, 34, [[0, 0], [0, 0.5], [-1.2, 0.5], [-1.2, 1.0], [-2.4, 1.0], [-2.4, 1.5]], granite);
+  b.ring(34, 34, [[0, 0], [0, 0.5], [-1.2, 0.5], [-1.2, 1.0], [-2.4, 1.0], [-2.4, 1.5]], granite, { out: true });
   b.solid(34, 1.5, 34);
   // obelisk: 9.3 m square base tapering to 4.7 m, pyramidion
   const y0 = 1.5;
-  b.ring(11.6, 11.6, [[0, 0], [0, 0.8], [-0.4, 0.8], [-0.4, 1.4], [-1.15, 1.4]], granite, { y: y0 });
+  b.ring(11.6, 11.6, [[0, 0], [0, 0.8], [-0.4, 0.8], [-0.4, 1.4], [-1.15, 1.4]], granite, { y: y0, out: true });
   b.frustum({ x: 0, y: y0 + 1.4, z: 0, w: 9.3, d: 9.3 }, { x: 0, y: y0 + 62.2, z: 0, w: 4.7, d: 4.7 }, granite);
   b.hip(4.7, 4.7, 3.4, granite, { y0: y0 + 62.2 });
   b.solid(9.3, 66, 9.3, { y0 });
@@ -23,7 +23,7 @@ export default function build(b) {
   b.at({ z: 13 }, () => {
     b.box(9, 7.5, 6.4, granite, { y0: 0 });
     b.solid(9, 9, 6.4, { y0: 0 });
-    b.ring(9, 6.4, [[0, 0], [0.3, 0.3], [0.15, 0.5]], granite, { y: 7.5 });
+    b.ring(9, 6.4, [[0, 0], [0.3, 0.3], [0.15, 0.5]], granite, { y: 7.5, out: true });
     b.cyl(2.2, 1.2, granite, { y0: 8.0, seg: 20 });
     b.lathe(domeProfile(2.3, 1.6, 8, 0.1), 'copper', { y: 9.2, seg: 20 });
     b.colonnade(4, -3, 3, 3.6, 1.5, 5.6, 0.25, granite, { order: 'doric', tier: 'mid' });

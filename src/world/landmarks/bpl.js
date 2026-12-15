@@ -8,7 +8,7 @@ export default function build(b) {
   const L = b.lib;
   const stone = L.variant('graniteWarm', 'bpl_stone', { flood: { color: 0xffe0bc, intensity: 0.9, y0: 0, y1: 24, top: 0.35 } });
   const W = 70, D = 64, H = 21;
-  b.ring(W + 2, D + 2, [[0, 0], [0, 1.0], [0.3, 1.2]], 'granite');
+  b.ring(W + 2, D + 2, [[0, 0], [0, 1.0], [0.3, 1.2]], 'granite', { out: true });
   b.box(W - 1, H, D - 1, stone, { y0: 1.2 });
   b.solid(W, H + 6, D, { y0: 0 });
   const bays = (w, n) => Array.from({ length: n }, (_, i) => -w / 2 + (w / n) * (i + 0.5));
@@ -38,7 +38,7 @@ export default function build(b) {
     b.at({ ry }, () => b.at({ z: off, y: 1.2 }, () => facade(w, n, front)));
   }
   // deep cornice and the low tile roof with copper cresting
-  b.ring(W, D, [[0, 0], [0.4, 0.4], [0.9, 0.9], [1.5, 1.6], [1.5, 1.9], [0.3, 2.0]], stone, { y: H + 1.2 });
+  b.ring(W, D, [[0, 0], [0.4, 0.4], [0.9, 0.9], [1.5, 1.6], [1.5, 1.9], [0.3, 2.0]], stone, { y: H + 1.2, out: true });
   b.hip(W + 1.6, D + 1.6, 6.5, 'clayTile', { y0: H + 3.2, ridge: W - D + 2 });
   b.box(W - D + 3, 0.6, 0.4, 'copper', { y0: H + 9.6, tier: 'mid' });
   // entrance plaza: steps, lanterns, pedestals with seated bronze figures

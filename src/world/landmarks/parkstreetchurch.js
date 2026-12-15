@@ -24,7 +24,7 @@ export default function build(b) {
       b.glaze(holes, 'winChurch', { trim: white, litRatio: 0.7 });
     });
   }
-  b.ring(NW, NL, [[0, 0], [0.3, 0.3], [0.5, 0.6], [0.1, 0.7]], white, { y: NH, z: NZ });
+  b.ring(NW, NL, [[0, 0], [0.3, 0.3], [0.5, 0.6], [0.1, 0.7]], white, { y: NH, z: NZ, out: true });
   b.gable(NL + 0.6, NW + 1.0, 5.5, 'slate', { y0: NH + 0.6, z: NZ, ry: Math.PI / 2 });
 
   // tower: brick base with arched door, then white stages
@@ -36,7 +36,7 @@ export default function build(b) {
     b.wall(T, 19, 0.3, holes, brick, { z: 0.02 });
     b.glaze(holes, 'winChurch', { trim: white, keystone: true });
   });
-  b.ring(T, T, [[0, 0], [0.3, 0.3], [0.5, 0.6], [0.1, 0.8]], white, { y: 18.4, z: TZ });
+  b.ring(T, T, [[0, 0], [0.3, 0.3], [0.5, 0.6], [0.1, 0.8]], white, { y: 18.4, z: TZ, out: true });
   // curved Ionic porch around the tower foot
   b.inTier('mid', () => {
     for (let i = 0; i < 7; i++) {
@@ -51,7 +51,7 @@ export default function build(b) {
   // white steeple stages
   const stage = (y, w, h, cols) => {
     b.box(w, h, w, white, { y0: y, z: TZ });
-    b.ring(w, w, [[0, 0], [0.25, 0.25], [0.35, 0.5], [0.05, 0.6]], white, { y: y + h - 0.6, z: TZ });
+    b.ring(w, w, [[0, 0], [0.25, 0.25], [0.35, 0.5], [0.05, 0.6]], white, { y: y + h - 0.6, z: TZ, out: true });
     b.inTier('mid', () => {
       for (let k = 0; k < 4; k++) {
         b.at({ z: TZ, ry: (k * Math.PI) / 2 }, () => {

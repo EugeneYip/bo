@@ -156,13 +156,13 @@ function block(b, brick, lime) {
   course(4.55, 0.36, 0.16);
   course(12.3, 0.22, 0.12);
   // full cornice: frieze band, modillions, corona, then a coped brick parapet
-  b.ring(X * 2, ZF - ZB, [[0, 0], [0.12, 0.0], [0.12, 0.6], [0.2, 0.68], [0.24, 0.78]], lime, { y: RF - 0.9, z: zc, caps: 'none' });
-  b.ring(X * 2, ZF - ZB, [[0.24, 0], [1.05, 0.06], [1.05, 0.42], [1.15, 0.5], [1.15, 0.6], [0, 0.66]], lime, { y: RF - 0.12, z: zc });
+  b.ring(X * 2, ZF - ZB, [[0, 0], [0.12, 0.0], [0.12, 0.6], [0.2, 0.68], [0.24, 0.78]], lime, { y: RF - 0.9, z: zc, caps: 'none', out: true });
+  b.ring(X * 2, ZF - ZB, [[0.24, 0], [1.05, 0.06], [1.05, 0.42], [1.15, 0.5], [1.15, 0.6], [0, 0.66]], lime, { y: RF - 0.12, z: zc, out: true });
   b.inTier('near', () => {
     for (const s of [-1, 1]) for (let x = 9.2; x < X; x += 0.9) b.box(0.22, 0.24, 0.8, lime, { x: s * x, y0: RF - 0.36, z: ZF + 0.62 });
   });
   b.ring(X * 2 - 0.2, ZF - ZB - 0.2, [[0, 0], [0, 0.85]], brick, { y: RF + 0.54, z: zc, caps: 'none' });
-  b.ring(X * 2 - 0.2, ZF - ZB - 0.2, [[-0.35, 0], [0.12, 0], [0.12, 0.16], [-0.35, 0.2]], lime, { y: RF + 1.39, z: zc });
+  b.ring(X * 2 - 0.2, ZF - ZB - 0.2, [[-0.35, 0], [0.12, 0], [0.12, 0.16], [-0.35, 0.2]], lime, { y: RF + 1.39, z: zc, out: true });
   // rooftop penthouse and plant
   b.inTier('mid', () => {
     b.box(11, 3.0, 6.5, brick, { x: -19, y0: RF + 0.25, z: -4.5 });
@@ -259,8 +259,8 @@ function pavilion(b, lime) {
     b.box(13.6, 0.16, 0.26, lime, { y0: hU - 4.16, z: 0.13, tier: 'mid' });
   });
   // crowning cornice and a moulded parapet (one piece, raised centre)
-  b.ring(PX * 2, PF - PB, [[0, 0], [0.14, 0.04], [0.14, 0.5], [0.45, 0.62], [0.55, 0.78], [0.55, 0.92], [0, 1.0]], lime, { y: PH - 2.2, z: (PF + PB) / 2 });
-  b.ring(PX * 2, PF - PB, [[0, 0], [0.1, 0], [0.1, 0.24], [-0.25, 0.3]], lime, { y: PH - 0.22, z: (PF + PB) / 2, caps: 'none' });
+  b.ring(PX * 2, PF - PB, [[0, 0], [0.14, 0.04], [0.14, 0.5], [0.45, 0.62], [0.55, 0.78], [0.55, 0.92], [0, 1.0]], lime, { y: PH - 2.2, z: (PF + PB) / 2, out: true });
+  b.ring(PX * 2, PF - PB, [[0, 0], [0.1, 0], [0.1, 0.24], [-0.25, 0.3]], lime, { y: PH - 0.22, z: (PF + PB) / 2, caps: 'none', out: true });
   const par = new THREE.Shape();
   par.moveTo(-PX, 0).lineTo(PX, 0).lineTo(PX, 0.9).lineTo(4.6, 0.9).lineTo(4.2, 1.7).lineTo(-4.2, 1.7).lineTo(-4.6, 0.9).lineTo(-PX, 0.9).lineTo(-PX, 0);
   b.extrude(par, 0.6, lime, { y: PH - 0.25, z: PF - 0.05 });

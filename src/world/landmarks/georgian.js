@@ -62,7 +62,7 @@ export function vane(b, y, s = 1) {
 export function cupola(b, a, o = {}) {
   const white = o.white || 'whitePaint', roof = o.roof || 'copper', s = a / 4.4;
   b.box(a, 2.6 * s, a, white, { y0: 0 });
-  b.ring(a, a, [[0, 0], [0.3 * s, 0.25 * s], [0.15 * s, 0.4 * s]], white, { y: 2.2 * s });
+  b.ring(a, a, [[0, 0], [0.3 * s, 0.25 * s], [0.15 * s, 0.4 * s]], white, { y: 2.2 * s, out: true });
   b.box(a * 0.9, 0.3 * s, a * 0.9, white, { y0: 2.6 * s, tier: 'mid' });
   const rC = a * 0.37;
   for (let i = 0; i < 8; i++) {

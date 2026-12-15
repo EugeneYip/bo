@@ -320,11 +320,11 @@ export default function build(b, def, ctx) {
         }
       });
       // stainless obelisk cap: collar, gently tapering clad shaft with vertical seams, pyramidion
-      b.ring(4.5, 3.5, [[0, 0], [0.22, 0.12], [0.22, 0.62], [0, 0.75]], 'zk_cap', { y: YC - 0.2 });
+      b.ring(4.5, 3.5, [[0, 0], [0.22, 0.12], [0.22, 0.62], [0, 0.75]], 'zk_cap', { y: YC - 0.2, out: true });
       b.frustum({ x: 0, y: YC, z: 0, w: 4.2, d: 3.25 }, { x: 0, y: TOP - 0.8, z: 0, w: 3.2, d: 2.5 }, 'zk_cap');
       b.inTier('mid', () => {
         for (const fz of [-1, 1]) for (const k of [-1, 0, 1]) b.frustum({ x: k * 0.7, y: YC + 0.6, z: fz * 1.64, w: 0.05, d: 0.05 }, { x: k * 0.53, y: TOP - 1.0, z: fz * 1.27, w: 0.05, d: 0.05 }, 'steelDark');
-        b.ring(3.25, 2.55, [[0, 0], [0.12, 0.06], [0.12, 0.26], [0, 0.32]], 'zk_cap', { y: TOP - 1.1 });
+        b.ring(3.25, 2.55, [[0, 0], [0.12, 0.06], [0.12, 0.26], [0, 0.32]], 'zk_cap', { y: TOP - 1.1, out: true });
       });
       b.frustum({ x: 0, y: TOP - 0.8, z: 0, w: 3.2, d: 2.5 }, { x: 0, y: TOP + 3.4, z: 0, w: 0.22, d: 0.22 }, 'zk_cap');
       b.sphere(0.4, 'lampRed', { y: TOP + 3.5, tier: 'base' });
