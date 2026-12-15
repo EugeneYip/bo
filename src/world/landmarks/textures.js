@@ -436,48 +436,49 @@ export function fallbackSkyEquirect() {
 /** Roof-terrace paving: 4 x 4 square granite slabs per tile, each its own pale tone and grain,
  * open dark joints, a little weathering toward one corner (read from a tower or an upper floor,
  * where a photo set's joints are sub-pixel and only its dark average shows). */
-export function terracePaving() {
-  return cached('terracePaving', () =>
+/** Lead-coated roof deck (6 m tile): sheets between wood-cored rolls 0.75 m apart, a drip step
+ *  every 3 m, a calm lead grey with faint mottling. */
+export function leadDeck() {
+  return cached('leadDeck', () =>
     canvasTex(512, 512, (g) => {
       const rnd = mulberry32(5150);
-      const N = 4, C = 512 / N;
-      for (let j = 0; j < N; j++) {
-        for (let i = 0; i < N; i++) {
-          const x0 = i * C, y0 = j * C;
-          const l = 196 + Math.round((rnd() - 0.5) * 26), w = Math.round((rnd() - 0.5) * 8);
-          g.fillStyle = `rgb(${l + 4 + w},${l + w},${l - 9})`;
-          g.fillRect(x0, y0, C, C);
-          // granite grain: light and dark flecks
-          for (let k = 0; k < 900; k++) {
-            const d = rnd() < 0.55;
-            g.fillStyle = d ? `rgba(70,64,58,${0.12 + rnd() * 0.2})` : `rgba(255,252,246,${0.12 + rnd() * 0.25})`;
-            g.fillRect(x0 + rnd() * C, y0 + rnd() * C, 1 + (rnd() < 0.25 ? 1 : 0), 1);
-          }
-          // weathering: a soft darker wash from one corner of some slabs
-          if (rnd() < 0.45) {
-            const cx = x0 + (rnd() < 0.5 ? 0 : C), cy = y0 + (rnd() < 0.5 ? 0 : C);
-            const gr = g.createRadialGradient(cx, cy, 0, cx, cy, C * (0.6 + rnd() * 0.5));
-            gr.addColorStop(0, `rgba(84,78,68,${0.14 + rnd() * 0.12})`);
-            gr.addColorStop(1, 'rgba(84,78,68,0)');
-            g.fillStyle = gr;
-            g.fillRect(x0, y0, C, C);
-          }
-          // arrised edges catch the light, then the open joint
-          g.fillStyle = 'rgba(255,250,240,0.25)';
-          g.fillRect(x0 + 3, y0 + 3, C - 6, 1);
-          g.fillRect(x0 + 3, y0 + 3, 1, C - 6);
-          g.fillStyle = 'rgba(60,54,48,0.3)';
-          g.fillRect(x0 + 3, y0 + C - 4, C - 6, 1);
-          g.fillRect(x0 + C - 4, y0 + 3, 1, C - 6);
+      const NX = 8, NY = 2, CW = 512 / NX, CH = 512 / NY;
+      for (let j = 0; j < NY; j++) {
+        for (let i = 0; i < NX; i++) {
+          const l = 128 + Math.round((rnd() - 0.5) * 8);
+          g.fillStyle = `rgb(${l - 3},${l},${l + 2})`;
+          g.fillRect(i * CW, j * CH, CW, CH);
         }
       }
-      g.fillStyle = '#5a554e';
-      for (let k = 0; k < N; k++) {
-        g.fillRect(k * C - 2, 0, 4, 512);
-        g.fillRect(0, k * C - 2, 512, 4);
+      // faint mottling and a little white oxidation bloom
+      for (let k = 0; k < 700; k++) {
+        const x = rnd() * 512, y = rnd() * 512, r = 3 + rnd() * 14;
+        const gr = g.createRadialGradient(x, y, 0, x, y, r);
+        const c = rnd() < 0.6 ? '70,72,74' : '214,216,214';
+        gr.addColorStop(0, `rgba(${c},${0.03 + rnd() * 0.04})`);
+        gr.addColorStop(1, `rgba(${c},0)`);
+        g.fillStyle = gr;
+        g.fillRect(x - r, y - r, 2 * r, 2 * r);
       }
-      g.fillRect(510, 0, 2, 512);
-      g.fillRect(0, 510, 512, 2);
+      // rolls: a lit flank, the rounded top and a shadowed flank
+      for (let i = 0; i < NX; i++) {
+        const x = i * CW;
+        g.fillStyle = 'rgba(40,42,44,0.45)';
+        g.fillRect(x - 4, 0, 2, 512);
+        g.fillStyle = 'rgba(150,152,152,1)';
+        g.fillRect(x - 2, 0, 4, 512);
+        g.fillStyle = 'rgba(222,224,224,0.4)';
+        g.fillRect(x - 1, 0, 1, 512);
+        g.fillStyle = 'rgba(40,42,44,0.3)';
+        g.fillRect(x + 2, 0, 2, 512);
+      }
+      // drips across the sheets
+      for (let j = 0; j < NY; j++) {
+        g.fillStyle = 'rgba(36,38,40,0.5)';
+        g.fillRect(0, j * CH, 512, 2);
+        g.fillStyle = 'rgba(210,212,212,0.3)';
+        g.fillRect(0, j * CH + 2, 512, 1);
+      }
     }, { repeat: true })
   );
 }

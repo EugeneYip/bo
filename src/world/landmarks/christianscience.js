@@ -5,7 +5,7 @@
 import * as THREE from 'three';
 import { domeProfile, openingPath } from './kit.js';
 import { stainedMaterial, windowMaterials } from './glass.js';
-import { terracePaving } from './textures.js';
+import { leadDeck } from './textures.js';
 
 export default function build(b) {
   const L = b.lib;
@@ -75,11 +75,10 @@ export default function build(b) {
   b.ring(EW, EW, [[0, 0], [0.4, 0.4], [0.8, 0.9], [0.2, 1.1]], lime, { x: EX, y: 25, z: EZ });
   // moulded base course: the walls stand on a projecting plinth that the portico steps run into
   b.ring(EW, EW, [[0.45, 0], [0.45, 1.05], [0.3, 1.2], [0.3, 1.32], [0.02, 1.5]], lime, { x: EX, y: 0, z: EZ, tint: 0xdcd6cc });
-  // the roof terrace round the drum (seen from the tower and the avenue's upper floors): granite
-  // paving slabs, weathered toward the drains, behind a balustrade on all four sides with a gutter
-  // inside it; the drum rises off a moulded plinth
-  // (1.5 m slabs in pale tones with open joints: the photo set's dark average read as a bare slab)
-  L.define('cs_roof', { mapTex: terracePaving(), scale: 6, color: 0xf2eee8, rough: 0.86, macro: 0.12, grime: 0.1 });
+  // the roof deck round the drum (seen from the tower and the avenue's upper floors): lead-coated,
+  // laid in sheets between wood-cored rolls with drips across, a calm dark grey under the pale
+  // balustrade on all four sides with a gutter inside it; the drum rises off a moulded plinth
+  L.define('cs_roof', { mapTex: leadDeck(), scale: 6, color: 0xffffff, rough: 0.72, metal: 0.05, macro: 0.08, grime: 0.04 });
   L.define('cs_seam', { color: 0x9a9c97, rough: 0.6, metal: 0.3, macro: 0.1 });
   const RD = EW - 2.6;
   b.box(RD, 0.13, RD, 'cs_roof', { x: EX, y0: 26, z: EZ }); // (clear of the cornice ring's cap at 26.1)
