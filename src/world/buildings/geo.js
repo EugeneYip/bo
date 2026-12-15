@@ -151,13 +151,24 @@ export class FacadeBuffer extends BaseBuffer {
     super(n);
     this.col = new Grow(Uint8Array, n * 3);
     this.mat = new Grow(Uint8Array, n * 4);
+    // per building: its roof line (0.6 m steps) and an identity hash, so weathering can follow the
+    // height of the wall and two buildings in the same stone never weather alike
+    this.bld = new Grow(Uint8Array, n * 2);
+    this.topQ = 0;
+    this.bidQ = 0;
+  }
+  /** Set the building that following vertices belong to (top: roof line above its base, id: 0..1). */
+  setBuilding(top, id) {
+    this.topQ = clamp255(top / 0.6);
+    this.bidQ = clamp255(id * 255);
   }
   _reserveExtra(k) {
     this.col.reserve(k * 3);
     this.mat.reserve(k * 4);
+    this.bld.reserve(k * 2);
   }
   _m(m) {
-    const c = this.col, a = this.mat;
+    const c = this.col, a = this.mat, d = this.bld;
     c.a[c.n++] = clamp255(m.r * 127.5);
     c.a[c.n++] = clamp255(m.g * 127.5);
     c.a[c.n++] = clamp255(m.b * 127.5);
@@ -165,6 +176,8 @@ export class FacadeBuffer extends BaseBuffer {
     a.a[a.n++] = clamp255(m.rec * 255);
     a.a[a.n++] = clamp255(m.ao * 255);
     a.a[a.n++] = clamp255(m.grime * 255);
+    d.a[d.n++] = this.topQ;
+    d.a[d.n++] = this.bidQ;
   }
   /** Raw world-space quad. P = [x0,y0,z0, x1,y1,z1, x2,y2,z2, x3,y3,z3] CCW seen from the front. */
   quadW(P, nx, ny, nz, U, m) {
@@ -268,9 +281,11 @@ export class FacadeBuffer extends BaseBuffer {
    * Extrude a molding profile along x0..x1. profile = [[z, y], ...] starting at the wall (z≈0),
    * running outward/upward and returning to the wall. caps: bit 1 = left cap, bit 2 = right cap.
    */
-  profile(F, x0, x1, prof, m, caps = 3) {
+  profile(F, x0, x1, prof, m, caps = 3, mL = 0, mR = 0) {
     let vacc = 0;
     const U = _U;
+    // mL / mR: mitre that end for an outside corner (each point runs on by its own projection), so a
+    // cornice turning round the corner meets its return on the diagonal instead of stopping short
     for (let i = 0; i < prof.length - 1; i++) {
       const pa = prof[i], pb = prof[i + 1], za = pa[0], ya = pa[1], zb = pb[0], yb = pb[1];
       const dz = zb - za, dy = yb - ya;
@@ -278,9 +293,11 @@ export class FacadeBuffer extends BaseBuffer {
       if (L < 1e-5) continue;
       const nz = dy / L, ny = -dz / L;
       U[0] = x0; U[1] = vacc; U[2] = x1; U[3] = vacc; U[4] = x1; U[5] = vacc + L; U[6] = x0; U[7] = vacc + L;
-      this.quadL(F, q4(x0, ya, za, x1, ya, za, x1, yb, zb, x0, yb, zb), n3(0, ny, nz), m, U);
+      this.quadL(F, q4(x0 - mL * za, ya, za, x1 + mR * za, ya, za, x1 + mR * zb, yb, zb, x0 - mL * zb, yb, zb), n3(0, ny, nz), m, U);
       vacc += L;
     }
+    if (mL) caps &= ~1;
+    if (mR) caps &= ~2;
     if (!caps) return;
     const contour = prof.map(([z, y]) => new THREE.Vector2(z, y));
     let tris;
@@ -348,6 +365,7 @@ export class FacadeBuffer extends BaseBuffer {
     const g = this.baseGeometry();
     g.setAttribute('color', new THREE.BufferAttribute(this.col.out(), 3, true));
     g.setAttribute('aMat', new THREE.BufferAttribute(this.mat.out(), 4, false));
+    g.setAttribute('aBld', new THREE.BufferAttribute(this.bld.out(), 2, false));
     return g;
   }
 }

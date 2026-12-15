@@ -20,7 +20,7 @@ import { createShared, createFacadeMaterial, createLod1DepthMaterial, createWind
 const CELL = 100;
 const REGION = 4;
 
-const LOD0_DIST = { low: 150, medium: 180, high: 200, ultra: 380 };
+const LOD0_DIST = { low: 150, medium: 180, high: 180, ultra: 380 };
 // LOD0 cells nearer than this get the fine detail pass (balusters, pickets, plants, dentils)
 const FINE_DIST = { low: 0, medium: 60, high: 72, ultra: 150 };
 // cells this close (camera to cell bounds) cast detailed facade shadows into the first cascade
@@ -49,7 +49,8 @@ export async function createBuildings(ctx, onProgress = () => {}) {
   const sz = arraySizes(tier);
   const photoP = makeArraysAsync('photo', sz.photo, q.anisotropy || 4);
   const procP = makeArraysAsync('proc', sz.proc, q.anisotropy || 4);
-  const atlas = createSignAtlas(tier === 'low' ? 1024 : 2048, q.anisotropy || 4);
+  // signs are read at grazing angles down the street: full anisotropic filtering keeps them sharp
+  const atlas = createSignAtlas(tier === 'low' ? 1024 : 2048, Math.max(8, q.anisotropy || 4) * 2);
   onProgress(0.1);
 
   // --- plans ---
@@ -163,6 +164,8 @@ export async function createBuildings(ctx, onProgress = () => {}) {
   function emitOne(p, E) {
     E.f.cell = E.w.cell = E.s.cell = p.cell;
     if (E.pxFar) E.pxFar.cell = p.cell;
+    // roof line and identity for the facade shader's weathering (soot toward the top, per-building tone)
+    E.f.setBuilding((p.fam === 'tower' ? p.H : p.H + (p.parapet || 0)) + (p.fp.y0 || 0), (p.seed * 0.6180339) % 1);
     try {
       emitBuilding(p, E);
     } catch (e) {
@@ -304,7 +307,7 @@ export async function createBuildings(ctx, onProgress = () => {}) {
   }
 
   // --- LOD0 streaming ---
-  let lod0Dist = LOD0_DIST[tier] ?? 200;
+  let lod0Dist = LOD0_DIST[tier] ?? 180;
   let fineDist = FINE_DIST[tier] ?? 72;
   let nearCast = NEAR_CAST_DIST[tier] ?? 0;
   let drawDist = q.drawDistance || 1100;
@@ -465,7 +468,7 @@ export async function createBuildings(ctx, onProgress = () => {}) {
   onProgress(1);
 
   const unsubQ = ctx.quality.onChange?.((s) => {
-    lod0Dist = LOD0_DIST[s.name] ?? 200;
+    lod0Dist = LOD0_DIST[s.name] ?? 180;
     fineDist = FINE_DIST[s.name] ?? 72;
     nearCast = NEAR_CAST_DIST[s.name] ?? 0;
     tuneLod();
