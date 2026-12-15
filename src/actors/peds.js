@@ -2961,7 +2961,11 @@ export async function createPeds(ctx) {
     },
     nearby(pos, r = 30) {
       const out = [];
-      for (const p of active) if (Math.hypot(p.x - pos.x, p.z - pos.z) < r) out.push(p);
+      // [perf] box test first (hypot >= either leg: the same people pass), Math.hypot only near
+      for (const p of active) {
+        const ex = p.x - pos.x, ez = p.z - pos.z;
+        if (ex < r && ex > -r && ez < r && ez > -r && Math.hypot(ex, ez) < r) out.push(p);
+      }
       return out;
     },
     spawnNamed,

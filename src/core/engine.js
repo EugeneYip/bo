@@ -6,6 +6,7 @@ import { installViewCull } from './perf/viewcull.js';
 import { installBatchedGridCull } from './perf/batchcull.js';
 import { installAOTransparencyPass } from './perf/aotransp.js';
 import { installSlimShadowMaps } from './perf/slimshadow.js';
+import { FrameRing } from './perf/framering.js';
 
 // Engine: owns the renderer, scene, main camera and the frame loop.
 //
@@ -102,6 +103,8 @@ export class Engine {
     this.errors = new Map();
     // optional per-system timing (tools/perf_play.mjs, ?perfhud): name.phase -> ms this frame
     this.profile = null;
+    // per-frame phase ring (perf/framering.js): ?perfring or enableRing() (tools/perf_freeze.mjs)
+    this.ring = null;
     this.basePixelRatio = 1;
     this.dynamicScale = 1; // dynamic resolution factor (perf/adaptive.js), multiplies the base ratio
 
@@ -116,6 +119,13 @@ export class Engine {
     addEventListener('pageshow', resync);
     addEventListener('focus', resync);
     this.resize();
+    if (new URLSearchParams(location.search).has('perfring')) this.enableRing();
+  }
+
+  /** Per-frame phase timings for freeze hunting (perf/framering.js); turns on engine.profile. */
+  enableRing() {
+    if (!this.ring) this.ring = new FrameRing(this);
+    return this.ring;
   }
 
   /** Base pixel ratio (quality tier x user render scale). The dynamic-resolution factor multiplies it. */
@@ -168,6 +178,7 @@ export class Engine {
     this._resync = true;
     const loop = (ts) => {
       if (!this.running) return;
+      const cb = this.ring ? performance.now() : 0;
       requestAnimationFrame(loop);
       // rAF's timestamp is the vsync-aligned frame start: far less jitter than performance.now()
       const now = typeof ts === 'number' && ts > 0 ? ts : performance.now();
@@ -193,6 +204,7 @@ export class Engine {
       const k = Math.round(dt / this.fixedDt);
       if (k >= 1 && k <= 4 && Math.abs(dt - k * this.fixedDt) < 0.001) dt = k * this.fixedDt;
       this.tick(dt * this.timeScale);
+      if (this.ring) this.ring.record(now, cb);
     };
     requestAnimationFrame(loop);
   }

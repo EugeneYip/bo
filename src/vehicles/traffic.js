@@ -772,7 +772,9 @@ export function createTraffic(ctx, vs) {
       }
     }
     // obstacles in the corridor ahead (player, pedestrians, wrecks, cross traffic)
-    car.blockers.clear();
+    // perf s9: clearing an empty set is a no-op, but Set.clear always makes a new table (in the old
+    // generation for a long-lived car), once per car per step
+    if (car.blockers.size) car.blockers.clear();
     const look = Math.min(48, 8 + car.v * 2.4);
     const hw = spec.L > 7 ? 1.35 : 1.0;
     // [perf] corridor samples in a reused buffer (was a new growing array per car per step)

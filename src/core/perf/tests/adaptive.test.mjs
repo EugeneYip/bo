@@ -118,6 +118,28 @@ console.log('CPU-bound load (main thread is the bottleneck)');
   check(post.ao === true, 'keeps ambient occlusion (a GPU pass would not help)');
 }
 
+console.log('Vsync-quantized frames (every other frame misses the 60 Hz vsync)');
+{
+  // a 15-19 ms main-thread tick makes 16.7 / 33.3 ms frames: mean-to-mean the main thread looks
+  // idle (CPU 17 ms vs frames 25 ms), but it alone misses the vsync, so a smaller framebuffer
+  // cannot help and each step would only cost a render-target reallocation stall
+  const { eng, run } = setup();
+  for (let k = 0; k < 40; k++) {
+    run(0.5, 16.67, 15);
+    run(0.5, 33.33, 19);
+  }
+  check(eng.dynamicScale === 1, 'CPU-bound at the vsync edge: no resolution change', `scale ${eng.dynamicScale}`);
+}
+{
+  // same frame pattern but the main thread finishes in 8 ms: the GPU is what misses the vsync
+  const { eng, run } = setup();
+  for (let k = 0; k < 20; k++) {
+    run(0.5, 16.67, 8);
+    run(0.5, 33.33, 8);
+  }
+  check(eng.dynamicScale < 1, 'GPU-bound at the vsync edge: steps the resolution down', `scale ${eng.dynamicScale}`);
+}
+
 const neverTouches = (label, opts, mutate) => {
   const s = setup(opts);
   mutate?.(s);
