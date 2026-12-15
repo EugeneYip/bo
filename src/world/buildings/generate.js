@@ -1446,7 +1446,9 @@ function emitRowhouse(p, E) {
   if (shopOn) {
     const sfi = 0;
     floors[sfi] = { ...floors[sfi], row: null };
-    spec.custom.push({ fi: 0, xa: 0.1, xb: W - 0.1, top: floors[0].y1 - 0.05, fn: (E2, F2, xa, xb, y0, yt) => storefront(E2, p, F2, xa, xb, y0, yt, { trim: mat(L.PAINT, ((c) => (c === PAINT.cream ? T(0.3, 0.19, 0.11) : c))(rng.pick([PAINT.black, PAINT.green, PAINT.navy, PAINT.oxblood, PAINT.cream])), { grime: 0.2 }), wall: p.wall, sign: signIdx, awning: p.shop.awning, blade: p.shop.blade, frame: FRAME.black, doorAt: doorBay === 0 ? 'left' : 'right' }) });
+    // (the cream pick is a softer oatmeal: a white front read as a box bolted onto the house, a dark
+    // stained one as a door slab at night; this one still reads as a lit shop after dark)
+    spec.custom.push({ fi: 0, xa: 0.1, xb: W - 0.1, top: floors[0].y1 - 0.05, fn: (E2, F2, xa, xb, y0, yt) => storefront(E2, p, F2, xa, xb, y0, yt, { trim: mat(L.PAINT, ((c) => (c === PAINT.cream ? T(0.72, 0.62, 0.44) : c))(rng.pick([PAINT.black, PAINT.green, PAINT.navy, PAINT.oxblood, PAINT.cream])), { grime: 0.2 }), wall: p.wall, sign: signIdx, awning: p.shop.awning, blade: p.shop.blade, frame: FRAME.black, doorAt: doorBay === 0 ? 'left' : 'right' }) });
   }
   if (lod0) {
     facadeGrid(E, p, F, spec);
@@ -2341,7 +2343,8 @@ function emitBlock(p, E) {
   const signIdx = p.shop ? pickSign(E, p) : -1;
   // most shopfronts are painted joinery in a deep color (a pale stone surround read as a blank
   // white box bolted onto the building); some keep the building's stone base
-  const paintedFront = (k) => mat(L.PAINT, [PAINT.black, PAINT.green, PAINT.oxblood, PAINT.navy, PAINT.brown, T(0.16, 0.17, 0.17)][Math.floor(hash2(p.index, k, 71) * 6)], { grime: 0.25 });
+  // (cream rather than brown in the mix: a brown-painted front around dark glass read as a door slab)
+  const paintedFront = (k) => mat(L.PAINT, [PAINT.black, PAINT.green, PAINT.oxblood, PAINT.navy, PAINT.cream, T(0.16, 0.17, 0.17)][Math.floor(hash2(p.index, k, 71) * 6)], { grime: 0.25 });
   const shopTrim = p.style === 'tenement' ? mat(L.PAINT, rng.pick([PAINT.black, PAINT.green, PAINT.oxblood, PAINT.navy, PAINT.cream, PAINT.brown]), { grime: 0.25 }) : hash2(p.index, 9, 71) < 0.65 ? paintedFront(1) : p.base;
   const spec = {
     W,

@@ -480,7 +480,13 @@ vec3 wallPalette(float t) {
 // room (a pale wall behind bright daytime glass read as a flat milky panel)
 vec3 cafeWall(vec2 sd) {
   float g = wh(sd + 29.0);
-  return g < 0.3 ? vec3(0.22, 0.13, 0.07) : g < 0.55 ? vec3(0.1, 0.19, 0.13) : g < 0.75 ? vec3(0.4, 0.16, 0.09) : g < 0.9 ? vec3(0.11, 0.13, 0.22) : vec3(0.7, 0.64, 0.52);
+  return g < 0.3 ? vec3(0.27, 0.16, 0.09) : g < 0.55 ? vec3(0.13, 0.23, 0.16) : g < 0.75 ? vec3(0.46, 0.2, 0.11) : g < 0.9 ? vec3(0.14, 0.16, 0.27) : vec3(0.72, 0.66, 0.54);
+}
+// bakeries are warm mid-toned rooms (sand, tile, sage, terracotta, the odd dark wood one): light
+// enough to glow as a lit room after dark, not so pale that daytime glass reads as a milky panel
+vec3 bakeryWall(vec2 sd) {
+  float g = wh(sd + 31.0);
+  return g < 0.36 ? vec3(0.52, 0.42, 0.29) : g < 0.58 ? vec3(0.58, 0.56, 0.5) : g < 0.74 ? vec3(0.34, 0.41, 0.31) : g < 0.88 ? vec3(0.5, 0.27, 0.16) : vec3(0.27, 0.16, 0.09);
 }
 vec3 antiqueWall(vec2 sd) {
   float g = wh(sd + 23.0);
@@ -966,7 +972,7 @@ const WINDOW_FRAG_MAIN = /* glsl */ `
   if (office) lampC = q2 < 0.7 ? vec3(0.85, 0.93, 1.0) : vec3(1.0, 0.93, 0.82);
   if (shop) lampC = (sv > 3.5 && sv < 5.5) || sv > 9.5 ? vec3(0.95, 0.97, 1.0) : (sv == 1.0 || sv == 3.0 || sv == 8.0 ? vec3(1.0, 0.76, 0.5) : vec3(1.0, 0.88, 0.72));
   float lampI = lit ? (office ? 0.95 : (shop ? 1.1 : (resto ? 1.0 : (hall ? 1.0 : 0.9)))) * (0.7 + 0.45 * q3) : 0.0;
-  if (shop) lampI *= mix(0.7, 1.0, uNight); // shop lighting reads modest against daylight
+  if (shop) lampI *= mix(0.7, 1.35, uNight); // modest against daylight, a glowing room after dark
   if (shop && sv > 8.5 && sv < 9.5) lampI = 0.0; // empty unit, lights off
   if (shop && sv > 9.5) lampI = max(lampI, 0.6); // opticians keep the shop brightly lit
   if (bldJewel > 0.5) { lampI = max(lampI, 0.55); lampC = vec3(1.0, 0.9, 0.76); }
@@ -978,7 +984,7 @@ const WINDOW_FRAG_MAIN = /* glsl */ `
   if (office) wallC = vec3(0.78, 0.78, 0.76);
   // opticians are white boxes, galleries white or a painted feature wall; pharmacies and grocers a
   // duller grey-green behind the fixtures
-  if (shop) wallC = bldJewel > 0.5 ? vec3(0.2, 0.12, 0.07) : bldAntq > 0.5 ? antiqueWall(sd) : sv == 4.0 ? galleryWall(sd) * 1.1 : sv == 10.0 ? vec3(0.82, 0.82, 0.8)  : sv == 5.0 || sv > 10.5 ? vec3(0.62, 0.65, 0.62) : sv == 1.0 || sv == 3.0 ? cafeWall(sd) : wallPalette(fract(seed * 0.37)) * 0.75 + 0.05;
+  if (shop) wallC = bldJewel > 0.5 ? vec3(0.2, 0.12, 0.07) : bldAntq > 0.5 ? antiqueWall(sd) : sv == 4.0 ? galleryWall(sd) * 1.1 : sv == 10.0 ? vec3(0.82, 0.82, 0.8)  : sv == 5.0 || sv > 10.5 ? vec3(0.62, 0.65, 0.62) : sv == 3.0 ? bakeryWall(sd) : sv == 1.0 ? cafeWall(sd) : wallPalette(fract(seed * 0.37)) * 0.75 + 0.05;
   if (hall) wallC = q0 < 0.5 ? vec3(0.56, 0.5, 0.43) : vec3(0.36, 0.33, 0.3);
   vec3 col;
   float isCeil = 0.0;
@@ -1342,7 +1348,8 @@ const WINDOW_FRAG_MAIN = /* glsl */ `
     // the downlights are aimed down: pools on the floor and scallops down the walls, with the tops of
     // the walls and the ceiling left in shade (an evenly lit box read as a flat pale panel behind glass)
     float cone = smoothstep(0.35, 0.85, fl.y / max(length(fl), 1e-3));
-    lampL = lampC * lampI * (0.2 + 1.25 * cone / (1.0 + 0.9 * dot(fl, fl)));
+    // (after dark the whole room glows from the street: more fill, so the walls and stock read too)
+    lampL = lampC * lampI * (0.2 + 0.35 * uNight + 1.25 * cone / (1.0 + 0.9 * dot(fl, fl)));
   }
   vec3 room = col * (dayL * (isCeil > 0.5 ? 0.55 : 1.0) + lampL + vec3(0.004, 0.005, 0.008));
   // ceiling fixtures
