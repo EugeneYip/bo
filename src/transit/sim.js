@@ -182,7 +182,10 @@ export function createSim(ctx, layouts, opts = {}) {
     const f = routePt(t, t.s, _a);
     let best = Infinity;
     const test = (ox, oy, oz, r) => {
-      if (Math.hypot(ox - f.x, oz - f.z) > look + 8) return;
+      // [perf] box test first (hypot >= either leg, so the same cars pass): most of the city's cars
+      // are far off, and Math.hypot was 1.7 MB/s of garbage here while driving
+      const ex = ox - f.x, ez = oz - f.z, lim = look + 8;
+      if (ex > lim || ex < -lim || ez > lim || ez < -lim || Math.hypot(ex, ez) > lim) return;
       const p = project(L.pts, L.c, ox, oz);
       const ahead = (p.s - t.s) * d;
       if (ahead < -1 || ahead > look) return;

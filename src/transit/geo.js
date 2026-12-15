@@ -221,6 +221,20 @@ export class Geo {
     for (const k of this.extra) app(this.x[k], o.x[k] || new Array((o.p.length / 3) * 4).fill(0));
     for (const i of o.idx) this.idx.push(i + off);
   }
+  /**
+   * perf s9: empty the vertex lists once the geometry is built (the meshes hold Float32 copies). The
+   * line batches stay reachable through the builders' closures after load, and their number lists were
+   * the largest item of the live JS heap (~60 MB, 2.8 M boxed numbers), which the full collections of
+   * play mark and compact. Only for a Geo that is built for the last time.
+   */
+  release() {
+    this.p = [];
+    this.n = [];
+    this.uv = [];
+    this.c = [];
+    this.idx = [];
+    for (const k of this.extra) this.x[k] = [];
+  }
   build() {
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.Float32BufferAttribute(this.p, 3));

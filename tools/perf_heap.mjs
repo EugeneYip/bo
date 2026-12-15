@@ -5,6 +5,15 @@
 // sampling (churn, collected objects included) does not.
 //
 //   node tools/perf_heap.mjs [--out .shots/heap] [--quality high] [--tour 1] [--extra k=v&k2=v2]
+//                            [--url http://127.0.0.1:5871/] [--classes] [--geo]
+//
+// --url: profile an already-served build (a dist with source maps) instead of starting the dev server;
+// frames are named through the served .map files. --classes: also a heap snapshot after the GC,
+// summarised by class (constructor name for objects, node type otherwise: shallow sizes, MB and counts,
+// array buffer backing stores included); the snapshot is streamed and never written to disk. --geo:
+// the CPU copies of geometry still held (every vertex / index / instance array reachable from the
+// scene, counted once per ArrayBuffer) by top-level group and by mesh name, the attributes already
+// released, and ctx.perf.geoRelease (perf/georelease.js).
 //
 // Runs the vite dev server (readable function names and paths; no HMR, so edits made while it runs
 // do not reload the page). Takes a headless-browser slot.
@@ -30,9 +39,28 @@ const T0 = Date.now();
 const log = (...a) => console.log(`[heap ${((Date.now() - T0) / 1000).toFixed(0).padStart(4)}s]`, ...a);
 const sleep = (s) => new Promise((r) => setTimeout(r, s * 1000));
 
-const server = await createServer({ root, logLevel: 'error', server: { port: 5900 + Math.floor(Math.random() * 90), strictPort: false, host: '127.0.0.1', hmr: false, watch: null } });
-await server.listen();
-const base = server.resolvedUrls.local[0];
+const server = args.url ? null : await createServer({ root, logLevel: 'error', server: { port: 5900 + Math.floor(Math.random() * 90), strictPort: false, host: '127.0.0.1', hmr: false, watch: null } });
+if (server) await server.listen();
+const base = args.url ? args.url.replace(/\/?$/, '/') : server.resolvedUrls.local[0];
+// --url: minified frames named through the served source maps
+const { SourceMapConsumer } = require('source-map-js');
+const maps = new Map();
+async function mapFrame(cf) {
+  if (!args.url || !cf.url || !cf.url.startsWith('http')) return null;
+  if (!maps.has(cf.url)) {
+    maps.set(cf.url, null);
+    try {
+      const r = await fetch(cf.url + '.map');
+      if (r.ok) maps.set(cf.url, new SourceMapConsumer(await r.json()));
+    } catch {
+      /* no map */
+    }
+  }
+  const c = maps.get(cf.url);
+  const o = c && c.originalPositionFor({ line: cf.lineNumber + 1, column: Math.max(0, cf.columnNumber) });
+  if (!o || !o.source) return null;
+  return { fn: cf.functionName && cf.functionName.length > 2 ? cf.functionName : o.name || cf.functionName || '(anon)', u: '/' + o.source.replace(/^.*?(node_modules\/|src\/)/, '$1'), line: o.line };
+}
 const release = await acquireBrowserSlot({ label: `heap ${path.basename(out)}` });
 const browser = await chromium.launch({
   args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist', '--disable-gpu-sandbox', '--enable-precise-memory-info', '--js-flags=--expose-gc'],
@@ -71,10 +99,11 @@ try {
   const isApp = (u) => /\/src\//.test(u);
   const self = new Map(), app = new Map(), file = new Map();
   let total = 0;
-  const walk = (n, appKey) => {
+  const walk = async (n, appKey) => {
     const cf = n.callFrame;
-    const u = rel(cf.url);
-    const k = `${cf.functionName || '(anon)'} ${u}:${cf.lineNumber + 1}`;
+    const m = await mapFrame(cf);
+    const u = m ? m.u : rel(cf.url);
+    const k = m ? `${m.fn} ${m.u}:${m.line}` : `${cf.functionName || '(anon)'} ${u}:${cf.lineNumber + 1}`;
     const ak = isApp(u) ? k : appKey;
     const sz = n.selfSize || 0;
     if (sz) {
@@ -85,32 +114,238 @@ try {
       const f = ak ? ak.split(' ')[1].replace(/:\d+$/, '') : '(lib)';
       file.set(f, (file.get(f) || 0) + sz);
     }
-    for (const c of n.children || []) walk(c, ak);
+    for (const c of n.children || []) await walk(c, ak);
   };
-  walk(profile.head, null);
+  await walk(profile.head, null);
   const mb = (v) => Math.round((v / 1048576) * 10) / 10;
   const top = (m, n) => [...m.entries()].sort((a, b) => b[1] - a[1]).slice(0, n).map(([k, v]) => [k, mb(v)]);
   report = {
-    heapMB: { used: mb(usage.usedSize), total: mb(usage.totalSize), perfUsed: mb(mem.used || 0) },
+    heapMB: { used: mb(usage.usedSize), total: mb(usage.totalSize), perfUsed: mb(mem.used || 0), embedderUsed: mb(usage.embedderHeapUsedSize || 0), backingStorage: mb(usage.backingStorageSize || 0) },
+    classes: null,
     sampledLiveMB: mb(total),
     byFile: top(file, 30),
     byGameFunction: top(app, 40),
     bySelf: top(self, 30),
     errors,
   };
+  if (args.geo) report.geo = await page.evaluate(geoCensus).catch((e) => ({ error: String(e).slice(0, 300) }));
+  writeReport();
+  if (args.classes) {
+    // after the owners are on disk: the snapshot can double the renderer's memory
+    // and only with room to spare on the shared machine (a renderer killed mid-snapshot hangs the call)
+    const availMB = +(/MemAvailable:\s+(\d+)/.exec(fs.readFileSync('/proc/meminfo', 'utf8')) || [0, 0])[1] / 1024;
+    if (availMB < 6000) log(`no class snapshot: ${availMB.toFixed(0)} MB available (< 6000)`);
+    else {
+      log(`heap snapshot by class (${availMB.toFixed(0)} MB available)`);
+      const timeout = new Promise((r) => setTimeout(() => r({ nodes: 0, totalMB: 0, top: [['(snapshot did not finish in 300 s)', 0, 0]] }), 300000));
+      report.classes = await Promise.race([classSummary(cdp), timeout]);
+      writeReport();
+    }
+  }
 } finally {
   await browser.close();
   release();
-  await server.close();
+  if (server) await server.close();
 }
+process.exit(0);
+
+function writeReport() {
 fs.writeFileSync(path.join(out, 'heap_report.json'), JSON.stringify(report, null, 1));
-const L = [`JS heap after GC: ${report.heapMB.used} MB used (${report.heapMB.total} MB total); sampled live ${report.sampledLiveMB} MB`, 'by game file (MB):'];
+const L = [`JS heap after GC: ${report.heapMB.used} MB used (${report.heapMB.total} MB total); embedder (Blink) heap ${report.heapMB.embedderUsed} MB; array buffer backing stores ${report.heapMB.backingStorage} MB; sampled live ${report.sampledLiveMB} MB`, 'by game file (MB):'];
 for (const [k, v] of report.byFile) L.push(`  ${String(v).padStart(7)}  ${k}`);
 L.push('by innermost game function (MB):');
 for (const [k, v] of report.byGameFunction) L.push(`  ${String(v).padStart(7)}  ${k}`);
 L.push('by allocating function (MB):');
 for (const [k, v] of report.bySelf) L.push(`  ${String(v).padStart(7)}  ${k}`);
+if (report.classes) {
+  L.push(`by class (heap snapshot, shallow sizes; ${report.classes.nodes} nodes, ${report.classes.totalMB} MB):`);
+  for (const [k, v, n] of report.classes.top) L.push(`  ${String(v).padStart(7)}  ${String(n).padStart(8)}  ${k}`);
+}
+const G = report.geo;
+if (G && G.error) L.push(`geometry census failed: ${G.error}`);
+else if (G) {
+  L.push(`geometry CPU copies reachable from the scene: ${G.totalMB} MB in ${G.buffers} array buffers; attributes released ${G.released}; perf/georelease.js ${JSON.stringify(G.release)}`);
+  L.push('  by top-level group (MB, buffers, objects):');
+  for (const [k, v, n, o] of G.byTop) L.push(`  ${String(v).padStart(7)}  ${String(n).padStart(6)}  ${String(o).padStart(6)}  ${k}`);
+  L.push('  by mesh name (MB, buffers, objects):');
+  for (const [k, v, n, o] of G.byName) L.push(`  ${String(v).padStart(7)}  ${String(n).padStart(6)}  ${String(o).padStart(6)}  ${k}`);
+}
 if (report.errors.length) L.push(`page errors: ${report.errors.length}`, ...report.errors.slice(0, 5));
 fs.writeFileSync(path.join(out, 'heap_summary.txt'), L.join('\n') + '\n');
 console.log(L.join('\n'));
-process.exit(0);
+}
+
+/** In the page: CPU geometry arrays still held, by top-level group and by mesh name (digits folded). */
+function geoCensus() {
+  const sc = window.__game.ctx.engine.scene;
+  const seen = new Set(), byTop = new Map(), byName = new Map();
+  let total = 0, buffers = 0, released = 0;
+  const add = (m, k, b, o) => {
+    let e = m.get(k);
+    if (!e) m.set(k, (e = { b: 0, n: 0, o: new Set() }));
+    e.b += b;
+    e.n++;
+    e.o.add(o);
+  };
+  sc.traverse((o) => {
+    const g = o.geometry;
+    if (!g || !g.attributes) return;
+    let top = o;
+    while (top.parent && top.parent !== sc) top = top.parent;
+    let name = o.name;
+    if (!name) {
+      let p = o.parent;
+      while (p && !p.name) p = p.parent;
+      name = `${p ? p.name : ''}/(${o.type})`;
+    }
+    name = name.replace(/\d+/g, '#').slice(0, 64);
+    const list = [...Object.values(g.attributes), g.index, o.instanceMatrix, o.instanceColor];
+    for (const v of Object.values(g.morphAttributes || {})) list.push(...v);
+    for (const a of list) {
+      if (!a) continue;
+      const arr = a.isInterleavedBufferAttribute ? a.data.array : a.array;
+      if (!arr) {
+        released++;
+        continue;
+      }
+      if (!arr.buffer || seen.has(arr.buffer)) continue;
+      seen.add(arr.buffer);
+      const b = arr.buffer.byteLength;
+      total += b;
+      buffers++;
+      add(byTop, top.name || top.type, b, o);
+      add(byName, name, b, o);
+    }
+  });
+  const mb = (v) => Math.round((v / 1048576) * 10) / 10;
+  const list = (m, n) => [...m].sort((a, b) => b[1].b - a[1].b).slice(0, n).map(([k, e]) => [k, mb(e.b), e.n, e.o.size]);
+  return { totalMB: mb(total), buffers, released, release: window.__game.ctx.perf?.geoRelease || null, byTop: list(byTop, 30), byName: list(byName, 50) };
+}
+
+/** Streams a heap snapshot and sums shallow sizes by class: { nodes, totalMB, top: [[class, MB, count]] }. */
+async function classSummary(cdp) {
+  let buf = '', phase = 'head', meta = null, F = 0, fi = 0, cur = 0, inNum = false;
+  let typeIdx = 0, nameIdx = 1, sizeIdx = 3;
+  let types = new Int32Array(1 << 20), names = new Int32Array(1 << 20), sizes = new Float64Array(1 << 20), n = 0;
+  const strings = new Map(); // string index -> value, only for the names asked for
+  let want = null, si = 0, strStart = -1, esc = false;
+  const grow = () => {
+    const t = new Int32Array(types.length * 2); t.set(types); types = t;
+    const a = new Int32Array(names.length * 2); a.set(names); names = a;
+    const z = new Float64Array(sizes.length * 2); z.set(sizes); sizes = z;
+  };
+  const feed = (chunk) => {
+    buf += chunk;
+    for (;;) {
+      if (phase === 'head') {
+        const k = buf.indexOf('"nodes":[');
+        if (k < 0) return;
+        const head = buf.slice(0, k).replace(/,\s*$/, '') + '}';
+        meta = JSON.parse(head).snapshot.meta;
+        F = meta.node_fields.length;
+        typeIdx = meta.node_fields.indexOf('type');
+        nameIdx = meta.node_fields.indexOf('name');
+        sizeIdx = meta.node_fields.indexOf('self_size');
+        buf = buf.slice(k + 9);
+        phase = 'nodes';
+      } else if (phase === 'nodes') {
+        let i = 0;
+        for (; i < buf.length; i++) {
+          const c = buf.charCodeAt(i);
+          if (c >= 48 && c <= 57) {
+            cur = cur * 10 + (c - 48);
+            inNum = true;
+          } else if (inNum) {
+            if (fi === 0 && n >= types.length) grow();
+            if (fi === typeIdx) types[n] = cur;
+            else if (fi === nameIdx) names[n] = cur;
+            else if (fi === sizeIdx) sizes[n] = cur;
+            cur = 0;
+            inNum = false;
+            if (++fi === F) {
+              fi = 0;
+              n++;
+            }
+            if (c === 93) break; // ]
+          } else if (c === 93) break;
+        }
+        if (i < buf.length) {
+          buf = buf.slice(i + 1);
+          phase = 'skip';
+          // names wanted: objects, natives and hidden/system nodes by name; the rest by type
+          const T = meta.node_types[0];
+          want = new Set();
+          for (let j = 0; j < n; j++) {
+            const t = T[types[j]];
+            if (t === 'object' || t === 'native' || t === 'hidden' || t === 'array' || t === 'synthetic') want.add(names[j]);
+          }
+        } else {
+          buf = '';
+          return;
+        }
+      } else if (phase === 'skip') {
+        const k = buf.indexOf('"strings":[');
+        if (k < 0) {
+          buf = buf.slice(Math.max(0, buf.length - 16));
+          return;
+        }
+        buf = buf.slice(k + 11);
+        phase = 'strings';
+      } else if (phase === 'strings') {
+        let i = 0;
+        for (; i < buf.length; i++) {
+          const c = buf.charCodeAt(i);
+          if (strStart < 0) {
+            if (c === 34) {
+              strStart = i;
+              esc = false;
+            } else if (c === 93) {
+              phase = 'done';
+              break;
+            }
+          } else if (esc) esc = false;
+          else if (c === 92) esc = true;
+          else if (c === 34) {
+            if (want.has(si)) {
+              try {
+                strings.set(si, JSON.parse(buf.slice(strStart, i + 1)).slice(0, 80));
+              } catch {
+                strings.set(si, '?');
+              }
+            }
+            si++;
+            strStart = -1;
+          }
+        }
+        if (phase === 'done') return;
+        if (strStart >= 0) {
+          buf = buf.slice(strStart); // rescanned from its opening quote with the next chunk
+          strStart = -1;
+          esc = false;
+        } else buf = '';
+        return;
+      } else return;
+    }
+  };
+  const onChunk = (e) => feed(e.chunk);
+  cdp.on('HeapProfiler.addHeapSnapshotChunk', onChunk);
+  await cdp.send('HeapProfiler.takeHeapSnapshot', { reportProgress: false, captureNumericValue: false });
+  cdp.off('HeapProfiler.addHeapSnapshotChunk', onChunk);
+  const T = meta.node_types[0];
+  const agg = new Map();
+  let total = 0;
+  for (let j = 0; j < n; j++) {
+    const t = T[types[j]];
+    let k;
+    if (t === 'object' || t === 'native' || t === 'hidden' || t === 'synthetic') k = `${strings.get(names[j]) ?? '?'}${t === 'object' ? '' : ` (${t})`}`;
+    else if (t === 'array') k = `(array) ${strings.get(names[j]) ?? ''}`;
+    else k = `(${t})`;
+    const e = agg.get(k) || [0, 0];
+    e[0] += sizes[j];
+    e[1]++;
+    agg.set(k, e);
+    total += sizes[j];
+  }
+  const mb = (v) => Math.round((v / 1048576) * 10) / 10;
+  return { nodes: n, totalMB: mb(total), top: [...agg].sort((a, b) => b[1][0] - a[1][0]).slice(0, 45).map(([k, [b, c]]) => [k, mb(b), c]) };
+}

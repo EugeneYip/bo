@@ -207,6 +207,7 @@ export function createTransit(ctx) {
     mk(B.glass, M.glass, 'glass', false);
     mk(B.deck, deckMat, 'deck', false);
     mk(B.tactile, tactMat, 'tactile', false);
+    for (const k in B) B[k].release(); // perf s9: built for good; the builders' closures keep B reachable
     if (ctx.physics) {
       // thin furniture (poles, posts, railings, shelter screens, panels) joins GROUP.PROP like the
       // world's fixed street props: still solid to cars, player and peds, but camera / occlusion rays

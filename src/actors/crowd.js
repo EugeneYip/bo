@@ -7,6 +7,7 @@ import * as THREE from 'three';
 import { ROW, ROW_W, createCrowdMaterials } from './humanmat.js';
 import { canonicalRig } from './headgen.js';
 import { B } from './skeleton.js';
+import { setUpdateRange } from '../core/perf/ranges.js'; // perf s9
 
 export function createCrowdRenderer(scene, lib, maxRows, opts = {}) {
   const data = new Float32Array(ROW_W * 4 * maxRows);
@@ -211,8 +212,7 @@ export function createCrowdRenderer(scene, lib, maxRows, opts = {}) {
           m.proxy.visible = m.n > 0;
         }
         if (m.n > 0) {
-          m.attr.clearUpdateRanges();
-          m.attr.addUpdateRange(0, m.n);
+          setUpdateRange(m.attr, 0, m.n); // perf s9: a kept range object, not a new one per frame
           m.attr.needsUpdate = true;
           tris += m.tris * m.n;
           calls++;
@@ -226,15 +226,16 @@ export function createCrowdRenderer(scene, lib, maxRows, opts = {}) {
       blobs.count = nb;
       if (nb) {
         blobs.instanceMatrix.needsUpdate = true;
-        blobA.clearUpdateRanges();
-        blobA.addUpdateRange(0, nb);
+        setUpdateRange(blobA, 0, nb); // perf s9
         blobA.needsUpdate = true;
       }
       if (rowsUsed > 0) {
         // upload only the rows in use
         tex.needsUpdate = true;
       }
-      this.stats = { tris, calls };
+      // perf s9: the same numbers in the same object (read only by peds' stats(), which copies them)
+      this.stats.tris = tris;
+      this.stats.calls = calls;
     },
     stats: { tris: 0, calls: 0 },
     dispose() {

@@ -64,7 +64,7 @@ const _bandBox = new THREE.Box3(), _bandSphere = new THREE.Sphere();
  * BatchedMesh: a single multi-draw for all of them, each chunk still frustum-culled on its own and
  * shown or hidden per instance by the range test (cull = { chunk, range }, or null: always drawn).
  * The chunk geometries are disposed. The batch keeps its arrays on the CPU: BatchedMesh reads its
- * index array every frame, so perf/georelease.js skips it.
+ * index array every frame, and perf/georelease.js never hooks batched meshes.
  */
 function bandBatch(list, name, cull) {
   let nv = 0, ni = 0;
