@@ -1,4 +1,4 @@
-import { offsetPolylineMiter, cumLengths, pointInPoly, polyArea, polyBounds, closestOnPolyline } from './geom.js';
+import { offsetPolylineMiter, cumLengths, pointInPoly, polyArea, polyBounds, closestOnPolyline, distToPolyEdge, insetLoops, segIntersect } from './geom.js';
 import { addPoly, addWall, addRows, edging, bleedStrip, wornLine, leafScatter, gravelSpill, CURB, BRICK_DISTRICTS } from './roadsMesh.js';
 import { TILE } from './roadsConst.js';
 import { APRON_KEY, LAWN_APRON_KEY, DOOR_APRON_KEY, PONDS } from './roadsRaster.js';
@@ -11,6 +11,12 @@ import { WORLD_BOUNDS, DISTRICTS } from './mapdata.js';
 // continuous lawn round the halls and Marsh Chapel's plaza (paved courts there read as a cobble field)
 const LAWN_STYLES = new Set(['triple_decker', 'georgian_hall', 'bu_brownstone']);
 const LAWN_DISTRICTS = new Set(DISTRICTS.filter((d) => LAWN_STYLES.has(d.style)).map((d) => d.id));
+// Paved blocks: the depth of the paved band along the street before the interior turns to lawn. Rowhouse
+// districts keep a narrow band (front areaways, stoops); elsewhere the band runs to the back of the
+// deepest lot, so only true courtyards (behind every building) turn green.
+const ROW_STYLES = new Set(['brownstone', 'federal_brick', 'tenement']);
+const STYLE_OF = new Map(DISTRICTS.map((d) => [d.id, d.style]));
+const ROW_BAND = 5.5;
 // ...with a modest slab apron at each BU house front, where the stoops come down to the walk
 const DOOR_APRON_STYLES = new Set(['bu_brownstone']);
 const DOOR_APRON_D = 1.7;
@@ -75,7 +81,7 @@ export function waterLoops(water) {
  * Build all ground geometry into the batcher.
  * raisedAt(x, z) -> true when the point lies inside a raised (curb height) block fill.
  */
-export function buildGround({ bat, blocks, parks, water, raisedAt, quality, ramps = [], decks = [] }) {
+export function buildGround({ bat, blocks, parks, water, raisedAt, quality, ramps = [], decks = [], sites = [] }) {
   const loops = waterLoops(water);
   const info = { loops, colliders: { base: null }, walls: [], pondBeds: [] };
 
@@ -102,8 +108,10 @@ export function buildGround({ bat, blocks, parks, water, raisedAt, quality, ramp
     const dx = Math.max(INNER.minX - x, 0, x - INNER.maxX), dz = Math.max(INNER.minZ - z, 0, z - INNER.maxZ);
     const d = Math.hypot(dx, dz);
     if (d <= 0) return -0.02;
-    const ramp = Math.min(1, d / 1400);
-    return -0.02 + ramp * ramp * (18 + 70 * fbm2(x / 900, z / 900, 4, 31)) + ramp * 10 * fbm2(x / 260, z / 260, 2, 37);
+    // rolling wooded hills (to ~150 m) rising within a kilometre of the flat edge, so the aerial views
+    // end in a broken skyline of hills rather than a level olive plain
+    const t = Math.min(1, d / 1100), ramp = t * t * (3 - 2 * t);
+    return -0.02 + ramp * (24 + 125 * fbm2(x / 1100, z / 1100, 4, 31)) + ramp * 12 * fbm2(x / 260, z / 260, 2, 37);
   };
   const tb = bat.get('terrain', ox0, oz0);
   // emit cells that are fully outside the flat rect; cells straddling it are snapped to its edge
@@ -415,7 +423,18 @@ export function buildGround({ bat, blocks, parks, water, raisedAt, quality, ramp
     // apron slabs keep the bucket tag 'yard:apron' (yard lawns 'grass:apron'): drawn as yard / grass, but
     // (as the old sett fill) neither collided nor raised in the raster (world.js / roadsRaster.js skip the tag)
     const key = mat === 'yard' ? APRON_KEY : mat === 'lawn' ? LAWN_APRON_KEY : mat;
-    addPoly(bat.get(key, c.x, c.z), blk.prop, blk.holes, CURB, mat === 'grass' || mat === 'lawn' ? (x, z) => [x / tile, z / tile] : edgeAlignedUv(blk.prop, tile));
+    // a paved block keeps its paving only in a band along the street; its interior, well behind the
+    // fronts, is lawn (rear gardens, courtyards), so from the air the block reads green between the
+    // roofs and not as a brick-red stain or an empty grey lot
+    const courts = (mat === 'brick' || mat === 'yard') && blk.kind === 'urban' && blk.lots?.length && !blk.holes?.length ? courtyards(blk, sites) : [];
+    addPoly(bat.get(key, c.x, c.z), blk.prop, courts.length ? courts : blk.holes, CURB, mat === 'grass' || mat === 'lawn' ? (x, z) => [x / tile, z / tile] : edgeAlignedUv(blk.prop, tile));
+    for (const court of courts) {
+      const gt = TILE.grass || 4;
+      addPoly(bat.get(LAWN_APRON_KEY, c.x, c.z), court, null, CURB, (x, z) => [x / gt, z / gt]);
+      // trodden soil where the paving gives way to the lawn
+      const ring = [...court, court[0]];
+      bleedStrip(bat, ring, ring.map(() => CURB), 1, 0.5, 0.42);
+    }
     if (mat === 'lawn' && blk.lots?.length) doorAprons(bat, blk);
     if (blk.kind === 'park' || blk.kind === 'garden') {
       // granite border where the walk meets the lawn, with worn soil just inside it
@@ -666,7 +685,32 @@ export function buildGround({ bat, blocks, parks, water, raisedAt, quality, ramp
   return info;
 }
 
-/** Drop the 1 m wall samples that lie on a straight stretch (keeps bends > ~1.5 deg and every 24 m). */
+/**
+ * Lawn interiors of a paved block: the parts of the block lying deeper than its paved band (ROW_BAND in
+ * the rowhouse districts, else the depth of its deepest lot + 3 m), each at least 300 m2. A piece that a
+ * landmark site or (outside the rowhouse districts) a lot reaches into stays paved.
+ */
+function courtyards(blk, sites) {
+  const row = ROW_STYLES.has(STYLE_OF.get(blk.district));
+  let D = ROW_BAND;
+  if (!row) {
+    let deep = 0;
+    for (const l of blk.lots) for (const p of l.poly) deep = Math.max(deep, distToPolyEdge(p.x, p.z, blk.prop));
+    D = Math.max(14, deep + 3);
+  }
+  return insetLoops(blk.prop, D, 1.5, 300).filter((q) => {
+    const bb = polyBounds(q);
+    const hits = (poly) => {
+      const pb = polyBounds(poly);
+      if (pb.maxX < bb.minX || pb.minX > bb.maxX || pb.maxZ < bb.minZ || pb.minZ > bb.maxZ) return false;
+      if (poly.some((p) => pointInPoly(p.x, p.z, q)) || q.some((p) => pointInPoly(p.x, p.z, poly))) return true;
+      for (let i = 0; i < poly.length; i++) for (let j = 0; j < q.length; j++) if (segIntersect(poly[i], poly[(i + 1) % poly.length], q[j], q[(j + 1) % q.length])) return true;
+      return false;
+    };
+    return !sites.some(hits) && (row || !blk.lots.some((l) => hits(l.poly)));
+  });
+}
+
 /**
  * Door aprons in a lawn block: sidewalk slabs across each house front, from the property line in to
  * DOOR_APRON_D, so the stoops and entrance steps come down onto paving and not onto the turf
@@ -723,6 +767,7 @@ function smoothSeams(b, v0) {
   }
 }
 
+/** Drop the 1 m wall samples that lie on a straight stretch (keeps bends > ~1.5 deg and every 24 m). */
 function straightRun(pts) {
   if (pts.length < 3) return pts.slice();
   const out = [pts[0]];

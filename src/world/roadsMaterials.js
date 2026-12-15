@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { loadPBR } from '../core/assets.js';
 import { TILE, DECAL, ARROW_W, ARROW_L } from './roadsConst.js';
+import { WORLD_BOUNDS } from './mapdata.js';
 
 export { TILE, DECAL };
 import { RNG, fbm2, valueNoise2 } from '../core/rng.js';
@@ -1497,6 +1498,11 @@ function injectGround(mat, opts) {
           vec2 sid = floor(vMapUv * 2.0);
           float hs = fract(sin(dot(sid, vec2(12.9898, 78.233))) * 43758.5453);
           float hs2 = fract(hs * 7.31), hs3 = fract(hs * 17.3);
+          // once a slab is down to a pixel or two (aerial views), its own tone, seams and stains give way
+          // to their average: drawn slab by slab they shimmer into a salt-and-pepper speckle
+          vec2 fsl = fwidth(vMapUv * 2.0);
+          float sFar = smoothstep(0.18, 0.55, max(fsl.x, fsl.y));
+          vec3 dc0 = diffuseColor.rgb;
           diffuseColor.rgb *= mix(0.82, 1.12, hs) * mix(vec3(1.05, 1.0, 0.94), vec3(0.95, 0.99, 1.05), hs2);
           vec2 lcs = fract(vMapUv * 2.0);
           if (hs3 < 0.08) diffuseColor.rgb *= vec3(0.8, 0.82, 0.85);
@@ -1528,8 +1534,9 @@ function injectGround(mat, opts) {
           float rs = texture2D(uWear, wq / 0.9 + vec2(0.13, 0.66)).b;
           diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.9, 0.8, 0.66), smoothstep(0.7, 0.86, rs) * step(0.78, fract(hs * 11.3)) * 0.7);
           diffuseColor.rgb *= mix(1.0, mix(0.9, 1.06, texture2D(uWear, wq / 0.37 + vec2(0.5, 0.1)).r), 1.0 - smoothstep(0.01, 0.05, length(fwidth(wq))));
+          diffuseColor.rgb = mix(diffuseColor.rgb, dc0 * 0.86, sFar);
           // frost-heaved slabs sit a degree or two out of level
-          wfbTilt = (vec2(fract(hs * 2.71), fract(hs * 6.13)) - 0.5) * 0.07;
+          wfbTilt = (vec2(fract(hs * 2.71), fract(hs * 6.13)) - 0.5) * 0.07 * (1.0 - sFar);
         }
         #endif
         {
@@ -1572,6 +1579,10 @@ function injectGround(mat, opts) {
               vec2 bid = vec2(floor(vMapUv.x * 8.0 - mod(course, 2.0) * 0.5), course);
               float bh = fract(sin(dot(bid, vec2(91.7, 37.3))) * 24634.6345);
               float cl = smoothstep(0.35, 0.65, texture2D(uWear, wp / 17.0 + vec2(0.83, 0.41)).r);
+              // a unit under a pixel takes the field's average: drawn unit by unit it speckles from afar
+              vec2 fbu = fwidth(vMapUv) * vec2(8.0, 16.0);
+              float uFar = smoothstep(0.3, 0.9, max(fbu.x, fbu.y));
+              vec3 dcB = diffuseColor.rgb;
               diffuseColor.rgb *= mix(vec3(0.88, 0.9, 0.96), vec3(1.1, 1.02, 0.94), fract(bh * 13.7)) * mix(0.84, 1.1, fract(bh * 5.31));
               // flashed (kiln-darkened, purple-brown) and pale salmon units mixed through the field
               float bk = fract(bh * 29.3);
@@ -1590,6 +1601,8 @@ function injectGround(mat, opts) {
               vec2 bl = vec2(fract(vMapUv.x * 8.0 - mod(course, 2.0) * 0.5), fract(vMapUv.y * 16.0));
               float ed = min(min(bl.x, 1.0 - bl.x) * 2.0, min(bl.y, 1.0 - bl.y));
               diffuseColor.rgb *= mix(0.78, 1.0, smoothstep(0.02, 0.12, ed));
+              diffuseColor.rgb = mix(diffuseColor.rgb, dcB * vec3(0.9, 0.87, 0.86), uFar);
+              wfbTilt *= 1.0 - uFar;
             }
             #endif
           #endif
@@ -1606,6 +1619,22 @@ function injectGround(mat, opts) {
             // large drifts (60-200 m): lusher low ground vs thinner, paler turf, so a lawn never reads as one tile
             diffuseColor.rgb *= mix(vec3(0.84, 0.96, 0.9), vec3(1.1, 1.06, 0.92), smoothstep(0.25, 0.75, texture2D(uWear, mat2(0.6, 0.8, -0.8, 0.6) * wp / 113.0 + vec2(0.1, 0.4)).r));
             diffuseColor.rgb *= mix(1.0, 0.84, smoothstep(0.6, 0.82, w2.b * 0.6 + w4.r * 0.5));
+            {
+              // past the city's edge the country opens into woods and fields (100 m - 1 km patches, the
+              // woods thicker on the high ground), so the land out to the horizon is never one olive plane
+              vec2 ob = max(vec2(${WORLD_BOUNDS.minX.toFixed(1)}, ${WORLD_BOUNDS.minZ.toFixed(1)}) - wp, wp - vec2(${WORLD_BOUNDS.maxX.toFixed(1)}, ${WORLD_BOUNDS.maxZ.toFixed(1)}));
+              float landK = smoothstep(120.0, 600.0, max(ob.x, ob.y));
+              if (landK > 0.0) {
+                vec2 lr = mat2(0.6, -0.8, 0.8, 0.6) * wp;
+                float wn = texture2D(uWear, lr / 1300.0 + vec2(0.27, 0.61)).r * 0.55 + texture2D(uWear, wp / 430.0 + vec2(0.71, 0.13)).b * 0.35 + texture2D(uWear, lr / 97.0 + vec2(0.4, 0.8)).r * 0.18;
+                float woods = smoothstep(0.5, 0.56, wn + smoothstep(10.0, 100.0, vWPos.y) * 0.22);
+                vec3 wc = vec3(0.46, 0.6, 0.5) * mix(0.75, 1.12, texture2D(uWear, wp / 31.0 + vec2(0.2, 0.3)).b);
+                float fk = smoothstep(0.55, 0.61, texture2D(uWear, lr / 520.0 + vec2(0.55, 0.35)).g);
+                vec3 field = mix(vec3(1.16, 1.06, 0.74), vec3(0.94, 1.07, 0.86), smoothstep(0.4, 0.6, texture2D(uWear, wp / 260.0 + vec2(0.1, 0.9)).r));
+                vec3 land = mix(mix(vec3(1.0), field, fk), wc, woods);
+                diffuseColor.rgb *= mix(vec3(1.0), land, landK);
+              }
+            }
             // thin, trampled turf with bare soil showing (2-8 m blotches): rotated, non-repeating
             // coordinates and a 40-130 m gate, so the blotches never line up on the tile grid
             vec2 wr = mat2(0.8, -0.6, 0.6, 0.8) * wp;

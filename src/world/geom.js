@@ -341,3 +341,104 @@ export function normAngle(a) {
   while (a >= Math.PI * 2) a -= Math.PI * 2;
   return a;
 }
+
+/**
+ * The part of `poly` lying at least d inside its outline, as simple loops (wound like the block
+ * outlines, polyArea() < 0; largest first, each at least minArea in area). Worked on an h-metre grid, so notches, spikes and
+ * self-touching outlines that defeat an exact offset come out clean; the loops follow the true inset
+ * to within about h and stay at least d - h/3 from the outline. A region with a hole in it is left out.
+ */
+export function insetLoops(poly, d, h = 1.5, minArea = 0) {
+  const b = polyBounds(poly);
+  const x0 = b.minX + d, z0 = b.minZ + d;
+  const nx = Math.floor((b.maxX - d - x0) / h), nz = Math.floor((b.maxZ - d - z0) / h);
+  if (nx < 2 || nz < 2) return [];
+  // a cell is in when its centre is inside and clears the outline by d + h/sqrt2 (its corners then clear d);
+  // one ring of out cells pads the grid
+  const W = nx + 2, H = nz + 2, inn = new Uint8Array(W * H);
+  const need2 = (d + h * 0.71) ** 2, n = poly.length;
+  for (let j = 0; j < nz; j++) {
+    const cz = z0 + (j + 0.5) * h;
+    for (let i = 0; i < nx; i++) {
+      const cx = x0 + (i + 0.5) * h;
+      if (!pointInPoly(cx, cz, poly)) continue;
+      let ok = true;
+      for (let k = 0, m = n - 1; k < n && ok; m = k++) {
+        const ax = poly[m].x, az = poly[m].z, dx = poly[k].x - ax, dz = poly[k].z - az;
+        const t = Math.max(0, Math.min(1, ((cx - ax) * dx + (cz - az) * dz) / (dx * dx + dz * dz || 1e-9)));
+        const ex = ax + t * dx - cx, ez = az + t * dz - cz;
+        if (ex * ex + ez * ez < need2) ok = false;
+      }
+      if (ok) inn[(j + 1) * W + i + 1] = 1;
+    }
+  }
+  // boundary sides of the in cells, directed so the in side is on the left; vertex (i, j) -> j*(W+1)+i
+  const V = W + 1, out = new Map();
+  const add = (a, c) => (out.has(a) ? out.get(a).push(c) : out.set(a, [c]));
+  for (let j = 1; j < H - 1; j++) for (let i = 1; i < W - 1; i++) {
+    if (!inn[j * W + i]) continue;
+    const v00 = j * V + i, v10 = v00 + 1, v01 = v00 + V, v11 = v01 + 1;
+    if (!inn[(j - 1) * W + i]) add(v00, v10);
+    if (!inn[j * W + i + 1]) add(v10, v11);
+    if (!inn[(j + 1) * W + i]) add(v11, v01);
+    if (!inn[j * W + i - 1]) add(v01, v00);
+  }
+  const P = (v) => ({ x: x0 + ((v % V) - 1) * h, z: z0 + (Math.floor(v / V) - 1) * h });
+  const loops = [];
+  let holes = 0;
+  for (const [start, list] of out) {
+    while (list.length) {
+      // walk one loop; where two in cells touch only at a corner, turn left so each keeps its own loop
+      const raw = [start];
+      let prev = start, cur = list.pop();
+      for (let guard = 0; cur !== start && guard < 1e6; guard++) {
+        raw.push(cur);
+        const cand = out.get(cur);
+        let pick = 0;
+        if (cand.length > 1) {
+          const ix = (cur % V) - (prev % V), iz = Math.floor(cur / V) - Math.floor(prev / V);
+          let best = -Infinity;
+          cand.forEach((c, k) => {
+            const cr = ix * (Math.floor(c / V) - Math.floor(cur / V)) - iz * ((c % V) - (cur % V));
+            if (cr > best) (best = cr), (pick = k);
+          });
+        }
+        prev = cur;
+        cur = cand.splice(pick, 1)[0];
+      }
+      const pts = raw.map(P);
+      // the outer loop of a region runs with the in side on its left (polyArea < 0); a hole runs the other way
+      if (polyArea(pts) < 0) loops.push(pts);
+      else holes++;
+    }
+  }
+  if (holes) return [];
+  // straighten the stairsteps (Douglas-Peucker at h), split at the two points farthest apart
+  const dp = (pts, a, c, keep) => {
+    let md = 0, mi = -1;
+    for (let k = a + 1; k < c; k++) {
+      const r = distToSegment(pts[k].x, pts[k].z, pts[a].x, pts[a].z, pts[c].x, pts[c].z).d;
+      if (r > md) (md = r), (mi = k);
+    }
+    if (md > h * 1.02) {
+      keep[mi] = 1;
+      dp(pts, a, mi, keep);
+      dp(pts, mi, c, keep);
+    }
+  };
+  const res = [];
+  for (const L of loops) {
+    let far = 0, fd = 0;
+    for (let k = 1; k < L.length; k++) {
+      const r = (L[k].x - L[0].x) ** 2 + (L[k].z - L[0].z) ** 2;
+      if (r > fd) (fd = r), (far = k);
+    }
+    const pts = [...L, L[0]], keep = new Uint8Array(pts.length);
+    keep[0] = keep[far] = 1;
+    dp(pts, 0, far, keep);
+    dp(pts, far, pts.length - 1, keep);
+    const q = L.filter((_, k) => keep[k]);
+    if (q.length >= 3 && -polyArea(q) >= minArea) res.push(q);
+  }
+  return res.sort((p, q) => polyArea(p) - polyArea(q));
+}
