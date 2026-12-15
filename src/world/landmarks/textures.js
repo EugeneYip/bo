@@ -483,9 +483,14 @@ export function leadDeck() {
   );
 }
 
+/**
+ * Window furnishings atlas, 4 cells of 256 (roller shade, venetian blind, curtains drawn to the
+ * sides, Roman shade) in two identical rows: v 0.5..1 for a window dark inside, v 0..0.5 for a lit
+ * one, whose glow map (blindGlow) lights the fabric and the slats' gaps from behind after dark.
+ */
 export function blindAtlas() {
   return cached('blinds', () =>
-    canvasTex(1024, 256, (g) => {
+    canvasTex(1024, 512, (g) => {
       const rnd = mulberry32(8821);
       const C = 256, GUT = 6;
       const weave = (ox, x0, x1, y0, y1, a) => {
@@ -595,6 +600,50 @@ export function blindAtlas() {
         const ox = k * C;
         g.drawImage(g.canvas, ox + GUT, 0, 1, C, ox, 0, GUT, C);
         g.drawImage(g.canvas, ox + C - GUT - 1, 0, 1, C, ox + C - GUT, 0, GUT, C);
+      }
+      g.drawImage(g.canvas, 0, 0, 1024, C, 0, C, 1024, C); // the lit row, the same by day
+    }),
+  );
+}
+
+/** Glow map for blindAtlas: black in the dark row; in the lit row, the room's light through the
+ * fabric (brightest through the venetian slats' gaps), the bars and hems dark. */
+export function blindGlow() {
+  return cached('blindGlow', () =>
+    canvasTex(1024, 512, (g) => {
+      const C = 256, Y = 256 + 4; // (4 px kept dark at the row's head: no mip bleed into the dark row)
+      g.fillStyle = '#000';
+      g.fillRect(0, 0, 1024, 512);
+      const warm = (k) => `rgb(${Math.round(255 * k)},${Math.round(190 * k)},${Math.round(120 * k)})`;
+      // roller shade: an even glow, a little stronger at the edges where the cloth is thinnest
+      g.fillStyle = warm(0.5);
+      g.fillRect(0, Y, C, 228 - 4);
+      g.fillStyle = warm(0.62);
+      g.fillRect(0, Y, 10, 224);
+      g.fillRect(C - 10, Y, 10, 224);
+      g.fillStyle = warm(0.3);
+      g.fillRect(0, 256 + 228, C, 14); // hem pocket
+      // venetian: light between the slats, the slats lit through dimly
+      g.fillStyle = warm(0.3);
+      g.fillRect(C, Y, C, 236);
+      for (let y = 5; y < 240; y += 7) {
+        g.fillStyle = warm(0.85);
+        g.fillRect(C + 2, 256 + y, C - 4, 2);
+      }
+      // curtains: the cloth glows in its folds
+      for (const [x0, x1] of [[0, 70], [186, C]]) {
+        for (let x = x0; x < x1; x++) {
+          const f = Math.sin((x - x0) * 0.42 + (x0 ? 1.3 : 0));
+          g.fillStyle = warm(0.34 + 0.18 * f * f);
+          g.fillRect(2 * C + x, Y, 1, C - 4);
+        }
+      }
+      // Roman shade: glow, deeper in each fold's crease
+      g.fillStyle = warm(0.5);
+      g.fillRect(3 * C, Y, C, 244 - 4);
+      for (let y = 244; y > 120; y -= 30) {
+        g.fillStyle = warm(0.32);
+        g.fillRect(3 * C, 256 + y - 4, C, 4);
       }
     }),
   );

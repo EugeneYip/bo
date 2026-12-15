@@ -355,12 +355,13 @@ export class LandmarkBuilder {
             const tint = BLIND_TINTS[Math.floor(((fb * 7.31) % 1) * BLIND_TINTS.length)];
             const u0 = kind / 4 + 0.006, u1 = (kind + 1) / 4 - 0.006, bw = hl.w - 0.08;
             const fo = { y: top - bh / 2, z: -recess + 0.03, tier: 'near', tint, ao: false };
+            const r0 = lit ? 0 : 0.5; // the atlas row: lit from behind after dark, or not
             if (kind === 2) {
               // the two curtains only (the cell's outer 70 px each side): the window stays clear between them
               const cw = bw * 0.27;
-              this.quad(cw, bh, 'blind', { ...fo, x: hl.x - (bw - cw) / 2, uvRect: [u0, 0, 0.5 + 70 / 1024, 1] });
-              this.quad(cw, bh, 'blind', { ...fo, x: hl.x + (bw - cw) / 2, uvRect: [0.5 + 186 / 1024, 0, u1, 1] });
-            } else this.quad(bw, bh, 'blind', { ...fo, x: hl.x, uvRect: [u0, 0, u1, Math.min(1, bh / 2)] });
+              this.quad(cw, bh, 'blind', { ...fo, x: hl.x - (bw - cw) / 2, uvRect: [u0, r0 + 0.004, 0.5 + 70 / 1024, r0 + 0.496] });
+              this.quad(cw, bh, 'blind', { ...fo, x: hl.x + (bw - cw) / 2, uvRect: [0.5 + 186 / 1024, r0 + 0.004, u1, r0 + 0.496] });
+            } else this.quad(bw, bh, 'blind', { ...fo, x: hl.x, uvRect: [u0, r0, u1, r0 + 0.5 * Math.min(0.99, bh / 2)] });
           }
         }
       }
