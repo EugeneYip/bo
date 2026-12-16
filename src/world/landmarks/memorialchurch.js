@@ -20,8 +20,8 @@ export default function build(b) {
   const len = ZF - ZB, zc = (ZF + ZB) / 2;
   b.box(W - 1, H, len - 1, brick, { y0: 0, z: zc });
   b.solid(W, H + RH, len, { y0: 0, z: zc });
-  b.ring(W, len, [[0.14, 0], [0.14, 0.9], [0, 1.0]], 'granite', { y: 0, z: zc });
-  b.ring(W, len, [[0, 0], [0.2, 0.1], [0.2, 0.75], [0.55, 1.05], [0.55, 1.3], [0, 1.35]], white, { y: H - 1.35, z: zc });
+  b.ring(W, len, [[0.14, 0], [0.14, 0.9], [0, 1.0]], 'granite', { y: 0, z: zc, out: true });
+  b.ring(W, len, [[0, 0], [0.2, 0.1], [0.2, 0.75], [0.55, 1.05], [0.55, 1.3], [0, 1.35]], white, { y: H - 1.35, z: zc, out: true });
   b.gable(len - 0.9, W + 1.1, RH, 'slate', { y0: H - 0.05, z: zc - 0.15, ry: Math.PI / 2 }); // ends inside both gables
   // nave sides: six tall round-headed windows between pilasters
   for (const s of [-1, 1]) {
@@ -102,7 +102,7 @@ function steeple(b, brick, white) {
   b.at({ z: TZ }, () => {
     b.box(7.4, 24.2, 7.4, brick, { y0: 0 });
     b.collider(0, 12.1, 0, 3.7, 12.1, 3.7);
-    b.ring(7.4, 7.4, [[0, 0], [0.2, 0.15], [0.2, 0.5], [0, 0.6]], white, { y: 23.6 });
+    b.ring(7.4, 7.4, [[0, 0], [0.2, 0.15], [0.2, 0.5], [0, 0.6]], white, { y: 23.6, out: true });
     // square belfry: four walls round a dark core, each with an arched louvred opening
     const BY = 24.2, BH = 6.0, BS = 6.4;
     b.box(BS - 1.0, BH, BS - 1.0, 'mc2_void', { y0: BY });
@@ -134,7 +134,7 @@ function steeple(b, brick, white) {
       });
     }
     // cornice, balustrade and corner urns
-    b.ring(BS, BS, [[0, 0], [0.25, 0.2], [0.45, 0.5], [0.45, 0.62], [0, 0.66]], white, { y: BY + BH - 0.3 });
+    b.ring(BS, BS, [[0, 0], [0.25, 0.2], [0.45, 0.5], [0.45, 0.62], [0, 0.66]], white, { y: BY + BH - 0.3, out: true });
     const TY = BY + BH + 0.36;
     for (let k = 0; k < 4; k++) b.at({ ry: (k * Math.PI) / 2 }, () => b.balustrade(BS - 1.4, 0.95, white, { y0: TY, z: BS / 2 - 0.35, tier: 'mid' }));
     for (const sx of [-1, 1]) {

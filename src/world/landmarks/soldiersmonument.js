@@ -7,12 +7,12 @@ export default function build(b) {
   const granite = L.variant('graniteWarm', 'sm_granite', { flood: { color: 0xfff0dc, intensity: 1.2, y0: 0, y1: 40, top: 0.6 } });
   const bronze = L.variant('bronze', 'sm_bronze', { flood: { color: 0xfff0dc, intensity: 1.0, y0: 0, y1: 40, top: 0.6 } });
   // terrace steps
-  b.ring(15.5, 15.5, [[0, 0], [0, 0.4], [-0.8, 0.4], [-0.8, 0.8], [-1.6, 0.8], [-1.6, 1.2]], granite);
+  b.ring(15.5, 15.5, [[0, 0], [0, 0.4], [-0.8, 0.4], [-0.8, 0.8], [-1.6, 0.8], [-1.6, 1.2]], granite, { out: true });
   b.solid(15.5, 1.2, 15.5);
   // pedestal: base, die with reliefs, cornice
-  b.ring(8.6, 8.6, [[0, 0], [0, 1.0], [-0.5, 1.0], [-0.5, 1.6], [-1.1, 1.8]], granite, { y: 1.2 });
+  b.ring(8.6, 8.6, [[0, 0], [0, 1.0], [-0.5, 1.0], [-0.5, 1.6], [-1.1, 1.8]], granite, { y: 1.2, out: true });
   b.box(6.2, 4.6, 6.2, granite, { y0: 3.0 });
-  b.ring(6.2, 6.2, [[0, 0], [0.3, 0.3], [0.5, 0.6], [0.1, 0.8]], granite, { y: 7.6 });
+  b.ring(6.2, 6.2, [[0, 0], [0.3, 0.3], [0.5, 0.6], [0.1, 0.8]], granite, { y: 7.6, out: true });
   b.solid(6.4, 30, 6.4, { y0: 1.2 });
   b.inTier('mid', () => {
     for (let k = 0; k < 4; k++) {

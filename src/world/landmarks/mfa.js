@@ -276,16 +276,18 @@ function pavilion(b, gran) {
     const doors = [-4.2, 0, 4.2].map((x) => ({ x, y: POD, w: 2.5, h: 6.2, door: true }));
     const wins = [-4.2, 0, 4.2].map((x) => ({ x, y: POD + 7.4, w: 2.4, h: 3.2, arch: true }));
     const wins2 = [-4.2, 0, 4.2].map((x) => ({ x, y: POD + 11.6, w: 2.2, h: 3.4, arch: true }));
-    b.wall(20, pY, 0.8, [...doors, ...wins, ...wins2], gran);
+    // 20.9 wide: the wall runs 0.05 m into the flanking piers (inner faces at x +-10.4), closing the
+    // 0.4 m slot between them that read as a pale shadow leak down each side of the portico
+    b.wall(20.9, pY, 0.8, [...doors, ...wins, ...wins2], gran);
     for (const hl of doors) museumDoor(b, hl, -0.5);
     for (const hl of [...wins, ...wins2]) sashWindow(b, hl, openingPath, { recess: 0.5, cols: 3, rows: 2 });
     for (const x of [-4.2, 0, 4.2]) {
       b.box(3.2, 0.5, 0.4, gran, { x, y0: POD + 6.3, z: 0.2, tier: 'mid' }); // door cornices
       for (const sd of [-1, 1]) b.box(0.3, 6.3, 0.16, gran, { x: x + sd * 1.4, y0: POD, z: 0.08, tier: 'mid' }); // architraves
     }
-    b.aoStrip(20, 4.5, { y: eY + 0.3, z: 0.02, k: 0.6 });
+    b.aoStrip(20.8, 4.5, { y: eY + 0.3, z: 0.02, k: 0.6 });
   });
-  b.box(20, 0.3, 3.4, gran, { y0: eY - 0.2, z: ZF - 0.7, tint: 0xb8b6b0 }); // portico ceiling
+  b.box(20.9, 0.3, 3.4, gran, { y0: eY - 0.2, z: ZF - 0.7, tint: 0xb8b6b0 }); // portico ceiling
   b.colonnade(6, -7.5, 7.5, ZF + 1.3, POD, eY - POD, 0.84, gran, { order: 'ionic', deep: true });
   for (let i = 0; i < 6; i++) b.aoShape('blob', 2.6, 2.6, { x: -7.5 + i * 3, y: POD + 0.012, z: ZF + 1.3, rx: -Math.PI / 2, k: 0.55 });
   // architrave in three fasciae, frieze with the museum's name, cornice with dentils and modillions,
@@ -544,7 +546,7 @@ function memorialDie(b, gran, y0) {
   let y = y0;
   b.box(W + 1.0, 0.34, D + 1.0, gran, { y0: y, tint: 0xd4d1ca });
   y += 0.34;
-  b.ring(W + 0.24, D + 0.24, [[0.18, 0], [0.18, 0.08], [0.1, 0.12], [0.12, 0.2], [0.04, 0.28], [0, 0.34]], gran, { y });
+  b.ring(W, D, [[0.3, 0], [0.3, 0.08], [0.22, 0.12], [0.24, 0.2], [0.16, 0.28], [0.12, 0.34]], gran, { y, out: true });
   y += 0.34;
   b.box(W, H, D, gran, { y0: y });
   for (const s of [-1, 1]) {
@@ -570,7 +572,7 @@ function memorialDie(b, gran, y0) {
     });
   }
   y += H;
-  b.ring(W, D, [[0, 0], [0.05, 0.06], [0.05, 0.12], [0.16, 0.24], [0.22, 0.3], [0.22, 0.4], [0.16, 0.44]], gran, { y, tint: 0xeceae4 });
+  b.ring(W, D, [[0, 0], [0.05, 0.06], [0.05, 0.12], [0.16, 0.24], [0.22, 0.3], [0.22, 0.4], [0.16, 0.44]], gran, { y, tint: 0xeceae4, out: true });
   b.aoStrip(W, 0.4, { y, z: D / 2 + 0.002, k: 0.5 });
   y += 0.44;
   b.hip(W + 0.32, D + 0.32, 0.34, gran, { y0: y, tint: 0xe4e1da });

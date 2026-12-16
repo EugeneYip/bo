@@ -69,7 +69,7 @@ export default function build(b) {
   }
   b.box(W - 0.1, FT - GT + 0.05, D - 0.1, 'hk_green', { y0: Y0 + GT - 0.05 });
   for (const sx of [-1, 1]) for (const sz of [-1, 1]) b.box(0.26, FT - DADO, 0.26, 'hk_green', { x: (sx * W) / 2, y0: Y0 + DADO, z: (sz * D) / 2 }); // corner posts
-  b.ring(W, D, [[0, 0], [0.12, 0.08], [0.22, 0.2], [0.22, 0.28], [0, 0.3]], 'hk_green', { y: Y0 + FT });
+  b.ring(W, D, [[0, 0], [0.12, 0.08], [0.22, 0.2], [0.22, 0.28], [0, 0.3]], 'hk_green', { y: Y0 + FT, out: true });
   // the flared copper roof: a shallow bellcast skirt, then the hipped roof, the lantern
   const RY = Y0 + FT + 0.3;
   b.box(W + 1.5, 0.08, D + 1.5, 'hk_green', { y0: RY - 0.06 }); // soffit

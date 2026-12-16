@@ -46,7 +46,7 @@ export default function build(b) {
   const am = Math.PI / 4;
   b.at({ x: CX + Math.sin(am) * (R + 0.4), z: CZ + Math.cos(am) * (R + 0.4), ry: am }, () => {
     b.box(9, 5.5, 2.4, granite, { y0: H });
-    b.ring(9, 2.4, [[0, 0], [0.2, 0.3], [0.1, 0.5]], granite, { y: H + 5.5 });
+    b.ring(9, 2.4, [[0, 0], [0.2, 0.3], [0.1, 0.5]], granite, { y: H + 5.5, out: true });
     b.quad(4.0, 4.0, 'ss_clock', { y: H + 2.8, z: 1.22 });
     // eagle: body, spread wings
     b.at({ y: H + 6.1, z: 0.2 }, () => {
@@ -83,7 +83,7 @@ function wing(b, granite, a, c, d0, d1, H, face) {
       b.glaze(holes.filter((h) => !h.g), 'winSashDark', { trim: granite, litRatio: 0.5 });
       b.box(len + 0.2, 0.5, 0.4, granite, { y0: 5.6, z: 0.15 });
     });
-    b.ring(len, dep, [[0, 0], [0.4, 0.4], [0.8, 0.9], [0.2, 1.1]], granite, { y: H - 1.4 });
+    b.ring(len, dep, [[0, 0], [0.4, 0.4], [0.8, 0.9], [0.2, 1.1]], granite, { y: H - 1.4, out: true });
     b.box(len - 1, 1.6, dep - 1, granite, { y0: H - 0.3 });
   });
 }

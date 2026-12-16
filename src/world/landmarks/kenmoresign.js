@@ -33,7 +33,7 @@ export default function build(b) {
       });
     });
   }
-  b.ring(BW, BD, [[0, 0], [0.3, 0.3], [0.5, 0.8], [0.1, 1.0]], 'limestone', { y: BH });
+  b.ring(BW, BD, [[0, 0], [0.3, 0.3], [0.5, 0.8], [0.1, 1.0]], 'limestone', { y: BH, out: true });
   b.box(BW - 1, 0.4, BD - 1, 'black', { y0: BH });
 
   // ---------------------------------------------------------------- lattice frame

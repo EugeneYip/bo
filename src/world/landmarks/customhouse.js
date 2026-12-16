@@ -11,7 +11,7 @@ export default function build(b) {
   L.define('ch_clock', { mapTex: clock.map, emissiveMap: clock.emissiveMap, emissive: 0xffffff, emIntensity: 1.8, emDay: 0.0, rough: 0.5, uv: 'keep', ao: false });
 
   // ---------------------------------------------------------------- podium + cruciform base
-  b.ring(44, 44, [[0, 0], [0, 1.1], [0.3, 1.3], [0, 1.5]], granite);
+  b.ring(44, 44, [[0, 0], [0, 1.1], [0.3, 1.3], [0, 1.5]], granite, { out: true });
   b.solid(44, 1.5, 44);
   const B = 30, BH = 17;
   b.box(B, BH, B, granite, { y0: 1.5 });
@@ -33,14 +33,14 @@ export default function build(b) {
       b.box(20, 1.2, 7, granite, { y0: 1.5, z: B / 2 + 3.2 });
       b.colonnade(6, -8.5, 8.5, pz - 0.6, 2.7, 12.6, 0.78, granite, { order: 'doric' });
       b.box(20.4, 2.4, 7.6, granite, { y0: 15.3, z: B / 2 + 3.3 });
-      b.ring(20.8, 7.8, [[0, 0], [0.3, 0.4], [0.4, 0.7]], granite, { y: 17.7, z: B / 2 + 3.3 });
+      b.ring(20.8, 7.8, [[0, 0], [0.3, 0.4], [0.4, 0.7]], granite, { y: 17.7, z: B / 2 + 3.3, out: true });
       b.gable(7.8, 21.4, 3.6, granite, { y0: 18.4, z: B / 2 + 3.3, ry: Math.PI / 2 });
       b.collider(0, 8, B / 2 + 3.2, 10, 8, 3.6);
       // steps
       for (let i = 0; i < 3; i++) b.box(16, 0.4 * (i + 1), 0.45, granite, { y0: 0, z: B / 2 + 7.4 - i * 0.45 + 0.9 });
     });
   }
-  b.ring(B, B, [[0, 0], [0.5, 0.6], [0.8, 1.2], [0.2, 1.4]], granite, { y: 1.5 + BH });
+  b.ring(B, B, [[0, 0], [0.5, 0.6], [0.8, 1.2], [0.2, 1.4]], granite, { y: 1.5 + BH, out: true });
   // low roof terraces with balustrade around the tower base
   b.box(B - 1, 2.5, B - 1, granite, { y0: 1.5 + BH + 1.4 });
 
@@ -68,7 +68,7 @@ export default function build(b) {
   }
   // ---------------------------------------------------------------- clock stage
   const cy = yTop;
-  b.ring(TW, TW, [[0.3, 0], [0.9, 0.8], [0.9, 1.4], [0.6, 1.6]], granite, { y: cy });
+  b.ring(TW, TW, [[0.3, 0], [0.9, 0.8], [0.9, 1.4], [0.6, 1.6]], granite, { y: cy, out: true });
   b.box(TW + 1.0, 12.5, TW + 1.0, granite, { y0: cy + 1.6 });
   for (let k = 0; k < 4; k++) {
     b.at({ ry: (k * Math.PI) / 2 }, () => {
@@ -78,7 +78,7 @@ export default function build(b) {
       for (const x of [-7.6, 7.6]) b.box(1.2, 12.5, 0.4, granite, { x, y0: cy + 1.6, z: TW / 2 + 0.6, tier: 'mid' });
     });
   }
-  b.ring(TW + 1, TW + 1, [[0, 0], [0.6, 0.5], [1.0, 1.0], [0.3, 1.2]], granite, { y: cy + 14.1 });
+  b.ring(TW + 1, TW + 1, [[0, 0], [0.6, 0.5], [1.0, 1.0], [0.3, 1.2]], granite, { y: cy + 14.1, out: true });
   // observation deck colonnade
   const oy = cy + 15.3;
   b.box(TW - 1.5, 7.5, TW - 1.5, 'glassDark', { y0: oy });
@@ -88,7 +88,7 @@ export default function build(b) {
       b.balustrade(TW, 1.0, granite, { y0: oy, z: TW / 2 + 0.4 });
     });
   }
-  b.ring(TW + 0.6, TW + 0.6, [[0, 0], [0.4, 0.4], [0.6, 0.9]], granite, { y: oy + 7.0 });
+  b.ring(TW + 0.6, TW + 0.6, [[0, 0], [0.4, 0.4], [0.6, 0.9]], granite, { y: oy + 7.0, out: true });
   // urns on the corners
   for (const sx of [-1, 1]) for (const sz of [-1, 1]) b.lathe([[0.5, 0], [0.7, 0.6], [0.5, 1.4], [0.25, 1.7], [0.05, 2.0]], granite, { x: sx * 7.6, y: oy + 7.9, z: sz * 7.6, seg: 10, tier: 'mid' });
   // ---------------------------------------------------------------- pyramid cap + finial

@@ -35,7 +35,7 @@ export default function build(b) {
   // ---------------------------------------------------------------- terrace, graded lawn, stair, fence
   L.define('sh_lawn', { pbr: 'leafy_grass', arm: true, scale: 2.6, rgb: [0.78, 1.0, 0.56], macro: 0.26, ao: false });
   const TD = ZT + 21; // terrace depth (footprint back edge at z -21)
-  b.ring(96, TD, [[0.2, 0], [0.2, T - 0.3], [0.38, T - 0.16], [0.38, T]], granite, { z: (ZT - 21) / 2, caps: 'top' });
+  b.ring(96, TD, [[0, 0], [0, T - 0.3], [0.18, T - 0.16], [0.18, T]], granite, { z: (ZT - 21) / 2, caps: 'top', out: true });
   b.solid(96, T, TD, { z: (ZT - 21) / 2 });
   b.box(96.6, 0.14, 0.7, granite, { y0: T - 0.02, z: ZT - 0.2, tint: 0xe8e4dc, tier: 'mid' });
   const wedge = (zA, yA, zB, yB, yBot = 0) => {
@@ -134,7 +134,7 @@ export default function build(b) {
   // crease occlusion under the main cornice on the side bays
   for (const side of [-1, 1]) b.aoStrip(11, 2.6, { x: side * 20.5, y: T + H, z: FZ + 0.47, k: 0.5 });
   // main cornice + balustrade around the block
-  b.ring(52, 28, [[0, 0], [0.35, 0.3], [0.6, 0.6], [0.75, 0.95], [0.2, 1.05]], white, { y: T + H, z: 2 });
+  b.ring(52, 28, [[0, 0], [0.35, 0.3], [0.6, 0.6], [0.75, 0.95], [0.2, 1.05]], white, { y: T + H, z: 2, out: true });
   for (const side of [-1, 1]) b.balustrade(10.6, 1.2, white, { x: side * 20.6, y0: T + H + 1.05, z: FZ + 0.15 });
   // low hipped slate roof
   b.hip(50, 26, 3.5, 'slate', { y0: T + H + 1.05, z: 2 });
@@ -207,7 +207,7 @@ export default function build(b) {
   const eY = colY + 0.8 + colH;
   b.box(31, 0.9, 5.4, white, { y0: eY, z: PZ - 2.4 });
   b.box(31.2, 0.75, 5.6, white, { y0: eY + 0.9, z: PZ - 2.35 });
-  b.ring(31.6, 6, [[0, 0], [0.25, 0.25], [0.4, 0.5]], white, { y: eY + 1.65, z: PZ - 2.4 });
+  b.ring(31.6, 6, [[0, 0], [0.25, 0.25], [0.4, 0.5]], white, { y: eY + 1.65, z: PZ - 2.4, out: true });
   b.inTier('mid', () => {
     for (let x = -15.4; x <= 15.41; x += 0.38) b.box(0.18, 0.24, 0.16, white, { x, y0: eY + 1.3, z: PZ + 0.52 });
   });
@@ -245,7 +245,7 @@ export default function build(b) {
     // reveal, glazing and muntins (sash bars + inner ring + radial bars)
     b.add(new THREE.CylinderGeometry(1.0, 1.0, 0.55, 32, 1, true).rotateX(Math.PI / 2), white, { y: 1.9, z: -0.27, tint: 0xa8a49c });
     b.add(new THREE.CircleGeometry(1.0, 32), 'glassBlue', { y: 1.9, z: -0.54 });
-    b.pane(new THREE.Shape().absarc(0, 0, 0.78, 0, Math.PI * 2, false), 'blind', { y: 1.9, z: -0.535, tint: 0x6a6660, uvRect: [0.05, 0.4, 0.2, 0.6], curveSegments: 24 }); // (a plain patch of the roller-shade cell)
+    b.pane(new THREE.Shape().absarc(0, 0, 0.78, 0, Math.PI * 2, false), 'blind', { y: 1.9, z: -0.535, tint: 0x6a6660, uvRect: [0.05, 0.7, 0.2, 0.8], curveSegments: 24 }); // (a plain patch of the roller-shade cell, unlit row)
     for (let k = 0; k < 4; k++) b.box(2.0, 0.07, 0.07, white, { y: 1.9, z: -0.5, rz: (k * Math.PI) / 4 });
     b.add(new THREE.TorusGeometry(0.42, 0.04, 4, 24), white, { y: 1.9, z: -0.5 });
     b.add(new THREE.TorusGeometry(0.96, 0.05, 4, 32), white, { y: 1.9, z: -0.5 });
@@ -254,7 +254,7 @@ export default function build(b) {
   // ---------------------------------------------------------------- attic, drum, gold dome, lantern
   const DZ = 2; // dome centre z
   const aY = T + H + 1.05;
-  b.ring(23, 23, [[0, 0], [0, 3.4], [0.4, 3.6], [0.7, 4.0], [0.2, 4.2]], white, { y: aY, z: DZ });
+  b.ring(23, 23, [[0, 0], [0, 3.4], [0.4, 3.6], [0.7, 4.0], [0.2, 4.2]], white, { y: aY, z: DZ, out: true });
   b.at({ x: 0, y: aY, z: DZ }, () => {
     // pilasters on the attic
     for (const s of [-1, 1]) for (const k of [-1, 1]) {
@@ -475,7 +475,7 @@ export default function build(b) {
       b.aoStrip(wd, 2.4, { y: H - 0.5, z: 0.03, k: 0.5 });
       b.stain(wd - 1, 2.0, { y: H - 0.6, z: 0.02, k: 0.35 }); // stops above the upper windows
     });
-    b.ring(22, wd, [[0, 0], [0.3, 0.3], [0.55, 0.6], [0.15, 0.75]], marble, { x: cx, y: T + H - 0.5, z: wz });
+    b.ring(22, wd, [[0, 0], [0.3, 0.3], [0.55, 0.6], [0.15, 0.75]], marble, { x: cx, y: T + H - 0.5, z: wz, out: true });
     b.aoStrip(22, 2.4, { x: cx, y: T + H - 0.5, z: front + 0.03, k: 0.5 });
     b.balustrade(21, 1.0, marble, { x: cx, y0: T + H + 0.25, z: front + 0.2 });
     b.box(21.4, 1.4, wd - 1, 'slate', { x: cx, y0: T + H + 0.2, z: wz });

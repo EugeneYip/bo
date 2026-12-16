@@ -14,7 +14,7 @@ export default function build(b, def) {
         // pier projection with cutwater rising from the river to deck level
         b.box(6.4, deck + 2.4, 6.4, granite, { y0: -3 });
         b.hip(6.4, 6.4, 0.01, granite, { y0: deck - 0.6 });
-        b.ring(6.4, 6.4, [[0, 0], [0.35, 0.35], [0.35, 0.8], [0, 1.0]], granite, { y: deck - 0.6 });
+        b.ring(6.4, 6.4, [[0, 0], [0.35, 0.35], [0.35, 0.8], [0, 1.0]], granite, { y: deck - 0.6, out: true });
         b.solid(6.4, deck + 16, 6.4, { y0: -3 });
         // round shaft with bands and slit windows
         const y0 = deck + 0.4;

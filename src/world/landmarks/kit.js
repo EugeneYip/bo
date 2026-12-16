@@ -264,9 +264,15 @@ export class LandmarkBuilder {
     const q = Math.max(1, Math.min(5, Math.round((o.k ?? 0.5) * 5)));
     return this.quad(w, h, decal(this.lib, `ao_${kind}`, () => aoShapeTex(kind)), { ...o, tier: o.tier || 'mid', tint: decalTint(q / 5) });
   }
-  /** Gable roof: ridge along x, width w (x), depth d (z), rise h, base at y0. */
+  /** Gable roof: ridge along x, width w (x), depth d (z), rise h, base at y0. o.ends: material for
+   * the two end triangles (default the roof's own); a wall material keeps the tile texture, which
+   * streaks when box-mapped onto an upright face, off gable ends that stand proud of the stonework. */
   gable(w, d, h, mat, o = {}) {
-    return this.add(gableRoof(w, d, h), mat, { ...o, y: o.y0 ?? o.y ?? 0 });
+    const { ends, ...r } = o;
+    const at = { ...r, y: o.y0 ?? o.y ?? 0 };
+    if (!ends) return this.add(gableRoof(w, d, h), mat, at);
+    this.add(gableEnds(w, d, h), ends, at);
+    return this.add(gableRoof(w, d, h, false), mat, at);
   }
   /** Hip roof (ridge along the longer axis) / pyramid when w == d. */
   hip(w, d, h, mat, o = {}) {
@@ -343,7 +349,8 @@ export class LandmarkBuilder {
         }
         if (!o.xf && o.blinds !== false && winMat !== 'door' && this.rand() < (o.blindRatio ?? 0.55)) {
           // furnishing behind the glass in about 4 windows in 10: a roller shade, a venetian blind or
-          // a Roman shade part-way down, or curtains drawn to the sides (blindAtlas), each in its own
+          // a Roman shade part-way down, or curtains drawn to the sides with the window's glazing
+          // bars and its room (lit at night) showing between them (blindAtlas), each in its own
           // colour (the same two draws as ever, so the lit windows stay where they were)
           const fa = this.rand(), fb = this.rand();
           if (fa < 0.73) {
@@ -352,8 +359,15 @@ export class LandmarkBuilder {
             const full = top - hl.y;
             const bh = kind === 2 ? full : full * (0.15 + (fa / 0.73) * 0.55);
             const tint = BLIND_TINTS[Math.floor(((fb * 7.31) % 1) * BLIND_TINTS.length)];
-            const u0 = kind / 4 + 0.006, u1 = (kind + 1) / 4 - 0.006;
-            this.quad(hl.w - 0.08, bh, 'blind', { x: hl.x, y: top - bh / 2, z: -recess + 0.03, tier: 'near', tint, ao: false, uvRect: [u0, 0, u1, kind === 2 ? 1 : Math.min(1, bh / 2)] });
+            const u0 = kind / 4 + 0.006, u1 = (kind + 1) / 4 - 0.006, bw = hl.w - 0.08;
+            const fo = { y: top - bh / 2, z: -recess + 0.03, tier: 'near', tint, ao: false };
+            const r0 = lit ? 0 : 0.5; // the atlas row: lit from behind after dark, or not
+            if (kind === 2) {
+              // the two curtains only (the cell's outer 70 px each side): the window stays clear between them
+              const cw = bw * 0.27;
+              this.quad(cw, bh, 'blind', { ...fo, x: hl.x - (bw - cw) / 2, uvRect: [u0, r0 + 0.004, 0.5 + 70 / 1024, r0 + 0.496] });
+              this.quad(cw, bh, 'blind', { ...fo, x: hl.x + (bw - cw) / 2, uvRect: [0.5 + 186 / 1024, r0 + 0.004, u1, r0 + 0.496] });
+            } else this.quad(bw, bh, 'blind', { ...fo, x: hl.x, uvRect: [u0, r0, u1, r0 + 0.5 * Math.min(0.99, bh / 2)] });
           }
         }
       }
@@ -405,10 +419,12 @@ export class LandmarkBuilder {
     const geo = column(h, r, o.order || 'doric', fluted, fluted && !!o.deep);
     let cm = mat;
     if (fluted) {
-      // flutes live in a mipmapped normal/AO texture wrapped once around the shaft
+      // flutes live in a mipmapped normal/AO texture wrapped once around the shaft; their relief
+      // relaxes to flat as a flute (1024 / nf texels) closes on 3 pixels, where even the mipped
+      // normals beat against the pixel grid into diagonal moire down a tapering shaft
       const nf = (o.order || 'doric') === 'doric' ? 16 : 20;
       const fm = fluteMaps(nf);
-      cm = this.lib.variant(mat, `${mat}_fl${nf}`, { mapTex: fm.map, normalTex: fm.normalMap, normalScale: 1, uv: 'keep' });
+      cm = this.lib.variant(mat, `${mat}_fl${nf}`, { mapTex: fm.map, normalTex: fm.normalMap, normalScale: 1, uv: 'keep', far: { px: [9, 20], flat: 1 } });
     }
     for (let i = 0; i < n; i++) {
       const x = n === 1 ? x0 : x0 + ((x1 - x0) * i) / (n - 1);
@@ -819,18 +835,28 @@ export function frustumGeo(r0, r1) {
   return flatGeo(v);
 }
 
-export function gableRoof(w, d, h) {
+export function gableRoof(w, d, h, ends = true) {
   const hw = w / 2, hd = d / 2;
   const v = [
     // south slope
     [-hw, 0, hd], [hw, 0, hd], [hw, h, 0], [-hw, 0, hd], [hw, h, 0], [-hw, h, 0],
     // north slope
     [hw, 0, -hd], [-hw, 0, -hd], [-hw, h, 0], [hw, 0, -hd], [-hw, h, 0], [hw, h, 0],
-    // gable ends
+  ];
+  if (ends) return flatGeo(v.concat(gableEndVerts(hw, hd, h)));
+  return flatGeo(v);
+}
+
+/** The two upright end triangles of gableRoof(w, d, h) on their own. */
+export function gableEnds(w, d, h) {
+  return flatGeo(gableEndVerts(w / 2, d / 2, h));
+}
+
+function gableEndVerts(hw, hd, h) {
+  return [
     [hw, 0, hd], [hw, 0, -hd], [hw, h, 0],
     [-hw, 0, -hd], [-hw, 0, hd], [-hw, h, 0],
   ];
-  return flatGeo(v);
 }
 
 export function hipRoof(w, d, h, ridge) {
@@ -943,7 +969,9 @@ export function column(h, r, order = 'doric', fluted = true, deep = false) {
     const nf = order === 'doric' ? 16 : 20;
     shaft = new THREE.LatheGeometry(pts, deep ? nf * 4 : 40).translate(0, baseH, 0);
     if (deep) {
-      // real scalloped flutes (same phase as the flute maps) so the silhouette and shading read up close
+      // real scalloped flutes (same phase as the flute maps) so the silhouette reads up close; the
+      // shaft keeps its smooth normals and the shading of the flutes comes from the mipmapped flute
+      // normal map alone (per-vertex flute normals alias into diagonal moire a few pixels per flute)
       const sp = shaft.attributes.position, np = pts.length;
       for (let i = 0; i < sp.count; i++) {
         const f = ((Math.floor(i / np) / (nf * 4)) * nf) % 1, q = (f - 0.5) / 0.37;
@@ -951,7 +979,6 @@ export function column(h, r, order = 'doric', fluted = true, deep = false) {
         sp.setX(i, sp.getX(i) * k);
         sp.setZ(i, sp.getZ(i) * k);
       }
-      shaft.computeVertexNormals();
     }
     parts.push(shaft);
   } else {

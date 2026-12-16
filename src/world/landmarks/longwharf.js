@@ -33,7 +33,7 @@ export default function build(b) {
       });
     }));
   }
-  b.ring(WW, WL, [[0, 0], [0.3, 0.3], [0.45, 0.6]], granite, { x: WX, y: DECK + H, z: WZ });
+  b.ring(WW, WL, [[0, 0], [0.3, 0.3], [0.45, 0.6]], granite, { x: WX, y: DECK + H, z: WZ, out: true });
   b.gable(WL + 0.6, WW + 1.0, 4.6, 'slate', { x: WX, y0: DECK + H + 0.5, z: WZ, ry: Math.PI / 2 });
   b.inTier('mid', () => {
     for (let i = 0; i < 9; i++) for (const s of [-1, 1]) {

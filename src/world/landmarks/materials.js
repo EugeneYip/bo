@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { loadPBR } from '../../core/assets.js';
-import { windowAtlas, noiseNormal, patinaMap, fallbackSkyEquirect, louverTexture, blindAtlas, brickMaps, ashlarMap, goldLeafMaps, formConcreteMaps, gildMaps } from './textures.js';
+import { windowAtlas, noiseNormal, patinaMap, fallbackSkyEquirect, louverTexture, blindAtlas, blindGlow, brickMaps, ashlarMap, goldLeafMaps, formConcreteMaps, gildMaps } from './textures.js';
 import { stoneMaps, STONES } from './stone.js';
 
 // Landmark material library. One shared instance per material name; builders refer to materials by
@@ -72,7 +72,7 @@ const DEFS = {
   winSash: { win: 'sash' },
   winSashDark: { win: 'sashDark' },
   winSteel: { win: 'steel' },
-  blind: { tex: 'blinds', color: 0xffffff, rough: 0.92, ao: false, uv: 'keep' },
+  blind: { tex: 'blinds', color: 0xffffff, rough: 0.92, ao: false, uv: 'keep', emissive: 0xffffff, emIntensity: 1.1, emDay: 0 }, // (lit from behind after dark: blindGlow)
   goldSmooth: { color: 0xf3c25e, metal: 1, rough: 0.3, envBoost: 2.2, macro: 0.025 },
   winFan: { win: 'fan' },
   winModern: { win: 'modern' },
@@ -165,7 +165,10 @@ export function createMaterialLibrary(ctx) {
       }
       if (d.map === 'patina') p.map = patinaMap();
       if (d.tex === 'louver') p.map = louverTexture();
-      if (d.tex === 'blinds') p.map = blindAtlas();
+      if (d.tex === 'blinds') {
+        p.map = blindAtlas();
+        p.emissiveMap = blindGlow();
+      }
       if (d.noise || d.normalTexNoise) {
         p.normalMap = noiseNormal(d.noise || d.normalTexNoise);
         p.normalScale = new THREE.Vector2(0.35, 0.35);
@@ -391,13 +394,16 @@ function patch(m, d, ctx) {
           diffuseColor.rgb *= 1.0 + uLmMacro * ((n1 - 0.5) * 1.6 + (n2 - 0.5) * 0.8);
           #ifdef USE_MAP
           if (uLmCourse.y > 0.0) {
-            // per-course tint that drifts along the wall (never repeats with the texture tile); it
-            // fades out once a course is down to a couple of pixels (a hard step per row aliases
-            // into moire on far roofs and walls)
-            float row = floor(vMapUv.y * uLmCourse.x);
-            float rn = lmNoise(vec2((vLmW.x + vLmW.z) * 0.11 + row * 5.3, row * 1.7));
-            float rowPx = fwidth(vMapUv.y) * uLmCourse.x;
-            diffuseColor.rgb *= 1.0 + uLmCourse.y * (rn - 0.5) * 1.6 * (1.0 - smoothstep(0.22, 0.55, rowPx));
+            // per-course tint that drifts along the wall (never repeats with the texture tile). Each
+            // pixel averages the courses its footprint covers (a hard step per row aliases into
+            // moire on far roofs and walls), so the courses stay crisp down to a pixel or two and
+            // only then fade out
+            float cy = vMapUv.y * uLmCourse.x, row = floor(cy), fy = cy - row;
+            float rowPx = max(fwidth(cy), 1e-4), sw = (vLmW.x + vLmW.z) * 0.11;
+            float rn = lmNoise(vec2(sw + row * 5.3, row * 1.7));
+            float wN = clamp((fy + rowPx * 0.5 - 1.0) / rowPx, 0.0, 1.0), wP = clamp((rowPx * 0.5 - fy) / rowPx, 0.0, 1.0);
+            rn = rn * (1.0 - wN - wP) + lmNoise(vec2(sw + (row + 1.0) * 5.3, (row + 1.0) * 1.7)) * wN + lmNoise(vec2(sw + (row - 1.0) * 5.3, (row - 1.0) * 1.7)) * wP;
+            diffuseColor.rgb *= 1.0 + uLmCourse.y * (rn - 0.5) * 1.6 * (1.0 - smoothstep(0.6, 1.0, rowPx));
           }
           #endif
           #if defined(LM_STONE) && defined(USE_MAP)

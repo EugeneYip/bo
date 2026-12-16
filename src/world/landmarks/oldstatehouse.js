@@ -56,12 +56,12 @@ export default function build(b) {
       }
     });
   }
-  b.ring(W, D, [[0, 0], [0.25, 0.3], [0.45, 0.55]], white, { y: H - 0.3 });
+  b.ring(W, D, [[0, 0], [0.25, 0.3], [0.45, 0.55]], white, { y: H - 0.3, out: true });
   b.gable(D - 0.4, W + 0.8, 5.4, 'slate', { y0: H + 0.25, ry: Math.PI / 2 });
   // tower: square white base, octagonal stage, bell cupola
   const TZ = -3, ty = H + 4.6;
   b.box(5.4, 4.2, 5.4, white, { y0: ty - 1.2, z: TZ });
-  b.ring(5.4, 5.4, [[0, 0], [0.3, 0.3], [0.1, 0.5]], white, { y: ty + 3.0, z: TZ });
+  b.ring(5.4, 5.4, [[0, 0], [0.3, 0.3], [0.1, 0.5]], white, { y: ty + 3.0, z: TZ, out: true });
   b.balustrade(5.2, 0.8, white, { y0: ty + 3.5, z: TZ + 2.5, tier: 'near' });
   b.cyl(2.0, 4.0, white, { y0: ty + 3.5, z: TZ, seg: 8 });
   b.inTier('mid', () => {
