@@ -21,7 +21,8 @@ export const FOG_UNIFORMS = {
   wfbFogSunColor: { x: 0, y: 0, z: 0 },
   // aerial perspective seen from altitude: x strength (0 off), y distance scale (m), z the haze at
   // the horizon, w the blue shift of the mid-distance haze
-  wfbFogAerial: { x: 1, y: 2400, z: 0.88, w: 1.2 },
+  // (r20: a longer ramp and a thinner far veil: the far half of an aerial frame was one milky wash)
+  wfbFogAerial: { x: 1, y: 3000, z: 0.84, w: 1.2 },
 };
 
 const FOG_PARS_VERTEX = /* glsl */ `
@@ -85,6 +86,9 @@ const FOG_FRAGMENT = /* glsl */ `
 		#endif
 		float fogMu = max( dot( fogRd, wfbFogSunDir ), 0.0 );
 		float fogSun = ( pow( fogMu, 4.0 ) * 0.16 + pow( fogMu, 32.0 ) * 1.2 ) * wfbFogParams.z;
+		// (the tight glow around the sun is the far air's: over a near facade it laid a grey veil on the
+		// rooftops and chimneys standing against the sun)
+		fogSun *= mix( 0.35, 1.0, smoothstep( 150.0, 1500.0, length( vFogOffset ) ) );
 		vec3 fogCol = fogColor + wfbFogSunColor * fogSun;
 		// the nearer haze is the cooler in-scattered sky blue; only the far layers take the pale
 		// horizon colour they dissolve into
