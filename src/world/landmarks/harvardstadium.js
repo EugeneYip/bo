@@ -112,7 +112,7 @@ function mergeSweeps(path, profs, aoFn) {
 }
 
 /** Aisle stairs down the stands every ~11 m: half-height steps in the darker concrete, a steel
- * handrail down the middle on short posts. */
+ * handrail down the middle following the steps' slope on posts standing on the treads. */
 function aisles(b, path) {
   const len = [];
   let tot = 0;
@@ -131,9 +131,15 @@ function aisles(b, path) {
       const ry = Math.atan2(nx, nz);
       b.at({ x, z, ry }, () => {
         for (let r = 0; r < ROWS; r++) b.box(1.3, RISE * 0.5, RUN * 0.5, 'hs_riser', { y0: Y0 + r * RISE, z: (r + 0.75) * RUN, tint: 0xd8d8d8 });
-        const p0 = new THREE.Vector3(0, Y0 + 1.0, 0.3), p1 = new THREE.Vector3(0, TOP + 0.95, DEPTH - 0.2);
-        b.strut(p0, p1, 0.06, 'hs_rail');
-        for (let r = 1; r < ROWS; r += 4) b.box(0.05, 0.95, 0.05, 'hs_rail', { y0: Y0 + r * RISE, z: (r + 0.5) * RUN });
+        // the handrail runs 0.9 m over the line of the nosings, on a post at each end (the ends
+        // turned down onto the steps, nothing hanging in the air) and one every third row
+        const zA = 0.15, zB = DEPTH - 0.3, railY = (z) => Y0 + (z * RISE) / RUN + 0.9;
+        const floorY = (z) => Y0 + Math.min(ROWS - 1, Math.floor(z / RUN)) * RISE;
+        b.strut(new THREE.Vector3(0, railY(zA), zA), new THREE.Vector3(0, railY(zB), zB), 0.065, 'hs_rail');
+        const posts = [zA];
+        for (let r = 3; r < ROWS - 1; r += 3) posts.push(r * RUN + 0.15);
+        posts.push(zB);
+        for (const z of posts) b.box(0.06, railY(z) - floorY(z), 0.06, 'hs_rail', { y0: floorY(z), z });
       });
     }
   });

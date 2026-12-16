@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { offsetPolylineMiter, slicePolyline, locate, lerpAt, cumLengths, polyArea, pointInPoly, polyBounds } from './geom.js';
 import { curbHalf, sideWalkWidth, deckHeight, laneLayout, edgeFrame, laneBand, tramBump, offsetVar } from './roads.js';
-import { TILE, DECAL } from './roadsConst.js';
+import { TILE, DECAL, ARROW_W, ARROW_L } from './roadsConst.js';
 import { RNG, hash2 } from '../core/rng.js';
 
 // Street surface geometry. Everything is emitted into a Batcher that merges triangles per
@@ -11,6 +11,8 @@ import { RNG, hash2 } from '../core/rng.js';
 
 export const CURB = 0.15;
 export const CROSSWALK_W = 3.2;
+// junction boxes at least this big (radius, m) carry tyre-wear bands along their movements
+const BOX_WEAR_RADIUS = 18;
 export const CURB_TOP_W = 0.2, CURB_BEVEL = 0.02, GUTTER_W = 0.5;
 // tram reservation: the track bed sits just above the street between its curbs, so the rails run on
 // at grade through every junction; platforms stand at curb height, their edge 12 cm from a car body
@@ -176,19 +178,60 @@ export function sidewalkMaterialAt(districtAt, x, z, e) {
 
 /** Decide crosswalks + ramps for every edge end (stored on edges as cwA / cwB). */
 export function planCrosswalks(g) {
+  // the crosswalk an edge end may carry at its node (0: none allowed there)
+  const allowed = (e, n) => {
+    if (!n.crosswalk || e.bridge || e.type === 'highway' || (e.type === 'lane' && !n.signal)) return 0;
+    // need sidewalks on both sides to land on
+    if (sideWalkWidth(e, 1) < 1 || sideWalkWidth(e, -1) < 1) return 0;
+    // no crosswalk over a median closed to a right-in / right-out side road (roads.js)
+    if (e.median > 0 && n.inc.some((it) => g.edges[it.edge].rightInOut)) return 0;
+    return e.type === 'lane' ? 2.6 : n.signal && (e.type === 'avenue' || e.type === 'boulevard') ? 4.0 : CROSSWALK_W;
+  };
+  const span = (e) => e.length - e.setA - e.setB;
   for (const e of g.edges) {
-    const len = e.length - e.setA - e.setB;
-    for (const end of ['A', 'B']) {
-      const n = g.nodes[end === 'A' ? e.a : e.b];
-      let cw = 0;
-      if (n.crosswalk && !e.bridge && e.type !== 'highway' && (e.type !== 'lane' || n.signal) && len > CROSSWALK_W * 2 + 4) {
-        cw = e.type === 'lane' ? 2.6 : n.signal && (e.type === 'avenue' || e.type === 'boulevard') ? 4.0 : CROSSWALK_W;
-        // need sidewalks on both sides to land on
-        if (sideWalkWidth(e, 1) < 1 || sideWalkWidth(e, -1) < 1) cw = 0;
-        // no crosswalk over a median closed to a right-in / right-out side road (roads.js)
-        if (e.median > 0 && n.inc.some((it) => g.edges[it.edge].rightInOut)) cw = 0;
+    const len = span(e);
+    for (const end of ['A', 'B']) e[`cw${end}`] = len > CROSSWALK_W * 2 + 4 ? allowed(e, g.nodes[end === 'A' ? e.a : e.b]) : 0;
+  }
+  // a short link between two boxes carries one crosswalk, not two back to back: the one that is the far
+  // side of a crossing already marked on the leg straight across its node stays (else the signal's)
+  const across = (n, it) => n.inc.find((o) => o !== it && o.edge !== it.edge && o.d.x * it.d.x + o.d.z * it.d.z < -0.94);
+  const farOf = (e, end) => {
+    const n = g.nodes[end === 'A' ? e.a : e.b];
+    const it = n.inc.find((o) => o.edge === e.id && o.out === (end === 'A' ? 1 : -1));
+    const o = it && across(n, it);
+    return o ? g.edges[o.edge][o.out === 1 ? 'cwA' : 'cwB'] : 0;
+  };
+  for (const e of g.edges) {
+    if (!e.cwA || !e.cwB || e.a === e.b || span(e) >= e.cwA + e.cwB + 8) continue;
+    const kA = (farOf(e, 'A') ? 2 : 0) + (g.nodes[e.a].signal ? 1 : 0), kB = (farOf(e, 'B') ? 2 : 0) + (g.nodes[e.b].signal ? 1 : 0);
+    if (kA >= kB) e.cwB = 0;
+    else e.cwA = 0;
+  }
+  // far-side crosswalks: where a crossing is marked on one leg, the leg straight across the box gets one
+  // too, on a short link as well while it fits (one per link, never back to back)
+  // A link too short for one (a stub between two boxes that read as one junction) passes the far side
+  // on to the leg straight across the next box.
+  for (const n0 of g.nodes) {
+    if (!n0.crosswalk || n0.inc.length < 3) continue;
+    for (const it0 of n0.inc) {
+      const o = across(n0, it0);
+      if (!o || !g.edges[o.edge][o.out === 1 ? 'cwA' : 'cwB']) continue;
+      let n = n0, it = it0;
+      for (let hop = 0; hop < 3 && it; hop++) {
+        const e = g.edges[it.edge], end = it.out === 1 ? 'A' : 'B', other = end === 'A' ? 'B' : 'A';
+        if (e[`cw${end}`] || e.a === e.b || e.bridge) break;
+        const cw = allowed(e, n), len = span(e), cwO = e[`cw${other}`];
+        if (cw && len >= cw + 2) {
+          if (!cwO || len >= cw + cwO + 8) e[`cw${end}`] = cw;
+          break;
+        }
+        if (len >= 6 || cwO) break;
+        // on through the stub to the next box
+        n = g.nodes[end === 'A' ? e.b : e.a];
+        if (!n.crosswalk || n.inc.length < 3) break;
+        const back = n.inc.find((q) => q.edge === e.id && q.out === (end === 'A' ? -1 : 1));
+        it = back && across(n, back);
       }
-      e[`cw${end}`] = cw;
     }
   }
 }
@@ -615,7 +658,10 @@ export function buildStreets(g, blocksData, bat, { districtAt, mats, quality }) 
     const mb = (x, z) => bat.get('marks', x, z, 'mark');
     // (no parking-bay ticks: with the parked cars never lined up on them, a lone tick between two
     // cars reads as a stray stub of paint)
-    if (e.markings !== 'none' && l1 - l0 > 1.5) {
+    // lane and centre lines stop at the boxes: a short link between two junction boxes (they read as one
+    // wide junction) carries none, so no stub of paint shows inside what looks like the box
+    const boxLink = s1 - s0 < 12 && nA.poly && nB.poly && nA.inc.length >= 3 && nB.inc.length >= 3;
+    if (e.markings !== 'none' && !boxLink && l1 - l0 > 1.5) {
       const line = (off, w, col, dash) => markLine(mb, e, off, w, l0, l1, col, dash);
       // on a tram street with platforms the lane lines swing out with the lanes: an offset given as
       // magnitude m on the plain band becomes the same share of the pushed-out band
@@ -698,8 +744,9 @@ export function buildStreets(g, blocksData, bat, { districtAt, mats, quality }) 
           for (let x = x0 + 0.45; x < x1 - 0.3; x += 1.2) {
             if (M && Math.abs(x) < M / 2 + 0.3) continue;
             const wd = lanesC.reduce((m, o) => Math.min(m, Math.abs(Math.abs(x - o) - 0.9)), 9);
-            const al = W[3] * (0.8 + hash2(e.id, Math.round(x * 10), 31) * 0.2) - 0.55 * Math.exp(-((wd / 0.5) ** 2));
-            markRect(mb, f, x, 0, 0.6, cw - 0.7, [W[0], W[1], W[2], al]);
+            // worn unevenly: every bar its own age, the bars in the wheel paths scuffed down hardest
+            const al = W[3] * (0.66 + hash2(e.id, Math.round(x * 10), 31) * 0.34) - 0.5 * Math.exp(-((wd / 0.55) ** 2));
+            markRect(mb, f, x, 0, 0.6, cw - 0.7, [W[0], W[1], W[2], Math.max(0.18, al)]);
           }
         }
       }
@@ -735,11 +782,11 @@ export function buildStreets(g, blocksData, bat, { districtAt, mats, quality }) 
           if (node.signal && a !== null && a !== undefined) {
             const nr = new RNG(`oil-${e.id}-${end}`);
             for (const o of [...lay.fwd, ...lay.back].filter((q) => q >= Math.min(a, c) && q <= Math.max(a, c))) {
-              for (let k = 0; k < 6; k++) {
+              for (let k = 0; k < 3; k++) {
                 const zz = zs + dirIn * nr.float(1.5, 26);
                 if (zz <= s0 || zz >= s1) continue;
                 const fo = edgeFrame(e, zz);
-                decalRect(bat.get('decal:under', fo.x, fo.z, 'decal'), fo, o + nr.float(-0.3, 0.3), 0, nr.float(0.7, 1.25), nr.float(1.2, 2.6), DECAL.stain, [1, 1, 1, nr.float(0.3, 0.55)], 1, nr.float(-0.4, 0.4));
+                decalRect(bat.get('decal:under', fo.x, fo.z, 'decal'), fo, o + nr.float(-0.3, 0.3), 0, nr.float(0.9, 1.4), nr.float(2, 3.6), DECAL.stain, [1, 1, 1, nr.float(0.22, 0.4)], 1, nr.float(-0.25, 0.25));
               }
             }
           }
@@ -759,7 +806,7 @@ export function buildStreets(g, blocksData, bat, { districtAt, mats, quality }) 
                 const outer = k === nIn - 1;
                 const kind = nIn === 1 ? DECAL.arrowS : inner ? DECAL.arrowSL : outer ? DECAL.arrowSR : DECAL.arrowS;
                 // arrow points toward the node: travel direction = -dirIn along the edge param
-                decalRect(bat.get('decal:over', fa.x, fa.z, 'decal'), fa, off, 0, 1.15, 3.2, kind, [...white.slice(0, 3), age], -dirIn);
+                decalRect(bat.get('decal:over', fa.x, fa.z, 'decal'), fa, off, 0, ARROW_W, ARROW_L, kind, [...white.slice(0, 3), age], -dirIn);
               }
             }
           }
@@ -767,12 +814,6 @@ export function buildStreets(g, blocksData, bat, { districtAt, mats, quality }) 
       }
     }
   }
-
-  // ---------------- dotted guide lines through the big junction boxes ----------------
-  // where a box is wide enough to read as an open plaza (skewed squares such as Harvard's), the lane
-  // lines of the through movement carry on across it as short dashes: white between the lanes of one
-  // direction, yellow between the two directions
-  guideLines(g, (x, z) => bat.get('marks', x, z, 'mark'), white, yellow);
 
   // ---------------- mall-to-mall crosswalks across the junction box (Comm Ave) ----------------
   for (const e of g.edges) {
@@ -879,9 +920,30 @@ export function buildStreets(g, blocksData, bat, { districtAt, mats, quality }) 
         for (let s = s0 + 3; s < s1; s += rng.float(6, 14) / dens) {
           const f = edgeFrame(e, s);
           const side = rng.bool() ? 1 : -1;
-          decalRect(bat.get('decal:under', f.x, f.z, 'decal'), f, side * (e.width / 2 - 1.15), 0, 1.6, 2.4, DECAL.stain, [1, 1, 1, 0.8], 1, rng.float(-0.3, 0.3));
+          decalRect(bat.get('decal:under', f.x, f.z, 'decal'), f, side * (e.width / 2 - 1.15), 0, 1.6, 2.8, DECAL.stain, [1, 1, 1, rng.float(0.35, 0.55)], 1, rng.float(-0.2, 0.2));
         }
       }
+    }
+  }
+  // tyre wear across the big junction boxes: every through and left movement polishes and soils a band
+  // along its path (soft grey bands that build up where the paths cross), so a wide box reads as a worn
+  // crossing and not as an empty plain of asphalt
+  for (const n of g.nodes) {
+    if (!n.poly || n.inc.length < 3 || n.inc.some((it) => g.edges[it.edge].surface === 'cobble')) continue;
+    let rad = 0;
+    for (const p of n.poly) rad = Math.max(rad, Math.hypot(p.x - n.x, p.z - n.z));
+    if (rad < BOX_WEAR_RADIUS) continue;
+    const wr = new RNG(`tyre-${n.id}`);
+    for (const l of g.lanes) {
+      if (l.junction !== n.id || (l.turn !== 'straight' && l.turn !== 'left') || !l.pts || l.pts.length < 2) continue;
+      const pts = resample2(l.pts, 3);
+      const cum = cumLengths(pts), L = cum[cum.length - 1];
+      if (L < 10) continue;
+      const a0 = (l.turn === 'straight' ? 0.16 : 0.12) * wr.float(0.75, 1.15);
+      // faded in and out over the first and last 4 m (the box rim, where the edge paint takes over)
+      const al = cum.map((s) => a0 * Math.min(1, s / 4, (L - s) / 4));
+      const row = (P, k) => P.map((p, i) => ({ x: p.x, y: 0.004, z: p.z, u: cum[i] / 2.3, v: k * 0.5, c: [0.92, 1.12, 1.9, k === 1 ? al[i] : 0] }));
+      addRows(bat.get('bleed', n.x, n.z, 'decal'), [row(offsetPolylineMiter(pts, -1.25, 2), 0), row(pts, 1), row(offsetPolylineMiter(pts, 1.25, 2), 2)]);
     }
   }
   // utility covers in the junction boxes
@@ -899,7 +961,7 @@ export function buildStreets(g, blocksData, bat, { districtAt, mats, quality }) 
     for (const p of n.poly) rad = Math.max(rad, Math.hypot(p.x - n.x, p.z - n.z));
     const f0 = { x: n.x, z: n.z, y: 0, tx: 1, tz: 0, nx: 0, nz: 1 };
     const sz = Math.min(14, rad * 0.9);
-    decalRect(bat.get('decal:under', n.x, n.z, 'decal'), f0, nr.float(-1, 1), nr.float(-1, 1), sz, sz * nr.float(0.7, 1), DECAL.stain, [1, 1, 1, 0.42], 1, nr.float(0, 6.28));
+    decalRect(bat.get('decal:under', n.x, n.z, 'decal'), f0, nr.float(-1, 1), nr.float(-1, 1), sz, sz * nr.float(0.7, 1), DECAL.stain, [1, 1, 1, 0.5], 1, nr.float(0, 6.28));
     for (const it of n.inc) {
       const e = g.edges[it.edge];
       if (e.width < 9) continue;
@@ -920,118 +982,6 @@ export function buildStreets(g, blocksData, bat, { districtAt, mats, quality }) 
   }
   info.tramways = buildTramways(g);
   return info;
-}
-
-// guide lines only where the box reads as an open plaza: a wide box, and a through path long enough
-// to leave a stretch of bare asphalt (degenerate giant boxes are left alone)
-const GUIDE_RADIUS = [17, 45], GUIDE_LEN = [28, 60];
-
-/** Chaikin-smoothed copy of a polyline (end points kept). */
-function smoothLine(pts, iters = 3) {
-  let p = pts;
-  for (let k = 0; k < iters; k++) {
-    const q = [p[0]];
-    for (let i = 0; i + 1 < p.length; i++) {
-      const a = p[i], c = p[i + 1];
-      q.push({ x: a.x * 0.75 + c.x * 0.25, z: a.z * 0.75 + c.z * 0.25 }, { x: a.x * 0.25 + c.x * 0.75, z: a.z * 0.25 + c.z * 0.75 });
-    }
-    q.push(p[p.length - 1]);
-    p = q;
-  }
-  return p;
-}
-
-/** Dashes (dash, gap in m) of a polyline, trimmed `trim` m at each end, painted `w` wide. */
-function dottedLine(mb, pts, w, col, dash, gap, trim) {
-  const c = cumLengths(pts), L = c[c.length - 1];
-  for (let s = trim; s + dash <= L - trim; s += dash + gap) {
-    const seg = slicePolyline(pts, c, s, s + dash);
-    if (seg.length >= 2) paintPolyline(mb, seg, w, col);
-  }
-}
-
-/**
- * Dotted extensions of the lane lines across the big junction boxes (GUIDE_RADIUS, GUIDE_LEN), along
- * the straight-ahead connectors: midway between neighboring lanes of one approach (white) and between
- * the inner lanes of the two opposing directions (yellow). Not where a median or a mall splits the
- * road (the Comm Ave crossings), nor on bridges, tram streets, highways and cobbles.
- */
-function guideLines(g, mb, white, yellow) {
-  const byNode = new Map();
-  for (const l of g.lanes) {
-    if (l.junction == null || l.turn !== 'straight') continue;
-    if (!byNode.has(l.junction)) byNode.set(l.junction, []);
-    byNode.get(l.junction).push(l);
-  }
-  const lenOf = (pts) => {
-    const c = cumLengths(pts);
-    return c[c.length - 1];
-  };
-  const plain = (n) =>
-    n.poly &&
-    n.inc.length >= 3 &&
-    !n.inc.some((it) => {
-      const e = g.edges[it.edge];
-      return e.surface === 'cobble' || e.type === 'highway' || e.type === 'ramp' || e.type === 'lane' || e.bridge || e.tram || e.median > 0 || e.mall;
-    });
-  const radius = (n) => {
-    let rad = 0;
-    for (const p of n.poly) rad = Math.max(rad, Math.hypot(p.x - n.x, p.z - n.z));
-    return rad;
-  };
-  // plaza boxes, and the boxes run into them over a link too short for lane lines of its own (the two
-  // boxes then read as one open stretch, as at Holyoke St / Harvard Sq)
-  const plaza = new Set();
-  for (const [nid, conns] of byNode) {
-    const n = g.nodes[nid];
-    if (!plain(n)) continue;
-    const rad = radius(n);
-    if (rad < GUIDE_RADIUS[0] || rad > GUIDE_RADIUS[1]) continue;
-    if (conns.some((c) => lenOf(c.pts) >= GUIDE_LEN[0] && lenOf(c.pts) <= GUIDE_LEN[1])) plaza.add(nid);
-  }
-  const minLen = new Map([...plaza].map((id) => [id, GUIDE_LEN[0]]));
-  for (const [nid] of byNode) {
-    const n = g.nodes[nid];
-    if (plaza.has(nid) || !plain(n) || radius(n) > GUIDE_RADIUS[1]) continue;
-    for (const it of n.inc) {
-      const e = g.edges[it.edge];
-      if (e.length - e.setA - e.setB >= 15) continue;
-      if (plaza.has(e.a === nid ? e.b : e.a)) minLen.set(nid, 14);
-    }
-  }
-  const mid = (p, q) => p.map((a, i) => ({ x: (a.x + q[i].x) / 2, z: (a.z + q[i].z) / 2 }));
-  for (const [nid, conns] of byNode) {
-    if (!minLen.has(nid)) continue;
-    const lo = minLen.get(nid);
-    // group by movement (in edge -> out edge), lanes ordered from the inside (center line) out
-    const groups = new Map();
-    for (const c of conns) {
-      const L = lenOf(c.pts);
-      if (L < lo || L > GUIDE_LEN[1]) continue;
-      const A = g.lanes[c.prev], B = g.lanes[c.next[0]];
-      const key = `${A.edge}>${B.edge}`;
-      if (!groups.has(key)) groups.set(key, []);
-      groups.get(key).push({ c, k: Math.abs(A.offset ?? 0) });
-    }
-    const age = 0.62 + hash2(nid, 3, 97) * 0.25;
-    const W = [...white.slice(0, 3), age], Y = [yellow[0] * 0.9, yellow[1] * 0.86, yellow[2] * 0.8, age - 0.12];
-    for (const [key, list] of groups) {
-      list.sort((p, q) => p.k - q.k);
-      for (let i = 0; i + 1 < list.length; i++) {
-        const p = list[i].c.pts, q = list[i + 1].c.pts;
-        if (p.length !== q.length) continue;
-        dottedLine(mb, smoothLine(mid(p, q)), 0.12, W, 0.6, 1.2, 1.2);
-      }
-      // the center line once per opposing pair (from the lower edge id's side)
-      const [ea, eb] = key.split('>').map(Number);
-      const opp = groups.get(`${eb}>${ea}`);
-      if (!opp || ea === eb || ea > eb) continue;
-      const p = list[0].c.pts, q = [...opp[0].c.pts].reverse();
-      if (p.length !== q.length) continue;
-      const m = smoothLine(mid(p, q));
-      for (const o of [-0.13, 0.13]) dottedLine(mb, offsetPolylineMiter(m, o, 2), 0.11, Y, 0.6, 1.2, 1.2);
-    }
-  }
 }
 
 /** Polyline with extra points so no segment is longer than `step` (originals kept). */
@@ -1153,7 +1103,7 @@ function tramReservation(bat, info, e, a0, a1) {
  * s runs along the chain (pts); beds are the curbed stretches (the track crosses junctions at grade
  * between them); side +1 = right of the chain direction; dir = direction of travel the platform serves
  * (+1 along the chain; trams keep right, so dir = side); inner / outer = lateral extent of the full-width
- * platform from the centreline; travel = unit travel direction served, face = from platform toward track.
+ * platform from the centreline (outer at the road face of its curb); travel = unit travel direction served, face = from platform toward track.
  * ends: [{ s, x, z, dir:{x,z}, kind }] for s = 0 and s = len, dir pointing out of the line, kind 'portal'
  * (the line enters the subway there: cars appear / vanish inside the portal), 'hidden' (it runs on past
  * the built map), 'terminus' (cars change ends) or 'open' (not authored); portal = the portal end or null.
@@ -1207,7 +1157,9 @@ function buildTramways(g) {
         stops.push({
           name: t.name, s0: sAcc + sa, s1: sAcc + sb, side: sideC, dir: sideC,
           x: f.x + f.nx * offMid, z: f.z + f.nz * offMid, travel: { x: tx, z: tz }, face: { x: tz, z: -tx },
-          inner: half - CURB_TOP_W - TRAM_PLATFORM_PIN, outer: half + t.platform - CURB_TOP_W, height: CURB, edge: e.id, node: t.node,
+          // (outer: the road face of the curb, so a deck laid over the platform covers the curb top and
+          // its back face drops flush onto the gutter: one kerb, not the curb and a second step behind it)
+          inner: half - CURB_TOP_W - TRAM_PLATFORM_PIN, outer: half + t.platform, height: CURB, edge: e.id, node: t.node,
         });
       }
       if (e.tramBed) beds.push(rev ? [sAcc + e.length - e.tramBed[1], sAcc + e.length - e.tramBed[0]] : [sAcc + e.tramBed[0], sAcc + e.tramBed[1]]);

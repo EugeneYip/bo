@@ -426,6 +426,229 @@ export function fallbackSkyEquirect() {
 }
 
 /** Dark wooden louvres for belfry openings (tileable vertically). */
+/**
+ * Window furnishings seen behind the glass, four cells of 256 x 256 (each the blind's width by 2 m
+ * of drop, the hem at the bottom): 0 a roller shade (woven fabric, hem pocket, bottom bar and pull
+ * ring), 1 a venetian blind (slats with their shadows, ladder tapes, the dark room in the gaps),
+ * 2 curtains drawn to the sides (folds, the dim room between them), 3 a Roman shade (soft folds
+ * stacked over the bottom bar). Pale and neutral: the per-window tint colours them.
+ */
+/** Roof-terrace paving: 4 x 4 square granite slabs per tile, each its own pale tone and grain,
+ * open dark joints, a little weathering toward one corner (read from a tower or an upper floor,
+ * where a photo set's joints are sub-pixel and only its dark average shows). */
+/** Lead-coated roof deck (6 m tile): sheets between wood-cored rolls 0.75 m apart, a drip step
+ *  every 3 m, a calm lead grey with faint mottling. */
+export function leadDeck() {
+  return cached('leadDeck', () =>
+    canvasTex(512, 512, (g) => {
+      const rnd = mulberry32(5150);
+      const NX = 8, NY = 2, CW = 512 / NX, CH = 512 / NY;
+      for (let j = 0; j < NY; j++) {
+        for (let i = 0; i < NX; i++) {
+          const l = 128 + Math.round((rnd() - 0.5) * 8);
+          g.fillStyle = `rgb(${l - 3},${l},${l + 2})`;
+          g.fillRect(i * CW, j * CH, CW, CH);
+        }
+      }
+      // faint mottling and a little white oxidation bloom
+      for (let k = 0; k < 700; k++) {
+        const x = rnd() * 512, y = rnd() * 512, r = 3 + rnd() * 14;
+        const gr = g.createRadialGradient(x, y, 0, x, y, r);
+        const c = rnd() < 0.6 ? '70,72,74' : '214,216,214';
+        gr.addColorStop(0, `rgba(${c},${0.03 + rnd() * 0.04})`);
+        gr.addColorStop(1, `rgba(${c},0)`);
+        g.fillStyle = gr;
+        g.fillRect(x - r, y - r, 2 * r, 2 * r);
+      }
+      // rolls: a lit flank, the rounded top and a shadowed flank
+      for (let i = 0; i < NX; i++) {
+        const x = i * CW;
+        g.fillStyle = 'rgba(40,42,44,0.45)';
+        g.fillRect(x - 4, 0, 2, 512);
+        g.fillStyle = 'rgba(150,152,152,1)';
+        g.fillRect(x - 2, 0, 4, 512);
+        g.fillStyle = 'rgba(222,224,224,0.4)';
+        g.fillRect(x - 1, 0, 1, 512);
+        g.fillStyle = 'rgba(40,42,44,0.3)';
+        g.fillRect(x + 2, 0, 2, 512);
+      }
+      // drips across the sheets
+      for (let j = 0; j < NY; j++) {
+        g.fillStyle = 'rgba(36,38,40,0.5)';
+        g.fillRect(0, j * CH, 512, 2);
+        g.fillStyle = 'rgba(210,212,212,0.3)';
+        g.fillRect(0, j * CH + 2, 512, 1);
+      }
+    }, { repeat: true })
+  );
+}
+
+/**
+ * Window furnishings atlas, 4 cells of 256 (roller shade, venetian blind, curtains drawn to the
+ * sides, Roman shade) in two identical rows: v 0.5..1 for a window dark inside, v 0..0.5 for a lit
+ * one, whose glow map (blindGlow) lights the fabric and the slats' gaps from behind after dark.
+ */
+export function blindAtlas() {
+  return cached('blinds', () =>
+    canvasTex(1024, 512, (g) => {
+      const rnd = mulberry32(8821);
+      const C = 256, GUT = 6;
+      const weave = (ox, x0, x1, y0, y1, a) => {
+        for (let k = 0; k < (x1 - x0) * (y1 - y0) * 0.08; k++) {
+          g.fillStyle = rnd() < 0.5 ? `rgba(255,255,255,${a})` : `rgba(60,50,40,${a})`;
+          g.fillRect(ox + x0 + rnd() * (x1 - x0), y0 + rnd() * (y1 - y0), 1 + (rnd() < 0.3 ? 1 : 0), 1);
+        }
+      };
+      const sideShade = (ox) => {
+        for (const [x, d] of [[0, 1], [C, -1]]) {
+          const gr = g.createLinearGradient(ox + x, 0, ox + x + d * 18, 0);
+          gr.addColorStop(0, 'rgba(40,32,24,0.35)');
+          gr.addColorStop(1, 'rgba(40,32,24,0)');
+          g.fillStyle = gr;
+          g.fillRect(ox + Math.min(x, x + d * 18), 0, 18, C);
+        }
+      };
+      const bar = (ox, y, h, col) => {
+        g.fillStyle = col;
+        g.fillRect(ox, y, C, h);
+        g.fillStyle = 'rgba(255,255,255,0.35)';
+        g.fillRect(ox, y, C, 1);
+        g.fillStyle = 'rgba(0,0,0,0.3)';
+        g.fillRect(ox, y + h - 1, C, 1);
+      };
+      // 0: roller shade
+      {
+        const ox = 0;
+        const gr = g.createLinearGradient(0, 0, 0, C);
+        gr.addColorStop(0, '#e2ddd3');
+        gr.addColorStop(1, '#f2eee6');
+        g.fillStyle = gr;
+        g.fillRect(ox, 0, C, C);
+        weave(ox, 0, C, 0, C, 0.08);
+        for (let x = 0; x < C; x += 3) {
+          g.fillStyle = `rgba(90,80,64,${0.03 + rnd() * 0.03})`;
+          g.fillRect(ox + x, 0, 1, C);
+        }
+        sideShade(ox);
+        g.fillStyle = 'rgba(80,70,56,0.18)';
+        g.fillRect(ox, 228, C, 14); // hem pocket
+        bar(ox, 242, 8, '#8a8070');
+        g.fillStyle = '#5a5248';
+        g.beginPath();
+        g.arc(ox + C / 2, 252, 3.5, 0, Math.PI * 2);
+        g.fill();
+      }
+      // 1: venetian blind
+      {
+        const ox = C;
+        g.fillStyle = '#7a7266';
+        g.fillRect(ox, 0, C, C);
+        for (let y = 0; y < 240; y += 7) {
+          const gr = g.createLinearGradient(0, y, 0, y + 5);
+          gr.addColorStop(0, '#f6f2ea');
+          gr.addColorStop(0.55, '#dcd6ca');
+          gr.addColorStop(1, '#a8a296');
+          g.fillStyle = gr;
+          g.fillRect(ox + 2, y, C - 4, 5);
+        }
+        g.fillStyle = 'rgba(120,112,100,0.7)';
+        for (const x of [40, 128, 216]) g.fillRect(ox + x, 0, 1, 244);
+        sideShade(ox);
+        bar(ox, 240, 10, '#d4cec2');
+      }
+      // 2: curtains drawn to the sides (glaze() draws only the two curtains, so the window's own
+      // glazing bars and its room, lit or dark, show between them)
+      {
+        const ox = 2 * C;
+        g.fillStyle = '#8a8478'; // (unused between the curtains: a fold tone, so mips do not fringe dark)
+        g.fillRect(ox, 0, C, C);
+        for (const [x0, x1, dir] of [[0, 70, 1], [186, C, -1]]) {
+          for (let x = x0; x < x1; x++) {
+            const f = Math.sin((x - x0) * 0.42 + (dir > 0 ? 0 : 1.3));
+            const edge = dir > 0 ? (x1 - x) / 10 : (x - x0) / 10;
+            const v = 0.74 + 0.22 * f * f - 0.25 * Math.max(0, 1 - edge);
+            const c = Math.round(236 * v), c2 = Math.round(226 * v), c3 = Math.round(208 * v);
+            g.fillStyle = `rgb(${c},${c2},${c3})`;
+            g.fillRect(ox + x, 0, 1, C);
+          }
+        }
+        weave(ox, 0, 70, 0, C, 0.05);
+        weave(ox, 186, C, 0, C, 0.05);
+        g.fillStyle = 'rgba(30,24,18,0.5)';
+        g.fillRect(ox, 0, 70, 5); // the pole's shadow along the head
+        g.fillRect(ox + 186, 0, C - 186, 5);
+      }
+      // 3: Roman shade: soft folds stacked above the bottom bar
+      {
+        const ox = 3 * C;
+        g.fillStyle = '#eee9df';
+        g.fillRect(ox, 0, C, C);
+        weave(ox, 0, C, 0, C, 0.07);
+        for (let y = 244; y > 120; y -= 30) {
+          const gr = g.createLinearGradient(0, y - 30, 0, y);
+          gr.addColorStop(0, 'rgba(255,255,255,0.18)');
+          gr.addColorStop(0.7, 'rgba(0,0,0,0)');
+          gr.addColorStop(1, 'rgba(60,48,36,0.32)');
+          g.fillStyle = gr;
+          g.fillRect(ox, y - 30, C, 30);
+        }
+        sideShade(ox);
+        bar(ox, 244, 6, '#c6bfb2');
+      }
+      // gutters: repeat each cell's edge columns so mip levels do not bleed between cells
+      for (let k = 0; k < 4; k++) {
+        const ox = k * C;
+        g.drawImage(g.canvas, ox + GUT, 0, 1, C, ox, 0, GUT, C);
+        g.drawImage(g.canvas, ox + C - GUT - 1, 0, 1, C, ox + C - GUT, 0, GUT, C);
+      }
+      g.drawImage(g.canvas, 0, 0, 1024, C, 0, C, 1024, C); // the lit row, the same by day
+    }),
+  );
+}
+
+/** Glow map for blindAtlas: black in the dark row; in the lit row, the room's light through the
+ * fabric (brightest through the venetian slats' gaps), the bars and hems dark. */
+export function blindGlow() {
+  return cached('blindGlow', () =>
+    canvasTex(1024, 512, (g) => {
+      const C = 256, Y = 256 + 4; // (4 px kept dark at the row's head: no mip bleed into the dark row)
+      g.fillStyle = '#000';
+      g.fillRect(0, 0, 1024, 512);
+      const warm = (k) => `rgb(${Math.round(255 * k)},${Math.round(190 * k)},${Math.round(120 * k)})`;
+      // roller shade: an even glow, a little stronger at the edges where the cloth is thinnest
+      g.fillStyle = warm(0.5);
+      g.fillRect(0, Y, C, 228 - 4);
+      g.fillStyle = warm(0.62);
+      g.fillRect(0, Y, 10, 224);
+      g.fillRect(C - 10, Y, 10, 224);
+      g.fillStyle = warm(0.3);
+      g.fillRect(0, 256 + 228, C, 14); // hem pocket
+      // venetian: light between the slats, the slats lit through dimly
+      g.fillStyle = warm(0.3);
+      g.fillRect(C, Y, C, 236);
+      for (let y = 5; y < 240; y += 7) {
+        g.fillStyle = warm(0.85);
+        g.fillRect(C + 2, 256 + y, C - 4, 2);
+      }
+      // curtains: the cloth glows in its folds
+      for (const [x0, x1] of [[0, 70], [186, C]]) {
+        for (let x = x0; x < x1; x++) {
+          const f = Math.sin((x - x0) * 0.42 + (x0 ? 1.3 : 0));
+          g.fillStyle = warm(0.34 + 0.18 * f * f);
+          g.fillRect(2 * C + x, Y, 1, C - 4);
+        }
+      }
+      // Roman shade: glow, deeper in each fold's crease
+      g.fillStyle = warm(0.5);
+      g.fillRect(3 * C, Y, C, 244 - 4);
+      for (let y = 244; y > 120; y -= 30) {
+        g.fillStyle = warm(0.32);
+        g.fillRect(3 * C, 256 + y - 4, C, 4);
+      }
+    }),
+  );
+}
+
 export function louverTexture() {
   return cached('louver', () =>
     canvasTex(128, 256, (g, w, h) => {

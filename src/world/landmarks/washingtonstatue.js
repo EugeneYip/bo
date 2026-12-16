@@ -8,10 +8,10 @@ export default function build(b) {
   const granite = L.variant('granite', 'ws_granite', { flood: { color: 0xfff0dc, intensity: 1.0, y0: 0, y1: 12, top: 0.4 } });
   const bronze = L.variant('bronze', 'ws_bronze', { color: 0x4f5a48, flood: { color: 0xfff0dc, intensity: 1.2, y0: 5, y1: 13, top: 0.7 } });
   // pedestal
-  b.ring(8.2, 11, [[0, 0], [0, 0.35], [-0.6, 0.35], [-0.6, 0.7]], granite);
-  b.ring(5.2, 8.6, [[0, 0], [0, 0.8], [-0.3, 0.9], [-0.5, 1.2]], granite, { y: 0.7 });
+  b.ring(8.2, 11, [[0, 0], [0, 0.35], [-0.6, 0.35], [-0.6, 0.7]], granite, { out: true });
+  b.ring(5.2, 8.6, [[0, 0], [0, 0.8], [-0.3, 0.9], [-0.5, 1.2]], granite, { y: 0.7, out: true });
   b.box(4.2, 3.6, 7.6, granite, { y0: 1.9 });
-  b.ring(4.2, 7.6, [[0, 0], [0.25, 0.25], [0.4, 0.5], [0.1, 0.7]], granite, { y: 5.5 });
+  b.ring(4.2, 7.6, [[0, 0], [0.25, 0.25], [0.4, 0.5], [0.1, 0.7]], granite, { y: 5.5, out: true });
   b.solid(5.2, 6.2, 8.6);
   b.inTier('mid', () => {
     for (const s of [-1, 1]) b.box(0.08, 1.4, 4.2, bronze, { x: s * 2.12, y: 3.8 });

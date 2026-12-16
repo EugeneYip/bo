@@ -26,8 +26,8 @@ export default function build(b) {
   // limestone basement with a moulded water table, the main cornice, the balustraded parapet and
   // the flat roof
   b.ring(X * 2, d, [[0.22, 0], [0.22, POD + 0.4], [0.05, POD + 0.75]], lime, { y: 0, z: zc });
-  b.ring(X * 2, d, [[0, 0], [0.2, 0.2], [0.35, 0.5], [0.85, 0.95], [0.85, 1.25], [0, 1.3]], lime, { y: H - 1.3, z: zc });
-  b.ring(X * 2 - 0.6, d - 0.6, [[0, 0], [0, 1.4], [0.12, 1.55], [0.12, 1.7], [-0.2, 1.75]], lime, { y: H, z: zc });
+  b.ring(X * 2 - 1, d - 1, [[0, 0], [0.2, 0.2], [0.35, 0.5], [0.85, 0.95], [0.85, 1.25], [0, 1.3]], lime, { y: H - 1.3, z: zc, out: true });
+  b.ring(X * 2 - 0.6, d - 0.6, [[0, 0], [0, 1.4], [0.12, 1.55], [0.12, 1.7], [-0.2, 1.75]], lime, { y: H, z: zc, out: true });
   b.box(X * 2 - 1, 0.3, d - 1, 'concrete', { y0: H + 0.5, z: zc, tint: 0x8e8e8c });
   // long sides and back: giant order of limestone pilasters, two tiers of windows per bay
   for (const s of [-1, 1]) b.at({ x: s * X, z: zc, ry: (s * Math.PI) / 2 }, () => order(b, brick, lime, d - 1, 7, true));
@@ -86,11 +86,14 @@ function portico(b, brick, lime) {
     b.aoStrip(40, 2.4, { y: H - 1.3 - POD, z: 0.02, k: 0.6 });
   });
   // landing and steps (the flight spans the colonnade), cheek blocks with bronze lanterns
-  const n = 12, run = 0.36, z0 = CZ + 1.5;
+  // 19 risers of 17 cm on 28 cm treads (human scale; 12 of 26 cm read as bleachers)
+  const n = 19, run = 0.28, z0 = CZ + 1.1;
   b.box(40.4, POD, z0 - ZF, lime, { y0: 0, z: (z0 + ZF) / 2, tint: 0xdcd5c6 });
   b.solid(40.4, POD, z0 - ZF, { y0: 0, z: (z0 + ZF) / 2 });
   b.box(40.4, 0.12, z0 - ZF, 'granite', { y0: POD - 0.1, z: (z0 + ZF) / 2, tint: 0xd8d4cc }); // landing paving
-  b.flight(38, n, POD / (n + 1), run, lime, { z: z0 + n * run, tint: 0xf0ece4, ends: false }); // pale like the cheeks, so the shaded risers read
+  // pale like the cheeks, with a deep nosing over each shaded riser (a crisp line per step) and no
+  // course joints running along the steps
+  b.flight(38, n, POD / (n + 1), run, lime, { z: z0 + n * run, tint: 0xf0ece4, ends: false, noseD: 0.05, lip: 0.05, riser: 0.82, courses: 16 });
   for (let i = 0; i < n; i++) {
     const h = (POD * (i + 1)) / (n + 1), z = z0 + (n - 1 - i) * run + run / 2;
     b.solid(38, h, run, { y0: 0, z });

@@ -381,9 +381,10 @@ const WALLS = {
   clap: [0xc9c1ae, 0xa9b0b3, 0xd6cfb8, 0x9aa69a, 0xbfae8c, 0xe2ddd0, 0x8f9aa6].map(rgb),
   modern: [0x8c9296, 0xa3a7a8, 0x7b858c, 0xb3b0a8].map(rgb),
 };
-const ROOF = [0x3d3b3a, 0x4a4643, 0x545049, 0x35383b].map(rgb);
-// pitched roofs: asphalt shingle greys, weathered browns, a few slate blue-greys and faded reds
-const PITCH = [0x4a4643, 0x5a544c, 0x3f4247, 0x5b4a40, 0x6a4a3e, 0x474d52, 0x625c52].map(rgb);
+const ROOF = [0x3d3b3a, 0x4a4643, 0x545049, 0x35383b, 0x5d5a55, 0x47423c].map(rgb);
+// pitched roofs: asphalt shingle in charcoal, greys and weathered browns, with red-browns, faded reds,
+// slate blue-greys, moss greens and the odd tan (all one grey reads as a placeholder grid from the air)
+const PITCH = [0x3a3a3c, 0x4a4643, 0x5e5a55, 0x6f6a62, 0x5b4a40, 0x6e463a, 0x7c4c3e, 0x46505a, 0x56604f, 0x7a6a55, 0x3f4247, 0x644f45].map(rgb);
 const wallsFor = (style = '') =>
   /triple|brighton|clap|wood/.test(style) ? WALLS.clap : /brownstone/.test(style) ? WALLS.brown : /tower|modern|glass|highrise|skyscraper|midrise/.test(style) ? WALLS.modern : WALLS.brick;
 
@@ -422,9 +423,13 @@ export function buildOutskirtMasses(plan, material, chunk = 800) {
     const h = fl * 3.1 * rng.float(0.9, 1.1) + rng.float(0.3, 1.6);
     let wc = wallsFor(l.style);
     if ((wc === WALLS.clap || wc === WALLS.brick || wc === WALLS.brown) && rng.bool(0.3)) wc = wc === WALLS.clap ? (rng.bool() ? WALLS.brick : WALLS.brown) : WALLS.clap;
+    // a big footprint (school, works, shops) is a flat-roofed brick or concrete block: under a pitched
+    // roof it reads as a giant pale shed
+    const big = Math.min(l.width, l.depth) > 22;
+    if (big && wc === WALLS.clap) wc = rng.bool(0.6) ? WALLS.brick : WALLS.modern;
     const w = wc[rng.int(0, wc.length - 1)], r = ROOF[rng.int(0, ROOF.length - 1)];
     const P = l.poly;
-    const pitched = fl <= 4 && wc !== WALLS.modern && rng.bool(0.75);
+    const pitched = !big && fl <= 4 && wc !== WALLS.modern && rng.bool(0.75);
     // walls (outward normals: the footprint is a rectangle, so the edge normal is its perpendicular)
     const cx = l.center.x, cz = l.center.z;
     for (let k = 0; k < 4; k++) {
@@ -454,17 +459,25 @@ export function buildOutskirtMasses(plan, material, chunk = 800) {
       const Q = e01 >= e12 ? P : [P[1], P[2], P[3], P[0]];
       const span = Math.min(e01, e12), rh = span * 0.5 * rng.float(0.58, 0.8);
       const mid = (a, b) => ({ x: (a.x + b.x) / 2, z: (a.z + b.z) / 2 });
-      const R0 = mid(Q[0], Q[3]), R1 = mid(Q[1], Q[2]);
-      const pc = PITCH[rng.int(0, PITCH.length - 1)], k = rng.float(0.85, 1.12);
+      let R0 = mid(Q[0], Q[3]), R1 = mid(Q[1], Q[2]);
+      const pc = PITCH[rng.int(0, PITCH.length - 1)], k = rng.float(0.8, 1.16);
       const rc = [pc[0] * k, pc[1] * k, pc[2] * k];
       const V = (p, y) => [p.x, y, p.z];
+      // about a third hipped (the ridge pulled in from both ends, four slopes), the rest gabled
+      const hip = rng.bool(0.35);
+      if (hip) {
+        const len = Math.hypot(R1.x - R0.x, R1.z - R0.z) || 1, f = Math.min(0.42, (span * 0.5) / len);
+        const A = R0, B = R1;
+        R0 = { x: A.x + (B.x - A.x) * f, z: A.z + (B.z - A.z) * f };
+        R1 = { x: B.x + (A.x - B.x) * f, z: B.z + (A.z - B.z) * f };
+      }
       massTri(m, V(Q[0], h), V(Q[1], h), V(R1, h + rh), cx, cz, rc, true);
       massTri(m, V(Q[0], h), V(R1, h + rh), V(R0, h + rh), cx, cz, rc, true);
       massTri(m, V(Q[2], h), V(Q[3], h), V(R0, h + rh), cx, cz, rc, true);
       massTri(m, V(Q[2], h), V(R0, h + rh), V(R1, h + rh), cx, cz, rc, true);
-      // gable ends in the wall colour
-      massTri(m, V(Q[1], h), V(Q[2], h), V(R1, h + rh), cx, cz, w, false);
-      massTri(m, V(Q[3], h), V(Q[0], h), V(R0, h + rh), cx, cz, w, false);
+      // hip ends in the roof colour, gable ends in the wall colour
+      massTri(m, V(Q[1], h), V(Q[2], h), V(R1, h + rh), cx, cz, hip ? rc : w, hip);
+      massTri(m, V(Q[3], h), V(Q[0], h), V(R0, h + rh), cx, cz, hip ? rc : w, hip);
       continue;
     }
     const i = m.pos.length / 3;

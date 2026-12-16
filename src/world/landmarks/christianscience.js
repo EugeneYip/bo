@@ -5,6 +5,7 @@
 import * as THREE from 'three';
 import { domeProfile, openingPath } from './kit.js';
 import { stainedMaterial, windowMaterials } from './glass.js';
+import { leadDeck } from './textures.js';
 
 export default function build(b) {
   const L = b.lib;
@@ -71,16 +72,16 @@ export default function build(b) {
       });
     });
   }
-  b.ring(EW, EW, [[0, 0], [0.4, 0.4], [0.8, 0.9], [0.2, 1.1]], lime, { x: EX, y: 25, z: EZ });
+  b.ring(EW, EW, [[0, 0], [0.4, 0.4], [0.8, 0.9], [0.2, 1.1]], lime, { x: EX, y: 25, z: EZ, out: true });
   // moulded base course: the walls stand on a projecting plinth that the portico steps run into
-  b.ring(EW, EW, [[0.45, 0], [0.45, 1.05], [0.3, 1.2], [0.3, 1.32], [0.02, 1.5]], lime, { x: EX, y: 0, z: EZ, tint: 0xdcd6cc });
-  // the roof deck round the drum (seen from the tower and the avenue's upper floors): a smooth
-  // lead-coated deck, mottled toward the drains, behind a balustrade on all four sides with a gutter
-  // inside it; the drum rises off a moulded plinth
-  L.define('cs_roof', { color: 0x948f86, rough: 0.86, metal: 0.04, macro: 0.22, grime: 0.0 });
+  b.ring(EW, EW, [[0.45, 0], [0.45, 1.05], [0.3, 1.2], [0.3, 1.32], [0.02, 1.5]], lime, { x: EX, y: 0, z: EZ, tint: 0xdcd6cc, out: true });
+  // the roof deck round the drum (seen from the tower and the avenue's upper floors): lead-coated,
+  // laid in sheets between wood-cored rolls with drips across, a calm dark grey under the pale
+  // balustrade on all four sides with a gutter inside it; the drum rises off a moulded plinth
+  L.define('cs_roof', { mapTex: leadDeck(), scale: 6, color: 0xffffff, rough: 0.72, metal: 0.05, macro: 0.08, grime: 0.04 });
   L.define('cs_seam', { color: 0x9a9c97, rough: 0.6, metal: 0.3, macro: 0.1 });
   const RD = EW - 2.6;
-  b.box(RD, 0.1, RD, 'cs_roof', { x: EX, y0: 26, z: EZ });
+  b.box(RD, 0.13, RD, 'cs_roof', { x: EX, y0: 26, z: EZ }); // (clear of the cornice ring's cap at 26.1)
   for (let k = 0; k < 4; k++) {
     b.at({ x: EX, z: EZ, ry: (k * Math.PI) / 2 }, () => {
       b.balustrade(EW - 2, 1.2, lime, { y0: 26.1, z: EW / 2 - 0.6 });
@@ -89,7 +90,7 @@ export default function build(b) {
         if (k === 1) b.box(1.4, 0.55, 1.1, 'cs_seam', { x: -15.5, y0: 26.1, z: 16.6 }); // roof hatch
       });
     });
-    b.inTier('mid', () => b.aoShape('blob', 9, 9, { x: EX + Math.sin((k + 0.5) * Math.PI / 2) * 19, y: 26.105, z: EZ + Math.cos((k + 0.5) * Math.PI / 2) * 19, rx: -Math.PI / 2, k: 0.25 }));
+    b.inTier('mid', () => b.aoShape('blob', 9, 9, { x: EX + Math.sin((k + 0.5) * Math.PI / 2) * 19, y: 26.135, z: EZ + Math.cos((k + 0.5) * Math.PI / 2) * 19, rx: -Math.PI / 2, k: 0.25 }));
   }
   b.lathe([[15.3, 26.0], [15.3, 26.55], [15.05, 26.7], [15.05, 26.82], [14.5, 27.05]], lime, { x: EX, z: EZ, seg: 48 });
   // drum with paired columns, dome, lantern
@@ -179,7 +180,7 @@ export default function build(b) {
     // cornice: bed moulding, dentils, a deep corona and the crowning cyma
     b.box(30.0, 0.18, 9.2, lime, { y0: 21.41, z: 4.3 });
     b.box(29.9, 0.26, 9.25, lime, { y0: 21.59, z: 4.325, tint: 0xcfc9be });
-    b.ring(30.4, 9.4, [[0, 0], [0.42, 0.06], [0.48, 0.5], [0.56, 0.56], [0.72, 0.82], [0.66, 0.92], [0.0, 0.94]], lime, { y: 21.85, z: 4.4 });
+    b.ring(30.0, 9.2, [[0, 0], [0.42, 0.06], [0.48, 0.5], [0.56, 0.56], [0.72, 0.82], [0.66, 0.92], [0.0, 0.94]], lime, { y: 21.85, z: 4.3, out: true });
     b.inTier('mid', () => {
       for (let i = 0; i < 6; i++) {
         const x = -13.5 + i * 5.4;
@@ -239,7 +240,7 @@ export default function build(b) {
       });
     }
   });
-  b.ring(8, 8, [[0, 0], [0.4, 0.3], [0.4, 0.8], [0, 1]], granite, { x: TX, y: 33, z: TZ });
+  b.ring(8, 8, [[0, 0], [0.4, 0.3], [0.4, 0.8], [0, 1]], granite, { x: TX, y: 33, z: TZ, out: true });
   // corbel table under the eaves, a tall stone spire with a gabled lucarne on each face, corner
   // pinnacles on square shafts and an iron finial
   b.inTier('mid', () => {

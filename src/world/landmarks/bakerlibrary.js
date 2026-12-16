@@ -48,8 +48,8 @@ function centre(b, brick, white) {
     b.box(3.4, 0.4, 0.3, white, { y0: POD + door.h + 0.1, z: 0.15, tier: 'mid' });
     belt(b, CX * 2, 5.7, white, 0.3, 0.1);
   });
-  b.ring(CX * 2, d, [[0.12, 0], [0.12, 0.9], [0, 1.0]], 'granite', { y: 0, z: zc });
-  b.ring(CX * 2, d, [[0, 0], [0.25, 0.15], [0.45, 0.4], [0.7, 0.7], [0.7, 0.95], [0, 1.0]], white, { y: CH - 1.0, z: zc });
+  b.ring(CX * 2, d, [[0.12, 0], [0.12, 0.9], [0, 1.0]], 'granite', { y: 0, z: zc, out: true });
+  b.ring(CX * 2, d, [[0, 0], [0.25, 0.15], [0.45, 0.4], [0.7, 0.7], [0.7, 0.95], [0, 1.0]], white, { y: CH - 1.0, z: zc, out: true });
   b.aoStrip(CX * 2, 1.0, { y: CH - 1.0, z: CF + 0.02, k: 0.35 });
   b.hip(CX * 2 + 0.8, d + 0.8, 4.6, 'slate', { y0: CH - 0.05, z: zc });
   // portico: six Ionic columns on a podium, entablature, pediment with an oculus
@@ -93,7 +93,7 @@ function centre(b, brick, white) {
 function tower(b, brick, white) {
   const BS = 6.4;
   b.box(BS + 0.4, 4.8, BS + 0.4, brick, { y0: 0 });
-  b.ring(BS + 0.4, BS + 0.4, [[0, 0], [0.18, 0.12], [0.18, 0.4], [0, 0.5]], white, { y: 4.4, tint: 0xe9e6de });
+  b.ring(BS + 0.4, BS + 0.4, [[0, 0], [0.18, 0.12], [0.18, 0.4], [0, 0.5]], white, { y: 4.4, tint: 0xe9e6de, out: true });
   const BY = 4.9, BH = 6.2;
   b.box(BS - 1.0, BH, BS - 1.0, 'bk_void', { y0: BY });
   for (let k = 0; k < 4; k++) {
@@ -120,7 +120,7 @@ function tower(b, brick, white) {
       });
     });
   }
-  b.ring(BS, BS, [[0, 0], [0.25, 0.2], [0.42, 0.5], [0.42, 0.6], [0, 0.64]], white, { y: BY + BH - 0.3, tint: 0xe6e3db });
+  b.ring(BS, BS, [[0, 0], [0.25, 0.2], [0.42, 0.5], [0.42, 0.6], [0, 0.64]], white, { y: BY + BH - 0.3, tint: 0xe6e3db, out: true });
   const TY = BY + BH + 0.34;
   for (let k = 0; k < 4; k++) b.at({ ry: (k * Math.PI) / 2 }, () => b.balustrade(BS - 1.4, 0.9, white, { y0: TY, z: BS / 2 - 0.35, tier: 'mid' }));
   for (const sx of [-1, 1]) {
@@ -205,7 +205,7 @@ function pavilion(b, brick, white, s) {
   b.inTier('mid', () => {
     for (const sx of [-1, 1]) for (let k = 0; k < Math.floor((PH - 1.6) / 1.1); k++) b.box(k % 2 ? 0.6 : 0.95, 0.5, 0.12, white, { x: cx + (sx * w) / 2 - sx * (k % 2 ? 0.3 : 0.475), y0: 0.4 + k * 1.1, z: PF + 0.06 });
   });
-  b.ring(w, d, [[0, 0], [0.25, 0.15], [0.55, 0.55], [0.55, 0.8], [0, 0.85]], white, { x: cx, y: PH - 0.85, z: zc });
-  b.ring(w, d, [[0.1, 0], [0.1, 0.9], [0, 1.0]], 'granite', { x: cx, y: 0, z: zc });
+  b.ring(w, d, [[0, 0], [0.25, 0.15], [0.55, 0.55], [0.55, 0.8], [0, 0.85]], white, { x: cx, y: PH - 0.85, z: zc, out: true });
+  b.ring(w, d, [[0.1, 0], [0.1, 0.9], [0, 1.0]], 'granite', { x: cx, y: 0, z: zc, out: true });
   b.hip(w + 1.0, d + 1.0, 1.7, 'slate', { x: cx, y0: PH - 0.05, z: zc });
 }

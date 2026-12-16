@@ -34,7 +34,7 @@ export default function build(b) {
     b.at({ ry }, () => b.at({ z: off }, () => facade(w, nb, ry === 0)));
   }
   // cornice with modillions, slate gable roof, pedimented gable ends with lunettes
-  b.ring(W, D, [[0, 0], [0.3, 0.3], [0.55, 0.6], [0.2, 0.75]], white, { y: H });
+  b.ring(W, D, [[0, 0], [0.3, 0.3], [0.55, 0.6], [0.2, 0.75]], white, { y: H, out: true });
   b.gable(D + 0.8, W + 1.2, 7.0, 'slate', { y0: H + 0.7, ry: Math.PI / 2 });
   for (const s of [-1, 1]) {
     b.at({ z: s * (D / 2 + 0.05), y: H + 0.7, ry: s > 0 ? 0 : Math.PI }, () => {
@@ -58,7 +58,7 @@ export default function build(b) {
   // ---------------------------------------------------------------- cupola + grasshopper
   b.at({ y: H + 7.2, z: D / 2 - 8 }, () => {
     b.box(4.4, 2.6, 4.4, white, { y0: -1.6 });
-    b.ring(4.4, 4.4, [[0, 0], [0.3, 0.25], [0.15, 0.4]], white, { y: 1.0 });
+    b.ring(4.4, 4.4, [[0, 0], [0.3, 0.25], [0.15, 0.4]], white, { y: 1.0, out: true });
     for (let i = 0; i < 8; i++) {
       const a = (i / 8) * Math.PI * 2;
       b.cyl(0.13, 3.0, white, { x: Math.sin(a) * 1.6, y0: 1.4, z: Math.cos(a) * 1.6, seg: 8, tier: 'mid' });

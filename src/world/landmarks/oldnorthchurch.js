@@ -46,7 +46,7 @@ export default function build(b, def, ctx) {
   b.at({ z: nz + NL / 2 }, () => b.wall(NW, NH, 0.6, [], brick));
   for (const sx of [-1, 1]) for (const sz of [-1, 1]) quoins(b, 'graniteWarm', sx * (NW / 2), nz + sz * (NL / 2), sx, sz, NH, 0.62);
   // modillion cornice + slate gable roof with lead ridge
-  b.ring(NW, NL, [[0, 0], [0.12, 0.1], [0.12, 0.3], [0.45, 0.42], [0.58, 0.68], [0.62, 0.8], [0.15, 0.9]], white, { y: NH - 0.25, z: nz });
+  b.ring(NW, NL, [[0, 0], [0.12, 0.1], [0.12, 0.3], [0.45, 0.42], [0.58, 0.68], [0.62, 0.8], [0.15, 0.9]], white, { y: NH - 0.25, z: nz, out: true });
   b.gable(NL + 0.6, NW + 1.2, 5.8, 'on_slate', { y0: NH + 0.6, z: nz, ry: Math.PI / 2 });
   // white eave boards along both slopes
   for (const s of [-1, 1]) b.box(0.12, 0.32, NL + 0.7, white, { x: s * (NW / 2 + 0.6), y0: NH + 0.42, z: nz });
@@ -100,7 +100,7 @@ export default function build(b, def, ctx) {
     });
   }
   for (const sx of [-1, 1]) for (const sz of [-1, 1]) quoins(b, 'graniteWarm', sx * (TW / 2 + 0.01), tz + sz * (TW / 2 + 0.01), sx, sz, TH, 0.62);
-  b.ring(TW, TW, [[0, 0], [0.1, 0.1], [0.1, 0.35], [0.5, 0.5], [0.62, 0.78], [0.78, 0.98], [0.2, 1.08]], white, { y: TH - 0.3, z: tz });
+  b.ring(TW, TW, [[0, 0], [0.1, 0.1], [0.1, 0.35], [0.5, 0.5], [0.62, 0.78], [0.78, 0.98], [0.2, 1.08]], white, { y: TH - 0.3, z: tz, out: true });
   modillions(b, white, TW, TH - 0.08, tz, 0.55);
 
   // ---------------------------------------------------------------- white steeple
@@ -116,14 +116,14 @@ export default function build(b, def, ctx) {
         for (const px of [-(s1 + 1.0) / 2, (s1 + 1.0) / 2]) b.box(0.5, 1.2, 0.5, white, { x: px, y0: -0.75, z: s1 / 2 + 0.55 });
       });
     }
-    b.ring(s1, s1, [[0, 0], [0.1, 0.12], [0.1, 0.32], [0.42, 0.45], [0.55, 0.68], [0.32, 0.8]], white, { y: h1 });
+    b.ring(s1, s1, [[0, 0], [0.1, 0.12], [0.1, 0.32], [0.42, 0.45], [0.55, 0.68], [0.32, 0.8]], white, { y: h1, out: true });
     modillions(b, white, s1, h1 + 0.2, 0, 0.4);
     for (const sx of [-1, 1]) for (const sz of [-1, 1]) urn(b, white, sx * 3.0, h1 + 0.8, sz * 3.0, 1.15);
     // stage 2: smaller square stage with arched louvred openings
     const y2 = h1 + 0.8, s2 = 4.4, h2 = 5.0;
     b.box(s2 + 0.5, 0.5, s2 + 0.5, white, { y0: y2 - 0.1 });
     belfry(b, white, s2, h2, y2 + 0.4, 1.4, 3.1, 0.75);
-    b.ring(s2, s2, [[0, 0], [0.1, 0.1], [0.1, 0.28], [0.36, 0.4], [0.45, 0.58], [0.22, 0.68]], white, { y: y2 + 0.4 + h2 });
+    b.ring(s2, s2, [[0, 0], [0.1, 0.1], [0.1, 0.28], [0.36, 0.4], [0.45, 0.58], [0.22, 0.68]], white, { y: y2 + 0.4 + h2, out: true });
     modillions(b, white, s2, y2 + 0.4 + h2 + 0.16, 0, 0.33);
     for (const sx of [-1, 1]) for (const sz of [-1, 1]) urn(b, white, sx * 2.15, y2 + h2 + 1.1, sz * 2.15, 0.8);
     // stage 3: octagonal lantern with arched openings between corner posts
@@ -341,7 +341,7 @@ function reveremall(b, brick, def, ctx) {
   // tree pits (granite curbs + iron grates) behind the bench rows
   for (const tz of [AZ - 9, AZ + 9]) {
     for (const tx of [36.25, 42.75, 49.25, 55.75]) {
-      b.ring(1.7, 1.7, [[0, 0], [0, 0.14], [-0.18, 0.14]], 'granite', { x: tx, y: 0.16, z: tz, tier: 'mid' });
+      b.ring(1.7, 1.7, [[0, 0], [0, 0.14], [-0.18, 0.14], [-0.18, 0.04]], 'granite', { x: tx, y: 0.16, z: tz, tier: 'mid', caps: 'none', out: true }); // (a curb with its inner face, no cap over the grate)
       b.box(1.36, 0.04, 1.36, 'iron', { x: tx, y0: 0.2, z: tz, tier: 'mid' });
     }
   }

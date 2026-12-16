@@ -41,13 +41,58 @@ const DISTRICT_TINT = {
 };
 
 // the world-edge band's tree masses and placeholder masses, in chunks of their own, are drawn out to about
-// this far from the camera (each chunk is a draw call, but one far off-screen no longer drags in its
-// neighbours' triangles; past these ranges the haze has them)
+// this far from the camera (the chunks of a material share one multi-draw, but one far off-screen no
+// longer drags in its neighbours' triangles; past these ranges the haze has them)
 const TREE_MASS_CHUNK = 600, TREE_MASS_RANGE = 1800;
 const BAND_MASS_CHUNK = 800, BAND_MASS_RANGE = 2600;
 const COLLIDE_MATS = new Set(['brick', 'concrete', 'grass', 'yard', 'plaza', 'parking', 'path', 'ballast', 'curb', 'barrier', 'wall', 'bridgeConcrete', 'campusWall']);
 
 const tick = () => new Promise((r) => setTimeout(r, 0));
+const groupBy = (list, key) => {
+  const out = new Map();
+  for (const x of list) {
+    const k = key(x);
+    if (!out.has(k)) out.set(k, []);
+    out.get(k).push(x);
+  }
+  return out;
+};
+
+const _bandBox = new THREE.Box3(), _bandSphere = new THREE.Sphere();
+/**
+ * [perf] The band's chunk meshes of one material (built in world space, identity matrices) as ONE
+ * BatchedMesh: a single multi-draw for all of them, each chunk still frustum-culled on its own and
+ * shown or hidden per instance by the range test (cull = { chunk, range }, or null: always drawn).
+ * The chunk geometries are disposed. The batch keeps its arrays on the CPU: BatchedMesh reads its
+ * index array every frame, and perf/georelease.js never hooks batched meshes.
+ */
+function bandBatch(list, name, cull) {
+  let nv = 0, ni = 0;
+  for (const m of list) {
+    nv += m.geometry.attributes.position.count;
+    ni += m.geometry.index.count;
+  }
+  const bm = new THREE.BatchedMesh(list.length, nv, ni, list[0].material);
+  bm.name = name;
+  bm.perObjectFrustumCulled = true;
+  bm.sortObjects = false;
+  bm.castShadow = false;
+  bm.receiveShadow = false;
+  const slots = [];
+  for (const m of list) {
+    const gid = bm.addGeometry(m.geometry);
+    bm.getBoundingBoxAt(gid, _bandBox);
+    bm.getBoundingSphereAt(gid, _bandSphere);
+    slots.push({ iid: bm.addInstance(gid), cx: m.userData.chunk.cx, cz: m.userData.chunk.cz });
+    m.geometry.dispose();
+  }
+  bm.computeBoundingBox();
+  bm.computeBoundingSphere();
+  bm.matrixAutoUpdate = false;
+  bm.updateMatrix();
+  bm.userData.band = { slots, cull };
+  return bm;
+}
 
 export async function buildWorld(ctx, onProgress = () => {}) {
   const t0 = performance.now();
@@ -162,17 +207,15 @@ export async function buildWorld(ctx, onProgress = () => {}) {
     if (k === 'curb') m.userData.shadowClass = 'lowsun'; // [perf] curbs cast only under a low sun (sky.js)
     group.add(m);
   }
-  for (const m of obat.build(mats)) {
-    m.userData.always = true;
-    m.receiveShadow = false;
-    meshes.push(m);
-    group.add(m);
-  }
-  for (const m of tbat.build(mats)) {
-    m.userData.cull = { chunk: tbat.chunk, range: TREE_MASS_RANGE };
-    m.receiveShadow = false;
-    meshes.push(m);
-    group.add(m);
+  // [perf] the band's streets and tree masses: one BatchedMesh per material (one multi-draw instead of
+  // a call per chunk); the streets are always drawn, the tree masses out to TREE_MASS_RANGE
+  const band = [];
+  for (const [list, cull] of [[obat.build(mats), null], [tbat.build(mats), { chunk: tbat.chunk, range: TREE_MASS_RANGE }]]) {
+    for (const [k, same] of groupBy(list, (m) => m.name.split(':')[1])) {
+      const bm = bandBatch(same, `layout:${k}:band`, cull);
+      band.push(bm);
+      group.add(bm);
+    }
   }
   scene.add(group);
 
@@ -204,11 +247,9 @@ export async function buildWorld(ctx, onProgress = () => {}) {
   // the ones a car can reach (inside the bounds) are solid
   const outskirtGroup = new THREE.Group();
   outskirtGroup.name = 'outskirt-masses';
-  const massMeshes = buildOutskirtMasses(outskirts, mats.outskirtMass, BAND_MASS_CHUNK);
-  for (const m of massMeshes) {
-    m.userData.cull = { chunk: BAND_MASS_CHUNK, range: BAND_MASS_RANGE };
-    outskirtGroup.add(m);
-  }
+  const massChunks = buildOutskirtMasses(outskirts, mats.outskirtMass, BAND_MASS_CHUNK);
+  const massMeshes = massChunks.length ? [bandBatch(massChunks, 'layout:outskirtMass:band', { chunk: BAND_MASS_CHUNK, range: BAND_MASS_RANGE })] : [];
+  for (const m of massMeshes) outskirtGroup.add(m);
   scene.add(outskirtGroup);
   const outskirtBodies = [];
   const WB = WORLD_BOUNDS;
@@ -332,10 +373,11 @@ export async function buildWorld(ctx, onProgress = () => {}) {
   const camPos = new THREE.Vector3();
   const chunk = bat.chunk;
   // the band's chunks: drawn within their range of the camera (its height counts toward it)
-  const ranged = (m) => {
-    const c = m.userData.cull;
-    const dx = (m.userData.chunk.cx + 0.5) * c.chunk - camPos.x, dz = (m.userData.chunk.cz + 0.5) * c.chunk - camPos.z;
-    m.visible = Math.hypot(dx, dz) < c.range + c.chunk * 0.71 + Math.max(0, camPos.y);
+  const ranged = (bm) => {
+    const { slots, cull: c } = bm.userData.band;
+    if (!c) return;
+    const reach = c.range + c.chunk * 0.71 + Math.max(0, camPos.y);
+    for (const s of slots) bm.setVisibleAt(s.iid, Math.hypot((s.cx + 0.5) * c.chunk - camPos.x, (s.cz + 0.5) * c.chunk - camPos.z) < reach);
   };
   // tram portals: once transit is up, the street is opened over each portal's trough (the openings
   // its cut shader is given, ctx.transit.materials.U uPortA / uPortB), so the ramp and the tunnel
@@ -363,11 +405,8 @@ export async function buildWorld(ctx, onProgress = () => {}) {
     cam.getWorldPosition(camPos);
     const lim = (q.drawDistance || 1200) + chunk * 0.75;
     for (const m of massMeshes) ranged(m);
+    for (const m of band) ranged(m);
     for (const m of meshes) {
-      if (m.userData.cull) {
-        ranged(m);
-        continue;
-      }
       if (m.userData.always) continue;
       const { cx, cz } = m.userData.chunk;
       const dx = (cx + 0.5) * chunk - camPos.x, dz = (cz + 0.5) * chunk - camPos.z;
@@ -375,7 +414,7 @@ export async function buildWorld(ctx, onProgress = () => {}) {
     }
   };
 
-  const stats = { buildMs: Math.round(performance.now() - t0), meshes: meshes.length, triangles: meshes.reduce((s, m) => s + m.geometry.index.count / 3, 0), colliderTris, nodes: g.nodes.length, edges: g.edges.length, lanes: g.lanes.length, lots: lots.length, blocks: blocks.length, trail: Math.round(trail.length), outskirts: outskirts.stats };
+  const stats = { buildMs: Math.round(performance.now() - t0), meshes: meshes.length, triangles: [...meshes, ...band].reduce((s, m) => s + m.geometry.index.count / 3, 0), colliderTris, nodes: g.nodes.length, edges: g.edges.length, lanes: g.lanes.length, lots: lots.length, blocks: blocks.length, trail: Math.round(trail.length), outskirts: outskirts.stats };
   if (ctx.debug || /[?&]debug/.test(globalThis.location?.search || '')) console.info('[layout] world built', stats);
 
   const sidewalks = ped.links;
@@ -423,7 +462,7 @@ export async function buildWorld(ctx, onProgress = () => {}) {
     removeOutskirtMasses() {
       scene.remove(outskirtGroup);
       massMeshes.length = 0;
-      outskirtGroup.traverse((o) => o.geometry?.dispose());
+      outskirtGroup.traverse((o) => (o.isBatchedMesh ? o.dispose() : o.geometry?.dispose()));
       for (const b of outskirtBodies) ctx.physics.world.removeRigidBody(b);
       outskirtBodies.length = 0;
     },
@@ -439,6 +478,7 @@ export async function buildWorld(ctx, onProgress = () => {}) {
     dispose() {
       scene.remove(group);
       for (const m of meshes) m.geometry.dispose();
+      for (const m of band) m.dispose();
       mats.dispose();
       for (const k of ['grassLow', 'plazaLow', 'parkingLow']) mats[k].dispose();
       for (const b of bodies) ctx.physics.world.removeRigidBody(b);

@@ -38,11 +38,11 @@ export default function build(b) {
       b.box(HL - 22, 0.18, 3.2, 'glassBlue', { y0: 4.0, z: 1.6, tier: 'mid' });
     });
   }
-  b.ring(HL, HW, [[0, 0], [0.3, 0.35], [0.6, 0.8], [0.15, 1.0]], granite, { y: HH });
+  b.ring(HL, HW, [[0, 0], [0.3, 0.35], [0.6, 0.8], [0.15, 1.0]], granite, { y: HH, out: true });
   b.gable(HL - 2, HW + 0.6, 3.8, 'slate', { y0: HH + 1.0 });
   // rotunda + saucer dome
   b.box(17, 15.5, 17, granite, { y0: 0 });
-  b.ring(17, 17, [[0, 0], [0.3, 0.4], [0.6, 0.9], [0.2, 1.1]], granite, { y: 15.5 });
+  b.ring(17, 17, [[0, 0], [0.3, 0.4], [0.6, 0.9], [0.2, 1.1]], granite, { y: 15.5, out: true });
   b.cyl(7.2, 3.2, granite, { y0: 16.6, seg: 32 });
   b.lathe(domeProfile(7.6, 5.0, 12, 0.9), copper, { y: 19.8, seg: 40 });
   b.cyl(1.0, 1.4, 'whitePaint', { y0: 24.6, seg: 12 });
@@ -86,7 +86,7 @@ export default function build(b) {
         });
       });
     }
-    b.ring(ML, MW, [[0, 0], [0.3, 0.3], [0.5, 0.7], [0.1, 0.9]], 'granite', { y: MH, z: cz });
+    b.ring(ML, MW, [[0, 0], [0.3, 0.3], [0.5, 0.7], [0.1, 0.9]], 'granite', { y: MH, z: cz, out: true });
     b.hip(ML + 0.4, MW + 0.8, 4.2, 'slate', { y0: MH + 0.8, z: cz });
     b.inTier('mid', () => {
       for (let i = 0; i < 12; i++) for (const f of [-1, 1]) {

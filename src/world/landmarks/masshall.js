@@ -23,7 +23,7 @@ export default function build(b) {
   L.define('mh_pipe', { color: 0x2a2724, rough: 0.55, metal: 0.4, macro: 0.05 });
   b.box(W - 0.9, H, D - 0.9, brick, { y0: 0 });
   b.solid(W, H + H1 + H2, D, { y0: 0 });
-  b.ring(W, D, [[0.12, 0], [0.12, 0.55], [0, 0.62]], 'granite', { y: 0 });
+  b.ring(W, D, [[0.12, 0], [0.12, 0.55], [0, 0.62]], 'granite', { y: 0, out: true });
 
   // long faces: twelve bays, doors in the fourth bay from each end on the Yard side
   const rows = [{ y: 1.1, h: 2.1 }, { y: 4.5, h: 2.0 }, { y: 7.9, h: 1.9 }];
@@ -56,7 +56,7 @@ export default function build(b) {
     for (const z of [-2.4, 2.4]) chimney(b, s * (W / 2 - 0.75), z, H - 1, H1 + H2 + 2.6, brick, 1.6, 1.0);
   }
   // white eaves cornice and the slate gambrel with dormers on both slopes
-  b.ring(W, D, [[0, 0], [0.22, 0.12], [0.4, 0.32], [0.4, 0.46], [0, 0.52]], 'whitePaint', { y: H - 0.5 });
+  b.ring(W, D, [[0, 0], [0.22, 0.12], [0.4, 0.32], [0.4, 0.46], [0, 0.52]], 'whitePaint', { y: H - 0.5, out: true });
   gambrel(b, W - 0.3, D + 0.7, H, H1, R1, H2, 'slate');
   b.inTier('mid', () => {
     for (const s of [-1, 1]) {
