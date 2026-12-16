@@ -157,6 +157,8 @@ float linZ(float d) {
 }
 
 vec2 gNLow = vec2(0.0);
+// the long swell alone (the mid swell at a third), which steers the traced reflection
+vec2 gNTr = vec2(0.0);
 vec3 waveN(vec2 p, float dist, float fp) {
 	// slow large-scale flow warps the coordinates; octaves are rotated against each other and
 	// modulated by a low-frequency "wind patch" mask so the normal map never visibly tiles
@@ -179,10 +181,15 @@ vec3 waveN(vec2 p, float dist, float fp) {
 	w1 = mat2(0.6, 0.8, -0.8, 0.6) * w1;
 	w2 = mat2(0.6, 0.8, -0.8, 0.6) * w2;
 	vec2 w3 = texture2D(tWaves, q3 * 0.19 + uTime * vec2(0.024, -0.031)).xy * 2.0 - 1.0;
-	vec2 w4 = texture2D(tWaves, q2 * 0.53 + uTime * vec2(-0.05, -0.04)).xy * 2.0 - 1.0;
+	// the short octaves ride a slow warp a few metres across (up to about a third of a metre): their
+	// tiles, a metre or two wide, lined up into a regular lattice of crescents (fish scales) under
+	// a bright reflection in the near water
+	vec2 jw = (texture2D(tNoise, p * 0.057 + vec2(0.23, 0.67) + uTime * 0.003).rg - 0.5) * 0.7;
+	vec2 q2j = q2 + jw, q3j = q3 + vec2(-jw.y, jw.x);
+	vec2 w4 = texture2D(tWaves, q2j * 0.53 + uTime * vec2(-0.05, -0.04)).xy * 2.0 - 1.0;
 	// each fine octave blends two decorrelated samples under an irregular mask: no visible repeat
 	vec2 w3b = texture2D(tWaves, q2 * 0.157 + vec2(0.31, 0.77) + uTime * vec2(-0.021, 0.027)).xy * 2.0 - 1.0;
-	vec2 w4b = texture2D(tWaves, q3 * 0.61 + vec2(0.53, 0.19) + uTime * vec2(0.043, -0.052)).xy * 2.0 - 1.0;
+	vec2 w4b = texture2D(tWaves, q3j * 0.61 + vec2(0.53, 0.19) + uTime * vec2(0.043, -0.052)).xy * 2.0 - 1.0;
 	w3 = mix(w3, w3b, smoothstep(0.15, 0.85, texture2D(tNoise, p * 0.013 + 0.21).g));
 	w4 = mix(w4, w4b, smoothstep(0.15, 0.85, texture2D(tNoise, p * 0.037 - 0.37).b));
 	float patchy = texture2D(tNoise, p * 0.0047 - uTime * 0.002).r;
@@ -190,10 +197,13 @@ vec3 waveN(vec2 p, float dist, float fp) {
 	float fade = 1.0 / (1.0 + dist * 0.012);
 	// near the camera: small wind ripples (sub-metre) over gentler swell
 	float nearF = 1.0 - smoothstep(6.0, 40.0, dist);
-	vec2 w5 = texture2D(tWaves, q3 * 1.43 + vec2(0.11, 0.6) + uTime * vec2(0.071, 0.058)).xy * 2.0 - 1.0;
+	vec2 w5 = texture2D(tWaves, q3j * 1.43 + vec2(0.11, 0.6) + uTime * vec2(0.071, 0.058)).xy * 2.0 - 1.0;
 	// (the near ripples blend two differently rotated, scaled samples: no visible tile repeat)
-	vec2 w5b = texture2D(tWaves, qw.yx * 1.17 + vec2(0.47, 0.29) + uTime * vec2(-0.063, 0.069)).xy * 2.0 - 1.0;
+	vec2 w5b = texture2D(tWaves, (qw.yx + jw * 1.6) * 1.17 + vec2(0.47, 0.29) + uTime * vec2(-0.063, 0.069)).xy * 2.0 - 1.0;
+	// (and a third near sample, at a scale no other octave shares, under its own mask)
+	vec2 w5c = texture2D(tWaves, mat2(0.17, -0.99, 0.99, 0.17) * (q + jw) * 0.89 + vec2(0.83, 0.41) + uTime * vec2(0.052, -0.074)).xy * 2.0 - 1.0;
 	w5 = mix(w5, w5b, smoothstep(0.15, 0.85, texture2D(tNoise, p * 0.09 + 0.53).r));
+	w5 = mix(w5, mat2(0.17, 0.99, -0.99, 0.17) * w5c, 0.45 * smoothstep(0.2, 0.8, texture2D(tNoise, p * 0.071 - 0.19).g));
 	// each octave fades once a pixel covers a sizeable part of its wavelength (no sparkle/aliasing)
 	float k2 = 1.0 - smoothstep(0.12, 0.6, fp * 0.071 * 4.0);
 	float k3 = 1.0 - smoothstep(0.12, 0.6, fp * 0.19 * 4.0);
@@ -211,6 +221,7 @@ vec3 waveN(vec2 p, float dist, float fp) {
 	n *= amp;
 	// (the swell alone: smooth over many pixels, it steers the reflection without per-pixel noise)
 	gNLow = (w1 * 0.45 + w2 * 0.4 * k2) * (0.4 + 0.6 * fade) * mix(1.0, 0.8, nearF) * amp;
+	gNTr = (w1 * 0.45 + w2 * 0.13 * k2) * (0.4 + 0.6 * fade) * mix(1.0, 0.8, nearF) * amp;
 	// rain rings: high-frequency jitter
 	n += (texture2D(tNoise, p * 1.7 + uTime * 0.7).ga - 0.5) * uRain * 0.6 * fade;
 	return normalize(vec3(n.x, 1.0, n.y));
@@ -316,12 +327,28 @@ vec4 traceSSR(vec3 wpos, vec3 R, float j0) {
 #endif
 
 #ifdef SSR_STEPS
+// one scene tap for the reflection, with its weight: a texel that is not a finite, positive
+// radiance (a NaN or infinity some material wrote, or the zero left where one was flushed) is
+// left out. Blurred here and resolved over 5x5, one such texel grew into an opaque black blob
+vec4 ssrTap(vec2 uv) {
+	vec3 c = texture2D(tScene, clamp(uv, 0.001, 0.999)).rgb;
+	float s = c.r + c.g + c.b;
+	return s > 1e-5 && s < 3e4 ? vec4(max(c, vec3(0.0)), 1.0) : vec4(0.0);
+}
 // the reflection colour (premultiplied by its confidence) for this water pixel; run by the
 // reflection pre-pass only
 vec4 ssrTrace(vec3 N, float dist, vec3 V) {
 	// the trace follows the swell only: neighbouring pixels march alike, so reflected silhouettes
 	// (crowns, rooflines) stay continuous instead of breaking into stair-steps
-	vec3 Ns = normalize(vec3(gNLow.x * 0.16, 1.0, gNLow.y * 0.16));
+	// It follows the long swell, and mostly along the view: there a tilt stretches and wobbles the
+	// reflection up and down, as on real water. Across the view the tilt is held to a third, and the
+	// mid swell's metre-scale crests are left out: at full strength they zig-zagged reflected facade
+	// edges, broke railings and bridge cables into combs and bands, and swirled reflected crowns
+	// into confetti
+	vec2 vh = normalize(V.xz + vec2(1e-5));
+	float nAl = dot(gNTr, vh), nAc = dot(gNTr, vec2(-vh.y, vh.x));
+	vec2 ns = (vh * nAl + vec2(-vh.y, vh.x) * nAc * 0.35) * 0.16 * mix(1.0, 0.6, smoothstep(30.0, 220.0, dist));
+	vec3 Ns = normalize(vec3(ns.x, 1.0, ns.y));
 	vec3 Rs = reflect(-V, Ns);
 	Rs.y = abs(Rs.y) + 0.002;
 	// 2x2 ordered step phases: 0 and 1/2 on one diagonal, 1/4 and 3/4 on the other (see traceSSR)
@@ -338,16 +365,17 @@ vec4 ssrTrace(vec3 N, float dist, vec3 V) {
 		// the swell wobbles the reflection smoothly and the fine ripples blur it (stretched along
 		// the vertical, as on real water) instead of jittering it per pixel, which read as a
 		// dithered, scanline-broken reflection
-		vec2 jit = gNLow * 0.03 / (1.0 + dist * 0.005);
+		vec2 jit = vec2(nAc * 0.35, nAl) * 0.03 / (1.0 + dist * 0.005);
 		float rough = min(length(N.xz - gNLow), 0.35);
 		// (r19: two thirds of the r18 blur: the reflections had gone soft and low in detail)
 		vec2 rb = max(vec2(0.0004 + 0.0027 * rough, 0.0008 + 0.0067 * rough) / (1.0 + dist * 0.004), hfp * vec2(0.5, 0.7));
 		vec2 hu = gSsrHit + jit;
-		vec3 acc = texture2D(tScene, clamp(hu, 0.001, 0.999)).rgb * 0.24;
-		acc += (texture2D(tScene, clamp(hu + vec2(0.0, 0.5 * rb.y), 0.001, 0.999)).rgb + texture2D(tScene, clamp(hu - vec2(0.0, 0.5 * rb.y), 0.001, 0.999)).rgb) * 0.17;
-		acc += (texture2D(tScene, clamp(hu + vec2(0.0, rb.y), 0.001, 0.999)).rgb + texture2D(tScene, clamp(hu - vec2(0.0, rb.y), 0.001, 0.999)).rgb) * 0.12;
-		acc += (texture2D(tScene, clamp(hu + vec2(rb.x, 0.0), 0.001, 0.999)).rgb + texture2D(tScene, clamp(hu - vec2(rb.x, 0.0), 0.001, 0.999)).rgb) * 0.09;
-		ssr.rgb = acc * gSsrDim;
+		vec4 acc = ssrTap(hu) * 0.24;
+		acc += (ssrTap(hu + vec2(0.0, 0.5 * rb.y)) + ssrTap(hu - vec2(0.0, 0.5 * rb.y))) * 0.17;
+		acc += (ssrTap(hu + vec2(0.0, rb.y)) + ssrTap(hu - vec2(0.0, rb.y))) * 0.12;
+		acc += (ssrTap(hu + vec2(rb.x, 0.0)) + ssrTap(hu - vec2(rb.x, 0.0))) * 0.09;
+		ssr.rgb = acc.rgb / max(acc.a, 1e-3) * gSsrDim;
+		ssr.a *= smoothstep(0.2, 0.5, acc.a);
 	}
 	return vec4(ssr.rgb * ssr.a, ssr.a);
 }
@@ -366,6 +394,9 @@ vec4 resolveSSR() {
 	for (int j = -2; j <= 2; j++) {
 		for (int i = -2; i <= 2; i++) {
 			vec4 t = texelFetch(tSsr, clamp(c + ivec2(i, j), ivec2(0), hi), 0);
+			// (a non-finite texel counts as no water: it must not poison the whole gather)
+			float tv = t.r + t.g + t.b + t.a;
+			t = tv >= 0.0 && tv < 3e4 ? t : vec4(0.0);
 			float v = step(0.5, t.a), cf = t.a - 1.0;
 			float r2 = float(i * i + j * j);
 			float wN = exp(-1.5 * r2) * v, wW = exp(-0.22 * r2) * v;
@@ -469,6 +500,8 @@ void main() {
 	// refraction of the real bed when it is close below the surface
 	float thick = max(sceneZ - waterZ, 0.0);
 	vec3 refr = texture2D(tScene, clamp(suv + N.xz * 0.025 / (1.0 + dist * 0.02), 0.001, 0.999)).rgb;
+	float refrS = refr.r + refr.g + refr.b;
+	refr = refrS >= 0.0 && refrS < 3e4 ? refr : body;
 	vec3 trans = exp(-thick * vec3(0.9, 0.45, 0.35)) * smoothstep(0.0, 0.3, thick);
 	vec3 under = refr * trans + body * (1.0 - trans);
 
@@ -495,8 +528,10 @@ void main() {
 	// applied after the cap, so a capped path still shows the waves instead of one flat sheet
 	float sunL = dot(uSunColor, vec3(0.2126, 0.7152, 0.0722));
 	float glL = dot(glitter, vec3(0.2126, 0.7152, 0.0722));
-	float glCap = 0.3 * sunL + 0.05;
-	glitter *= inversesqrt(1.0 + (glL / glCap) * (glL / glCap)) * (0.5 + 0.5 * smoothstep(0.1, 0.8, pow(max(dot(Nh, H), 0.0), 40.0 / (1.0 + fp * 3.0))));
+	// (a lower cap and deeper wave bands: at 0.3 and half depth, a low sun's path near the camera
+	// read as one flat, clipped cream sheet)
+	float glCap = 0.22 * sunL + 0.04;
+	glitter *= inversesqrt(1.0 + (glL / glCap) * (glL / glCap)) * (0.3 + 0.7 * smoothstep(0.1, 0.8, pow(max(dot(Nh, H), 0.0), 40.0 / (1.0 + fp * 3.0))));
 
 	vec3 col = mix(under, refl, F) + glitter;
 
@@ -537,6 +572,7 @@ void main() {
 		if (ak > 0.0) {
 			float aw = fogDensity * 3125.0;
 			float ah = mix(wfbFogAerial.z, 1.0, smoothstep(1.0, 3.0, aw)) * (1.0 - exp(-pow(max(dist - 400.0, 0.0) / wfbFogAerial.y, 2.0) * aw));
+			ah = max(ah, 0.97 * smoothstep(3500.0, 8000.0, dist));
 			float af = smoothstep(1500.0, 6000.0, dist);
 			vec3 ac = mix(fc * mix(vec3(1.0), vec3(0.8, 0.92, 1.16), wfbFogAerial.w), fc * vec3(1.1, 1.12, 1.12), af);
 			float asn = dot(normalize(rd.xz + 1e-5), normalize(wfbFogSunDir.xz + 1e-5));
@@ -552,7 +588,9 @@ void main() {
 	#ifdef SSR_DEBUG
 	col = vec3(ssrA, fract(sceneZ * 0.01), 0.0) * 2.0;
 	#endif
-	gl_FragColor = vec4(col, 1.0);
+	// (last guard: whatever went non-finite above, the water stays its body colour, never a black hole)
+	float colS = col.r + col.g + col.b;
+	gl_FragColor = vec4(colS >= 0.0 && colS < 3e4 ? col : body, 1.0);
 }
 #endif`;
 
