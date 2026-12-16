@@ -128,6 +128,45 @@ export class ShadowProxies {
 
 const _sph = new THREE.Sphere();
 
+// A material shared by a BatchedMesh and plain meshes (a landmark that moves, a lone user in
+// another cell) flips the renderer's batching define between draws: three re-resolves the program
+// for every such switch, every frame. Each batched material draws through a twin of its own, the
+// same parameters and shader patch (so the same program, compiled once), and the twin follows the
+// few properties the game changes at run time (syncBatchMaterials, once a frame).
+const twins = new Map(); // source material -> { m: twin, v: source version last seen }
+const SYNC = ['envMap', 'envMapIntensity', 'emissiveIntensity', 'opacity', 'visible'];
+function batchMaterial(src) {
+  let t = twins.get(src);
+  if (t) return t.m;
+  const ud = src.userData;
+  src.userData = {}; // copy() deep-copies userData through JSON (textures, uniforms): share it instead
+  const m = src.clone();
+  src.userData = ud;
+  m.userData = ud;
+  m.onBeforeCompile = src.onBeforeCompile;
+  m.customProgramCacheKey = src.customProgramCacheKey;
+  twins.set(src, (t = { m, v: src.version }));
+  return m;
+}
+
+/** Carries run-time changes of the source materials over to their batch twins (once a frame). */
+export function syncBatchMaterials() {
+  for (const [src, t] of twins) {
+    const m = t.m;
+    for (const k of SYNC) if (m[k] !== src[k]) m[k] = src[k];
+    if (src.version !== t.v) {
+      t.v = src.version; // the source recompiles (its envMap dropped, say): so does the twin
+      m.needsUpdate = true;
+    }
+  }
+}
+
+/** The twins go with the landmarks. */
+export function disposeBatchMaterials() {
+  for (const t of twins.values()) t.m.dispose();
+  twins.clear();
+}
+
 /**
  * entries: [{ center (world Vector3), ranged (meshes from rangedMesh), moves }]. Materials shared by
  * at least two landmarks of a cell move into BatchedMeshes added to root; their meshes leave the
@@ -156,7 +195,7 @@ export function siteBatches(entries, root, { cell = 0 } = {}) {
       nv += m.geometry.attributes.position.count;
       ni += m.geometry.index.count;
     }
-    const mat = list[0].m.material;
+    const mat = batchMaterial(list[0].m.material);
     const bm = new THREE.BatchedMesh(list.length, nv, ni, mat);
     bm.name = `site ${site}:${mat.name.replace(/^lm:/, '')}:batch`;
     bm.castShadow = false; // the landmarks' shadow proxies cast

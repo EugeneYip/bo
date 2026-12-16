@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { LANDMARKS } from '../mapdata.js';
 import { addStaticBox } from '../../core/physics.js';
 import { LandmarkBuilder } from './kit.js';
-import { applyRange, applySlot, siteBatches, FAR, MID, NEAR, SHADOW_LAYER } from './batch.js';
+import { applyRange, applySlot, siteBatches, syncBatchMaterials, disposeBatchMaterials, FAR, MID, NEAR, SHADOW_LAYER } from './batch.js';
 import { createMaterialLibrary, NIGHT, TIME } from './materials.js';
 import { loadFont, brickMaps, ashlarMap, goldLeafMaps } from './textures.js';
 import { assets } from '../../core/assets.js';
@@ -169,6 +169,7 @@ export async function buildLandmarks(ctx, onProgress = () => {}) {
       NIGHT.value = night;
       TIME.value = ctx.engine.time;
       lib.update(night);
+      syncBatchMaterials();
       const q = ctx.quality.settings;
       const k = LOD_SCALE[q.name] ?? 1;
       const cam = camera.position;
@@ -196,6 +197,7 @@ export async function buildLandmarks(ctx, onProgress = () => {}) {
     dispose() {
       scene.remove(root);
       root.traverse((o) => o.geometry?.dispose());
+      disposeBatchMaterials();
       lib.dispose();
     },
   };

@@ -125,8 +125,11 @@ const RAIL_PROF = [
   [0.011, -0.13],
   [0.075, -RAIL_H],
 ];
-// per segment: 0 foot, 1 web + head underside, 2 head side, 3 running band, 2, 1, 0
-const RAIL_SEG = [0, 1, 2, 3, 2, 1, 0];
+// per segment: 0 foot, 1 web + head underside, 2 head side, 4 head top shoulder, 3 running band,
+// 4, 2, 1, 0 (railProf: the polished band narrows, widens and wanders across the head along the
+// rail, as the wheels wear it; the shoulders either side stay duller)
+const RAIL_SEG = [0, 1, 2, 4, 3, 4, 2, 1, 0];
+const railProf = (w, c) => [...RAIL_PROF.slice(0, 4), [c - w, 0], [c + w, 0], ...RAIL_PROF.slice(4)];
 
 /**
  * Per-line geometry batches shared by track / catenary / stops (one draw call each):
@@ -197,23 +200,33 @@ export function buildTrack(ctx, L, M, B) {
 
   // ------------------------------------------------------------------ rails
   // polished running band, worn steel head sides, a dark weathered web and foot (brown-grey, not orange)
-  const steelTop = col(0.8, 0.8, 0.81), steelHead = col(0.38, 0.36, 0.35), steelSide = col(0.16, 0.14, 0.13), steelFlank = col(0.21, 0.18, 0.16);
+  const steelTop = col(0.8, 0.8, 0.81), steelShoulder = col(0.52, 0.5, 0.48), steelHead = col(0.38, 0.36, 0.35), steelSide = col(0.16, 0.14, 0.13), steelFlank = col(0.21, 0.18, 0.16);
   const tracks = [
     { lat: L.latA, a: L.sStart, b: surf1 - 0.6 },
     { lat: L.latB, a: L.sStart, b: surf1 - 0.6 },
   ];
   if (L.xover) tracks.push({ lat: L.latX, a: L.xover.s0, b: L.xover.s1, x: true });
+  const rng = new RNG(`rails-${L.id}`);
   for (const tr of tracks) {
     const ss = samples(L, tr.a, tr.b, tr.x ? 1 : 2.5);
     const fr = ss.map((s) => ({ ...frameAt(L, tr.lat, s), s }));
     for (const side of [-1, 1]) {
       const frames = fr.map((f) => ({ ...f, x: f.x + f.nx * side * RAIL_C, z: f.z + f.nz * side * RAIL_C }));
-      sweep(props, frames, () => RAIL_PROF, {
+      // running band per frame: 2.2-4.4 cm wide, its centre drifting a few millimetres toward the
+      // gauge face and back (slow waves along the rail, a little jitter per frame)
+      const ph = rng.float(0, 6.28), ph2 = rng.float(0, 6.28);
+      const bands = frames.map((f) => {
+        const w = 0.016 + 0.0055 * (1 + Math.sin(f.s * 0.21 + ph)) + rng.float(0, 0.002);
+        const c = -side * (0.004 + 0.003 * Math.sin(f.s * 0.09 + ph2));
+        return railProf(w, Math.max(-0.028 + w, Math.min(0.028 - w, c)));
+      });
+      sweep(props, frames, (i) => bands[i], {
         uvS: 1,
         seg: (k) => {
           const t = RAIL_SEG[k];
           // (running band: bright, unmottled polished steel, so the head reads as one crisp line)
-          if (t === 3) props.color(steelTop).set('aMat', [0.13, 0.95, 0, 0]);
+          if (t === 3) props.color(steelTop).set('aMat', [0.13, 0.95, 0, 7]);
+          else if (t === 4) props.color(steelShoulder).set('aMat', [0.32, 0.85, 0, 1]);
           else if (t === 2) props.color(steelHead).set('aMat', [0.45, 0.7, 0, 1]);
           else if (t === 1) props.color(steelSide).set('aMat', [0.85, 0.2, 0, 1]);
           else props.color(steelFlank).set('aMat', [0.9, 0.15, 0, 1]);
@@ -228,11 +241,13 @@ export function buildTrack(ctx, L, M, B) {
     const Lh = 1.2, w0 = 0.13, w1 = 0.1, h = 0.19;
     // trapezoid concrete monoblock (local: x across the track, z along, y up; top at y = 0): pale
     // concrete (the texture is a dark warm grey: lifted and cooled to a light grey), well above the
-    // ballast's tone so the sleepers read against it
+    // ballast's tone so the sleepers read against it; the faces down into the ballast darker, dust
+    // and shade, so the sleeper reads as a block with a thickness
     g.color([1.45, 1.55, 1.95]);
     const top = [[-Lh, 0, -w1], [Lh, 0, -w1], [Lh, 0, w1], [-Lh, 0, w1]];
     const bot = [[-Lh, -h, -w0], [Lh, -h, -w0], [Lh, -h, w0], [-Lh, -h, w0]];
     g.quad(top[3], top[2], top[1], top[0], [[0, 0], [2.4, 0], [2.4, 0.2], [0, 0.2]]);
+    g.color([0.74, 0.76, 0.9]);
     g.quad(bot[0], bot[1], top[1], top[0], [[0, 0], [2.4, 0], [2.4, 0.2], [0, 0.2]]);
     g.quad(bot[2], bot[3], top[3], top[2], [[0, 0], [2.4, 0], [2.4, 0.2], [0, 0.2]]);
     g.quad(bot[3], bot[0], top[0], top[3], [[0, 0], [0.26, 0], [0.26, 0.2], [0, 0.2]]);
@@ -417,24 +432,33 @@ export function buildTrack(ctx, L, M, B) {
   if (bedMode) {
     // each crib in three tones: cleaner stone outside the rails, rust-brown under the rail seats
     // (brake and wheel dust), a darker oily four-foot between the rails
+    // (warm, varied rust staining between the sleepers, so they stand out pale against it; the
+    // six-foot a plain mid grey: a light one read as a pale beige strip between the tracks)
     const cribO = col(0.74, 0.7, 0.64), rustC = col(0.62, 0.49, 0.38), oilC = col(0.54, 0.51, 0.47);
-    const shC = col(0.74, 0.72, 0.69), sixC = col(0.72, 0.69, 0.65);
+    const shC = col(0.74, 0.72, 0.69), sixC = col(0.66, 0.65, 0.62);
     const RS0 = RAIL_C - 0.2, RS1 = RAIL_C + 0.2;
-    const QC = [shC, shC, cribO, rustC, oilC, rustC, cribO, shC, sixC, shC, cribO, rustC, oilC, rustC, cribO, shC, shC];
+    // the sleepers sit in the stone: cribs 5 cm under their tops (their dark sides show), the ballast
+    // heaped over their ends (no bare end faces) and falling to a toe that dips under layout's bed (a
+    // toe lying a few mm over the bed fought it in the depth buffer at range: a dark speckled fringe)
+    const QC = [shC, shC, shC, cribO, cribO, rustC, oilC, rustC, cribO, cribO, sixC, sixC];
+    const QCa = [...QC, ...QC.slice(0, -1).reverse()];
     for (const [a0, b0] of L.beds) {
       const a = Math.max(a0 + 0.2, L.sTop + 0.3), b = Math.min(b0 - 0.2, surf1);
       if (b - a < 2) continue;
       const rows = samples(L, a, b, 5).map((s) => {
         const la = Math.abs(L.latA(s)), f = L.P(s, 0, {});
-        const yB = L.bedY + 0.004;
-        const yC = Math.max(yB + 0.003, rail(s) - RAIL_H - TIE - 0.03), yS = Math.min(yC, yB + 0.02);
-        const lats = [-(la + 2.0), -(la + 1.65), -(la + 1.25), -(la + RS1), -(la + RS0), -(la - RS0), -(la - RS1), -(la - 1.25), -0.22, 0.22, la - 1.25, la - RS1, la - RS0, la + RS0, la + RS1, la + 1.25, la + 1.65, la + 2.0];
-        const ys = [yB, yB + 0.008, yC, yC, yC, yC, yC, yC, yS, yS, yC, yC, yC, yC, yC, yC, yB + 0.008, yB];
-        return lats.map((lat, j) => [f.x - f.tz * lat, ys[j], f.z + f.tx * lat]);
+        const yB = L.bedY + 0.004, yT = rail(s) - RAIL_H - TIE;
+        const yC = Math.max(yB + 0.003, yT - 0.05), yCr = Math.max(yB + 0.01, yT + 0.004);
+        const y6 = Math.max(yB + 0.01, yT - 0.06), yToe = Math.min(yCr, yB + 0.02);
+        const yMid = yToe + 0.6 * (yCr - yToe);
+        // one side, outer toe to the six-foot (lateral from the track centre, height)
+        const half = [[la + 2.1, yB - 0.03], [la + 2.0, yToe], [la + 1.62, yMid], [la + 1.24, yCr], [la + 1.05, yC], [la + RS1, yC], [la + RS0, yC], [la - RS0, yC], [la - RS1, yC], [la - 1.05, yC], [la - 1.24, yCr], [Math.min(0.22, la - 1.3), y6]];
+        const prof = [...half.map(([l, y]) => [-l, y]), ...half.slice().reverse().map(([l, y]) => [l, y])];
+        return prof.map(([lat, y]) => [f.x - f.tz * lat, y, f.z + f.tx * lat]);
       });
       for (let i = 0; i < rows.length - 1; i++) {
         for (let j = 0; j < rows[i].length - 1; j++) {
-          ballast.color(QC[j]);
+          ballast.color(QCa[j]);
           const A = rows[i][j], Bq = rows[i][j + 1], C = rows[i + 1][j + 1], D = rows[i + 1][j];
           const uv = [A, Bq, C, D].map((p) => [p[0] / 2.2, p[2] / 2.2]);
           ballast.quadN(A, Bq, C, D, [0, 1, 0], [0, 1, 0], [0, 1, 0], [0, 1, 0], uv);

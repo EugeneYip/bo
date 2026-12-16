@@ -87,24 +87,41 @@ export function equestrian(b, m, o = {}) {
   });
 }
 
-/** Standing figure in a long coat, about 2.5 m (heroic scale); o.pose 'book' | 'speaker'. */
+/** Standing figure in a long frock coat, about 2.45 m (heroic scale); o.pose 'book' | 'speaker'.
+ * One smooth turned body (coat skirt, waist, chest, shoulders) seen from outside, square shoulders,
+ * sleeves bent at the elbow as smooth tubes, trousered legs and shoes under the hem, collar and
+ * cravat, a head with hair and a nose. */
 export function standingFigure(b, m, o = {}) {
-  const { ell, chain } = kit(b, m);
+  const { ell } = kit(b, m);
+  const sleeve = (pts, r) => b.tube(pts, r, m, { radial: 10, segments: 10 });
   b.inTier(o.tier || 'mid', () => {
+    // heroic scale (about 1.3 x life): legs tapering from thigh to ankle, then shoes
     for (const s of [-1, 1]) {
-      chain([V(s * 0.13, 1.05, s * 0.04), V(s * 0.14, 0.55, s * 0.08 + 0.02), V(s * 0.14, 0.1, s * 0.1)], [0.1, 0.075, 0.06]);
-      ell(0.08, 0.05, 0.16, { x: s * 0.14, y: 0.05, z: s * 0.1 + 0.08 }); // shoe
+      b.lathe([[0.062, 0.1], [0.07, 0.26], [0.082, 0.48], [0.094, 0.72], [0.104, 0.9], [0.1, 1.0]], m, { x: s * 0.112, y: 0, seg: 12 });
+      ell(0.075, 0.058, 0.155, { x: s * 0.116, y: 0.06, z: 0.07 }); // shoe
     }
-    b.lathe([[0.2, 2.0], [0.27, 1.7], [0.32, 1.2], [0.37, 0.62], [0.36, 0.58]], m, { y: 0, seg: 16, sz: 0.8 }); // coat
-    ell(0.24, 0.32, 0.17, { y: 1.75 });
-    ell(0.27, 0.1, 0.16, { y: 2.02 }); // shoulders
-    ell(0.08, 0.09, 0.08, { y: 2.14 });
-    ell(0.115, 0.14, 0.13, { y: 2.28, z: 0.01 });
-    chain([V(0.26, 2.0, 0), V(0.32, 1.66, 0.06), V(0.3, 1.38, 0.22)], [0.075, 0.062, 0.055]);
-    if (o.pose === 'speaker') chain([V(-0.26, 2.0, 0), V(-0.42, 1.8, 0.2), V(-0.5, 1.9, 0.5)], [0.075, 0.062, 0.055]);
-    else {
-      chain([V(-0.26, 2.0, 0), V(-0.32, 1.66, 0.08), V(-0.2, 1.48, 0.24)], [0.075, 0.062, 0.055]);
-      b.box(0.24, 0.3, 0.05, m, { x: -0.18, y: 1.5, z: 0.3, rx: -0.3 }); // book
+    // the frock coat, bottom to top (outward faces): skirt, waist, chest, sloping shoulders, collar
+    b.lathe([[0.27, 0.6], [0.282, 0.64], [0.27, 0.86], [0.252, 1.1], [0.232, 1.3], [0.226, 1.38], [0.24, 1.55], [0.258, 1.74], [0.255, 1.86], [0.228, 1.95], [0.165, 2.02], [0.09, 2.07]], m, { y: 0, seg: 28, sz: 0.72 });
+    for (const s of [-1, 1]) ell(0.095, 0.07, 0.1, { x: s * 0.2, y: 1.9 }); // shoulders, under the coat's slope (no knobs)
+    b.lathe([[0.1, 2.0], [0.105, 2.08], [0.082, 2.11]], m, { y: 0, seg: 16, sz: 0.9 }); // stand collar
+    ell(0.07, 0.055, 0.04, { y: 1.97, z: 0.16 }); // cravat
+    for (const s of [-1, 1]) b.box(0.045, 0.46, 0.022, m, { x: s * 0.07, y: 1.73, z: 0.178, rz: s * 0.16, rx: -0.1 }); // lapels
+    b.cyl(0.066, 0.14, m, { y0: 2.06, seg: 12 }); // neck
+    ell(0.1, 0.126, 0.114, { y: 2.235, z: 0.005 }); // head
+    ell(0.106, 0.07, 0.118, { y: 2.3, z: -0.014 }); // hair
+    for (const s of [-1, 1]) ell(0.018, 0.034, 0.02, { x: s * 0.1, y: 2.23, z: -0.004 }, true); // ears
+    ell(0.02, 0.03, 0.028, { y: 2.222, z: 0.112 }, true); // nose
+    // sleeves: shoulder, elbow, wrist, with the hands
+    sleeve([V(0.215, 1.93, 0), V(0.275, 1.63, 0.03), V(0.262, 1.35, 0.08)], 0.058);
+    ell(0.04, 0.07, 0.03, { x: 0.258, y: 1.28, z: 0.09 });
+    if (o.pose === 'speaker') {
+      sleeve([V(-0.215, 1.93, 0), V(-0.38, 1.8, 0.18), V(-0.45, 1.9, 0.44)], 0.058);
+      ell(0.038, 0.03, 0.07, { x: -0.46, y: 1.92, z: 0.52 });
+    } else {
+      // the book held against the waist in the left hand
+      sleeve([V(-0.215, 1.93, 0), V(-0.275, 1.65, 0.05), V(-0.17, 1.47, 0.21)], 0.058);
+      ell(0.038, 0.034, 0.066, { x: -0.15, y: 1.46, z: 0.26 });
+      b.box(0.2, 0.27, 0.045, m, { x: -0.1, y: 1.5, z: 0.25, rx: -0.25, ry: 0.35 }); // book
     }
   });
 }

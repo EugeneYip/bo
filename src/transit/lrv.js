@@ -90,7 +90,12 @@ function sidePanelAbove(g, sx, y0, i1, za, zb) {
   sidePanel(g, sx, i, i1, za, zb);
 }
 
-/** Wheel wells behind the arch openings: arch lip / well ceiling, inner wall, end faces (dark). */
+/**
+ * Wheel wells behind the arch openings: arch lip / well ceiling, inner wall, end faces (dark). The
+ * inner wall and the ends reach down below the body to just over the rail head, so through an arch
+ * the bogie stands against the dark well, not against daylight under the car.
+ */
+const WELL_Y0 = 0.12;
 function buildWells(g) {
   g.set('aAnim', NOANIM).color(col(0.1, 0.1, 0.105)).set('aMat', paintM(0.9, 0)); // (grimy grey: a wheel well, not a void)
   for (const [za, zb] of OPEN) {
@@ -100,12 +105,12 @@ function buildWells(g) {
       // ceiling (faces down), inner wall (faces out), end faces (face into the well)
       if (sx > 0) g.quadN(P(xi, ARCH, za), P(xo, ARCH, za), P(xo, ARCH, zb), P(xi, ARCH, zb), [0, -1, 0]);
       else g.quadN(P(xo, ARCH, za), P(xi, ARCH, za), P(xi, ARCH, zb), P(xo, ARCH, zb), [0, -1, 0]);
-      if (sx > 0) g.quadN(P(xi, 0.3, zb), P(xi, 0.3, za), P(xi, ARCH, za), P(xi, ARCH, zb), [1, 0, 0]);
-      else g.quadN(P(xi, 0.3, za), P(xi, 0.3, zb), P(xi, ARCH, zb), P(xi, ARCH, za), [-1, 0, 0]);
+      if (sx > 0) g.quadN(P(xi, WELL_Y0, zb), P(xi, WELL_Y0, za), P(xi, ARCH, za), P(xi, ARCH, zb), [1, 0, 0]);
+      else g.quadN(P(xi, WELL_Y0, za), P(xi, WELL_Y0, zb), P(xi, ARCH, zb), P(xi, ARCH, za), [-1, 0, 0]);
       for (const [z, f] of [[za, 1], [zb, -1]]) {
         if (Math.abs(z - END) < 1e-6) continue;
         const a = f * sx > 0 ? xi : xo, b = f * sx > 0 ? xo : xi;
-        g.quadN(P(a, 0.3, z), P(b, 0.3, z), P(b, ARCH, z), P(a, ARCH, z), [0, 0, f]);
+        g.quadN(P(a, WELL_Y0, z), P(b, WELL_Y0, z), P(b, ARCH, z), P(a, ARCH, z), [0, 0, f]);
       }
     }
   }
@@ -232,8 +237,8 @@ function buildShell(g, glass, { lod = 0 } = {}) {
     }
     if (isGlass && lod !== 0) g.color(1, 1, 1).set('aMat', LIV);
   }
-  // windscreen: black glazing frame (rubber gasket + bonded frit band), two-piece screen with a
-  // centre pillar, two pantograph wipers parked at the bottom (LOD0)
+  // windscreen: black glazing frame (rubber gasket + bonded frit band) round a one-piece screen (no
+  // centre pillar across the driver's view), two pantograph wipers parked at the bottom (LOD0)
   if (lod === 0) {
     const yA = 1.18, yB = 2.7;
     const fz = (y) => zf(y) - 0.012;
@@ -254,7 +259,6 @@ function buildShell(g, glass, { lod = 0 } = {}) {
         else g.quadN(P(o0, y0), P(i0, y0), P(i1, y1), P(o1, y1), [0, 0.35, -1]);
       }
     }
-    strip(-0.035, 0.035, yA, yB);
     // wipers: arm + blade from a spindle low on each half of the screen, parked leaning inboard
     g.color(col(0.04, 0.04, 0.045)).set('aMat', paintM(0.5, 0.3));
     for (const sx of [-1, 1]) {
@@ -451,11 +455,10 @@ function buildInterior(g) {
   // the operator (drawn in the leading cab only: aAnim.z = 4)
   {
     g.set('aAnim', [0, 0, 4, 0]);
-    // (a dark uniform jacket: a light shirt glows ghost-white behind the windscreen; toned down like
-    // the passengers, so behind the screen's reflection the driver is a dim figure, not a lit doll)
-    const dimD = (c) => c.map((v) => v * 0.42);
-    const x = -0.05, skin = dimD(col(0.7, 0.52, 0.4)), shirt = dimD(col(0.13, 0.16, 0.22)), trousers = dimD(col(0.1, 0.11, 0.15)), hair = dimD(col(0.12, 0.09, 0.07));
-    g.set('aMat', paintM(0.85, 0, 5));
+    // (a dark uniform jacket: a light shirt glows ghost-white behind the windscreen; at full strength
+    // otherwise, so through the clear screen the driver reads as a person at the desk, not a ghost)
+    const x = -0.05, skin = col(0.7, 0.52, 0.4), shirt = col(0.13, 0.16, 0.22), trousers = col(0.1, 0.11, 0.15), hair = col(0.12, 0.09, 0.07);
+    g.set('aMat', paintM(0.85, 0, 5.3)); // (zone 5.3: interior-lit, less dimmed than the cab)
     g.color(trousers);
     for (const sx of [-1, 1]) {
       g.box(x + sx * 0.11 - 0.075, 0.72, -10.4, x + sx * 0.11 + 0.075, 0.86, -9.9); // thighs
@@ -545,8 +548,8 @@ function buildPassengers(g, rng) {
     { x: 0.85, z: -1.8, seat: true, f: -1 }, { x: -0.85, z: -0.9, seat: true, f: 1 },
     { x: 0.6, z: -8.85 }, { x: -0.5, z: -9.05 }, { x: 0.1, z: -6.5 }, { x: 0.55, z: -3.3 }, { x: -0.6, z: -3.1 }, { x: -0.05, z: -1.4 },
   ];
-  // (toned down: seen through the tinted glass they are dim figures, not lit dolls)
-  const dim = (c) => col(...c).map((v) => v * 0.62);
+  // (a shade under full strength: through the clear glass they read as people, without the lit-doll look)
+  const dim = (c) => col(...c).map((v) => v * 0.9);
   slots.forEach((sl, k) => {
     g.set('aAnim', [0, 0, 0, k + 1]);
     const skin = dim(tones[rng.int(0, tones.length - 1)]);
@@ -668,14 +671,16 @@ const box2 = (g, x0, y0, z0, x1, y1, z1, o) => g.box(Math.min(x0, x1), Math.min(
 function buildRunningGear(g, lod) {
   const frameC = col(0.26, 0.265, 0.27), dark = col(0.055, 0.055, 0.06), web = col(0.2, 0.195, 0.19), tread = col(0.66, 0.66, 0.67);
   const rubber = col(0.035, 0.035, 0.04), coil = col(0.13, 0.24, 0.17), amber = col(0.3, 0.27, 0.2);
-  const R = WHEEL_R, WX = 0.75;
+  // (a short wheelbase: every part above the floor stays inside the arch openings, OPEN, so nothing
+  // rises through the floor of the doorway beside the cab bogie)
+  const R = WHEEL_R, WX = 0.75, WB = 0.72;
   const n = lod === 0 ? 10 : 8;
   g.set('aAnim', NOANIM);
   const bogie = (zc, half) => {
     // half: the frames, brake and transom end at the pivot (z = zc), their pivot faces left open
     const zEnd = (d) => (half ? zc : zc + d);
     const hs = half ? '+z' : '';
-    for (const dz of half ? [-0.9] : [-0.9, 0.9]) {
+    for (const dz of half ? [-WB] : [-WB, WB]) {
       const z = zc + dz;
       for (const sx of [-1, 1]) {
         const x = sx * WX;
@@ -711,30 +716,33 @@ function buildRunningGear(g, lod) {
       // side frame: a fabricated beam, deep in the middle with sloping flanks up to the ends over the
       // axle boxes, which taper (stations along z: bottom, top)
       g.color(frameC).set('aMat', paintM(0.5, 0.55));
-      const ST = [[-1.22, 0.53, 0.6], [-1.02, 0.48, 0.645], [-0.66, 0.48, 0.645], [-0.44, 0.3, 0.645], [0.44, 0.3, 0.645], [0.66, 0.48, 0.645], [1.02, 0.48, 0.645], [1.22, 0.53, 0.6]]
+      const ST = [[-1.03, 0.53, 0.6], [-0.86, 0.48, 0.645], [-0.56, 0.48, 0.645], [-0.38, 0.3, 0.645], [0.38, 0.3, 0.645], [0.56, 0.48, 0.645], [0.86, 0.48, 0.645], [1.03, 0.53, 0.6]]
         .filter(([d]) => !half || d <= 0).map(([d, b, t]) => [zc + d, b, t]);
       if (half) ST.push([zc, 0.3, 0.645]);
       sideFrame(g, sx * 0.9, sx * 1.06, ST, !half);
       // magnetic track brake shoe just above the rail head, on its hangers
       g.color(dark).set('aMat', paintM(0.7, 0.3));
-      box2(g, sx * (WX - 0.06), 0.07, zc - 0.58, sx * (WX + 0.07), 0.17, zEnd(0.58), { skip: hs });
+      box2(g, sx * (WX - 0.06), 0.07, zc - 0.5, sx * (WX + 0.07), 0.17, zEnd(0.5), { skip: hs });
       if (lod === 0) {
         const ends = half ? [-1] : [-1, 1];
-        for (const e of ends) box2(g, sx * (WX - 0.02), 0.17, zc + e * 0.42, sx * (WX + 0.03), 0.4, zc + e * 0.36);
+        for (const e of ends) box2(g, sx * (WX - 0.02), 0.17, zc + e * 0.36, sx * (WX + 0.03), 0.4, zc + e * 0.3);
         // coil secondary springs on the frame (three turns each), yaw / vertical damper
         for (const e of ends) {
           g.color(coil).set('aMat', paintM(0.5, 0.35));
-          for (let k = 0; k < 3; k++) g.cyl([sx * 0.98, 0.648 + k * 0.03, zc + e * 0.42], [sx * 0.98, 0.668 + k * 0.03, zc + e * 0.42], 0.1, 6, false);
+          for (let k = 0; k < 3; k++) g.cyl([sx * 0.98, 0.648 + k * 0.03, zc + e * 0.36], [sx * 0.98, 0.668 + k * 0.03, zc + e * 0.36], 0.1, 6, false);
         }
         g.color(amber).set('aMat', paintM(0.4, 0.2));
         const e = half ? -1 : 1;
-        g.cyl([sx * 1.03, 0.4, zc + e * 0.62], [sx * 1.03, 0.72, zc + e * 0.9], 0.04, 6);
+        g.cyl([sx * 1.03, 0.4, zc + e * 0.5], [sx * 1.03, 0.72, zc + e * 0.76], 0.04, 6);
       }
     }
     g.color(frameC).set('aMat', paintM(0.5, 0.55));
     box2(g, -0.9, 0.36, zc - 0.24, 0.9, 0.52, zEnd(0.24), { skip: '-x+x' + hs }); // transom
   };
-  bogie(-LRV.bogie, false);
+  // (the motor bogie drawn centred in its arch, 0.45 m inboard of the pivot the simulation steers
+  // the section by, LRV.bogie: centred on the pivot its leading wheel and frame stood in the doorway
+  // behind the cab and rose through its floor; on the tightest curves the difference is a few cm)
+  bogie((OPEN[0][0] + OPEN[0][1]) / 2, false);
   bogie(0, true);
 }
 
