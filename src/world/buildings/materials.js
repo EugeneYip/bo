@@ -145,7 +145,10 @@ vec2 tUv = brickL ? vTexUv * (0.84 + 0.32 * fract(bId * 3.71)) + vec2(fract(bId 
 // positive one, so their fine grain never shimmers into static at a distance
 bool roughStone = vLayer > 0.5 && vLayer < 2.5;
 // (rock-faced granite most of all: its speckle read as static from across the street)
-float gK = brickL ? 0.85 : (roughStone ? (vLayer > 1.5 ? 2.6 : 1.6) : 1.0);
+// (brick only up close: once a course is a few pixels tall the sharper mip aliases the mortar lines
+// into speckle and horizontal streaks, so it hands over to a slightly blurred one)
+float bFar = brickL ? smoothstep(0.006, 0.02, length(fwidth(vTexUv))) : 0.0;
+float gK = brickL ? mix(0.85, 1.35, bFar) : (roughStone ? (vLayer > 1.5 ? 2.6 : 1.6) : 1.0);
 vec2 bdx = dFdx(tUv) * gK, bdy = dFdy(tUv) * gK;
 vec4 texA, texB;
 bool photoL = vLayer < 3.5 || (vLayer > 15.5 && vLayer < 18.5);
@@ -171,12 +174,15 @@ if (photoL) {
   texB = textureGrad(uProcB, vec3(vTexUv, procL), bdx, bdy);
 }
 vec3 alb = texA.rgb;
+// brick once its courses are two or three pixels tall: the scan's brick-to-brick contrast only
+// aliases into speckle and horizontal streaks there, so it eases toward the wall's mean tone
+if (brickL) alb = mix(alb, textureLod(uPhotoA, vec3(tUv, pl), 7.0).rgb, 0.45 * smoothstep(0.014, 0.04, length(fwidth(vTexUv))));
 if (roughStone) {
   // pull the scan's high-frequency contrast toward its own mean tone (dressed stone, not gravel);
   // the mean comes from a mip coarse enough to hold no course banding (a 4.4 m tile in 4 x 4 texels)
   vec3 mA = textureLod(uPhotoA, vec3(tUv, pl), 8.0).rgb;
   float sFar = smoothstep(0.004, 0.022, length(fwidth(vUvM)));
-  alb = mix(mA, alb, vLayer < 1.5 ? mix(0.38, 0.1, sFar) : mix(0.24, 0.04, smoothstep(0.004, 0.02, length(fwidth(vUvM)))));
+  alb = mix(mA, alb, vLayer < 1.5 ? mix(0.38, 0.1, sFar) : mix(0.09, 0.02, smoothstep(0.004, 0.02, length(fwidth(vUvM)))));
   // granite downtown is a light, silvery stone: lifted a little so a shaded canyon is not one dull grey
   if (vLayer > 1.5) alb *= 1.12;
 }
@@ -186,16 +192,16 @@ float bMortar = 0.0;
 if (brickL) {
   // mortar: AO grooves pick up a per-building mortar colour (light lime, grey cement or dark tuck)
   float mortar = 1.0 - smoothstep(0.42, 0.8, texA.a);
-  bMortar = mortar;
+  bMortar = mortar * (1.0 - 0.6 * bFar);
   vec3 mortC = bId < 0.45 ? vec3(0.62, 0.58, 0.52) : (bId < 0.8 ? vec3(0.42, 0.41, 0.4) : vec3(0.2, 0.17, 0.15));
-  alb = mix(alb, mortC * 0.5, mortar * 0.55);
+  alb = mix(alb, mortC * 0.5, mortar * mix(0.55, 0.3, bFar));
   // scans with a regular coursing: course-to-course tone drift, and a darker header course
   // every sixth course on some walls (common bond)
   if (vLayer < 0.5 || abs(vLayer - 17.0) < 0.5) {
     float cy = tUv.y * (vLayer < 0.5 ? 14.0 : 16.0);
     float course = floor(cy);
     // fades out once a course is under a pixel or two tall, so distant brick never speckles
-    float cF = 1.0 - smoothstep(0.25, 0.6, fwidth(cy));
+    float cF = 1.0 - smoothstep(0.14, 0.36, fwidth(cy));
     alb *= 1.0 + cF * (0.12 * bHash(vec2(course, bId * 91.0)) - 0.06);
     if (bId > 0.6 && mod(course, 6.0) < 0.5) alb *= mix(vec3(1.0), vec3(0.84, 0.8, 0.82), cF);
   }
@@ -238,6 +244,14 @@ if (vLayer > 1.5 && vLayer < 2.5) {
   float jxB = 0.012 / bw;
   float covB = mix(clamp((jxB - dxB) / fxB + 0.5, 0.0, 1.0), 2.0 * jxB, smoothstep(0.5 * jxB, 3.0 * jxB, fxB));
   alb *= 1.0 - 0.55 * covB * cF;
+  // banded rustication: every course is a smooth dressed face with a deep, crisp channel at its bed,
+  // drawn analytically and pixel-filtered (it settles to an even tone once a channel is under a pixel)
+  // (the box-filtered channel stays a crisp line of one pixel or so down to courses four pixels tall,
+  // so the banding still reads from across the street; only below that does it settle to an even tone)
+  float dC = min(fract(cy), 1.0 - fract(cy));
+  float jC = 0.055, fC = max(fwidth(cy), 1e-4);
+  float covC = mix(clamp((jC - dC) / fC + 0.5, 0.0, 1.0), 2.0 * jC, smoothstep(0.22, 0.42, fC));
+  alb *= 1.0 - 0.62 * covC;
 }
 // macro variation: breaks texture repetition over several metres (fading, patch repairs, soot)
 float macroA = bNoise(vUvM * vec2(0.23, 0.31) + bId * 17.0);
@@ -364,12 +378,19 @@ roughnessFactor = mix(roughnessFactor, 0.14, uWet * 0.85);`,
   vec3 mapN = vec3(texB.rg * 2.0 - 1.0, 0.0);
   // brick: stronger relief so raked mortar joints read as grooves in raking light
   // (eased off with distance, where the boosted relief only sparkles)
-  if (brickL) mapN.xy *= mix(1.9, 0.9, smoothstep(0.012, 0.05, length(fwidth(vTexUv))));
+  if (brickL) mapN.xy *= mix(1.9, 0.45, smoothstep(0.006, 0.03, length(fwidth(vTexUv))));
   else if (vLayer > 0.5 && vLayer < 1.5) mapN.xy *= mix(0.75, 0.12, smoothstep(0.006, 0.03, length(fwidth(vUvM))));
   // rock-faced granite courses bulge strongly (the scan's normals swing from up to down within each
   // course): beyond arm's length that relief only reads as horizontal stripes, so it eases off by the
   // wall's real pixel footprint
-  else if (vLayer > 1.5 && vLayer < 2.5) mapN.xy *= mix(0.45, 0.0, smoothstep(0.005, 0.025, length(fwidth(vUvM))));
+  else if (vLayer > 1.5 && vLayer < 2.5) {
+    mapN.xy *= mix(0.1, 0.0, smoothstep(0.004, 0.02, length(fwidth(vUvM))));
+    // banded rustication (see the albedo): flat block faces whose top and bottom arrises are chamfered
+    // into the channel, so each course catches the sky along its top edge and shades its bottom edge
+    float cyN = vTexUv.y * 9.0, gN = fract(cyN), fN = max(fwidth(cyN), 1e-4);
+    float tilt = smoothstep(0.84, 0.95, gN) - (1.0 - smoothstep(0.05, 0.16, gN));
+    mapN.y += 0.55 * tilt * (1.0 - smoothstep(0.08, 0.3, fN));
+  }
   mapN.z = sqrt(max(0.0, 1.0 - dot(mapN.xy, mapN.xy)));
   mat3 btbn = bTangentFrame(-vViewPosition, normal, vTexUv);
   normal = normalize(btbn * mapN);
@@ -480,7 +501,13 @@ vec3 wallPalette(float t) {
 // room (a pale wall behind bright daytime glass read as a flat milky panel)
 vec3 cafeWall(vec2 sd) {
   float g = wh(sd + 29.0);
-  return g < 0.3 ? vec3(0.22, 0.13, 0.07) : g < 0.55 ? vec3(0.1, 0.19, 0.13) : g < 0.75 ? vec3(0.4, 0.16, 0.09) : g < 0.9 ? vec3(0.11, 0.13, 0.22) : vec3(0.7, 0.64, 0.52);
+  return g < 0.3 ? vec3(0.27, 0.16, 0.09) : g < 0.55 ? vec3(0.13, 0.23, 0.16) : g < 0.75 ? vec3(0.46, 0.2, 0.11) : g < 0.9 ? vec3(0.14, 0.16, 0.27) : vec3(0.72, 0.66, 0.54);
+}
+// bakeries are warm mid-toned rooms (sand, tile, sage, terracotta, the odd dark wood one): light
+// enough to glow as a lit room after dark, not so pale that daytime glass reads as a milky panel
+vec3 bakeryWall(vec2 sd) {
+  float g = wh(sd + 31.0);
+  return g < 0.36 ? vec3(0.52, 0.42, 0.29) : g < 0.58 ? vec3(0.58, 0.56, 0.5) : g < 0.74 ? vec3(0.34, 0.41, 0.31) : g < 0.88 ? vec3(0.5, 0.27, 0.16) : vec3(0.27, 0.16, 0.09);
 }
 vec3 antiqueWall(vec2 sd) {
   float g = wh(sd + 23.0);
@@ -966,7 +993,7 @@ const WINDOW_FRAG_MAIN = /* glsl */ `
   if (office) lampC = q2 < 0.7 ? vec3(0.85, 0.93, 1.0) : vec3(1.0, 0.93, 0.82);
   if (shop) lampC = (sv > 3.5 && sv < 5.5) || sv > 9.5 ? vec3(0.95, 0.97, 1.0) : (sv == 1.0 || sv == 3.0 || sv == 8.0 ? vec3(1.0, 0.76, 0.5) : vec3(1.0, 0.88, 0.72));
   float lampI = lit ? (office ? 0.95 : (shop ? 1.1 : (resto ? 1.0 : (hall ? 1.0 : 0.9)))) * (0.7 + 0.45 * q3) : 0.0;
-  if (shop) lampI *= mix(0.7, 1.0, uNight); // shop lighting reads modest against daylight
+  if (shop) lampI *= mix(0.7, 1.35, uNight); // modest against daylight, a glowing room after dark
   if (shop && sv > 8.5 && sv < 9.5) lampI = 0.0; // empty unit, lights off
   if (shop && sv > 9.5) lampI = max(lampI, 0.6); // opticians keep the shop brightly lit
   if (bldJewel > 0.5) { lampI = max(lampI, 0.55); lampC = vec3(1.0, 0.9, 0.76); }
@@ -978,7 +1005,7 @@ const WINDOW_FRAG_MAIN = /* glsl */ `
   if (office) wallC = vec3(0.78, 0.78, 0.76);
   // opticians are white boxes, galleries white or a painted feature wall; pharmacies and grocers a
   // duller grey-green behind the fixtures
-  if (shop) wallC = bldJewel > 0.5 ? vec3(0.2, 0.12, 0.07) : bldAntq > 0.5 ? antiqueWall(sd) : sv == 4.0 ? galleryWall(sd) * 1.1 : sv == 10.0 ? vec3(0.82, 0.82, 0.8)  : sv == 5.0 || sv > 10.5 ? vec3(0.62, 0.65, 0.62) : sv == 1.0 || sv == 3.0 ? cafeWall(sd) : wallPalette(fract(seed * 0.37)) * 0.75 + 0.05;
+  if (shop) wallC = bldJewel > 0.5 ? vec3(0.2, 0.12, 0.07) : bldAntq > 0.5 ? antiqueWall(sd) : sv == 4.0 ? galleryWall(sd) * 1.1 : sv == 10.0 ? vec3(0.82, 0.82, 0.8)  : sv == 5.0 || sv > 10.5 ? vec3(0.62, 0.65, 0.62) : sv == 3.0 ? bakeryWall(sd) : sv == 1.0 ? cafeWall(sd) : wallPalette(fract(seed * 0.37)) * 0.75 + 0.05;
   if (hall) wallC = q0 < 0.5 ? vec3(0.56, 0.5, 0.43) : vec3(0.36, 0.33, 0.3);
   vec3 col;
   float isCeil = 0.0;
@@ -1342,7 +1369,8 @@ const WINDOW_FRAG_MAIN = /* glsl */ `
     // the downlights are aimed down: pools on the floor and scallops down the walls, with the tops of
     // the walls and the ceiling left in shade (an evenly lit box read as a flat pale panel behind glass)
     float cone = smoothstep(0.35, 0.85, fl.y / max(length(fl), 1e-3));
-    lampL = lampC * lampI * (0.2 + 1.25 * cone / (1.0 + 0.9 * dot(fl, fl)));
+    // (after dark the whole room glows from the street: more fill, so the walls and stock read too)
+    lampL = lampC * lampI * (0.2 + 0.35 * uNight + 1.25 * cone / (1.0 + 0.9 * dot(fl, fl)));
   }
   vec3 room = col * (dayL * (isCeil > 0.5 ? 0.55 : 1.0) + lampL + vec3(0.004, 0.005, 0.008));
   // ceiling fixtures
@@ -1370,7 +1398,7 @@ const WINDOW_FRAG_MAIN = /* glsl */ `
   // own height; most windows on a street show some fabric, as they do
   float ctype = r2 < vWin2.w * (office ? 0.7 : 0.9) ? floor(r3 * 6.0) + 1.0 : 0.0;
   // some floors share one tenant's window shades or blinds, each pulled to its own height
-  if (!office && rf < 0.22 && r2 < 0.85) ctype = rf < 0.11 ? 2.0 : 3.0;
+  if (!office && rf < 0.14 && r2 < 0.85) ctype = rf < 0.07 ? 2.0 : 3.0;
   // office blinds go floor by floor (one tenant each), pulled to many heights
   if (office) ctype = r2 < 0.2 + 0.45 * rf ? 3.0 : 0.0;
   if (shop || hall || resto) ctype = 0.0;
@@ -1384,10 +1412,13 @@ const WINDOW_FRAG_MAIN = /* glsl */ `
     cw *= 1.0 - 0.45 * smoothstep(0.55, 0.35, abs(wuv.y - 0.45)) * step(0.5, fract(r0 * 7.0));
     if (dx < cw) cover = 0.92 - 0.25 * foldS;
   } else if (ctype > 1.5 && ctype < 2.5) {
-    if (wuv.y > 1.0 - (0.15 + 0.6 * r0)) cover = 0.96;
+    // (never pulled the whole way: a pale shade filling the sash read as a blank, blown-out pane)
+    float sdrop = 0.15 + 0.55 * r0;
+    // linen lets some light through: brighter toward its hem, where it hangs clear of the head
+    if (wuv.y > 1.0 - sdrop) cover = 0.9 + 0.06 * smoothstep(1.0 - sdrop, 1.0, wuv.y);
     // the shade's bottom rail and pull
-    if (abs(wuv.y - (1.0 - (0.15 + 0.6 * r0))) < 0.012) cover = 1.0;
-    curC = r1 < 0.45 ? vec3(0.9, 0.86, 0.76) : r1 < 0.6 ? vec3(0.3, 0.32, 0.25) : curC;
+    if (abs(wuv.y - (1.0 - sdrop)) < 0.012) cover = 1.0;
+    curC = r1 < 0.3 ? vec3(0.8, 0.74, 0.6) : r1 < 0.45 ? vec3(0.66, 0.64, 0.58) : r1 < 0.6 ? vec3(0.3, 0.32, 0.25) : curC;
   } else if (ctype > 4.5 && ctype < 5.5) {
     // cafe curtains across the lower sash
     if (wuv.y < 0.42 + 0.08 * r0) cover = 0.9 - 0.2 * foldS;
@@ -1398,15 +1429,17 @@ const WINDOW_FRAG_MAIN = /* glsl */ `
   } else if (ctype > 2.5 && ctype < 3.5) {
     float sy = wp.y / 0.03;
     float sa = clamp(fwidth(sy) * 1.5, 0.0, 1.0);
-    if (wuv.y > 1.0 - (0.3 + 0.7 * r0)) cover = mix(fract(sy) < 0.75 ? 0.9 : 0.25, 0.74, sa);
-    curC = office ? vec3(0.75, 0.75, 0.73) : vec3(0.88, 0.86, 0.8);
+    if (wuv.y > 1.0 - (0.3 + (office ? 0.7 : 0.55) * r0)) cover = mix(fract(sy) < 0.75 ? 0.9 : 0.25, 0.74, sa);
+    curC = office ? vec3(0.75, 0.75, 0.73) : r1 < 0.4 ? vec3(0.58, 0.45, 0.3) : vec3(0.8, 0.78, 0.72);
   } else if (ctype > 3.5) {
     cover = 0.38;
     curC = vec3(0.8, 0.79, 0.75);
   }
   curC = mix(vec3(dot(curC, vec3(0.33))), curC, 0.7); // muted fabrics
   // fabric behind sunlit glass is lit through the window itself (and glows from a lamp behind it)
-  vec3 curL = curC * (vec3(1.0, 0.97, 0.92) * uDayLight * (0.5 + 0.2 * r0) + lampC * lampI * 0.55 + 0.006);
+  // (a drawn shade or blind is lit mostly from the room side and sits in the reveal's shadow: kept
+  // well under a sunlit wall, or it reads as a blown-out white pane)
+  vec3 curL = curC * (vec3(1.0, 0.97, 0.92) * uDayLight * (0.5 + 0.2 * r0) * (ctype > 1.5 && ctype < 3.5 && !office ? 0.62 : 1.0) + lampC * lampI * 0.55 + 0.006);
   // far windows (a few pixels wide) settle to their room's average tone by day (wall and floor in
   // daylight, plus the lamp if one is on) so interiors never read as colored noise; curtains and
   // blinds stay, so the grid keeps its window-to-window variety
@@ -1499,10 +1532,17 @@ const WINDOW_FRAG_MAIN = /* glsl */ `
       fac = mix(fac, shop ? vec3(0.22, 0.19, 0.17) : vec3(0.35, 0.29, 0.26), bBlur);
       vec3 facN = mix(vec3(dot(fac, vec3(0.333))), fac, 0.45);
       vec2 fu = vec2(along / (2.2 + 0.8 * ch), hgt / 3.4);
-      float wRow = step(0.35, fract(fu.y));
-      float wpat = mix(step(0.45, fract(fu.x)), 0.55, cBlur) * wRow;
-      float wpk = (shop ? 0.5 : 0.55) * wk;
-      vec3 b = facN * (0.12 + 0.75 * uDayLight) * mix(1.0, 0.4, wpat * wpk);
+      // (soft-edged: the far wall is seen through wavy float glass and out of focus behind the shop,
+      // so its windows never print as hard grey squares)
+      float eS = shop ? 0.07 : 0.03;
+      float wRow = smoothstep(0.35 - eS, 0.35 + eS, fract(fu.y)) * (1.0 - smoothstep(1.0 - eS, 1.0, fract(fu.y)));
+      float wpat = mix(smoothstep(0.45 - eS, 0.45 + eS, fract(fu.x)) * (1.0 - smoothstep(1.0 - eS, 1.0, fract(fu.x))), 0.55, cBlur) * wRow;
+      float wpk = (shop ? 0.36 : 0.55) * wk;
+      // each reflected window has its own depth of tone (sky in some, a dark room in others) and a
+      // center mullion, so the far wall in the glass never reads as a grid of identical grey blocks
+      float wTone = 0.22 + 0.4 * wh(floor(fu) + colId * 3.1 + 7.0) + 0.25 * smoothstep(0.7, 1.0, fract(fu.y));
+      float mul = 1.0 - (1.0 - smoothstep(0.0, 0.03 + fwidth(fu.x), abs(fract(fu.x) - 0.725))) * (1.0 - cBlur);
+      vec3 b = facN * (0.12 + 0.75 * uDayLight) * mix(1.0, mix(0.4, wTone, 1.0 - cBlur), wpat * wpk * mul);
       b += wpat * wpk * uNight * vec3(1.0, 0.7, 0.4) * 0.6 * mix(step(0.62, wh(floor(fu) + colId)), 0.38, cBlur);
       if (hgt < 4.2) {
         // ground floor across the street: dark shop glass, signboards and the odd awning
@@ -1511,7 +1551,9 @@ const WINDOW_FRAG_MAIN = /* glsl */ `
         float sfu = along / 4.5 + 0.5 * ch;
         float sk = wh(vec2(floor(sfu), 5.3));
         bool pier = abs(fract(sfu) - 0.5) > 0.4;
-        vec3 sGlass = vec3(0.06, 0.065, 0.07) + uSkyHorizon * 0.12 * smoothstep(1.0, 2.8, hgt) + 0.05 * uDayLight;
+        // (real shop glass over there mirrors this sunlit side of the street back: a mid grey with
+        // the sky in its upper part, never a black slab)
+        vec3 sGlass = vec3(0.1, 0.104, 0.11) + uSkyHorizon * 0.26 * smoothstep(0.4, 2.8, hgt) + 0.07 * uDayLight;
         vec3 sf = hgt > 3.2 ? wallPalette(sk) * 0.45 : pier ? facN * (0.12 + 0.75 * uDayLight) : (sk < 0.3 ? wallPalette(fract(sk * 7.0)) * 0.3 : sGlass);
         sf = mix(sf, hgt > 3.2 ? vec3(0.2, 0.17, 0.15) : mix(vec3(0.1, 0.095, 0.095) + 0.06 * uDayLight, facN * 0.6, 0.2), cBlur);
         b = mix(b, sf * (0.35 + 0.65 * uDayLight), 0.85 * (1.0 - farN) * (1.0 - smoothstep(0.5, 1.6, awH)));
@@ -1613,9 +1655,11 @@ const WINDOW_FRAG_MAIN = /* glsl */ `
   float revealOcc = mix(0.55, 1.0, smoothstep(1.0, 0.82, wuv.y));
   Fr = min(1.0, Fr * 1.15);
   if (!office) {
-    Fr = min(Fr, shop ? 0.55 : hall ? 0.48 : 0.6);
+    // (shop glass is clear float glass: even edge-on it lets the lit shop through rather than a milky
+    // sheet of the street)
+    Fr = min(Fr, shop ? 0.46 : hall ? 0.48 : 0.6);
     // dust and wiping marks make the reflection uneven across a pane
-    if (shop) Fr *= 0.85 + 0.3 * wn(wp * vec2(1.4, 0.9) + sd) * (1.0 - farN);
+    if (shop) Fr *= 0.88 + 0.22 * wn(wp * vec2(1.4, 0.9) + sd) * (1.0 - farN);
     float gv = wh(cid + sd + 63.1);
     gtint = gv < 0.25 ? vec3(0.9, 1.0, 0.95) : gv < 0.5 ? vec3(0.93, 0.97, 1.05) : gv < 0.62 ? vec3(1.05, 0.98, 0.88) : vec3(1.0);
     refl *= shop || hall ? 0.78 + 0.44 * wh(cid + sd + 67.7) : 0.55 + 0.8 * wh(cid + sd + 67.7) * (1.0 - 0.4 * farN);
@@ -1627,7 +1671,8 @@ const WINDOW_FRAG_MAIN = /* glsl */ `
   // (only slightly: a strong per-panel swing read as a grey patchwork instead of one reflected sky)
   if (office) refl *= 0.9 + 0.2 * j1 * (1.0 - 0.5 * farN);
   // punched sashes sit a little out of plumb window to window, as in older walls
-  if (punchedO) refl *= 0.72 + 0.5 * wh(cid + sd + 67.7) * (1.0 - 0.4 * farN);
+  // (gently: a strong swing turned a granite office front into a checkerboard of light and dark panes)
+  if (punchedO) refl *= 0.86 + 0.24 * wh(cid + sd + 67.7) * (1.0 - 0.4 * farN);
   // a soft knee keeps a bright sky (or the sun's halo) in coated glass from clipping to a white slab
   // when a tower is seen edge-on toward the light
   {
