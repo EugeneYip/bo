@@ -476,7 +476,8 @@ function buildTrunk(sp, rng, lod, rs = 1) {
       // (limbs stay well inside the crown: sized by its larger radius alone, they ran out of narrow
       // crowns such as the ginkgo's as bare poles)
       let len = Math.max(sp.rx, sp.ry) * rng.float(0.65, 0.95);
-      if (sp.shape !== 'willow') len = Math.min(len, Math.max(1.2, crownReach(sp, start, dir, 0.74)));
+      // (a limb low under the crown that misses its inner part runs on through the leafy shell)
+      if (sp.shape !== 'willow') len = Math.min(len, Math.max(1.2, crownReach(sp, start, dir, 0.74) || 0.8 * crownReach(sp, start, dir, 0.95)));
       const bp = [];
       const r0 = sp.trunkR * (major ? rng.float(0.56, 0.68) : rng.float(0.32, 0.45));
       for (let i = 0; i <= 4; i++) {
@@ -492,8 +493,10 @@ function buildTrunk(sp, rng, lod, rs = 1) {
         const a2 = a + rng.float(-1.2, 1.2);
         const d2 = new THREE.Vector3(Math.cos(a2), rng.float(0.3, 0.9), Math.sin(a2)).normalize();
         // (a twig ends inside the leaves: one running out of the crown floated against the sky as a
-        // straight black stick)
-        const tl = sp.shape === 'willow' ? len * 0.4 : Math.min(len * 0.4, Math.max(0.25, crownReach(sp, s, d2, 0.82)));
+        // straight black stick; one with no room left in the crown is not grown, as clamped short it
+        // made a fan of bare stubs under the leaves)
+        const tl = sp.shape === 'willow' ? len * 0.4 : Math.min(len * 0.4, crownReach(sp, s, d2, 0.82));
+        if (tl < 0.6) continue;
         tube([{ p: s.clone(), r: r0 * 0.35 }, { p: s.clone().addScaledVector(d2, tl), r: r0 * 0.08 }], 4, out);
       }
     }

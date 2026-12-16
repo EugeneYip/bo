@@ -638,8 +638,12 @@ void main() {
 	float sd = acos(clamp(cosSun, -1.0, 1.0));
 	#ifdef REFL_MODE
 	const float discK = 0.0; // (the reflection sky for the water: it draws its own sun glitter)
+	// (and its halo is held under half: rippled water spreads the bright sky around a low sun into a
+	// broad sheet, which at full strength clipped to a flat cream-white patch in the near water)
+	const float haloK = 0.45;
 	#else
 	const float discK = 1.0;
+	const float haloK = 1.0;
 	#endif
 	float disc = smoothstep(sunR * 1.2, sunR * 0.6, sd) * discK;
 	float limb = sqrt(max(0.0, 1.0 - (sd / sunR) * (sd / sunR)));
@@ -654,7 +658,7 @@ void main() {
 	float lowG = 1.0 - smoothstep(0.05, 0.35, uSunDir.y);
 	col += mix(sunW, uSunDisc, 0.5) * (0.0012 + 0.0042 * lowG) * exp(-sd * 34.0) * (1.0 - uOvercast) * discK;
 	// soft halo: the sky brightens broadly around the sun (forward scattering by haze)
-	col += uSunDisc * ((0.0012 + 0.0016 * lowG) * exp(-sd * 13.0) + 0.00012 * exp(-sd * 4.5)) * (1.0 - uOvercast * 0.7);
+	col += uSunDisc * ((0.0012 + 0.0016 * lowG) * exp(-sd * 13.0) + 0.00012 * exp(-sd * 4.5)) * (1.0 - uOvercast * 0.7) * haloK;
 	// stars
 	if (uStars > 0.001 && dir.y > 0.0) col += stars(dir) * uStars * smoothstep(0.0, 0.25, dir.y);
 	// moon disc
