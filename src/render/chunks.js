@@ -107,6 +107,9 @@ const FOG_FRAGMENT = /* glsl */ `
 				// (a squared ramp: the middle distance keeps its contrast, the haze closes in over the far
 				// kilometres)
 				float fogAh = mix( wfbFogAerial.z, 1.0, smoothstep( 1.0, 3.0, fogAw ) ) * ( 1.0 - exp( - pow( max( fogAd - 400.0, 0.0 ) / wfbFogAerial.y, 2.0 ) * fogAw ) );
+				// (past the city the land melts into the horizon haze: held at 0.84 there, the far
+				// terrain stood along the horizon as a flat grey-green wall under the sky)
+				fogAh = max( fogAh, 0.97 * smoothstep( 3500.0, 8000.0, fogAd ) );
 				float fogAf = smoothstep( 1500.0, 6000.0, fogAd );
 				vec3 fogAc = mix( fogCol * mix( vec3( 1.0 ), vec3( 0.8, 0.92, 1.16 ), wfbFogAerial.w ), fogCol * vec3( 1.1, 1.12, 1.12 ), fogAf );
 				// the haze is lit: brighter and warmer on the sun's side, cooler and deeper away from it,
@@ -208,13 +211,15 @@ export function installShaderChunks() {
     sp = sp.replace('float cascadeShadow = getShadow(', 'float cascadeShadow = getSunShadowSmooth(');
     // per-cascade bias: outer cascades have larger texels, so scale normal/depth bias with the
     // cascade index (kills acne on pilasters, domes and other surfaces grazing the sun); the filter
-    // radius grows too, so long shadows in the outer cascade get a penumbra instead of hard bands
+    // radius grows a little too, so long shadows in the outer cascade get a penumbra instead of hard
+    // bands (grown by 70%, column shadows on a portico 30 m off spread into wide, pale bands; the
+    // kernel stays over two texels wide, so the edges do not crawl)
     sp = sp
       .replace(
         'sunShadowMatrix[ cascadeOffset + i ] * shadowWorldPosition',
         'sunShadowMatrix[ cascadeOffset + i ] * vec4( vSunShadowWorldPosition.xyz + vSunShadowWorldNormal * sunLightShadow.shadowNormalBias * ( 1.0 + float( i ) * 1.6 ), 1.0 )',
       )
-      .replace('sunLightShadow.shadowBias,\n\t\t\t\t\t\tsunLightShadow.shadowRadius', 'sunLightShadow.shadowBias * ( 1.0 + float( i ) ),\n\t\t\t\t\t\tsunLightShadow.shadowRadius * ( 1.0 + float( i ) * 0.7 )');
+      .replace('sunLightShadow.shadowBias,\n\t\t\t\t\t\tsunLightShadow.shadowRadius', 'sunLightShadow.shadowBias * ( 1.0 + float( i ) ),\n\t\t\t\t\t\tsunLightShadow.shadowRadius * ( 1.0 + float( i ) * 0.25 )');
     // append before the final #endif of the USE_SHADOWMAP block
     const idx = sp.lastIndexOf('#endif');
     sp = sp.slice(0, idx) + FAR_SHADOW_FN + '\n' + sp.slice(idx);

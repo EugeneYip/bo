@@ -536,9 +536,14 @@ vec4 photoClouds(vec3 dir, float cosSun, vec3 skyC) {
 		float dv = cloudCovLod(uv + vec2(0.0, 0.01), 2.5) - cloudCovLod(uv - vec2(0.0, 0.01), 2.5);
 		float base = smoothstep(0.02, 0.3, dv);
 		const float DUSK_REL = 1.0;
-		vec3 lift = skyC * (0.6 + 0.3 * thin) * mix(1.0, (0.7 + 0.6 * lit) * (0.78 + 0.44 * L), DUSK_REL)
-			+ glowH * skl * (0.2 + 0.8 * ssc * ssc) * (0.25 + 0.75 * lit) * (0.4 + 0.6 * thin)
-			+ glowH * skl * (0.15 + 0.5 * ssc) * base * 0.7 * DUSK_REL;
+		// away from the set sun the body is a cooler blue-grey and the afterglow the pink of the
+		// anti-twilight, faint off its lit side: the orange glow over the purple-blue body mixed to
+		// muddy mauve-brown blobs in the eastern sky
+		vec3 glowP = mix(vec3(1.06, 0.82, 0.92), glowH, ssc);
+		vec3 skyN = mix(skyC, vec3(skl) * vec3(0.86, 0.95, 1.12), 0.35 * (1.0 - ssc));
+		vec3 lift = skyN * (0.6 + 0.3 * thin) * mix(1.0, (0.7 + 0.6 * lit) * (0.78 + 0.44 * L), DUSK_REL)
+			+ glowP * skl * (0.08 + 0.92 * ssc * ssc) * (0.25 + 0.75 * lit) * (0.4 + 0.6 * thin)
+			+ glowP * skl * (0.1 + 0.55 * ssc) * base * 0.7 * DUSK_REL;
 		col = mix(col, max(col, lift), duskK);
 	}
 	// distant clouds sink into the horizon haze
