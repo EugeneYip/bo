@@ -73,23 +73,65 @@ function alive(pid) {
   }
 }
 
+/**
+ * Removes `slot` if its owner is dead (or it was never claimed) and reports whether it is gone.
+ * Two waiters can find the same dead slot at once: unguarded, one deleted the slot the other had
+ * just re-taken (rmdir ENOTEMPTY crashed the tool, or two browsers shared one slot). A reclaim
+ * lock (an atomic mkdir, dropped if older than 10 s) lets only one waiter check and delete.
+ */
+function reclaimIfStale(slot) {
+  const lock = `${slot}.reclaim`;
+  try {
+    fs.mkdirSync(lock);
+  } catch (e) {
+    if (e.code !== 'EEXIST') return false;
+    try {
+      if (Date.now() - fs.statSync(lock).mtimeMs > 10000) fs.rmSync(lock, { recursive: true, force: true });
+    } catch {
+      /* another waiter removed it */
+    }
+    return false;
+  }
+  try {
+    let owner = null;
+    try {
+      owner = JSON.parse(fs.readFileSync(path.join(slot, 'owner.json'), 'utf8'));
+    } catch {
+      // Owner file not written yet (just taken) or corrupt: reclaim only if the dir is stale.
+      let age;
+      try {
+        age = Date.now() - fs.statSync(slot).mtimeMs;
+      } catch {
+        return true; // released meanwhile
+      }
+      if (age < 30000) return false;
+    }
+    if (owner && alive(owner.pid)) return false;
+    fs.rmSync(slot, { recursive: true, force: true });
+    return true;
+  } catch {
+    return false;
+  } finally {
+    try {
+      fs.rmdirSync(lock);
+    } catch {
+      /* ignore */
+    }
+  }
+}
+
 function tryTake(i, label) {
   const slot = path.join(DIR, `slot${i}`);
   try {
     fs.mkdirSync(slot);
   } catch (e) {
     if (e.code !== 'EEXIST') throw e;
-    let owner = null;
+    if (!reclaimIfStale(slot)) return null;
     try {
-      owner = JSON.parse(fs.readFileSync(path.join(slot, 'owner.json'), 'utf8'));
+      fs.mkdirSync(slot);
     } catch {
-      // Owner file not written yet (just taken) or corrupt: reclaim only if the dir is stale.
-      const age = Date.now() - fs.statSync(slot).mtimeMs;
-      if (age < 30000) return null;
+      return null; // another waiter took it first; try again on the next poll
     }
-    if (owner && alive(owner.pid)) return null;
-    fs.rmSync(slot, { recursive: true, force: true });
-    return tryTake(i, label);
   }
   fs.writeFileSync(path.join(slot, 'owner.json'), JSON.stringify({ pid: process.pid, label, at: new Date().toISOString() }));
   return slot;
