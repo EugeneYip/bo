@@ -26,12 +26,11 @@ function freeSlots(max) {
     const slot = path.join(DIR, `slot${i}`);
     if (!fs.existsSync(slot)) out.push(i);
     else {
-      try {
-        const o = JSON.parse(fs.readFileSync(path.join(slot, 'owner.json'), 'utf8'));
-        if (!alive(o.pid)) out.push(i);
-      } catch {
-        /* being written: treat as taken */
-      }
+      const o = readRecord(path.join(slot, 'owner.json'));
+      if (o) {
+        if (!alive(o.pid, o.writtenMs)) out.push(i);
+      } else if (ageMs(slot) > 30000) out.push(i); // never claimed (owner crashed before writing): reclaimable
+      // else: owner file is being written; treat as taken
     }
   }
   return out;
@@ -42,10 +41,13 @@ function queueRank(ticket) {
   const mine = path.basename(ticket);
   const live = [];
   for (const name of fs.readdirSync(QDIR).sort()) {
-    const pid = +name.split('-')[1];
-    if (name !== mine && !alive(pid)) {
-      fs.rmSync(path.join(QDIR, name), { force: true });
-      continue;
+    if (name !== mine) {
+      const file = path.join(QDIR, name);
+      const rec = readRecord(file); // null while being written or just removed: judge by the name's pid
+      if (!alive(rec?.pid ?? +name.split('-')[1], rec?.writtenMs)) {
+        fs.rmSync(file, { force: true });
+        continue;
+      }
     }
     live.push(name);
   }
@@ -63,14 +65,62 @@ function memAvailableMB() {
   return os.freemem() / 1048576;
 }
 
-function alive(pid) {
+/** Parses a ticket or owner record and notes when it was written; null if missing or half-written. */
+function readRecord(file) {
+  try {
+    const rec = JSON.parse(fs.readFileSync(file, 'utf8'));
+    rec.writtenMs = fs.statSync(file).mtimeMs;
+    return rec;
+  } catch {
+    return null;
+  }
+}
+
+function ageMs(p) {
+  try {
+    return Date.now() - fs.statSync(p).mtimeMs;
+  } catch {
+    return Infinity;
+  }
+}
+
+const BOOT_MS = (() => {
+  try {
+    return +/^btime\s+(\d+)/m.exec(fs.readFileSync('/proc/stat', 'utf8'))[1] * 1000;
+  } catch {
+    return 0; // not Linux: fall back to the pid check alone
+  }
+})();
+
+/** Wall-clock start of process `pid` in ms (Linux; USER_HZ is 100), or 0 if unknown. */
+function processStartMs(pid) {
+  if (!BOOT_MS) return 0;
+  try {
+    const stat = fs.readFileSync(`/proc/${pid}/stat`, 'utf8');
+    const ticks = +stat.slice(stat.lastIndexOf(')') + 2).split(' ')[19]; // field 22, starttime
+    return Number.isFinite(ticks) ? BOOT_MS + ticks * 10 : 0;
+  } catch {
+    return 0;
+  }
+}
+
+/**
+ * Whether the process that wrote a record at `writtenMs` still runs. /tmp survives container
+ * restarts and pids are reused, so a pid that answers is not proof: a process that started after
+ * the record was written (1.5 s margin, since btime has 1 s resolution) cannot be its writer.
+ */
+function alive(pid, writtenMs) {
   if (!pid) return false;
   try {
     process.kill(pid, 0);
-    return true;
   } catch (e) {
-    return e.code === 'EPERM';
+    if (e.code !== 'EPERM') return false;
   }
+  if (writtenMs) {
+    const started = processStartMs(pid);
+    if (started && started > writtenMs + 1500) return false;
+  }
+  return true;
 }
 
 /**
@@ -81,8 +131,10 @@ function alive(pid) {
  */
 function reclaimIfStale(slot) {
   const lock = `${slot}.reclaim`;
+  let lockIno;
   try {
     fs.mkdirSync(lock);
+    lockIno = fs.statSync(lock).ino;
   } catch (e) {
     if (e.code !== 'EEXIST') return false;
     try {
@@ -93,27 +145,21 @@ function reclaimIfStale(slot) {
     return false;
   }
   try {
-    let owner = null;
-    try {
-      owner = JSON.parse(fs.readFileSync(path.join(slot, 'owner.json'), 'utf8'));
-    } catch {
+    const owner = readRecord(path.join(slot, 'owner.json'));
+    if (!owner) {
       // Owner file not written yet (just taken) or corrupt: reclaim only if the dir is stale.
-      let age;
-      try {
-        age = Date.now() - fs.statSync(slot).mtimeMs;
-      } catch {
-        return true; // released meanwhile
-      }
+      const age = ageMs(slot);
+      if (age === Infinity) return true; // released meanwhile
       if (age < 30000) return false;
-    }
-    if (owner && alive(owner.pid)) return false;
+    } else if (alive(owner.pid, owner.writtenMs)) return false;
     fs.rmSync(slot, { recursive: true, force: true });
     return true;
   } catch {
     return false;
   } finally {
     try {
-      fs.rmdirSync(lock);
+      // Only drop our own lock: after a stall over 10 s another waiter may have replaced it.
+      if (fs.statSync(lock).ino === lockIno) fs.rmdirSync(lock);
     } catch {
       /* ignore */
     }
