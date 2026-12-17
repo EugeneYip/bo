@@ -190,7 +190,7 @@ export const HARVARD_ROADS = [
   { name: 'Brookline Street', type: 'street', pts: L(-1736.6, -467.9, -1736, -462.5, -1752.9, -424.6) }, // cambridge
   { name: 'Brookline Street', type: 'street', pts: L(-1468.2, -760, -1192.6, -1017.9) }, // cambridge
   { name: 'Brown Street', type: 'street', pts: L(-2240.3, -1946.9, -2268.3, -1905.1) }, // cambridge
-  { name: 'Bryant Street', type: 'street', pts: L(-1493.5, -1937.9, -1451.3, -1925.2) }, // cambridge
+  { name: 'Bryant Street', type: 'street', pts: L(-1691.9, -1934.3, -1604.4, -1936.2, -1493.6, -1937.9, -1451.3, -1925.2) }, // cambridge
   { name: 'Callender Street', type: 'street', pts: L(-1561, -1103.8, -1604.4, -1098.6, -1674.8, -1112.3) }, // cambridge
   { name: 'Cambridge Street', type: 'street', width: 9, sidewalk: 2.5, parking: false, pts: L(-1451, -1638, -1697, -1741, -1772, -1782, -1815, -1790, -1856.3, -1793) }, // fix
   { name: 'Centre Street', type: 'street', pts: L(-1450.9, -1333.6, -1491.9, -1356.3) }, // cambridge
@@ -214,7 +214,7 @@ export const HARVARD_ROADS = [
   { name: 'Dana Street', type: 'street', pts: L(-1451.1, -1419.4, -1520.3, -1311.5) }, // cambridge
   { name: 'DeWolfe Street', type: 'street', pts: L(-1752.7, -1468.8, -1809.8, -1362.8, -1821.1, -1352.5) }, // cambridge
   { name: 'Decatur Street', type: 'street', pts: L(-1390.7, -844, -1431, -892.9) }, // cambridge
-  { name: 'Divinity Avenue', type: 'street', width: 9, sidewalk: 2.5, parking: false, pts: L(-1598.7, -1783, -1604.1, -1913.9) }, // cambridge
+  { name: 'Divinity Avenue', type: 'street', width: 9, sidewalk: 2.5, parking: false, pts: L(-1598.7, -1783, -1604.4, -1936.2) }, // cambridge
   { name: 'Dodge Street', type: 'street', pts: L(-1631.2, -1059.7, -1627.5, -1077.3, -1616.8, -1101.1) }, // cambridge
   { name: 'Dunster Street', type: 'street', width: 9, sidewalk: 2.5, parking: false, pts: L(-1843, -1630, -1929.3, -1523.5, -1937, -1511.6, -1966.8, -1480.7, -1976.1, -1442.5) }, // cambridge (meets the square square-on: the old 16 m stub ran in beside JFK Street at 18 degrees and blew the junction box up to a 66 m radius)
   { name: 'Duval Street', type: 'street', pts: L(-2957.2, -1123.2, -2994.7, -1152, -3036.9, -1169.6) }, // allston_n
@@ -272,7 +272,7 @@ export const HARVARD_ROADS = [
   { name: 'Hooker Street', type: 'street', pts: L(-2422.4, -904.9, -2367.8, -913.1) }, // allston_n
   { name: 'Hopedale Street', type: 'street', pts: L(-2452.8, -931, -2292.8, -980.1, -2268.5, -985.8) }, // allston_n
   { name: 'Howard Street', type: 'street', pts: L(-1577.3, -988, -1560.4, -1107.9, -1551.5, -1196.8) }, // cambridge
-  { name: 'Irving Street', type: 'street', pts: L(-1498.6, -1657.9, -1450.3, -1778.7, -1452, -1787.2, -1450.1, -1815.9) }, // cambridge
+  { name: 'Irving Street', type: 'street', pts: L(-1498.6, -1657.9, -1450.3, -1778.7, -1452, -1787.2, -1450.1, -1815.9, -1451.3, -1925.2) }, // cambridge
   { name: 'Irving Terrace', type: 'street', pts: L(-1554, -1724.7, -1484.8, -1694.5) }, // cambridge
   { name: 'Ivy Lane', type: 'street', pts: L(-2502.9, -1252.1, -2481.3, -1225.6, -2460.9, -1200.2) }, // allston_n
   { name: 'James Street', type: 'street', width: 9, sidewalk: 2.5, parking: false, pts: L(-2031.9, -1827.5, -2026, -1834.7, -2027.8, -1868.6) }, // cambridge
