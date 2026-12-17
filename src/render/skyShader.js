@@ -492,6 +492,11 @@ vec4 photoClouds(vec3 dir, float cosSun, vec3 skyC) {
 	float duskK = (1.0 - smoothstep(0.02, 0.14, uSunDir.y)) * (1.0 - uNight);
 	const float DUSK_SOFT = 0.55;
 	if (duskK > 0.0) t.a = mix(t.a, min(t.a, cloudCovLod(uv, 2.6) * 1.15), DUSK_SOFT * duskK);
+	#ifdef REFL_MODE
+	// (the water's sky: rippled water never mirrors a cloud's outline crisply; at full sharpness the
+	// reflected clouds lay on the river as hard-edged, flat white patches)
+	t.a = mix(t.a, cloudCovLod(uv, 3.0), 0.7);
+	#endif
 	float a = t.a * smoothstep(0.005, 0.07, dir.y) * uCloudTex;
 	if (a <= 0.002) return vec4(0.0);
 	float L = t.r * t.r;
@@ -531,9 +536,14 @@ vec4 photoClouds(vec3 dir, float cosSun, vec3 skyC) {
 		float dv = cloudCovLod(uv + vec2(0.0, 0.01), 2.5) - cloudCovLod(uv - vec2(0.0, 0.01), 2.5);
 		float base = smoothstep(0.02, 0.3, dv);
 		const float DUSK_REL = 1.0;
-		vec3 lift = skyC * (0.6 + 0.3 * thin) * mix(1.0, (0.7 + 0.6 * lit) * (0.78 + 0.44 * L), DUSK_REL)
-			+ glowH * skl * (0.2 + 0.8 * ssc * ssc) * (0.25 + 0.75 * lit) * (0.4 + 0.6 * thin)
-			+ glowH * skl * (0.15 + 0.5 * ssc) * base * 0.7 * DUSK_REL;
+		// away from the set sun the body is a cooler blue-grey and the afterglow the pink of the
+		// anti-twilight, faint off its lit side: the orange glow over the purple-blue body mixed to
+		// muddy mauve-brown blobs in the eastern sky
+		vec3 glowP = mix(vec3(1.06, 0.82, 0.92), glowH, ssc);
+		vec3 skyN = mix(skyC, vec3(skl) * vec3(0.86, 0.95, 1.12), 0.35 * (1.0 - ssc));
+		vec3 lift = skyN * (0.6 + 0.3 * thin) * mix(1.0, (0.7 + 0.6 * lit) * (0.78 + 0.44 * L), DUSK_REL)
+			+ glowP * skl * (0.08 + 0.92 * ssc * ssc) * (0.25 + 0.75 * lit) * (0.4 + 0.6 * thin)
+			+ glowP * skl * (0.1 + 0.55 * ssc) * base * 0.7 * DUSK_REL;
 		col = mix(col, max(col, lift), duskK);
 	}
 	// distant clouds sink into the horizon haze
@@ -628,8 +638,12 @@ void main() {
 	float sd = acos(clamp(cosSun, -1.0, 1.0));
 	#ifdef REFL_MODE
 	const float discK = 0.0; // (the reflection sky for the water: it draws its own sun glitter)
+	// (and its halo is held under half: rippled water spreads the bright sky around a low sun into a
+	// broad sheet, which at full strength clipped to a flat cream-white patch in the near water)
+	const float haloK = 0.45;
 	#else
 	const float discK = 1.0;
+	const float haloK = 1.0;
 	#endif
 	float disc = smoothstep(sunR * 1.2, sunR * 0.6, sd) * discK;
 	float limb = sqrt(max(0.0, 1.0 - (sd / sunR) * (sd / sunR)));
@@ -644,7 +658,7 @@ void main() {
 	float lowG = 1.0 - smoothstep(0.05, 0.35, uSunDir.y);
 	col += mix(sunW, uSunDisc, 0.5) * (0.0012 + 0.0042 * lowG) * exp(-sd * 34.0) * (1.0 - uOvercast) * discK;
 	// soft halo: the sky brightens broadly around the sun (forward scattering by haze)
-	col += uSunDisc * ((0.0012 + 0.0016 * lowG) * exp(-sd * 13.0) + 0.00012 * exp(-sd * 4.5)) * (1.0 - uOvercast * 0.7);
+	col += uSunDisc * ((0.0012 + 0.0016 * lowG) * exp(-sd * 13.0) + 0.00012 * exp(-sd * 4.5)) * (1.0 - uOvercast * 0.7) * haloK;
 	// stars
 	if (uStars > 0.001 && dir.y > 0.0) col += stars(dir) * uStars * smoothstep(0.0, 0.25, dir.y);
 	// moon disc

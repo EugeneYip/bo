@@ -513,7 +513,9 @@ export function createSky(ctx) {
   sun.shadow.normalBias = 0.07;
   sun.shadow.radius = 1.2;
   if (typeof sun.shadow._updateMatrix === 'function' && sun.shadow._cascadeSplits) {
-    sun.shadow.updateMatrices = (light, vc) => fitSunCascades(sun.shadow, light, vc, 0.68);
+    // (0.62: the split lands near 33 m, so hero facades across a street or forecourt keep the
+    // near cascade's crisp shadows; at 0.68 (28 m) a portico 30 m off fell in the coarse cascade)
+    sun.shadow.updateMatrices = (light, vc) => fitSunCascades(sun.shadow, light, vc, 0.62);
     if (!NO_CASTER_POLICY && !DBG.has('nofootprint') && Array.isArray(sun.shadow._frustums)) sun.shadow._frustums = sun.shadow._frustums.map(() => new CascadeFrustum());
   }
   // cascades render layer 0 (default) + layer 5 (shadow-only proxies, e.g. simplified tree crowns)
@@ -523,6 +525,7 @@ export function createSky(ctx) {
 
   // coarse far-shadow carrier (zero intensity; blended in beyond the cascades by chunks.js)
   let farSun = null;
+  let farHalf = 700;
   function setupFarShadow() {
     const s = q();
     const want = s.shadows && s.name !== 'low';
@@ -550,7 +553,9 @@ export function createSky(ctx) {
         farSun.shadow.map = null;
       }
       const half = s.name === 'ultra' ? 900 : 700;
+      farHalf = half;
       Object.assign(farSun.shadow.camera, { left: -half, right: half, top: half, bottom: -half, near: 1, far: 3600 });
+      farSun.shadow.bias = -0.0012;
       farSun.shadow.camera.updateProjectionMatrix();
       farSun.shadow.needsUpdate = true;
     }
@@ -1246,7 +1251,7 @@ export function createSky(ctx) {
   }
 
   // ------------------------------------------------------------------ far shadow follow
-  const farState = { pos: new THREE.Vector3(1e9, 0, 0), dir: new THREE.Vector3(), fwd: new THREE.Vector3(), t: -1e9 };
+  const farState = { pos: new THREE.Vector3(1e9, 0, 0), dir: new THREE.Vector3(), fwd: new THREE.Vector3(), t: -1e9, alt: -1 };
   const _fwd = new THREE.Vector3();
   function updateFarShadow() {
     if (!farSun) return;
@@ -1263,19 +1268,35 @@ export function createSky(ctx) {
     const moved = Math.hypot(p.x - farState.pos.x, p.z - farState.pos.z) > 100;
     const turned = _fwd.dot(farState.fwd) < 0.95;
     const sunMoved = keyDir.angleTo(farState.dir) > 1.0 * DEG;
-    if (!(moved || turned || sunMoved || ctx.engine.time - farState.t > 20)) return;
-    if (!moved && !turned && !ctx.engine.paused && ctx.engine.time - farState.t < 2 && ctx.engine.time >= farState.t) return;
+    // from the air the map grows (to 2.2x) and moves ahead with the view: at +-700 m around a point
+    // 385 m ahead it covered only the near half of an aerial frame, and the city beyond it lay in
+    // flat light with no shadows and no sense of the sun's direction
+    const alt = Math.round(THREE.MathUtils.smoothstep(p.y, 60, 420) * 8) / 8;
+    const climbed = alt !== farState.alt || farSun.shadow.camera.right !== farHalf * (1 + 1.2 * alt);
+    if (!(moved || turned || sunMoved || climbed || ctx.engine.time - farState.t > 20)) return;
+    if (!moved && !turned && !climbed && !ctx.engine.paused && ctx.engine.time - farState.t < 2 && ctx.engine.time >= farState.t) return;
     farState.pos.copy(p);
     farState.fwd.copy(_fwd);
     farState.dir.copy(keyDir);
     farState.t = ctx.engine.time;
-    const half = farSun.shadow.camera.right;
-    const cx = p.x + _fwd.x * half * 0.55, cz = p.z + _fwd.z * half * 0.55;
+    farState.alt = alt;
+    const half = farHalf * (1 + 1.2 * alt);
+    // (the light stands farther back and the depth range grows with the box; the depth bias is
+    // scaled so it stays the same distance in metres)
+    const back = 1600 + 1400 * alt;
+    const sc = farSun.shadow.camera;
+    if (sc.right !== half) {
+      Object.assign(sc, { left: -half, right: half, top: half, bottom: -half, far: 3600 + 2800 * alt });
+      sc.updateProjectionMatrix();
+      farSun.shadow.bias = (-0.0012 * 3600) / sc.far;
+    }
+    const ahead = half * 0.55 + alt * 450;
+    const cx = p.x + _fwd.x * ahead, cz = p.z + _fwd.z * ahead;
     // snap to texel grid
     const texel = (2 * half) / farSun.shadow.mapSize.x;
     const sx = Math.round(cx / texel) * texel, sz = Math.round(cz / texel) * texel;
     farSun.target.position.set(sx, 0, sz);
-    farSun.position.set(sx, 0, sz).addScaledVector(keyDir, 1600);
+    farSun.position.set(sx, 0, sz).addScaledVector(keyDir, back);
     farSun.target.updateMatrixWorld();
     farSun.updateMatrixWorld();
     farSun.shadow.needsUpdate = true;

@@ -716,6 +716,9 @@ export function createPost(ctx) {
         // r20: eased again, the rooftops around the sun dissolved into grey)
         bloom.intensity += 0.35 * sk;
         bloom.luminanceMaterial.threshold *= 1 - 0.2 * sk;
+        // (r21: and a tighter spread: at the full radius the sun's bloom still laid a grey veil a
+        // fifth of the frame wide over the rooftops and chimneys around it)
+        bloom.mipmapBlurPass.radius = 0.72 - 0.17 * sk;
       }
       // metering: looking into a low sun, expose for the bright sky so the skyline reads as a
       // contrasty silhouette and the sunset keeps its colour (instead of a washed haze)

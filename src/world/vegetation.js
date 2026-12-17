@@ -408,12 +408,26 @@ function tube(path, radial, out, vScale = 1.2) {
   }
 }
 
+// how far a limb from p along the unit direction d runs before it leaves the crown's ellipsoid
+// scaled by f (0 if it never meets it)
+function crownReach(sp, p, d, f) {
+  const a = sp.rx * f, b = sp.ry * f;
+  const px = p.x / a, py = (p.y - sp.cy) / b, pz = p.z / a;
+  const dx = d.x / a, dy = d.y / b, dz = d.z / a;
+  const A = dx * dx + dy * dy + dz * dz, B = 2 * (px * dx + py * dy + pz * dz), C = px * px + py * py + pz * pz - 1;
+  const disc = B * B - 4 * A * C;
+  return disc < 0 ? 0 : Math.max(0, (-B + Math.sqrt(disc)) / (2 * A));
+}
+
 // rs scales the radii only (the shadow caster's thinner twin; same seed, same path)
 function buildTrunk(sp, rng, lod, rs = 1) {
   const out = { pos: [], nor: [], uv: [], idx: [], tan: [] };
   const radial = lod ? 6 : 12;
   const lean = new THREE.Vector3(rng.float(-0.25, 0.25), 0, rng.float(-0.25, 0.25));
-  const top = sp.shape === 'cone' ? sp.cy + sp.ry * 0.8 : sp.cy + sp.ry * 0.25;
+  // the stem ends inside the crown's dense middle, tapered to a point: run up to a quarter of the
+  // crown above its centre it came out of thin crown tops as a blunt, bare pole (and a cone's
+  // stem stood out of its sparse tip as a spike)
+  const top = sp.shape === 'cone' ? sp.trunkH + sp.ry * 1.25 : sp.cy - sp.ry * 0.1;
   const path = [];
   const segs = lod ? 3 : 6;
   const wob = rng.float(0, TAU);
@@ -428,7 +442,8 @@ function buildTrunk(sp, rng, lod, rs = 1) {
     // gentle sinuous wander so the bole is never a straight cylinder
     const wx = Math.sin(t * 4.1 + wob) * 0.05 * t, wz = Math.cos(t * 3.3 + wob) * 0.05 * t;
     const lobe = 0.55 * Math.pow(Math.max(0, 1 - y / 0.95), 2);
-    path.push({ p: new THREE.Vector3(lean.x * t * t * 2 + wx, y, lean.z * t * t * 2 + wz), r: sp.trunkR * (1 - t * 0.78) * flare * rs, lobe, nL, ph });
+    const tip = 1 - 0.65 * Math.max(0, (t - 0.7) / 0.3);
+    path.push({ p: new THREE.Vector3(lean.x * t * t * 2 + wx, y, lean.z * t * t * 2 + wz), r: sp.trunkR * (1 - t * 0.78) * tip * flare * rs, lobe, nL, ph });
   }
   // roots dip slightly below ground to avoid a floating look
   path[0].p.y = -0.15;
@@ -457,8 +472,12 @@ function buildTrunk(sp, rng, lod, rs = 1) {
       const startT = h0 / top;
       const start = new THREE.Vector3(lean.x * startT * startT * 2, h0, lean.z * startT * startT * 2);
       const elev = major ? rng.float(0.95, 1.2) : sp.shape === 'vase' ? rng.float(0.75, 1.0) : sp.shape === 'willow' ? rng.float(0.5, 0.8) : rng.float(0.45, 0.85);
-      const len = Math.max(sp.rx, sp.ry) * rng.float(0.65, 0.95);
       const dir = new THREE.Vector3(Math.cos(a) * Math.cos(elev), Math.sin(elev), Math.sin(a) * Math.cos(elev));
+      // (limbs stay well inside the crown: sized by its larger radius alone, they ran out of narrow
+      // crowns such as the ginkgo's as bare poles)
+      let len = Math.max(sp.rx, sp.ry) * rng.float(0.65, 0.95);
+      // (a limb low under the crown that misses its inner part runs on through the leafy shell)
+      if (sp.shape !== 'willow') len = Math.min(len, Math.max(1.2, crownReach(sp, start, dir, 0.74) || 0.8 * crownReach(sp, start, dir, 0.95)));
       const bp = [];
       const r0 = sp.trunkR * (major ? rng.float(0.56, 0.68) : rng.float(0.32, 0.45));
       for (let i = 0; i <= 4; i++) {
@@ -473,7 +492,12 @@ function buildTrunk(sp, rng, lod, rs = 1) {
         const s = bp[2 + k].p;
         const a2 = a + rng.float(-1.2, 1.2);
         const d2 = new THREE.Vector3(Math.cos(a2), rng.float(0.3, 0.9), Math.sin(a2)).normalize();
-        tube([{ p: s.clone(), r: r0 * 0.35 }, { p: s.clone().addScaledVector(d2, len * 0.4), r: r0 * 0.08 }], 4, out);
+        // (a twig ends inside the leaves: one running out of the crown floated against the sky as a
+        // straight black stick; one with no room left in the crown is not grown, as clamped short it
+        // made a fan of bare stubs under the leaves)
+        const tl = sp.shape === 'willow' ? len * 0.4 : Math.min(len * 0.4, crownReach(sp, s, d2, 0.82));
+        if (tl < 0.6) continue;
+        tube([{ p: s.clone(), r: r0 * 0.35 }, { p: s.clone().addScaledVector(d2, tl), r: r0 * 0.08 }], 4, out);
       }
     }
   }
@@ -548,7 +572,9 @@ function buildCrown(sp, rng, lod) {
           if (dd > bd) { bd = dd; best = L; }
         }
         d.lerp(best.dir, 0.35 * best.pull).normalize();
-        if (!deep && d.dot(gap) > 0.82 && rng.next() < 0.85) { i--; guard++; if (guard < n * 3) continue; }
+        // (a narrow, part-filled gap: wide and nearly empty, it left a near crown hollow, a ring of
+        // leaves around the facade behind)
+        if (!deep && d.dot(gap) > 0.88 && rng.next() < 0.7) { i--; guard++; if (guard < n * 3) continue; }
       }
       if (sp.shape === 'vase' && d.y < -0.2) d.y *= 0.5;
       const shell = deep ? 0.3 + 0.45 * Math.cbrt(rng.next()) : 0.62 + 0.38 * Math.sqrt(rng.next());
@@ -570,7 +596,9 @@ function buildCrown(sp, rng, lod) {
     const ao = THREE.MathUtils.clamp(0.5 + 0.56 * (outward.y * 0.5 + 0.5), 0.5, 1.06) * THREE.MathUtils.clamp(0.5 + inner * 0.6, 0.5, 1.08);
     const v = rng.float(0.84, 1.1) * ao;
     // hue variation: lower / inner cards lag behind (less turned), a few run ahead
-    const turn = THREE.MathUtils.clamp((1 - inner) * 0.9 + (outward.y < -0.2 ? 0.25 : 0) + (rng.next() < 0.2 ? rng.float(0.4, 0.9) : rng.float(0, 0.25)), 0, 1);
+    // (the core keeps the shell's colour: lagging far behind, its cards read as a pale, washed-out
+    // veil, as if the crown were see-through)
+    const turn = THREE.MathUtils.clamp((1 - (deep ? Math.max(inner, 0.62) : inner)) * 0.9 + (outward.y < -0.2 ? 0.25 : 0) + (rng.next() < 0.2 ? rng.float(0.4, 0.9) : rng.float(0, 0.25)), 0, 1);
     const shade = [v, turn];
     const w = sp.card * rng.float(0.8, 1.2) * cardScale;
     if (sp.shape === 'willow') {
@@ -644,7 +672,7 @@ const VEG_FADE = { cam: { value: new THREE.Vector4(0, 0, 0, 0) }, tgt: { value: 
 const VEG_FADE_GLSL = /* glsl */ `
 uniform vec4 uVegFadeCam;
 uniform vec3 uVegFadeTgt;
-float vegKeepR(float n0, float n1) {
+float vegKeepW(float n0, float n1, float e0, float e1) {
 	float k = smoothstep(n0, n1, length(vViewPosition));
 	if (uVegFadeCam.w > 0.5) {
 		// the player is a body, not a point: the sight wedge runs from the eye to their head and
@@ -658,11 +686,12 @@ float vegKeepR(float n0, float n1) {
 		float latH = length(w.xz - c.xz - sh * tc);
 		float lo = mix(c.y, uVegFadeTgt.y - 2.1, tc), hi = mix(c.y, uVegFadeTgt.y, tc);
 		float lat = length(vec2(latH, max(max(lo - w.y, w.y - hi), 0.0)));
-		float occ = (1.0 - smoothstep(0.7, 1.4, lat)) * step(0.0, t) * (1.0 - smoothstep(l - 0.9, l - 0.5, t * l));
+		float occ = (1.0 - smoothstep(0.7, 1.4, lat)) * step(0.0, t) * (1.0 - smoothstep(l - e0, l - e1, t * l));
 		k = min(k, 1.0 - occ);
 	}
 	return k;
 }
+float vegKeepR(float n0, float n1) { return vegKeepW(n0, n1, 0.9, 0.5); }
 float vegKeep() { return vegKeepR(1.0, 3.0); }
 `;
 function addVegFade(shader) {
@@ -716,7 +745,7 @@ const LEAF_FRAGMENT = (shader) => {
   shader.vertexShader = shader.vertexShader
     .replace('void main() {', 'attribute vec2 leafVar;\nvarying vec2 vLeafVar;\nvoid main() {\n\tvLeafVar = leafVar;');
   shader.fragmentShader = shader.fragmentShader
-    .replace('void main() {', 'varying vec2 vLeafVar;\nvoid main() {')
+    .replace('void main() {', 'varying vec2 vLeafVar;\nvec3 gLeafAlb;\nvoid main() {')
     .replace(
       '#include <color_fragment>',
       `#if defined( USE_COLOR ) || defined( USE_COLOR_ALPHA )
@@ -732,6 +761,7 @@ const LEAF_FRAGMENT = (shader) => {
 	vec3 leafC = mix(leafBase, leafAlt, clamp(vLeafVar.y, 0.0, 1.0));
 	float leafMx = max(leafC.r, max(leafC.g, leafC.b));
 	leafC *= leafMx > 0.42 ? (0.42 + (leafMx - 0.42) * 0.4) / leafMx : 1.0;
+	gLeafAlb = diffuseColor.rgb * leafC * min(vLeafVar.x * 1.6, 1.0);
 	diffuseColor.rgb *= leafC * min(vLeafVar.x, pow(vLeafVar.x, 1.4));`,
     );
   // keep spherical normals on both faces
@@ -806,7 +836,28 @@ void RE_Direct_Leaf( const in IncidentLight directLight, const in vec3 geometryP
 		vec3 lsv = normalize( ( viewMatrix * vec4( uLeafSunDir, 0.0 ) ).xyz );
 		float lb = pow( saturate( dot( geometryViewDir, - lsv ) ), 3.0 );
 		reflectedLight.indirectDiffuse += uLeafSunCol * material.diffuseColor * min( material.diffuseColor * 2.2 + 0.25, vec3( 1.0 ) ) * lb * 0.35;
-	}`,
+	}
+	#if defined( USE_ENVMAP ) && defined( RE_IndirectDiffuse )
+	{
+		// a crown seen from below, against the sky: its undersides are thin leaves lit through by
+		// the sky above them, not the crown's shaded core (darkened by the crown's own occlusion,
+		// an overhead canopy read as a muddy, underexposed brown mass)
+		vec3 lup = normalize( ( viewMatrix * vec4( 0.0, 1.0, 0.0, 0.0 ) ).xyz );
+		float fromBelow = smoothstep( 0.15, 0.6, dot( - geometryViewDir, lup ) );
+		reflectedLight.indirectDiffuse += BRDF_Lambert( gLeafAlb ) * min( gLeafAlb * 2.2 + 0.25, vec3( 1.0 ) ) * getIBLIrradiance( lup ) * 0.45 * fromBelow;
+	}
+	#endif`,
+  ).replace(
+    '#include <opaque_fragment>',
+    `{
+		// crowns in shade keep their autumn colour: under the cool sky fill alone, orange and red
+		// leaves went a muddy, desaturated grey-brown
+		float oL = dot( outgoingLight, vec3( 0.2126, 0.7152, 0.0722 ) );
+		float dL = dot( reflectedLight.directDiffuse, vec3( 0.2126, 0.7152, 0.0722 ) );
+		float shadeK = 1.0 - smoothstep( 0.1, 0.6, dL / max( oL, 1e-4 ) );
+		outgoingLight = max( mix( vec3( oL ), outgoingLight, 1.0 + 0.28 * shadeK ), vec3( 0.0 ) );
+	}
+	#include <opaque_fragment>`,
   );
 };
 
@@ -1263,13 +1314,15 @@ export function createVegetation(ctx) {
   // ------------------------------------------------------------------ fading trunks
   // A trunk within ~2.5 m of the lens or near the sight line from the third-person camera to the
   // player is drawn from a fade slot instead of the batch: the same trunk as a plain mesh in a
-  // blended copy of the bark material that fades per pixel, where the bark lies within ~2 m of the
-  // lens (gone inside 1.4 m) or on the sight line (the crowns' fade, vegKeepR). The base and the
+  // copy of the bark material that is cut away per pixel, where the bark lies within ~2 m of the
+  // lens (gone inside 1.4 m) or on the sight line (the crowns' wedge, vegKeepW). The base and the
   // upper bole stay, so the tree stays grounded and its crown stays on its trunk (culled whole, the
   // crown floated over an empty tree grate). No dither (it read as a raw stipple). The faded part
   // is discarded and the rest writes depth, so the AO sees the trunk it shades (writing none, the
-  // trunk took the AO of whatever lay behind it: flat, with lighter patches along the horizon);
-  // the fade's last stretch blends smoothly to that cut (the dithered depth left a dark smear).
+  // trunk took the AO of whatever lay behind it: flat, with lighter patches along the horizon).
+  // The cut is hard: bark is either solid or gone (blended over its last stretch, a trunk at the
+  // player's feet read as a translucent brown ghost over the tree grate). On the sight line the
+  // cut lies about a quarter metre short of the player, inside their silhouette.
   // One draw per trunk in a slot, only while one is near; its shadow still comes from the shadow twin
   const FADE_SLOTS = 3;
   const fadeSlots = [];
@@ -1278,17 +1331,13 @@ export function createVegetation(ctx) {
     BARK_FRAGMENT(shader);
     addVegFade(shader);
     shader.fragmentShader = shader.fragmentShader.replace('#include <alphamap_fragment>', `#include <alphamap_fragment>
-	{
-		float vk = vegKeepR(1.4, 2.4);
-		if (vk < 0.65) discard;
-		diffuseColor.a *= smoothstep(0.65, 0.85, vk);
-	}`);
+	if (vegKeepW(1.4, 2.4, 0.4, 0.1) < 0.6) discard;`);
   };
   for (let i = 0; i < FADE_SLOTS; i++) {
     const m = barkMat.clone();
     patchWind(m, uniforms, false, TRUNK_FADE_FRAGMENT);
-    m.customProgramCacheKey = () => 'wfb-bark-fade';
-    m.transparent = true;
+    m.customProgramCacheKey = () => 'wfb-bark-fade2';
+    m.transparent = false;
     m.depthWrite = true;
     const mesh = new THREE.Mesh(undefined, m);
     mesh.matrixAutoUpdate = false;
