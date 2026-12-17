@@ -11,6 +11,7 @@ import { createWarmer } from './core/perf/warmup.js';
 import { createAdaptive } from './core/perf/adaptive.js';
 import { releaseStaticTextures } from './core/perf/texrelease.js';
 import { releaseStaticGeometry } from './core/perf/georelease.js';
+import { dropPlanData } from './core/perf/plandrop.js';
 import { armHeapProbe, settleHeap, armIdleProbe, idleUntilCollected } from './core/perf/heapsettle.js';
 import { createGcPacer } from './core/perf/gcpace.js';
 // --- [atmosphere] imports ---
@@ -184,6 +185,8 @@ async function boot() {
   ctx.perf.geoRelease = releaseStaticGeometry(ctx);
   const warm = params.has('warm') || (!params.has('nowarm') && !params.has('paused'));
   if (warm) ctx.perf.warmStats = await ctx.perf.warmer.run((p) => progress(0.97 + p * 0.03, 'Warming up the city'));
+  // perf s10: plan data no one reads after load (outskirts lots / trees) goes before the settle (perf/plandrop.js)
+  ctx.perf.planDrop = dropPlanData(ctx);
   // the loading's garbage is collected now, not 40-90 s into play (perf/heapsettle.js; play only)
   if (!params.has('paused')) ctx.perf.heapSettle = await settleHeap(heapProbe);
   // static generated textures drop their CPU pixel copies once uploaded (perf/texrelease.js)

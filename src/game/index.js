@@ -226,7 +226,10 @@ export function createGameplay(ctx) {
       if (!force && now - lastSave < 2 && reason !== 'mission-complete') return;
       lastSave = now;
       const p = ctx.player?.position;
-      if (p && !game.inVehicle() && !game.ride.active && ctx.player?.active !== false) store.data.player = { x: +p.x.toFixed(2), z: +p.z.toFixed(2), heading: +(ctx.player.heading || 0).toFixed(3) };
+      // perf s10: only once play has begun: before beginPlay the player still stands at the boot spawn, and a
+      // save then (the volume settings applied at game:ready, a hidden tab during the load) overwrote the
+      // saved position that beginPlay restores (found by tools/perf_ctxloss.mjs: every reload came back at spawn)
+      if (game.started && p && !game.inVehicle() && !game.ride.active && ctx.player?.active !== false) store.data.player ={ x: +p.x.toFixed(2), z: +p.z.toFixed(2), heading: +(ctx.player.heading || 0).toFixed(3) };
       store.save();
     },
   };

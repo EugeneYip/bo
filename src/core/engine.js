@@ -7,6 +7,7 @@ import { installBatchedGridCull } from './perf/batchcull.js';
 import { installAOTransparencyPass } from './perf/aotransp.js';
 import { installSlimShadowMaps } from './perf/slimshadow.js';
 import { FrameRing } from './perf/framering.js';
+import { installContextLossGuard } from './perf/ctxloss.js';
 
 // Engine: owns the renderer, scene, main camera and the frame loop.
 //
@@ -56,6 +57,8 @@ export class Engine {
       depth: true,
       preserveDrawingBuffer: new URLSearchParams(location.search).has('capture'),
     });
+    // perf s10: a lost WebGL context saves and reloads (released CPU copies cannot be uploaded again)
+    installContextLossGuard(this);
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.0;

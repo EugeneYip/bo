@@ -447,6 +447,8 @@ export async function buildWorld(ctx, onProgress = () => {}) {
     ramps: groundInfo.ramps,
     placeholderBuildings: placeholderGroup,
     // the world-edge band: building footprints (lots), tree masses and streets beyond the built city
+    // perf s10: lots and trees are for the load only: core/perf/plandrop.js empties them at the end of boot
+    // (~8 MB; every reader today runs during the world build). A reader in play must remove that drop.
     outskirts: { lots: outskirts.lots, trees: outskirts.trees, streets: outskirts.streets, masses: outskirtGroup },
     /**
      * Opens the street over below-grade openings (a tram portal's trough): rects as transit/track.js
